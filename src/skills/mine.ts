@@ -240,7 +240,7 @@ const stairsToFirstFloor = (): number => firstFloorAt + 1;
 // Stairs blocked (water, lava) this deep or deeper: the mine just ends there
 const SHALLOWEST_MINE = 3;
 
-type MineRecord = { start: Pos; direction: DirectionType; stairs: number; branches: number; bottom: Vec3 | null; level: number; arms: Arms; deepest: boolean; turns: Turn[]; tried: Record<string, DirectionType[]>; seals: Pos[]; exhausted: boolean; sidesDone: number; roomsDone: number; sideFrom: number; cavePlugs: Pos[] };
+export type MineRecord = { start: Pos; direction: DirectionType; stairs: number; branches: number; bottom: Vec3 | null; level: number; arms: Arms; deepest: boolean; turns: Turn[]; tried: Record<string, DirectionType[]>; seals: Pos[]; exhausted: boolean; sidesDone: number; roomsDone: number; sideFrom: number; cavePlugs: Pos[] };
 
 /**
  * True for a block that has fallen into (or grown into) a step's walking
@@ -1105,20 +1105,54 @@ export async function sealMineFromOutside(): Promise<void> {
  */
 function floorsAsDug(rec: MineRecord): Vec3[] {
   const out: Vec3[] = [];
+  const stairs = stairSpace(rec);
   for (let l = 0; l <= rec.level && hubStep(l) < rec.stairs; l++) {
     const h = hubStep(l);
     const hub = stepAt(rec.start, rec.direction, h, rec.turns);
     const arrive = dirAt(rec.direction, h, rec.turns);
-    // This floor's record, or (a floor above, its record gone) as far as each
-    // sleeve's open, dry floor really runs (game test: the first floor's
-    // planned right sleeve ran through a lake and a cave, and every sealing
-    // pass walked out there)
-    const dugTo = l === rec.level
-      ? Object.fromEntries(ARMS.map((a) => [a, rec.arms[a].dug]))
-      : Object.fromEntries(ARMS.map((a) => [a, openRun(sleeveBase(hub, arrive, a), armDirection(a, arrive))]));
-    out.push(...floorCells(hub, arrive, l, true, dugTo));
+    out.push(...floorCells(hub, arrive, l, true, sleevesDug(rec, l, stairs)));
   }
   return out;
+}
+
+/** Its stairs' walking space, as Vec3 strings. */
+const stairSpace = (rec: MineRecord): Set<string> =>
+  new Set(mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk.map((c) => c.toString()));
+
+/**
+ * How far each sleeve of a floor was dug: the floor it works on by its
+ * record; a floor above (its record gone) as far as the sleeve's open, dry
+ * floor really runs (a planned one can cross a lake or a cave), and only if
+ * it's a tunnel: a cave where a sleeve was never dug isn't one (its planned
+ * pokeholes there would be hundreds of openings to plug).
+ * `stairs`: its stairs' space.
+ */
+function sleevesDug(rec: MineRecord, level: number, stairs: Set<string>): Record<ArmName, number> {
+  const h = hubStep(level);
+  const hub = stepAt(rec.start, rec.direction, h, rec.turns);
+  const arrive = dirAt(rec.direction, h, rec.turns);
+  const wall = (p: Vec3): boolean => bot.blockAt(p)?.boundingBox === "block" || stairs.has(p.toString());
+  const dug = (a: ArmName): number => {
+    if (level === rec.level) return rec.arms[a].dug;
+    const base = sleeveBase(hub, arrive, a);
+    const way = armDirection(a, arrive);
+    const run = openRun(base, way);
+    return looksDug(base, way, run, wall) ? run : 0;
+  };
+  return { forward: dug("forward"), right: dug("right"), left: dug("left"), back: dug("back") };
+}
+
+/**
+ * True when the open run where a sleeve would be (`run` long from `base`)
+ * is a tunnel it dug, not a cave: walled on both sides in most of its first
+ * columns with no pokehole. `wall`: a solid cell, or its stairs (the back
+ * sleeve runs beside them). Pure.
+ */
+export function looksDug(base: Vec3, way: DirectionType, run: number, wall: (p: Vec3) => boolean): boolean {
+  const columns = [1, 2, 4, 5].filter((k) => k <= run);
+  const sides = [STEP[RIGHT[way]], STEP[LEFT[way]]];
+  const narrow = columns.filter((k) => sides.every((s) => [0, 1].every((dy) => wall(base.plus(STEP[way].scaled(k)).plus(s).offset(0, dy, 0)))));
+  return narrow.length * 2 > columns.length;
 }
 
 /**
@@ -1127,16 +1161,18 @@ function floorsAsDug(rec: MineRecord): Vec3[] {
  * ends at its plug: the cave beyond isn't the pokehole). `open`: an open
  * cell at a column's feet.
  */
-function pokeCellsAsDug(rec: MineRecord, open: (p: Pos) => boolean): Vec3[] {
+export function pokeCellsAsDug(rec: MineRecord, open: (p: Pos) => boolean): Vec3[] {
   const out: Vec3[] = [];
+  const stairs = stairSpace(rec);
   for (let l = 0; l <= rec.level && hubStep(l) < rec.stairs; l++) {
     const h = hubStep(l);
     const hub = stepAt(rec.start, rec.direction, h, rec.turns);
     const arrive = dirAt(rec.direction, h, rec.turns);
+    const dug = sleevesDug(rec, l, stairs);
     for (const arm of ARMS) {
       const way = armDirection(arm, arrive);
       const base = sleeveBase(hub, arrive, arm);
-      const last = l === rec.level ? rec.arms[arm].dug : openRun(base, way);
+      const last = dug[arm];
       for (let k = POKE_EVERY; k <= last; k += POKE_EVERY) {
         const cell = base.plus(STEP[way].scaled(k));
         for (const sd of POKE_SIDES) {
@@ -1329,40 +1365,141 @@ async function sealPokeCaves(cells?: Vec3[], alsoOwn: Vec3[] = []): Promise<numb
 }
 
 /**
- * A floor's room sealed off from a cave it opened into (game test: the 1st
- * floor's room had a big cave beside it; only its sleeves were ever sealed,
- * so walks to the sleeves went out through the room into the cave, and it
- * got stuck there on its own bridge). How many openings it plugged.
+ * A floor's room with the stairs' space across it, up to their full height:
+ * the stairs have no side walls there (the room is), and they're higher
+ * than the room. Pure.
  */
-async function sealRoomCaves(hub: Vec3, arrive: DirectionType, level: number): Promise<number> {
-  const rec = mineRecord();
-  if (!rec || !bot.entity) return 0;
-  const R = STEP[RIGHT[arrive]];
-  const F = STEP[arrive];
-  const room: Vec3[] = [];
-  for (const [a, b] of ROOM_CELLS) for (let dy = 0; dy < ROOM_HEIGHT; dy++) room.push(hub.plus(R.scaled(a)).plus(F.scaled(b)).offset(0, dy, 0));
+export function roomSpace(start: Pos, dir: DirectionType, stairs: number, level: number, turns: Turn[] = []): Vec3[] {
+  const h = hubStep(level);
+  const hub = stepAt(start, dir, h, turns);
+  const arrive = dirAt(dir, h, turns);
+  const out: Vec3[] = [];
+  for (const [a, b] of ROOM_CELLS) for (let dy = 0; dy < ROOM_HEIGHT; dy++) out.push(hub.plus(STEP[RIGHT[arrive]].scaled(a)).plus(STEP[arrive].scaled(b)).offset(0, dy, 0));
+  for (let i = h; i <= h + FLAT_STEPS && i < stairs; i++) {
+    const s = stepAt(start, dir, i, turns);
+    for (let dy = 0; dy <= STAIR_HEADROOM; dy++) out.push(s.offset(0, dy, 0));
+  }
+  return out;
+}
+
+/** A floor's room that opens into a big cave: where, and the room's own space. */
+type OpenRoom = { level: number; hub: Vec3; holes: Pos[]; space: Vec3[] };
+
+/**
+ * The rooms it has dug that still open into a big cave. Every floor's, not
+ * only the one it works on: its stairs cross each room, so every trip
+ * passes them. A sleeve never dug counts as rock, also where a cave is.
+ */
+export function openRooms(rec: MineRecord, own: Set<string>): OpenRoom[] {
+  const out: OpenRoom[] = [];
+  for (let level = 0; level <= rec.level && hubStep(level) < rec.stairs; level++) {
+    if (level === rec.level && rec.roomsDone < level) continue; // not dug yet
+    const { space, around } = roomOpenings(rec, level, own);
+    const holes = around.length > 0 ? openingsToPlug(around, own, (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null) : [];
+    if (holes.length > 0) out.push({ level, hub: stepAt(rec.start, rec.direction, hubStep(level), rec.turns), holes, space });
+  }
+  return out;
+}
+
+/** A floor's room's space, and the open cells round it that aren't its own. */
+function roomOpenings(rec: MineRecord, level: number, own: Set<string>): { space: Vec3[]; around: Pos[] } {
   const open = (p: Pos): boolean => {
     const b = bot.blockAt(new Vec3(p.x, p.y, p.z));
-    return b !== null && b.boundingBox === "empty" && !/water|lava|torch/.test(b.name);
+    return b !== null && b.boundingBox === "empty" && !/water|lava|torch|_sign$/.test(b.name);
   };
-  const own = new Set<string>([...floorsAsDug(rec), ...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk, ...room].map((c) => c.toString()));
+  const space = roomSpace(rec.start, rec.direction, rec.stairs, level, rec.turns);
+  return { space, around: caveOpenings(space, new Set([...own, ...space.map((c) => c.toString())]), open) };
+}
+
+/** Its own cells, for what a room opens into: the stairs, the rooms, the sleeves really dug, and the ore it mined. */
+export function ownCellsForRooms(rec: MineRecord): Set<string> {
+  const own = new Set<string>([...floorsAsDug(rec), ...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk].map((c) => c.toString()));
   for (const k of minedOre) own.add(k);
-  const holes = bigCaveOpenings(caveOpenings(room, own, open), own);
-  if (holes.length === 0) return 0;
-  return plugFromInside(holes, room, `my ${floorName(level)}'s room opens into a cave (${holes.length} openings)`);
+  return own;
+}
+
+/**
+ * Every room it has dug closed off from the caves beside it, standing in
+ * the room: mobs come in from there, and running from one can end over a
+ * drop. Blocks for it are only ever fetched from its chests: no digging
+ * beside an open cave.
+ */
+async function sealRooms(): Promise<void> {
+  for (let go = 0; go < 2; go++) {
+    const rec = mineRecord();
+    if (!rec || !bot.entity || isCommandCancelled()) return;
+    const own = ownCellsForRooms(rec);
+    const rooms = openRooms(rec, own);
+    if (rooms.length === 0) return;
+    for (const r of rooms) {
+      if (isCommandCancelled()) return;
+      await stockStairsFillers(r.holes.length + ROOM_SUPPORTS, { dig: false });
+      if (isCommandCancelled()) return;
+      if (!(await goToStep(r.hub)).ok) continue;
+      await plugFromInside(r.holes, r.space, `my ${floorName(r.level)}'s room opens into a cave (${r.holes.length} openings)`, own);
+    }
+  }
+}
+// Blocks for supports, beyond a room's openings
+const ROOM_SUPPORTS = 8;
+
+/**
+ * The rooms closed first: null when they are, else why it doesn't mine on.
+ * It doesn't stay down there beside an open cave, but goes up.
+ */
+async function roomsClosed(): Promise<ActionResult | null> {
+  await sealRooms();
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  const rec = mineRecord();
+  const left = rec ? openRooms(rec, ownCellsForRooms(rec)) : [];
+  if (left.length === 0) return null;
+  const r = left[0]!;
+  const where = r.holes[0]!;
+  console.log(`Mine: the ${floorName(r.level)}'s room is still open to a cave in ${r.holes.length} place(s), the first at (${where.x}, ${where.y}, ${where.z}); up till it can be closed.`);
+  await upFromTheMine();
+  return fail("refused", `my mine's ${floorName(r.level)} is open to a cave (${r.holes.length} openings); no mining there till I've closed it`);
 }
 
 // Health under this, or a hostile mob this near: no more sealing this time
 const SEAL_HEALTH = 14;
 const SEAL_MOB_RANGE = 12;
+// A room is closed from right inside it, a few blocks that keep the mobs out:
+// only a mob at arm's length or being badly hurt puts that off
+const ROOM_SEAL_HEALTH = 10;
+const ROOM_SEAL_MOB_RANGE = 4;
+// How far from an opening it can stand to plug it
+const PLUG_REACH = 4.5;
+
+/**
+ * Where to stand in its own tunnels to plug an opening: the column beside
+ * it, else the nearest one in reach (a furnace or a chest may stand beside
+ * it). Never in the opening's own column, nor where it can't stand
+ * (`standable`). `columns`: "x,z" of its cells to their floor's y. Pure.
+ */
+export function plugStands(hole: Pos, columns: Map<string, number>, standable: (p: Pos) => boolean): Vec3[] {
+  const out: { at: Vec3; beside: boolean; d: number }[] = [];
+  for (let dx = -4; dx <= 4; dx++) {
+    for (let dz = -4; dz <= 4; dz++) {
+      if (dx === 0 && dz === 0) continue;
+      const y = columns.get(`${hole.x + dx},${hole.z + dz}`);
+      if (y === undefined) continue;
+      const at = new Vec3(hole.x + dx, y, hole.z + dz);
+      const d = Math.hypot(dx, dz, hole.y + 0.5 - (y + 1.62));
+      if (d <= PLUG_REACH && standable(at)) out.push({ at, beside: Math.abs(dx) + Math.abs(dz) === 1, d });
+    }
+  }
+  return out.sort((a, b) => Number(b.beside) - Number(a.beside) || a.d - b.d).map((s) => s.at);
+}
 
 /**
  * Plugs cave openings standing in its own tunnel beside each one, never out
  * in the cave (game test: sealing a mineshaft cavern's openings it walked
  * out among the mobs and a zombie killed it); stops while hurt or with a
  * hostile mob near. Each plug is remembered (put back if broken). How many.
+ * `roomOwn`: closing a room, these are its own cells (no support goes in
+ * one), and its blocks are stocked already.
  */
-async function plugFromInside(holes: Pos[], ownCells: Vec3[], why: string): Promise<number> {
+async function plugFromInside(holes: Pos[], ownCells: Vec3[], why: string, roomOwn?: Set<string>): Promise<number> {
   const { getPriorityTargets } = await import("../actions/combat");
   const columns = new Map<string, number>(); // (x,z) of its cells -> their floor y
   for (const c of ownCells) {
@@ -1370,7 +1507,13 @@ async function plugFromInside(holes: Pos[], ownCells: Vec3[], why: string): Prom
     columns.set(k, Math.min(columns.get(k) ?? c.y, c.y));
   }
   // Enough to plug them all with first (game test: "nothing to fill the hole" after 5)
-  await stockStairsFillers(holes.length);
+  if (!roomOwn) await stockStairsFillers(holes.length, { dig: false, far: false });
+  const standable = (p: Pos): boolean => {
+    const b = (dy: number) => bot.blockAt(new Vec3(p.x, p.y + dy, p.z))?.boundingBox;
+    return b(0) === "empty" && b(1) === "empty" && b(-1) === "block";
+  };
+  const ownSet = new Set([...(roomOwn ?? []), ...ownCells.map((c) => c.toString())]);
+  const keepClear = roomOwn ? (p: Vec3): boolean => ownSet.has(p.toString()) : (): boolean => false;
   // Nothing to plug with: no walking from opening to opening for nothing
   if (!CAVE_FILL.some((n) => bot.inventory.items().some((i) => i.name === n))) {
     console.log(`Mine: ${why}; nothing to plug them with, so they wait.`);
@@ -1383,21 +1526,15 @@ async function plugFromInside(holes: Pos[], ownCells: Vec3[], why: string): Prom
   const sorted = [...holes].sort((a, b) => bot.entity.position.distanceTo(new Vec3(a.x, a.y, a.z)) - bot.entity.position.distanceTo(new Vec3(b.x, b.y, b.z)));
   for (const h of sorted) {
     if (isCommandCancelled()) break;
-    if ((bot.health ?? 20) < SEAL_HEALTH || getPriorityTargets(SEAL_MOB_RANGE).length > 0) {
+    if ((bot.health ?? 20) < (roomOwn ? ROOM_SEAL_HEALTH : SEAL_HEALTH) || getPriorityTargets(roomOwn ? ROOM_SEAL_MOB_RANGE : SEAL_MOB_RANGE).length > 0) {
       console.log("Mine: mobs near or hurt; the rest of the cave openings wait.");
       break;
     }
     const hole = new Vec3(h.x, h.y, h.z);
-    // A column of its own tunnel beside the opening, to stand in
+    // A column of its own tunnel by the opening, to stand in
     // (never the column right over or under it: over a hole in the floor it'd fall in)
-    const stand = SIX.filter((d) => d.y === 0).map((d) => ({ x: h.x + d.x, z: h.z + d.z }))
-      .map((p) => (columns.has(`${p.x},${p.z}`) ? new Vec3(p.x, columns.get(`${p.x},${p.z}`)!, p.z) : null))
-      .find((p): p is Vec3 => p !== null) ?? null;
+    const stand = plugStands(h, columns, standable).find((p) => !unreachable.has(p.toString()));
     if (!stand) {
-      skipped++;
-      continue;
-    }
-    if (unreachable.has(stand.toString())) {
       skipped++;
       continue;
     }
@@ -1406,11 +1543,11 @@ async function plugFromInside(holes: Pos[], ownCells: Vec3[], why: string): Prom
       skipped++;
       continue;
     }
-    if (bot.entity.position.offset(0, 1.62, 0).distanceTo(hole.offset(0.5, 0.5, 0.5)) > 4.5) {
+    if (bot.entity.position.offset(0, 1.62, 0).distanceTo(hole.offset(0.5, 0.5, 0.5)) > PLUG_REACH) {
       skipped++;
       continue;
     }
-    if (await ensureBlock(hole, () => false, CAVE_FILL)) placed.push({ x: hole.x, y: hole.y, z: hole.z });
+    if (await ensureBlock(hole, keepClear, CAVE_FILL)) placed.push({ x: hole.x, y: hole.y, z: hole.z });
   }
   console.log(`Mine: ${why}; plugged ${placed.length} of ${holes.length} from inside${skipped ? ` (${skipped} out of reach from my tunnels)` : ""}.`);
   const rec = mineRecord();
@@ -1876,7 +2013,7 @@ async function sealSprings(): Promise<number> {
   const sources = bot.findBlocks({ matching: [id], maxDistance: SPRING_LOOK, count: 128 }).filter(isSource);
   const springs = loneSprings(sources, isSource).slice(0, 4);
   if (springs.length === 0) return 0;
-  await stockStairsFillers(springs.length);
+  await stockStairsFillers(springs.length, { dig: false, far: false });
   let sealed = 0;
   for (const p of springs) {
     if (isCommandCancelled() || hurtInTheMine()) break;
@@ -1894,6 +2031,8 @@ async function sealSprings(): Promise<number> {
  * tunnels uncovered mined.
  */
 export async function lookAfterFloors(): Promise<void> {
+  await sealRooms();
+  if (isCommandCancelled()) return;
   await recheckCavePlugs();
   if (isCommandCancelled()) return;
   await sealPokeCaves();
@@ -2073,7 +2212,10 @@ async function mendNewStep(i: number): Promise<void> {
   const walkSet = new Set(walk.map((c) => c.toString()));
   const holes = shellHoles(rec, i, walkSet, tunnels);
   if (holes.length === 0) return;
+  const here = bot.entity.position.clone();
   await stockStairsFillers(holes.length);
+  // Gone for blocks: back to where it was working
+  if (bot.entity.position.distanceTo(here) > 2 && !(await goToStep(here.floored())).ok) return;
   const filled = await fillFromSolid(holes, (p) => walkSet.has(p.toString()) || tunnels.has(p.toString()));
   console.log(`Mine: step ${i} closed in (${filled} of ${holes.length} open blocks of floor, wall or roof filled).`);
 }
@@ -2150,36 +2292,101 @@ function allShellHoles(rec: StairsRec, walk: Set<string>, tunnels: Set<string>):
 // Blocks it carries beyond the holes it's about to fill (supports over a cave)
 const STAIRS_FILLER_SPARE = 16;
 
+// What it builds its stairs, floors and plugs with, and how much of it a
+// mining trip starts with: enough for the stairs through a big cave
+const BUILD_FILL = ["cobblestone", "cobbled_deepslate", "dirt", "coarse_dirt", "netherrack"];
+export const TRIP_BLOCKS = 128;
+const blocksCarried = (): number => carried(BUILD_FILL);
+// What it digs out of a sleeve at least, once it's short
+const SLEEVE_BLOCKS = 64;
+// A floor's chest this near is on the way
+const CHEST_ON_THE_WAY = 16;
+// Already fetching blocks: digging for them doesn't start another round
+let stocking = false;
+
+/** True when it's up by the top of its mine's stairs, not down in it. */
+const upTop = (rec: MineRecord | null): boolean => rec !== null && bot.entity.position.y > rec.start.y - 3;
+
 /**
- * Enough to build with for `holes` blocks of its stairs: from its chests
- * when it's at home (room made first), else stone from the walls round it
- * (never its stairs' or shelter's: collecting skips what's protected).
+ * Enough to build with for `holes` blocks (TRIP_BLOCKS at most: the rest is
+ * for another time): from its chests when one is near, else stone out of
+ * its own next sleeve (`dig`), else its chests wherever they are, up its
+ * stairs (`far`). Never stone it sees: from its tunnels that's down in a
+ * cave, or the walls that keep one out. Work that can wait (pokeholes'
+ * caves, springs) goes nowhere for blocks. True when it has enough.
  */
-async function stockStairsFillers(holes: number): Promise<void> {
-  if (holes === 0) return;
-  const FILL = ["cobblestone", "cobbled_deepslate", "dirt", "coarse_dirt", "netherrack"];
-  const have = (): number => bot.inventory.items().filter((i) => FILL.includes(i.name)).reduce((n, i) => n + i.count, 0);
-  const want = holes + STAIRS_FILLER_SPARE;
-  if (have() >= holes) return;
+async function stockStairsFillers(holes: number, { dig = true, far = true } = {}): Promise<boolean> {
+  const need = Math.min(holes, TRIP_BLOCKS);
+  const enough = (): boolean => blocksCarried() >= need;
+  if (holes === 0 || enough()) return true;
+  if (stocking) return false;
+  stocking = true;
+  try {
+    // A good load at once, not a trip for every step of its stairs
+    const load = need + STAIRS_FILLER_SPARE;
+    await blocksFromChests(Math.max(load, TRIP_BLOCKS), true);
+    if (dig && !enough() && !isCommandCancelled()) await stoneFromMySleeves(Math.max(load, SLEEVE_BLOCKS));
+    if (far && !enough() && !isCommandCancelled()) await blocksFromChests(Math.max(load, TRIP_BLOCKS), false);
+    // Up by its shelter with none stored (a new world): the rock it sees there
+    if (!enough() && !isCommandCancelled() && upTop(mineRecord())) await collectBlock("stone", load - blocksCarried(), ORE_REACH, { seenOnly: true });
+    if (!enough()) console.log(`Mine: ${need} blocks needed to build with, and I have ${blocksCarried()}.`);
+    return enough();
+  } finally {
+    stocking = false;
+  }
+}
+
+/** Cobblestone out of its own chests till it carries `want` blocks to build with; `near`: only from one that's close. */
+async function blocksFromChests(want: number, near: boolean): Promise<void> {
+  if (blocksCarried() >= want) return;
+  const { chooseChest, takeItems } = await import("../actions/storage");
+  const chest = await chooseChest((c) => (c["cobblestone"] ?? 0) > 0, true);
+  if (!chest) return;
   const rec = mineRecord();
-  const upTop = rec !== null && bot.entity.position.y > rec.start.y - 3;
-  if (upTop) {
-    const { storedNear, takeItems } = await import("../actions/storage");
-    if (storedNear("cobblestone") > 0) {
-      const { makeRoom } = await import("../actions/overflow");
-      await makeRoom("take cobblestone for my stairs", ["cobblestone"]);
-      await takeItems([{ name: "cobblestone", count: want - have() }], true);
+  const atHome = rec !== null && chest.position.y > rec.start.y - 3;
+  const isNear = atHome ? upTop(rec) : chest.position.distanceTo(bot.entity.position) <= CHEST_ON_THE_WAY;
+  if (near && !isNear) return;
+  // Home is up its stairs
+  if (atHome && !upTop(rec) && !(await climbMineStairs())) return;
+  if (isCommandCancelled()) return;
+  const { makeRoom } = await import("../actions/overflow");
+  await makeRoom("take cobblestone to build with", BUILD_FILL);
+  const before = blocksCarried();
+  await pathing.withRules({ digCost: 100 }, () => takeItems([{ name: "cobblestone", count: want - before }], true));
+  if (blocksCarried() > before) console.log(`Mine: took ${blocksCarried() - before} cobblestone from my chest at ${chest.position} to build with.`);
+}
+
+/**
+ * Stone to build with out of its deepest floor's next sleeve, till it
+ * carries `want` blocks: rock it would dig anyway, from inside its own
+ * tunnel, stopping at a cave. Not on a floor that isn't dug or closed off.
+ */
+async function stoneFromMySleeves(want: number): Promise<void> {
+  const rec = mineRecord();
+  const h = rec ? hubStep(rec.level) : 0;
+  if (!rec || h >= rec.stairs || rec.roomsDone < rec.level || openRooms(rec, ownCellsForRooms(rec)).length > 0) return;
+  const hub = stepAt(rec.start, rec.direction, h, rec.turns);
+  const arrive = dirAt(rec.direction, h, rec.turns);
+  const before = blocksCarried();
+  let arms = rec.arms;
+  for (const arm of ARMS) {
+    const way = armDirection(arm, arrive);
+    const base = sleeveBase(hub, arrive, arm);
+    while (!sleeveFinished(arms[arm]) && blocksCarried() < want && !hurtInTheMine() && !isCommandCancelled()) {
+      const from = arms[arm].dug;
+      const end = base.plus(STEP[way].scaled(from));
+      if (!(await goToStep(end)).ok) break;
+      const length = Math.min(CHUNK, ARM_LENGTH - from);
+      const all = await digStraightTunnel(way, length, end, 1, SLEEVE_HEIGHT, caveHooks("sleeve", way, SLEEVE_HEIGHT));
+      const got = all ? length : tunnelColumns();
+      if (got === 0) break;
+      arms = { ...arms, [arm]: armAfterStretch(arms[arm], from + got, !all && tunnelStopReason() === "cave") };
+      const now = mineRecord() ?? rec;
+      await saveMine(now.start, now.direction, now.stairs, now.branches, now.bottom, { level: now.level, arms, deepest: now.deepest });
+      if (!all) break;
     }
   }
-  if (have() < holes) {
-    // Stone, and deepslate down where there's no stone (it drops cobbled deepslate)
-    let got = 0;
-    for (const rock of ["stone", "deepslate"]) {
-      if (have() >= holes || isCommandCancelled()) break;
-      got += await collectBlock(rock, want - have(), ORE_REACH, { seenOnly: true });
-    }
-    console.log(`Mine: ${holes} open blocks in my stairs; took ${got} stone or deepslate to build them with.`);
-  }
+  if (blocksCarried() > before) console.log(`Mine: dug ${blocksCarried() - before} blocks to build with out of my ${floorName(rec.level)}'s next sleeve.`);
 }
 
 async function saveMine(start: Pos, direction: DirectionType, stairs: number, branches: number, bottom: Vec3 | null, levels?: { level: number; arms: Arms; deepest: boolean; turns?: Turn[]; tried?: Record<string, DirectionType[]>; seals?: Pos[]; cavePlugs?: Pos[]; exhausted?: boolean; sidesDone?: number; roomsDone?: number }): Promise<void> {
@@ -2744,6 +2951,9 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number): Promise<Ac
   if (still().length === 0) return ok();
   const stillNames = (): string => still().map((w) => w.item.replace(/_/g, " ")).join(" or ");
 
+  // Enough blocks for the trip, taken while it's by its chests
+  if (upTop(mineRecord())) await blocksFromChests(TRIP_BLOCKS, true);
+  if (isCommandCancelled()) return fail("aborted", "stopped");
   // Its stairs whole first, floor, walls and roof (owner: "the stairs must be
   // ensured as hell; the most important thing in this mine"): a second go
   // after getting more to build with, then no mining below open stairs
@@ -2759,6 +2969,9 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number): Promise<Ac
     await withScaffoldingTakenDown(() => paveSteps(true));
     if (isCommandCancelled()) return fail("aborted", "stopped");
   }
+  // Then every room they cross closed off from the caves beside it
+  const stillOpen = await roomsClosed();
+  if (stillOpen) return stillOpen;
   await lookAfterFloors(); // ways in from outside blocked, leftovers out, uncovered ore mined
   leftSaid = new Set(); // ore it can't mine yet: said again on this trip
   let refilled = false; // once a trip: stone from the walls when it has nothing to build with
@@ -2857,12 +3070,21 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number): Promise<Ac
       if (isCommandCancelled()) return fail("aborted", "stopped");
       await saveMine(start, dir, Math.max(recNow.stairs, hubStep(level) + 1), recNow.branches, recNow.bottom, { level, arms, deepest: recNow.deepest, roomsDone: level });
     }
+    // Closed off from the caves beside it before anything else is done in it
+    // (its own check, never the furniture's: cut off there, it's made again
+    // on the next pass)
+    const openRoom = await roomsClosed();
+    if (openRoom) return openRoom;
     // Its crafting table, furnace, chest and sign in its room
     if (Date.now() >= (furnishNext.get(level) ?? 0)) {
       furnishNext.set(level, Infinity);
-      if (!(await furnishFloor(hub, arrive, level))) furnishNext.set(level, Date.now() + FURNISH_AGAIN_MS);
-      if (isCommandCancelled()) return fail("aborted", "stopped");
-      await sealRoomCaves(hub, arrive, level);
+      if (!(await furnishFloor(hub, arrive, level))) furnishNext.set(level, isCommandCancelled() ? 0 : Date.now() + FURNISH_AGAIN_MS); // cut off: on the next pass
+      // The small air pockets beside the room stay open; their ore is mined
+      const recRoom = mineRecord();
+      if (recRoom) {
+        const own = ownCellsForRooms(recRoom);
+        bigCaveOpenings(roomOpenings(recRoom, level, own).around, own);
+      }
       if (isCommandCancelled()) return fail("aborted", "stopped");
     }
     // The floor's sleeves go by the way its stairs came in (owner's plan)
@@ -2876,7 +3098,8 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number): Promise<Ac
         const r = await digPokesAt(base, way, k, arms[arm].dug);
         if (r === "no_tool") return fail("no_tool", "my pickaxe wore out in the mine");
         if (r === "stopped") return fail("aborted", "stopped");
-        arms = { ...arms, [arm]: armPokedAt(arms[arm], k) };
+        // (the other sleeves as saved: one may have been dug for blocks)
+        arms = { ...(mineRecord()?.arms ?? arms), [arm]: armPokedAt(arms[arm], k) };
         await saveMine(start, dir, Math.max(rec.stairs, hubStep(level) + 1), rec.branches, rec.bottom, { level, arms, deepest: rec.deepest });
         if (r === "hurt") return leaveHurt();
       }
@@ -2918,13 +3141,13 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number): Promise<Ac
     const got = dug ? length : stop === "cave" ? tunnelColumns() : 0;
     if (stop === "no_tool") return fail("no_tool", "my pickaxe wore out in the mine");
     if (isCommandCancelled()) return fail("aborted", "stopped");
-    // Nothing to build a floor or a plug with: stone from the tunnel walls,
-    // then this tunnel again (not given up for want of a few blocks)
+    // Nothing to build a floor or a plug with: more blocks fetched, then
+    // this tunnel again (not given up for want of a few blocks)
     if (stop === "no_filler" && !refilled) {
       refilled = true;
-      const got = await collectBlock("stone", 16, ORE_REACH, { seenOnly: true });
-      console.log(`Mine: out of blocks to build with; took ${got} stone from the walls.`);
-      if (got > 0) continue;
+      console.log("Mine: out of blocks to build with; getting more.");
+      if (await stockStairsFillers(STAIRS_FILLER_SPARE)) continue;
+      if (isCommandCancelled()) return fail("aborted", "stopped");
     }
     // Its pokeholes wait for the whole sleeve (owner, 2026-11-28)
     arms = { ...arms, [arm]: dug ? armAfterStretch(arms[arm], arms[arm].dug + length, false) : armAfterStretch(arms[arm], arms[arm].dug + got, true) };
@@ -2982,12 +3205,11 @@ export async function mendMineFloors(): Promise<void> {
 async function mendFloor(hub: Vec3, arrive: DirectionType, level: number, side: boolean): Promise<void> {
   const rec = mineRecord();
   // As far as it has dug (never the plan beyond: a planned sleeve over a lake)
-  const dugTo = rec && level === rec.level
-    ? Object.fromEntries(ARMS.map((a) => [a, rec.arms[a].dug]))
-    : Object.fromEntries(ARMS.map((a) => [a, openRun(sleeveBase(hub, arrive, a), armDirection(a, arrive))]));
+  if (!rec) return;
+  const stairs = stairSpace(rec);
+  const dugTo = sleevesDug(rec, level, stairs);
   const open = floorCells(hub, arrive, level, side, dugTo);
   const openSet = new Set(open.map((c) => c.toString()));
-  const stairs = rec ? new Set(mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk.map((c) => c.toString())) : new Set<string>();
   const here = bot.entity.position;
   const { isHoleBlock, ensureBlock } = await import("../actions/digging");
   const keepClear = (p: Vec3): boolean => openSet.has(p.toString()) || stairs.has(p.toString());
@@ -3333,6 +3555,16 @@ export function liquidAtStep(s: Pos, look: (x: number, y: number, z: number) => 
 /** The live check. */
 const stepLiquid = (s: Vec3): string | null => liquidAtStep(s, (x, y, z) => bot.blockAt(new Vec3(x, y, z))?.name ?? null);
 
+// Blocks for supports, beyond a step's own openings
+const STEP_SUPPORTS = 6;
+
+/** How many of step `i`'s floor, wall and roof blocks are open before it's dug: a cave it goes through. */
+function stepOpenings(rec: MineRecord, i: number): number {
+  const next = { ...rec, stairs: i + 1 };
+  const walk = new Set(mineStairCells(next.start, next.direction, next.stairs, next.level, next.turns, next.sideFrom).walk.map((c) => c.toString()));
+  return shellHoles(next, i, walk, hubTunnelCells(next.start, next.direction, next.stairs, next.level, next.turns, next.sideFrom)).length;
+}
+
 /**
  * Digs the mine's stairs on down to step `to` (a step at a time, from where
  * they end now), remembering each one. A blocked step stops it.
@@ -3344,8 +3576,23 @@ async function digStairsTo(rec: MineRecord, to: number): Promise<ActionResult> {
   const atTop = await goToStep(top);
   // Not there (a walk that failed, a stop): try again next trip; never "as deep as it goes"
   if (!atTop.ok) return fail(atTop.reason === "aborted" ? "aborted" : "unreachable", atTop.detail);
+  // Blocks for a step through a cave, floor, walls, roof and supports, before
+  // it's dug: never left half built to go and look for more. False when it
+  // can't get even `least`, or back to the step
+  const blocksFor = async (i: number, least: number, spare: number): Promise<boolean> => {
+    if (blocksCarried() >= least + spare) return true;
+    console.log(`Mine: step ${i} of my stairs takes ${least} blocks or more and I have ${blocksCarried()}; getting more first.`);
+    await stockStairsFillers(least + spare);
+    return blocksCarried() >= least && !isCommandCancelled() && (await goToStep(stepAt(start, dir, i - 1, rec.turns))).ok;
+  };
+  const noBlocks = (): ActionResult => (isCommandCancelled() ? fail("aborted", "stopped") : fail("missing_items", "not enough blocks to build the stairs with through a cave"));
+  let refilled = false;
   for (let i = from; i <= to; i++) {
     if (isCommandCancelled()) return fail("aborted", "stopped");
+    const open = stepOpenings(rec, i);
+    // (the first flight goes on without: it has no sleeves, and maybe no
+    // chests, to get blocks from, and what it digs on the way is more)
+    if (open > 0 && !(await blocksFor(i, open, STEP_SUPPORTS)) && (i > hubStep(0) || isCommandCancelled())) return noBlocks();
     // Water or lava at this step: a blocker for its stairs, never plugged and
     // dug past (owner: turn at water; plugged, its deepest stairs ran
     // through a flooded cave and it kept ending up under water)
@@ -3355,7 +3602,12 @@ async function digStairsTo(rec: MineRecord, to: number): Promise<ActionResult> {
       if (isCommandCancelled()) return fail("aborted", "stopped");
       const why = tunnelStopReason();
       if (why === "no_tool") return fail("no_tool", "my pickaxe wore out digging the stairs");
-      if (why === "no_filler") return fail("missing_items", "nothing to build the stairs' floor with over a cave");
+      if (why === "no_filler") {
+        if (refilled || !(await blocksFor(i, 1, STAIRS_FILLER_SPARE))) return noBlocks();
+        refilled = true;
+        i--; // the same step again
+        continue;
+      }
       // Only a real blocker means the stairs go no deeper
       if (why === "blocked" || why === "drop") return fail("refused", why === "drop" ? "a drop I can't build a floor over" : "water or lava I couldn't plug, or something built");
       return fail("unreachable", "the stairs stopped (I'll try again)");
