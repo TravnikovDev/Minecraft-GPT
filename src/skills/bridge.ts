@@ -29,7 +29,8 @@ export const SWIMS_WANTED = 2;
 // (owner, 2026-11-28: "it doesn't want to build a bridge? It's supposed to
 // want": 12 left a 13-wide river swum across every day; wide rivers too)
 export const MAX_SPAN = 48;
-export const TORCH_EVERY = 6;
+// (every 12 along the deck: light 8 or more on every block of it)
+export const TORCH_EVERY = 12;
 // How far round where it swam it looks for the narrowest crossing
 const SEARCH = 12;
 // Swims closer together than this are one swim

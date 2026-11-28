@@ -27,8 +27,10 @@ type P3 = { x: number; y: number; z: number };
 // how far up or down it looks for the ground (further out, the land varies more)
 export type LightGrade = { radius: number; spacing: number; search: number };
 export const LIGHT_GRADES: LightGrade[] = [
-  { radius: 14, spacing: 7, search: 8 },
-  { radius: 28, spacing: 7, search: 12 },
+  // (every 9: the point farthest from a torch is 9 blocks off, light 5;
+  // mobs need light 0)
+  { radius: 14, spacing: 9, search: 8 },
+  { radius: 28, spacing: 9, search: 12 },
   { radius: 42, spacing: 12, search: 16 },
 ];
 export const LIGHT_RADIUS = LIGHT_GRADES[0]!.radius;

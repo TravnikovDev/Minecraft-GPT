@@ -60,10 +60,11 @@ test("wide rivers get a bridge too (up to 48 blocks of water); a far bank 2 bloc
   expect(planCrossing({ x: 12, y: 63, z: 0 }, river(5, { bankY: 63 }))!.start.y).toBe(62);
 });
 
-test("torches on the outer column: both ends and every 6 blocks", () => {
+test("torches on the outer column: both ends and every 12 blocks", () => {
   const plan = { start: { x: 10, y: 62, z: 0 }, step: { dx: 1, dz: 0 }, side: { dx: 0, dz: 1 }, span: 12 };
   const t = torchCells(plan);
-  expect(t.map((c: any) => c.x)).toEqual([10, 16, 21]);
+  expect(t.map((c: any) => c.x)).toEqual([10, 21]);
+  expect(torchCells({ ...plan, span: 30 }).map((c: any) => c.x)).toEqual([10, 22, 34, 39]);
   for (const c of t) {
     expect(c.z).toBe(1);
     expect(c.y).toBe(63);

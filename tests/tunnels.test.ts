@@ -171,20 +171,20 @@ test("a tunnel never breaks something built, and stops at lava", async () => {
   expect(dug).not.toContain(key({ x: 3, y: 57, z: 0 }));
 });
 
-test("a torch every 7 blocks along the whole route, on a side wall", async () => {
+test("a torch every 14 blocks along the whole route (light 5 or more everywhere), on a side wall", async () => {
   items = [{ name: "torch", count: 64 }];
   fake.entity.position = new Vec3(0.5, 60, 0.5);
   // 15 diagonal steps (east, down to y=46), then 6 straight steps south
   expect(await digging.tunnelTo(new Vec3(14, 46, 7), "diamond ore")).toBe(true);
-  expect(torches.map((t) => t.at)).toEqual([key({ x: 6, y: 56, z: 0 }), key({ x: 13, y: 49, z: 0 }), key({ x: 14, y: 47, z: 6 })]);
+  expect(torches.map((t) => t.at)).toEqual([key({ x: 13, y: 49, z: 0 })]);
   // Diagonal part goes east: its torches hang on the north wall. Straight part goes south: on the west wall.
-  expect(torches.map((t) => t.wall)).toEqual([key({ x: 6, y: 56, z: -1 }), key({ x: 13, y: 49, z: -1 }), key({ x: 13, y: 47, z: 6 })]);
+  expect(torches.map((t) => t.wall)).toEqual([key({ x: 13, y: 49, z: -1 })]);
 });
 
 test("with no torches it crafts them from the coal and sticks it carries", async () => {
   items = [{ name: "coal", count: 2 }, { name: "stick", count: 3 }];
   fake.entity.position = new Vec3(0.5, 60, 0.5);
-  expect(await digging.tunnelTo(new Vec3(8, 52, 0), "iron ore")).toBe(true);
+  expect(await digging.tunnelTo(new Vec3(16, 44, 0), "iron ore")).toBe(true);
   expect(torches.length).toBe(1);
   expect(items.find((i) => i.name === "torch")?.count).toBe(7); // crafted 8, placed 1
 });

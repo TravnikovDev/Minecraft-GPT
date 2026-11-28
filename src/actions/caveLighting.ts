@@ -15,7 +15,8 @@ import { bodyAtRest } from "../core/plugins";
 import { currentDimension } from "./perception";
 
 // No torch within this many blocks: dark here
-const TORCH_NEAR = 7;
+// (9: light 5 or more where it puts the next one; mobs need light 0)
+const TORCH_NEAR = 9;
 // Open cells in the 7 x 3 x 7 box round its feet that make it a cave (a
 // one-wide tunnel 7 long and 3 high has 21)
 const CAVE_OPEN_CELLS = 40;

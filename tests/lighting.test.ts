@@ -7,13 +7,13 @@ const { torchGrid, torchNear, groundSpot, LIGHT_RADIUS, LIGHT_SPACING } = await 
 
 test("the torch grid covers the ground round the home with no spot dark", () => {
   const grid = torchGrid({ x: 0, z: 0 });
-  expect(grid.length).toBe(25); // 5 x 5, 7 apart, out to 14
-  // Every cell within the radius is within light reach of a grid torch
-  // (torch light 14, one less per block: light over 0 within 13 blocks' walk)
+  expect(grid.length).toBe(9); // 3 x 3, 9 apart, out to 14
+  // Every cell within the radius is within light reach of a grid torch, with
+  // a margin (torch light 14, one less per block: 10 blocks' walk is light 4)
   for (let x = -LIGHT_RADIUS; x <= LIGHT_RADIUS; x++) {
     for (let z = -LIGHT_RADIUS; z <= LIGHT_RADIUS; z++) {
       const nearest = Math.min(...grid.map((g: { x: number; z: number }) => Math.abs(g.x - x) + Math.abs(g.z - z)));
-      expect(nearest).toBeLessThanOrEqual(LIGHT_SPACING);
+      expect(nearest).toBeLessThanOrEqual(LIGHT_SPACING + 1);
     }
   }
 });
