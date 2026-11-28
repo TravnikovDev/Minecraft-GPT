@@ -27,11 +27,11 @@ The project requires the following environment variables:
 - `OWNER_USERNAME` - The only player whose chat the bot obeys (required)
 - `AUTH` - `offline` (online-mode=false servers) or `microsoft`
 
-Everything the bot says goes through the Narrator (`src/core/narrator.ts`): `reply()` for answers to the owner (never dropped, back on the channel asked), `report()` for task outcomes, `chatter(text, topic)` for running commentary (the newest per topic wins; dropped when the task ends). Don't add `bot.chat` calls (the boundary check counts them and only lets that go down). Memory is `db.json` schema v2 (`src/managers/migrate.ts`, `persistenceManager.ts`); tests use a throwaway file (`tests/setup.ts`). Perception reads are in `src/actions/perception.ts`; keep-out areas in `src/core/forbidden.ts`.
+Everything the bot says goes through the Narrator (`src/core/narrator.ts`): `reply()` for answers to the owner (never dropped, back on the channel asked), `report()` for task outcomes, `chatter(text, topic)` for running commentary (the newest per topic wins; dropped when the task ends). Don't add `bot.chat` calls (the boundary check counts them and only lets that go down). Memory is one file per world, `worlds/<world id>.json` next to `db.json` (schema v2; `src/managers/migrate.ts`, `persistenceManager.ts`): the world is known from the login, and nothing is saved before it. Tests use a throwaway file (`tests/setup.ts`). Perception reads are in `src/actions/perception.ts`; keep-out areas in `src/core/forbidden.ts`.
 
 Game-changing calls go through `src/core/`: `core/primitives.ts` (walk, break, place, equip, craft, use, ride...) and `core/containers.ts` (chests, furnaces) check the world afterwards and return an `ActionResult` with a typed reason (`core/result.ts`); use `describeFailure` for chat. Never call `bot.dig`, `bot.placeBlock`, `bot.equip`... from actions or commands (the boundary check only lets that count go down). Untested in-game work is listed in `docs/testing-backlog.md`.
 
-All settings are validated by the Zod schema in `src/config/env.ts`; the bot exits with a clear message when one is missing or invalid. Chat goes through `src/managers/chatGateway.ts`: non-owner messages are ignored, and `stop`, `come`, `follow me` and `status` are handled in code without an LLM call. Real-game test steps live in `docs/real-game-checklist.md`.
+All settings are validated by the Zod schema in `src/config/env.ts`; the bot exits with a clear message when one is missing or invalid. Chat goes through `src/managers/chatGateway.ts`: non-owner messages are ignored, and `stop`, `come`, `follow me`, `status`, where it is, coordinates to walk to, and the questions about its diary, plan, job and spending are handled in code without an LLM call (`tryFastPath`). Real-game test steps live in `docs/real-game-checklist.md`.
 
 ## Code Style Guidelines
 - **Imports**: Group imports by source (internal/external). Use named imports for specific functions.
@@ -64,8 +64,9 @@ All settings are validated by the Zod schema in `src/config/env.ts`; the bot exi
 - `/src/managers/` - System components that coordinate functionality
   - `actionManager.ts` - Executes and coordinates bot actions
   - `aiManager.ts` - Handles communication with OpenAI APIs
-  - `botProgress.ts` - Tracks bot skills and capabilities
-  - `persistenceManager.ts` - Manages data persistence with LowDB
+  - `chatGateway.ts` - Owner chat in: the phrases answered in code, the rest to the model
+  - `persistenceManager.ts` - Manages data persistence with LowDB (one file per world)
+  - `stuckWatch.ts` - Notices a task making no progress: nudge, new route, give up
   - `toolManager.ts` - Defines and handles AI tool interactions
 - `/src/utils/` - Shared utility functions
   - `minecraftData.ts` - Game data references and access
@@ -85,15 +86,15 @@ Everything the bot does is a task in one arbiter (`src/core/arbiter.ts`), by pri
 2. Reflexes (creeper, drowning, combat) don't cancel tasks: they take the body's resources urgently (`src/core/leases.ts`), and the task waits at its next action. Upkeep (eating, armor) borrows the hands between actions.
 3. Reflex code runs inside `asReflex(name, ...)`; tasks never call `bot.*` directly (`core/primitives.ts` waits its turn for them).
 4. Idle chores are lowest-priority tasks (`src/core/chores.ts`); a task with no progress is nudged, replanned, then given up (`src/managers/stuckWatch.ts`).
-5. Its own life (`src/skills/curriculum.ts`) is on by default: joining, it greets the owner and waits 30 seconds for an order (`greetOwner`), then lives its own life; "stay with me" turns it off (`memory.autonomy`; `AUTONOMY=off` sets the default off, as the tests do). It proposes the next milestone (`src/skills/milestones.ts`) at bucket 5 and the night routine (`src/skills/shelter.ts`) at bucket 4.
+5. Its own life (`src/skills/curriculum.ts`) is on by default: joining, it greets the owner and waits 30 seconds for an order (`greetOwner`), then lives its own life; "stay with me" turns it off (`memory.autonomy`; `AUTONOMY=off` sets the default off, as the tests do). It proposes the next milestone (`src/skills/milestones.ts`) at bucket 5 and the night routine (`nightTask` in `src/skills/curriculum.ts`) at bucket 4.
 
 The day planner (Phase 7) is in `src/planner/`: the diary code writes (`diary.ts`, `diaryHooks.ts`), model spending and the monthly cap (`cost.ts`, `LLM_MONTHLY_CAP_USD`, `usage.json`), the goal vocabulary with its "possible now?" checks (`goals.ts`), the plan schema, validator and store (`plan.ts`), the planning call (`planner.ts`, Responses API with strict tools; never inside a task or reflex) and the step runner in B5 (`runner.ts`). Past Tier 1 the curriculum runs plan steps; with none, the next milestone is the fallback. A step or milestone that fails is kept with its exact reason (`failures.ts`) and asks for a new plan at once (`blocked`), so the model decides what to do about it; its own life waits those seconds (`thinkingItOver`). A job is counted by `failureKey(goal, args)` (no count, the same for a plan step and the fallback milestone); 3 real failures and it's off for the day, in the validator and the top-up; a wait (`isWait`: hurt, hungry, refused at night) is written down but never counted and never replanned for. Its own plans are capped at 20 an hour and paced over the month (`planningPaced`: 80% of the cap pro rata by day; chat keeps the rest). Once a game week the model writes its lessons again (`lessons.ts`, `memory.lessons`); every plan and the owner's chat read them. The budget is there to be used: plans think at medium effort and read all 30 day summaries and the last days' diary in full. A new goal is one entry in `GOALS` over a skill that exists (and a field in `StepSchema` if it has a new argument): `feasible` is checked when the plan is made and again at the start, `ready` only at the start where it stands (not ready: skipped, no failure); goals that work in the mine or need daylight are named in `names.ts`.
 
 Companion roles (Phase 8) are in `src/roles/`: the role model in world memory (`role.ts`), the B3 runner that proposes a shift only when there's work, pauses on "stop" and backs off on failures (`runner.ts`), and one file per job (`guard.ts`, `farmer.ts`, `miner.ts`, `hauler.ts`, `builder.ts`). Set by the Role command; `SERVER_AUTOMATION` / `SERVER_CHAT_SPACING_MS` are the server's rules (`src/config/serverProfile.ts`).
 
-The late game (Phase 9) is in `src/skills/endgame/`: milestones after diamonds (`milestones.ts`, tiers 4 and 5, `dimension: "any"`), pure geometry (`geometry.ts`), late-game memory and travel between dimensions (`state.ts`), and one module per stage (`portal.ts`, `nether.ts`, `pearls.ts`, `stronghold.ts`, `dragon.ts`). Milestones are gated by dimension (`milestoneHere`); deliberate waits call `holdPosition` (`managers/stuckWatch.ts`). Tests never call the model (`tests/setup.ts` sets the cap to $0).
+The late game (Phase 9) is in `src/skills/endgame/`: milestones after diamonds (`milestones.ts`, tiers 4 and 5, `dimension: "any"`), pure geometry (`geometry.ts`), late-game memory and travel between dimensions (`state.ts`), and one module per stage (`portal.ts`, `nether.ts`, `pearls.ts`, `stronghold.ts`, `dragon.ts`). A milestone's `done` must be something an earlier step can make true (the End portal is done when it's open, `endPortalOpened`; stepping through is the next milestone). A bow and arrows come first in tier 5: string and feathers are sources like any other (`skills/world.ts`; spiders are hunted in `skills/mobHunt.ts`). Milestones are gated by dimension (`milestoneHere`); deliberate waits call `holdPosition` (`managers/stuckWatch.ts`). Tests never call the model (`tests/setup.ts` sets the cap to $0).
 
-Getting an item goes through one planner, `acquire(item, n)` (`src/skills/acquire.ts`, sources in `src/skills/world.ts`); the `ensure*` helpers are thin wrappers over it and must not call each other. What the bot has right now (tool tiers, food, shelter, bed) is computed in `src/skills/capabilities.ts`, never cached. Command modules load `skills/curriculum` and other commands lazily (`await import(...)`): a static import closes a cycle through `commands/registry.ts`.
+Getting an item goes through one planner, `acquire(item, n, liveWorld)` (`src/skills/acquire.ts`, sources in `src/skills/world.ts`); the `ensure*` helpers are thin wrappers over it and must not call each other. What the bot has right now (tool tiers, food, shelter, bed) is computed in `src/skills/capabilities.ts`, never cached. Command modules load `skills/curriculum` and other commands lazily (`await import(...)`): a static import closes a cycle through `commands/registry.ts`.
 
 ## OpenAI Integration
 The bot communicates with OpenAI through:
@@ -132,10 +133,6 @@ bun run tsc
 4. **Unused Imports and Variables**
    - TypeScript flags unused imports and variables as errors
    - Remove unused code or use `// @ts-ignore` with explanatory comments if needed
-
-5. **Type-Safe Set Operations**
-   - The command queue uses a Set-like structure based on unique hash IDs
-   - Ensure proper type handling when working with `commandSet`
 
 ### Type Safety Best Practices
 
