@@ -120,7 +120,9 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
       if (result.ok) {
         failsInARow.delete(key);
       } else {
-        lastFailure = result;
+        // What it came short of goes with the failure (its failures are
+        // counted by that item too, whatever was being made)
+        lastFailure = result.item ? result : { ...result, item: m.name };
         const fails = (failsInARow.get(key) ?? 0) + 1;
         failsInARow.set(key, fails);
         if (fails >= FAILS_BEFORE_DEMOTION) {
@@ -133,7 +135,9 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
       }
     }
   }
-  return world.have(item) >= count ? ok() : fail("missing_items", `couldn't get ${count} ${item.replace(/_/g, " ")}`);
+  if (world.have(item) >= count) return ok();
+  const short = lastFailure && !lastFailure.ok ? lastFailure.item : undefined;
+  return fail("missing_items", `couldn't get ${count} ${item.replace(/_/g, " ")}`, short ?? item);
 }
 
 /** Set aside for this material only: no coal ore around says nothing about iron. */

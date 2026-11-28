@@ -727,3 +727,15 @@ test("a floor's chest niche is on no way through: not a room, sleeve or pokehole
     }
   }
 });
+
+test("a trip's result: all of it is done, part of it goes on, none of it is a failure; the missing item goes with it", async () => {
+  const { tripResult } = await import(`${ROOT}/src/skills/mine.ts`);
+  expect(tripResult([{ item: "raw_iron", asked: 9, got: 9 }])).toEqual({ ok: true, value: undefined });
+  expect(tripResult([{ item: "raw_iron", asked: 9, got: 12 }])).toMatchObject({ ok: true });
+  expect(tripResult([{ item: "raw_iron", asked: 9, got: 5 }])).toEqual({ ok: false, reason: "partial", detail: "5 of 9 raw iron so far", item: "raw_iron" });
+  expect(tripResult([{ item: "raw_iron", asked: 4, got: 0 }])).toMatchObject({ ok: false, reason: "missing_items", item: "raw_iron" });
+  // Two things wanted: the first still missing is the job's own. None of it
+  // is a failure even with some of the other; what it had enough of doesn't count
+  expect(tripResult([{ item: "raw_iron", asked: 10, got: 0 }, { item: "coal", asked: 12, got: 6 }])).toMatchObject({ reason: "missing_items", item: "raw_iron" });
+  expect(tripResult([{ item: "coal", asked: -2, got: 0 }, { item: "raw_iron", asked: 10, got: 3 }])).toMatchObject({ reason: "partial", item: "raw_iron", detail: "3 of 10 raw iron so far" });
+});

@@ -50,7 +50,8 @@ export async function minerShift(role: Role): Promise<Shift> {
   const { depositAt } = await import("../actions/storage");
   // Cobblestone stays with it when that's not the job (it builds with it)
   const stored = await depositAt(role.storage, (n) => LOOT.test(n) || (item === "cobblestone" && n === "cobblestone"), { cobblestone: 16, coal: 8 });
-  if (!mined.ok) return { result: fail(mined.reason, `no ${item.replace(/_/g, " ")} this trip: ${describeFailure(mined)}`), restMs: 2 * 60_000 };
+  // (a trip that brought part of it is a trip with ore: stored like any other)
+  if (!mined.ok && mined.reason !== "partial") return { result: fail(mined.reason, `no ${item.replace(/_/g, " ")} this trip: ${describeFailure(mined)}`), restMs: 2 * 60_000 };
   if (stored.problem) return { result: fail("refused", `I couldn't store the ore: ${stored.problem}`), restMs: 60_000 };
   return { result: ok(), restMs: 20_000, progress: true };
 }

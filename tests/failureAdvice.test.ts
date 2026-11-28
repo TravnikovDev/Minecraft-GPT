@@ -206,3 +206,127 @@ test("the wider goal menu: fields, fishing, hunting, collecting and mending the 
   expect(rejected.map((r: any) => r.step)).toEqual(["hunt dragon"]);
   expect(goalNamed("hunt").describe({ animal: "cow", count: 3 })).toBe("hunting cow (up to 3)");
 });
+
+test("a trip that brought part of what it went for goes on, three times in a row at most, and is no strike", async () => {
+  const F = await import(`${ROOT}/src/planner/failures.ts`);
+  const part = { ok: false as const, reason: "partial" as const, detail: "2 of 9 raw iron so far", item: "raw_iron" };
+  for (let i = 0; i < F.MAX_PARTIAL_RUNS; i++) expect(F.goesOn("mineFor:raw_iron", part)).toBe(true);
+  expect(F.goesOn("mineFor:raw_iron", part)).toBe(false); // once more in a row: a failure after all
+  expect(failedToday("mineFor:raw_iron").times).toBe(0);
+  expect(F.needStruckOut("raw_iron")).toBe(false);
+  // Finished in between: counted from the start again
+  F.noteDone("mineFor:raw_iron");
+  expect(F.goesOn("mineFor:raw_iron", part)).toBe(true);
+  // Another job has its own count; anything but "partial" is not progress
+  expect(F.goesOn("reachMilestone:iron", part)).toBe(true);
+  expect(F.goesOn("mineFor:coal", { ok: false, reason: "missing_items", detail: "" })).toBe(false);
+  expect(F.goesOn("mineFor:coal", { ok: true, value: undefined })).toBe(false);
+  expect(F.goesOn("mineFor:coal", null)).toBe(false);
+});
+
+test("failing to get an item adds up under any goal: iron short as mining, a milestone and collecting ingots is off under all of them", async () => {
+  const F = await import(`${ROOT}/src/planner/failures.ts`);
+  expect(["iron_ingot", "raw_iron", "charcoal", "torch"].map((i) => F.needOf(i))).toEqual(["raw_iron", "raw_iron", "charcoal", "torch"]);
+  noteFailure("plan step", "mineFor:raw_iron", "mining for 4 raw iron", "found none", false, "raw_iron");
+  noteFailure("milestone", "reachMilestone:iron_armor", "iron armor", "not enough raw iron", false, "raw_iron");
+  // A wait is no strike against the item either
+  noteFailure("plan step", "collect:iron_ingot", "collecting 20 iron ingot", "I'm hurt", true, "iron_ingot");
+  expect(F.needStruckOut("iron_ingot")).toBe(false);
+  noteFailure("plan step", "collect:iron_ingot", "collecting 20 iron ingot", "couldn't get 20 iron ingot", false, "iron_ingot");
+  // No job struck out by its own count, the item did
+  expect(failedToday("mineFor:raw_iron").times).toBe(1);
+  expect(failedToday("collect:iron_ingot").times).toBe(1);
+  expect(F.needStruckOut("raw_iron")).toBe(true);
+  expect(F.needsOffToday()).toEqual(["raw_iron"]);
+  const step = (goal: string, item: string, count: number) => ({ goal, milestone: null, item, count, lookFor: null, animal: null, why: "iron" });
+  const { accepted, rejected } = validateSteps([step("mineFor", "raw_iron", 4), step("collect", "iron_ingot", 20)], undefined, () => []);
+  expect(accepted).toEqual([]);
+  expect(rejected.map((r: any) => r.why)).toEqual([
+    "getting raw iron failed 3 times today (couldn't get 20 iron ingot); tomorrow again",
+    "getting raw iron failed 3 times today (couldn't get 20 iron ingot); tomorrow again",
+  ]);
+  // A new day starts clean
+  resetFailures();
+  expect(F.needStruckOut("raw_iron")).toBe(false);
+});
+
+test("a plan step that brought part of it stays to run again: no failure, no new plan; a fourth time in a row it fails", async () => {
+  const { z } = await import("zod");
+  const F = await import(`${ROOT}/src/planner/failures.ts`);
+  const { planStepTask, registerPlanRunner } = await import(`${ROOT}/src/planner/runner.ts`);
+  let plansAskedFor = 0;
+  registerPlanRunner(() => true, () => void plansAskedFor++);
+  let trips = 0;
+  // A trip that always comes back with part of what it went for
+  GOALS.push({
+    name: "testTrip",
+    about: "",
+    args: z.object({}),
+    feasible: () => ({ ok: true }),
+    menu: () => "",
+    run: async () => {
+      trips++;
+      return { ok: false, reason: "partial", detail: "2 of 9 raw iron so far", item: "raw_iron" };
+    },
+    describe: () => "a test trip",
+  });
+  // Well and fed by day, so a failure is a failure and not a wait
+  const registry = require(`${ROOT}/node_modules/prismarine-registry`)("1.20.4");
+  const bread = { name: "bread", count: 16, type: registry.itemsByName["bread"].id, stackSize: 64 };
+  useFakeBot({ registry, health: 20, food: 20, time: { timeOfDay: 1000, day: 3 }, inventory: { items: () => [bread], slots: [] } });
+  try {
+    await savePlan({ id: 31, madeAt: 31, day: 3, narrative: "iron", steps: [{ goal: "testTrip", args: {}, why: "iron", status: "pending" }] });
+    for (let run = 1; run <= F.MAX_PARTIAL_RUNS; run++) {
+      await planStepTask(31, 0).run();
+      expect([run, currentPlan().steps[0].status]).toEqual([run, "pending"]);
+    }
+    expect(trips).toBe(F.MAX_PARTIAL_RUNS);
+    expect(plansAskedFor).toBe(0);
+    expect(failuresToday()).toEqual([]);
+    // Once more with only part of it: now it has failed, and a new plan is asked for
+    await planStepTask(31, 0).run();
+    expect(currentPlan().steps[0].status).toBe("failed");
+    expect(plansAskedFor).toBe(1);
+    expect(failedToday("testTrip").times).toBe(1);
+    expect(F.needFailedToday("iron_ingot").times).toBe(1); // counted against the iron it was short of
+  } finally {
+    GOALS.pop();
+    registerPlanRunner(() => false, () => {});
+    useFakeBot({});
+  }
+});
+
+test("dusk: a new plan once a day, but none over tomorrow's plan or one made minutes ago with steps left", async () => {
+  const { duskAction, DUSK_FRESH_MS } = await import(`${ROOT}/src/planner/planner.ts`);
+  const now = 10 * 60 * 60_000;
+  const plan = (day: number, ageMs: number, ...status: string[]) => ({ day, madeAt: now - ageMs, steps: status.map((s) => ({ status: s })) });
+  const DUSK = 12500;
+  const old = 20 * 60_000; // a game day ago
+  // Not dusk, or this dusk is dealt with
+  expect(duskAction(11999, 5, -1, null, now)).toBe("no");
+  expect(duskAction(13800, 5, -1, null, now)).toBe("no");
+  expect(duskAction(DUSK, 5, 5, plan(5, old, "done"), now)).toBe("no");
+  // The usual dusk: no plan, yesterday's dusk plan (it was for today), or one that ran out
+  expect(duskAction(DUSK, 5, 4, null, now)).toBe("plan");
+  expect(duskAction(DUSK, 5, 4, plan(5, old, "done", "pending"), now)).toBe("plan");
+  expect(duskAction(DUSK, 5, 4, plan(5, 60_000, "done", "failed", "skipped"), now)).toBe("plan");
+  // After a restart the mark is gone, but this dusk's plan is there: it is tomorrow's
+  expect(duskAction(DUSK, 5, -1, plan(6, 30_000, "pending", "pending"), now)).toBe("skip");
+  expect(duskAction(DUSK, 5, -1, plan(6, old, "done"), now)).toBe("skip");
+  // A plan made minutes ago with steps still to do isn't cut short by a second one
+  expect(duskAction(DUSK, 5, 4, plan(5, 3 * 60_000, "done", "running", "pending"), now)).toBe("skip");
+  expect(duskAction(DUSK, 5, 4, plan(5, DUSK_FRESH_MS + 1, "done", "pending"), now)).toBe("plan");
+});
+
+test("a skipped dusk is dealt with for the day: it isn't asked about again", async () => {
+  const P = await import(`${ROOT}/src/planner/planner.ts`);
+  useFakeBot({ time: { timeOfDay: 12500, day: 41 }, entity: null });
+  try {
+    await savePlan({ id: 77, madeAt: Date.now(), day: 41, narrative: "fresh", steps: [{ goal: "restAndRepair", args: {}, why: "home", status: "pending" }] });
+    expect(P.duskNow()).toBe("skip");
+    P.skipDusk();
+    expect(P.duskNow()).toBe("no");
+  } finally {
+    useFakeBot({});
+  }
+});

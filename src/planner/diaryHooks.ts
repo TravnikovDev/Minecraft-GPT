@@ -77,6 +77,11 @@ export function noteMilestone(title: string): void {
   void note(`Reached a milestone: ${title}.`);
 }
 
+/** A milestone it got part of the way to (a mining trip that brought some): it goes on. */
+export function noteMilestonePart(title: string, got: string): void {
+  void note(`Part done of ${title}: ${got}; on with it.`);
+}
+
 /** A milestone it couldn't get, why, and where it stood (its weekly lessons are written from the diary). */
 export function noteMilestoneFailed(title: string, why: string): void {
   const p = bot.entity?.position;

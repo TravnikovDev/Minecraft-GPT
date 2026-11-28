@@ -44,6 +44,12 @@ export type Goal = {
    * why, which is no failure and costs no new plan.
    */
   ready?: (args: Record<string, unknown>) => Feasible;
+  /**
+   * The item it is there to get, when it is (mining, collecting, a craft):
+   * its failures also count against that item, whatever the goal is called
+   * (planner/failures needStruckOut).
+   */
+  gets?: (args: Record<string, unknown>) => string | undefined;
   /** What can be asked of it right now, for the menu ("open milestones: coal, iron"). */
   menu: () => string;
   /** Does it. */
@@ -279,6 +285,7 @@ export const GOALS: Goal[] = [
         await coalTripEnd(start);
       }
     },
+    gets: (a) => String(a["item"]),
     describe: (a) => `mining for ${String(a["count"])} ${words(String(a["item"]))}`,
   },
   {
@@ -302,6 +309,7 @@ export const GOALS: Goal[] = [
       const { liveWorld } = await import("../skills/world");
       return acquire(String(a["item"]), Number(a["count"]), liveWorld);
     },
+    gets: (a) => String(a["item"]),
     describe: (a) => `making ${String(a["count"])} ${words(String(a["item"]))}`,
   },
   {
@@ -396,6 +404,7 @@ export const GOALS: Goal[] = [
       const { liveWorld } = await import("../skills/world");
       return acquire(String(a["item"]), Number(a["count"]), liveWorld);
     },
+    gets: (a) => String(a["item"]),
     describe: (a) => `collecting ${String(a["count"])} ${words(String(a["item"]))}`,
   },
   {

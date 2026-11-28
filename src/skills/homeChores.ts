@@ -18,19 +18,23 @@ import { isCommandCancelled } from "../core/commandContext";
  * precious things. Raw iron stays while it has no iron pickaxe (it's for
  * that). In its shelter first. How many it put away.
  */
-export async function putAwayHaul(): Promise<number> {
+export async function putAwayHaul(alsoKeep: string[] = []): Promise<number> {
   const { enterShelter } = await import("../actions/building");
   const home = await enterShelter();
   if (!home.ok || isCommandCancelled()) return 0;
-  return putAwayHere();
+  return putAwayHere(alsoKeep);
 }
 
-/** Its haul put away in the nearest of its chests (at home, or a floor of its mine), as putAwayHaul. How many. */
-export async function putAwayHere(): Promise<number> {
+/**
+ * Its haul put away in the nearest of its chests (at home, or a floor of its
+ * mine), as putAwayHaul. `alsoKeep`: what the job it's on is getting stays
+ * on it too. How many.
+ */
+export async function putAwayHere(alsoKeep: string[] = []): Promise<number> {
   const { toolTier, TIER } = await import("../skills/capabilities");
   // Its seeds stay on it for its fields (owner: they sat in its chests while the fields stood bare)
   const { SEED_NAMES } = await import("./farm");
-  const keep = [...SEED_NAMES, ...(toolTier("pickaxe") < TIER.iron ? ["raw_iron"] : [])];
+  const keep = [...SEED_NAMES, ...(toolTier("pickaxe") < TIER.iron ? ["raw_iron"] : []), ...alsoKeep];
   const { storeItems } = await import("../actions/storage");
   const stored = await storeItems("half", [], keep);
   const n = stored ? [...stored.stored.values()].reduce((a, b) => a + b, 0) : 0;

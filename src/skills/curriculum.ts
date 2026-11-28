@@ -10,8 +10,8 @@
 //   up again in the morning.
 // The owner's "stop" pauses all of it (the same quiet minute as the chores).
 
-import { noteMilestone, noteMilestoneFailed } from "../planner/diaryHooks";
-import { failureKey, isWait, noteFailure, noteProgress } from "../planner/failures";
+import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planner/diaryHooks";
+import { failureKey, goesOn, isWait, noteDone, noteFailure, noteProgress } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
 import { ENDGAME_NIGHT_OK } from "./endgame/milestones";
 import { needsDaylight, PLAN_PREFIX, setMilestoneAside, setStepGate, stepAllowedNow, worksInTheMine } from "../planner/names";
@@ -186,9 +186,20 @@ function milestoneTask(m: Milestone): TaskSpec {
         result = await m.achieve();
       }
       if (result.ok && !m.done() && !isCommandCancelled()) result = fail("missing_items", `${m.title} still isn't done: something I made wore out or got used up on the way`);
+      // Counted under the same name as the plan's step for this milestone
+      const job = failureKey("reachMilestone", { milestone: m.id });
       if (m.done()) {
         failuresInRow.delete(m.id);
+        noteDone(job);
         noteProgress();
+      }
+      // Part of what it went for (a mining trip that came back with some):
+      // no failure, nothing set aside, no new plan. It is proposed again and
+      // goes on with the rest, a few times in a row
+      if (!isCommandCancelled() && goesOn(job, result)) {
+        noteProgress();
+        if (!result.ok) noteMilestonePart(m.title, result.detail);
+        return;
       }
       if (!result.ok && !isCommandCancelled()) {
         const ms = setAside(m.id, result.reason === "unreachable" && /no path/i.test(result.detail ?? ""));
@@ -198,9 +209,9 @@ function milestoneTask(m: Milestone): TaskSpec {
         // with the exact reason (failure advice); its own life waits for the
         // answer. A wait (hurt, hungry, refused at night) is only written
         // down: code's own short wait above is the answer to it. Counted
-        // under the same name as the plan's step for this milestone
+        // against what it came short of too, when the result says
         const wait = isWait({ reason: result.reason, unfit: !fitForTheMine(bot.health ?? 20, foodPoints()).ok, workingTime: workingTime() });
-        noteFailure("milestone", failureKey("reachMilestone", { milestone: m.id }), m.title, why, wait);
+        noteFailure("milestone", job, m.title, why, wait, result.item);
         const { planningOn, planDay } = await import("../planner/planner");
         if (!wait && planningOn(autonomyOn())) void planDay("blocked");
         if (why === lastFailureSaid.why && Date.now() - lastFailureSaid.at < MAX_BLOCKED_MS) {
@@ -567,15 +578,19 @@ async function planStepProposed(): Promise<boolean> {
 
 /** Dusk: plan tomorrow, once per game day, whatever it's doing. */
 async function planAtDusk(): Promise<void> {
-  const { planningOn, planDay, duskDue, sharePlanIfQuiet } = await import("../planner/planner");
+  const { planningOn, planDay, duskNow, skipDusk, sharePlanIfQuiet } = await import("../planner/planner");
   if (!planningOn(autonomyOn())) return;
   // Asked for all through dusk until a call really starts (planDay marks the
-  // day then): a plan in flight or made a moment ago must not cost the day
-  // its dusk plan, and the weekly lessons with it
-  if (duskDue()) {
+  // day then): a plan in flight must not cost the day its dusk plan, and the
+  // weekly lessons with it
+  const dusk = duskNow();
+  if (dusk === "plan") {
     void planDay("dusk");
     return; // the plan about to be replaced isn't told first
   }
+  // The plan it has is fresh, or tomorrow's already: no second one (the
+  // lessons are still looked at)
+  if (dusk === "skip") skipDusk();
   sharePlanIfQuiet(); // online but quiet: the plan is told once
 }
 

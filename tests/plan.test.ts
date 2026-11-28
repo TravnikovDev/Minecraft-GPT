@@ -78,6 +78,10 @@ test("a step's status once it ran: done, failed (error, stuck, too long, a faile
   expect(stepStatusAfter({ threw: false, cancelled: true, reason: "stuck", ok: false })).toBe("failed");
   expect(stepStatusAfter({ threw: false, cancelled: true, reason: "took too long", ok: false })).toBe("failed");
   expect(stepStatusAfter({ threw: false, cancelled: true, reason: "the owner wants me", ok: false })).toBe("pending");
+  // It brought part of what it went for: it stays, to run again for the rest
+  expect(stepStatusAfter({ threw: false, cancelled: false, reason: "", ok: false, partial: true })).toBe("pending");
+  expect(stepStatusAfter({ threw: true, cancelled: false, reason: "", ok: false, partial: true })).toBe("failed");
+  expect(stepStatusAfter({ threw: false, cancelled: true, reason: "stuck", ok: false, partial: true })).toBe("failed");
 });
 
 test("a step of a replaced plan is never marked in the new one; running is never next; a restart makes it pending", async () => {

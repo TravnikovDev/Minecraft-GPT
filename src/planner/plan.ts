@@ -5,7 +5,7 @@
 
 import { z } from "zod";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
-import { failedToday, failureKey, struckOut } from "./failures";
+import { failedToday, failureKey, needFailedToday, needOf, needStruckOut, struckOut } from "./failures";
 import { milestoneSetAside } from "./names";
 import { GAME_ANIMAL_NAMES, GOALS, goalNamed, openMilestones, policy, type Feasible } from "./goals";
 
@@ -49,12 +49,14 @@ export const currentPlanId = (): number | null => {
 /**
  * A step's status once it ran: done, failed (an error, stuck, too long, a
  * failed result), or pending again when something else cut it off (it goes
- * on later). Pure.
+ * on later) or it brought part of what it went for (`partial`: it runs
+ * again for the rest). Pure.
  */
-export function stepStatusAfter(r: { threw: boolean; cancelled: boolean; reason: string; ok: boolean }): "done" | "failed" | "pending" {
+export function stepStatusAfter(r: { threw: boolean; cancelled: boolean; reason: string; ok: boolean; partial?: boolean }): "done" | "failed" | "pending" {
   if (r.threw) return "failed";
   if (r.cancelled) return r.reason === "stuck" || r.reason === "took too long" ? "failed" : "pending";
-  return r.ok ? "done" : "failed";
+  if (r.ok) return "done";
+  return r.partial ? "pending" : "failed";
 }
 
 /** The goal's own arguments out of a flat step ({goal: "mineFor", item, count}). */
@@ -87,6 +89,13 @@ export function validateSteps(
     if (struckOut(key)) {
       const failed = failedToday(key);
       return { ok: false, why: `it failed ${failed.times} times today (${failed.reason}); tomorrow again` };
+    }
+    // The same for what it gets: mining for iron, collecting iron ingots and
+    // a craft short of iron are one thing that failed, under three names
+    const gets = g.gets?.(args);
+    if (gets && needStruckOut(gets)) {
+      const failed = needFailedToday(gets);
+      return { ok: false, why: `getting ${needOf(gets).replace(/_/g, " ")} failed ${failed.times} times today (${failed.reason}); tomorrow again` };
     }
     return g.feasible(args);
   },
