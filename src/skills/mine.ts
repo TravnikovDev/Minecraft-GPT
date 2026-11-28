@@ -243,7 +243,14 @@ type MineRecord = { start: Pos; direction: DirectionType; stairs: number; branch
 // which no one can walk up (owner's screenshot); dug out like fallen gravel
 const OWN_FILLERS = new Set(["cobblestone", "cobbled_deepslate", "dirt", "stone", "smooth_stone"]);
 
+// Paving its stairs with stair blocks is off: a stair block in a step broke
+// the walk up and down them (the path search ran out of time on them, and it
+// dug ways of its own beside its stairs). Stair blocks already laid are taken
+// up when it looks after its stairs; the milestone and the action stay
+export const PAVING = false;
+
 export function fillsStep(b: { name: string; boundingBox: string } | null): boolean {
+  if (b !== null && !PAVING && b.name === "cobblestone_stairs") return true; // laid by its paving: taken up
   return b !== null && b.boundingBox === "block" && !b.name.endsWith("_stairs") && (isNatural(b.name) || OWN_FILLERS.has(b.name));
 }
 
@@ -498,7 +505,7 @@ export async function restoreStairsUp(): Promise<boolean> {
       const c = st.offset(0, dy, 0);
       for (let k = 0; k < 8 && !isCommandCancelled(); k++) {
         const b = bot.blockAt(c);
-        if (!b || b.boundingBox !== "block" || /_stairs$|torch|_door$|_sign$/.test(b.name) || holdsBackLiquid(c)) break;
+        if (!b || b.boundingBox !== "block" || (/_stairs$/.test(b.name) && !fillsStep(b)) || /torch|_door$|_sign$/.test(b.name) || holdsBackLiquid(c)) break;
         if (!(await breakBlock(c, { allowWithoutHarvest: true })).ok) break;
         n++;
       }
@@ -2401,6 +2408,7 @@ export function stairsPaved(): boolean {
  * table, from its chests' cobblestone, ready for the next trip down.
  */
 export async function makeStairBlocks(): Promise<void> {
+  if (!PAVING) return;
   const rec = mineRecord();
   if (!rec?.bottom) return;
   const want = stairsToMake(unpavedSteps().length);
@@ -2433,6 +2441,7 @@ export async function paveMineStairs(): Promise<ActionResult> {
 }
 
 async function paveSteps(fromBag = false): Promise<ActionResult> {
+  if (!PAVING) return ok();
   const rec = mineRecord();
   if (!rec?.bottom) return fail("not_found", "no mine yet");
   const steps = unpavedSteps();
@@ -2662,7 +2671,7 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number): Promise<Ac
   // Its stairs paved on the way down with the stair blocks it carries: its
   // home chores make them, and the paving milestone, among the last of its
   // own life, never comes up while it has plans
-  if (carried(["cobblestone_stairs"]) > 0 && unpavedSteps().length > 0) {
+  if (PAVING && carried(["cobblestone_stairs"]) > 0 && unpavedSteps().length > 0) {
     await withScaffoldingTakenDown(() => paveSteps(true));
     if (isCommandCancelled()) return fail("aborted", "stopped");
   }
