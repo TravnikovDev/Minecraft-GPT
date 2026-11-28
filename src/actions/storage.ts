@@ -136,21 +136,22 @@ const WORKING_SUPPLY: Array<[(name: string) => boolean, number]> = [
 ];
 
 /**
- * Kept even when making room: a little stone for floors and plugs in its
+ * Kept even when making room: a stack of stone for floors and plugs in its
  * tunnels (it put all 383 away and had nothing to floor a drop with,
  * fresh-world test). Putting things away keeps more (BUILDING_SUPPLY).
  */
 const TUNNEL_SUPPLY: Array<[(name: string) => boolean, number]> = [
-  [(n) => n === "cobblestone" || n === "cobbled_deepslate", 16],
+  [(n) => n === "cobblestone" || n === "cobbled_deepslate", 64],
 ];
 
 /**
  * Also kept when putting things away (not when making room, where the pile
- * of cobblestone is the first thing to go): building and patching stone,
+ * of cobblestone is the first thing to go): building and patching stone
+ * (two stacks: the stairs through a big cave take more than one),
  * since storing it all left nothing to patch the shelter or mine with.
  */
 const BUILDING_SUPPLY: Array<[(name: string) => boolean, number]> = [
-  [(n) => n === "cobblestone" || n === "cobbled_deepslate", 32],
+  [(n) => n === "cobblestone" || n === "cobbled_deepslate", 128],
   [(n) => n === "dirt", 16],
 ];
 
