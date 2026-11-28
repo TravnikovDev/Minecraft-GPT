@@ -85,6 +85,17 @@ function hasRoomFor(e: Entity): boolean {
   return bot.inventory.items().some((i) => i.name === dropped.name && i.count < i.stackSize);
 }
 
+/** The open cell on solid ground at or under `p` (down at most 4), or `p` itself. */
+function groundUnder(p: { x: number; y: number; z: number }): Vec3 {
+  let c = new Vec3(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z));
+  for (let k = 0; k < 4; k++) {
+    const below = bot.blockAt?.(c.offset(0, -1, 0));
+    if (!below || below.boundingBox === "block") break;
+    c = c.offset(0, -1, 0);
+  }
+  return c;
+}
+
 /** Items within `radius` it may pick up, nearest first. */
 /**
  * True for a drop lying on leaves (up in a tree's canopy after its trunk is
@@ -149,7 +160,10 @@ export async function collectDrops(
     if (isCommandCancelled() || !keepGoing()) break;
     const item = looseItems(radius, skip, onlyVisible, leave)[0];
     if (!item) break; // nothing left it has room for
-    const p = item.position;
+    // Where one stands to reach it: the ground under it (an item still in the
+    // air, tossed or falling, is no place to walk to; a walk there searched
+    // for its full time and found no way)
+    const p = groundUnder(item.position);
     // Picking up never digs its own way round (game test: a drop at head
     // height in its mine, and the walk to it cut a new path through the rock
     // beside the tunnel): digging only when there's no other way

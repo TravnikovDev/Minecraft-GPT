@@ -586,8 +586,9 @@ const FALLING = /^(gravel|sand|red_sand|suspicious_gravel|suspicious_sand)$/;
 async function clearFallen(position: Vec3, side: Vec3, half: number, width: number, height: number): Promise<void> {
   const cols = Array.from({ length: width }, (_, k) => position.offset(side.x * (k - half), 0, side.z * (k - half)));
   const falling = (c: Vec3): boolean => FALLING.test(bot.blockAt(c)?.name ?? "");
-  // Nothing that falls in the column or right over it: nothing to wait for
-  const anyFalling = (): boolean => cols.some((c) => Array.from({ length: height + 1 }, (_, y) => c.offset(0, y, 0)).some(falling));
+  // Nothing that falls in the column or over it (a few blocks up: the block
+  // right over the roof is often already falling, out of sight as a block)
+  const anyFalling = (): boolean => cols.some((c) => Array.from({ length: height + 6 }, (_, y) => c.offset(0, y, 0)).some(falling));
   for (let round = 0; round < 12 && !isCommandCancelled() && anyFalling(); round++) {
     await new Promise((r) => setTimeout(r, 350)); // the next block falls
     let fell = false;

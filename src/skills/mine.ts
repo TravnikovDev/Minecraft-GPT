@@ -1736,8 +1736,11 @@ async function mineExposedOresNow(): Promise<number> {
       const pick = bestPickaxe();
       if (!pick || !catalog().canHarvest(bot.blockAt(ore)?.name ?? "", pick)) continue;
       // From the dug cell beside it
-      const from = DIRS6.map((d) => ore.plus(d)).find((c) => openSet.has(c.toString()));
-      if (from && bot.entity.position.distanceTo(from) > 4 && !(await goTo(new pf.goals.GoalNear(from.x, from.y, from.z, 1))).ok) continue;
+      // (to where one stands in that cell's column: ore in the roof is two up)
+      const cell = DIRS6.map((d) => ore.plus(d)).find((c) => openSet.has(c.toString()));
+      let from = cell;
+      while (from && openSet.has(from.offset(0, -1, 0).toString())) from = from.offset(0, -1, 0);
+      if (from && bot.entity.position.distanceTo(ore) > 4 && !(await goTo(new pf.goals.GoalNear(from.x, from.y, from.z, 1))).ok) continue;
       const broken = await breakBlockAtResult(ore.x, ore.y, ore.z);
       if (broken.ok) {
         got++;
