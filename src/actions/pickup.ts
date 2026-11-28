@@ -164,6 +164,25 @@ export async function collectDrops(
     // air, tossed or falling, is no place to walk to; a walk there searched
     // for its full time and found no way)
     const p = groundUnder(item.position);
+    // Up on a ledge it can't step onto (a drop in the hole left by ore mined
+    // out of a tunnel's wall, up a tree): with no pillars there's no way up,
+    // and the walk searched for its full time. A low ledge in reach: the block
+    // under it broken so the drop falls down to it; anything higher is left
+    const up = p.y - Math.floor(bot.entity.position.y);
+    if (up >= 2) {
+      const under = p.offset(0, -1, 0);
+      const b = bot.blockAt(under);
+      const { isNatural, isProtected } = await import("../core/movements");
+      if (up <= 3 && b && b.boundingBox === "block" && isNatural(b.name) && !isProtected(under) && bot.entity.position.offset(0, 1.62, 0).distanceTo(under.offset(0.5, 0.5, 0.5)) <= 4.5) {
+        const { breakBlock } = await import("../core/primitives");
+        await breakBlock(under);
+        await sleep(SETTLE_MS);
+        skip.set(item.id, (skip.get(item.id) ?? 0) + 1);
+      } else {
+        unreachableUntil.set(item, Date.now() + UNREACHABLE_MS);
+      }
+      continue;
+    }
     // Picking up never digs its own way round (game test: a drop at head
     // height in its mine, and the walk to it cut a new path through the rock
     // beside the tunnel): digging only when there's no other way
