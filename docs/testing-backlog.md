@@ -399,3 +399,9 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A new field with a river or lake near home: "Farm: a spot by water at …: N of its 80 cells kept moist by it", the field right by the water (its own water hole still goes in once it has a bucket)
 - [ ] A river up to 48 wide by home, swum twice: it builds the 2-wide bridge across it (cobblestone gathered for it), no "keep swimming"
 - [ ] Mine trips never walk to a floor its stairs don't reach yet ("that part of my mine isn't dug yet"); no tunnel dug down from the grass to it
+- [ ] A craft of planks, sticks or a table that fails by hand: "Failed to craft …" once and no "Step 2: Find and use a crafting table" after it; an item with nothing to make it from and no table recipe says "a crafting table wouldn't help"
+- [ ] A task stopped in the middle of crafting or digging: the task that cut in starts within seconds ("Task ended: … (cancelled)" follows); a loop that keeps acting after its stop is named once ("A stopped task keeps acting")
+- [ ] A mining trip that gets all it went for with a heavy bag: the step is "Done from my plan" although the bag was put away on the way back, and what it went for is still in the bag
+- [ ] A mining trip that gets part of it: "Part done of mining for N …: K of N … so far; on with it", the same step starts again with no "planning the day (blocked)"; a fourth time in a row it is "Couldn't do …" and a new plan is asked for
+- [ ] Getting one item failing three times in a day under different steps (mining it, collecting it, a craft short of it): the next plan's steps for it are "Left out of my plan: … (getting … failed 3 times today …)"
+- [ ] Dusk a few minutes after a new plan, or after a restart at dusk: "Planner: no new plan this dusk"; no second "planning the day (dusk)" that game day
