@@ -146,6 +146,16 @@ export function floorTableSpot(hub: Vec3, arrive: DirectionType): Vec3 {
   return roomCell(hub, arrive, TABLE_CELL);
 }
 
+// And its chest (every second floor): a 2-high niche in the room's left
+// wall beside the table, on no way through (the left sleeve leaves from the
+// middle line, its pokeholes start 3 out; a chest won't open under a block)
+export const CHEST_CELL: readonly [number, number] = [-2, 2];
+
+/** Where a floor's chest stands. Pure. */
+export function floorChestSpot(hub: Vec3, arrive: DirectionType): Vec3 {
+  return roomCell(hub, arrive, CHEST_CELL);
+}
+
 /** Where a floor's furnace stands. Pure. */
 export function floorFurnaceSpot(hub: Vec3, arrive: DirectionType): Vec3 {
   return roomCell(hub, arrive, FURNACE_CELL);
@@ -3031,11 +3041,34 @@ async function furnishFloor(hub: Vec3, arrive: DirectionType, level: number): Pr
       have = (await acquire("chest", 1, liveWorld)).ok;
     }
     if (have && (await goToStep(hub)).ok) {
-      const { placeChestOutOfTheWay } = await import("../actions/placement");
-      if (await placeChestOutOfTheWay()) put.push("a chest");
+      if (await placeFloorChest(floorChestSpot(hub, arrive))) put.push("a chest");
+      else console.log(`Mine: couldn't put a chest in the ${floorName(level)}'s room.`);
     } else if (!have) console.log(`Mine: no chest for the ${floorName(level)}.`);
   }
   if (put.length > 0) chatter(`Put ${put.join(", ")} in the ${floorName(level)}'s room of my mine.`, "mining");
+}
+
+/**
+ * A floor's chest in its niche: the niche dug 2 high out of natural rock
+ * (never its own blocks), the chest put against the rock behind it, and
+ * remembered as its own. True when it stands there.
+ */
+async function placeFloorChest(spot: Vec3): Promise<boolean> {
+  const { breakBlock } = await import("../core/primitives");
+  for (const c of [spot.offset(0, 1, 0), spot]) {
+    const b = bot.blockAt(c);
+    if (!b || b.boundingBox !== "block" || b.name === "chest") continue;
+    if (!isNatural(b.name) || !(await breakBlock(c)).ok) return false;
+  }
+  if (bot.blockAt(spot)?.name !== "chest") {
+    const { placeBlockResult } = await import("../actions/blockPlacing");
+    if (!(await placeBlockResult("chest", spot.x, spot.y, spot.z, "side")).ok) return false;
+  }
+  const placed = bot.blockAt(spot);
+  if (placed?.name !== "chest") return false;
+  const { rememberChest } = await import("../core/session");
+  await rememberChest({ x: spot.x, y: spot.y, z: spot.z, dimension: (bot.game as { dimension?: string }).dimension ?? "overworld", contents: {}, seenAt: Date.now(), own: true });
+  return true;
 }
 
 /** True for the floors that get a furnace and a chest: every second one (the 2nd, the 4th...). Pure. */

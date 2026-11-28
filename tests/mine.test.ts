@@ -705,3 +705,25 @@ test("a lone water spring (one or two joined sources) is sealed; a lake's many s
   const lakeSet = set(lake);
   expect(loneSprings(lake, (p: P) => lakeSet.has(k(p)))).toEqual([]);
 });
+
+test("a floor's chest niche is on no way through: not a room, sleeve or pokehole cell, nor the stairs, nor the table's spot", async () => {
+  const { floorChestSpot, floorTableSpot, floorFurnaceSpot, floorCells, stepAt, dirAt, hubStep, mineStairCells: cells } = await import(`${ROOT}/src/skills/mine.ts`);
+  const exit = { x: 0, y: 64, z: 0 };
+  for (const dir of ["north", "east", "south", "west"]) {
+    for (const level of [1, 3]) {
+      const h = hubStep(level);
+      const hub = stepAt(exit, dir, h);
+      const arrive = dirAt(dir, h);
+      const chest = floorChestSpot(hub, arrive);
+      const tunnels = new Set(floorCells(hub, arrive, level).map((c: { toString(): string }) => c.toString()));
+      const stairs = new Set(cells(exit, dir, h + 12, level).walk.map((c: { toString(): string }) => c.toString()));
+      expect(tunnels.has(chest.toString())).toBe(false);
+      expect(tunnels.has(chest.offset(0, 1, 0).toString())).toBe(false);
+      expect(stairs.has(chest.toString())).toBe(false);
+      expect(chest.equals(floorTableSpot(hub, arrive))).toBe(false);
+      expect(chest.equals(floorFurnaceSpot(hub, arrive))).toBe(false);
+      // Beside the room: one step from a room cell
+      expect(chest.distanceTo(floorTableSpot(hub, arrive))).toBe(1);
+    }
+  }
+});
