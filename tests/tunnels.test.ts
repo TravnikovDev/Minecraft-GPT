@@ -329,6 +329,21 @@ test("water in a wall only: plugged, and the tunnel digs on past it", async () =
   expect(dug).toContain(key({ x: 6, y: 50, z: 0 }));
 });
 
+test("a pokehole passes under a block it must keep over its head (a stair's floor); one in its way ends it, undug", async () => {
+  const kept = key({ x: 0, y: 52, z: 1 });
+  fake.entity.position = new Vec3(0.5, 50, 0.5);
+  expect(await digging.digStraightTunnel("south", 5, new Vec3(0, 50, 0), 1, 3, { keep: (p: any) => key(p) === kept })).toBe(true);
+  expect(dug).not.toContain(kept);
+  expect(dug).toContain(key({ x: 0, y: 51, z: 1 }));
+  expect(dug).toContain(key({ x: 0, y: 52, z: 2 }));
+  dug.length = 0;
+  const inTheWay = key({ x: 10, y: 51, z: 3 });
+  fake.entity.position = new Vec3(10.5, 50, 0.5);
+  expect(await digging.digStraightTunnel("south", 5, new Vec3(10, 50, 0), 1, 3, { keep: (p: any) => key(p) === inTheWay })).toBe(false);
+  expect(digging.tunnelStopReason()).toBe("blocked");
+  expect(dug).not.toContain(inTheWay);
+});
+
 test("a pokehole is dug from inside itself: only its own 15 blocks, every walk to a block it already dug (owner: pokeholes became chaos)", async () => {
   const walks: string[] = [];
   fake.pathfinder.goto = async (g: any) => {

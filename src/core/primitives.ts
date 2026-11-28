@@ -59,6 +59,11 @@ export const WALK_NO_PROGRESS_MS = 8_000;
 const WORK_IN_PLACE_MS = 8_000;
 // A walk that hasn't got 1.5 blocks anywhere, nor dug or built, in this long ends
 export const WALK_NOWHERE_MS = 60_000;
+// And one that's on the move but hasn't stepped anywhere new in this long:
+// with no way there, the pathfinder walks to the nearest spot it can reach,
+// searches again, goes to another, and back
+export const WALK_PACING_MS = 45_000;
+const PACING = "went back and forth";
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const floor = (p: Pos): Vec3 => new Vec3(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z));
@@ -110,6 +115,22 @@ function atGoal(goal: Goal): boolean {
 }
 
 /**
+ * Tells a walk that goes back and forth over the same ground: call it with
+ * the cell it's in; true once it hasn't been anywhere new for `ms`. Time
+ * spent `busy` (digging, building, a reflex holding it) doesn't count. Pure.
+ */
+export function pacingWatch(now: number, ms = WALK_PACING_MS): (cell: Pos, busy: boolean, now: number) => boolean {
+  const been = new Set<string>();
+  let lastNew = now;
+  return (cell, busy, at) => {
+    const k = `${cell.x},${cell.y},${cell.z}`;
+    if (busy || !been.has(k)) lastNew = at;
+    been.add(k);
+    return at - lastNew > ms;
+  };
+}
+
+/**
  * Watches a walk: gives up when the bot gets no closer for a while (not
  * counting time a reflex holds it: running from a creeper, a fight).
  */
@@ -126,9 +147,16 @@ function walkWatchdog(explain: () => string = () => ""): { signal: AbortSignal; 
   // (game test: "thinking longer" by a tree, 4.5 minutes, no stall noticed)
   let lastGotSomewhere = Date.now();
   let workedAt = 0;
+  const pacing = pacingWatch(Date.now());
   const timer = setInterval(() => {
     if (!bot.entity) return;
     const here = bot.entity.position;
+    const digging = Boolean(bot.pathfinder?.isMining?.() || bot.pathfinder?.isBuilding?.());
+    if (pacing(here.floored(), digging || isAnyReflexActive(), Date.now())) {
+      console.log(`Walk went back and forth for ${WALK_PACING_MS / 1000}s, now at ${here.floored()}: ${explain()}`);
+      controller.abort(`${PACING} for ${WALK_PACING_MS / 1000}s`);
+      return;
+    }
     if (here.distanceTo(anchor) > 1.5) {
       anchor = here.clone();
       lastMoved = Date.now();
@@ -483,6 +511,8 @@ async function walkTo(goal: Goal, options: { timeoutMs?: number } = {}): Promise
       onStop: () => pathing.stopIf(goal), // never clear a reflex's goal or a paused follow
     });
     if (!walked.ok) {
+      // Not stuck on a step, nor walled in: there's no way there
+      if (walked.reason === "timeout" && walked.detail.includes(PACING)) return fail("unreachable", `no way there (${PACING})`);
       // Stuck on a step: the next walk routes around it, and the bot asks the
       // server what's really there (it may be a block it thinks it dug)
       // (set by the path listener; TypeScript can't see that)

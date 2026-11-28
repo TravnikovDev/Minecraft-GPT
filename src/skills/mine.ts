@@ -464,6 +464,16 @@ export async function climbMineStairs(): Promise<boolean> {
     if (unsticks >= MAX_UNSTICKS || !(await unstickOnStairs())) return false;
     unsticks++;
   }
+  // A step without its floor on the way up: put back first, never left to
+  // the walk (it can't build in its own passages, and has no way over)
+  if (!restored) {
+    const broken = stepsWithoutFloor(rec, i);
+    if (broken.length > 0) {
+      console.log(`Mine: ${broken.length} of my steps up ${broken.length === 1 ? "has" : "have"} no floor (the lowest is step ${broken[0]}); putting my stairs back first.`);
+      restored = true;
+      if (await restoreStairsUp()) return true;
+    }
+  }
   // Up them a stretch at a time (each leg short, so it keeps to the stairs)
   for (let j = Math.max(0, i - 8); ; ) {
     if (isCommandCancelled()) return false;
@@ -762,7 +772,8 @@ export async function protectMine(): Promise<void> {
   for (let l = 0; l <= rec.level && hubStep(l) < rec.stairs; l++) {
     floors.push(...floorCells(stepAt(rec.start, rec.direction, hubStep(l), rec.turns), dirAt(rec.direction, hubStep(l), rec.turns), l, roomBeside(l, rec.sideFrom)));
   }
-  setOwnPassages([...walk, ...floors], "mine");
+  const stairFloors = stairFloorCells(rec.start, rec.direction, rec.stairs, rec.turns);
+  setOwnPassages([...walk, ...floors.filter((c) => !stairFloors.has(c.toString()))], "mine");
 }
 
 // How far either side of its shallow stairs the ground is never dug by a walk
@@ -817,6 +828,29 @@ export function hubTunnelCells(start: Pos, dir: DirectionType, stairs: number, l
     const h = hubStep(l);
     if (h >= stairs) break;
     for (const c of floorCells(stepAt(start, dir, h, turns), dirAt(dir, h, turns), l, roomBeside(l, sideFrom))) out.add(c.toString());
+  }
+  // The stairs' floor is never a tunnel's, not even where a pokehole is
+  // planned through it: kept, and put back when it's open
+  for (const c of stairFloorCells(start, dir, stairs, turns)) out.delete(c);
+  return out;
+}
+
+/**
+ * The block under each step of its stairs. The back sleeve runs beside them,
+ * and the top of its first pokehole would take out the floor of the step 3
+ * up from the room: a gap too high to jump, with no way up. Pure.
+ */
+export function stairFloorCells(start: Pos, dir: DirectionType, stairs: number, turns: Turn[] = []): Set<string> {
+  const out = new Set<string>();
+  for (let i = 1; i < stairs; i++) out.add(stepAt(start, dir, i, turns).offset(0, -1, 0).toString());
+  return out;
+}
+
+/** The steps from `from` up to the top whose floor is open (not loaded: not known to be), lowest first. Pure. */
+export function stepsWithoutFloor(rec: StairsRec, from: number, at: (p: Vec3) => { name: string; boundingBox: string } | null = (p) => bot.blockAt(p)): number[] {
+  const out: number[] = [];
+  for (let i = Math.min(from, rec.stairs - 1); i >= 1; i--) {
+    if (isOpenForStairs(at(stepAt(rec.start, rec.direction, i, rec.turns).offset(0, -1, 0)))) out.push(i);
   }
   return out;
 }
@@ -1471,7 +1505,10 @@ function caveHooks(kind: "poke" | "sleeve", way: DirectionType, height: number):
   const ahead = STEP[way];
   const across: [Pos, Pos] = [STEP[RIGHT[way]], STEP[LEFT[way]]];
   const what = kind === "poke" ? "pokehole" : "sleeve";
+  // Never through its stairs' floor: a pokehole passes under it
+  const stairFloors = rec ? stairFloorCells(rec.start, rec.direction, rec.stairs, rec.turns) : new Set<string>();
   return {
+    keep: (p) => stairFloors.has(p.toString()),
     before: async (col) => {
       const cave = caveAt(kind, col, ahead, across, height, open);
       if (!cave.stopBefore) return "go";
@@ -1909,6 +1946,18 @@ export async function lookAfterStairs(): Promise<number> {
   let cleared = 0;
   let noTorch = "";
   let mined = 0;
+  // Coming from below, the steps without a floor first, the lowest first and
+  // from the step under each: nothing above a gap can be reached before
+  for (const i of stepsWithoutFloor(rec, rec.stairs - 1)) {
+    if (isCommandCancelled()) break;
+    const s = stepAt(rec.start, rec.direction, i, rec.turns);
+    if (bot.entity.position.y >= s.y || i + 1 >= rec.stairs) continue;
+    if (!(await goToStep(stepAt(rec.start, rec.direction, i + 1, rec.turns))).ok) break;
+    const put = await fillFromSolid([s.offset(0, -1, 0)], (p) => walkSet.has(p.toString()) || tunnels.has(p.toString()));
+    if (put === 0) break;
+    console.log(`Mine: put back the floor of step ${i} of my stairs.`);
+    filled += put;
+  }
   for (let i = 1; i < rec.stairs; i++) {
     if (isCommandCancelled()) return allShellHoles(rec, walkSet, tunnels).length;
     const s = stepAt(rec.start, rec.direction, i, rec.turns);
@@ -1929,9 +1978,11 @@ export async function lookAfterStairs(): Promise<number> {
     // above for five minutes (game test; the owner dug it out by hand)
     const fallen = Array.from({ length: stepHeadroom(i, s.y) }, (_, dy) => s.offset(0, dy, 0)).filter((c) => fillsStep(bot.blockAt(c)) && !holdsBackLiquid(c));
     if (holes.length === 0 && !torch && !raise && fallen.length === 0) continue;
-    // A hole in this step's own floor, or the step filled: worked on from the step above
+    // A hole in this step's own floor, or the step filled: worked on from the step beside it
     const floorHole = holes.some((h) => h.equals(s.offset(0, -1, 0)));
-    const stand = floorHole || fallen.length > 0 ? stepAt(rec.start, rec.direction, i - 1, rec.turns) : s;
+    // (the step below when it comes from below: it can't get past the gap)
+    const beside = bot.entity.position.y < s.y && i + 1 < rec.stairs ? i + 1 : i - 1;
+    const stand = floorHole || fallen.length > 0 ? stepAt(rec.start, rec.direction, beside, rec.turns) : s;
     const there = await goToStep(stand);
     if (!there.ok) continue;
     if (fallen.length > 0) {
@@ -1951,7 +2002,7 @@ export async function lookAfterStairs(): Promise<number> {
       if (!(await goToStep(s)).ok) continue;
     }
     const keepClear = (p: Vec3): boolean => inWalk(p) || tunnels.has(p.toString());
-    // Its floor from the step above, then the rest standing on it
+    // Its floor from beside it, then the rest standing on it
     const floor = s.offset(0, -1, 0);
     filled += await fillFromSolid(holes.filter((h) => h.equals(floor)), keepClear);
     if (floorHole && holes.length > 1 && !(await goToStep(s)).ok) continue;
@@ -2779,7 +2830,7 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number): Promise<Ac
     // Down to where this tunnel ends now, then on a few blocks
     const hub = stepAt(start, dir, hubStep(level), rec.turns);
     const arrive = dirAt(dir, hubStep(level), rec.turns);
-    // The floor's room and its sign first (owner)
+    // The floor's room first (owner)
     const recNow = mineRecord() ?? rec;
     const side = roomBeside(level, recNow.sideFrom);
     if (recNow.roomsDone < level) {
@@ -2787,10 +2838,10 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number): Promise<Ac
       if (isCommandCancelled()) return fail("aborted", "stopped");
       await saveMine(start, dir, Math.max(recNow.stairs, hubStep(level) + 1), recNow.branches, recNow.bottom, { level, arms, deepest: recNow.deepest, roomsDone: level });
     }
-    // Its crafting table and furnace in the room's corners (once a trip per floor)
-    if (!furnishedSeen.has(level)) {
-      furnishedSeen.add(level);
-      await furnishFloor(hub, arrive, level);
+    // Its crafting table, furnace, chest and sign in its room
+    if (Date.now() >= (furnishNext.get(level) ?? 0)) {
+      furnishNext.set(level, Infinity);
+      if (!(await furnishFloor(hub, arrive, level))) furnishNext.set(level, Date.now() + FURNISH_AGAIN_MS);
       if (isCommandCancelled()) return fail("aborted", "stopped");
       await sealRoomCaves(hub, arrive, level);
       if (isCommandCancelled()) return fail("aborted", "stopped");
@@ -2942,8 +2993,7 @@ async function mendFloor(hub: Vec3, arrive: DirectionType, level: number, side: 
 
 /**
  * A floor's room (owner): 3 by 3 round its stairs, 3 high, a floor under it
- * (the stairs going on down excepted), and a sign on its wall: "1st floor",
- * "2nd floor"... Best effort: a block it can't dig or a sign it can't make
+ * (the stairs going on down excepted). Best effort: a block it can't dig
  * doesn't stop the mining.
  */
 async function digFloorRoom(hub: Vec3, arrive: DirectionType, level: number, _side = true): Promise<void> {
@@ -2969,37 +3019,65 @@ async function digFloorRoom(hub: Vec3, arrive: DirectionType, level: number, _si
     await ensureBlock(c.offset(0, -1, 0), inRoom);
   }
   console.log(`Mine: the ${floorName(level)}'s room dug (${dug} blocks).`);
-  // Its sign on the room's right wall by the back corner, at eye height
-  const planks = bot.inventory.items().filter((i) => i.name.endsWith("_planks")).sort((a, b) => b.count - a.count)[0];
-  const sign = planks ? `${planks.name.replace(/_planks$/, "")}_sign` : "oak_sign";
-  if (!bot.inventory.items().some((i) => i.name.endsWith("_sign"))) {
-    const { acquire } = await import("./acquire");
-    const { liveWorld } = await import("./world");
-    await acquire(sign, 1, liveWorld);
-  }
-  const have = bot.inventory.items().find((i) => i.name.endsWith("_sign"))?.name;
-  if (!have) return;
+}
+
+/**
+ * Makes one of a floor's things from what it carries (it keeps a stock of
+ * logs on it), never from its chests or the world: a spare sign in a chest
+ * at home is no reason to climb all the way up. True when it has one.
+ */
+async function makeFromBag(item: string, level: number): Promise<boolean> {
+  if (bot.inventory.items().some((i) => i.name === item)) return true;
+  const { acquire } = await import("./acquire");
+  const { liveWorld } = await import("./world");
+  const made = await acquire(item, 1, { ...liveWorld, sources: [] });
+  if (!made.ok) console.log(`Mine: no ${item.replace(/_/g, " ")} for the ${floorName(level)} from what I carry (${made.detail ?? made.reason}).`);
+  return made.ok;
+}
+
+/**
+ * The floor's sign ("1st floor", "2nd floor"...) on its room's right wall by
+ * the back corner, at eye height. False when it has nothing to make it of.
+ */
+async function putFloorSign(hub: Vec3, arrive: DirectionType, level: number): Promise<boolean> {
+  const R = STEP[RIGHT[arrive]];
   const spot = hub.plus(R).offset(0, 1, 0);
+  const there = bot.blockAt(spot);
+  if (!there || there.name.endsWith("_sign") || there.boundingBox === "block") return true;
+  const planks = bot.inventory.items().filter((i) => i.name.endsWith("_planks")).sort((a, b) => b.count - a.count)[0];
+  const log = bot.inventory.items().filter((i) => /_(log|stem)$/.test(i.name)).sort((a, b) => b.count - a.count)[0];
+  // Planks enough for one (6, and 2 more for its stick), else of its logs' wood
+  const wood = planks && (planks.count >= 8 || !log) ? planks.name.replace(/_planks$/, "") : log ? log.name.replace(/^stripped_/, "").replace(/_(log|stem)$/, "") : null;
+  if (!bot.inventory.items().some((i) => i.name.endsWith("_sign")) && (!wood || !(await makeFromBag(`${wood}_sign`, level)))) return false;
+  const have = bot.inventory.items().find((i) => i.name.endsWith("_sign"))?.name;
+  if (!have || isCommandCancelled()) return false;
+  // Back at the hub: its table may be a few steps off
+  if (!(await goToStep(hub)).ok) return true;
   const { placeBlockResult } = await import("../actions/blockPlacing");
   const placed = await placeBlockResult(have, spot.x, spot.y, spot.z, RIGHT[arrive]);
-  if (!placed.ok) return;
+  if (!placed.ok) return true;
   const { writeSign } = await import("../core/primitives");
   const wrote = await writeSign(spot, floorName(level));
   if (wrote.ok) chatter(`The ${floorName(level)} of my mine has its room and its sign.`, "mining");
+  return true;
 }
 
-// Floors whose table and furnace it looked at since it connected (one it
-// couldn't put in isn't tried again on every tunnel)
-const furnishedSeen = new Set<number>();
+// When it looks at a floor's furniture next: never again since it connected
+// once everything's been tried (one it couldn't put in isn't tried again on
+// every tunnel), in a while when it had nothing to make something of
+const furnishNext = new Map<number, number>();
+const FURNISH_AGAIN_MS = 10 * 60_000;
 
 /**
  * The floor's crafting table and furnace in its room's corners (owner: a
- * crafting table on every floor, and a furnace): it crafts and smelts down
- * there instead of going home. Made from what it carries if it has none.
- * Best effort: none doesn't stop the mining.
+ * crafting table on every floor, and a furnace), its chest and its sign: it
+ * crafts and smelts down there instead of going home. Made only from what
+ * it carries. Best effort: none doesn't stop the mining. False when it had
+ * nothing to make something of.
  */
-async function furnishFloor(hub: Vec3, arrive: DirectionType, level: number): Promise<void> {
+async function furnishFloor(hub: Vec3, arrive: DirectionType, level: number): Promise<boolean> {
   const put: string[] = [];
+  let short = false;
   const even = floorHasStore(level);
   // Never in its stairs (turned through the room): moved to the room's forward middle
   const rec = mineRecord();
@@ -3009,21 +3087,16 @@ async function furnishFloor(hub: Vec3, arrive: DirectionType, level: number): Pr
   const furniture: Array<readonly ["crafting_table" | "furnace", Vec3]> = [["crafting_table", floorTableSpot(hub, arrive)]];
   if (even) furniture.push(["furnace", floorFurnaceSpot(hub, arrive)]);
   for (const [item, usual] of furniture) {
-    if (isCommandCancelled()) return;
+    if (isCommandCancelled()) return false;
     const spot = furnitureSpot(usual, hub, arrive, inStairs);
     if (!spot) continue;
     const there = bot.blockAt(spot);
     if (!there || there.name === item) continue;
     // Something else it or the owner put there: left alone
     if (there.boundingBox === "block" && !isNatural(there.name)) continue;
-    if (!bot.inventory.items().some((i) => i.name === item)) {
-      const { acquire } = await import("./acquire");
-      const { liveWorld } = await import("./world");
-      const made = await acquire(item, 1, liveWorld);
-      if (!made.ok) {
-        console.log(`Mine: no ${item.replace(/_/g, " ")} for the ${floorName(level)} (${made.detail ?? made.reason}).`);
-        continue;
-      }
+    if (!(await makeFromBag(item, level))) {
+      short = true;
+      continue;
     }
     const { placeBlockResult } = await import("../actions/blockPlacing");
     const placed = await placeBlockResult(item, spot.x, spot.y, spot.z, "bottom");
@@ -3035,18 +3108,17 @@ async function furnishFloor(hub: Vec3, arrive: DirectionType, level: number): Pr
   // The chest: in a niche dug into the room's wall (a chest won't open under
   // a block, and placed against the table or furnace it would open them)
   if (even && !isCommandCancelled() && !(await chestNear(hub))) {
-    let have = bot.inventory.items().some((i) => i.name === "chest");
-    if (!have) {
-      const { acquire } = await import("./acquire");
-      const { liveWorld } = await import("./world");
-      have = (await acquire("chest", 1, liveWorld)).ok;
-    }
-    if (have && (await goToStep(hub)).ok) {
+    const have = await makeFromBag("chest", level);
+    if (!have) short = true;
+    else if ((await goToStep(hub)).ok) {
       if (await placeFloorChest(floorChestSpot(hub, arrive))) put.push("a chest");
       else console.log(`Mine: couldn't put a chest in the ${floorName(level)}'s room.`);
-    } else if (!have) console.log(`Mine: no chest for the ${floorName(level)}.`);
+    }
   }
+  // Its sign last, with the floor's table there to make it at
+  if (!isCommandCancelled() && !(await putFloorSign(hub, arrive, level))) short = true;
   if (put.length > 0) chatter(`Put ${put.join(", ")} in the ${floorName(level)}'s room of my mine.`, "mining");
+  return !short;
 }
 
 /**
