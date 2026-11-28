@@ -59,6 +59,8 @@ export type TunnelStop = "blocked" | "drop" | "no_filler" | "no_tool" | "dig_fai
 export type ColumnHooks = {
   before?: (column: Vec3, i: number) => Promise<"go" | "stop">;
   after?: (column: Vec3, i: number) => Promise<"go" | "stop">;
+  /** Cells the tunnel never digs (a stair's floor over it): passed under, or the tunnel ends where one is in its walking space. */
+  keep?: (p: Vec3) => boolean;
 };
 let columnsDug = 0;
 
@@ -588,9 +590,9 @@ export async function digDoorway(position: Vec3, direction: string) {
 const FALLING = /^(gravel|sand|red_sand|suspicious_gravel|suspicious_sand)$/;
 
 /** A just-dug column's cells cleared of gravel and sand that fell in, top down, again while more falls (a few goes). */
-async function clearFallen(position: Vec3, side: Vec3, half: number, width: number, height: number): Promise<void> {
+async function clearFallen(position: Vec3, side: Vec3, half: number, width: number, height: number, keep: (p: Vec3) => boolean = () => false): Promise<void> {
   const cols = Array.from({ length: width }, (_, k) => position.offset(side.x * (k - half), 0, side.z * (k - half)));
-  const falling = (c: Vec3): boolean => FALLING.test(bot.blockAt(c)?.name ?? "");
+  const falling = (c: Vec3): boolean => !keep(c) && FALLING.test(bot.blockAt(c)?.name ?? "");
   // Nothing that falls in the column or over it (a few blocks up: the block
   // right over the roof is often already falling, out of sight as a block)
   const anyFalling = (): boolean => cols.some((c) => Array.from({ length: height + 6 }, (_, y) => c.offset(0, y, 0)).some(falling));
@@ -600,7 +602,7 @@ async function clearFallen(position: Vec3, side: Vec3, half: number, width: numb
     for (let y = height - 1; y >= 0; y--) {
       for (let x = -half; x <= width - 1 - half; x++) {
         const c = position.offset(side.x * x, y, side.z * x);
-        if (!FALLING.test(bot.blockAt(c)?.name ?? "")) continue;
+        if (!falling(c)) continue;
         fell = true;
         if (!(await digTunnelBlock(c))) return;
       }
@@ -650,6 +652,11 @@ export async function digStraightTunnel(
     for (let y = 0; y < height; y++) {
       for (let x = -half; x <= width - 1 - half; x++) {
         const blockPos = position.offset(side.x * x, y, side.z * x);
+        if (hooks.keep?.(blockPos)) {
+          if (y >= 2) continue; // over its head: passed under
+          lastStop = "blocked";
+          return false;
+        }
         if (await intoWater(blockPos)) return false;
         await plugLiquids(blockPos);
         if (stopTunnelAt(blockPos)) return false;
@@ -663,7 +670,7 @@ export async function digStraightTunnel(
     // Gravel or sand that fell in from above, dug out until no more falls:
     // left in, the next walk into this column found no way and thought for
     // the full 15-20 s each time ("path partial, 0 moves")
-    await clearFallen(position, side, half, width, height);
+    await clearFallen(position, side, half, width, height, hooks.keep);
     await pickupInTunnel();
     // On the outer column's wall, at the top of the 2-high tunnel
     const outer = width - 1 - half;
