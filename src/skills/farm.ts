@@ -632,6 +632,14 @@ export async function makeFarm(): Promise<ActionResult> {
 async function waterField(middle: P3): Promise<boolean> {
   const mid = new Vec3(middle.x, middle.y, middle.z);
   if (knownBlock(mid)?.name === "water") return true;
+  // An empty bucket is filled first, from water out in the open nearby (by
+  // day: at night it doesn't go out for it); none at all: once it has one
+  const { daylight } = await import("../core/daylight");
+  if (count("water_bucket") === 0 && count("bucket") > 0 && daylight()) {
+    const { fillWater } = await import("./endgame/portal");
+    const filled = await fillWater(true);
+    if (!filled.ok) console.log(`Farm: no water for the field's middle yet (${filled.detail ?? filled.reason}).`);
+  }
   if (count("water_bucket") === 0) return false;
   // The hole must hold the water: solid ground under it (a cave below would drain it)
   if (knownBlock(mid.offset(0, -1, 0))?.boundingBox !== "block") return false;
