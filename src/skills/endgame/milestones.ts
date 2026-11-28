@@ -1,7 +1,8 @@
 // Path: src/skills/endgame/milestones.ts
 // The late game as milestones (Phase 9), after diamonds: tier 4 is the
 // Nether (gear, the portal, a fortress, blaze rods, ender pearls), tier 5
-// the End (eyes of ender, the stronghold, the End portal, the dragon). The
+// the End (a bow and arrows, eyes of ender, the stronghold, the End portal,
+// the dragon). The
 // curriculum and the day planner pick them like any other milestone; each
 // is checked live and gets itself to the right dimension.
 
@@ -9,17 +10,59 @@ import type { Milestone } from "../milestones";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { bot } from "../../core/body";
 import { eyesNeeded } from "./geometry";
-import { count, dimensionNow, endgame, goToDimension } from "./state";
+import { count, dimensionNow, endgame, goToDimension, type Endgame } from "./state";
 
 /**
- * Eyes of ender it still needs in all: none once it's been to the End; once
- * the portal room is found, what the frame still needs plus one spare;
- * before that, 12 plus spares for throws that break. (A fixed 16 sent it
- * back to the Nether for rods whenever an eye broke.) Pure over its inputs.
+ * Eyes of ender it still needs in all: none once the End portal is open (or
+ * it's been to the End); once the portal room is found, what the frame
+ * still needs plus one spare; before that, 12 plus spares for throws that
+ * break. (A fixed 16 sent it back to the Nether for rods whenever an eye
+ * broke.) Pure over its inputs.
  */
-export function eyesWanted(e: { endVisited?: number; endPortal?: unknown; framesFilled?: number } = endgame()): number {
-  if (e.endVisited) return 0;
+export function eyesWanted(e: Pick<Endgame, "endVisited" | "endPortalOpened" | "endPortal" | "framesFilled"> = endgame()): number {
+  if (e.endVisited || e.endPortalOpened) return 0;
   return e.endPortal ? eyesNeeded(e.framesFilled ?? 0, 1) : eyesNeeded();
+}
+
+/**
+ * The End portal is done once it's open: stepping through is the next
+ * milestone's work, which waits for this one. Pure over its input.
+ */
+export const endPortalDone = (e: Pick<Endgame, "endVisited" | "endPortalOpened"> = endgame()): boolean => Boolean(e.endPortalOpened || e.endVisited);
+
+// Arrows for the end crystals on the pillars (they heal the dragon): eight
+// of the ten can be shot from the ground, and not every arrow lands
+export const ARROWS_WANTED = 32;
+// Made a couple of crafts at a time (4 arrows a craft), so flint or feathers
+// found so far become arrows and a try cut short keeps what it made
+const ARROWS_A_BATCH = 8;
+
+/**
+ * A bow and arrows for the dragon's crystals: nothing to make in the End
+ * itself, and nothing more to make once the dragon is dead. Pure.
+ */
+export const archeryDone = (bows: number, arrows: number, dimension: string, dragonDefeated: boolean): boolean =>
+  dragonDefeated || dimension === "the_end" || (bows > 0 && arrows >= ARROWS_WANTED);
+
+/** The next arrow count to make up to. Pure. */
+export const nextArrowBatch = (have: number): number => Math.min(ARROWS_WANTED, have + ARROWS_A_BATCH);
+
+/** The bow (string from spiders, sticks) and its arrows (flint, sticks, feathers from chickens), made in the overworld. */
+async function makeBowAndArrows(): Promise<ActionResult> {
+  const back = await goToDimension("overworld");
+  if (!back.ok) return back;
+  const { acquire } = await import("../acquire");
+  const { liveWorld } = await import("../world");
+  if (!owns("bow")) {
+    const bow = await acquire("bow", 1, liveWorld);
+    if (!bow.ok) return bow;
+  }
+  for (let have = count("arrow"); have < ARROWS_WANTED; have = count("arrow")) {
+    const made = await acquire("arrow", nextArrowBatch(have), liveWorld);
+    if (!made.ok) return made;
+    if (count("arrow") <= have) return fail("missing_items", `only ${have} of ${ARROWS_WANTED} arrows`);
+  }
+  return ok();
 }
 
 /** Blaze rods still wanted, counting powder and eyes already made (a rod is two powder, an eye one powder). Pure over counts. */
@@ -95,6 +138,15 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     achieve: async () => (await import("./pearls")).getEnderPearls(eyesWanted()),
   },
   {
+    // First of the End's work: made at home, before the long walk to the stronghold
+    id: "bow_and_arrows",
+    title: "a bow and arrows",
+    tier: 5,
+    dimension: "any",
+    done: () => archeryDone(owns("bow") ? 1 : 0, count("arrow"), dimensionNow(), Boolean(endgame().dragonDefeated)),
+    achieve: makeBowAndArrows,
+  },
+  {
     id: "ender_eyes",
     title: "eyes of ender",
     tier: 5,
@@ -126,11 +178,12 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     tier: 5,
     dimension: "any",
     requires: ["stronghold"],
-    done: () => Boolean(endgame().endVisited),
+    done: () => endPortalDone(),
     achieve: async () => {
       const s = await import("./stronghold");
-      if (s.endPortalOpen()) return ok();
-      return s.lightEndPortal();
+      if (!s.endPortalOpen()) return s.lightEndPortal();
+      await s.noteEndPortalOpen(); // open already when it got here
+      return ok();
     },
   },
   {
@@ -138,8 +191,8 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     title: "a trip to the End",
     tier: 5,
     dimension: "any",
-    // The dragon and the endermen: full diamond armour first
-    requires: ["end_portal", "diamond_armor"],
+    // The dragon and the endermen: full diamond armour first, and the bow for the crystals
+    requires: ["end_portal", "diamond_armor", "bow_and_arrows"],
     done: () => Boolean(endgame().endVisited),
     achieve: async () => (await import("./stronghold")).enterEnd(),
   },
@@ -153,14 +206,7 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     achieve: async () => {
       if (dimensionNow() !== "the_end") {
         // Back through the stronghold (it died in the End, or went home)
-        const s = await import("./stronghold");
-        const back = await goToDimension("overworld");
-        if (!back.ok) return back;
-        const { travelToResult } = await import("../../actions/movement");
-        const c = endgame().endPortal;
-        if (!c) return fail("not_found", "I don't know where the End portal is");
-        await travelToResult(() => ({ x: c.x, y: c.y, z: c.z }), { range: 4 });
-        const went = await s.enterEnd();
+        const went = await (await import("./stronghold")).enterEnd();
         if (!went.ok) return went;
       }
       return (await import("./dragon")).fightDragon();
@@ -178,5 +224,5 @@ export const ENDGAME_MILESTONES: Milestone[] = [
   },
 ];
 
-/** Late-game milestones it may work on at night (in the Nether and the End there's no night; pearls are a night hunt). */
-export const ENDGAME_NIGHT_OK = ["nether", "fortress", "blaze_rods", "ender_pearls", "the_end", "dragon", "home_again"];
+/** Late-game milestones it may work on at night (in the Nether and the End there's no night; pearls and the bow's string are night hunts). */
+export const ENDGAME_NIGHT_OK = ["nether", "fortress", "blaze_rods", "ender_pearls", "bow_and_arrows", "the_end", "dragon", "home_again"];
