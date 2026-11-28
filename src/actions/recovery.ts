@@ -2,6 +2,7 @@
 // Recovery after death: remembers where the bot died (items stay on the ground
 // for 5 minutes), and helpers for getting back on its feet afterwards.
 
+import { currentWorldId } from "../managers/persistenceManager";
 import { Vec3 } from "vec3";
 import { catalog } from "../core/catalog";
 import { bot } from "../core/body";
@@ -21,12 +22,26 @@ export interface DeathRecord {
 
 let lastDeath: DeathRecord | null = null;
 let loadedFromSession = false;
+// The world the death above is from: each world has its own memory, and a
+// reconnect to another world (a new one) never sends it after the old one's things
+let deathWorld: string | null = null;
+
+/** Forgets the death held in memory here when it's from another world than the one it's in. */
+function sameWorld(): void {
+  const w = currentWorldId();
+  if (w === deathWorld) return;
+  deathWorld = w;
+  lastDeath = null;
+  loadedFromSession = false;
+  recoveryPending = false;
+}
 let recoveryPending = false;
 
 /** Called on the 'death' event: remember where and when. */
 export function recordDeath(): void {
   const pos = bot.entity?.position;
   if (!pos) return;
+  sameWorld();
   lastDeath = {
     position: pos.clone(),
     dimension: String(bot.game?.dimension ?? "overworld"),
@@ -42,6 +57,7 @@ export function recordDeath(): void {
 
 /** The last death, including one saved before the bot restarted. */
 export function getLastDeath(): DeathRecord | null {
+  sameWorld();
   if (!lastDeath && !loadedFromSession) {
     loadedFromSession = true;
     const saved = loadDeath();
