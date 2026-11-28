@@ -10,7 +10,7 @@ import { isAnyReflexActive } from "../core/reflexes";
 import { pathing } from "../core/plugins";
 
 export const description = `When user asks the bot to follow a player, the bot will follow the player at a specified distance.
-Example: "Follow player Steve at a distance of 2 blocks.", "Follow me", "Let' go", "Let' go together".`;
+Example: "Follow player Steve at a distance of 2 blocks.", "Follow me", "Let's go", "Let's go together".`;
 
 // Define parameters for the FollowPlayer action
 export const parameters = z.object({
