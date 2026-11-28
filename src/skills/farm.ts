@@ -730,7 +730,9 @@ async function fenceField(middle: P3, reserve: number): Promise<number> {
     if (count(name) === 0 || isCommandCancelled()) return;
     if (!(await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 3))).ok) return;
     const there = knownBlock(at);
-    if (there && CLEARABLE.test(there.name)) await breakBlock(at, { allowWithoutHarvest: true });
+    // A torch standing where the post goes (put down before the fence) is
+    // taken up: the post goes there and the torch goes back on top of it
+    if (there && (CLEARABLE.test(there.name) || /torch$/.test(there.name))) await breakBlock(at, { allowWithoutHarvest: true });
     if ((await placeBlockResult(name, at.x, at.y, at.z, "bottom")).ok) placed++;
   };
   for (const c of missing) await put(fence, c);
@@ -749,18 +751,19 @@ async function fenceField(middle: P3, reserve: number): Promise<number> {
 }
 
 /**
- * Its torches round the plot, on top of the fence posts there (owner), or
- * on the ground where there's no post; a missing one is put back when it's
- * tended. How many it placed.
+ * Its torches round the plot, on top of the fence posts there, never on the
+ * ground in a post's place; a missing one is put back when it's tended. How
+ * many it placed.
  */
 async function lightFarm(middle: P3, half = FARM_HALF): Promise<number> {
   // Torches made for the spots still dark (owner: "the torches please";
   // with none on it, its field stayed dark)
+  // Only on top of a fence post, never in a post's place on the ground: a
+  // torch there kept the post out and left a gap in the fence
   const dark = torchSpots(middle, half).filter((spot) => {
     const post = postCell(spot.x, spot.z, spot.y);
-    if (!post) return false;
-    const at = /_fence$/.test(knownBlock(post)?.name ?? "") ? post.offset(0, 1, 0) : post;
-    return knownBlock(at)?.name !== "torch";
+    if (!post || !/_fence$/.test(knownBlock(post)?.name ?? "")) return false;
+    return knownBlock(post.offset(0, 1, 0))?.name !== "torch";
   }).length;
   // (from coal or torches it has, at hand or in its chests; never a trip to its mine for them)
   const { storedNear } = await import("../actions/storage");
@@ -776,9 +779,9 @@ async function lightFarm(middle: P3, half = FARM_HALF): Promise<number> {
   for (const spot of torchSpots(middle, half)) {
     if (count("torch") === 0 || isCommandCancelled()) break;
     const post = postCell(spot.x, spot.z, spot.y);
-    if (!post) continue;
-    // On top of the post, or on the ground where there's none
-    const at = /_fence$/.test(knownBlock(post)?.name ?? "") ? post.offset(0, 1, 0) : post;
+    // On top of the post only (no post yet: it waits for the fence)
+    if (!post || !/_fence$/.test(knownBlock(post)?.name ?? "")) continue;
+    const at = post.offset(0, 1, 0);
     const here = knownBlock(at);
     if (here?.name === "torch") continue;
     if (here && here.name !== "air" && !CLEARABLE.test(here.name)) continue;
