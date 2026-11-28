@@ -107,6 +107,52 @@ function onLeaves(e: Entity): boolean {
   return under?.name.endsWith("_leaves") ?? false;
 }
 
+type Cell = { x: number; y: number; z: number };
+const FACES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
+
+/** Steps from `from` to `to` through open cells, or null when there's no way within `max`. Pure over `open`. */
+export function walkSteps(from: Cell, to: Cell, open: (c: Cell) => boolean, max: number): number | null {
+  const key = (c: Cell): string => `${c.x},${c.y},${c.z}`;
+  const goal = key(to);
+  if (key(from) === goal) return 0;
+  const seen = new Set([key(from)]);
+  let edge = [from];
+  for (let steps = 1; steps <= max && edge.length > 0; steps++) {
+    const next: Cell[] = [];
+    for (const c of edge) {
+      for (const [dx, dy, dz] of FACES) {
+        const n = { x: c.x + dx, y: c.y + dy, z: c.z + dz };
+        const k = key(n);
+        if (seen.has(k) || !open(n)) continue;
+        if (k === goal) return steps;
+        seen.add(k);
+        next.push(n);
+      }
+    }
+    edge = next;
+  }
+  return null;
+}
+
+// How much longer than the straight line the way to a drop may be, in a tunnel
+const DETOUR = 4;
+
+/** The most steps worth walking to a drop `distance` blocks off in a straight line. Pure. */
+export const directSteps = (distance: number): number => Math.ceil(distance) + DETOUR;
+
+/**
+ * True for a drop close in a straight line but a long way round: at the end
+ * of the next pokehole, 3 blocks off through the rock, it's out along one
+ * pokehole, along the sleeve and in along the other.
+ */
+function longWayRound(e: Entity): boolean {
+  const open = (c: Cell): boolean => bot.blockAt(new Vec3(c.x, c.y, c.z))?.boundingBox === "empty";
+  // A drop on a low block (farmland, a slab) is in that block's cell or the one over it
+  const at = e.position.offset(0, 0.25, 0).floored();
+  const cell = open(at) ? at : at.offset(0, 1, 0);
+  return walkSteps(bot.entity.position.floored(), cell, open, directSteps(e.position.distanceTo(bot.entity.position))) === null;
+}
+
 function looseItems(radius: number, skip: Map<number, number>, onlyVisible: boolean, leave: (e: Entity) => boolean = () => false): Entity[] {
   const eyes = bot.entity.position.offset(0, 1.62, 0);
   const world = bot.world as unknown as SightWorld;
@@ -193,9 +239,13 @@ export async function collectDrops(
     // Never dug down to: a drop below its feet is walked to, not tunnelled to
     // (one after another they took it a shaft down through its mine's floors)
     const near = p.distanceTo(bot.entity.position) <= NEAR_DROP && p.y >= bot.entity.position.y - 1;
-    const walked = near
-      ? await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 1))
-      : await pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 1)));
+    // Beside it first; still lying there, right onto its cell (from the far
+    // side of the next cell, a drop against the end wall is out of reach).
+    // Only a cell it can stand in: a walk into a 1-high hole searches in vain
+    const empty = (c: Vec3): boolean => bot.blockAt?.(c)?.boundingBox === "empty";
+    const again = (skip.get(item.id) ?? 0) > 0 && empty(p) && empty(p.offset(0, 1, 0)) && !empty(p.offset(0, -1, 0));
+    const goal = again ? new pf.goals.GoalBlock(p.x, p.y, p.z) : new pf.goals.GoalNear(p.x, p.y, p.z, 1);
+    const walked = near && !again ? await goTo(goal) : await pathing.withRules({ digCost: 100 }, () => goTo(goal));
     if (!walked.ok) {
       if (wasStopped(walked) || isCommandCancelled() || !keepGoing()) break; // stopped, or real work started
       if (!bot.entities[item.id]) {
@@ -207,7 +257,15 @@ export async function collectDrops(
       continue;
     }
     if (await waitGone(item, PICKUP_WAIT_MS)) collected++;
-    else skip.set(item.id, (skip.get(item.id) ?? 0) + 1); // rolled away or still flying: one more try
+    else {
+      const tries = (skip.get(item.id) ?? 0) + 1; // rolled away or still flying: one more try
+      skip.set(item.id, tries);
+      if (tries >= MAX_TRIES_PER_ITEM) {
+        // Remembered past this call: the next one, a column on, would walk back for it
+        unreachableUntil.set(item, Date.now() + UNREACHABLE_MS);
+        console.log(`Couldn't pick up the ${itemName(item)} at ${item.position}, standing at ${bot.entity.position}; leaving it for a minute.`);
+      }
+    }
   }
   if (collected > 0) console.log(`Picked up ${collected} item stack(s).`);
   // Full: make room (store in a chest, or make one) and go back for the rest, once
@@ -325,4 +383,10 @@ export function dropsLyingNear(radius: number): number {
 export async function pickupNearbyItems(_bot: Bot, distance = 8): Promise<boolean> {
   await collectDrops(distance);
   return true;
+}
+
+/** Picks up what a tunnel's digging dropped close by, never going the long way round to another tunnel for it. */
+export async function pickupInTunnel(distance = 4): Promise<void> {
+  // (only those close enough to be picked up at all: the way to one far off isn't searched)
+  await collectDrops(distance, { leave: (e) => e.position.distanceTo(bot.entity.position) <= distance && longWayRound(e) });
 }
