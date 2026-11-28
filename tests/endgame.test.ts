@@ -113,3 +113,61 @@ test("spiders: left alone by day in the light, fought in the dark (a cave, its m
   // The dark never makes a neutral mob a target
   expect(mayAttackFirst("enderman", false, false, true, true)).toBe(false);
 });
+
+test("the End portal is done once it's open, so the trip through it can start; no more eyes are wanted then", async () => {
+  const { eyesWanted, endPortalDone, ENDGAME_MILESTONES } = await import(`${ROOT}/src/skills/endgame/milestones.ts`);
+  const room = { x: 100, y: 30, z: -200 };
+  expect(endPortalDone({})).toBe(false);
+  expect(endPortalDone({ endPortalOpened: 1 })).toBe(true);
+  expect(endPortalDone({ endVisited: 1 })).toBe(true);
+  // The last eye went into the frame: none is wanted for a spare (it would be back to the Nether for a rod)
+  expect(eyesWanted({ endPortal: room, framesFilled: 12 })).toBe(1);
+  expect(eyesWanted({ endPortal: room, framesFilled: 12, endPortalOpened: 1 })).toBe(0);
+
+  // The real list, from what it remembers: the portal room found, then the portal open, the End not yet seen
+  useFakeBot({ game: { dimension: "overworld" }, inventory: { slots: [], items: () => [] } });
+  const { updateMemory } = await import(`${ROOT}/src/managers/persistenceManager.ts`);
+  const { nextMilestone } = await import(`${ROOT}/src/skills/milestones.ts`);
+  const late = ["end_portal", "the_end", "dragon", "home_again"];
+  // Everything before the portal done (gear, eyes, the stronghold); the last four as they really are
+  const list = ENDGAME_MILESTONES.map((m: any) => (late.includes(m.id) ? m : { ...m, done: () => true }));
+  await updateMemory({ endgame: { endPortal: room } });
+  expect(nextMilestone(list, () => false, () => true)?.id).toBe("end_portal");
+  await updateMemory({ endgame: { endPortal: room, endPortalOpened: 1 } });
+  expect(nextMilestone(list, () => false, () => true)?.id).toBe("the_end");
+  await updateMemory({ endgame: { endPortal: room, endPortalOpened: 1, endVisited: 2 } });
+  expect(nextMilestone(list, () => false, () => true)?.id).toBe("dragon");
+  await updateMemory({ endgame: {} });
+});
+
+test("a bow and 32 arrows before the End; nothing to make in the End or once the dragon is dead; arrows made 8 at a time", async () => {
+  const { archeryDone, nextArrowBatch, ARROWS_WANTED, ENDGAME_MILESTONES } = await import(`${ROOT}/src/skills/endgame/milestones.ts`);
+  expect(ARROWS_WANTED).toBe(32);
+  expect(archeryDone(0, 64, "overworld", false)).toBe(false); // arrows and no bow
+  expect(archeryDone(1, 31, "overworld", false)).toBe(false);
+  expect(archeryDone(1, 32, "overworld", false)).toBe(true);
+  expect(archeryDone(0, 0, "the_end", false)).toBe(true); // in the fight, its arrows shot
+  expect(archeryDone(0, 0, "overworld", true)).toBe(true);
+  expect([nextArrowBatch(0), nextArrowBatch(8), nextArrowBatch(28), nextArrowBatch(31)]).toEqual([8, 16, 32, 32]);
+  // The trip to the End waits for it, and it comes before the long walk to the stronghold
+  const ids = ENDGAME_MILESTONES.map((m: any) => m.id);
+  expect(ENDGAME_MILESTONES.find((m: any) => m.id === "the_end").requires).toContain("bow_and_arrows");
+  expect(ids.indexOf("bow_and_arrows")).toBeLessThan(ids.indexOf("stronghold"));
+});
+
+test("string and feathers have a source (spiders, chickens); a mob that couldn't be killed is passed over", async () => {
+  useFakeBot({ registry: require(`${ROOT}/node_modules/prismarine-registry`)("1.20.4") });
+  const { SOURCES } = await import(`${ROOT}/src/skills/world.ts`);
+  const sourceOf = (item: string) => SOURCES.filter((s: any) => s.name !== "taking from my chests").find((s: any) => s.gets(item))?.name;
+  expect([sourceOf("string"), sourceOf("feather"), sourceOf("flint")]).toEqual(["hunting spiders", "hunting chickens", "breaking gravel"]);
+  const { nextQuarry } = await import(`${ROOT}/src/skills/mobHunt.ts`);
+  const mobs = [
+    { id: 1, name: "spider", distance: 30 },
+    { id: 2, name: "spider", distance: 12 },
+    { id: 3, name: "cave_spider", distance: 3 },
+    { id: 4, name: "spider", distance: 60 },
+  ];
+  expect(nextQuarry(mobs, "spider", new Set())?.id).toBe(2); // the nearest of its kind, in sight
+  expect(nextQuarry(mobs, "spider", new Set([2]))?.id).toBe(1);
+  expect(nextQuarry(mobs, "spider", new Set([1, 2]))).toBeNull(); // the far one is out of sight
+});

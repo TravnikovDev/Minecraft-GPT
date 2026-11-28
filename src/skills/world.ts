@@ -113,6 +113,36 @@ export const SOURCES: Source[] = [
     },
   },
   {
+    // Feathers for arrows: a chicken drops up to two
+    name: "hunting chickens",
+    collects: true,
+    gets: (m) => m === "feather",
+    needs: () => (toolTier("sword") >= TIER.wooden ? [] : [{ item: "wooden_sword", count: 1 }]),
+    run: async (_m, count) => {
+      const before = carried("feather");
+      const { exploreFor, inSight } = await import("./explore");
+      await exploreFor("chickens", () => inSight((n) => n === "chicken"));
+      // Loaded when used: the command modules reach back to the registry, which reaches here
+      const { execute: hunt } = await import("../commands/Hunting");
+      await hunt({ maxDistance: 60, mobType: "chicken", count: Math.max(1, count), upTo: null, walkFar: null });
+      return got(before, carried("feather"), "chickens");
+    },
+  },
+  {
+    // String for a bow or a fishing rod: spiders drop it. They stay about by
+    // day (neutral then) and come out at night; a stone sword at least
+    name: "hunting spiders",
+    collects: true,
+    gets: (m) => m === "string",
+    needs: () => (toolTier("sword") >= TIER.stone ? [] : [{ item: "stone_sword", count: 1 }]),
+    run: async (_m, count) => {
+      const before = carried("string");
+      const { huntMobsFor } = await import("./mobHunt");
+      await huntMobsFor("spider", "string", before + count);
+      return got(before, carried("string"), "spiders");
+    },
+  },
+  {
     // Any ore, with the pickaxe the game requires for it (iron: stone, diamond: iron)
     name: "mining ores",
     collects: true,

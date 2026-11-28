@@ -262,9 +262,9 @@ test("every item the milestones plan for is a real 1.20.4 item", () => {
     // The diamond gear before the Nether and the End
     "diamond_sword", "diamond_chestplate", "diamond_armor",
     // Phase 9: the Nether and the End
-    "flint_and_steel", "nether_portal", "nether", "fortress", "blaze_rods", "ender_pearls", "ender_eyes", "stronghold", "end_portal", "the_end", "dragon", "home_again",
+    "flint_and_steel", "nether_portal", "nether", "fortress", "blaze_rods", "ender_pearls", "bow_and_arrows", "ender_eyes", "stronghold", "end_portal", "the_end", "dragon", "home_again",
   ]);
-  for (const n of ["torch", "water_bucket", "shield", "bucket", "flint_and_steel", "obsidian", "blaze_rod", "blaze_powder", "ender_pearl", "ender_eye", "golden_helmet"]) expect(registry.itemsByName[n]).toBeDefined();
+  for (const n of ["torch", "water_bucket", "shield", "bucket", "flint_and_steel", "obsidian", "blaze_rod", "blaze_powder", "ender_pearl", "ender_eye", "golden_helmet", "bow", "arrow", "string", "feather", "flint"]) expect(registry.itemsByName[n]).toBeDefined();
   expect(REAL.find((m) => m.id === "chests")?.title).toContain("chests, furnace, table");
 });
 

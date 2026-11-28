@@ -152,6 +152,7 @@ export const MemorySchema = z.object({
       stronghold: z.object({ x: z.number(), y: z.number(), z: z.number() }).optional(),
       endPortal: z.object({ x: z.number(), y: z.number(), z: z.number() }).optional(),
       netherVisited: z.number().optional(),
+      endPortalOpened: z.number().optional(),
       endVisited: z.number().optional(),
       dragonDefeated: z.number().optional(),
       cameHome: z.number().optional(),

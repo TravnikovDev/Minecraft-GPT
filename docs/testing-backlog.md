@@ -66,6 +66,8 @@ After diamonds, living its own life, it goes on to the Nether and the End. Best 
 - [ ] Pearls from endermen at night (and a top-up from piglins with 32+ gold)
 - [ ] Eyes crafted at home; throws saved (worlds/<id>.json "endgame.throws"); a second throw from the side; "My eye of ender went down: the stronghold is under ..." (check with `/locate structure stronghold`)
 - [ ] Digging down, following stone bricks to the portal room; an eye in every empty frame; up onto a frame and into the End
+- [ ] The frame filled → "The End portal is open!" and "the End portal" counts as reached; the next milestone is the trip through it, also after a restart or a night at home (it walks back to the portal room first); no trip back to the Nether for a spare eye
+- [ ] Before the stronghold: a bow and 32 arrows made at home (string from its chests or from spiders, feathers from chickens, flint from gravel, 8 arrows at a time); a spider it can't get to is passed over; the trip to the End waits for the bow
 - [ ] In the End: onto the island, crystals shot if it has a bow, the dragon hit when it perches by the exit portal, never near the edge, away from dragon breath
 - [ ] The dragon dead → "I freed the End!", then into the exit portal; the credits don't hang it; "I'm home from the End!"
 - [ ] Dying in the Nether → back through its portal for its things; in the End → "my things there are out of reach"

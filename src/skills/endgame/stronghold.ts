@@ -161,12 +161,28 @@ export async function findPortalRoom(): Promise<ActionResult> {
   return ok();
 }
 
+/**
+ * To the End portal room from wherever it is (home, the Nether): the long
+ * way over the surface first, then the last blocks through the stronghold.
+ */
+async function toPortalRoom(): Promise<ActionResult> {
+  const c = endgame().endPortal;
+  if (!c) return fail("not_found", "I haven't found the End portal yet");
+  const back = await goToDimension("overworld");
+  if (!back.ok) return back;
+  if (Math.hypot(bot.entity.position.x - c.x, bot.entity.position.z - c.z) > 48) {
+    const { travelToResult } = await import("../../actions/movement");
+    await travelToResult(() => ({ x: c.x, y: c.y, z: c.z }), { range: 4 });
+  }
+  // Close enough when the frame is in sight (the room's lava and stairs can keep it a few blocks off the middle)
+  if ((await reach(new Vec3(c.x, c.y, c.z), 4)) || framesInSight(12).length > 0) return ok();
+  return fail("unreachable", "I couldn't get to the End portal room");
+}
+
 /** Puts an eye in every empty frame block; true when the portal opened. */
 export async function lightEndPortal(): Promise<ActionResult> {
-  const e = endgame();
-  if (!e.endPortal) return fail("not_found", "I haven't found the End portal yet");
-  const c = e.endPortal;
-  await reach(new Vec3(c.x, c.y, c.z), 4);
+  const there = await toPortalRoom();
+  if (!there.ok) return there;
   const empty = framesInSight(12).filter((f) => !hasEye(f));
   if (empty.length > count("ender_eye")) return fail("missing_items", `the frame needs ${empty.length} eyes and I have ${count("ender_eye")}`);
   for (const frame of empty) {
@@ -180,12 +196,21 @@ export async function lightEndPortal(): Promise<ActionResult> {
   await noteEndgame({ framesFilled: framesInSight(12).filter(hasEye).length });
   const portalId = bot.registry.blocksByName["end_portal"]?.id;
   const open = portalId !== undefined && bot.findBlock({ matching: portalId, maxDistance: 12 }) !== null;
-  return open ? ok() : fail("refused", "the End portal didn't open (a frame block may be missing its eye)");
+  if (!open) return fail("refused", "the End portal didn't open (a frame block may be missing its eye)");
+  await noteEndPortalOpen();
+  return ok();
 }
 
-/** True when the End portal is open (or it's been to the End already). */
+/** Remembers that the End portal is open: it stays open, so this is asked of memory from then on, wherever it stands. */
+export async function noteEndPortalOpen(): Promise<void> {
+  if (endgame().endPortalOpened) return;
+  await noteEndgame({ endPortalOpened: Date.now() });
+  report("The End portal is open!");
+}
+
+/** True when the End portal is open (remembered, or seen from where it stands). */
 export function endPortalOpen(): boolean {
-  if (endgame().endVisited) return true;
+  if (endgame().endVisited || endgame().endPortalOpened) return true;
   const portalId = bot.registry.blocksByName["end_portal"]?.id;
   const c = endgame().endPortal;
   if (!c || portalId === undefined || !bot.entity) return false;
@@ -205,6 +230,9 @@ export async function enterEnd(): Promise<ActionResult> {
   if (foodPoints() < 30) console.log("End: going in with little food.");
   const c = endgame().endPortal;
   if (!c) return fail("not_found", "I haven't found the End portal yet");
+  // It may be anywhere when its turn comes (home for the night, making its bow): to the portal room first
+  const there = await toPortalRoom();
+  if (!there.ok) return there;
   const portalId = bot.registry.blocksByName["end_portal"]?.id;
   const block = portalId === undefined ? null : bot.findBlock({ matching: portalId, maxDistance: 16 });
   if (!block) return fail("refused", "the End portal isn't open");

@@ -20,6 +20,8 @@ export type Endgame = {
   stronghold?: P3;
   endPortal?: P3;
   netherVisited?: number;
+  /** When the End portal was seen open (it stays open). */
+  endPortalOpened?: number;
   endVisited?: number;
   dragonDefeated?: number;
   cameHome?: number;
