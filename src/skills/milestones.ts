@@ -1158,6 +1158,12 @@ async function smeltAndCraft(things: Array<[string, number]>, raw: string, make:
   };
   if (!carried() || !(await toNearestFurnace())) await goHome();
   else console.log(`Everything for ${things.map(([t]) => t).join(", ")} is in my bag: smelting and crafting at the nearest furnace and table.`);
+  // Room in the bag for the ingots and what's crafted: with it full, the
+  // furnace's output can't be taken and it waited there for ever
+  if (bot.inventory.emptySlotCount() === 0) {
+    const { makeRoom } = await import("../actions/overflow");
+    await makeRoom("smelt my iron", [raw, "iron_ingot", "coal", "charcoal", "stick"]);
+  }
   if (carriedOf([raw]) > 0) {
     const { smelt } = await import("../actions/cooking");
     let made = await smelt(raw, carriedOf([raw]));
