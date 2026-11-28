@@ -175,7 +175,7 @@ export function closeWindow(window: { id?: number } | null | undefined): void {
 export async function openStorage(block: Block): Promise<ActionResult<OpenContainer>> {
   const signal = currentSignal();
   for (const r of ["window", "hands"] as const) {
-    if (!(await waitTurn(r, () => Boolean(signal?.aborted)))) return fail("aborted", "stopped while waiting for my turn");
+    if (!(await waitTurn(r, () => Boolean(signal?.aborted), undefined, signal))) return fail("aborted", "stopped while waiting for my turn");
   }
   const ends = [beginUse("window"), beginUse("hands")];
   try {
@@ -189,7 +189,7 @@ export async function openStorage(block: Block): Promise<ActionResult<OpenContai
 export async function depositInto(open: OpenContainer, item: Item, count: number): Promise<ActionResult<number>> {
   const signal = currentSignal();
   for (const r of ["window", "hands"] as const) {
-    if (!(await waitTurn(r, () => Boolean(signal?.aborted)))) return fail("aborted", "stopped while waiting for my turn");
+    if (!(await waitTurn(r, () => Boolean(signal?.aborted), undefined, signal))) return fail("aborted", "stopped while waiting for my turn");
   }
   const ends = [beginUse("window"), beginUse("hands")];
   try {
@@ -203,7 +203,7 @@ export async function depositInto(open: OpenContainer, item: Item, count: number
 export async function withdrawFrom(open: OpenContainer, item: Item, count: number): Promise<ActionResult<number>> {
   const signal = currentSignal();
   for (const r of ["window", "hands"] as const) {
-    if (!(await waitTurn(r, () => Boolean(signal?.aborted)))) return fail("aborted", "stopped while waiting for my turn");
+    if (!(await waitTurn(r, () => Boolean(signal?.aborted), undefined, signal))) return fail("aborted", "stopped while waiting for my turn");
   }
   const ends = [beginUse("window"), beginUse("hands")];
   try {
@@ -217,7 +217,7 @@ export async function withdrawFrom(open: OpenContainer, item: Item, count: numbe
 export async function openFurnaceAt(block: Block): Promise<ActionResult<OpenFurnace>> {
   const signal = currentSignal();
   for (const r of ["window", "hands"] as const) {
-    if (!(await waitTurn(r, () => Boolean(signal?.aborted)))) return fail("aborted", "stopped while waiting for my turn");
+    if (!(await waitTurn(r, () => Boolean(signal?.aborted), undefined, signal))) return fail("aborted", "stopped while waiting for my turn");
   }
   const ends = [beginUse("window"), beginUse("hands")];
   try {

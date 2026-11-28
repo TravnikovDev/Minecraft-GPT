@@ -88,6 +88,9 @@ export function tableNear(range: number): Vec3 | null {
   return null;
 }
 
+/** True when one of the item's recipes needs a crafting table (it doesn't fit the bot's own 2x2 grid). */
+export const hasTableRecipe = (recipes: { requiresTable?: boolean }[]): boolean => recipes.some((r) => r.requiresTable === true);
+
 const FAR_TABLE_RANGE = 256;
 
 /** The nearest table it remembers placing within `range` (any distance it would walk back), or null. */
@@ -205,7 +208,9 @@ export async function craftRecipe(
     }
   }
 
-  // Helper function to find and use or place a crafting table
+  // The table rule: a table within range is used, and no other is made or
+  // placed while it stands (even one it can't get to right now). With none in
+  // range, the one it carries is placed; carrying none, one is crafted and placed
   async function findAndUseCraftingTable(
     craftingTableRange: number
   ): Promise<boolean> {
@@ -289,22 +294,24 @@ export async function craftRecipe(
     }
   }
 
-  // Step 1: Try to craft without a crafting table
+  // Step 1: by hand (its own 2x2 grid), when a recipe fits what it carries
   console.log(`Step 1: Try to craft without a crafting table`);
-  let recipes = bot.recipesFor(itemId, null, 1, null);
-  if (recipes && (await attemptCraft(recipes))) {
-    return true;
-  }
+  const byHand = bot.recipesFor(itemId, null, 1, null) ?? [];
+  // A recipe that fits by hand gains nothing from a table, so a craft of it
+  // that failed (stopped, timed out) ends here. Going on to a table made
+  // planks ask for a table, whose own planks asked for a table, without end
+  if (byHand.length > 0) return attemptCraft(byHand);
 
-  // Step 2: Find and use a crafting table
+  // Step 2: a crafting table, only when a table is what's missing. Planks,
+  // sticks and the table itself have no recipe that needs one, so making a
+  // table can never start making another
+  if (!hasTableRecipe(bot.recipesAll(itemId, null, true))) {
+    const carried = bot.inventory.items().map((i) => `${i.count} ${i.name}`).join(", ");
+    console.log(`Nothing I carry makes ${itemName}, and a crafting table wouldn't help. Carrying: ${carried || "nothing"}.`);
+    return false;
+  }
   console.log(`Step 2: Find and use a crafting table`);
-  // Any table within 50 blocks is used (walked to) rather than placing another (owner's rule)
-  const craftingTableRange = TABLE_RANGE;
-  if (await findAndUseCraftingTable(craftingTableRange)) {
-    return true;
-  }
-
-  return false;
+  return findAndUseCraftingTable(TABLE_RANGE);
 }
 
 export async function smeltItem(itemName: string, num = 1): Promise<boolean> {
