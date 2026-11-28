@@ -138,9 +138,13 @@ const alreadyOnIt = (kind: string): boolean => {
  * command, no reflex, no night routine), an ore in sight goes on the task
  * list at the priority it deserves.
  */
-export function considerOpportunities(): void {
+export async function considerOpportunities(): Promise<void> {
   if (!bot.entity || areChoresMuted()) return;
   const running = currentTask();
+  // Its things still lying where it died: back for them before anything of its own
+  if (!running || running.bucket > Bucket.Owner) {
+    if (await recoveryAgain()) return;
+  }
   // Diamonds enough for its next diamond piece: made at once, before anything
   // but the owner's orders and threats (the walk to the shelter at night too)
   if (running && running.bucket < Bucket.Upkeep) return;
@@ -165,6 +169,28 @@ export function considerOpportunities(): void {
 
 const CUT_IN_GAP_MS = 3 * 60_000;
 let lastCutIn = 0;
+
+// After a go at getting its things back that didn't, the next starts this long after
+const RECOVERY_AGAIN_MS = 2 * 60_000;
+let recoveryProposedAt = 0;
+
+/**
+ * Its things from a death still not got back (its last death is kept until
+ * it has them, or got there and found them gone): going back for them is
+ * queued again, ahead of its own life. True when it queued it.
+ */
+async function recoveryAgain(): Promise<boolean> {
+  const { getLastDeath } = await import("../actions/recovery");
+  if (!getLastDeath() || Date.now() - recoveryProposedAt < RECOVERY_AGAIN_MS) return false;
+  const onIt = (name: string): boolean => /recoverItems/.test(name);
+  if ((currentTask() && onIt(currentTask()!.name)) || pendingTasks().some((t) => onIt(t.name))) return false;
+  recoveryProposedAt = Date.now();
+  console.log("Recovery: my things are still where I died; going back for them.");
+  const { queueCommand } = await import("../managers/actionManager");
+  const { BotCommands } = await import("../commands/types");
+  queueCommand({ id: crypto.randomUUID(), priority: 0, retryCount: 0, command: BotCommands.RecoverItems, args: {} });
+  return true;
+}
 
 const GEAR_TASK_PREFIX = "making a diamond ";
 // After a try that didn't make the piece (no table, no wood), the next waits this long

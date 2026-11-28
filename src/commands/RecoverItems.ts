@@ -134,6 +134,12 @@ const RECOVERY_TRIES = 4;
 
 /** One go at getting to where it died and picking up what's there. True when it got there. */
 async function goBackOnce(p: { x: number; y: number; z: number }): Promise<boolean> {
+  // Died down below its home: in by its shelter and down its own mine's
+  // stairs to the floor nearest that depth first (fast, and safe), then
+  // across from there, never a way dug down from the surface
+  const { downIntoTheMine } = await import("../skills/mine");
+  await downIntoTheMine(p);
+  if (isCommandCancelled()) return false;
   const distance = Math.round(bot.entity.position.distanceTo(new Vec3(p.x, p.y, p.z)));
 
   const arrived =
