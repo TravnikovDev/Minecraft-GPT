@@ -33,7 +33,7 @@ export async function execute(args: any) {
   const { blockType, num } = parsed.data;
   const range = parsed.data.range ?? 16;
 
-  const got = await collectBlock(blockType, num, range);
+  const got = await collectBlock(blockType, num, range, { byOwner: true });
   const pretty = blockType.replace(/_/g, " ");
   // Say what it really got: a stop or a broken tool can end it early
   if (got >= num) bot.chat(`Collected ${got} ${pretty}.`);

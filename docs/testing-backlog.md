@@ -405,3 +405,10 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A mining trip that gets part of it: "Part done of mining for N …: K of N … so far; on with it", the same step starts again with no "planning the day (blocked)"; a fourth time in a row it is "Couldn't do …" and a new plan is asked for
 - [ ] Getting one item failing three times in a day under different steps (mining it, collecting it, a craft short of it): the next plan's steps for it are "Left out of my plan: … (getting … failed 3 times today …)"
 - [ ] Dusk a few minutes after a new plan, or after a restart at dusk: "Planner: no new plan this dusk"; no second "planning the day (dusk)" that game day
+- [ ] A mine from before floors were recorded, on its first trip: "Mine: the … floor's sleeves written down: …" for each older floor, with the lengths really dug (0 where there's only a cave)
+- [ ] A floor's room beside a big cave: closed ("my … floor's room opens into a cave …; plugged N of N from inside") before its furniture and any digging; not closed (mobs, no blocks): it goes up, and no mining
+- [ ] More than 64 cave openings found at once: "… can't be right; leaving them all" and one message to the owner, nothing plugged, no blocks fetched
+- [ ] Working two or more floors down, its stairs far above stay open: no block in them, whatever it says it's closing ("… is a way through my mine; nothing goes there" if it tries)
+- [ ] Stairs through a big cave: the blocks come from its chests or its next sleeve, never "Going for the stone I can see" down there
+- [ ] Ore in the mine with more of it further on: nothing taken more than 8 blocks from where it started or 4 under it; with a full bag emptied at a chest, it doesn't go back for the rest
+- [ ] Led more than 12 blocks off its mine for a minute on a mining trip: it says so, stops, and walks back to its stairs; a fight or getting its things back doesn't count

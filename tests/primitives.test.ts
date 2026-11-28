@@ -164,6 +164,42 @@ test("placing: success only once the block is there", async () => {
   expect(await P.placeBlockAt("cobblestone", { x: 2, y: 64, z: 0 })).toMatchObject({ ok: true, value: { name: "cobblestone" } });
 });
 
+test("never a full block in a way through its mine, whatever it's for; torches, plugs against water and what's planned there may go", async () => {
+  const { plannedInMine, setKeptOpen } = await import(`${ROOT}/src/core/keptOpen.ts`);
+  const spot = { x: 2, y: 64, z: 0 };
+  let tries = 0;
+  server.place = async (ref, face) => {
+    tries++;
+    world.set(key(ref.position.plus(face)), bot_held());
+  };
+  let held = "cobblestone";
+  const bot_held = (): string => held;
+  try {
+    setKeptOpen([spot]);
+    inv = [item("cobblestone", 5)];
+    expect(await P.placeBlockAt("cobblestone", spot)).toMatchObject({ ok: false, reason: "refused" });
+    expect(tries).toBe(0);
+    // Beside it, not in it
+    expect(await P.placeBlockAt("cobblestone", { x: 2, y: 64, z: 1 })).toMatchObject({ ok: true });
+    world.delete("2,64,1");
+    // Water beside it: the block stops it
+    world.set("3,64,0", "water");
+    expect(await P.placeBlockAt("cobblestone", spot)).toMatchObject({ ok: true });
+    world.delete("3,64,0");
+    world.delete("2,64,0");
+    // Planned there
+    expect(await plannedInMine(() => P.placeBlockAt("cobblestone", spot))).toMatchObject({ ok: true });
+    world.delete("2,64,0");
+    expect(await P.placeBlockAt("cobblestone", spot)).toMatchObject({ ok: false, reason: "refused" });
+    // A torch isn't in the way
+    held = "torch";
+    inv = [item("torch", 5)];
+    expect(await P.placeBlockAt("torch", spot)).toMatchObject({ ok: true });
+  } finally {
+    setKeptOpen([]);
+  }
+});
+
 test("placing in a protected spot: nothing appears, so it's 'reverted'", async () => {
   inv = [item("cobblestone", 5)];
   server.place = async () => {
