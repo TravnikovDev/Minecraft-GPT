@@ -34,7 +34,7 @@ export type Wanted = { name: string; count: number | null };
 
 // (its buckets too: stored, the bucket milestone reopened and it mined iron for another, review)
 // (and the stair blocks it made for its mine's steps: stored, it made 4 more each visit home, game test)
-const OTHER_GEAR = new Set(["bow", "crossbow", "shield", "trident", "fishing_rod", "shears", "flint_and_steel", "elytra", "spyglass", "bucket", "water_bucket", "lava_bucket", "cobblestone_stairs"]);
+const OTHER_GEAR = new Set(["bow", "crossbow", "shield", "trident", "fishing_rod", "shears", "flint_and_steel", "elytra", "spyglass", "bucket", "water_bucket", "lava_bucket"]);
 const SUPPLIES = new Set(["torch", "crafting_table", "arrow", "spectral_arrow", "tipped_arrow"]);
 /** Things nobody needs to carry around (some count as food, but nobody eats them by choice). */
 // (not rotten flesh: food when there's nothing else, owner)

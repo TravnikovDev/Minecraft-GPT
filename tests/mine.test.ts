@@ -170,11 +170,12 @@ test("the shelter's shell keeps its doorways' floors but never closes the way th
   expect(shell.has(key(plan.exit.plus(along)))).toBe(false);
 });
 
-test("stair care digs out fallen gravel, never its own paving or anything built", async () => {
+test("stair care digs out fallen gravel and (paving off) its stair blocks, never anything built", async () => {
   const { fillsStep } = await import(`${ROOT}/src/skills/mine.ts`);
   expect(fillsStep({ name: "gravel", boundingBox: "block" })).toBe(true);
   expect(fillsStep({ name: "stone", boundingBox: "block" })).toBe(true);
-  expect(fillsStep({ name: "cobblestone_stairs", boundingBox: "block" })).toBe(false); // its paving
+  expect(fillsStep({ name: "cobblestone_stairs", boundingBox: "block" })).toBe(true); // its paving, now off: taken up
+  expect(fillsStep({ name: "oak_stairs", boundingBox: "block" })).toBe(false); // someone's stairs
   expect(fillsStep({ name: "oak_planks", boundingBox: "block" })).toBe(false); // built
   // Its own blocks left in a step (a plug, one put under its feet) make it 2 high: dug out (owner)
   expect(fillsStep({ name: "cobbled_deepslate", boundingBox: "block" })).toBe(true);

@@ -17,7 +17,7 @@ import { bridgeBuilt, bridgeDone, buildBridge } from "./bridge";
 import { isCommandCancelled } from "../core/commandContext";
 import { bestWool, foodPoints, hasBed, RAW_FOOD, shelter, TIER, toolTier } from "./capabilities";
 import { buildShelter, chestInPlace, enterShelter, placeShelterTable, setupTheShelter, shelterIntact, shelterSlots } from "../actions/building";
-import { branchMine, COAL, digMine, IRON, myMine, paveMineStairs, stairsPaved, unpavedSteps } from "./mine";
+import { branchMine, COAL, digMine, IRON, myMine, PAVING, paveMineStairs, stairsPaved, unpavedSteps } from "./mine";
 import { ENDGAME_MILESTONES } from "./endgame/milestones";
 import { homeLit, homeLitSeen, lightUpHome } from "./lighting";
 import { farmRipe, FIELDS_WANTED, makeFarm, myFarm, myFarms, nextFieldWaits, tendFarm } from "./farm";
@@ -725,7 +725,8 @@ export const MILESTONES: Milestone[] = [
     // needing only the mine: behind the iron pickaxe and the iron armour it
     // never came up, and it walked bare steps with over 1,400 cobblestone
     // in its chests (owner)
-    done: () => cobblestoneOwned() < PAVE_AFTER || unpavedSteps().length === 0,
+    // Paving is off (PAVING in skills/mine): nothing to do
+    done: () => !PAVING || cobblestoneOwned() < PAVE_AFTER || unpavedSteps().length === 0,
     reached: () => stairsPaved(),
     achieve: paveMineStairs,
   },
