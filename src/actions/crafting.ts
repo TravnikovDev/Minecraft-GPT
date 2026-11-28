@@ -117,6 +117,10 @@ export async function craftRecipe(
   incomingItemName: string,
   num = 1
 ): Promise<boolean> {
+  // Stopped (its task was cut off): nothing more is crafted. Without this a
+  // cut-off craft of planks tried a table, whose own planks tried a table,
+  // and so on, ten times a second, the bot frozen
+  if (isCommandCancelled()) return false;
   let itemName = incomingItemName.replace(" ", "_").toLowerCase();
 
   if (itemName.endsWith("plank")) itemName += "s"; // Correct common mistakes
@@ -243,6 +247,7 @@ export async function craftRecipe(
     // it down and leave it there. Made from
     // what it carries (planks or logs) if needed, but never by going to get
     // wood: that's the planner's job (skills/acquire), which asks for a table first
+    if (isCommandCancelled()) return false;
     if (getItemCount("crafting_table") === 0 && !(await craftNow("crafting_table", 1)).ok) {
       // Nothing to make one from (deep in its mine, its pickaxe worn out):
       // back to a table it knows, however far, like a player going home
