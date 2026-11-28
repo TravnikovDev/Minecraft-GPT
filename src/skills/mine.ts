@@ -337,6 +337,31 @@ export async function upFromTheMine(): Promise<void> {
  * through the rock to under the shelter, then a new way to the surface
  * beside its entrance stairs, instead of taking the stairs it had dug.
  */
+/**
+ * From deep under ground away from its mine (a cave it died in or wandered
+ * into): to the nearest cell of its mine (its stairs or a floor's tunnels),
+ * walking if it can, else a tunnel dug to it (diagonally up or down to its
+ * level first, then straight), so home is then up its own stairs, never a
+ * shaft dug up toward the shelter. True when it's in its mine.
+ */
+export async function backToMyMine(): Promise<boolean> {
+  const rec = mineRecord();
+  if (!rec || rec.stairs < 2 || !bot.entity) return false;
+  const here = bot.entity.position;
+  const { walk } = mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom);
+  const open = (c: Vec3): boolean => bot.blockAt(c)?.boundingBox === "empty" && bot.blockAt(c.offset(0, -1, 0))?.boundingBox === "block";
+  // A floor's room or tunnel first (its stairs' walls are kept: a tunnel stops at them)
+  const nearest = (cells: Vec3[]): Vec3 | null => cells.filter(open).sort((a, b) => a.distanceTo(here) - b.distanceTo(here))[0] ?? null;
+  const target = nearest(floorsAsDug(rec)) ?? nearest(walk);
+  if (!target) return false;
+  console.log(`Mine: far from my mine at ${here.floored()}; to its nearest tunnel at ${target}, then up its stairs.`);
+  const walked = await pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalNear(target.x, target.y, target.z, 1)));
+  if (walked.ok) return true;
+  if (isCommandCancelled()) return false;
+  const { tunnelTo } = await import("../actions/digging");
+  return tunnelTo(target, "my mine");
+}
+
 /** True when `p` is down by its mine's stairs (within reach of its tunnels), where home is only up those stairs. */
 export function byMyStairs(p: Vec3): boolean {
   const rec = mineRecord();
