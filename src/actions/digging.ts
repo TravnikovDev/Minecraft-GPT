@@ -278,8 +278,13 @@ function stopTunnelAt(pos: Vec3): boolean {
 
 // --- Torches ----------------------------------------------------------------
 
-/** A torch every this many blocks along a tunnel, like a player lighting the way back. */
-export const TORCH_EVERY = 7;
+/**
+ * A torch every this many blocks along a tunnel. Mobs spawn only at block
+ * light 0; a torch gives 14, one less a block. Hung 2 up on the wall, every
+ * 14 keeps every floor cell at light 5 or more: a margin, about half the
+ * torches of every 7.
+ */
+export const TORCH_EVERY = 14;
 const NO_TORCH_NOTICE_MS = 10 * 60_000;
 let stepsSinceTorch = 0;
 let lastNoTorchNotice = 0;

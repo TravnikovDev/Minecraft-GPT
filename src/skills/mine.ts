@@ -1881,7 +1881,8 @@ function seesSkyCheap(p: Vec3): boolean {
 
 // A torch on the stairs every this many steps (owner: a skeleton in its dark
 // stairs shot it at its own door)
-const STAIR_TORCH_EVERY = 6;
+// (every 8: a stair step is a block across and one down, so light 4 or more on every step)
+const STAIR_TORCH_EVERY = 8;
 
 /**
  * Its stairs looked after on the way down: holes in a step's floor or side
