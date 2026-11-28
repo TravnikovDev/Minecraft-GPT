@@ -16,7 +16,7 @@ const START = { x: 0, y: 91, z: 0 };
 const arm = { dug: 0, blocked: false };
 const rec = {
   start: START, direction: "west", stairs: hubStep(5) + 1, branches: 0, bottom: null, level: 5, arms: { forward: arm, right: arm, left: arm, back: arm }, deepest: false,
-  turns: [], tried: {}, seals: [], exhausted: false, sidesDone: 0, roomsDone: 5, sideFrom: 0, cavePlugs: [],
+  turns: [], tried: {}, seals: [], exhausted: false, sidesDone: 0, roomsDone: 5, sideFrom: 0, cavePlugs: [], floorsDug: {}, repairs: [],
 };
 // Down at the 6th floor: the top of its stairs is further off than it looks
 const here: Vec3 = stepAt(START, "west", hubStep(5)).offset(-10, 0, 0);

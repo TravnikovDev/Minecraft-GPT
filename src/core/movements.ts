@@ -20,6 +20,7 @@ import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { isOwnBlock } from "./scaffold";
 import { forbiddenAt } from "./forbidden";
+import { isKeptOpen } from "./keptOpen";
 
 // Natural blocks the bot may dig through when its path needs it
 const NATURAL = [
@@ -397,7 +398,7 @@ export function safeMovements(bot: Bot): pf.Movements {
   // Never a scaffold block in its own shelter's stairs, doorways or room (a
   // walk out of it put dirt in a furniture spot, fresh-world test)
   const ownSpace = (block: { position?: { x: number; y: number; z: number } }): number =>
-    block.position && isOwnPassage(`${block.position.x},${block.position.y},${block.position.z}`) ? 10_000 : 0;
+    block.position && (isOwnPassage(`${block.position.x},${block.position.y},${block.position.z}`) || isKeptOpen(block.position)) ? 10_000 : 0;
   const placeRules = (block: { position?: { x: number; y: number; z: number } }): number => keepOut(block) + ownSpace(block);
   moves.exclusionAreasPlace = [placeRules] as typeof moves.exclusionAreasPlace;
   moves.canOpenDoors = true; // fence gates

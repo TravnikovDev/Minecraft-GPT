@@ -14,7 +14,7 @@ import { ActionError, expectOk, wasStopped, type ActionResult } from "../core/re
 import { canSee, openFaces, type SightWorld } from "./sight";
 import { isCommandCancelled, reportProgress } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
-import { isProtected, liquidBehind, protectedBy } from "../core/movements";
+import { inOwnPassage, isNatural, isProtected, liquidBehind, protectedBy, wallsMine } from "../core/movements";
 import { recordSighting } from "./perception";
 import { tunnelTo } from "./digging";
 import { makeRoom } from "./overflow";
@@ -62,11 +62,31 @@ function reachableFromHere(block: Block): boolean {
   return openFaces(w, block).length > 0 && canSee(w, eyes, block, 6);
 }
 
+// How far collecting goes in its mine, from where it started: each block it
+// takes is nearest to where it stands then, so without this a big order
+// leads it on through the rock, wherever the next block is
+export const MINE_LEASH = { reach: 8, down: 4, ms: 2 * 60_000 };
+// Under this health it stops collecting (in its mine, and for the owner)
+export const COLLECT_HEALTH = 10;
+
+type P = { x: number; y: number; z: number };
+
+/** True for a block near enough to where the collecting in its mine started. Pure. */
+export function withinLeash(from: P, p: P): boolean {
+  return Math.hypot(p.x - from.x, p.y - from.y, p.z - from.z) <= MINE_LEASH.reach && from.y - p.y <= MINE_LEASH.down;
+}
+
+/**
+ * `byOwner`: an order given in chat, with no limit on how far it goes (it
+ * still stops badly hurt). Otherwise, down in its mine, it keeps to MINE_LEASH
+ * from where it starts (`from`: where the whole job did), takes only ore out
+ * of the mine's walls, and doesn't go back once it left to empty its bag.
+ */
 export async function collectBlock(
   blockType: string,
   num = 1,
   range = 16,
-  options: { seenOnly?: boolean } = {}
+  options: { seenOnly?: boolean; byOwner?: boolean; from?: P } = {}
 ): Promise<number> {
   if (num < 1) {
     console.log(`Invalid number of blocks to collect: ${num}.`);
@@ -88,6 +108,13 @@ export async function collectBlock(
   const FROM: Record<string, string[]> = { cobblestone: ["stone"], cobbled_deepslate: ["deepslate"], dirt: ["grass_block"] };
   for (const source of FROM[blockType] ?? []) if (c.isBlock(source) && !blockTypes.includes(source)) blockTypes.push(source);
 
+  const inMine = !options.byOwner && bot.entity !== undefined && (await import("../skills/mine")).downInMyMine(bot.entity.position);
+  const from = options.from ?? bot.entity?.position.clone();
+  const until = Date.now() + MINE_LEASH.ms;
+  const tooFar = (p: P): boolean => inMine && !withinLeash(from!, p);
+  // Only ore comes out of its mine's walls (and out of where its tunnels will go)
+  const mineWall = (b: Block): boolean => inMine && !c.isOre(b.name) && isNatural(b.name) && (wallsMine(b.position) || inOwnPassage(b.position));
+
   let collected = 0;
   let failures = 0;
   // Ores its tunnel couldn't reach (lava, something built in the way)
@@ -98,6 +125,15 @@ export async function collectBlock(
     // "Cancelled" and the loop spins forever (seen in the game after "stop")
     if (isCommandCancelled()) {
       console.log(`Collecting ${blockType} cancelled.`);
+      break;
+    }
+    if ((inMine || options.byOwner) && (bot.health ?? 20) < COLLECT_HEALTH) {
+      console.log(`Collecting ${blockType} stopped: I'm hurt (health ${Math.round(bot.health)} of 20).`);
+      if (options.byOwner) tellOwner(`I'm badly hurt, so I stopped collecting ${blockType.replace(/_/g, " ")}.`);
+      break;
+    }
+    if (inMine && Date.now() > until) {
+      console.log(`Collecting ${blockType} stopped: that's long enough for one go in my mine.`);
       break;
     }
     if (failures >= MAX_FAILURES) {
@@ -111,7 +147,7 @@ export async function collectBlock(
     // shelter's (a hole there and the shelter isn't whole: a repair, review)
     // (and never a block with water or lava behind it: that's refused every
     // time, game test: the same coal tried again and again)
-    let blocks = world.getNearestBlocks(blockTypes, range).filter((b) => !badTargets.has(b.position.toString()) && !liquidBehind(b.position, (x, y, z) => bot.blockAt(new Vec3(x, y, z))?.name ?? null) && !forbiddenAt(b.position) && (!isProtected(b.position) || (c.isOre(b.name) && protectedBy(b.position) === "mine")));
+    let blocks = world.getNearestBlocks(blockTypes, range).filter((b) => !badTargets.has(b.position.toString()) && !tooFar(b.position) && !mineWall(b) && !liquidBehind(b.position, (x, y, z) => bot.blockAt(new Vec3(x, y, z))?.name ?? null) && !forbiddenAt(b.position) && (!isProtected(b.position) || (c.isOre(b.name) && protectedBy(b.position) === "mine")));
     for (const b of blocks.slice(0, 8)) recordSighting(b.name, b.position); // hints for later
 
     if (blocks.length === 0) {
@@ -150,7 +186,8 @@ export async function collectBlock(
       // seenOnly: an ore's vein is fine (it uncovers as it goes), but plain
       // stone would follow into the hillside, carving a hole (architect review)
       const isOre = c.isOre(block.name);
-      const veinBlocks = options.seenOnly && !isOre ? [block] : findVeinBlocks(block, num, range, 1);
+      const veinBlocks = (options.seenOnly && !isOre ? [block] : findVeinBlocks(block, num, range, 1)).filter((b) => !tooFar(b.position) && !mineWall(b));
+      let leftToEmptyBag = false;
 
       for (const veinBlock of veinBlocks) {
         if (collected >= num) break;
@@ -185,10 +222,19 @@ export async function collectBlock(
         failures = 0;
 
         // Full: put things away (in a chest it knows, or one it makes) and go on
+        const here = bot.entity?.position.clone();
         if (bot.inventory.emptySlotCount() === 0 && !(await makeRoom(`collect more ${blockType.replace(/_/g, " ")}`, blockTypes.flatMap((b) => [b, ...c.dropsOf(b)])))) {
           console.log("Inventory is full, cannot collect more items.");
           break;
         }
+        if (inMine && here && bot.entity.position.distanceTo(here) > 4) {
+          leftToEmptyBag = true;
+          break;
+        }
+      }
+      if (leftToEmptyBag) {
+        console.log(`Collecting ${blockType} stopped: I left to empty my bag, and I'm not going back for more.`);
+        break;
       }
     } catch (err) {
       console.log(`Failed to collect ${blockType}: ${err}.`);

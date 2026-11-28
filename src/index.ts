@@ -48,6 +48,7 @@ import { registerDrowningReflex } from "./actions/drowningReflex";
 import { registerLavaReflex } from "./actions/lavaReflex";
 import { registerSuffocationReflex } from "./actions/suffocationReflex";
 import { checkProgress, resetStuckWatch } from "./managers/stuckWatch";
+import { checkLost, resetLostWatch } from "./managers/lostWatch";
 import { needsRecoveryAfterRestart, recordDeath, takeRecoveryPending } from "./actions/recovery";
 import { BotCommands } from "./commands/types";
 import { autonomyOn, considerNextStep, greetOwner, resetCurriculum } from "./skills/curriculum";
@@ -121,6 +122,8 @@ onConnectionReady((currentBot) => {
   void forgetServerGuesses(); // "protected?" guesses from before get a fresh look
   resetStuckWatch(); // stuck counters from an old connection don't apply
   everyWhileConnected(currentBot, 5_000, checkProgress); // nudge, replan, give up (managers/stuckWatch)
+  resetLostWatch();
+  everyWhileConnected(currentBot, 5_000, checkLost); // back to its mine when a mining trip got away from it (managers/lostWatch)
   resetCurriculum(); // milestones set aside on the old connection get another chance
   everyWhileConnected(currentBot, 15_000, considerNextStep); // its own life, when the owner turned it on (skills/curriculum)
   resetRoleRest();

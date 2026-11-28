@@ -22,6 +22,7 @@ import { placeKey, recentFailure } from "./failures";
 import { forbiddenAt, noteRevert } from "./forbidden";
 import { beginUse, holderOf, takeoverCount, waitTurn, type Resource } from "./leases";
 import { currentSignal } from "./commandContext";
+import { blocksMyMine } from "./keptOpen";
 import { isOwnBlock, placingOnPurpose } from "./scaffold";
 import { markSelfAction } from "./events";
 import { describeFailure, fail, ok, type ActionResult } from "./result";
@@ -657,6 +658,9 @@ async function placeBlockAtNow(itemName: string, pos: Pos, options: PlaceOptions
   if (!target) return fail("unknown_block", `${at} isn't loaded`);
   const keepOut = forbiddenAt(at);
   if (keepOut) return fail("forbidden", keepOut.reason);
+  // Never a full block in a way through its own mine
+  const inMine = bot.registry?.blocksByName?.[itemName]?.boundingBox === "block" ? blocksMyMine(at, (p) => knownBlock(p)?.name) : null;
+  if (inMine) return fail("refused", inMine);
   if (!isReplaceable(target)) return fail("occupied", `${target.name} at ${at}`);
   const support = supportFor(at, options.against);
   if (!support) return fail("no_support", `nothing solid next to ${at}`);
@@ -1068,6 +1072,8 @@ async function pillarUpNow(itemName: string): Promise<ActionResult> {
   if (!bot.inventory.items().some((i) => i.name === itemName)) return fail("missing_items", `no ${itemName} to put under me`);
   const keepOut = forbiddenAt(feet);
   if (keepOut) return fail("forbidden", keepOut.reason);
+  const inMine = blocksMyMine(feet, (p) => knownBlock(p)?.name);
+  if (inMine) return fail("refused", inMine);
   const equipped = await equipItem(itemName, "hand");
   if (!equipped.ok) return equipped;
   await guarded("looking down", () => bot.look(bot.entity.yaw, -Math.PI / 2, true), { timeoutMs: 2_000 });
