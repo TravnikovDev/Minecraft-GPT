@@ -265,8 +265,8 @@ export function fillsStep(b: { name: string; boundingBox: string } | null): bool
 }
 
 /** True when water or lava touches `p` (a block there is a plug: left in). */
-const holdsBackLiquid = (p: Vec3): boolean =>
-  [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].some(([x, y, z]) => /^(water|lava)$/.test(bot.blockAt(p.offset(x!, y!, z!))?.name ?? ""));
+const holdsBackLiquid = (p: Vec3, at: (p: Vec3) => { name: string } | null = (c) => bot.blockAt(c)): boolean =>
+  [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].some(([x, y, z]) => /^(water|lava)$/.test(at(p.offset(x!, y!, z!))?.name ?? ""));
 
 /**
  * The walking space of the steps just above `feet` on its stairs that's
@@ -464,12 +464,13 @@ export async function climbMineStairs(): Promise<boolean> {
     if (unsticks >= MAX_UNSTICKS || !(await unstickOnStairs())) return false;
     unsticks++;
   }
-  // A step without its floor on the way up: put back first, never left to
-  // the walk (it can't build in its own passages, and has no way over)
+  // A step on the way up without its floor, or with a block in it: put
+  // right first, never left to the walk (it can't build in its own
+  // passages, has no way over, and digging is its last resort)
   if (!restored) {
-    const broken = stepsWithoutFloor(rec, i);
+    const broken = brokenSteps(rec, i);
     if (broken.length > 0) {
-      console.log(`Mine: ${broken.length} of my steps up ${broken.length === 1 ? "has" : "have"} no floor (the lowest is step ${broken[0]}); putting my stairs back first.`);
+      console.log(`Mine: ${broken.length} of my steps up ${broken.length === 1 ? "has" : "have"} no floor or a block in the way (the lowest is step ${broken[0]}); putting my stairs back first.`);
       restored = true;
       if (await restoreStairsUp()) return true;
     }
@@ -846,14 +847,26 @@ export function stairFloorCells(start: Pos, dir: DirectionType, stairs: number, 
   return out;
 }
 
-/** The steps from `from` up to the top whose floor is open (not loaded: not known to be), lowest first. Pure. */
-export function stepsWithoutFloor(rec: StairsRec, from: number, at: (p: Vec3) => { name: string; boundingBox: string } | null = (p) => bot.blockAt(p)): number[] {
+type BlockLook = { name: string; boundingBox: string } | null;
+
+/** The steps from `from` up to the top it can't get up by, lowest first: no floor, or a block in their way (not loaded: not known to be). Pure over `at`. */
+export function brokenSteps(rec: StairsRec, from: number, at: (p: Vec3) => BlockLook = (p) => bot.blockAt(p)): number[] {
   const out: number[] = [];
   for (let i = Math.min(from, rec.stairs - 1); i >= 1; i--) {
-    if (isOpenForStairs(at(stepAt(rec.start, rec.direction, i, rec.turns).offset(0, -1, 0)))) out.push(i);
+    const s = stepAt(rec.start, rec.direction, i, rec.turns);
+    if (isOpenForStairs(at(s.offset(0, -1, 0))) || blockedCells(s, i, at).length > 0) out.push(i);
   }
   return out;
 }
+
+/** The cells of step `i` (at `s`) it walks and jumps through that something fills, top down. Pure over `at`. */
+function blockedCells(s: Vec3, i: number, at: (p: Vec3) => BlockLook): Vec3[] {
+  return Array.from({ length: Math.min(STEP_WAY, stepHeadroom(i, s.y)) }, (_, dy) => s.offset(0, dy, 0))
+    .filter((c) => fillsStep(at(c)) && !holdsBackLiquid(c, at))
+    .reverse();
+}
+// Feet, head, and the jump up to the next step
+const STEP_WAY = 3;
 
 /**
  * Its floors' planned pokehole cells (every floor down to `level`), as
@@ -1023,6 +1036,28 @@ const SEAL_TIME_MS = 4 * 60_000;
 // How far from it the floors are gone over (the whole floor, its sleeves 50 long)
 const LOOK_AFTER_RANGE = 96;
 
+/** All its mine's space: its stairs and its floors as dug, however far off. */
+export const mineSpace = (rec: MineRecord): Vec3[] =>
+  [...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk, ...floorsAsDug(rec)];
+
+/**
+ * The open cells beside `near` (its mine's cells near it) that lead out to
+ * the sky. None of its mine (`open`, all of it) or its other passages
+ * (`passage`: the shelter) is ever one, nor searched through: where `near`
+ * ends, its stairs go on up to its door, and they're not a way in.
+ */
+export function waysInFromOutside(open: Vec3[], near: Vec3[], passage: (p: Vec3) => boolean): Vec3[] {
+  const own = new Set(open.map((c) => c.toString()));
+  const look = (p: Vec3): SealLook => {
+    const b = bot.blockAt(p);
+    if (!b) return null;
+    const liquid = b.name === "water" || b.name === "lava";
+    const sky = !liquid && b.boundingBox === "empty" && ((b as unknown as { skyLight?: number }).skyLight === 15 || seesSkyCheap(p));
+    return { solid: b.boundingBox === "block", liquid, sky };
+  };
+  return outsideOpenings(near, look, (p) => own.has(p.toString()) || passage(p), 600);
+}
+
 /**
  * Its mine's floors closed off from the outside (owner): every opening from
  * a floor's room, sleeves and pokeholes, or its stairs, into open air that
@@ -1032,25 +1067,15 @@ const LOOK_AFTER_RANGE = 96;
 export async function sealMineFromOutside(): Promise<void> {
   const rec = mineRecord();
   if (!rec || !bot.entity) return;
-  const { walk } = mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom);
-  const open: Vec3[] = [...walk, ...floorsAsDug(rec)];
-  // Only what's dug out already, and dry
-  const near = open.filter(openDryNear);
-  const look = (p: Vec3): SealLook => {
-    const b = bot.blockAt(p);
-    if (!b) return null;
-    const liquid = b.name === "water" || b.name === "lava";
-    const sky = !liquid && b.boundingBox === "empty" && ((b as unknown as { skyLight?: number }).skyLight === 15 || seesSkyCheap(p));
-    return { solid: b.boundingBox === "block", liquid, sky };
-  };
-  // The shelter's own space (its stairs lead out): never searched or sealed
   const { inOwnPassage } = await import("../core/movements");
+  const open = mineSpace(rec);
   const openKeys = new Set(open.map((c) => c.toString()));
-  const kept = (p: Vec3): boolean => inOwnPassage(p) && !openKeys.has(p.toString());
+  // Only what's dug out already, dry and near
+  const near = open.filter(openDryNear);
   // A canyon or a hole to the sky is close by: a cave that reaches the
   // surface only far off is a cave, left open (owner: caverns stay open; the
   // wide search had it walking about caves and getting stuck sealing them)
-  const holes = outsideOpenings(near, look, kept, 600).slice(0, SEALS_PER_RUN);
+  const holes = waysInFromOutside(open, near, inOwnPassage).slice(0, SEALS_PER_RUN);
   if (holes.length === 0) return;
   // Said once as running commentary (the newest replaces it), never a report
   // to the owner after every stretch (owner: chat full of these)
@@ -2086,17 +2111,20 @@ export async function lookAfterStairs(): Promise<number> {
   let cleared = 0;
   let noTorch = "";
   let mined = 0;
-  // Coming from below, the steps without a floor first, the lowest first and
-  // from the step under each: nothing above a gap can be reached before
-  for (const i of stepsWithoutFloor(rec, rec.stairs - 1)) {
+  // Coming from below, the steps without a floor or with a block in them
+  // first, the lowest first and from the step under each: nothing above one
+  // can be reached before
+  for (const i of brokenSteps(rec, rec.stairs - 1)) {
     if (isCommandCancelled()) break;
     const s = stepAt(rec.start, rec.direction, i, rec.turns);
     if (bot.entity.position.y >= s.y || i + 1 >= rec.stairs) continue;
     if (!(await goToStep(stepAt(rec.start, rec.direction, i + 1, rec.turns))).ok) break;
-    const put = await fillFromSolid([s.offset(0, -1, 0)], (p) => walkSet.has(p.toString()) || tunnels.has(p.toString()));
-    if (put === 0) break;
-    console.log(`Mine: put back the floor of step ${i} of my stairs.`);
-    filled += put;
+    const { breakBlock } = await import("../core/primitives");
+    for (const c of blockedCells(s, i, (p) => bot.blockAt(p))) if (!isCommandCancelled() && (await breakBlock(c)).ok) cleared++;
+    const floor = s.offset(0, -1, 0);
+    if (isOpenForStairs(bot.blockAt(floor))) filled += await fillFromSolid([floor], (p) => walkSet.has(p.toString()) || tunnels.has(p.toString()));
+    if (brokenSteps(rec, i).includes(i)) break;
+    console.log(`Mine: step ${i} of my stairs put right.`);
   }
   for (let i = 1; i < rec.stairs; i++) {
     if (isCommandCancelled()) return allShellHoles(rec, walkSet, tunnels).length;
