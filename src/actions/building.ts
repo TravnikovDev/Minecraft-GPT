@@ -811,7 +811,10 @@ async function walkHome(room: { x: number; y: number; z: number; details?: Recor
   // test: 54 blocks out it never tried them and a plain walk found no path;
   // the climb itself checks it's near its stairs)
   if (here.y < room.y - 2) {
-    const { byMyStairs, climbMineStairs } = await import("../skills/mine");
+    const { backToMyMine, byMyStairs, climbMineStairs } = await import("../skills/mine");
+    // Deep under ground away from its mine: to its mine first (walking, or a
+    // tunnel to it), then up its stairs like any other way home from below
+    if (bot.entity.position.y < room.y - DEEP_BELOW_HOME && !byMyStairs(bot.entity.position)) await backToMyMine();
     const up = await climbMineStairs();
     // Deep down by its mine and its stairs out of reach: no new way dug home
     // through the rock (it digs for minutes toward the shelter and can come
