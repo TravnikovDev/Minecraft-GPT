@@ -381,8 +381,26 @@ export async function climbMineStairs(): Promise<boolean> {
   // tunnel cells first, then on along them, never a way of its own through
   // the rock toward home
   let regained = false;
+  let dugUp = false;
   while (!(await walkNoDig(new pf.goals.GoalNear(step.x, step.y, step.z, 1))).ok) {
     if (isCommandCancelled()) return false;
+    // Fallen below its tunnels (into a cave, down a shaft): a staircase dug
+    // up from where it is, diagonally like its own stairs, to the nearest of
+    // its tunnel cells above; a pillar under itself only if that fails
+    const feet = bot.entity.position;
+    if (!onMyStairs() && step.y - feet.y >= 2) {
+      if (!dugUp) {
+        dugUp = true;
+        const target = tunnelCellAbove(rec, walk, feet) ?? step;
+        console.log(`Mine: fallen below my tunnels at ${feet.floored()}; digging a staircase up to ${target}.`);
+        const { tunnelTo } = await import("../actions/digging");
+        if (await tunnelTo(target, "my mine's tunnels")) continue;
+      }
+      if (Math.hypot(step.x + 0.5 - feet.x, step.z + 0.5 - feet.z) <= 2.5 && unsticks < MAX_UNSTICKS) {
+        unsticks++;
+        if (await unstickOnStairs()) continue;
+      }
+    }
     if (!regained && !onMyStairs()) {
       regained = true;
       if (await backToMyTunnels(rec, walk)) continue;
@@ -396,13 +414,6 @@ export async function climbMineStairs(): Promise<boolean> {
     // once; building itself up out there does nothing (game test: it
     // stacked blocks in a flooded cave for minutes, its sealed stairs
     // beside it, until drowned zombies killed it)
-    // In a pit right under its step (a shaft dug down from its floor): up
-    // onto it a block at a time, a block put under itself each time
-    const feet = bot.entity.position;
-    if (!onMyStairs() && step.y - feet.y >= 2 && Math.hypot(step.x + 0.5 - feet.x, step.z + 0.5 - feet.z) <= 2.5 && unsticks < MAX_UNSTICKS) {
-      unsticks++;
-      if (await unstickOnStairs()) continue;
-    }
     if (!onMyStairs()) {
       if (openedWayIn || !(await openWayIn(stepAt(rec.start, rec.direction, i, rec.turns), dirAt(rec.direction, i, rec.turns)))) return false;
       openedWayIn = true;
@@ -498,6 +509,18 @@ export async function restoreStairsUp(): Promise<boolean> {
 
 // How far off its tunnels it goes back to them on its own (further: lost for real)
 const REGAIN_RANGE = 40;
+
+/**
+ * The nearest of its own tunnel cells (stairs and floors) at least 2 above
+ * `from` and within REGAIN_RANGE: open, on solid ground. Null when none.
+ */
+function tunnelCellAbove(rec: MineRecord, walk: Vec3[], from: Vec3): Vec3 | null {
+  const open = (c: Vec3): boolean => bot.blockAt(c)?.boundingBox === "empty";
+  const ok = (c: Vec3): boolean => c.y >= Math.floor(from.y) + 2 && c.distanceTo(from) <= REGAIN_RANGE && open(c) && bot.blockAt(c.offset(0, -1, 0))?.boundingBox === "block";
+  const nearest = (cells: Vec3[]): Vec3 | null => cells.filter(ok).sort((a, b) => a.distanceTo(from) - b.distanceTo(from))[0] ?? null;
+  // A floor's room or tunnel first (its stairs' walls are kept: a staircase up stops at them)
+  return nearest(floorsAsDug(rec)) ?? nearest(walk);
+}
 
 /**
  * Back to the nearest of its own tunnel cells (stairs and floors) from off
