@@ -90,6 +90,9 @@ export async function execute(): Promise<void> {
   // Not empty-handed back into whatever killed it: a sword, a pickaxe (to
   // dig down to its things) and food from its chests, when they hold them
   await armFromChests();
+  // Still no pickaxe or sword: the best it can make from what it owns
+  // (diamond, iron, stone), never a wooden one while it owns better
+  await (await import("../skills/gearUp")).gearUp();
   for (let attempt = 1; attempt <= RECOVERY_TRIES; attempt++) {
     if (isCommandCancelled()) return;
     if (await goBackOnce(p)) break;

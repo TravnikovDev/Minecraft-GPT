@@ -60,14 +60,18 @@ export async function execute(): Promise<void> {
     return;
   }
 
-  const todo = [needWeapon && "a wooden sword", needPickaxe && "a wooden pickaxe", needFood && "some food"]
+  const todo = [needWeapon && "a sword", needPickaxe && "a pickaxe", needFood && "some food"]
     .filter(Boolean)
     .join(", ");
   tellOwner(`Getting basic gear: ${todo}.`);
 
-  if (needWeapon) await makeWoodenTool("wooden_sword");
+  // The best it can make from what it owns (bag and chests): diamond, iron,
+  // stone; wooden ones (gathering wood if need be) only with nothing better
+  if (needWeapon || needPickaxe) await (await import("../skills/gearUp")).gearUp();
   if (isCommandCancelled()) return;
-  if (needPickaxe) await makeWoodenTool("wooden_pickaxe");
+  if (!hasWeapon()) await makeWoodenTool("wooden_sword");
+  if (isCommandCancelled()) return;
+  if (!hasPickaxe()) await makeWoodenTool("wooden_pickaxe");
   if (isCommandCancelled()) return;
 
   if (foodCount() < MIN_FOOD) await pickBerries();
