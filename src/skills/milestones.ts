@@ -1113,7 +1113,7 @@ function owns(item: string): boolean {
  * yet: mines the raw iron missing (its mine), smelts it at home and crafts
  * them at the shelter's table.
  */
-async function makeFromIron(things: Array<[string, number]>): Promise<ActionResult> {
+export async function makeFromIron(things: Array<[string, number]>): Promise<ActionResult> {
   const missing = things.filter(([item]) => !owns(item));
   const ingots = missing.reduce((n, [, cost]) => n + cost, 0);
   if (ingots === 0) return ok();
