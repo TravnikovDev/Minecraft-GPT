@@ -39,15 +39,34 @@ test("on every floor the stairs' floor is kept and mended, straight stairs or tu
 });
 
 test("the steps without a floor, the lowest first; what isn't loaded doesn't count", async () => {
-  const { stepAt, stepsWithoutFloor } = await import(`${ROOT}/src/skills/mine.ts`);
+  const { brokenSteps, mineStairCells, stepAt } = await import(`${ROOT}/src/skills/mine.ts`);
   const rec = { start: START, direction: "west", stairs: 30, level: 0, turns: [] };
   const open = new Set([5, 12, 25].map((i) => stepAt(START, "west", i).offset(0, -1, 0).toString()));
-  const at = (p: Vec3): typeof AIR => (open.has(p.toString()) ? AIR : STONE);
-  expect(stepsWithoutFloor(rec, 29, at)).toEqual([25, 12, 5]);
+  // Its walking space dug out, all round it rock
+  const walk = new Set(mineStairCells(START, "west", 30, 0).walk.map((c: Vec3) => c.toString()));
+  const dug = (p: Vec3): typeof AIR => (walk.has(p.toString()) ? AIR : STONE);
+  const at = (p: Vec3): typeof AIR => (open.has(p.toString()) ? AIR : dug(p));
+  expect(brokenSteps(rec, 29, at)).toEqual([25, 12, 5]);
   // Only from where it is up
-  expect(stepsWithoutFloor(rec, 20, at)).toEqual([12, 5]);
-  expect(stepsWithoutFloor(rec, 29, () => STONE)).toEqual([]);
-  expect(stepsWithoutFloor(rec, 29, () => null)).toEqual([]);
+  expect(brokenSteps(rec, 20, at)).toEqual([12, 5]);
+  expect(brokenSteps(rec, 29, dug)).toEqual([]);
+  expect(brokenSteps(rec, 29, () => null)).toEqual([]);
+});
+
+test("a step with a block in its way, at its feet, head or the jump, is broken too; a torch there isn't", async () => {
+  const { brokenSteps, mineStairCells, stepAt } = await import(`${ROOT}/src/skills/mine.ts`);
+  const rec = { start: START, direction: "west", stairs: 30, level: 0, turns: [] };
+  const walk = new Set(mineStairCells(START, "west", 30, 0).walk.map((c: Vec3) => c.toString()));
+  const blocks = new Map<string, string>();
+  const at = (p: Vec3): { name: string; boundingBox: string } => {
+    const name = blocks.get(p.toString());
+    if (name) return { name, boundingBox: name.includes("torch") ? "empty" : "block" };
+    return walk.has(p.toString()) ? AIR : STONE;
+  };
+  expect(brokenSteps(rec, 29, at)).toEqual([]);
+  for (const [step, dy] of [[10, 0], [11, 1], [12, 2]] as const) blocks.set(stepAt(START, "west", step).offset(0, dy, 0).toString(), "cobblestone");
+  blocks.set(stepAt(START, "west", 15).offset(0, 2, 0).toString(), "wall_torch");
+  expect(brokenSteps(rec, 29, at)).toEqual([12, 11, 10]);
 });
 
 test("a thing of a floor's is made only from what it carries: nothing is fetched", async () => {
