@@ -579,6 +579,30 @@ export async function digDoorway(position: Vec3, direction: string) {
  * @param length The length of the tunnel.
  * @param startPosition The starting position of the tunnel.
  */
+// Blocks that fall: what drops into a column from above after it's dug
+const FALLING = /^(gravel|sand|red_sand|suspicious_gravel|suspicious_sand)$/;
+
+/** A just-dug column's cells cleared of gravel and sand that fell in, top down, again while more falls (a few goes). */
+async function clearFallen(position: Vec3, side: Vec3, half: number, width: number, height: number): Promise<void> {
+  const cols = Array.from({ length: width }, (_, k) => position.offset(side.x * (k - half), 0, side.z * (k - half)));
+  const falling = (c: Vec3): boolean => FALLING.test(bot.blockAt(c)?.name ?? "");
+  // Nothing that falls in the column or right over it: nothing to wait for
+  const anyFalling = (): boolean => cols.some((c) => Array.from({ length: height + 1 }, (_, y) => c.offset(0, y, 0)).some(falling));
+  for (let round = 0; round < 12 && !isCommandCancelled() && anyFalling(); round++) {
+    await new Promise((r) => setTimeout(r, 350)); // the next block falls
+    let fell = false;
+    for (let y = height - 1; y >= 0; y--) {
+      for (let x = -half; x <= width - 1 - half; x++) {
+        const c = position.offset(side.x * x, y, side.z * x);
+        if (!FALLING.test(bot.blockAt(c)?.name ?? "")) continue;
+        fell = true;
+        if (!(await digTunnelBlock(c))) return;
+      }
+    }
+    if (!fell) return;
+  }
+}
+
 export async function digStraightTunnel(
   direction: "north" | "south" | "east" | "west",
   length: number,
@@ -630,6 +654,10 @@ export async function digStraightTunnel(
         if (y === 0 && !(await floorUnder(blockPos, keepClear, direction))) return false;
       }
     }
+    // Gravel or sand that fell in from above, dug out until no more falls:
+    // left in, the next walk into this column found no way and thought for
+    // the full 15-20 s each time ("path partial, 0 moves")
+    await clearFallen(position, side, half, width, height);
     await pickupNearbyItems(bot, 4);
     // On the outer column's wall, at the top of the 2-high tunnel
     const outer = width - 1 - half;
