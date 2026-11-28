@@ -106,3 +106,36 @@ test("with no free slot it still picks up what stacks onto what it carries", asy
   expect(fake.entities[leather.id]).toBeDefined();
   fake.inventory = inv;
 });
+
+test("in a tunnel, a drop at the end of the next pokehole isn't walked round for; one in its own pokehole or an ore hole is", async () => {
+  const { walkSteps, directSteps } = await import(`${ROOT}/src/actions/pickup.ts`);
+  type C = { x: number; y: number; z: number };
+  // A sleeve along x at z 0 and two pokeholes off it, at x 0 and x 3, 5 long and 3 high
+  const open = (c: C) => c.y >= 0 && c.y <= 2 && ((c.z === 0 && c.x >= -3 && c.x <= 6) || ((c.x === 0 || c.x === 3) && c.z >= 1 && c.z <= 5) || (c.x === -1 && c.z === 4 && c.y === 1));
+  const worthIt = (from: C, to: C) => walkSteps(from, to, open, directSteps(Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z))) !== null;
+  for (const z of [3, 4, 5]) expect(worthIt({ x: 3, y: 0, z }, { x: 0, y: 0, z: 5 })).toBe(false);
+  expect(worthIt({ x: 3, y: 0, z: 4 }, { x: 3, y: 0, z: 5 })).toBe(true); // its own pokehole's end
+  expect(worthIt({ x: 3, y: 0, z: 1 }, { x: 0, y: 0, z: 1 })).toBe(true); // just round the corner
+  expect(worthIt({ x: 0, y: 0, z: 4 }, { x: -1, y: 1, z: 4 })).toBe(true); // the hole an ore left in the wall
+});
+
+test("a drop it can't pick up is tried twice, the second time from its own cell, and not again on the next call", async () => {
+  const goals: string[] = [];
+  const goto = fake.pathfinder.goto;
+  // It never gets picked up, wherever the bot stands
+  const item = drop(3, { onGround: true, spawnedAt: Date.now() + 60_000 });
+  fake.pathfinder.goto = async (goal: any) => {
+    goals.push(goal.constructor.name);
+    await goto(goal);
+  };
+  try {
+    expect(await collectDrops(8)).toBe(0);
+    expect(goals.length).toBeLessThanOrEqual(2);
+    const before = goals.length;
+    expect(await collectDrops(8)).toBe(0);
+    expect(goals.length).toBe(before); // left for a minute
+    expect(fake.entities[item.id]).toBeDefined();
+  } finally {
+    fake.pathfinder.goto = goto;
+  }
+});

@@ -1,7 +1,7 @@
 import { bot } from "../core/body";
 import { breakBlockAt, breakBlockAtResult } from "./blockBreaking";
 import { placeBlock, placeBlockResult } from "./blockPlacing";
-import { pickupNearbyItems } from "./pickup";
+import { pickupInTunnel, pickupNearbyItems } from "./pickup";
 import { getMemory, saveMineLocation, updateMemory } from "../managers/persistenceManager";
 import { Vec3 } from "vec3";
 import { chatter } from "../core/narrator";
@@ -664,7 +664,7 @@ export async function digStraightTunnel(
     // left in, the next walk into this column found no way and thought for
     // the full 15-20 s each time ("path partial, 0 moves")
     await clearFallen(position, side, half, width, height);
-    await pickupNearbyItems(bot, 4);
+    await pickupInTunnel();
     // On the outer column's wall, at the top of the 2-high tunnel
     const outer = width - 1 - half;
     await torchStep(position.offset(side.x * outer, 1, side.z * outer), direction);

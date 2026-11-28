@@ -1576,8 +1576,8 @@ async function mineOreAround(cells: Vec3[], own: Set<string>): Promise<number> {
     if (o.y === floorY - 1 && cells.some((c) => c.x === o.x && c.z === o.z)) await ensureBlock(o, () => false, CAVE_FILL);
   }
   if (got > 0) {
-    const { pickupNearbyItems } = await import("../actions/pickup");
-    await pickupNearbyItems(bot, 4);
+    const { pickupInTunnel } = await import("../actions/pickup");
+    await pickupInTunnel();
     console.log(`Mine: mined ${got} ore my tunnel uncovered.`);
   }
   const fresh = [...left].filter((k) => !leftSaid.has(k));
