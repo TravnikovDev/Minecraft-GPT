@@ -24,7 +24,7 @@ import { MILESTONES, tier1Reached } from "../skills/milestones";
 import { foodPoints, hasBed, shelter, toolTier } from "../skills/capabilities";
 import { overBudget, planningPaced, recordCall } from "./cost";
 import { gameDay, note, partOfDay, rawDays, renderDay, summaries, summarise } from "./diary";
-import { failureLine, failuresToday, MAX_SAME_FAILURES, nextBlockedGapMs, noteBlockedPlan, takeFreshFailure, type FailureNote } from "./failures";
+import { failureLine, failuresToday, MAX_SAME_FAILURES, needsOffToday, nextBlockedGapMs, noteBlockedPlan, takeFreshFailure, type FailureNote } from "./failures";
 import { lessonsText, writeLessonsIfDue } from "./lessons";
 import { goalMenu, goalNamed } from "./goals";
 import { currentPlan, DayPlanSchema, describePlan, MAX_STEPS, MIN_STEPS, savePlan, validateSteps, type DayPlan, type StoredPlan } from "./plan";
@@ -86,7 +86,8 @@ Rules:
 - Think like a player: survive first (food, tools, a safe home), then progress (iron, diamonds), and fix what went wrong.
 - Use your lessons and your memory of earlier days: don't repeat what they say doesn't work, and go where they say things are.
 - When something just failed, decide what to do about it like a player would: fix the cause first (a tool, food, torches, a trip home, mending your mine), get the same thing another way, leave it for later in the day after other steps, or drop it for today. Put the same step in again only if an earlier step of this plan changes what made it fail.
-- A step that failed ${MAX_SAME_FAILURES} times today is off until tomorrow: don't plan it.
+- A step that failed ${MAX_SAME_FAILURES} times today is off until tomorrow: don't plan it. The same goes for an item you failed to get ${MAX_SAME_FAILURES} times: not under another goal either (mining it, collecting it, or what it is smelted into).
+- A mining trip that brought part of what it went for goes again by itself for the rest: that is no failure, and needs no new step.
 - At night you work on as by day until a mob attacks you; from then until morning only work under ground runs (mineFor, mendMine, the mine's milestones) and the other steps wait. Fishing always waits for daylight.
 - A failure marked as a wait (you were hurt or hungry, or it was refused at night) is no failure of the job: plan food or rest first if that's the cause, and the job again after.
 - daySummary: the whole of today so far in 2-4 sentences, for your long-term memory.
@@ -148,6 +149,7 @@ export async function planningContext(trigger: Trigger, ownerRequest: string | n
     `Why you're planning now: ${trigger}${trigger === "blocked" ? " (something just failed: decide what to do about it)" : ""}.`,
     failure ? `What just went wrong: ${failureLine(failure)}.` : "",
     failed.length > (failure ? 1 : 0) ? `Everything that failed today:\n${failed.map((f) => `- ${failureLine(f)}`).join("\n")}` : "",
+    needsOffToday().length > 0 ? `Off until tomorrow, under any goal: getting ${needsOffToday().map((n) => n.replace(/_/g, " ")).join(", ")}.` : "",
     ownerRequest ? `The owner asks: "${ownerRequest}". Plan around it.` : "",
     `Owner (${OWNER_USERNAME}): ${ownerOnline ? "online" : "offline"}${lastOwner ? `; last said: "${lastOwner.text}"` : ""}.`,
     `State: day ${day}, the ${partOfDay(timeOfDay)} (${timeOfDay} ticks); at ${Math.floor(p.x)}, ${Math.floor(p.y)}, ${Math.floor(p.z)} in the ${(bot.game as { dimension?: string }).dimension ?? "overworld"}; health ${Math.round(bot.health ?? 0)}/20, food ${bot.food ?? 0}/20, food carried ${foodPoints()} points; ${hostile} hostile mobs near that can get at you${walledOff > 0 ? ` (${walledOff} more behind rock or walls, which can't: no reason to change your plan)` : ""}.`,
@@ -388,15 +390,51 @@ export function sharePlanIfQuiet(now = Date.now()): boolean {
   return true;
 }
 
-/** Dusk: plan tomorrow, once per game day (planning never waits for sleep). */
-export function duskDue(): boolean {
-  const t = bot.time?.timeOfDay ?? 0;
-  return t >= 12000 && t < 13800 && plannedForDusk !== gameDay();
+// A plan this young that still has steps to do is not replaced at dusk
+export const DUSK_FRESH_MS = 5 * 60_000;
+
+/**
+ * What dusk asks for: "plan" tomorrow's plan, "skip" it, or "no" (not dusk,
+ * or this dusk is dealt with: `plannedFor` is the day of the last one).
+ * Skipped when the plan it has is already tomorrow's (made this dusk before
+ * a restart, or by another trigger this evening), or was made minutes ago
+ * and still has steps to do: a second plan would say the same and cut it
+ * short. The plan is in world memory, so this holds over a restart. Pure.
+ */
+export function duskAction(
+  timeOfDay: number,
+  today: number,
+  plannedFor: number,
+  plan: { day: number; madeAt: number; steps: { status: string }[] } | null,
+  now: number
+): "plan" | "skip" | "no" {
+  if (timeOfDay < 12000 || timeOfDay >= 13800 || plannedFor === today) return "no";
+  if (!plan) return "plan";
+  if (plan.day > today) return "skip";
+  const stepsLeft = plan.steps.some((s) => s.status === "pending" || s.status === "running");
+  return stepsLeft && now - plan.madeAt < DUSK_FRESH_MS ? "skip" : "plan";
+}
+
+/** Dusk as things stand: plan tomorrow, skip it, or nothing to do (planning never waits for sleep). */
+export function duskNow(): "plan" | "skip" | "no" {
+  return duskAction(bot.time?.timeOfDay ?? 0, gameDay(), plannedForDusk, currentPlan(), Date.now());
 }
 
 /** Marks today's dusk as planned (once a call really started, whether or not it works: once a day). */
 function markDuskPlanned(): void {
   plannedForDusk = gameDay();
+}
+
+/**
+ * This dusk needs no new plan (duskAction "skip"): it is dealt with, and what
+ * else belongs to dusk still happens: once a game week its lessons are
+ * written again (marked first, so a call that fails isn't asked for again
+ * every moment of the dusk).
+ */
+export function skipDusk(): void {
+  markDuskPlanned();
+  console.log("Planner: no new plan this dusk; the one I have is fresh or already tomorrow's.");
+  void writeLessonsIfDue();
 }
 
 /** A new connection: guards start fresh (the plan itself is in world memory). */

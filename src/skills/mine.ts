@@ -936,9 +936,10 @@ const NEAR_CHEST = 40;
  * Its haul put away at home (owner: it must go to its shelter and keep its
  * things there; it died in its mine carrying 1022): with the bag this full,
  * out of the mine, into the shelter, and everything but its working kit
- * (tools, food, torches, some stone, coal and dirt) in its chests.
+ * (tools, food, torches, some stone, coal and dirt) in its chests. `keep`:
+ * what the trip went for stays in the bag (the job that sent it needs it there).
  */
-export async function haulHomeIfHeavy(): Promise<void> {
+export async function haulHomeIfHeavy(keep: string[] = []): Promise<void> {
   if (bot.inventory.items().length < HEAVY_SLOTS || isCommandCancelled()) return;
   // A chest of its mine near (on every second floor): it goes in there, no climb home
   const { chooseChest } = await import("../actions/storage");
@@ -947,13 +948,13 @@ export async function haulHomeIfHeavy(): Promise<void> {
   if (chest && home && chest.position.y < home.y - 3 && chest.position.distanceTo(bot.entity.position) <= NEAR_CHEST) {
     console.log(`Mine: my bag is heavy (${bot.inventory.items().length} slots); into my mine's chest at ${chest.position}.`);
     const { putAwayHere } = await import("./homeChores");
-    await putAwayHere();
+    await putAwayHere(keep);
     return;
   }
   console.log(`Mine: my bag is heavy (${bot.inventory.items().length} slots); taking it home.`);
   await upFromTheMine();
   const { putAwayHaul } = await import("./homeChores");
-  await putAwayHaul();
+  await putAwayHaul(keep);
 }
 
 /** A cell as the outside check sees it (null: not loaded). */
@@ -2683,6 +2684,22 @@ async function digPokesAt(base: Vec3, way: DirectionType, k: number, sleeveLen: 
   return "ok";
 }
 
+/**
+ * How a trip ended, from what it went for and what it got (`asked` and `got`
+ * count from the trip's start; the first want is the job's own). All of it:
+ * done. Part of the first thing still missing: "partial", so the same job
+ * goes on with the rest. None of it: a real failure. The item it is short of
+ * goes with either. Pure.
+ */
+export function tripResult(wants: { item: string; asked: number; got: number }[]): ActionResult {
+  const short = wants.filter((w) => w.got < w.asked);
+  const main = short[0];
+  if (!main) return ok();
+  const names = short.map((w) => w.item.replace(/_/g, " ")).join(" or ");
+  if (main.got <= 0) return fail("missing_items", `not enough ${names} yet (I'll mine on next time)`, main.item);
+  return fail("partial", `${short.map((w) => `${Math.max(0, w.got)} of ${w.asked} ${w.item.replace(/_/g, " ")}`).join(", ")} so far`, main.item);
+}
+
 export async function branchMine(wants: OreWant[], chunksThisTrip = 12): Promise<ActionResult> {
   return withScaffoldingTakenDown(() => branchMineSteps(wants, chunksThisTrip));
 }
@@ -2712,6 +2729,8 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number): Promise<Ac
   }
   const still = (): OreWant[] => wants.filter((w) => carried(w.counts) < w.enough);
   if (still().length === 0) return ok();
+  // What it carries of each before the trip: what it got is counted from here
+  const hadAtStart = wants.map((w) => carried(w.counts));
   // Fit for it first (hurt or without food it doesn't go, not even for ore in the open)
   const fit = fitForTheMine(bot.health, foodPoints());
   if (!fit.ok) return fit;
@@ -2932,8 +2951,13 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number): Promise<Ac
     await mendFloor(hub, arrive, level, side);
   }
   // A heavy bag goes home with it (owner: it died in the mine carrying 1022 things)
-  await haulHomeIfHeavy();
-  return still().length === 0 ? ok() : fail("missing_items", `not enough ${stillNames()} yet (I'll mine on next time)`);
+  // Counted before the bag goes anywhere: putting a heavy bag away stores
+  // half of what's valuable, and a trip that got all it went for read as
+  // short. What the trip went for stays in the bag: the job that sent it
+  // (a craft, the next count) looks for it there
+  const outcome = tripResult(wants.map((w, i) => ({ item: w.item, asked: w.enough - hadAtStart[i], got: carried(w.counts) - hadAtStart[i] })));
+  await haulHomeIfHeavy(wants.flatMap((w) => w.counts));
+  return outcome;
 }
 
 /**

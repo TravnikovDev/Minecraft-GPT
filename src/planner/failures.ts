@@ -7,10 +7,16 @@
 // "reachMilestone:iron"): 8 instead of 10 is the same job, and a milestone
 // failing as code's own fallback is the same job as the plan's step for it.
 // A wait (hurt, hungry, night) is written down but is no failure of the job.
+// A trip that brought part of what it went for is no failure either: the job
+// simply runs again, a few times in a row. And a real failure to get an item
+// is also counted under that item ("need:raw_iron"), so mining for iron,
+// collecting iron ingots and a craft short of iron add up as one thing.
 // Kept in the process, per game day: a new day or a restart starts clean. A
 // leaf module (the curriculum, the plan runner and the planner all use it).
 
 import { bot } from "../core/body";
+import type { ActionResult } from "../core/result";
+import { smeltedFrom } from "../skills/techTree";
 import { gameDay, partOfDay } from "./diary";
 
 export type FailureKind = "plan step" | "milestone";
@@ -35,6 +41,24 @@ let notes: FailureNote[] = [];
 let blockedInRow = 0;
 // The failure the next plan is about (taken once by the planner)
 let fresh: FailureNote | null = null;
+// A job that brought part of what it went for this often in a row, with
+// nothing finished in between, has failed after all
+export const MAX_PARTIAL_RUNS = 3;
+// Partial runs in a row, per job
+const partials = new Map<string, number>();
+// Real failures today to get an item, whatever the job was called
+const needs = new Map<string, { times: number; reason: string }>();
+
+/** What an item comes from in the end: an ingot is its raw ore ("iron_ingot" is "raw_iron"). Pure. */
+export function needOf(item: string): string {
+  let root = item;
+  for (let i = 0; i < 4; i++) {
+    const from = smeltedFrom(root);
+    if (!from || from === "logs") break;
+    root = from;
+  }
+  return root;
+}
 
 /** A job's name for counting its failures: the goal and what it's for, without the count. Pure. */
 export function failureKey(goal: string, args: Record<string, unknown>): string {
@@ -80,6 +104,8 @@ function today(): FailureNote[] {
     notes = [];
     blockedInRow = 0;
     fresh = null;
+    partials.clear();
+    needs.clear();
   }
   return notes;
 }
@@ -87,14 +113,56 @@ function today(): FailureNote[] {
 /**
  * Remembers that the job `key` (see failureKey) stopped just now, and why.
  * `wait`: it was a wait (isWait), written down but not counted against the job.
+ * `need`: the item it came short of, when it was about getting something: a
+ * real failure counts against that item too (needStruckOut).
  */
-export function noteFailure(kind: FailureKind, key: string, what: string, reason: string, wait = false): FailureNote {
+export function noteFailure(kind: FailureKind, key: string, what: string, reason: string, wait = false, need?: string): FailureNote {
   const p = bot.entity?.position;
   const where = p ? `${Math.floor(p.x)}, ${Math.floor(p.y)}, ${Math.floor(p.z)}` : "unknown";
-  notes = withFailure(today(), { key, kind, what, reason: reason.trim() || "no reason given", where, time: partOfDay(bot.time?.timeOfDay ?? 0), at: Date.now(), wait });
+  const why = reason.trim() || "no reason given";
+  notes = withFailure(today(), { key, kind, what, reason: why, where, time: partOfDay(bot.time?.timeOfDay ?? 0), at: Date.now(), wait });
   fresh = notes.at(-1)!;
+  if (!wait) {
+    partials.delete(key);
+    if (need) {
+      const root = needOf(need);
+      needs.set(root, { times: (needs.get(root)?.times ?? 0) + 1, reason: why });
+    }
+  }
   return fresh;
 }
+
+/**
+ * True when a result that isn't ok is still the job going well: it brought
+ * part of what it went for ("partial"), and hasn't ended that way more than
+ * MAX_PARTIAL_RUNS times in a row. The job then stays and runs again: no
+ * failure, no new plan. Counts the run; the plan runner and the curriculum
+ * both ask here, so they can't differ.
+ */
+export function goesOn(key: string, result: ActionResult<unknown> | null): boolean {
+  if (!result || result.ok || result.reason !== "partial") return false;
+  today();
+  const runs = (partials.get(key) ?? 0) + 1;
+  partials.set(key, runs);
+  return runs <= MAX_PARTIAL_RUNS;
+}
+
+/** The job `key` finished: its partial runs are forgotten. */
+export function noteDone(key: string): void {
+  partials.delete(key);
+}
+
+/** How often getting `item` (or what it's smelted from) really failed today, and why the last time. */
+export function needFailedToday(item: string): { times: number; reason: string } {
+  today();
+  return needs.get(needOf(item)) ?? { times: 0, reason: "" };
+}
+
+/** The items that are off for today (getting them failed too often, under whatever job). */
+export const needsOffToday = (): string[] => (today(), [...needs.entries()].filter(([, n]) => n.times >= MAX_SAME_FAILURES).map(([item]) => item));
+
+/** True when getting `item` has failed too often today, under whatever job, to be planned again. */
+export const needStruckOut = (item: string): boolean => needFailedToday(item).times >= MAX_SAME_FAILURES;
 
 /** Today's failures, oldest first. */
 export const failuresToday = (): FailureNote[] => [...today()];
@@ -136,4 +204,6 @@ export function resetFailures(): void {
   notes = [];
   blockedInRow = 0;
   fresh = null;
+  partials.clear();
+  needs.clear();
 }

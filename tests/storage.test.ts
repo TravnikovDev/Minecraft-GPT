@@ -218,3 +218,14 @@ test("half keeps its wood stock on it: 20 logs carried, only what's beyond that 
   expect(logs(28)).toBe(8);
   expect(logs(60)).toBe(30); // half
 });
+
+test("what the job at hand is getting stays in the bag when half of the valuables go in a chest", () => {
+  const stacks = () => [item("raw_iron", 9), item("iron_ingot", 4), item("coal", 40), ...[1, 2, 3, 4, 5].map(() => item("cobblestone", 64))];
+  const stored = (keep: string[]) => Object.fromEntries(storage.tally(storage.chooseToStore(stacks(), "half", [], keep).map((d: any) => ({ name: d.stack.name, count: d.count }))));
+  // On its own half of the iron would go
+  expect(stored([]).raw_iron).toBeGreaterThan(0);
+  const kept = stored(["raw_iron", "iron_ingot"]);
+  expect(kept.raw_iron).toBeUndefined();
+  expect(kept.iron_ingot).toBeUndefined();
+  expect(kept.cobblestone).toBeGreaterThan(0); // the rest of the haul still goes
+});

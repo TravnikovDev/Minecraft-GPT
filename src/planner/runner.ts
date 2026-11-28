@@ -13,7 +13,7 @@ import { currentSignal, isCommandCancelled } from "../core/commandContext";
 import { on } from "../core/events";
 import { describeFailure, type ActionResult } from "../core/result";
 import { note } from "./diary";
-import { failureKey, isWait, noteFailure, noteProgress } from "./failures";
+import { failureKey, goesOn, isWait, noteDone, noteFailure, noteProgress } from "./failures";
 import { goalNamed, policy, worksInTheMine } from "./goals";
 import { PLAN_PREFIX, stepAllowedNow } from "./names";
 import { currentPlan, currentPlanId, markDoneIfNext, markStep, stepStatusAfter } from "./plan";
@@ -86,7 +86,11 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
       }
       const cancelled = isCommandCancelled();
       const reason = String(currentSignal()?.reason ?? "");
-      const status = stepStatusAfter({ threw, cancelled, reason, ok: result?.ok ?? false });
+      const key = failureKey(step.goal, step.args);
+      // Part of what it went for (a mining trip that came back with some):
+      // the step stays and runs again for the rest, a few times in a row
+      const partial = !threw && !cancelled && goesOn(key, result);
+      const status = stepStatusAfter({ threw, cancelled, reason, ok: result?.ok ?? false, partial });
       // The exact reason, for the diary and for the model: the typed reason
       // with its detail, or where it got stuck
       const why = threw ? "something went wrong (an error in my code, see the log)" : cancelled ? (reason === "stuck" ? await stuckReason() : reason) : result && !result.ok ? describeFailure(result) : "";
@@ -95,7 +99,12 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
       // finish): the work is real, so it goes in the diary and a failure is
       // remembered for the next plan, but nothing is asked of the model now
       const replaced = currentPlanId() !== planId;
+      if (partial && result && !result.ok) {
+        noteProgress();
+        await note(`Part done of ${what}: ${result.detail}; on with it.`);
+      }
       if (status === "done") {
+        noteDone(key);
         noteProgress();
         await note(`Done from my ${replaced ? "earlier " : ""}plan: ${what}.`);
         // The newer plan was made while this ran, so it may start with this
@@ -109,7 +118,10 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
         // longer each time in a row that nothing got done); its own life
         // waits for the answer
         const wait = !threw && !cancelled && result !== null && !result.ok && (await waitNotFailure(result.reason));
-        const failed = noteFailure("plan step", failureKey(step.goal, step.args), what, why, wait);
+        // Counted against the job, and against what it came short of (the
+        // result says, else what the goal is there to get)
+        const need = (result && !result.ok ? result.item : undefined) ?? goal.gets?.(step.args);
+        const failed = noteFailure("plan step", key, what, why, wait, need);
         // The diary keeps the place too (its weekly lessons are written from
         // the diary: with no place in it there was nothing to learn)
         await note(`${cancelled ? "Gave up on" : "Couldn't do"} ${what}: ${why}${/stuck at /.test(why) ? "" : ` (at ${failed.where})`}.`);

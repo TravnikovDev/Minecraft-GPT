@@ -23,10 +23,12 @@ export type FailReason =
   | "no_support" // nothing to place it against
   | "full" // no room in the inventory or the container
   | "missing_items" // not enough materials
+  | "partial" // it brought part of what it went for: the same job again goes on with the rest
   | "error"; // anything else (logged)
 
 export type Ok<T> = { ok: true; value: T };
-export type Failed = { ok: false; reason: FailReason; detail: string };
+/** `item`: what it came short of, when the failure is about getting something. */
+export type Failed = { ok: false; reason: FailReason; detail: string; item?: string };
 export type ActionResult<T = void> = Ok<T> | Failed;
 
 export function ok(): Ok<void>;
@@ -35,8 +37,8 @@ export function ok<T>(value?: T): Ok<T | undefined> {
   return { ok: true, value };
 }
 
-export function fail(reason: FailReason, detail: string): Failed {
-  return { ok: false, reason, detail };
+export function fail(reason: FailReason, detail: string, item?: string): Failed {
+  return item ? { ok: false, reason, detail, item } : { ok: false, reason, detail };
 }
 
 /** True for reasons that mean "it was stopped", not "it couldn't". */
@@ -61,6 +63,7 @@ const SAY: Record<FailReason, string> = {
   no_support: "there's nothing to put it against",
   full: "there's no room",
   missing_items: "I don't have what I need",
+  partial: "I got part of it",
   error: "something went wrong",
 };
 
