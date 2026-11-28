@@ -990,7 +990,7 @@ async function using<T>(resources: Resource[], act: () => Promise<ActionResult<T
   let result: ActionResult<T> = fail("interrupted", "never ran");
   for (let attempt = 0; attempt < 3; attempt++) {
     for (const r of resources) {
-      if (!(await waitTurn(r, () => Boolean(signal?.aborted)))) return fail("aborted", "stopped while waiting for my turn");
+      if (!(await waitTurn(r, () => Boolean(signal?.aborted), undefined, signal))) return fail("aborted", "stopped while waiting for my turn");
     }
     const before = resources.map((r) => takeoverCount(r));
     const ends = resources.map((r) => beginUse(r));

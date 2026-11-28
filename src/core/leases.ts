@@ -100,19 +100,50 @@ export function takeoverCount(resource: Resource): number {
   return takeovers.get(resource) ?? 0;
 }
 
+// Actions refused per stopped task (by its stop signal): code that keeps
+// acting after its stop shows up here
+const refusedAfterStop = new WeakMap<object, number>();
+/** This many actions refused after one stop is a loop that doesn't check for it. */
+export const STOPPED_LOOP_AT = 20;
+
+/**
+ * Refuses an action because its task was stopped, after a turn of the event
+ * loop. A refusal that returned at once let a retry loop over a stopped action
+ * spin with no pause: timers, the server connection and every other task
+ * waited on it for as long as it ran. The loop itself is named once, with
+ * where it is.
+ */
+async function refuseStopped(stop?: object): Promise<false> {
+  await sleep(0);
+  if (!stop) return false;
+  const refused = (refusedAfterStop.get(stop) ?? 0) + 1;
+  refusedAfterStop.set(stop, refused);
+  if (refused === STOPPED_LOOP_AT) {
+    const where = (new Error().stack ?? "").split("\n").slice(2, 12).join("\n");
+    console.error(`A stopped task keeps acting (${refused} actions refused since its stop): a loop there doesn't check for the stop.\n${where}`);
+  }
+  return false;
+}
+
 /**
  * Waits until `me` may use the resource (a reflex has let go). Returns false
- * when `cancelled()` says to give up first.
+ * when `cancelled()` says to give up first. `stop` is the task's stop signal,
+ * when it has one: refusals are counted against it (refuseStopped).
  */
-export async function waitTurn(resource: Resource, cancelled: () => boolean = () => false, me: Holder = currentHolder()): Promise<boolean> {
+export async function waitTurn(
+  resource: Resource,
+  cancelled: () => boolean = () => false,
+  me: Holder = currentHolder(),
+  stop?: object
+): Promise<boolean> {
   // A borrower (eating) waiting for a gap goes before the task's next action;
   // an action nested in one already running never waits (it would deadlock)
   const yieldsToBorrower = (): boolean => me.bucket >= 2 && (borrowersWaiting.get(resource) ?? 0) > 0 && (inUse.get(resource) ?? 0) === 0;
   while (!mayUse(resource, me) || yieldsToBorrower()) {
-    if (cancelled()) return false;
+    if (cancelled()) return refuseStopped(stop);
     await sleep(100);
   }
-  return !cancelled();
+  return cancelled() ? refuseStopped(stop) : true;
 }
 
 /** Marks a use of the resource in progress (a primitive running); returns the end marker. */

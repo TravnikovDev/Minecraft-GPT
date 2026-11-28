@@ -126,6 +126,34 @@ test("eating waits for a gap between the task's actions, and the task waits whil
   expect(secondDig).toBeGreaterThan(eat); // the next dig waited for the meal
 });
 
+test("a loop over a stopped action lets the rest of the bot run, and is named once", async () => {
+  const { runWithSignal } = await import(`${ROOT}/src/core/commandContext.ts`);
+  world.set("1,64,0", "dirt");
+  const abort = new AbortController();
+  abort.abort("stopped");
+  const said: string[] = [];
+  const realError = console.error;
+  console.error = (...parts: unknown[]) => void said.push(parts.join(" "));
+  let lap = 0;
+  let timerRanAtLap = -1;
+  try {
+    await runWithSignal(abort.signal, async () => {
+      setTimeout(() => (timerRanAtLap = lap), 0);
+      // A retry loop that never checks for the stop
+      for (; lap < L.STOPPED_LOOP_AT * 2; lap++) {
+        expect(await P.breakBlock({ x: 1, y: 64, z: 0 })).toMatchObject({ ok: false, reason: "aborted" });
+      }
+    });
+  } finally {
+    console.error = realError;
+  }
+  expect(events).toEqual([]); // nothing was dug
+  // A timer set before the loop ran during it, not after its last lap
+  expect(timerRanAtLap).toBeGreaterThanOrEqual(0);
+  expect(timerRanAtLap).toBeLessThan(5);
+  expect(said.filter((line) => line.includes("keeps acting")).length).toBe(1);
+});
+
 test("the most urgent holder wins: running out of air outranks a creeper", () => {
   R.setReflexActive("creeper", true);
   R.setReflexActive("drowning", true);
