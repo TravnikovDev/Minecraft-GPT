@@ -296,6 +296,90 @@ test("a plan step that brought part of it stays to run again: no failure, no new
   }
 });
 
+test("a job stopped because its mine isn't ready waits for the mine: held a few minutes, a few times in a row, then it has failed", async () => {
+  const F = await import(`${ROOT}/src/planner/failures.ts`);
+  const notReady = { ok: false as const, reason: "not_ready" as const, detail: "my mine's stairs aren't whole yet" };
+  const t0 = 1_000_000;
+  expect(F.heldForMine("mineFor:coal", t0)).toBe(false);
+  for (let i = 0; i < F.MAX_MINE_WAITS; i++) {
+    const at = t0 + i * F.MINE_WAIT_MS;
+    expect(F.waitsForMine("mineFor:coal", notReady, at)).toBe(true);
+    expect(F.heldForMine("mineFor:coal", at + F.MINE_WAIT_MS - 1)).toBe(true);
+    expect(F.heldForMine("mineFor:coal", at + F.MINE_WAIT_MS)).toBe(false);
+  }
+  // Once more in a row: a failure after all, and nothing holds it
+  const late = t0 + F.MAX_MINE_WAITS * F.MINE_WAIT_MS;
+  expect(F.waitsForMine("mineFor:coal", notReady, late)).toBe(false);
+  expect(F.heldForMine("mineFor:coal", late)).toBe(false);
+  // The real failure, or the job done, starts the count again
+  noteFailure("plan step", "mineFor:coal", "mining for 32 coal", "my mine isn't ready");
+  expect(F.waitsForMine("mineFor:coal", notReady, late)).toBe(true);
+  F.noteDone("mineFor:coal");
+  expect(F.heldForMine("mineFor:coal", late)).toBe(false);
+  // Another job has its own count; a failure whose cause was the mine waits too; any other doesn't
+  expect(F.heldForMine("mineFor:raw_iron", t0)).toBe(false);
+  expect(F.waitsForMine("mineFor:raw_iron", { ok: false, reason: "missing_items", detail: "", cause: "not_ready" }, t0)).toBe(true);
+  expect(F.waitsForMine("mendMine", { ok: false, reason: "missing_items", detail: "" }, t0)).toBe(false);
+  expect(F.waitsForMine("mendMine", { ok: true, value: undefined }, t0)).toBe(false);
+  expect(F.waitsForMine("mendMine", null, t0)).toBe(false);
+  // A new day holds nothing
+  resetFailures();
+  expect(F.heldForMine("mineFor:raw_iron", t0)).toBe(false);
+});
+
+test("a plan step stopped because its mine isn't ready stays pending and is held: the steps behind it are not used up", async () => {
+  const { z } = await import("zod");
+  const F = await import(`${ROOT}/src/planner/failures.ts`);
+  const { nextStep } = await import(`${ROOT}/src/planner/plan.ts`);
+  const { planStepTask, registerPlanRunner } = await import(`${ROOT}/src/planner/runner.ts`);
+  let plansAskedFor = 0;
+  registerPlanRunner(() => true, () => void plansAskedFor++);
+  let trips = 0;
+  // Mining that can't start: the stairs down aren't whole
+  GOALS.push({
+    name: "testMining",
+    about: "",
+    args: z.object({}),
+    feasible: () => ({ ok: true }),
+    gets: () => "coal",
+    menu: () => "",
+    run: async () => {
+      trips++;
+      return { ok: false, reason: "not_ready", detail: "my mine's stairs aren't whole yet (2 open blocks of floor, wall or roof)" };
+    },
+    describe: () => "test mining",
+  });
+  const registry = require(`${ROOT}/node_modules/prismarine-registry`)("1.20.4");
+  const bread = { name: "bread", count: 16, type: registry.itemsByName["bread"].id, stackSize: 64 };
+  useFakeBot({ registry, health: 20, food: 20, time: { timeOfDay: 1000, day: 3 }, inventory: { items: () => [bread], slots: [] } });
+  const step = (): any => ({ goal: "testMining", args: {}, why: "coal", status: "pending" });
+  try {
+    await savePlan({ id: 41, madeAt: 41, day: 3, narrative: "coal", steps: [step(), step(), step()] });
+    for (let run = 1; run <= F.MAX_MINE_WAITS; run++) {
+      await planStepTask(41, 0).run();
+      // Still the plan's next step, waiting; the two behind it untouched
+      expect([run, ...currentPlan().steps.map((s: any) => s.status)]).toEqual([run, "pending", "pending", "pending"]);
+      expect(nextStep()?.index).toBe(0);
+      expect(F.heldForMine("testMining")).toBe(true);
+    }
+    // Written down for the model as a wait: no strike against the job or against coal
+    expect(failuresToday().map((f: any) => [f.key, f.times, f.strikes, f.wait])).toEqual([["testMining", F.MAX_MINE_WAITS, 0, true]]);
+    expect(F.needFailedToday("coal").times).toBe(0);
+    expect(plansAskedFor).toBe(F.MAX_MINE_WAITS);
+    // Stopped once more by its mine: now the step has failed (its mine, so still nothing against coal)
+    await planStepTask(41, 0).run();
+    expect(currentPlan().steps.map((s: any) => s.status)).toEqual(["failed", "pending", "pending"]);
+    expect(trips).toBe(F.MAX_MINE_WAITS + 1);
+    expect(failedToday("testMining").times).toBe(1);
+    expect(F.needFailedToday("coal").times).toBe(0);
+    expect(F.heldForMine("testMining")).toBe(false);
+  } finally {
+    GOALS.pop();
+    registerPlanRunner(() => false, () => {});
+    useFakeBot({});
+  }
+});
+
 test("dusk: a new plan once a day, but none over tomorrow's plan or one made minutes ago with steps left", async () => {
   const { duskAction, DUSK_FRESH_MS } = await import(`${ROOT}/src/planner/planner.ts`);
   const now = 10 * 60 * 60_000;

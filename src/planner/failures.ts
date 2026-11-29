@@ -11,11 +11,13 @@
 // simply runs again, a few times in a row. And a real failure to get an item
 // is also counted under that item ("need:raw_iron"), so mining for iron,
 // collecting iron ingots and a craft short of iron add up as one thing.
+// A job stopped because its mine isn't fit to work in says nothing about the
+// job: it stays and waits a few minutes for the mine, a few times in a row.
 // Kept in the process, per game day: a new day or a restart starts clean. A
 // leaf module (the curriculum, the plan runner and the planner all use it).
 
 import { bot } from "../core/body";
-import type { ActionResult } from "../core/result";
+import { isMineTrouble, type ActionResult } from "../core/result";
 import { smeltedFrom } from "../skills/techTree";
 import { gameDay, partOfDay } from "./diary";
 
@@ -48,6 +50,14 @@ export const MAX_PARTIAL_RUNS = 3;
 const partials = new Map<string, number>();
 // Real failures today to get an item, whatever the job was called
 const needs = new Map<string, { times: number; reason: string }>();
+// A job stopped because its mine isn't fit to work in waits this long for
+// its next try: the mine is put right meanwhile (on its way through it, by a
+// chore, or by the next plan), and every mining job would stop the same way
+export const MINE_WAIT_MS = 2 * 60_000;
+// Stopped that way more often than this in a row, it has failed after all
+export const MAX_MINE_WAITS = 3;
+// Stops in a row for its mine, per job, and until when the job waits
+const mineWaits = new Map<string, { runs: number; until: number }>();
 
 /** What an item comes from in the end: an ingot is its raw ore ("iron_ingot" is "raw_iron"). Pure. */
 export function needOf(item: string): string {
@@ -106,6 +116,7 @@ function today(): FailureNote[] {
     fresh = null;
     partials.clear();
     needs.clear();
+    mineWaits.clear();
   }
   return notes;
 }
@@ -124,6 +135,7 @@ export function noteFailure(kind: FailureKind, key: string, what: string, reason
   fresh = notes.at(-1)!;
   if (!wait) {
     partials.delete(key);
+    mineWaits.delete(key);
     if (need) {
       const root = needOf(need);
       needs.set(root, { times: (needs.get(root)?.times ?? 0) + 1, reason: why });
@@ -147,10 +159,28 @@ export function goesOn(key: string, result: ActionResult<unknown> | null): boole
   return runs <= MAX_PARTIAL_RUNS;
 }
 
-/** The job `key` finished: its partial runs are forgotten. */
+/** The job `key` finished: its partial runs and its waits for the mine are forgotten. */
 export function noteDone(key: string): void {
   partials.delete(key);
+  mineWaits.delete(key);
 }
+
+/**
+ * True when a result that isn't ok says nothing against the job: its mine
+ * isn't fit to work in yet (isMineTrouble), and the job hasn't stopped that
+ * way more than MAX_MINE_WAITS times in a row. The job then stays and waits
+ * MINE_WAIT_MS (heldForMine) before it runs again. Counts the stop.
+ */
+export function waitsForMine(key: string, result: ActionResult<unknown> | null, now = Date.now()): boolean {
+  if (!result || result.ok || !isMineTrouble(result)) return false;
+  today();
+  const runs = (mineWaits.get(key)?.runs ?? 0) + 1;
+  mineWaits.set(key, { runs, until: runs <= MAX_MINE_WAITS ? now + MINE_WAIT_MS : 0 });
+  return runs <= MAX_MINE_WAITS;
+}
+
+/** True while the job `key` waits for its mine: not started again yet (the plan waits behind it). */
+export const heldForMine = (key: string, now = Date.now()): boolean => (today(), (mineWaits.get(key)?.until ?? 0) > now);
 
 /** How often getting `item` (or what it's smelted from) really failed today, and why the last time. */
 export function needFailedToday(item: string): { times: number; reason: string } {
@@ -206,4 +236,5 @@ export function resetFailures(): void {
   fresh = null;
   partials.clear();
   needs.clear();
+  mineWaits.clear();
 }

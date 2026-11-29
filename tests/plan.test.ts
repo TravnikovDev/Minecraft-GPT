@@ -82,6 +82,9 @@ test("a step's status once it ran: done, failed (error, stuck, too long, a faile
   expect(stepStatusAfter({ threw: false, cancelled: false, reason: "", ok: false, partial: true })).toBe("pending");
   expect(stepStatusAfter({ threw: true, cancelled: false, reason: "", ok: false, partial: true })).toBe("failed");
   expect(stepStatusAfter({ threw: false, cancelled: true, reason: "stuck", ok: false, partial: true })).toBe("failed");
+  // Its mine wasn't fit to work in: the step waits, unless it also went wrong some other way
+  expect(stepStatusAfter({ threw: false, cancelled: false, reason: "", ok: false, forMine: true })).toBe("pending");
+  expect(stepStatusAfter({ threw: true, cancelled: false, reason: "", ok: false, forMine: true })).toBe("failed");
 });
 
 test("a step of a replaced plan is never marked in the new one; running is never next; a restart makes it pending", async () => {

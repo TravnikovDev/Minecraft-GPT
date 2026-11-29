@@ -13,7 +13,7 @@ import { currentSignal, isCommandCancelled } from "../core/commandContext";
 import { on } from "../core/events";
 import { describeFailure, isMineTrouble, type ActionResult } from "../core/result";
 import { note } from "./diary";
-import { failureKey, goesOn, isWait, noteDone, noteFailure, noteProgress } from "./failures";
+import { failureKey, goesOn, isWait, noteDone, noteFailure, noteProgress, waitsForMine } from "./failures";
 import { goalNamed, policy, worksInTheMine } from "./goals";
 import { PLAN_PREFIX, stepAllowedNow } from "./names";
 import { currentPlan, currentPlanId, markDoneIfNext, markStep, stepStatusAfter } from "./plan";
@@ -90,7 +90,12 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
       // Part of what it went for (a mining trip that came back with some):
       // the step stays and runs again for the rest, a few times in a row
       const partial = !threw && !cancelled && goesOn(key, result);
-      const status = stepStatusAfter({ threw, cancelled, reason, ok: result?.ok ?? false, partial });
+      // Its mine isn't fit to work in (stairs not whole, a room open to a
+      // cave): nothing against this step, which stays and waits a few
+      // minutes for the mine. Marked failed, every mining step behind it
+      // stopped the same way in the same seconds and the day's plan was gone
+      const forMine = !threw && !cancelled && waitsForMine(key, result);
+      const status = stepStatusAfter({ threw, cancelled, reason, ok: result?.ok ?? false, partial, forMine });
       // The exact reason, for the diary and for the model: the typed reason
       // with its detail, or where it got stuck
       const why = threw ? "something went wrong (an error in my code, see the log)" : cancelled ? (reason === "stuck" ? await stuckReason() : reason) : result && !result.ok ? describeFailure(result) : "";
@@ -102,6 +107,14 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
       if (partial && result && !result.ok) {
         noteProgress();
         await note(`Part done of ${what}: ${result.detail}; on with it.`);
+      }
+      if (forMine) {
+        // Written down for the next plan (a wait, not counted against the
+        // job), and the model is asked: it can mend the mine first or work
+        // above ground meanwhile
+        const waits = noteFailure("plan step", key, what, why, true);
+        await note(`Couldn't do ${what} yet: ${why} (at ${waits.where}); I'll try again in a few minutes.`);
+        if (!replaced) planAgain("blocked");
       }
       if (status === "done") {
         noteDone(key);
