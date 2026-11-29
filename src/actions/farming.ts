@@ -96,7 +96,8 @@ async function harvestOne(block: Block): Promise<boolean> {
   }
 }
 
-type Harvest = { maxDistance?: number; only?: string[] | null; enough?: () => boolean; point?: Vec3 | null };
+/** `leave`: ripe crops it leaves standing, asked again before each one. */
+type Harvest = { leave?: (crop: string) => boolean; maxDistance?: number; only?: string[] | null; enough?: () => boolean; point?: Vec3 | null };
 
 /**
  * Harvests ripe crops nearby until `enough()` says so or none are left,
@@ -109,7 +110,7 @@ async function harvestThem(options: Harvest): Promise<number> {
   let harvested = 0;
   let failures = 0;
   while (!isCommandCancelled() && failures < 5 && !options.enough?.()) {
-    const next = findRipeCrops(maxDistance, options.only ?? null, options.point ?? null)[0];
+    const next = findRipeCrops(maxDistance, options.only ?? null, options.point ?? null).find((b) => !options.leave?.(b.name));
     if (!next) break;
     if (await harvestOne(next)) {
       harvested++;
