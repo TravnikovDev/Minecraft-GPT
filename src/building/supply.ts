@@ -19,6 +19,7 @@ import { shelter } from "../skills/capabilities";
 import { myMine } from "../skills/mine";
 import { liveWorld } from "../skills/world";
 import { billFor, recipesOf, type RecipeOf, type Supplies } from "./materials";
+import { takeFromGround } from "./onGround";
 import { kindOf } from "./pieces";
 
 // What it keeps for itself, whatever it builds
@@ -156,9 +157,8 @@ async function gather(item: string, n: number): Promise<string | null> {
     await gatherWood(short(), SIGHT, item);
   } else if (FLOWERS.includes(item) || item === "sand" || item === "clay_ball") {
     await (await import("../skills/mine")).upFromTheMine();
-    const { collectBlock } = await import("../actions/collectBlock");
-    const block = item === "clay_ball" ? "clay" : item;
-    await collectBlock(block, block === "clay" ? Math.ceil(short() / 4) : short(), SIGHT);
+    const clay = item === "clay_ball"; // (4 in a block)
+    await takeFromGround(clay ? "clay" : item, () => (clay ? Math.ceil(short() / 4) : short()), SIGHT);
   } else {
     const got = await acquire(item, carried(item) + short(), liveWorld);
     if (!got.ok) return short() <= 0 ? null : describeFailure(got);
