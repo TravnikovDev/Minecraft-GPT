@@ -28,10 +28,11 @@ export function withSwaps(house: House, swaps: Record<string, string>, skipped: 
  */
 export type Whole = { house: House; order: string[]; layers: string[][]; walls: number; stuck: string[]; problems: string[] };
 
-export type Plans = { design: unknown; furnishing?: unknown; swaps?: Record<string, string>; skipped?: string[] };
+/** `was`: what may be taken out of these cells for what goes in them (building/renew). */
+export type Plans = { design: unknown; furnishing?: unknown; swaps?: Record<string, string>; skipped?: string[]; was?: Record<string, string> };
 
 /** Reads a building's plans; null when there's no reading the building's own. */
-export function wholeOf({ design, furnishing, swaps = {}, skipped = [] }: Plans): Whole | null {
+export function wholeOf({ design, furnishing, swaps = {}, skipped = [], was = {} }: Plans): Whole | null {
   const building = DesignSchema.safeParse(design);
   if (!building.success) return null;
   const { house: drawn, problems } = readDesign(building.data, knownToGame);
@@ -41,8 +42,10 @@ export function wholeOf({ design, furnishing, swaps = {}, skipped = [] }: Plans)
   const things = withSwaps({ ...drawn, cells: inside.cells }, swaps, skipped);
   const first = buildOrder(shell);
   const then = buildOrder(things, shell);
+  const cells = new Map([...shell.cells, ...things.cells]);
+  for (const [k, block] of Object.entries(was)) if (cells.has(k)) cells.set(k, { ...cells.get(k)!, was: block });
   return {
-    house: { ...shell, cells: new Map([...shell.cells, ...things.cells]) },
+    house: { ...shell, cells },
     order: [...first.order, ...then.order],
     layers: [...first.layers, ...then.layers.filter((layer) => layer.length > 0)],
     walls: first.layers.length,

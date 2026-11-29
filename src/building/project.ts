@@ -15,7 +15,7 @@ import { chatter, report } from "../core/narrator";
 import { carried, goTo, knownBlock } from "../core/primitives";
 import { describeFailure, wasStopped } from "../core/result";
 import { loadChests, type KnownChest } from "../core/session";
-import { addPlace, getMemory, getPlaces, updateMemory } from "../managers/persistenceManager";
+import { addPlace, getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { homeChests, noteChest, ownChest, slotsOf, slotsUsed } from "../actions/storage";
 import { gameDay, note, renderDay, rawDays, summaries } from "../planner/diary";
@@ -23,14 +23,16 @@ import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, mayDesign, type Brief, type FurnishingBrief } from "./architect";
-import { clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, itemCarried, keepHouse, makeGround, putIn, stillToPlace, worldOf, type Site } from "./construct";
+import { clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, stillToPlace, takeOut, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_SIDE, MIN_SIDE, type Design, type Furnishing, type House } from "./design";
 import { billFor, countPieces, suppliesAfter } from "./materials";
 import { kindOf, type Piece } from "./pieces";
 import { bestSite, biggestPlot, homeCentre, liveGround, SITE_RANGE } from "./site";
 import { bring, everything, recipes, suppliesNow } from "./supply";
-import { moveInto, resetHome, toMoveInto } from "./home";
-import { wholeOf, type Whole } from "./whole";
+import { goHome, moveInto, resetHome, toMoveInto } from "./home";
+import { myHouse } from "./myHouse";
+import { litBy, renewed } from "./renew";
+import { knownToGame, wholeOf, type Whole } from "./whole";
 
 export { withSwaps } from "./whole";
 
@@ -81,8 +83,11 @@ export function insteadOf(piece: Piece, wood: string): string | null {
   return swap === piece.block ? null : piece.block === "glass" ? `${wood}_fence` : swap;
 }
 
-/** What's still to place: of a house it mends, only what's gone from it. Null when some of it is out of sight. */
-const leftOf = (j: Job, house: House, order: string[]): string[] | null => (j.mending === undefined ? stillToPlace : goneFrom)(j.site, house, order);
+/** A house that stands already (mended, or brought up to date): what's in it stays as it is. */
+const stands = (j: Job): boolean => j.mending !== undefined || j.renewing === true;
+
+/** What's still to place: of a house that stands, only what's gone from it or takes the place of something old. Null when some of it is out of sight. */
+const leftOf = (j: Job, house: House, order: string[]): string[] | null => (stands(j) ? goneFrom : stillToPlace)(j.site, house, order);
 
 let read: { of: Job; whole: Whole } | null = null;
 const NOTHING: Whole = { house: { width: 0, depth: 0, height: 0, cells: new Map() }, order: [], layers: [], walls: 0, stuck: [], problems: [] };
@@ -275,7 +280,7 @@ async function furnishWith(design: Design, answer: Furnishing): Promise<void> {
   const plan = answer as unknown as Record<string, unknown>;
   const [waiting, j] = [getMemory().houseDesign, job()];
   const isIts = (d: Record<string, unknown> | undefined): boolean => d?.["name"] === design.name;
-  if (j && j.mending === undefined && isIts(j.design)) await saveJob({ furnishing: plan });
+  if (j && !stands(j) && isIts(j.design)) await saveJob({ furnishing: plan });
   else if (waiting && isIts(waiting.design)) await updateMemory({ houseDesign: { ...waiting, furnishing: plan } });
   else return console.log(`Building: there's no "${design.name}" any more to furnish.`);
   standsEmpty = false;
@@ -387,6 +392,91 @@ async function mended(j: Job, house: House): Promise<void> {
   await note(`Mended my house "${name}" (${j.mending} blocks were gone).`);
 }
 
+// --- Bringing its home up to date ---------------------------------------------------------
+
+/** Its home, if it's from before houses were furnished by a plan of their own and it has one to go by, or may ask for it. */
+function houseToRenew(): Place | null {
+  const home = myHouse();
+  if (!home || home.details?.["furnishing"] !== undefined) return null;
+  return home.details?.["renewal"] || (!furnishing && mayDesign() && getMemory().houseDays?.furnished !== gameDay()) ? home : null;
+}
+
+/** Goes there, looks at what there is to make things with, and sends off for what goes in it. */
+async function planRenewal(home: Place): Promise<void> {
+  const there = await goHome();
+  if (!there.ok || isCommandCancelled()) return;
+  const design = DesignSchema.safeParse(home.details?.["design"]);
+  if (!design.success) return;
+  const wood = String(home.details?.["wood"] ?? woodOf(design.data));
+  const next = renewed(design.data, wood, knownToGame);
+  if (!next) return console.log(`Building: no character left in the key of "${design.data.name}" for its fences.`);
+  report(`I'm planning new furniture, windows and lights for "${design.data.name}".`);
+  void askToRenew(home, next, wood, aboutHere().brief);
+}
+
+/** Asks for its furniture, once, and keeps the answer with the house (it's paid for: a restart doesn't lose it). */
+async function askToRenew(home: Place, next: { design: Design; was: Record<string, string> }, wood: string, brief: FurnishingBrief): Promise<void> {
+  if (furnishing || !mayDesign()) return;
+  furnishing = true;
+  try {
+    await updateMemory({ houseDays: { ...getMemory().houseDays, furnished: gameDay() } });
+    const windows = new Map([[`${wood}_fence`, Object.values(next.was).filter((block) => block !== "lantern").length]]);
+    const answer = await askForFurnishing({ ...brief, supplies: suppliesAfter(brief.supplies, billFor(windows, recipes(wood), brief.supplies.stock)) }, next.design, true);
+    if (!answer) return report("I didn't get a plan for my new furniture. I'll ask again another day.");
+    const now = getPlaces("house").find((p) => atSite(p) === atSite(home)) ?? home;
+    await addPlace({ ...now, details: { ...now.details, wood, renewal: { ...next, furnishing: answer } } });
+    report(`I know how I'll furnish "${next.design.name}": ${answer.description}`);
+  } catch (error) {
+    console.error(`Building: asking for new furniture failed: ${(error as Error).message}`);
+  } finally {
+    furnishing = false;
+  }
+}
+
+/** On with it, by the plan that's kept. */
+async function startRenewing(home: Place): Promise<void> {
+  if (!job()) {
+    const { design, furnishing: plan, was } = home.details!["renewal"] as { design: Record<string, unknown>; furnishing: Record<string, unknown>; was: Record<string, string> };
+    const { swaps, skipped } = plansOf(home.details);
+    await updateMemory({ building: { design, furnishing: plan, site: { x: home.x, y: home.y, z: home.z }, wood: String(home.details?.["wood"] ?? "oak"), day: gameDay(), swaps, skipped, short: {}, renewing: true, was } });
+    const whole = wholeOf(job()!);
+    if (whole && whole.problems.length > 0) console.log(`Building: read its new plan as well as it can be: ${whole.problems.join("; ")}.`);
+    if (whole && whole.stuck.length > 0) console.log(`Building: nothing to place these against: ${whole.stuck.join("; ")}.`);
+    report(`I'm bringing "${String(design["name"])}" up to date: its windows first, then its furniture. What's in it stays.`);
+  }
+  await shift();
+}
+
+/** All of the new is in: the old lights go where there's a new one near, and the house is kept as it is now. */
+async function isRenewed(j: Job, house: House): Promise<void> {
+  // (a window whose fence couldn't be had keeps what's in it)
+  const planned = wholeOf({ ...j, skipped: [] })?.house.cells ?? house.cells;
+  const lights = [...house.cells].filter(([k, piece]) => ["lantern", "torch", "wall_torch"].includes(kindOf(piece.block)!) && isInPlace(j.site, house, k)).map(([k]) => cellOf(k));
+  let kept = 0;
+  for (const [k, block] of Object.entries(j.was ?? {})) {
+    if (planned.has(k)) continue;
+    if (!litBy(cellOf(k), lights)) kept++;
+    else await takeOut(j.site, k, block);
+    if (isCommandCancelled()) return;
+  }
+  if (kept > 0) console.log(`Building: ${kept} of its old lights stay: there's no new one near them.`);
+  await clearScaffolding(j.site, house, () => !isCommandCancelled());
+  if (isCommandCancelled()) return;
+  for (const [k, piece] of house.cells) {
+    const b = ["chest", "barrel"].includes(kindOf(piece.block)!) ? knownBlock(worldOf(j.site, cellOf(k))) : null;
+    if (b) await noteChest(b, "placed");
+  }
+  const place = getPlaces("house").find((p) => atSite(p) === atSite(j.site));
+  const { renewal: _done, ...details } = place?.details ?? {};
+  const description = `${String(details["description"] ?? "")} ${String(j.furnishing?.["description"] ?? "")}`.trim();
+  if (place) await addPlace({ ...place, details: { ...details, description, design: j.design, furnishing: j.furnishing, wood: j.wood, swaps: j.swaps, skipped: j.skipped } });
+  await updateMemory({ building: undefined });
+  protectHouses();
+  failedIn.clear();
+  report(`"${String(j.design["name"])}" is up to date: new windows, furniture and lights. Come and see it!`);
+  await note(`Brought my house "${String(j.design["name"])}" up to date: new windows, furniture and lights.`);
+}
+
 /** The next thing to do about a house, as a task; null when there's none. */
 export function buildingTask(goOn: () => boolean): TaskSpec | null {
   if (!basicsFine() || asking) return null;
@@ -396,7 +486,7 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
     void furnishTheOneThatStands(j);
     return null;
   }
-  if (j) return task(`${j.mending === undefined ? "" : "mending "}${String(j.design["name"])}`, shift, goOn);
+  if (j) return task(`${j.mending !== undefined ? "mending " : j.renewing ? "renewing " : ""}${String(j.design["name"])}`, shift, goOn);
   const newHome = toMoveInto();
   if (newHome) return task(`moving into ${newHome.name ?? "my house"}`, () => moveInto(newHome), goOn);
   const broken = houseToMend();
@@ -408,6 +498,9 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
       }
       await shift();
     }, goOn);
+  const old = houseToRenew();
+  if (old?.details?.["renewal"]) return task(`renewing ${old.name ?? "my house"}`, () => startRenewing(old), goOn);
+  if (old) return task(`planning new furniture for ${old.name ?? "my house"}`, () => planRenewal(old), goOn);
   if (getMemory().houseDesign)
     return task("picking the place for my house", async () => {
       const home = await comeHome();
@@ -547,7 +640,7 @@ async function buildOn(): Promise<number> {
       const inside = on >= walls;
       if (inside && now.mending === undefined && !saidFurnishing) {
         saidFurnishing = true;
-        report(`The walls and the roof of "${String(now.design["name"])}" stand. Now I'm furnishing it.`);
+        report(now.renewing ? `The new windows of "${String(now.design["name"])}" are in. Now its furniture.` : `The walls and the roof of "${String(now.design["name"])}" stand. Now I'm furnishing it.`);
       }
       chatter(`${inside ? `Furnishing, layer ${on - walls + 1} of ${layers.length - walls}: ${at.cells.length} things` : `Layer ${on + 1} of ${walls}: ${at.cells.length} blocks`} to craft and place.`, "building");
     }
@@ -633,7 +726,7 @@ async function groundReady(j: Job, goOn: () => boolean): Promise<{ ready: boolea
       if (!isCommandCancelled()) console.log(`Building: I can't get to the site at ${j.site.x}, ${j.site.z}.`);
       return { ready: false, moved };
     }
-    const left = groundLeft(j.site, house, j.mending !== undefined);
+    const left = groundLeft(j.site, house, stands(j));
     if (!left) {
       console.log(`Building: I can't see all of the site at ${j.site.x}, ${j.site.z}.`);
       return { ready: false, moved };
@@ -652,7 +745,7 @@ async function groundReady(j: Job, goOn: () => boolean): Promise<{ ready: boolea
       }
       if (!(await goToHouse(j.site, house))) return { ready: false, moved };
     }
-    const now = await makeGround(j.site, house, goOn, j.mending !== undefined);
+    const now = await makeGround(j.site, house, goOn, stands(j));
     moved += now;
     if (now > 0) continue;
     if (!goOn()) return { ready: false, moved };
@@ -686,7 +779,7 @@ async function cameShort(item: string, why: string, most: number): Promise<void>
   const { layers, walls } = houseNow(j);
   const left = leftOf(j, house, order) ?? [];
   const inside = (layerNow(layers, left)?.layer ?? 0) >= walls;
-  if (j.mending !== undefined || inside) {
+  if (stands(j) || inside) {
     // Never changed for something else where the building stands: that would
     // change what's in it already. Mending, it waits for another day
     const without = left.filter((k) => countPieces([house.cells.get(k)!]).has(item));
@@ -712,7 +805,7 @@ async function giveUp(j: Job, left: string[]): Promise<void> {
   if (out.length === 0) return;
   // So many at once isn't about them: all of it is tried again
   const { layers, walls, house } = houseNow(j);
-  const inside = j.mending === undefined && (layerNow(layers, left)?.layer ?? 0) >= walls;
+  const inside = j.mending === undefined && (j.renewing === true || (layerNow(layers, left)?.layer ?? 0) >= walls);
   // (furniture where it can't get at all doesn't hold up the house for ever)
   if (out.length > MOST_LEFT_OUT && !(inside && ++tooMany >= TRIES)) {
     console.log(`Building: ${out.length} pieces won't go in, too many to leave out; trying them all again.`);
@@ -730,13 +823,14 @@ async function afterShift(placed: number): Promise<void> {
   const { house, order } = houseNow(j);
   const left = leftOf(j, house, order);
   console.log(`Building: ${placed} pieces in this shift; ${left?.length ?? "?"} of ${order.length} to go.`);
-  if (left && j.mending === undefined) chatter(`My house is ${Math.round((100 * (order.length - left.length)) / order.length)}% built (${left.length} of ${order.length} blocks to go).`, "building");
+  if (left && !stands(j)) chatter(`My house is ${Math.round((100 * (order.length - left.length)) / order.length)}% built (${left.length} of ${order.length} blocks to go).`, "building");
 }
 
 /** The last piece is in: its scaffolding down, and the house kept as a place of its own. */
 async function finish(j: Job, house: House): Promise<void> {
   if (j.mending !== undefined) return mended(j, house);
   saidFurnishing = false;
+  if (j.renewing) return isRenewed(j, house);
   const up = await clearScaffolding(j.site, house, () => !isCommandCancelled());
   if (isCommandCancelled()) return;
   if (up > 0) console.log(`Building: ${up} of my scaffolding blocks are still up; they go when I'm idle.`);
@@ -768,6 +862,6 @@ export function houseProgress(): string | null {
   if (!j) return asking ? "a house is being designed for me" : null;
   const { house, order } = houseNow(j);
   const left = leftOf(j, house, order);
-  return `${j.mending === undefined ? "building" : "mending"} "${String(j.design["name"])}" (${house.width} by ${house.depth}) at ${j.site.x}, ${j.site.y}, ${j.site.z}${left ? `, ${Math.round((100 * (order.length - left.length)) / order.length)}% done` : ""}`;
+  return `${j.mending !== undefined ? "mending" : j.renewing ? "bringing up to date" : "building"} "${String(j.design["name"])}" (${house.width} by ${house.depth}) at ${j.site.x}, ${j.site.y}, ${j.site.z}${left ? `, ${Math.round((100 * (order.length - left.length)) / order.length)}% done` : ""}`;
 }
 

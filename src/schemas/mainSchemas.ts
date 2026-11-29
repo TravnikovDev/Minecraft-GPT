@@ -221,6 +221,9 @@ export const MemorySchema = z.object({
       short: z.record(z.string(), z.number()),
       // A finished house being mended: how many of its blocks were gone
       mending: z.number().optional(),
+      // One brought up to date, and what may be taken out of it for that
+      renewing: z.boolean().optional(),
+      was: z.record(z.string(), z.string()).optional(),
     })
     .optional(),
   // A house designed and not begun yet (its place is picked by its home)

@@ -38,6 +38,7 @@ export type State = "in" | "open" | "clear" | "blocked" | "unseen";
 export function stateOf(piece: Piece, b: Pick<Block, "name"> & { props: Record<string, unknown> } | null, own: boolean): State {
   if (b === null) return "unseen";
   if (isPiece(piece, b.name, b.props)) return "in";
+  if (piece.was !== undefined && b.name === piece.was) return "clear";
   if (isAir(b) || PLANT.test(b.name) || /^(water|lava)$/.test(b.name)) return "open";
   if (own || isNatural(b.name) || b.name === piece.block || (piece.block.startsWith("potted_") && b.name === "flower_pot")) return b.name === "flower_pot" ? "open" : "clear";
   return "blocked";
@@ -62,13 +63,17 @@ export function stillToPlace(site: Site, house: House, order: string[]): string[
 }
 
 /**
- * The cells of `order` whose piece is gone, with nothing in its place (what
- * someone put there since is theirs). Null when some of the house is out of
- * sight.
+ * The cells of `order` whose piece is gone, with nothing in its place, or
+ * still what it's put there for (`was`). What someone put there since is
+ * theirs. Null when some of the house is out of sight.
  */
 export function goneFrom(site: Site, house: House, order: string[]): string[] | null {
   const states = order.map((k) => stateNow(site, k, house.cells.get(k)!));
-  return states.includes("unseen") ? null : order.filter((_, i) => states[i] === "open");
+  const old = (k: string): boolean => {
+    const { was } = house.cells.get(k)!;
+    return was !== undefined && knownBlock(worldOf(site, cellOf(k)))?.name === was;
+  };
+  return states.includes("unseen") ? null : order.filter((k, i) => states[i] === "open" || (states[i] === "clear" && old(k)));
 }
 
 /** Keeps a house from its own walks and digging (`name`: whose cells they are), what's still to be built too. */
@@ -279,6 +284,15 @@ async function clearAt(p: Vec3, low: number): Promise<ActionResult> {
   if (!there.ok) return there;
   const broken = await breakBlock(p, { allowWithoutHarvest: true });
   return broken.ok ? ok() : broken;
+}
+
+/** True when this piece is in, the right way round. */
+export const isInPlace = (site: Site, house: House, k: string): boolean => house.cells.has(k) && stateNow(site, k, house.cells.get(k)!) === "in";
+
+/** Takes the block `was` out of a cell of the house; fine when it's something else by now. */
+export async function takeOut(site: Site, k: string, was: string): Promise<ActionResult> {
+  const p = worldOf(site, cellOf(k));
+  return knownBlock(p)?.name === was ? clearAt(p, site.y + 1) : ok();
 }
 
 /** The item it has for a piece: any bed for a bed. */

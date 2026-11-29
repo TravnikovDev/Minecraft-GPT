@@ -10,6 +10,7 @@ const D = await import(`${ROOT}/src/building/design.ts`);
 const M = await import(`${ROOT}/src/building/materials.ts`);
 const P = await import(`${ROOT}/src/building/pieces.ts`);
 const A = await import(`${ROOT}/src/building/architect.ts`);
+const R = await import(`${ROOT}/src/building/renew.ts`);
 
 const known = (b: string): boolean => registry.blocksByName[b] !== undefined;
 const k = (symbol: string, block: string, over: object = {}): any => ({ symbol, block, facing: null, half: null, axis: null, ...over });
@@ -151,6 +152,34 @@ test("its rooms are walked to from the door, up its steps, whatever opens to the
   expect([...closed.keys()].some((y) => y >= 9)).toBe(false); // on the roof, under the sky
   // No door, no way in
   expect(D.walkable(read(hut((l) => (l[1]![6] = "#######"))).house).inside.size).toBe(0);
+});
+
+test("brought up to date: the walls in its windows become fences and its standing lanterns go, nothing else", () => {
+  const key = [...KEY, k("w", "cobblestone_wall"), k("L", "lantern", { half: "bottom" }), k("h", "lantern", { half: "top" })];
+  const old = hut((l) => {
+    l[2] = l[2]!.map((row) => row.replace(/g/g, "w")); // windows one high
+    l[5]![2] = "w.....w"; // two high, one over the other
+    l[6]![2] = "w..h..w";
+    l[5]![4] = "#L..w.#"; // a lantern on the floor, and a post in the room
+    l[9] = ["w.w.w.w", ...Array(5).fill("......."), "w.w.w.w"]; // battlements
+  }, { key });
+  const { house } = read(old);
+  expect(R.wallWindows(house).sort()).toEqual(["0,2,2", "0,5,2", "0,6,2", "2,2,0", "4,2,0", "6,2,2", "6,5,2", "6,6,2"]);
+  const { design, was } = R.renewed(old, "acacia", known);
+  expect(was).toEqual({ ...Object.fromEntries(R.wallWindows(house).map((c: string) => [c, "cobblestone_wall"])), "1,5,4": "lantern" });
+  const next = read(design);
+  expect(next.problems).toEqual([]);
+  for (const [c, piece] of house.cells as Map<string, any>) {
+    const now = next.house.cells.get(c);
+    if (was[c] === "lantern") expect(now).toBeUndefined();
+    else expect([c, now.block]).toEqual([c, was[c] ? "acacia_fence" : piece.block]);
+  }
+  // The second request is told it's lived in
+  const brief = { biome: "savanna", nearBiomes: [], supplies: { stock: new Map(), finds: new Map(), smelts: 0 }, farStock: new Map(), history: [] };
+  expect([A.furnishingText(brief, design, true).includes("stay where they are"), A.furnishingText(brief, design).includes("lived in")]).toEqual([true, false]);
+  // An old light only goes with a new one near it, on its own floor
+  const at = { x: 5, y: 1, z: 5 };
+  expect([R.litBy(at, [{ x: 8, y: 4, z: 9 }]), R.litBy(at, [{ x: 5, y: 9, z: 5 }]), R.litBy(at, [{ x: 13, y: 4, z: 5 }]), R.litBy(at, [])]).toEqual([true, false, false, false]);
 });
 
 test("two requests: the building with fenced windows and no furniture, then what goes in it", () => {
