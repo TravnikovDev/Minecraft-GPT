@@ -161,6 +161,8 @@ let asking = false;
 /** A new connection. */
 export function resetBuilding(): void {
   read = null;
+  stalled = false;
+  inShift = false;
 }
 
 /** The biomes round where it stands, the nearest first, with how far off; the first is the one it's in. */
@@ -284,6 +286,32 @@ function task(what: string, run: () => Promise<void>, goOn: () => boolean): Task
   return { name: `${BUILD_PREFIX}${what}`, bucket: Bucket.Self, maxMs: SHIFT_MAX_MS, run, resume: () => (goOn() && basicsFine() ? task(what, run, goOn) : null) };
 }
 
+// Its last shift got nothing done (something can't be had yet, or it can't get there)
+let stalled = false;
+let inShift = false;
+
+/**
+ * True while a house it has begun comes before the other work of its own.
+ * Once a shift gets nothing done, the rest gets a turn in between: a block
+ * that can't be had never holds everything else up.
+ */
+export const buildingFirst = (): boolean => job() !== null && !stalled;
+
+/** True during a shift on its house: its harvest waits until the layer it's on is done. */
+export const inAShift = (): boolean => inShift;
+
+/** A shift, and whether it got anything done (one cut off says nothing about that). */
+async function shift(): Promise<void> {
+  inShift = true;
+  try {
+    const did = await buildOn();
+    if (!isCommandCancelled()) stalled = did === 0;
+    else if (did > 0) stalled = false;
+  } finally {
+    inShift = false;
+  }
+}
+
 // The slots of its bag a load may take, and the pieces in one
 const LOAD_SLOTS = 16;
 const LOAD_PIECES = 512;
@@ -323,15 +351,17 @@ const STUCK_AFTER = 5;
 const MOST_LEFT_OUT = 24;
 const failedIn = new Map<string, number>(); // by cell, for pieces that wouldn't go in
 
-async function shift(): Promise<void> {
+/** Builds on until its time is up; how many blocks it placed or moved. */
+async function buildOn(): Promise<number> {
   const until = Date.now() + SHIFT_MS;
   const goOn = (): boolean => !isCommandCancelled() && Date.now() < until;
   const j = job();
-  if (!j) return;
+  if (!j) return 0;
   await (await import("../skills/mine")).upFromTheMine();
-  if (!goOn()) return;
+  if (!goOn()) return 0;
 
-  if (!(await groundReady(j, goOn)) || !goOn()) return;
+  const ground = await groundReady(j, goOn);
+  if (!ground.ready || !goOn()) return ground.moved;
 
   // Layer by layer: all its blocks are crafted, then all of them placed, and
   // only then comes the next one
@@ -340,16 +370,29 @@ async function shift(): Promise<void> {
   let on = -1;
   while (goOn()) {
     const now = job();
-    if (!now) return;
+    if (!now) return ground.moved + placed;
     const { house, order, layers } = houseNow(now);
     const all = stillToPlace(now.site, house, order);
     if (all === null) {
-      if (!(await goToHouse(now.site, house))) return;
+      if (!(await goToHouse(now.site, house))) return ground.moved + placed;
       continue;
     }
     const at = layerNow(layers, all);
-    if (!at) return finish(now, house);
+    if (!at) {
+      await finish(now, house);
+      return ground.moved + placed;
+    }
     if (at.layer !== on) {
+      // Between two layers: its fields, if they're ripe (down from the house
+      // first), then on with the next layer
+      if (on >= 0) {
+        const { goHarvest, harvestDue } = await import("../skills/foodWatch");
+        if (await harvestDue()) {
+          if (!goOn()) break;
+          if (await down(now.site, house)) goHarvest();
+          if (!goOn()) break;
+        }
+      }
       on = at.layer;
       chatter(`Layer ${on + 1} of ${layers.length}: ${at.cells.length} blocks to craft and place.`, "building");
     }
@@ -416,14 +459,15 @@ async function shift(): Promise<void> {
   const j2 = job();
   if (j2 && !isCommandCancelled()) await comeDown(j2.site, houseNow(j2).house);
   await afterShift(placed);
+  return ground.moved + placed;
 }
 
 /**
  * All of its ground first, as its fields are made: cleared from the top,
- * then filled. Only then comes the first layer. False when it can't get
- * there or the ground isn't ready.
+ * then filled. Only then comes the first layer. Not `ready` when it can't
+ * get there or there's more to do; `moved`, how many blocks it moved.
  */
-async function groundReady(j: Job, goOn: () => boolean): Promise<boolean> {
+async function groundReady(j: Job, goOn: () => boolean): Promise<{ ready: boolean; moved: number }> {
   const { house, order } = houseNow(j);
   const blocks = (): number => carried("cobblestone") + carried("dirt");
   // (with something to climb with)
@@ -432,12 +476,12 @@ async function groundReady(j: Job, goOn: () => boolean): Promise<boolean> {
   while (goOn()) {
     if (!(await goToHouse(j.site, house))) {
       if (!isCommandCancelled()) console.log(`Building: I can't get to the site at ${j.site.x}, ${j.site.z}.`);
-      return false;
+      return { ready: false, moved };
     }
     const left = groundLeft(j.site, house);
     if (!left) {
       console.log(`Building: I can't see all of the site at ${j.site.x}, ${j.site.z}.`);
-      return false;
+      return { ready: false, moved };
     }
     const toPlace = stillToPlace(j.site, house, order)?.length ?? order.length;
     if (left.empty.length + left.fill.length === 0 || toPlace === 0) break;
@@ -446,24 +490,24 @@ async function groundReady(j: Job, goOn: () => boolean): Promise<boolean> {
     if (left.empty.length === 0 && short > 0) {
       const had = blocks();
       await bring(new Map([["cobblestone", carried("cobblestone") + short]]), j.wood);
-      if (!goOn()) return false;
+      if (!goOn()) return { ready: false, moved };
       if (blocks() <= had && had === 0) {
         console.log(`Building: nothing to fill the ground with (${left.fill.length} blocks to go).`);
-        return false;
+        return { ready: false, moved };
       }
-      if (!(await goToHouse(j.site, house))) return false;
+      if (!(await goToHouse(j.site, house))) return { ready: false, moved };
     }
     const now = await makeGround(j.site, house, goOn);
     moved += now;
     if (now > 0) continue;
-    if (!goOn()) return false;
+    if (!goOn()) return { ready: false, moved };
     console.log(`Building: ${left.empty.length} blocks to clear and ${left.fill.length} to fill on the site that I can't get to.`);
     // (a few spots, or once it's begun: no reason never to build it)
     if (toPlace < order.length || left.empty.length + left.fill.length <= FEW_SPOTS) break;
-    return false;
+    return { ready: false, moved };
   }
   if (moved > 0) chatter(`Made the ground ready for my house: ${moved} blocks moved.`, "building");
-  return true;
+  return { ready: true, moved };
 }
 
 /** Down from its house. Stuck up there, nothing can be had or reached, and none of it is wrong with the house. */

@@ -29,7 +29,7 @@ import { Vec3 } from "vec3";
 import { fitForTheMine } from "./mine";
 import { buildShelter, enterShelter, leaveShelter, shelterIntact } from "../actions/building";
 import { clearDemotions } from "./acquire";
-import { BUILD_PREFIX, buildingTask, resetBuilding } from "../building/project";
+import { BUILD_PREFIX, buildingFirst, buildingTask, resetBuilding } from "../building/project";
 import { CHORE_PREFIX, choreTurn, lookAtChores, resetChoreLooks } from "./choreTurns";
 import { attackedTonight, daylight, workingTime } from "../core/daylight";
 
@@ -437,6 +437,7 @@ export async function considerNextStep(): Promise<void> {
     propose(nightTask());
     return;
   }
+  await backToMyHouse();
   if (busyWith(Bucket.Self)) return;
   // Between tasks, by day: what's lying about picked up first (owner: it cut
   // trees, made a field and went home leaving logs, saplings and sticks
@@ -463,7 +464,7 @@ export async function considerNextStep(): Promise<void> {
   // A chore that has waited days for its turn goes before the plan's next
   // step, or between two plans (skills/choreTurns)
   if (!isNight() && (await choreProposed())) return;
-  // Its house, in turns with the plan's steps (building/project)
+  // Its house, before the plan's steps (building/project)
   if (!isNight() && buildingProposed()) return;
   // Past its first day the day plan decides what's next (Phase 7); with no
   // plan step to do (not made yet, the model unavailable, the money spent)
@@ -551,13 +552,34 @@ function storeTask(): TaskSpec {
 const nightStep = (goal: string, args: Record<string, unknown>): boolean =>
   worksInTheMine(goal) || (goal === "reachMilestone" && UNDERGROUND.has(String(args["milestone"])));
 
-// A shift on its house, then a step of its plan, and so on
+// A shift on its house after another; once one gets nothing done, in turns
+// with the plan's steps
 let builtLast = false;
+// When the work of its own began that a night in its mine left it with
+let nightWorkFrom: number | null = null;
+
+/**
+ * Its night work (a mining trip it began when it couldn't work outside)
+ * doesn't go on into the day while it has a house to build: it's stopped,
+ * with nothing counted against it, and goes on later.
+ */
+async function backToMyHouse(): Promise<void> {
+  const running = currentTask();
+  const own = running !== null && running.bucket === Bucket.Self && [PLAN_PREFIX, MILESTONE_PREFIX].some((p) => running.name.startsWith(p));
+  if (isNight()) {
+    nightWorkFrom = own ? running.startedAt : null;
+    return;
+  }
+  if (!own || running.startedAt !== nightWorkFrom || !buildingFirst() || buildingTask(autonomyOn) === null) return;
+  nightWorkFrom = null;
+  // (nothing waits behind it: what's next is chosen right after)
+  await cancelRunning("the night is over: back to building my house", false);
+}
 
 /** Proposes a shift on its house when it's its turn. */
 function buildingProposed(): boolean {
   if (busyWith(Bucket.Self)) return true;
-  const task = builtLast ? null : buildingTask(autonomyOn);
+  const task = builtLast && !buildingFirst() ? null : buildingTask(autonomyOn);
   builtLast = task !== null;
   if (task) propose(task);
   return task !== null;
@@ -684,6 +706,7 @@ export function resetCurriculum(): void {
   resetChoreLooks();
   resetBuilding();
   builtLast = false;
+  nightWorkFrom = null;
   blockedUntil.clear();
   failuresInRow.clear();
   ownLifeFrom = 0;
