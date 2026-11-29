@@ -39,6 +39,8 @@ export function stateOf(piece: Piece, b: Pick<Block, "name"> & { props: Record<s
   if (b === null) return "unseen";
   if (isPiece(piece, b.name, b.props)) return "in";
   if (piece.was !== undefined && b.name === piece.was) return "clear";
+  // (the ground, or what it filled it up with)
+  if (piece.ground && (isNatural(b.name) || FILLERS.includes(b.name)) && !PLANT.test(b.name)) return "clear";
   if (isAir(b) || PLANT.test(b.name) || /^(water|lava)$/.test(b.name)) return "open";
   if (own || isNatural(b.name) || b.name === piece.block || (piece.block.startsWith("potted_") && b.name === "flower_pot")) return b.name === "flower_pot" ? "open" : "clear";
   return "blocked";
@@ -64,14 +66,14 @@ export function stillToPlace(site: Site, house: House, order: string[]): string[
 
 /**
  * The cells of `order` whose piece is gone, with nothing in its place, or
- * still what it's put there for (`was`). What someone put there since is
- * theirs. Null when some of the house is out of sight.
+ * still what goes for it (`was`, or the ground for what's laid in it). What
+ * someone put there since is theirs. Null when some of the house is out of sight.
  */
 export function goneFrom(site: Site, house: House, order: string[]): string[] | null {
   const states = order.map((k) => stateNow(site, k, house.cells.get(k)!));
   const old = (k: string): boolean => {
-    const { was } = house.cells.get(k)!;
-    return was !== undefined && knownBlock(worldOf(site, cellOf(k)))?.name === was;
+    const { was, ground } = house.cells.get(k)!;
+    return ground === true || (was !== undefined && knownBlock(worldOf(site, cellOf(k)))?.name === was);
   };
   return states.includes("unseen") ? null : order.filter((k, i) => states[i] === "open" || (states[i] === "clear" && old(k)));
 }
