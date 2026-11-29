@@ -350,6 +350,8 @@ test("going to something in the open never goes down its mine, however low it li
 
 test("a death is kept with whether it was under ground", async () => {
   const { clearLastDeath, getLastDeath, recordDeath } = await import(`${ROOT}/src/actions/recovery.ts`);
+  await persistence.updateMemory({ carried: undefined, deaths: [] });
+  clearLastDeath();
   fake.entity.position = new Vec3(-20.5, 76, 30.5);
   recordDeath();
   expect(getLastDeath()!.under).toBe(false);
@@ -428,6 +430,34 @@ test("sealing from outside: a floor with no record of its sleeves is left alone,
   await persistence.addPlace({ ...place, details: { ...place.details, floorsDug: {} } });
   await sealMineFromOutside();
   expect(sealing()).toBe(false);
+});
+
+test("along its mine it digs nothing but its own passages; out of a hole beside one, only what's right there", async () => {
+  const { setOwnPassages, walksMayDig } = await import(`${ROOT}/src/core/movements.ts`);
+  await mine.protectMine();
+  const seen: boolean[][] = [];
+  const rock = floor2.offset(0, -3, 8);
+  const goto = fake.pathfinder.goto;
+  const look = async (from: Vec3): Promise<boolean[]> => {
+    seen.length = 0;
+    fake.entity.position = from.offset(0.5, 0, 0.5);
+    fake.pathfinder.goto = async () => {
+      seen.push([walksMayDig(rock), walksMayDig(floor2), walksMayDig(from.offset(0, 1, 0)), walksMayDig(from.offset(0, -1, 6))]);
+      throw new Error("No path to the goal!");
+    };
+    await mine.backToMyStairs();
+    return seen[0]!;
+  };
+  try {
+    expect((await look(floor2)).slice(0, 2)).toEqual([false, true]);
+    const hole = floor2.offset(0, -1, 0); // where ore was, under its room
+    air.add(key(hole));
+    expect(await look(hole)).toEqual([false, true, true, false]);
+    expect(walksMayDig(rock)).toBe(true); // only while it walks
+  } finally {
+    fake.pathfinder.goto = goto;
+    setOwnPassages([], "mine");
+  }
 });
 
 test("up its stairs from a trap, at once or after falling into one on the way: to its mine first", async () => {

@@ -182,8 +182,9 @@ let recoveryProposedAt = 0;
  * queued again, ahead of its own life. True when it queued it.
  */
 async function recoveryAgain(): Promise<boolean> {
-  const { getLastDeath } = await import("../actions/recovery");
-  if (!getLastDeath() || Date.now() - recoveryProposedAt < RECOVERY_AGAIN_MS) return false;
+  const { getLastDeath, worthGoingBack } = await import("../actions/recovery");
+  const death = getLastDeath();
+  if (!death || !worthGoingBack(death) || Date.now() - recoveryProposedAt < RECOVERY_AGAIN_MS) return false;
   const onIt = (name: string): boolean => /recoverItems/.test(name);
   if ((currentTask() && onIt(currentTask()!.name)) || pendingTasks().some((t) => onIt(t.name))) return false;
   recoveryProposedAt = Date.now();

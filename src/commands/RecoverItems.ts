@@ -1,6 +1,7 @@
 // Path: src/commands/RecoverItems.ts
 
 import { keepNear } from "../actions/goToKnown";
+import { itemsNow } from "../core/ownItems";
 import { z } from "zod";
 import { Vec3 } from "vec3";
 import { tunnelTo } from "../actions/digging";
@@ -94,6 +95,7 @@ export async function execute(): Promise<void> {
   // Still no pickaxe or sword: the best it can make from what it owns
   // (diamond, iron, stone), never a wooden one while it owns better
   await (await import("../skills/gearUp")).gearUp();
+  await spareKit();
   for (let attempt = 1; attempt <= RECOVERY_TRIES; attempt++) {
     if (isCommandCancelled()) return;
     if (await goBackOnce(p, death.under)) break;
@@ -108,16 +110,50 @@ const KIT: string[][] = [
   ["netherite_sword", "diamond_sword", "iron_sword", "stone_sword"],
   ["netherite_pickaxe", "diamond_pickaxe", "iron_pickaxe", "stone_pickaxe"],
   ["shield"],
+  // Its armor was in the pile too
+  ...["helmet", "chestplate", "leggings", "boots"].map((piece) => ["netherite", "diamond", "iron", "chainmail", "golden", "leather"].map((of) => `${of}_${piece}`)),
 ];
+// With these it can make a pickaxe wherever its last one wears out
+const SPARE_PICKAXES = 2;
+const SPARE_LOGS = 4;
+const SPARE_STONE = 12;
+
+/** A spare pickaxe, wood and stone for another, from its chests near and its bag alone: nothing is gone out for. */
+async function spareKit(): Promise<void> {
+  const { takeItems } = await import("../actions/storage");
+  const { carried } = await import("../skills/capabilities");
+  const { acquire } = await import("../skills/acquire");
+  const { liveWorld, SOURCES } = await import("../skills/world");
+  const { catalog } = await import("../core/catalog");
+  const pickaxes = (): number => bot.inventory.items().filter((i) => catalog().toolKind(i.name) === "pickaxe").length;
+  await keepNear(32, async () => {
+    const wood = async (): Promise<void> => {
+      const logs = SPARE_LOGS - carried("logs");
+      if (logs > 0) await takeItems([{ name: "logs", count: logs }], true);
+    };
+    const stone = SPARE_STONE - carried("cobblestone");
+    if (stone > 0) await takeItems([{ name: "cobblestone", count: stone }], true);
+    await wood();
+    if (pickaxes() < SPARE_PICKAXES) {
+      await acquire("stone_pickaxe", carried("stone_pickaxe") + SPARE_PICKAXES - pickaxes(), { ...liveWorld, sources: SOURCES.filter((s) => s.name === "taking from my chests") });
+      await wood(); // what that used
+    }
+  });
+  const { autoWearArmor } = await import("../actions/armor");
+  await autoWearArmor();
+  console.log(`Recovery: ${pickaxes()} pickaxes, ${carried("logs")} logs and ${carried("cobblestone")} cobblestone for the trip back.`);
+}
 const KIT_FOOD = ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "bread", "baked_potato", "cooked_cod", "cooked_salmon"];
 
 /** A sword, a pickaxe, a shield and some food from its chests near, for what it lacks. */
 async function armFromChests(): Promise<void> {
   const { storedNear, takeItems } = await import("../actions/storage");
   const carries = (name: string): boolean => bot.inventory.items().some((i) => i.name === name);
+  const worn = new Set(Object.values(itemsNow().worn));
+  const wears = (name: string): boolean => worn.has(name);
   const wanted: Array<{ name: string; count: number }> = [];
   for (const kind of KIT) {
-    if (kind.some(carries)) continue;
+    if (kind.some((name) => carries(name) || wears(name))) continue;
     const stored = kind.find((n) => storedNear(n, 32) > 0);
     if (stored) wanted.push({ name: stored, count: 1 });
   }

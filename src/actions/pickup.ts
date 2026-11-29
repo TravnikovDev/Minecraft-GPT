@@ -16,7 +16,7 @@ import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { pathing } from "../core/plugins";
 import { goTo } from "../core/primitives";
-import { describeFailure, wasStopped } from "../core/result";
+import { describeFailure, wasStopped, type ActionResult } from "../core/result";
 import { isCommandCancelled, getCurrentCommandName, markOwnWork } from "../core/commandContext";
 import { isAnyReflexActive } from "../core/reflexes";
 import { areChoresMuted, inChore, isChoreRunning, runChore } from "../core/chores";
@@ -181,6 +181,8 @@ async function waitGone(item: Entity, ms: number): Promise<boolean> {
   return !bot.entities[item.id];
 }
 
+// This near its mine's passages (in a small cave beside one too), drops are fetched without tunnels
+const BY_PASSAGE = 6;
 // How close a drop is to be fetched with ordinary walking (a block dug if need be)
 const NEAR_DROP = 3;
 
@@ -245,7 +247,13 @@ export async function collectDrops(
     const empty = (c: Vec3): boolean => bot.blockAt?.(c)?.boundingBox === "empty";
     const again = (skip.get(item.id) ?? 0) > 0 && empty(p) && empty(p.offset(0, 1, 0)) && !empty(p.offset(0, -1, 0));
     const goal = again ? new pf.goals.GoalBlock(p.x, p.y, p.z) : new pf.goals.GoalNear(p.x, p.y, p.z, 1);
-    const walked = near && !again ? await goTo(goal) : await pathing.withRules({ digCost: 100 }, () => goTo(goal));
+    const fetch = (): Promise<ActionResult> => (near && !again ? goTo(goal) : pathing.withRules({ digCost: 100 }, () => goTo(goal)));
+    // By its mine's passages it never tunnels to a drop: at most the blocks
+    // right round one close by, and never under it
+    const { byOwnPassage, diggingOnly, inOwnPassage } = await import("../core/movements");
+    const walked = byOwnPassage(bot.entity.position.floored(), BY_PASSAGE)
+      ? await diggingOnly((c) => inOwnPassage(c) || (near && c.y >= p.y && p.distanceTo(new Vec3(c.x, c.y, c.z)) <= 2), fetch)
+      : await fetch();
     if (!walked.ok) {
       if (wasStopped(walked) || isCommandCancelled() || !keepGoing()) break; // stopped, or real work started
       if (!bot.entities[item.id]) {

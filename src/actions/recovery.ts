@@ -6,9 +6,11 @@ import { currentWorldId } from "../managers/persistenceManager";
 import { Vec3 } from "vec3";
 import { catalog } from "../core/catalog";
 import { bot } from "../core/body";
-import { fixDeathItems, loadDeath, saveDeath, logDeath } from "../core/session";
+import { lootWorth, VALUABLE } from "../core/lootWorth";
+import { shelter } from "../skills/capabilities";
+import { fixDeathItems, loadDeath, loadDeaths, saveDeath, logDeath } from "../core/session";
 import { allOf, itemsAtDeath, itemsNow, noteItemsDropped } from "../core/ownItems";
-import { shutUnderground } from "../core/underRock";
+import { shutUnderground, underRock } from "../core/underRock";
 
 /** Dropped items despawn 5 minutes after death. */
 export const ITEM_DESPAWN_MS = 5 * 60 * 1000;
@@ -22,11 +24,15 @@ export interface DeathRecord {
   itemCount: number;
   /** What it had on it, bag and worn; undefined: not known. */
   items?: Record<string, number>;
+  /** How often it has died since, going back for them. */
+  tries?: number;
   /** Under ground with no way to just walk out; undefined: not known (a death from before this was kept). */
   under?: boolean;
 }
 
 let lastDeath: DeathRecord | null = null;
+// The newest death (the one above can be an earlier one that dropped more)
+let newest: DeathRecord | null = null;
 let loadedFromSession = false;
 // The world the death above is from: each world has its own memory, and a
 // reconnect to another world (a new one) never sends it after the old one's things
@@ -38,6 +44,7 @@ function sameWorld(): void {
   if (w === deathWorld) return;
   deathWorld = w;
   lastDeath = null;
+  newest = null;
   loadedFromSession = false;
   recoveryPending = false;
 }
@@ -49,7 +56,8 @@ export function recordDeath(): void {
   if (!pos) return;
   sameWorld();
   const items = itemsAtDeath();
-  lastDeath = {
+  const before = getLastDeath();
+  newest = {
     position: pos.clone(),
     dimension: String(bot.game?.dimension ?? "overworld"),
     at: Date.now(),
@@ -57,12 +65,47 @@ export function recordDeath(): void {
     items,
     under: shutUnderground(pos),
   };
+  // An earlier death's things not got back yet, and worth more: still those
+  // it goes for (till it has died too often on the way: then this one's)
+  const keeps = before !== null && keepsEarlier(before, newest);
+  lastDeath = keeps ? { ...before, tries: (before.tries ?? 0) + 1 } : newest;
   recoveryPending = true;
   loadedFromSession = true;
-  void saveDeath({ x: pos.x, y: pos.y, z: pos.z, dimension: lastDeath.dimension, at: lastDeath.at, itemCount: lastDeath.itemCount, items, under: lastDeath.under });
-  void logDeath({ x: pos.x, y: pos.y, z: pos.z, dimension: lastDeath.dimension, at: lastDeath.at, items });
+  void saveDeath(savedOf(lastDeath));
+  void logDeath({ x: pos.x, y: pos.y, z: pos.z, dimension: newest.dimension, at: newest.at, items });
   void noteItemsDropped();
-  console.log(`Recorded death at ${pos.floored()} with ${lastDeath.itemCount} items.`);
+  console.log(`Recorded death at ${pos.floored()} with ${newest.itemCount} items${keeps ? `; what I dropped at ${before.position.floored()} is worth more, so that's still what I go for` : ""}.`);
+}
+
+const savedOf = (d: DeathRecord): NonNullable<ReturnType<typeof loadDeath>> => ({
+  x: d.position.x, y: d.position.y, z: d.position.z, dimension: d.dimension, at: d.at, itemCount: d.itemCount,
+  ...(d.items ? { items: d.items } : {}), ...(d.under !== undefined ? { under: d.under } : {}), ...(d.tries ? { tries: d.tries } : {}),
+});
+
+// Died this often going back for the same things: no more by itself (an order still goes)
+export const MOST_TRIES = 3;
+
+/** Whether an earlier death is still the one to go back for after a newer one. Pure. */
+export const keepsEarlier = (earlier: Pick<DeathRecord, "items" | "tries">, newer: Pick<DeathRecord, "items">): boolean =>
+  lootWorth(earlier.items) >= VALUABLE && lootWorth(earlier.items) > lootWorth(newer.items) && ((earlier.tries ?? 0) + 1 < MOST_TRIES || lootWorth(newer.items) < VALUABLE);
+
+// This far under its home is deep; another death this near and this lately says it's no safe place
+const DEEP = 16;
+const DEATH_NEAR = 48;
+const DEATH_LATELY_MS = 30 * 60_000;
+
+/**
+ * Whether it goes back for a death's things by itself: always for valuable
+ * ones (until it has died for them too often), for cheap ones only where
+ * it's safe: up in the open, and not where it died shortly before.
+ */
+export function worthGoingBack(death: DeathRecord): boolean {
+  if ((death.tries ?? 0) >= MOST_TRIES) return false;
+  if (lootWorth(death.items) >= VALUABLE) return true;
+  const p = death.position;
+  const home = shelter();
+  if (death.under || underRock(p) || (home !== null && p.y < home.y - DEEP)) return false;
+  return !loadDeaths().some((d) => d.at !== death.at && Math.abs(death.at - d.at) < DEATH_LATELY_MS && d.dimension === death.dimension && Math.hypot(d.x - p.x, d.y - p.y, d.z - p.z) <= DEATH_NEAR);
 }
 
 /**
@@ -70,7 +113,7 @@ export function recordDeath(): void {
  * wasn't dropped. Returns how many things it did drop.
  */
 export async function noteWhatItKept(): Promise<number> {
-  const death = lastDeath;
+  const death = newest ?? lastDeath;
   if (!death?.items) return death?.itemCount ?? 0;
   const kept = allOf(itemsNow());
   if (Object.keys(kept).length === 0) return death.itemCount;
@@ -95,6 +138,7 @@ export function getLastDeath(): DeathRecord | null {
         dimension: saved.dimension,
         at: saved.at,
         itemCount: saved.itemCount,
+        tries: saved.tries,
         items: saved.items,
         under: saved.under,
       };

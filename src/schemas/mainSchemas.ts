@@ -89,6 +89,8 @@ export const MemorySchema = z.object({
       dimension: z.string(),
       at: z.number(),
       itemCount: z.number(),
+      // How often it has died since, going back for it
+      tries: z.number().optional(),
       // Under ground, with no way to just walk out
       under: z.boolean().optional(),
       // What it had on it, bag and worn

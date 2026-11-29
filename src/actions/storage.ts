@@ -389,7 +389,7 @@ const MAX_LOOKS = 3;
  * told how far off the chest is.
  */
 export async function chooseChest(
-  holding?: (contents: Record<string, number>, away: number) => boolean,
+  holding?: (contents: Record<string, number>, away: number, chest: KnownChest) => boolean,
   ownOnly = false,
   skip: Vec3[] = [],
   { within = holding ? Infinity : STORE_TRIP, go = holding !== undefined, byOwner = false }: { within?: number; go?: boolean; byOwner?: boolean } = {}
@@ -401,7 +401,7 @@ export async function chooseChest(
     .filter((c) => !skip.some((q) => isChestAt(c, { x: q.x, y: q.y, z: q.z, dimension: dimension() })))
     .filter((c) => (!ownOnly || ownChest(c)) && c.dimension === dimension() && me.distanceTo(new Vec3(c.x, c.y, c.z)) <= Math.min(within, reachNow()))
     // A chest never opened (contents unknown) can't be said to hold anything
-    .filter((c) => !holding || (c.contents !== null && holding(c.contents, me.distanceTo(new Vec3(c.x, c.y, c.z)))))
+    .filter((c) => !holding || (c.contents !== null && holding(c.contents, me.distanceTo(new Vec3(c.x, c.y, c.z)), c)))
     .sort((a, b) => me.distanceTo(new Vec3(a.x, a.y, a.z)) - me.distanceTo(new Vec3(b.x, b.y, b.z)));
   let looks = 0;
   for (const c of known) {
@@ -591,7 +591,8 @@ export type TakeResult = {
 export async function takeItems(wanted: Wanted[] | null, ownOnly = false, from?: Block, within?: number, byOwner = false): Promise<TakeResult> {
   const has = (contents: Record<string, number>, name: string): boolean => Object.keys(contents).some(itemMatcher(name));
   const holds = wanted
-    ? (contents: Record<string, number>, away: number): boolean => wanted.some((w) => (byOwner || away <= (within ?? worthTrip(w.name))) && has(contents, w.name))
+    ? (contents: Record<string, number>, away: number, c: KnownChest): boolean =>
+        wanted.some((w) => (byOwner || (within === undefined ? away <= worthTrip(w.name) && (worthTrip(w.name) === Infinity || !downBelow(c)) : away <= within)) && has(contents, w.name))
     : undefined;
   let chest = from ?? (holds || ownOnly ? await chooseChest(holds ?? (() => true), ownOnly, [], { ...(holds ? {} : { within: STORE_TRIP }), byOwner }) : await chooseChest());
   if (!chest && !ownOnly && holds) {
@@ -661,17 +662,29 @@ export function ownChest(c: KnownChest): boolean {
  * those within `range`. Only its own: the owner's chests it has looked into
  * are the owner's.
  */
-export function storedNear(itemName: string, range = Infinity): number {
+export function storedNear(itemName: string, range = Infinity, which: (c: KnownChest) => boolean = () => true): number {
   if (!bot.entity) return 0;
   const matches = itemMatcher(itemName);
   const me = bot.entity.position;
   return loadChests()
-    .filter((c) => ownChest(c) && c.dimension === dimension() && me.distanceTo(new Vec3(c.x, c.y, c.z)) <= Math.min(range, reachNow()))
+    .filter((c) => ownChest(c) && which(c) && c.dimension === dimension() && me.distanceTo(new Vec3(c.x, c.y, c.z)) <= Math.min(range, reachNow()))
     .reduce((n, c) => n + Object.entries(c.contents ?? {}).filter(([name]) => matches(name)).reduce((m, [, k]) => m + k, 0), 0);
 }
 
 /** How many of an item its own chests near enough to be worth going to for it hold (only the near ones while long trips have to wait). */
-export const storedInReach = (itemName: string): number => storedNear(itemName, longTripsWait() ? Math.min(NEAR_TRIP, worthTrip(itemName)) : worthTrip(itemName));
+export function storedInReach(itemName: string): number {
+  const worth = worthTrip(itemName);
+  return storedNear(itemName, longTripsWait() ? Math.min(NEAR_TRIP, worth) : worth, (c) => worth === Infinity || !downBelow(c));
+}
+
+// A chest this far under its home is down its mine
+const DOWN_THE_MINE = 10;
+
+/** True for a chest down its mine while it's up at home or outside: a long way down and back, only for what's precious. */
+function downBelow(c: { y: number }): boolean {
+  const home = shelter();
+  return home !== null && bot.entity.position.y >= home.y - DOWN_THE_MINE && c.y < home.y - DOWN_THE_MINE;
+}
 
 /** Where its own chests that hold something are, however far off (this dimension). */
 export function ownChestsWith(holding: (contents: Record<string, number>) => boolean): { x: number; y: number; z: number }[] {
