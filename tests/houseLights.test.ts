@@ -47,6 +47,11 @@ test("only where there's none yet, on the ground in the open; one inside the hou
   expect(darkRound(HOUSE).length).toBe(all.length);
   for (const p of all.slice(1)) world.set(k(p), "torch");
   expect(darkRound(HOUSE)).toEqual([all[0]]);
+  // Nor does one in a cave under there
+  world.clear();
+  for (const y of [61, 62]) world.set(`${-OUT},${y},${-OUT}`, "air");
+  world.set(`${-OUT},61,${-OUT}`, "wall_torch");
+  expect(darkRound(HOUSE).length).toBe(all.length);
   // A cave under there isn't the ground
   world.clear();
   for (const y of [60, 61]) world.set(`${-OUT},${y},${-OUT}`, "air");

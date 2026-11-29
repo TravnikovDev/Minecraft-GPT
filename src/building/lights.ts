@@ -41,7 +41,7 @@ export function ringRound(h: Box): P2[] {
   ];
 }
 
-// (one behind its wall lights nothing out there)
+// (one behind its wall, or under the ground, lights nothing out there)
 const isIn = (h: Box, p: P3): boolean => p.x >= h.x && p.x < h.x + h.width && p.z >= h.z && p.z < h.z + h.depth;
 
 /** The ground in the open: never a cave's floor under it. */
@@ -55,7 +55,7 @@ export function darkRound(h: Box): P3[] {
   const ring = ringRound(h);
   if (!bot.entity || h.width === 0 || ring.some((p) => !knownBlock(new Vec3(p.x, h.y, p.z)))) return [];
   const middle = new Vec3(h.x + Math.floor(h.width / 2), h.y, h.z + Math.floor(h.depth / 2));
-  const torches = torchesAround(middle, Math.ceil(Math.hypot(h.width, h.depth) / 2) + OUT * 2 + SEARCH).filter((t) => !isIn(h, t));
+  const torches = torchesAround(middle, Math.ceil(Math.hypot(h.width, h.depth) / 2) + OUT * 2 + SEARCH).filter((t) => !isIn(h, t) && openSky(t));
   const dark: P3[] = [];
   for (const p of ring) {
     for (const d of BESIDE) {
