@@ -232,7 +232,13 @@ export async function bring(wanted: Map<string, number>, wood: string): Promise<
     if (isCommandCancelled()) return load;
     const item = step.item === "planks" ? `${wood}_planks` : step.item;
     if (step.how === "get") {
-      const why = await gather(item, step.count);
+      // What came in since the bill was made counts (wood for a boat on the
+      // way to the wool): no trip for what it has by now
+      const bag = new Map<string, number>();
+      for (const i of bot.inventory.items()) tally(bag, i.name, i.count);
+      const n = Math.min(step.count, billFor(todo, recipeOf, bag).raw.get(step.item) ?? 0);
+      if (n <= 0) continue;
+      const why = await gather(item, n);
       await settle();
       if (why) missed.set(step.item, why);
     } else if (step.how === "smelt") {
