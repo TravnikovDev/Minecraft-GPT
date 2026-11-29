@@ -178,5 +178,19 @@ test("no walk cuts its mine's walls, floors or ceilings; only the tunnel digger 
     expect(moves.exclusionBreak(at("stone", -75, 39, 3))).toBe(0);
   });
   expect(moves.exclusionBreak(at("stone", -75, 39, 3))).toBeGreaterThanOrEqual(10_000);
+  // Going along its mine, or to a drop: only what it may dig, whatever else is allowed
+  const { byOwnPassage, diggingOnly, inOwnPassage } = await import(`${ROOT}/src/core/movements.ts`);
+  await diggingOnly(inOwnPassage, async () => {
+    expect(moves.exclusionBreak(at("stone", -73, 39, 3))).toBeGreaterThanOrEqual(10_000);
+    expect(moves.exclusionBreak(at("gravel", -76, 39, 3))).toBe(0);
+    await whileGathering(async () => expect(moves.exclusionBreak(at("stone", -75, 39, 3))).toBeGreaterThanOrEqual(10_000));
+    setWalledIn(60_000);
+    expect(moves.exclusionBreak(at("stone", -73, 39, 3))).toBe(0); // its way out still opens
+    setWalledIn(0);
+    await diggingOnly(() => true, async () => expect(moves.exclusionBreak(at("stone", -73, 39, 3))).toBe(0));
+    expect(moves.exclusionBreak(at("stone", -73, 39, 3))).toBeGreaterThanOrEqual(10_000);
+  });
+  expect(moves.exclusionBreak(at("stone", -73, 39, 3))).toBe(0);
+  expect([byOwnPassage({ x: -76, y: 39, z: 3 }, 0), byOwnPassage({ x: -73, y: 39, z: 3 }, 3), byOwnPassage({ x: -72, y: 39, z: 3 }, 3)]).toEqual([true, true, false]);
   setOwnPassages([], "mine");
 });

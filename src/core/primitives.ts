@@ -512,6 +512,9 @@ async function walkTo(goal: Goal, options: { timeoutMs?: number } = {}): Promise
       onStop: () => pathing.stopIf(goal), // never clear a reflex's goal or a paused follow
     });
     if (!walked.ok) {
+      // A walk with no path leaves its goal set in the pathfinder, which goes
+      // on walking and digging toward it, cutting off every dig after it
+      pathing.stopIf(goal);
       // Not stuck on a step, nor walled in: there's no way there
       if (walked.reason === "timeout" && walked.detail.includes(PACING)) return fail("unreachable", `no way there (${PACING})`);
       // Stuck on a step: the next walk routes around it, and the bot asks the

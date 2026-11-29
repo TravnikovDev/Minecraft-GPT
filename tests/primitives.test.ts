@@ -353,3 +353,21 @@ test("someone in a spot: a player or a mob counts, itself and a dropped item don
   expect(P.someoneIn(spot)).toBeNull();
   fake.entities = {};
 });
+
+test("a walk with no path leaves nothing walking on: the goal is cleared, so digs after it aren't cut off", async () => {
+  const { goTo } = await import(`${import.meta.dir}/../src/core/primitives.ts`);
+  const { goto, setGoal } = fake.pathfinder;
+  // As the pathfinder does it: the goal stays set when there's no path
+  fake.pathfinder.setGoal = (g: any) => void (fake.pathfinder.goal = g);
+  fake.pathfinder.goto = async (g: any) => {
+    fake.pathfinder.goal = g;
+    throw Object.assign(new Error("No path to the goal!"), { name: "NoPath" });
+  };
+  try {
+    const walked = await goTo(new pf.goals.GoalBlock(500, 64, 500));
+    expect(walked).toMatchObject({ ok: false, reason: "unreachable" });
+    expect(fake.pathfinder.goal).toBeNull();
+  } finally {
+    Object.assign(fake.pathfinder, { goto, setGoal, goal: null });
+  }
+});

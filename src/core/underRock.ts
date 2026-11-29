@@ -10,14 +10,14 @@ import { isNatural } from "./movements";
 type Pos = { x: number; y: number; z: number };
 
 // This much natural rock or ground over it (a tree, a house's roof or a
-// single ledge isn't underground), looked for this far up
+// single ledge isn't underground), looked for all the way up: a deep cavern's
+// roof can be a long way over it
 const ROCK_OVER = 3;
-const LOOK_UP = 48;
 
 /** True when there's ROCK_OVER of natural ground over `p` (its feet). Pure over `at`. */
 export function underRock(p: Pos, at: (p: Vec3) => { name: string; boundingBox: string } | null = (c) => bot.blockAt(c)): boolean {
   let rock = 0;
-  for (let dy = 2; dy <= LOOK_UP && rock < ROCK_OVER; dy++) {
+  for (let dy = 2; Math.floor(p.y) + dy < SKY_TOP && rock < ROCK_OVER; dy++) {
     const b = at(new Vec3(Math.floor(p.x), Math.floor(p.y) + dy, Math.floor(p.z)));
     if (b && b.boundingBox === "block" && isNatural(b.name) && !/_(leaves|log|wood|stem|hyphae)$|mushroom/.test(b.name)) rock++;
   }

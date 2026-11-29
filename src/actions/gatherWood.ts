@@ -7,7 +7,8 @@ import { climbDownTree } from "../core/primitives";
 import { goToPosition, moveAway } from "../actions/movement";
 import { isCommandCancelled, reportProgress } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
-import { recordSighting } from "./perception";
+import { underRock } from "../core/underRock";
+import { currentDimension, recordSighting } from "./perception";
 import { findTrunk, firstDayUnderway, isNaturalTree, rememberFelledTree, stumpsOf, treesToReplant } from "./forestry";
 import { takeDownScaffolding } from "./scaffolding";
 import pf from "mineflayer-pathfinder";
@@ -28,6 +29,15 @@ export async function gatherWood(
   num: number,
   maxDistance = 64
 ): Promise<boolean> {
+  // Never from down in its mine or a cave: the logs near there hold up a
+  // mineshaft. Up first, and without a way up there's no wood to be had
+  const { downInMyMine, isTrapped, upFromTheMine } = await import("../skills/mine");
+  await upFromTheMine();
+  if (isCommandCancelled()) return false;
+  if (downInMyMine(bot.entity.position) || isTrapped(bot.entity.position)) {
+    console.log(`No wood gathering from under ground (at ${bot.entity.position.floored()}).`);
+    return false;
+  }
   console.log(`Gathering wood... I need to collect ${num} logs.`);
   bot.chat(`Gathering wood... I need to collect ${num} logs.`);
   // Up a tree (spawned on top of one): chop down the trunk under it first,
@@ -46,6 +56,7 @@ export async function gatherWood(
     // chop, 15 s a log): only once there's no other tree
     const wet = new Set<string>();
     let wetOk = false;
+    const tree = treeCheck();
     console.log(`I currently have ${logsCount} logs.`);
 
     while (logsCount < targetLogs) {
@@ -72,7 +83,8 @@ export async function gatherWood(
       const woodBlock = bot.findBlock({
         matching: (block) => catalog().isTreeLog(block.name), // nether stems too, never stripped logs in builds
         // Not one it couldn't reach, nor one in an area it must keep out of
-        useExtraInfo: (block) => !unreachable.has(block.position.toString()) && (wetOk || !wet.has(block.position.toString())) && !forbiddenAt(block.position),
+        // Told to be a tree from here, before it walks to it
+        useExtraInfo: (block) => !unreachable.has(block.position.toString()) && (wetOk || !wet.has(block.position.toString())) && !forbiddenAt(block.position) && tree(block),
         maxDistance,
       });
 
@@ -158,6 +170,27 @@ export async function gatherWood(
     console.error("Failed to gather wood:", error);
     return false;
   }
+}
+
+/**
+ * Tells trees from other logs, each trunk looked at once: one with leaves
+ * round its top that isn't under ground (the wood of a mineshaft, a house or
+ * a ruin isn't a tree). `under`: under rock (nothing is, but in the Overworld).
+ */
+export function treeCheck(
+  at: (p: Vec3) => Block | null = (p) => bot.blockAt(p),
+  under: (p: Vec3) => boolean = (p) => currentDimension() === "overworld" && underRock(p)
+): (log: Block) => boolean {
+  const told = new Map<string, boolean>();
+  return (log) => {
+    const known = told.get(log.position.toString());
+    if (known !== undefined) return known;
+    const trunk = findTrunk(log, at);
+    const isTree = isNaturalTree(trunk, at) && !under(trunk[0]!.position);
+    for (const l of trunk) told.set(l.position.toString(), isTree);
+    told.set(log.position.toString(), isTree);
+    return isTree;
+  };
 }
 
 /**

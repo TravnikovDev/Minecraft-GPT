@@ -139,3 +139,32 @@ test("a drop it can't pick up is tried twice, the second time from its own cell,
     fake.pathfinder.goto = goto;
   }
 });
+
+test("by its mine's passages it never tunnels to a drop: at most the blocks right round one close by, and never under it", async () => {
+  const { setOwnPassages, walksMayDig } = await import(`${ROOT}/src/core/movements.ts`);
+  const goto = fake.pathfinder.goto;
+  const may: boolean[][] = [];
+  const look = async (x: number): Promise<boolean[]> => {
+    may.length = 0;
+    fake.entity.position = new Vec3(0, 64, 0);
+    fake.entities = {};
+    drop(x, { onGround: true });
+    fake.pathfinder.goto = async (goal: any) => {
+      // Beside the drop, under it, a few blocks off, its own passage
+      may.push([new Vec3(x + 1, 64, 0), new Vec3(x, 63, 0), new Vec3(x + 1, 64, 4), new Vec3(0, 64, 1)].map((p) => walksMayDig(p)));
+      return goto(goal);
+    };
+    await collectDrops(8);
+    return may[0]!;
+  };
+  try {
+    setOwnPassages([{ x: 0, y: 64, z: 1 }], "mine");
+    expect(await look(2)).toEqual([true, false, false, true]); // close by
+    expect(await look(7)).toEqual([false, false, false, true]); // further off: no digging to it
+    setOwnPassages([], "mine");
+    expect(await look(2)).toEqual([true, true, true, true]); // away from its mine, as ever
+  } finally {
+    fake.pathfinder.goto = goto;
+    setOwnPassages([], "mine");
+  }
+});

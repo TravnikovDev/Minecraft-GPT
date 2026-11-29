@@ -9,6 +9,7 @@
 
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 import type { MemoryType } from "../schemas/types";
+import { lootWorth } from "./lootWorth";
 
 // --- Last death ------------------------------------------------------------
 
@@ -32,7 +33,14 @@ export function loadDeaths(): DeathEntry[] {
 
 /** Adds a death to the log. */
 export async function logDeath(death: DeathEntry): Promise<void> {
-  await updateMemory({ deaths: [...loadDeaths(), death].slice(-DEATHS_KEPT) });
+  const kept = [...loadDeaths(), death];
+  // Over the limit, the one that dropped the least goes, never the newest
+  while (kept.length > DEATHS_KEPT) {
+    const older = kept.slice(0, -1);
+    const least = older.reduce((a, b) => (lootWorth(b.items ?? {}) < lootWorth(a.items ?? {}) ? b : a));
+    kept.splice(kept.indexOf(least), 1);
+  }
+  await updateMemory({ deaths: kept });
 }
 
 /** What the death at `at` really dropped. */

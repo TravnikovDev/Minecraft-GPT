@@ -34,7 +34,7 @@ import { queueCommand } from "./managers/actionManager";
 import { abortForDisconnect, handleBotRejoin } from "./managers/actionManager";
 import { OWNER_USERNAME } from "./config/env";
 import { handleChat, isOwner } from "./managers/chatGateway";
-import { reply } from "./core/narrator";
+import { reply, report } from "./core/narrator";
 import { registerCombatReflex } from "./actions/combatReflex";
 import { resetReflexes } from "./core/reflexes";
 import { pathing } from "./core/plugins";
@@ -51,7 +51,7 @@ import { checkProgress, resetStuckWatch } from "./managers/stuckWatch";
 import { checkLost, resetLostWatch } from "./managers/lostWatch";
 import { watchOwnItems } from "./core/ownItems";
 import { resetTrips } from "./actions/goToKnown";
-import { needsRecoveryAfterRestart, noteWhatItKept, recordDeath, takeRecoveryPending } from "./actions/recovery";
+import { getLastDeath, MOST_TRIES, needsRecoveryAfterRestart, noteWhatItKept, recordDeath, takeRecoveryPending, worthGoingBack } from "./actions/recovery";
 import { BotCommands } from "./commands/types";
 import { autonomyOn, considerNextStep, greetOwner, resetCurriculum } from "./skills/curriculum";
 import { protectShelter, rememberShelterDoor } from "./actions/building";
@@ -269,7 +269,15 @@ async function startRecovery(currentBot: mineflayer.Bot): Promise<void> {
   // Always back for its things, whatever happened: what it carried is
   // hours of work (an earlier death's things it was going back for are let
   // go only when a newer death takes their place)
-  const steps: Array<{ command: BotCommands; args: object }> = [{ command: BotCommands.RecoverItems, args: {} }];
+  // (but never for cheap things where it's dangerous, nor again and again
+  // for what it keeps dying for)
+  const death = getLastDeath();
+  const goes = death !== null && worthGoingBack(death);
+  if (death && !goes) {
+    const p = death.position.floored();
+    report(`I'm not going back for my things at ${p.x}, ${p.y}, ${p.z}: ${(death.tries ?? 0) >= MOST_TRIES ? "I keep dying on the way" : "they're cheap, and it's dangerous there"}. Tell me to if you want them.`);
+  }
+  const steps: Array<{ command: BotCommands; args: object }> = goes ? [{ command: BotCommands.RecoverItems, args: {} }] : [];
   // Living its own life, its milestones get the gear back; otherwise a starter kit
   if (!autonomyOn()) steps.push({ command: BotCommands.StarterKit, args: {} });
   const ownerOnline = Object.keys(currentBot.players).some(

@@ -13,7 +13,7 @@ import { oreCapped } from "./oreCaps";
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
-import { isNatural, protectCells, setNoDig, setOwnPassages, whileGathering } from "../core/movements";
+import { byOwnPassage, diggingOnly, inOwnPassage, isNatural, protectCells, setNoDig, setOwnPassages, whileGathering } from "../core/movements";
 import { goTo, withinReach } from "../core/primitives";
 import { plannedInMine, setKeptOpen } from "../core/keptOpen";
 import { pathing } from "../core/plugins";
@@ -1712,7 +1712,8 @@ async function minePocketsLeft(): Promise<number> {
     if (isCommandCancelled() || hurtInTheMine() || bot.inventory.emptySlotCount() === 0) break;
     if (!/_ore$/.test(nameAt(o) ?? "")) continue;
     if (!withinReach(o)) {
-      const there = await whileGathering(() => goTo(new pf.goals.GoalNear(o.x, o.y, o.z, 2)));
+      // Through the pocket, not through the rock: only what's right by the ore
+      const there = await diggingOnly((p) => inOwnPassage(p) || o.distanceTo(new Vec3(p.x, p.y, p.z)) <= 2, () => whileGathering(() => goTo(new pf.goals.GoalNear(o.x, o.y, o.z, 2))));
       if (!there.ok) {
         // No way to it: not looked for again on every pass
         if (there.reason === "unreachable" || there.reason === "timeout") outOfReachOre.add(o.toString());
@@ -3132,8 +3133,17 @@ const goToStep = async (cell: Vec3): Promise<ActionResult> => {
   // Not in by its door: then not at all (a plain walk there would dig its way in)
   if (!(await downIntoTheMine(cell))) return isCommandCancelled() ? fail("aborted", "stopped") : fail("unreachable", "I can't get into my mine by my shelter's door");
   const at = standAt(cell);
-  return goTo(new pf.goals.GoalBlock(at.x, at.y, at.z));
+  const walk = (): Promise<ActionResult> => goTo(new pf.goals.GoalBlock(at.x, at.y, at.z));
+  // In its mine it goes along its mine, never by a tunnel of its own: only
+  // what's fallen into its passages is dug (and its way out of a hole where
+  // ore was, right beside one)
+  const from = bot.entity.position.floored();
+  if (!byOwnPassage(from, IN_A_HOLE)) return walk();
+  const inPassage = inOwnPassage(from);
+  return diggingOnly((p) => inOwnPassage(p) || (!inPassage && new Vec3(p.x, p.y, p.z).distanceTo(from) <= IN_A_HOLE), walk);
 };
+// How far off its passages a hole where ore was can be
+const IN_A_HOLE = 3;
 
 /**
  * From up top to somewhere down in its mine: in by its shelter and down its

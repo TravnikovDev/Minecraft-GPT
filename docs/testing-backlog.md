@@ -444,3 +444,11 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] All four sleeves and all four ways down done or blocked: "Every way down from the 7th floor is blocked.", then back on the floor above for its unfinished sleeves, then its other ways down; what's under that floor is closed off only once another way looks clear
 - [ ] A furnace where the stairs turn: picked up and put in the room's forward middle
 - [ ] A water spring it can't get to: tried once, then left until a restart
+- [ ] Trapped in a cave with no path to its mine: the digging starts and goes on ("Tunnelling ... toward the ..."), with no "Digging aborted" after the failed walk
+- [ ] In a deep cavern with a very high roof it counts as under ground (a death there too)
+- [ ] Ore mined out of a small cave beside a sleeve: its drops are picked up without a tunnel of its own, and it goes back along its own passages
+- [ ] Short of wood down in its mine: up its stairs first, then real trees above ground; never the wood of a mineshaft. Trapped, it looks for none
+- [ ] Up at home and short of planks or logs: made or cut there, no trip down to a chest in its mine (iron, diamonds and other precious things are still fetched from there)
+- [ ] After a death it sets off wearing armor from its chests, with two pickaxes, logs, cobblestone and food (as far as its chests near home have them)
+- [ ] Cheap things lost deep down, under rock, or where it died in the last 30 minutes: "I'm not going back for my things at ..."; "go get your stuff back" still sends it
+- [ ] Dying on the way back to valuable things: it still goes for those, not for the cheap ones it just lost; after 3 deaths on the way it stops and says so

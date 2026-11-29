@@ -438,8 +438,11 @@ test("each death drops what it had then; what the world let it keep wasn't dropp
   recordDeath();
   expect(getLastDeath().items).toEqual({ diamond: 3, bread: 2 });
   expect(await noteWhatItKept()).toBe(5); // back with nothing
-  recordDeath(); // again, with nothing on it
-  expect(getLastDeath()).toMatchObject({ itemCount: 0, items: {} });
+  // Again, with nothing on it: it's kept as a death, but it still goes for the first one's things
+  recordDeath();
+  expect(persistence.getMemory().deaths.at(-1).items).toEqual({});
+  expect([getLastDeath().items, getLastDeath().tries]).toEqual([{ diamond: 3, bread: 2 }, 1]);
+  clearLastDeath();
   bag = [{ name: "diamond", count: 3 }, { name: "bread", count: 2 }];
   recordDeath();
   bag = [{ name: "diamond", count: 3 }];

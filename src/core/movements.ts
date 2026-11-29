@@ -149,6 +149,30 @@ export async function whileGathering<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+// The only blocks walks may dig now (null: as ever)
+let digOnly: ((p: { x: number; y: number; z: number }) => boolean) | null = null;
+
+/** Runs `fn` with its walks digging only what `may` allows (walled in, its own way out still opens). */
+export async function diggingOnly<T>(may: (p: { x: number; y: number; z: number }) => boolean, fn: () => Promise<T>): Promise<T> {
+  const before = digOnly;
+  digOnly = may;
+  try {
+    return await fn();
+  } finally {
+    digOnly = before;
+  }
+}
+
+/** True when a walk may dig the block at `p` now, as far as diggingOnly goes. */
+export const walksMayDig = (p: { x: number; y: number; z: number }): boolean => digOnly === null || walledIn() || digOnly(p);
+
+/** True in its own passages, or within `r` of one. */
+export function byOwnPassage(p: { x: number; y: number; z: number }, r: number): boolean {
+  if (inOwnPassage(p)) return true;
+  for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) for (let dz = -r; dz <= r; dz++) if (inOwnPassage({ x: p.x + dx, y: p.y + dy, z: p.z + dz })) return true;
+  return false;
+}
+
 // The ground beside its shallow mine stairs, up to over the surface: no walk
 // digs it (owner, 2026-11-28: "the bot again cut an alternative tunnel into
 // its mine; to get to the mine it goes to the shelter first, then the mine").
@@ -394,7 +418,8 @@ export function safeMovements(bot: Bot): pf.Movements {
   // own fillers there may go)
   const mineGround = (block: { position?: { x: number; y: number; z: number }; name?: string }): number =>
     block.position && noDig(block.position) && !(walledIn() && WALL_FILLERS.has(block.name ?? "")) ? 10_000 : 0;
-  moves.exclusionAreasBreak = [keepOut, floods, mineShell, mineGround] as unknown as typeof moves.exclusionAreasBreak;
+  const onlyThese = (block: { position?: { x: number; y: number; z: number } }): number => (block.position && !walksMayDig(block.position) ? 10_000 : 0);
+  moves.exclusionAreasBreak = [keepOut, floods, mineShell, mineGround, onlyThese] as unknown as typeof moves.exclusionAreasBreak;
   // Never a scaffold block in its own shelter's stairs, doorways or room (a
   // walk out of it put dirt in a furniture spot, fresh-world test)
   const ownSpace = (block: { position?: { x: number; y: number; z: number } }): number =>
