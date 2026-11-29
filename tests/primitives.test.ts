@@ -208,6 +208,50 @@ test("placing in a protected spot: nothing appears, so it's 'reverted'", async (
   expect(await P.placeBlockAt("cobblestone", { x: 2, y: 64, z: 0 })).toMatchObject({ ok: false, reason: "reverted" });
 });
 
+test("a placement the server refuses is tried once more, its inventory asked for first; one that went in late counts", async () => {
+  inv = [item("cobblestone", 5)];
+  let goes = 0;
+  let asked = 0;
+  fake._syncWindow = async () => void asked++;
+  try {
+    server.place = async () => {
+      if (++goes === 1) throw new Error("Server refused to place cobblestone: the block is still air");
+      world.set("2,64,0", "cobblestone");
+    };
+    expect(await P.placeBlockAt("cobblestone", { x: 2, y: 64, z: 0 })).toMatchObject({ ok: true, value: { name: "cobblestone" } });
+    expect([goes, asked]).toEqual([2, 1]);
+    world.delete("2,64,0");
+    goes = 0;
+    server.place = async () => {
+      goes++;
+      throw new Error("Server refused to place cobblestone: the block is still air");
+    };
+    fake._syncWindow = async () => void world.set("2,64,0", "cobblestone");
+    expect(await P.placeBlockAt("cobblestone", { x: 2, y: 64, z: 0 })).toMatchObject({ ok: true });
+    expect(goes).toBe(1);
+  } finally {
+    delete fake._syncWindow;
+  }
+});
+
+test("by its own passages nothing the server undoes makes a protected area: it dug them", async () => {
+  const { setOwnPassages } = await import(`${ROOT}/src/core/movements.ts`);
+  setOwnPassages([new Vec3(1, 64, 6)], "test");
+  try {
+    for (let z = 0; z < 4; z++) world.set(`1,64,${z}`, "dirt");
+    server.dig = async () => {};
+    for (let z = 0; z < 4; z++) expect(await P.breakBlock({ x: 1, y: 64, z })).toMatchObject({ reason: "reverted" });
+    inv = [item("cobblestone", 5)];
+    server.place = async () => {
+      throw new Error("Server refused to place cobblestone: the block is still air");
+    };
+    for (let k = 0; k < 4; k++) expect(await P.placeBlockAt("cobblestone", { x: 2, y: 64, z: 0 })).toMatchObject({ reason: "reverted" });
+    expect(F.forbiddenAt({ x: 1, y: 64, z: 0 })).toBeNull();
+  } finally {
+    setOwnPassages([], "test");
+  }
+});
+
 test("placing: a taken spot, nothing to place against, nothing to place, and where it stands", async () => {
   inv = [item("cobblestone", 5)];
   world.set("2,64,0", "dirt");

@@ -16,7 +16,7 @@ import { bot } from "./body";
 import { guarded } from "./guard";
 import { paceClicks } from "./pace";
 import { pathing, tools } from "./plugins";
-import { avoidStep, isNatural, isProtected, liquidBehind, setWalledIn, walledIn } from "./movements";
+import { avoidStep, byOwnPassage, isNatural, isProtected, liquidBehind, setWalledIn, walledIn } from "./movements";
 import { isAnyReflexActive } from "./reflexes";
 import { placeKey, recentFailure } from "./failures";
 import { forbiddenAt, noteRevert } from "./forbidden";
@@ -589,10 +589,18 @@ async function breakBlockNow(pos: Pos, options: BreakOptions = {}): Promise<Acti
   if (knownBlock(at)?.stateId === before) {
     // Sand or gravel from above falls into the gap: that's not the server
     if (FALLING.has(block.name) || block.name.endsWith("_concrete_powder")) return ok({ name: block.name, alreadyGone: false });
-    await noteRevert(at); // twice close together: a protected area
+    await noteUndone(at);
     return fail("reverted", `${block.name} at ${at} came back`);
   }
   return ok({ name: block.name, alreadyGone: false });
+}
+
+// This near its own passages the server lets it build: it dug them
+const BY_PASSAGES = 8;
+
+/** The server undid something at `at`: several close together are a protected area, but never by its own passages. */
+async function noteUndone(at: Vec3): Promise<void> {
+  if (!byOwnPassage(at, BY_PASSAGES)) await noteRevert(at);
 }
 
 // --- Placing blocks -------------------------------------------------------------
@@ -654,6 +662,21 @@ export type PlaceOptions = {
  * it. A server that refuses (a protected area) gives "refused".
  */
 async function placeBlockAtNow(itemName: string, pos: Pos, options: PlaceOptions = {}): Promise<ActionResult<{ name: string }>> {
+  const first = await placeOnce(itemName, pos, options);
+  if (first.ok || first.reason !== "reverted") return first;
+  // What it takes itself to hold may not be what the server says it does:
+  // asked, then once more (nothing else says why the server refused)
+  await syncInventory();
+  const at = floor(pos);
+  const there = knownBlock(at);
+  if (there && !isReplaceable(there)) return ok({ name: there.name }); // it went in after all
+  const again = await placeOnce(itemName, pos, options);
+  if (!again.ok && again.reason === "reverted") await noteUndone(at);
+  return again;
+}
+
+/** One go at placing it. "reverted": nothing in the way, and the server still didn't keep it. */
+async function placeOnce(itemName: string, pos: Pos, options: PlaceOptions): Promise<ActionResult<{ name: string }>> {
   const at = floor(pos);
   const item = bot.inventory.items().find((i) => i.name === itemName);
   if (!item) return fail("missing_items", `no ${itemName} to place`);
@@ -691,11 +714,10 @@ async function placeBlockAtNow(itemName: string, pos: Pos, options: PlaceOptions
   const now = changed();
   if (now) return ok({ name: knownBlock(at)!.name });
   if (!placed.ok && placed.reason !== "error" && placed.reason !== "refused") return placed;
-  // Only the server undoing it counts toward a protected area (not a mob standing in the spot)
+  // (a mob standing in the spot isn't the server undoing it)
   // A living thing in the spot (a dropped item or an orb never blocks a
   // block: counting them hid why a bed didn't go down, fresh-world test)
   const blocker = someoneIn(cellsTaken(itemName, at));
-  if (!blocker) await noteRevert(at); // twice close together: a protected area
   const why = placed.ok ? "" : ` (${describeFailure(placed)})`;
   return fail(blocker ? "occupied" : "reverted", blocker ? `${blocker} is standing at ${at}` : `${itemName} at ${at} didn't stay${why}`);
 }
