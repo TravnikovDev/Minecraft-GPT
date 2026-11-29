@@ -11,6 +11,7 @@ import type { Block } from "prismarine-block";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
+import { overGround } from "../core/overGround";
 import { goTo } from "../core/primitives";
 import { expectOk, fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { isCommandCancelled, markOwnWork } from "../core/commandContext";
@@ -163,7 +164,7 @@ export async function replantWaiting(): Promise<ActionResult> {
     const at = stumps[0]!;
     const held = await tripHeldBack(at);
     const there = held ?? (await goToKnown(at));
-    const walked = there.ok ? await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 2)) : there;
+    const walked = there.ok ? await overGround(() => goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 2))) : there;
     if (!walked.ok) {
       if (wasStopped(walked)) return walked;
       why = "I couldn't get to the trees I cut";
@@ -272,7 +273,7 @@ async function replant(ready: Felled[]): Promise<void> {
     for (const tree of ready) {
       if (!stillIdle()) break;
       const stump = tree.stumps[0];
-      expectOk(await goTo(new pf.goals.GoalNear(stump.x, stump.y, stump.z, 2)));
+      expectOk(await overGround(() => goTo(new pf.goals.GoalNear(stump.x, stump.y, stump.z, 2))));
       await collectDrops(10, { keepGoing: stillIdle });
       const used = await replantStump(tree);
       if (used) {
@@ -338,7 +339,7 @@ export async function plantSaplings(center: Vec3 | null, kind: string | null, ma
       if (count() >= max) break;
       const s = tree.stumps[0];
       if (s.distanceTo(bot.entity.position) > REPLANT_RANGE) continue;
-      const walked = await goTo(new pf.goals.GoalNear(s.x, s.y, s.z, 2));
+      const walked = await overGround(() => goTo(new pf.goals.GoalNear(s.x, s.y, s.z, 2)));
       if (!walked.ok) {
         if (wasStopped(walked)) break;
         continue; // can't get to that stump: the next one

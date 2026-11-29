@@ -11,6 +11,7 @@ import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
+import { overGround } from "../core/overGround";
 import { chatter } from "../core/narrator";
 import { fail, ok, type ActionResult } from "../core/result";
 import { fellTree, leftStanding } from "../actions/gatherWood";
@@ -92,13 +93,13 @@ export async function clearAroundHome(): Promise<ActionResult> {
       for (const l of trunk) skip.add(l.position.toString());
       continue;
     }
-    if (!(await goToPosition(next.x, next.y, next.z, 2))) {
+    if (!(await overGround(() => goToPosition(next.x, next.y, next.z, 2)))) {
       for (const l of trunk) skip.add(l.position.toString());
       continue;
     }
-    if (!(await fellTree(trunk))) return fail("aborted", "stopped");
+    if (!(await overGround(() => fellTree(trunk)))) return fail("aborted", "stopped");
     await takeDownScaffolding();
-    await pickupNearbyItems(bot);
+    await overGround(() => pickupNearbyItems(bot));
     felled++;
     // A log it couldn't break stays: never the same tree again this run
     for (const l of trunk) skip.add(l.position.toString());
