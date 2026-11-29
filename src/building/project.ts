@@ -28,9 +28,9 @@ import { cellOf, DesignSchema, layerNow, MAX_SIDE, MIN_SIDE, type Design, type F
 import { billFor, countPieces, suppliesAfter } from "./materials";
 import { kindOf, type Piece } from "./pieces";
 import { bestSite, biggestPlot, homeCentre, liveGround, SITE_RANGE } from "./site";
-import { bring, everything, recipes, suppliesNow } from "./supply";
+import { bring, everything, gatherAll, recipes, suppliesNow } from "./supply";
 import { fillHoles, holesToFill } from "./holes";
-import { darkRound, lightRound } from "./lights";
+import { darkRound, lightRound, torchesRound } from "./lights";
 import { goHome, moveInto, resetHome, toMoveInto } from "./home";
 import { myHouse } from "./myHouse";
 import { litBy, renewed } from "./renew";
@@ -568,6 +568,7 @@ function task(what: string, run: () => Promise<void>, goOn: () => boolean): Task
 // Its last shift got nothing done (something can't be had yet, or it can't get there)
 let stalled = false;
 let inShift = false;
+let gathering = false; // it gathered for all of a house this shift
 let saidFurnishing = false;
 
 /**
@@ -586,9 +587,10 @@ export const inAShift = (): boolean => inShift || (job() !== null && pendingTask
 /** A shift, and whether it got anything done (one cut off says nothing about that). */
 async function shift(): Promise<void> {
   inShift = true;
+  gathering = false;
   try {
     const did = await buildOn();
-    if (!isCommandCancelled()) stalled = did === 0;
+    if (!isCommandCancelled()) stalled = did === 0 && !gathering;
     else if (did > 0) stalled = false;
   } finally {
     inShift = false;
@@ -679,6 +681,17 @@ async function buildOn(): Promise<number> {
         void furnishTheOneThatStands(now);
       }
       return ground.moved + placed;
+    }
+    if (!stands(now) && !now.stocked && now.furnishing && at.layer < walls) {
+      // Once, with both its plans there: what's still to be found for all of it
+      gathering = true;
+      const wanted = countPieces(all.map((k) => house.cells.get(k)!));
+      wanted.set("torch", (wanted.get("torch") ?? 0) + torchesRound({ ...now.site, width: house.width, depth: house.depth, height: house.height }));
+      if (!(await down(now.site, house))) break;
+      chatter("First I'm gathering what my house still needs.", "building");
+      if (await gatherAll(wanted, now.wood, goOn)) await saveJob({ stocked: true });
+      if (!goOn() || !(await goToHouse(now.site, house))) break;
+      continue;
     }
     if (at.layer !== on) {
       // Between two layers: its fields, if they're ripe (down from the house

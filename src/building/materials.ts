@@ -58,15 +58,17 @@ export function billFor(wanted: Map<string, number>, recipeOf: RecipeOf, stock: 
   const add = (to: Map<string, number>, item: string, n: number): void => void to.set(item, (to.get(item) ?? 0) + n);
   const need = (item: string, count: number, depth: number): void => {
     let n = count;
-    const take = (from: Map<string, number>, used?: Map<string, number>): void => {
-      const k = Math.min(n, from.get(item) ?? 0);
+    const take = (from: Map<string, number>, used?: Map<string, number>, name = item): void => {
+      const k = Math.min(n, from.get(name) ?? 0);
       if (k <= 0) return;
-      from.set(item, from.get(item)! - k);
-      if (used) add(used, item, k);
+      from.set(name, from.get(name)! - k);
+      if (used) add(used, name, k);
       n -= k;
     };
     take(spare);
     take(left, bill.uses);
+    // (planks of any kind: those there are of the wood they'd be cut from)
+    if (item === "planks") for (const log of Object.keys(recipeOf(item)?.takes ?? {})) take(left, bill.uses, log.replace(/_log$/, "_planks"));
     if (n <= 0) return;
     const input = SMELTING[item];
     if (input && item !== "charcoal" && !RAW.test(item)) {

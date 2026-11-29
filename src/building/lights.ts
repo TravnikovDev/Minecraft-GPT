@@ -17,20 +17,26 @@ import type { P3 } from "./pieces";
 export type Box = P3 & { width: number; depth: number; height: number };
 type P2 = { x: number; z: number };
 
-// A torch lights 13 blocks round it: this far out from the walls and this far
-// apart, all the ground by the house is lit, and a good way past it
-export const OUT = 4;
-export const APART = 6;
-// The ground there may be this much higher or lower than the house's
-const SEARCH = 10;
+/** How far out from the walls, how far apart, and how much higher or lower the ground there may be. */
+type Ring = { out: number; apart: number; search: number };
+// A torch lights 13 blocks round it, less over rough ground: by the walls,
+// and further out, so nothing spawns there either and walks over
+const RINGS: Ring[] = [
+  { out: 4, apart: 6, search: 10 },
+  { out: 12, apart: 10, search: 16 },
+];
+const OUTMOST = RINGS[RINGS.length - 1]!;
 // Where nothing can stand, right beside it does as well
 const BESIDE: P2[] = [{ x: 0, z: 0 }, { x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }];
 
-/** Where its torches go, seen from above: all the way round it, the corners too. Pure. */
-export function ringRound(h: Box): P2[] {
-  const [west, east, north, south] = [h.x - OUT, h.x + h.width - 1 + OUT, h.z - OUT, h.z + h.depth - 1 + OUT];
+/** The most torches that go round a house. */
+export const torchesRound = (h: Box): number => RINGS.reduce((n, ring) => n + ringRound(h, ring).length, 0);
+
+/** Where a ring's torches go, seen from above: all the way round it, the corners too. Pure. */
+export function ringRound(h: Box, { out, apart }: Ring): P2[] {
+  const [west, east, north, south] = [h.x - out, h.x + h.width - 1 + out, h.z - out, h.z + h.depth - 1 + out];
   const along = (from: number, to: number): number[] => {
-    const parts = Math.ceil((to - from) / APART);
+    const parts = Math.ceil((to - from) / apart);
     return Array.from({ length: parts }, (_, i) => Math.round(from + ((to - from) * i) / parts));
   };
   return [
@@ -52,14 +58,14 @@ const look = (x: number, y: number, z: number): GroundCell => {
 
 /** Where a torch is still wanted round a house; none while some of the ground there is out of sight. */
 export function darkRound(h: Box): P3[] {
-  const ring = ringRound(h);
+  const ring = RINGS.flatMap((r) => ringRound(h, r).map((p) => ({ ...p, search: r.search })));
   if (!bot.entity || h.width === 0 || ring.some((p) => !knownBlock(new Vec3(p.x, h.y, p.z)))) return [];
   const middle = new Vec3(h.x + Math.floor(h.width / 2), h.y, h.z + Math.floor(h.depth / 2));
-  const torches = torchesAround(middle, Math.ceil(Math.hypot(h.width, h.depth) / 2) + OUT * 2 + SEARCH).filter((t) => !isIn(h, t) && openSky(t));
+  const torches = torchesAround(middle, Math.ceil(Math.hypot(h.width, h.depth) / 2) + OUTMOST.out * 2 + OUTMOST.search).filter((t) => !isIn(h, t) && openSky(t));
   const dark: P3[] = [];
   for (const p of ring) {
     for (const d of BESIDE) {
-      const spot = groundSpot(p.x + d.x, p.z + d.z, h.y + 1, look, SEARCH);
+      const spot = groundSpot(p.x + d.x, p.z + d.z, h.y + 1, look, p.search);
       if (!spot) continue;
       if (torchNear(spot, torches)) break;
       if (forbiddenAt(new Vec3(spot.x, spot.y, spot.z)) || isProtected(spot) || isProtected({ ...spot, y: spot.y - 1 }) || failedLately(spot)) continue;
