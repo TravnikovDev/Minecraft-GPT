@@ -115,7 +115,7 @@ export function readDesign(d: Design, known: (block: string) => boolean): { hous
 
 // --- Looking it over ----------------------------------------------------------------
 
-const PASSABLE = new Set(["torch", "wall_torch", "carpet", "door", "gate", "ladder"]);
+const PASSABLE = new Set(["torch", "wall_torch", "carpet", "door", "gate", "ladder", "painting"]);
 /** Nothing in the way of walking through this cell. */
 const open = (house: House, p: P3): boolean => {
   const piece = house.cells.get(key(p));
@@ -188,7 +188,7 @@ export function walkable(house: House, outside: Map<string, string | null> = out
 
 // In a layer, laid in this order: what holds the rest up, then what closes
 // it, then what's in it, its lights last
-const PHASE: Partial<Record<string, number>> = { door: 1, gate: 1, trapdoor: 1, bed: 2, chest: 2, barrel: 2, furnace: 2, table: 2, pot: 3, carpet: 3, torch: 3, wall_torch: 3, lantern: 3 };
+const PHASE: Partial<Record<string, number>> = { door: 1, gate: 1, trapdoor: 1, bed: 2, chest: 2, barrel: 2, furnace: 2, table: 2, pot: 3, carpet: 3, torch: 3, wall_torch: 3, lantern: 3, painting: 4 };
 export const phaseOf = (piece: Piece): number => PHASE[kindOf(piece.block)!] ?? 0;
 
 /** The way a piece can go in, with these cells filled already (the floor layer stands on the ground), or null. */
@@ -200,8 +200,9 @@ export function wayNow(p: P3, piece: Piece, filled: (p: P3) => boolean): Way | n
  * Its layers in the order they're built, the lowest first, and each one's
  * cells in theirs: each with something to go against by then, going on to the
  * nearest one. What has nothing to go against yet (a lantern hanging from the
- * next layer) goes in with the layer that holds it. `stuck`: what never has
- * anything to go against.
+ * next layer) goes in with the layer that holds it; a painting with the one
+ * over it, when there's wall above it too. `stuck`: what never has anything
+ * to go against.
  */
 export function buildOrder(house: House): { order: string[]; layers: string[][]; stuck: string[] } {
   type Cell = { k: string; p: P3; piece: Piece };
@@ -211,7 +212,7 @@ export function buildOrder(house: House): { order: string[]; layers: string[][];
   for (const [k, piece] of house.cells) {
     if (piece.part) continue;
     const c = { k, p: cellOf(k), piece };
-    (at[c.p.y] ??= []).push(c);
+    (at[c.p.y + (kindOf(piece.block) === "painting" ? 1 : 0)] ??= []).push(c);
   }
   const layers: string[][] = [];
   let waiting: Cell[] = [];

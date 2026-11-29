@@ -740,6 +740,30 @@ async function placeOnce(itemName: string, pos: Pos, options: PlaceOptions): Pro
   return fail(blocker ? "occupied" : "reverted", blocker ? `${blocker} is standing at ${at}` : `${itemName} at ${at} didn't stay${why}`);
 }
 
+// --- Paintings ---------------------------------------------------------------------
+
+/** True when a painting hangs at `at` (where it was put on the wall: it's an entity, not a block). */
+export function paintingAt(at: Pos): boolean {
+  const cell = floor(at);
+  return Object.values(bot.entities).some((e) => e.name === "painting" && (e.position.floored().equals(cell) || e.position.distanceTo(middle(cell)) < 0.75));
+}
+
+/** Hangs a painting on the `side` of the block `wall` (the game picks the biggest that fits) and checks it's there. */
+async function hangPaintingNow(wall: Block, side: Vec3): Promise<ActionResult> {
+  const at = wall.position.plus(side);
+  const keepOut = forbiddenAt(at);
+  if (keepOut) return fail("forbidden", keepOut.reason);
+  if (paintingAt(at)) return ok();
+  if (!withinReach(wall.position)) return fail("out_of_reach", `${wall.position}`);
+  const equipped = await equipItem("painting", "hand");
+  if (!equipped.ok) return equipped;
+  const precise = bot as unknown as { _genericPlace: (ref: Block, face: Vec3, o: object) => Promise<void> };
+  const hung = await guarded("hanging a painting", () => precise._genericPlace(wall, side, { swingArm: "right", forceLook: true }), { timeoutMs: PLACE_TIMEOUT_MS });
+  if (!hung.ok) return hung;
+  if (await until(() => paintingAt(at), CONFIRM_MS)) return ok();
+  return fail("refused", `the painting didn't stay at ${at}`);
+}
+
 // --- Hands and inventory ---------------------------------------------------------
 
 export type EquipSlot = "hand" | "off-hand" | "head" | "torso" | "legs" | "feet";
@@ -1061,6 +1085,11 @@ export function breakBlock(pos: Pos, options: BreakOptions = {}): Promise<Action
 /** placeBlockAt, waiting its turn while a reflex or a borrower has the body (core/leases). */
 export function placeBlockAt(itemName: string, pos: Pos, options: PlaceOptions = {}): Promise<ActionResult<{ name: string }>> {
   return using(["hands"], () => placeBlockAtNow(itemName, pos, options));
+}
+
+/** hangPainting, with its hands free. */
+export function hangPainting(wall: Block, side: Vec3): Promise<ActionResult> {
+  return using(["hands"], () => hangPaintingNow(wall, side));
 }
 
 /** equipItem, waiting its turn while a reflex or a borrower has the body (core/leases). */

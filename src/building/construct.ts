@@ -12,7 +12,7 @@ import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { pathing } from "../core/plugins";
 import { diggingOnly, isNatural, protectCells } from "../core/movements";
-import { breakBlock, carried, equipItem, goTo, isReplaceable, knownBlock, placeBlockAt, useBlock } from "../core/primitives";
+import { breakBlock, carried, equipItem, goTo, hangPainting, isReplaceable, knownBlock, paintingAt, placeBlockAt, useBlock } from "../core/primitives";
 import { fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { isOwnScaffold, ownScaffolds } from "../core/scaffold";
 import { isCommandCancelled } from "../core/commandContext";
@@ -46,6 +46,8 @@ export function stateOf(piece: Piece, b: Pick<Block, "name"> & { props: Record<s
 function stateNow(site: Site, k: string, piece: Piece): State {
   const p = worldOf(site, cellOf(k));
   const b = knownBlock(p);
+  // (a painting is no block: the cell it hangs in stays air)
+  if (kindOf(piece.block) === "painting" && b && paintingAt(p)) return "in";
   return stateOf(piece, b && { name: b.name, props: b.getProperties() }, isOwnScaffold(p));
 }
 
@@ -58,6 +60,16 @@ export function stillToPlace(site: Site, house: House, order: string[]): string[
     if (state !== "in" && state !== "blocked") out.push(k);
   }
   return out;
+}
+
+/**
+ * The cells of `order` whose piece is gone, with nothing in its place (what
+ * someone put there since is theirs). Null when some of the house is out of
+ * sight.
+ */
+export function goneFrom(site: Site, house: House, order: string[]): string[] | null {
+  const states = order.map((k) => stateNow(site, k, house.cells.get(k)!));
+  return states.includes("unseen") ? null : order.filter((_, i) => states[i] === "open");
 }
 
 /** Keeps a house from its own walks and digging (`name`: whose cells they are), what's still to be built too. */
@@ -299,7 +311,7 @@ export async function putIn(site: Site, house: House, k: string): Promise<Action
       last = there;
       continue;
     }
-    const placed = await placeBlockAt(item, target, { against: vec(way.against), exactly: true, half: way.half, look: way.look && vec(way.look) });
+    const placed = kindOf(piece.block) === "painting" ? await hangPainting(support, vec(way.against).scaled(-1)) : await placeBlockAt(item, target, { against: vec(way.against), exactly: true, half: way.half, look: way.look && vec(way.look) });
     if (isIn()) return ok();
     if (piece.block.startsWith("potted_") && knownBlock(target)?.name === "flower_pot") return potFlower(target, piece, low);
     if (!placed.ok) {
@@ -372,8 +384,11 @@ export function groundWork(house: House, solid: (p: P3) => boolean, clears: (p: 
 
 const FILLERS = ["cobblestone", "cobbled_deepslate", "dirt"];
 
-/** The ground work left (see groundWork); null when some of it is out of sight. */
-export function groundLeft(site: Site, house: House): { empty: P3[]; fill: P3[] } | null {
+/**
+ * The ground work left (see groundWork); null when some of it is out of
+ * sight. `mending`: only what's gone from under its floor.
+ */
+export function groundLeft(site: Site, house: House, mending = false): { empty: P3[]; fill: P3[] } | null {
   let unseen = false;
   const look = (p: P3): Block | null => {
     const b = knownBlock(worldOf(site, p));
@@ -390,12 +405,13 @@ export function groundLeft(site: Site, house: House): { empty: P3[]; fill: P3[] 
       return isOwnScaffold(worldOf(site, p)) ? !house.cells.has(key(p)) : PLANT.test(b.name) || isNatural(b.name);
     }
   );
-  return unseen ? null : work;
+  if (unseen) return null;
+  return mending ? { empty: [], fill: work.fill.filter((p) => p.y < 0 && house.cells.has(key({ x: p.x, y: 0, z: p.z }))) } : work;
 }
 
 /** Makes the ground ready until it's done or `goOn` says stop. How many blocks it moved. */
-export async function makeGround(site: Site, house: House, goOn: () => boolean): Promise<number> {
-  const work = groundLeft(site, house);
+export async function makeGround(site: Site, house: House, goOn: () => boolean, mending = false): Promise<number> {
+  const work = groundLeft(site, house, mending);
   if (!work) return 0;
   let moved = 0;
   // Spots it can't get to now are left for the next go

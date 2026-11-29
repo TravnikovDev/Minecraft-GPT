@@ -91,7 +91,8 @@ function findsHere(): Map<string, number> {
   for (const [name, n] of count(FLOWERS, 200)) if (n >= 2) out.set(name, Math.min(12, n));
   for (const [name, n] of count(["sand"], 120)) if (n >= 8) out.set(name, Math.min(48, Math.floor(n * 0.6)));
   for (const [, n] of count(["clay"], 40)) out.set("clay_ball", Math.min(24, n * 4));
-  if (knownAnimals().some((a) => a.name === "sheep")) out.set("wool", 3);
+  // A bed, and a few paintings
+  if (knownAnimals().some((a) => a.name === "sheep")) out.set("wool", 7);
   // For its torches (a big house takes a lot of them)
   if (myMine()) out.set("coal", MINED_COAL);
   return out;
@@ -111,7 +112,16 @@ export function suppliesNow(): { supplies: Supplies; far: Map<string, number>; w
   return { supplies: { stock, finds, smelts }, far, wood };
 }
 
-export const recipes = (wood: string): RecipeOf => recipesOf(bot.registry as unknown as Parameters<typeof recipesOf>[0], wood);
+export function recipes(wood: string): RecipeOf {
+  const recipeOf = recipesOf(bot.registry as unknown as Parameters<typeof recipesOf>[0], wood);
+  // A painting's wool can be any colour: the one it has most of
+  return (item) => (item === "painting" ? { makes: 1, takes: { stick: 8, [woolThereIs()]: 1 } } : recipeOf(item));
+}
+
+function woolThereIs(): string {
+  const wool = [...everything().all].filter(([name, n]) => name.endsWith("_wool") && n > 0).sort((a, b) => b[1] - a[1]);
+  return wool[0]?.[0] ?? "white_wool";
+}
 
 // --- A load of materials ---------------------------------------------------------------
 
