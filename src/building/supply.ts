@@ -92,8 +92,9 @@ function findsHere(): Map<string, number> {
   for (const [name, n] of count(FLOWERS, 200)) if (n >= 2) out.set(name, Math.min(12, n));
   for (const [name, n] of count(["sand"], 120)) if (n >= 8) out.set(name, Math.min(48, Math.floor(n * 0.6)));
   for (const [, n] of count(["clay"], 40)) out.set("clay_ball", Math.min(24, n * 4));
-  // A bed, and a few paintings
-  if (knownAnimals().some((a) => a.name === "sheep")) out.set("wool", 7);
+  // For paintings and carpets: one from each sheep close by
+  const sheep = knownAnimals(SIGHT).filter((a) => a.name === "sheep").length;
+  if (sheep > 0) out.set("wool", Math.min(7, sheep));
   // For its torches (a big house takes a lot of them)
   if (myMine()) out.set("coal", MINED_COAL);
   return out;
@@ -166,6 +167,57 @@ async function gather(item: string, n: number): Promise<string | null> {
   return short() <= 0 ? null : `only ${carried(item) - had} of ${n} found`;
 }
 
+// Slots of its bag left free when it gathers for a whole house
+const FREE_SLOTS = 8;
+
+/**
+ * Gathers what's still to be found for all of a house (`wanted`) before any
+ * of it goes up, so its layers don't each wait for a trip; they're crafted
+ * one by one as ever. The wood first, the wool last (it may be far off), with
+ * the bed's. What there's no room for, or can't be had, its layer tries
+ * again. True when it went through all of it.
+ */
+export async function gatherAll(wanted: Map<string, number>, wood: string, goOn: () => boolean): Promise<boolean> {
+  const rest = new Map(wanted);
+  const bed = rest.delete("bed");
+  const missing = (): Map<string, number> => billFor(rest, recipes(wood), atHand()).raw;
+  const late = (item: string): number => (item.endsWith("wool") ? 2 : catalog().isLog(item) ? 0 : 1);
+  const list = [...missing()].sort(([a], [b]) => late(a) - late(b));
+  console.log(`Building: to gather first: ${list.map(([item, n]) => `${n} ${item}`).join(", ") || "nothing"}${bed ? ", and a bed" : ""}.`);
+  const getBed = async (): Promise<void> => {
+    const { bedInHand } = await import("../skills/milestones");
+    const got = await bedInHand();
+    if (!got.ok) console.log(`Building: no bed yet (${describeFailure(got)}).`);
+  };
+  let bedDone = !bed;
+  for (const [item] of list) {
+    if (!goOn()) return false;
+    if (late(item) === 2 && !bedDone) {
+      await getBed();
+      bedDone = true;
+      if (!goOn()) return false;
+    }
+    // (what came in on the way counts)
+    const room = Math.max(0, bot.inventory.emptySlotCount() - FREE_SLOTS) * (bot.registry.itemsByName[item]?.stackSize ?? 64);
+    const n = Math.min(missing().get(item) ?? 0, room);
+    if (n <= 0) continue;
+    const why = await gather(item, n);
+    await settle();
+    if (why) console.log(`Building: not all of the ${item.replace(/_/g, " ")} yet (${why}).`);
+  }
+  if (!bedDone && goOn()) await getBed();
+  return goOn();
+}
+
+/** What it carries and what's in the chests at home (each trip to one finds its own way there). */
+function atHand(): Map<string, number> {
+  const stock = new Map<string, number>();
+  for (const i of bot.inventory.items()) tally(stock, i.name, i.count);
+  for (const c of loadChests().filter((c) => ownChest(c) && bot.entity.position.distanceTo(new Vec3(c.x, c.y, c.z)) <= HOME_CHESTS && !isDeep(c)))
+    for (const [name, n] of Object.entries(c.contents ?? {})) tally(stock, name, n);
+  return stock;
+}
+
 const CRAFT_TRIES = 3;
 
 /** What it thinks it carries is what it does: right after a chest is closed it may lag behind (crafts then fail). */
@@ -212,13 +264,7 @@ export async function bring(wanted: Map<string, number>, wood: string): Promise<
   }
   todo.delete("bed");
 
-  // What it carries and what's in the chests at home is the stock (each trip
-  // to one finds its own way there)
-  const stock = new Map<string, number>();
-  for (const i of bot.inventory.items()) tally(stock, i.name, i.count);
-  for (const c of loadChests().filter((c) => ownChest(c) && bot.entity.position.distanceTo(new Vec3(c.x, c.y, c.z)) <= HOME_CHESTS && !isDeep(c)))
-    for (const [name, n] of Object.entries(c.contents ?? {})) tally(stock, name, n);
-  const bill = billFor(todo, recipeOf, stock);
+  const bill = billFor(todo, recipeOf, atHand());
   for (const [item, n] of bill.uses) {
     if (isCommandCancelled()) return load;
     if (carried(item) < n) await fromChests(item, n - carried(item) + spare(item), HOME_CHESTS);

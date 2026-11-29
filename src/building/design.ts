@@ -57,13 +57,24 @@ const MOST = 8;
 const some = (what: string, where: string[]): string[] => (where.length === 0 ? [] : [`${what}: ${where.slice(0, MOST).join("; ")}${where.length > MOST ? `; and ${where.length - MOST} more` : ""}`]);
 const spot = (p: P3): string => `layer ${p.y} row ${p.z} column ${p.x}`;
 
+/**
+ * A row's characters. One that's longer than `width` has slips in it: a space
+ * in there shifts all that comes after it, so those go, as many as are over.
+ * (In a row of the right length a space is air.)
+ */
+function charsOf(row: string, width: number): string[] {
+  const chars = [...row];
+  for (let i = chars.indexOf(" "); i >= 0 && chars.length > width; i = chars.indexOf(" ")) chars.splice(i, 1);
+  return chars;
+}
+
 /** Reads a design into cells. `known`: the game has this block. Everything wrong with how it's drawn is in `problems`. */
 export function readDesign(d: Design, known: (block: string) => boolean): { house: House; problems: string[] } {
   const problems: string[] = [];
   // (as it's drawn: a row can be longer than it says)
   const rows = d.layers.flat();
   const house: House = {
-    width: rows.reduce((n, row) => Math.max(n, [...row].length), d.width),
+    width: rows.reduce((n, row) => Math.max(n, charsOf(row, d.width).length), d.width),
     depth: d.layers.reduce((n, layer) => Math.max(n, layer.length), d.depth),
     height: Math.max(d.height, d.layers.length),
     cells: new Map(),
@@ -96,7 +107,7 @@ export function readDesign(d: Design, known: (block: string) => boolean): { hous
   d.layers.forEach((rows, y) => {
     if (rows.length !== d.depth) sizes.push(`layer ${y} has ${rows.length} rows, not ${d.depth}`);
     rows.forEach((row, z) => {
-      const chars = [...row];
+      const chars = charsOf(row, d.width);
       if (chars.length !== d.width) sizes.push(`layer ${y} row ${z} has ${chars.length} characters, not ${d.width}`);
       chars.forEach((c, x) => {
         if (c === "." || c === " ") return;

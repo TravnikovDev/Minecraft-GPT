@@ -219,6 +219,8 @@ export const MemorySchema = z.object({
       swaps: z.record(z.string(), z.string()),
       skipped: z.array(z.string()),
       short: z.record(z.string(), z.number()),
+      // What was still to be found for all of it has been gathered
+      stocked: z.boolean().optional(),
       // A finished house being mended: how many of its blocks were gone
       mending: z.number().optional(),
       // One brought up to date, and what may be taken out of it for that
