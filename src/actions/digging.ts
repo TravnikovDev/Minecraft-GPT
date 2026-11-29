@@ -78,7 +78,13 @@ export function tunnelColumns(): number {
 async function digTunnelBlock(p: Vec3): Promise<boolean> {
   // A torch already lighting the tunnel (one it put up on an earlier trip): left up
   if (/torch$/.test(bot.blockAt(p)?.name ?? "")) return true;
-  const dug = await breakBlockAtResult(p.x, p.y, p.z);
+  let dug = await breakBlockAtResult(p.x, p.y, p.z);
+  // Something else cut in (a reflex, the end of a walk): nothing is in the
+  // way, so it digs on once that's over
+  for (let n = 0; n < INTERRUPTED_TRIES && !dug.ok && dug.reason === "interrupted" && !isCommandCancelled(); n++) {
+    await sleep(INTERRUPTED_WAIT_MS);
+    dug = await breakBlockAtResult(p.x, p.y, p.z);
+  }
   if (dug.ok) return true;
   // No tool: the planner makes one; anything else it couldn't dig (out of
   // reach, refused, a keep-out area) is a blocker, never counted as dug
@@ -87,6 +93,9 @@ async function digTunnelBlock(p: Vec3): Promise<boolean> {
   return false;
 }
 let lastStop: TunnelStop | null = null;
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const INTERRUPTED_TRIES = 5;
+const INTERRUPTED_WAIT_MS = 300;
 
 /** Why the last digDiagonalTunnel / digDiagonalTunnelUp returned false (null when it didn't). */
 export function tunnelStopReason(): TunnelStop | null {

@@ -171,6 +171,24 @@ test("a tunnel never breaks something built, and stops at lava", async () => {
   expect(dug).not.toContain(key({ x: 3, y: 57, z: 0 }));
 });
 
+test("a dig something else cut off is done again, and the tunnel goes on; cut off every time, it ends", async () => {
+  const dig = fake.dig;
+  let cut = 2;
+  fake.dig = async (b: any) => {
+    if (cut-- > 0) throw new Error("Digging aborted");
+    return dig(b);
+  };
+  try {
+    expect(await digging.digStraightTunnel("east", 2, new Vec3(0, 60, 0), 1, 2)).toBe(true);
+    expect(dug.length).toBe(4);
+    cut = Infinity;
+    expect(await digging.digStraightTunnel("west", 2, new Vec3(0, 60, 0), 1, 2)).toBe(false);
+    expect(dug.length).toBe(4);
+  } finally {
+    fake.dig = dig;
+  }
+});
+
 test("a torch every 14 blocks along the whole route (light 5 or more everywhere), on a side wall", async () => {
   items = [{ name: "torch", count: 64 }];
   fake.entity.position = new Vec3(0.5, 60, 0.5);
