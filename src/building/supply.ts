@@ -167,8 +167,10 @@ async function gather(item: string, n: number): Promise<string | null> {
   return short() <= 0 ? null : `only ${carried(item) - had} of ${n} found`;
 }
 
-// Slots of its bag left free when it gathers for a whole house
-const FREE_SLOTS = 8;
+// Slots of its bag left free when it gathers for a whole house, and how many
+// it wants free to start (clearing the ground fills it up)
+const FREE_SLOTS = 4;
+const ROOMY = 16;
 
 /**
  * Gathers what's still to be found for all of a house (`wanted`) before any
@@ -178,6 +180,11 @@ const FREE_SLOTS = 8;
  * again. True when it went through all of it.
  */
 export async function gatherAll(wanted: Map<string, number>, wood: string, goOn: () => boolean): Promise<boolean> {
+  if (bot.inventory.emptySlotCount() < ROOMY) {
+    const { putAwayHaul } = await import("../skills/homeChores");
+    await putAwayHaul();
+    if (!goOn()) return false;
+  }
   const rest = new Map(wanted);
   const bed = rest.delete("bed");
   const missing = (): Map<string, number> => billFor(rest, recipes(wood), atHand()).raw;
@@ -199,7 +206,9 @@ export async function gatherAll(wanted: Map<string, number>, wood: string, goOn:
     }
     // (what came in on the way counts)
     const room = Math.max(0, bot.inventory.emptySlotCount() - FREE_SLOTS) * (bot.registry.itemsByName[item]?.stackSize ?? 64);
-    const n = Math.min(missing().get(item) ?? 0, room);
+    const short = missing().get(item) ?? 0;
+    const n = Math.min(short, room);
+    if (n < short) console.log(`Building: room for only ${n} of ${short} ${item} in my bag.`);
     if (n <= 0) continue;
     const why = await gather(item, n);
     await settle();
