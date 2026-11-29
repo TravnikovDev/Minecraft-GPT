@@ -16,7 +16,7 @@ export type Piece = { block: string; facing?: Dir; half?: "top" | "bottom"; axis
 
 export type Kind =
   | "cube" | "pillar" | "stairs" | "slab" | "fence" | "gate" | "wall" | "pane" | "door" | "trapdoor" | "ladder"
-  | "bed" | "chest" | "barrel" | "furnace" | "table" | "torch" | "wall_torch" | "lantern" | "pot" | "carpet";
+  | "bed" | "chest" | "barrel" | "furnace" | "table" | "torch" | "wall_torch" | "lantern" | "pot" | "carpet" | "painting";
 
 export const OFFSET: Record<Dir | "up" | "down", P3> = {
   north: { x: 0, y: 0, z: -1 },
@@ -59,6 +59,7 @@ const KINDS: Array<[RegExp, Kind]> = [
   [/^lantern$/, "lantern"],
   [/^(flower_pot|potted_[a-z_]+)$/, "pot"],
   [/^[a-z_]+_carpet$/, "carpet"],
+  [/^painting$/, "painting"],
   [CUBE, "cube"],
 ];
 
@@ -66,7 +67,7 @@ const KINDS: Array<[RegExp, Kind]> = [
 export const kindOf = (block: string): Kind | null => KINDS.find(([re]) => re.test(block))?.[1] ?? null;
 
 // Kinds that must say which way they face, or where in the cell they are
-export const NEEDS_FACING = new Set<Kind>(["stairs", "gate", "door", "trapdoor", "ladder", "bed", "chest", "barrel", "furnace", "wall_torch"]);
+export const NEEDS_FACING = new Set<Kind>(["stairs", "gate", "door", "trapdoor", "ladder", "bed", "chest", "barrel", "furnace", "wall_torch", "painting"]);
 export const NEEDS_HALF = new Set<Kind>(["stairs", "slab", "trapdoor"]);
 
 /** The item that goes in as this block ("wall_torch" is a torch, a potted flower starts as its pot). */
@@ -84,7 +85,7 @@ const OPENS = new Set<Kind>(["gate", "door", "trapdoor", "bed", "chest", "barrel
 /** True when another piece can go against this one. */
 export const holds = (block: string): boolean => {
   const kind = kindOf(block);
-  return kind === null || !(OPENS.has(kind) || kind === "torch" || kind === "wall_torch" || kind === "carpet" || kind === "ladder" || kind === "lantern");
+  return kind === null || !(OPENS.has(kind) || kind === "torch" || kind === "wall_torch" || kind === "carpet" || kind === "ladder" || kind === "lantern" || kind === "painting");
 };
 
 /** One way to put a piece in: the side of its cell with the block it goes against, where on that block's side it clicks, and which way it looks. */
@@ -122,6 +123,7 @@ export function waysToPlace(piece: Piece): Way[] {
       ];
     }
     case "ladder":
+    case "painting":
     case "wall_torch":
       return [{ against: opposite(f!) }];
     case "lantern":

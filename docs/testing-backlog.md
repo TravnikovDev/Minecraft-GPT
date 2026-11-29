@@ -487,6 +487,9 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Something that can't be had three times: changed for the same shape in cobblestone or wood, or left out, and it says so; the house gets finished
 - [ ] Finished: no scaffolding left in, on or round it; it can walk in by the door to the bed, the chests, the furnace and the table; its walks never dig into it; the next house waits 5 game days
 - [ ] A block someone put where a piece goes is never broken
+- [ ] Paintings: crafted (8 sticks and 1 wool each), hung on the walls where they're drawn, and none put up twice after a restart. With no wool to be had, the house does without
+- [ ] Inside, lanterns hang from the ceiling, none on the floor; a big house has at least four double chests on its first floor, and no bare room
+- [ ] A hole in a finished house (a creeper's): between its tasks it says "Part of ... is gone (N blocks)", gets what it takes and puts it back, the ground under the floor too; then "... is whole again". Blocks someone put there since stay, and a house mostly gone is left alone
 - [ ] With more stone than wood: a castle of 2 floors and a roof, else a house with rooms and an attic; 15 by 15 by 15 at most; steps of plain blocks on a wall; each level looks different, and so does each building
 - [ ] One half built over several nights: it gets down before each trip for materials, and doesn't fall
 - [ ] A load of one kind a few blocks short: the next load brings more, and that block is never changed for another

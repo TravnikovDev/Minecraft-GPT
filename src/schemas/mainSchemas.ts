@@ -217,6 +217,8 @@ export const MemorySchema = z.object({
       swaps: z.record(z.string(), z.string()),
       skipped: z.array(z.string()),
       short: z.record(z.string(), z.number()),
+      // A finished house being mended: how many of its blocks were gone
+      mending: z.number().optional(),
     })
     .optional(),
   // A house designed and not begun yet (its place is picked by its home)

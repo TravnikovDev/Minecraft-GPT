@@ -603,6 +603,83 @@ test("its harvest goes between two layers, never in the middle of one", async ()
   expect(B.inAShift()).toBe(false);
 });
 
+test("a painting is there when its entity is, not by the block", () => {
+  const house = { width: 7, depth: 7, height: 5, cells: new Map([["1,1,1", { block: "painting", facing: "south" }]]) };
+  expect(real["building/construct"].goneFrom(SITE, house, ["1,1,1"])).toEqual(["1,1,1"]);
+  fake.entities = { 7: { name: "painting", position: new Vec3(SITE.x + 1, SITE.y + 1, SITE.z + 1) } };
+  expect(real["building/construct"].goneFrom(SITE, house, ["1,1,1"])).toEqual([]);
+  expect(real["building/construct"].stillToPlace(SITE, house, ["1,1,1"])).toEqual([]);
+  fake.entities = {};
+});
+
+/** Its house, finished; then a minute later. */
+const finished = async (): Promise<void> => {
+  await startJob();
+  await shift();
+  expect(P.getPlaces("house").length).toBe(1);
+  B.resetBuilding(0);
+  log.length = 0;
+  said.length = 0;
+};
+const spot = (x: number, y: number, z = 0): string => `${SITE.x + x},${SITE.y + y},${SITE.z + z}`;
+const mend = async (): Promise<void> => {
+  const task = B.buildingTask(() => true);
+  expect(task?.name).toBe("building: mending Test House");
+  A.propose(task);
+  await settle();
+};
+
+test("a hole in its finished house is mended from its saved plan; what someone put there since is left alone", async () => {
+  await finished();
+  expect(B.buildingTask(() => true)).toBeNull(); // whole
+  B.resetBuilding(0);
+  for (const s of [spot(2, 1), spot(3, 1), spot(1, 2)]) world.delete(s); // two planks and a pane
+  world.set(spot(5, 1), "bookshelf"); // put there instead of a plank
+  await mend();
+  expect([world.get(spot(2, 1)), world.get(spot(3, 1)), world.get(spot(1, 2))]).toEqual(["oak_planks", "oak_planks", "glass_pane"]);
+  expect(world.get(spot(5, 1))).toBe("bookshelf");
+  expect(log.filter((l) => l.startsWith("put"))).toEqual(["put 1", "put 1", "put 2"]); // layer by layer, nothing else
+  expect(said.some((m) => m.includes("is gone (3 blocks): I'm putting it back"))).toBe(true);
+  expect(said.some((m) => m.includes("is whole again: I put back 3 blocks"))).toBe(true);
+  expect(P.getMemory().building).toBeUndefined();
+  const [house] = P.getPlaces("house");
+  expect([P.getPlaces("house").length, house.details.swaps, house.details.skipped, house.details.wood]).toEqual([1, {}, [], "oak"]);
+  expect(P.getMemory().houseDays.done).toBe(20); // it isn't a new one
+});
+
+test("what it can't get to mend with waits for another day, and nothing is changed for something else", async () => {
+  await finished();
+  world.delete(spot(1, 2));
+  world.delete(spot(2, 1));
+  cantGet.add("glass_pane");
+  await mend();
+  for (let i = 0; i < 4 && P.getMemory().building; i++) {
+    A.propose(B.buildingTask(() => true));
+    await settle();
+  }
+  expect([world.get(spot(2, 1)), world.get(spot(1, 2))]).toEqual(["oak_planks", undefined]);
+  expect([...world.values()]).not.toContain("oak_fence");
+  expect([P.getMemory().building, P.getPlaces("house")[0].details.swaps, P.getPlaces("house")[0].details.skipped]).toEqual([undefined, {}, []]);
+  expect(said.some((m) => m.includes("1 of its blocks have to wait"))).toBe(true);
+  // Not again today, but tomorrow
+  const now = Date.now;
+  Date.now = () => now() + 120_000;
+  try {
+    expect(B.buildingTask(() => true)).toBeNull();
+    await P.updateMemory({ dayCount: { day: 21 } });
+    Date.now = () => now() + 240_000;
+    expect(B.buildingTask(() => true)?.name).toBe("building: mending Test House");
+  } finally {
+    Date.now = now;
+  }
+});
+
+test("a house that's mostly gone was taken down: it's not put up again", async () => {
+  await finished();
+  for (let x = 0; x < 7; x++) for (let z = 0; z < 7; z++) world.set(spot(x, 0, z), "air");
+  expect(B.buildingTask(() => true)).toBeNull();
+});
+
 test("what a house needs smelted goes to its furnace, the last step that can be done first", async () => {
   await startJob();
   expect(B.smeltForHouse((i: string) => (i === "sand" ? 30 : 0))).toEqual({ input: "sand", output: "glass", count: 6 });

@@ -90,6 +90,27 @@ test("layer by layer, each piece after what it goes against, the furniture and t
   expect(built.stuck).toEqual(["3,6,3"]);
 });
 
+test("a painting hangs on a wall, goes in with the layer over it, and holds nothing", () => {
+  expect(P.kindOf("painting")).toBe("painting");
+  expect(P.waysToPlace({ block: "painting", facing: "south" })).toEqual([{ against: "north" }]);
+  expect([P.holds("painting"), P.itemOf("painting")]).toEqual([false, "painting"]);
+  const { house, problems } = D.readDesign(hut((l) => (l[2]![1] = "#..P..#"), { key: [...KEY, k("P", "painting", { facing: "south" })] }), (b: string) => b === "painting" || known(b));
+  expect(problems).toEqual([]);
+  const { layers, stuck } = D.buildOrder(house);
+  expect(stuck).toEqual([]);
+  expect(layers[2]).not.toContain("3,2,1");
+  expect(layers[3].at(-1)).toBe("3,2,1"); // after that layer's walls
+  expect(D.readDesign(hut(undefined, { key: [...KEY, k("P", "painting")] }), () => true).problems.join()).toContain("needs a facing");
+});
+
+test("the architect is asked for storage, paintings and hanging lights, and for nothing that can't be put in", () => {
+  for (const part of ["LOTS OF STORAGE", "at least FOUR double chests", "RICHLY FURNISHED", "PAINTINGS on the walls", "LIGHTS HANG", "NEVER on the floor", "8 sticks and 1 wool -> a painting"]) expect(A.ARCHITECT).toContain(part);
+  // Nothing can go against a barrel: it would open
+  expect(P.holds("barrel")).toBe(false);
+  expect(A.ARCHITECT).not.toMatch(/[Bb]arrels can be stacked|sides of barrels/);
+  expect(P.waysToPlace({ block: "lantern", half: "top" })).toEqual([{ against: "up" }]);
+});
+
 test("the layer it's on is the lowest one with anything left, and only that one's blocks", () => {
   const layers = [["a", "b"], ["c"], ["d", "e"]];
   expect(D.layerNow(layers, ["a", "c", "e"])).toEqual({ layer: 0, cells: ["a"] });
