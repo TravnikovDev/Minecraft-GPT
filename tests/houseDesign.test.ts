@@ -15,40 +15,43 @@ const known = (b: string): boolean => registry.blocksByName[b] !== undefined;
 const k = (symbol: string, block: string, over: object = {}): any => ({ symbol, block, facing: null, half: null, axis: null, ...over });
 const KEY = [
   k("#", "cobblestone"), k("g", "glass_pane"), k("D", "oak_door", { facing: "north" }), k("C", "crafting_table"), k("F", "furnace", { facing: "south" }),
-  k("H", "chest", { facing: "south" }), k("b", "white_bed", { facing: "north" }), k("t", "torch"), k("s", "oak_slab", { half: "bottom" }),
+  k("H", "chest", { facing: "south" }), k("b", "white_bed", { facing: "north" }), k("t", "torch"), k("s", "oak_slab", { half: "bottom" }), k("S", "cobblestone_stairs", { facing: "north", half: "bottom" }),
 ];
-/** A 7 by 7 hut, 5 high, that has everything; `change` makes it wrong. */
+/** A 7 by 7 house with two floors and a flat roof that has everything; `change` makes it wrong. */
 function hut(change: (layers: string[][]) => void = () => {}, over: object = {}): any {
   const full = Array(7).fill("#######");
   const layers = [
     [...full],
-    ["#######", "#CFHH.#", "#.....#", "#b....#", "#....t#", "#.....#", "###D###"],
-    ["##g#g##", "#.....#", "g.....g", "#.....#", "#.....#", "#.....#", "###.###"],
-    ["#######", "#.....#", "#.....#", "#.....#", "#.....#", "#.....#", "#######"],
+    ["#######", "#CFHH.#", "#.....#", "#b....#", "#...t.#", "#....S#", "###D###"],
+    ["##g#g##", "#.....#", "g.....g", "#.....#", "#....S#", "#.....#", "###.###"],
+    ["#######", "#.....#", "#.....#", "#....S#", "#.....#", "#.....#", "#######"],
+    ["#######", "#######", "#####S#", "#####.#", "#####.#", "#####.#", "#######"],
+    ["#######", "#t....#", ...Array(4).fill("#.....#"), "#######"],
+    ...Array.from({ length: 2 }, () => ["#######", ...Array(5).fill("#.....#"), "#######"]),
     [...full],
+    [...Array(3).fill("......."), "...t...", ...Array(3).fill(".......")],
   ];
   change(layers);
-  return { width: 7, depth: 7, height: 5, name: "Hut", description: "A hut.", key: KEY, layers, ...over };
+  return { width: 7, depth: 7, height: 10, name: "Hut", description: "A hut.", key: KEY, layers, ...over };
 }
 const read = (d: any): any => D.readDesign(d, known);
-const wrong = (d: any): string[] => {
-  const { house, problems } = read(d);
-  return problems.length > 0 ? problems : D.lookOver(house);
-};
+const wrong = (d: any): string[] => read(d).problems;
 
-test("a good hut has nothing wrong with it; its door and bed fill their other cells", () => {
+test("a house is read as it's drawn; its door and bed fill their other cells", () => {
   const { house, problems } = read(hut());
   expect(problems).toEqual([]);
-  expect(D.lookOver(house)).toEqual([]);
   expect(house.cells.get("3,2,6")).toMatchObject({ block: "oak_door", part: "upper" });
   expect(house.cells.get("1,1,2")).toMatchObject({ block: "white_bed", part: "head" });
 });
 
 test("what's drawn wrong is told: sizes, rows, characters, blocks, facings", () => {
-  expect(wrong(hut(undefined, { width: 6 }))[0]).toContain("width is 6; it must be 7 to 20");
-  expect(wrong(hut(undefined, { depth: 21 }))[0]).toContain("7 to 20");
+  expect(wrong(hut(undefined, { width: 6 }))[0]).toContain("width is 6; it must be 7 to 15");
+  expect(wrong(hut(undefined, { depth: 16 }))[0]).toContain("7 to 15");
   expect(wrong(hut((l) => (l[3]![2] = "#....#"))).join()).toContain("layer 3 row 2 has 6 characters, not 7");
-  expect(wrong(hut((l) => l.pop())).join()).toContain("there are 4 layers; height says 5");
+  // (a longer row counts in its size, so there's ground for it)
+  const long = read(hut((l) => (l[3]![2] = "#.....##"))).house;
+  expect([long.width, long.depth, long.height, long.cells.has("7,3,2")]).toEqual([8, 7, 10, true]);
+  expect(wrong(hut((l) => l.pop())).join()).toContain("there are 9 layers; height says 10");
   expect(wrong(hut((l) => (l[3]![2] = "#..?..#"))).join()).toContain("Characters not in the key: ?");
   const keyed = (...more: any[]): string => wrong(hut(undefined, { key: [...KEY, ...more] })).join();
   for (const b of ["tnt", "sand", "lava", "diamond_block", "no_such_block", "oak_sign"]) expect(keyed(k("x", b))).toContain(`${b} can't be built with`);
@@ -61,44 +64,37 @@ test("what's drawn wrong is told: sizes, rows, characters, blocks, facings", () 
   expect(wrong(hut((l) => (l[2]![6] = "###D###")))).toEqual([]);
 });
 
-test("a house that isn't one: no way in, a gap, dark, no furniture, no windows", () => {
-  expect(wrong(hut((l) => ((l[1]![6] = "#######"), (l[2]![6] = "#######")))).join()).toContain("No way in");
-  const open = wrong(hut((l) => (l[4]![3] = "###.###"))).join();
-  expect(open).toContain("isn't closed");
-  expect(open).toContain("layer 4 row 3 column 3"); // where it gets in
-  expect(wrong(hut((l) => (l[1]![4] = "#.....#"))).join()).toContain("Dark inside");
-  expect(wrong(hut((l) => (l[1]![1] = "#CF...#"))).join()).toContain("every house needs a chest");
-  expect(wrong(hut((l) => (l[2] = l[2]!.map((r) => r.replace(/g/g, "#"))))).join()).toContain("no windows");
-  // The bed walled off
-  expect(wrong(hut((l) => ((l[1] = ["#######", "#CFHH.#", "###...#", "#b#...#", "#.#..t#", "###...#", "###D###"]), (l[2]![1] = "#.....#"), (l[2]![2] = "###...g"), (l[2]![3] = "#.#...#"), (l[2]![4] = "#.#...#"), (l[2]![5] = "###...#")))).join()).toMatch(/Can't be walked up to|also fills/);
-});
-
-test("what wouldn't stay up, or has nothing to go against", () => {
-  const add = (key: any[], change: (l: string[][]) => void): string => wrong(hut(change, { key: [...KEY, ...key] })).join();
-  expect(add([k("w", "wall_torch", { facing: "south" })], (l) => (l[2]![3] = "#..w..#"))).toContain("needs a full block on its north side");
-  expect(add([k("w", "wall_torch", { facing: "south" })], (l) => (l[2]![1] = "#..w..#"))).toBe("");
-  expect(add([k("L", "lantern", { half: "top" })], (l) => (l[2]![3] = "#..L..#"))).toContain("lantern needs a block over it");
-  expect(add([k("c", "red_carpet")], (l) => (l[2]![3] = "#..c..#"))).toContain("needs a full block under it");
-  expect(add([], (l) => (l[2]![1] = "#..##.#"))).toContain("chest can't open");
-  expect(add([], (l) => (l[2]![3] = "#..#..#"))).toContain("Floating");
-  // A log lying north-south goes against its north or south side only
-  expect(add([k("z", "oak_log", { axis: "z" })], (l) => (l[3]![3] = "#z....#"))).toContain("Floating");
-  expect(add([k("z", "oak_log", { axis: "z" })], (l) => (l[3]![1] = "#z....#"))).toBe("");
-});
-
-test("every piece is placed after what it goes against, bottom up, the furniture last", () => {
+test("layer by layer, each piece after what it goes against, the furniture and the lights last", () => {
   const { house } = read(hut());
-  const { order, stuck } = D.buildOrder(house);
+  const { order, layers, stuck } = D.buildOrder(house);
   expect(stuck).toEqual([]);
+  expect(order).toEqual(layers.flat());
   expect(order.length).toBe([...house.cells.values()].filter((p: any) => !p.part).length);
+  expect(layers.map((cells: string[]) => [...new Set(cells.map((c) => D.cellOf(c).y))])).toEqual(Array.from({ length: 10 }, (_, y) => [y]));
   const filled = new Set<string>();
   for (const c of order) {
     const p = D.cellOf(c);
     expect(P.waysToPlace(house.cells.get(c)).some((w: any) => p.y === 0 || filled.has(P.key(P.at(p, w.against))))).toBe(true);
     filled.add(c);
   }
-  const kinds = order.map((c: string) => D.phaseOf(house.cells.get(c)));
-  expect(kinds).toEqual([...kinds].sort());
+  for (const cells of layers) {
+    const kinds = cells.map((c: string) => D.phaseOf(house.cells.get(c)));
+    expect(kinds).toEqual([...kinds].sort());
+  }
+  expect(layers[1].at(-1)).toBe("4,1,4");
+  // A lantern under the next layer goes in with it; what's in the air never does
+  const hung = read(hut((l) => ((l[3]![2] = "#.L...#"), (l[6]![3] = "#..#..#")), { key: [...KEY, k("L", "lantern", { half: "top" })] })).house;
+  const built = D.buildOrder(hung);
+  expect(built.layers[3]).not.toContain("2,3,2");
+  expect(built.layers[4].at(-1)).toBe("2,3,2");
+  expect(built.stuck).toEqual(["3,6,3"]);
+});
+
+test("the layer it's on is the lowest one with anything left, and only that one's blocks", () => {
+  const layers = [["a", "b"], ["c"], ["d", "e"]];
+  expect(D.layerNow(layers, ["a", "c", "e"])).toEqual({ layer: 0, cells: ["a"] });
+  expect(D.layerNow(layers, ["e", "d"])).toEqual({ layer: 2, cells: ["d", "e"] });
+  expect(D.layerNow(layers, [])).toBeNull();
 });
 
 test("which way it looks and where it clicks, so everything faces as drawn", () => {
@@ -162,24 +158,6 @@ test("every block it can be drawn with can be made from raw things alone", () =>
   expect(odd.filter((o) => !/blackstone|copper|prismarine|_coral|exposed|basalt|tuff_|red_sand/.test(o))).toEqual([]);
 });
 
-test("what can't be had, and too much for the furnace, are told", () => {
-  const supplies = { stock: new Map([["acacia_log", 5]]), finds: new Map([["acacia_log", 10]]), smelts: 20 };
-  expect(M.cantHave(bill({ acacia_planks: 60 }, { acacia_log: 5 }), supplies)).toEqual([]);
-  expect(M.cantHave(bill({ acacia_planks: 80 }, { acacia_log: 5 }), supplies)[0]).toContain("It takes 20 acacia_log: there are 5, and about 10 more can be found. Use 5 less");
-  expect(M.cantHave(bill({ flower_pot: 1 }), supplies).join()).toContain("clay_ball");
-  expect(M.cantHave(bill({ stone: 21 }, { cobblestone: 64 }), supplies).join()).toContain("It takes 21 smelts");
-});
-
-test("the whole check: it must fit the ground there is, and be made of what there is", () => {
-  const supplies = { stock: new Map([["cobblestone", 400], ["oak_log", 10], ["acacia_log", 10], ["coal", 5]]), finds: new Map([["sand", 20], ["wool", 3]]), smelts: 32 };
-  const check = (d: any, plot = 10, s: any = supplies): any => A.checkDesign(d, { plot, supplies: s }, known, recipeOf);
-  const { plan, problems } = check(hut());
-  expect(problems).toEqual([]);
-  expect(plan.order.length).toBeGreaterThan(100);
-  expect(check(hut(), 6).problems.join()).toContain("there's ground for 6 by 6 at most");
-  expect(check(hut(), 10, { ...supplies, stock: new Map() }).problems.join()).toContain("cobblestone");
-});
-
 test("the architect is told the size there's room for, the stock, what's far, what's near, and lately", () => {
   const text = A.briefText({
     biome: "savanna", nearBiomes: ["plains (32 blocks off)"], plot: 14,
@@ -190,29 +168,18 @@ test("the architect is told the size there's room for, the stock, what's far, wh
   expect(A.ARCHITECT).toContain("BEAUTIFUL");
 });
 
-test("with no glass to be had, fences in the walls are its windows, and it's told so; with some, they aren't", () => {
-  const none = { stock: new Map([["cobblestone", 400], ["oak_log", 30], ["acacia_log", 30], ["coal", 5]]), finds: new Map([["wool", 3]]), smelts: 32 };
+test("no glass nor sand for it: none is to be used; a castle with more stone than wood, else a house; another idea each time", () => {
+  const none = { stock: new Map([["cobblestone", 400], ["oak_log", 30]]), finds: new Map([["wool", 3]]), smelts: 32 };
   const sandy = { ...none, finds: new Map([["wool", 3], ["sand", 20]]) };
   expect([M.canGlaze(none), M.canGlaze(sandy), M.canGlaze({ ...none, stock: new Map([["glass_pane", 8]]) }), M.canGlaze({ ...none, finds: new Map([["sand", 3]]) })]).toEqual([false, true, true, false]);
-  const fenced = hut(undefined, { key: [...KEY.filter((e) => e.symbol !== "g"), k("g", "oak_fence")] });
-  const check = (d: any, supplies: any): any => A.checkDesign(d, { plot: 10, supplies }, known, recipeOf);
-  expect(check(fenced, none).problems).toEqual([]);
-  expect(check(fenced, sandy).problems.join()).toContain("no windows");
-  const brief = (supplies: any): string => A.briefText({ biome: "savanna", nearBiomes: [], plot: 14, supplies, farStock: new Map(), history: [], before: [] });
-  expect(brief(none)).toContain("Its windows are fences");
-  expect(brief(sandy)).not.toContain("Its windows are fences");
-  // There's none at all: it's told to leave it out, not to use a few less
-  expect(check(hut(), none).problems.join()).toContain("there's none to be had at all: leave out everything made from it (glass, glass_pane)");
-});
-
-test("a house only a few things short can still be built, never one that's wrong, far short, or too much to smelt", () => {
-  const supplies = (cobblestone: number, over: object = {}): any => ({ stock: new Map([["cobblestone", cobblestone], ["oak_log", 30], ["acacia_log", 30], ["coal", 5]]), finds: new Map([["wool", 3], ["sand", 20]]), smelts: 32, ...over });
-  const check = (d: any, s: any): any => A.checkDesign(d, { plot: 10, supplies: s }, known, recipeOf);
-  const needs = check(hut(), supplies(0)).problems.join().match(/It takes (\d+) cobblestone/)![1];
-  const few = check(hut(), supplies(Number(needs) - 10));
-  expect([few.plan, few.nearly?.order.length > 100, few.problems.length]).toEqual([null, true, 1]);
-  expect(check(hut(), supplies(Number(needs) - 40)).nearly).toBeUndefined();
-  expect(check(hut(), supplies(Number(needs) - 10, { smelts: 0 })).nearly).toBeUndefined();
-  const dark = hut((l) => (l[1]![4] = "#.....#"));
-  expect(check(dark, supplies(Number(needs) - 10)).nearly).toBeUndefined();
+  const brief = (supplies: any, plot = 14): string => A.briefText({ biome: "savanna", nearBiomes: [], plot, supplies, farStock: new Map(), history: [], before: [] });
+  expect(brief(none)).toContain("NO glass");
+  expect(brief(sandy)).not.toContain("NO glass");
+  expect(brief(none, 20)).toContain("7 to 15 each");
+  const wood = { ...none, stock: new Map([["cobblestone", 300], ["oak_log", 100]]) }; // 400 planks of it
+  expect([M.castle(none), M.castle(wood)]).toEqual([true, false]);
+  expect(brief(none)).toContain("Build a CASTLE");
+  expect(brief(wood)).toContain("Build a HOUSE");
+  const ideas = Array.from({ length: 8 }, () => brief(none).match(/starting idea: (.*)/)![1]);
+  expect(new Set(ideas).size).toBe(8);
 });

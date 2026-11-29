@@ -1,17 +1,17 @@
 // Path: src/building/design.ts
 // A house as the model draws it: its size, a key (what each character
 // stands for) and its layers from the floor up, one character a cell. Read
-// into cells here, and checked the way a player would look it over before
-// laying the first block: closed, lit, furnished, held up, every room within
-// a walk of the door, and built of things that can be had. Pure.
+// into cells here, as it's drawn, and put in the order it's built in: layer
+// by layer. Pure.
 
 import { z } from "zod";
-import { at, DIRS, holds, key, kindOf, NEEDS_FACING, NEEDS_HALF, otherCell, SIDES, waysToPlace, type Dir, type P3, type Piece, type Side, type Way } from "./pieces";
+import { at, DIRS, holds, key, kindOf, NEEDS_FACING, NEEDS_HALF, otherCell, SIDES, waysToPlace, type P3, type Piece, type Way } from "./pieces";
 
 export const MIN_SIDE = 7;
-export const MAX_SIDE = 20;
-export const MIN_HEIGHT = 5;
-export const MAX_HEIGHT = 18;
+export const MAX_SIDE = 15;
+// Two floors (or one and an attic) and a roof
+export const MIN_HEIGHT = 9;
+export const MAX_HEIGHT = 15;
 
 export const DesignSchema = z.object({
   width: z.number().int().describe(`Blocks from west to east, ${MIN_SIDE} to ${MAX_SIDE}. Decide the size first, from what there is to build with.`),
@@ -50,7 +50,14 @@ const spot = (p: P3): string => `layer ${p.y} row ${p.z} column ${p.x}`;
 /** Reads a design into cells. `known`: the game has this block. Everything wrong with how it's drawn is in `problems`. */
 export function readDesign(d: Design, known: (block: string) => boolean): { house: House; problems: string[] } {
   const problems: string[] = [];
-  const house: House = { width: d.width, depth: d.depth, height: d.height, cells: new Map() };
+  // (as it's drawn: a row can be longer than it says)
+  const rows = d.layers.flat();
+  const house: House = {
+    width: rows.reduce((n, row) => Math.max(n, [...row].length), d.width),
+    depth: d.layers.reduce((n, layer) => Math.max(n, layer.length), d.depth),
+    height: Math.max(d.height, d.layers.length),
+    cells: new Map(),
+  };
   for (const [what, n, min, max] of [["width", d.width, MIN_SIDE, MAX_SIDE], ["depth", d.depth, MIN_SIDE, MAX_SIDE], ["height", d.height, MIN_HEIGHT, MAX_HEIGHT]] as const)
     if (n < min || n > max) problems.push(`${what} is ${n}; it must be ${min} to ${max}`);
 
@@ -142,7 +149,11 @@ function outsideAir(house: House): Map<string, string | null> {
   return from;
 }
 
-/** The cells one can stand in inside, walking in by a door that leads outside; `doors`: the ways in. */
+/**
+ * The cells one can stand in inside, walking in by a door that leads outside
+ * (by its ladders too); `doors`:
+ * the ways in.
+ */
 export function walkable(house: House, outside: Map<string, string | null> = outsideAir(house)): { inside: Set<string>; doors: P3[] } {
   const fits = (p: P3): boolean => open(house, p) && open(house, at(p, "up")) && inBox(house, p);
   const ladder = (p: P3): boolean => house.cells.get(key(p))?.block === "ladder";
@@ -175,64 +186,9 @@ export function walkable(house: House, outside: Map<string, string | null> = out
   return { inside, doors };
 }
 
-const LIGHT: Record<string, number> = { torch: 14, wall_torch: 14, lantern: 15 };
-
-/** The light its torches and lanterns give each open cell. */
-export function lightIn(house: House): Map<string, number> {
-  const light = new Map<string, number>();
-  const queue: Array<{ p: P3; n: number }> = [];
-  for (const [k, piece] of house.cells) {
-    const n = LIGHT[kindOf(piece.block)!];
-    if (n) queue.push({ p: cellOf(k), n });
-  }
-  queue.sort((a, b) => b.n - a.n);
-  for (let i = 0; i < queue.length; i++) {
-    const { p, n } = queue[i]!;
-    if ((light.get(key(p)) ?? 0) >= n) continue;
-    light.set(key(p), n);
-    if (n <= 1) continue;
-    for (const s of SIDES) {
-      const to = at(p, s);
-      const piece = house.cells.get(key(to));
-      const kind = piece ? kindOf(piece.block) : null;
-      if (inBox(house, to) && (!piece || (kind !== "cube" && kind !== "pillar" && kind !== "stairs" && kind !== "slab") || piece.block === "glass")) queue.push({ p: to, n: n - 1 });
-    }
-  }
-  return light;
-}
-
-// What a piece needs beside it to stay up
-function unsupported(house: House, p: P3, piece: Piece): string | null {
-  const kind = kindOf(piece.block)!;
-  const full = (side: Side): boolean => {
-    const there = house.cells.get(key(at(p, side)));
-    const k = there ? kindOf(there.block) : null;
-    if (k === "cube" || k === "pillar") return true;
-    if (side === "down") return (k === "slab" || k === "stairs") && there!.half === "top";
-    return false;
-  };
-  if (["torch", "carpet", "pot", "door", "bed"].includes(kind) && !piece.part) {
-    const below = house.cells.get(key(at(p, "down")));
-    if (p.y === 0) return `${piece.block} can't be in the floor layer`;
-    if (!full("down") && !(kind === "carpet" || kind === "pot" ? below : kind === "torch" && below && ["fence", "wall"].includes(kindOf(below.block)!))) return `${piece.block} needs a full block under it`;
-  }
-  if (kind === "wall_torch" || kind === "ladder") {
-    const back = { north: "south", south: "north", east: "west", west: "east" }[piece.facing!] as Dir;
-    if (!full(back)) return `${piece.block} facing ${piece.facing} needs a full block on its ${back} side`;
-  }
-  if (kind === "lantern") {
-    const there = house.cells.get(key(at(p, piece.half === "top" ? "up" : "down")));
-    if (!there || !holds(there.block)) return `lantern needs a block ${piece.half === "top" ? "over" : "under"} it`;
-  }
-  if (kind === "chest") {
-    const over = house.cells.get(key(at(p, "up")));
-    if (over && ["cube", "pillar"].includes(kindOf(over.block)!) && over.block !== "glass") return "chest can't open with a full block on it";
-  }
-  return null;
-}
-
-// Laid in this order: what holds the rest up, then what closes it, then what's in it
-const PHASE: Partial<Record<string, number>> = { door: 1, gate: 1, ladder: 1, trapdoor: 1, bed: 2, chest: 2, barrel: 2, furnace: 2, table: 2, torch: 2, wall_torch: 2, lantern: 2, pot: 3, carpet: 3 };
+// In a layer, laid in this order: what holds the rest up, then what closes
+// it, then what's in it, its lights last
+const PHASE: Partial<Record<string, number>> = { door: 1, gate: 1, trapdoor: 1, bed: 2, chest: 2, barrel: 2, furnace: 2, table: 2, pot: 3, carpet: 3, torch: 3, wall_torch: 3, lantern: 3 };
 export const phaseOf = (piece: Piece): number => PHASE[kindOf(piece.block)!] ?? 0;
 
 /** The way a piece can go in, with these cells filled already (the floor layer stands on the ground), or null. */
@@ -241,79 +197,54 @@ export function wayNow(p: P3, piece: Piece, filled: (p: P3) => boolean): Way | n
 }
 
 /**
- * The order to build it in: each cell with something to go against by then,
- * from the bottom up, going on to the nearest one. `stuck`: those that never
- * have anything to go against.
+ * Its layers in the order they're built, the lowest first, and each one's
+ * cells in theirs: each with something to go against by then, going on to the
+ * nearest one. What has nothing to go against yet (a lantern hanging from the
+ * next layer) goes in with the layer that holds it. `stuck`: what never has
+ * anything to go against.
  */
-export function buildOrder(house: House): { order: string[]; stuck: string[] } {
+export function buildOrder(house: House): { order: string[]; layers: string[][]; stuck: string[] } {
+  type Cell = { k: string; p: P3; piece: Piece };
   const filled = new Set<string>();
   const holding = (p: P3): boolean => p.y < 0 || (filled.has(key(p)) && holds(house.cells.get(key(p))!.block));
-  const order: string[] = [];
-  let todo = [...house.cells].filter(([, piece]) => !piece.part).map(([k, piece]) => ({ k, p: cellOf(k), piece, phase: phaseOf(piece) }));
-  let last: P3 = { x: 0, y: 0, z: 0 };
-  while (todo.length > 0) {
-    let best: (typeof todo)[number] | null = null;
-    let cost = Infinity;
-    for (const c of todo) {
-      const far = Math.abs(c.p.x - last.x) + Math.abs(c.p.z - last.z);
-      const n = c.phase * 100_000 + c.p.y * 1_000 + far;
-      if (n < cost && wayNow(c.p, c.piece, holding)) {
-        best = c;
-        cost = n;
-      }
-    }
-    if (!best) break;
-    filled.add(best.k);
-    order.push(best.k);
-    last = best.p;
-    todo = todo.filter((c) => c !== best);
+  const at: Cell[][] = [];
+  for (const [k, piece] of house.cells) {
+    if (piece.part) continue;
+    const c = { k, p: cellOf(k), piece };
+    (at[c.p.y] ??= []).push(c);
   }
-  return { order, stuck: todo.map((c) => c.k) };
+  const layers: string[][] = [];
+  let waiting: Cell[] = [];
+  let last: P3 = { x: 0, y: 0, z: 0 };
+  for (const cells of Array.from(at, (c) => c ?? [])) {
+    const todo = [...waiting, ...cells].sort((a, b) => phaseOf(a.piece) - phaseOf(b.piece));
+    const layer: string[] = [];
+    for (;;) {
+      let best = -1;
+      let cost = Infinity;
+      for (const [i, c] of todo.entries()) {
+        if (best >= 0 && phaseOf(c.piece) > phaseOf(todo[best]!.piece)) break;
+        const far = Math.abs(c.p.x - last.x) + Math.abs(c.p.z - last.z);
+        if (far < cost && wayNow(c.p, c.piece, holding)) {
+          best = i;
+          cost = far;
+        }
+      }
+      if (best < 0) break;
+      const [c] = todo.splice(best, 1);
+      filled.add(c!.k);
+      layer.push(c!.k);
+      last = c!.p;
+    }
+    layers.push(layer);
+    waiting = todo;
+  }
+  return { order: layers.flat(), layers, stuck: waiting.map((c) => c.k) };
 }
 
-const WINDOWS = 2;
-
-/**
- * Everything wrong with a house as a place to live in and to build, in words
- * the model can act on. `glass`: there's some to be had; without it, fences
- * in the wall do for windows.
- */
-export function lookOver(house: House, glass = true): string[] {
-  const problems: string[] = [];
-  const cells = [...house.cells].map(([k, piece]) => ({ p: cellOf(k), piece, kind: kindOf(piece.block)! }));
-  const count = (...kinds: string[]): number => cells.filter((c) => !c.piece.part && kinds.includes(c.kind)).length;
-  for (const [what, n] of [["a crafting table", count("table")], ["a furnace", count("furnace")], ["a bed", count("bed")], ["a chest", count("chest")]] as const) if (n === 0) problems.push(`It has no ${what.slice(2)}: every house needs ${what}.`);
-  const windows = cells.filter((c) => c.kind === "pane" || c.piece.block === "glass" || (!glass && c.kind === "fence")).length;
-  if (windows < WINDOWS) problems.push(`It has no windows to speak of (${glass ? "glass or glass_pane" : "fences in the walls, as there's no glass"}).`);
-
-  problems.push(...some("Not held up", cells.flatMap(({ p, piece }) => {
-    const why = unsupported(house, p, piece);
-    return why ? [`${why} (${spot(p)})`] : [];
-  })));
-  const { stuck } = buildOrder(house);
-  problems.push(...some("Floating, or with nothing to be placed against", stuck.map((k) => `${house.cells.get(k)!.block} at ${spot(cellOf(k))}`)));
-
-  const outside = outsideAir(house);
-  const { inside, doors } = walkable(house, outside);
-  if (doors.length === 0) problems.push("No way in: it needs a door with its lower half in layer 1, in an outer wall, with two open cells (or the edge of the matrix) on its outer side.");
-  // Furniture the outside air gets to: the way it comes in
-  const furniture = cells.filter((c) => !c.piece.part && ["bed", "chest", "furnace", "table"].includes(c.kind));
-  const leak = furniture.map((c) => [...SIDES.map((s) => key(at(c.p, s)))].find((k) => outside.has(k))).find((k) => k !== undefined);
-  if (leak !== undefined) {
-    const way: string[] = [];
-    for (let k: string | null = leak; k !== null && k !== undefined; k = outside.get(k) ?? null) if (inBox(house, cellOf(k))) way.push(spot(cellOf(k)));
-    problems.push(`It isn't closed: outside air reaches the furniture. The way it comes in (inside to outside): ${way.slice(0, 14).join(" <- ")}. Close the gap in the walls or the roof (every cell of the roof over the rooms must be filled).`);
-  } else if (doors.length > 0) {
-    const unreached = furniture.filter((c) => {
-      const spots = [c.p, ...(c.kind === "bed" ? [at(c.p, c.piece.facing!)] : [])];
-      // (over a corner will do: it's well within reach)
-      return !spots.some((s) => [-1, 0, 1].some((dx) => [-1, 0, 1].some((dz) => [0, -1].some((dy) => inside.has(key({ x: s.x + dx, y: s.y + dy, z: s.z + dz }))))));
-    });
-    problems.push(...some("Can't be walked up to from the door (two open cells high all the way, steps of one block, ladders)", unreached.map((c) => `${c.piece.block} at ${spot(c.p)}`)));
-    const light = lightIn(house);
-    const dark = [...inside].filter((k) => (light.get(k) ?? 0) < 1);
-    problems.push(...some("Dark inside, so mobs would spawn (a torch lights 13 blocks round, not through walls or floors)", dark.map((k) => spot(cellOf(k)))));
-    if (inside.size < 9) problems.push(`There's hardly room to move inside: ${inside.size} cells to stand in.`);
-  }
-  return problems;
+/** The layer it's on, the lowest one with anything still to place (`left`), and what that is; null when there's none. Pure. */
+export function layerNow(layers: string[][], left: string[]): { layer: number; cells: string[] } | null {
+  const missing = new Set(left);
+  const layer = layers.findIndex((cells) => cells.some((k) => missing.has(k)));
+  return layer < 0 ? null : { layer, cells: layers[layer]!.filter((k) => missing.has(k)) };
 }

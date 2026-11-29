@@ -22,9 +22,9 @@ import { gameDay, note, renderDay, rawDays, summaries } from "../planner/diary";
 import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
-import { askForHouse, mayDesign, type Brief, type Plan } from "./architect";
-import { clearScaffolding, groundLeft, itemCarried, keepHouse, makeGround, putIn, stillToPlace, worldOf, type Site } from "./construct";
-import { buildOrder, cellOf, DesignSchema, MAX_SIDE, MIN_SIDE, readDesign, type Design, type House } from "./design";
+import { askForHouse, mayDesign, type Brief } from "./architect";
+import { clearScaffolding, comeDown, groundLeft, itemCarried, keepHouse, makeGround, putIn, stillToPlace, worldOf, type Site } from "./construct";
+import { buildOrder, cellOf, DesignSchema, layerNow, MAX_SIDE, MIN_SIDE, readDesign, type Design, type House } from "./design";
 import { billFor, countPieces } from "./materials";
 import { kindOf, type Piece } from "./pieces";
 import { bestSite, biggestPlot, homeCentre, liveGround, SITE_RANGE } from "./site";
@@ -90,14 +90,15 @@ export function withSwaps(house: House, swaps: Record<string, string>, skipped: 
   return { ...house, cells };
 }
 
-let read: { of: Job; house: House; order: string[] } | null = null;
+let read: { of: Job; house: House; order: string[]; layers: string[][] } | null = null;
 
 /** The house being built, as it's to be now, and the order it's built in. */
-function houseNow(j: Job): { house: House; order: string[] } {
+function houseNow(j: Job): { house: House; order: string[]; layers: string[][] } {
   if (read && read.of.design === j.design && read.of.swaps === j.swaps && read.of.skipped === j.skipped) return read;
   const { house: drawn } = readDesign(j.design as Design, knownToGame);
   const house = withSwaps(drawn, j.swaps, j.skipped);
-  read = { of: j, house, order: buildOrder(house).order };
+  const { order, layers } = buildOrder(house);
+  read = { of: j, house, order, layers };
   return read;
 }
 
@@ -218,31 +219,47 @@ async function askForOne(): Promise<void> {
   console.log(`Building: ground for up to ${brief.plot} by ${brief.plot}; ${brief.biome}, near ${brief.nearBiomes.join(", ") || "nothing else"}; finds ${JSON.stringify([...brief.supplies.finds])}.`);
   report(`My chests are ${Math.round(chestsFull() * 100)}% full: time to build a house! I'm having one designed for what I've got.`);
   asking = true;
-  void askForHouse(brief, knownToGame, recipes(wood))
-    .then((plan) => start(plan, wood))
+  void askForHouse(brief)
+    .then((design) => designed(design, wood))
     .catch((error: Error) => console.error(`Building: asking for a house failed: ${error.message}`))
     .finally(() => (asking = false));
 }
 
-/** Takes the house on: its place picked for its size, and kept. */
-async function start(plan: Plan | null, wood: string): Promise<void> {
-  if (!plan) return report("I didn't get a house design I can build. I'll ask again tomorrow.");
-  const { design, house } = plan;
+/** A design kept (it's paid for: a restart doesn't lose it), and begun. */
+async function designed(design: Design | null, wood: string): Promise<void> {
+  if (!design) return report("I didn't get a house design. I'll ask again tomorrow.");
+  await updateMemory({ houseDesign: { design: design as unknown as Record<string, unknown>, wood } });
+  await begin();
+}
+
+let noPlace = 0;
+
+/** Takes the house it has a design for on: its place picked for its size, and kept. */
+async function begin(): Promise<void> {
+  const waiting = getMemory().houseDesign;
+  const read = DesignSchema.safeParse(waiting?.design);
+  if (!waiting || !read.success) return void (await updateMemory({ houseDesign: undefined }));
+  const design = read.data;
+  const { house, problems } = readDesign(design, knownToGame);
+  if (problems.length > 0) console.log(`Building: read "${design.name}" as well as it can be: ${problems.join("; ")}.`);
+  const { wood } = waiting;
   const home = await homeCentre();
   const site = home && bestSite(house.width, house.depth, home, SITE_RANGE, liveGround(home));
   if (!site) {
-    // (out of sight of its home by now: the design is kept for when it's back)
-    waitingPlan = { plan, wood };
-    return;
+    // (out of sight of its home by now: when it's back; not over and over)
+    if (++noPlace < TRIES) return;
+    noPlace = 0;
+    report("There's no ground near my home any more for the house I had designed.");
+    return void (await updateMemory({ houseDesign: undefined }));
   }
-  waitingPlan = null;
-  await updateMemory({ building: { design: design as unknown as Record<string, unknown>, site, wood, day: gameDay(), swaps: {}, skipped: [], short: {} } });
+  noPlace = 0;
+  await updateMemory({ houseDesign: undefined, building: { design: design as unknown as Record<string, unknown>, site, wood, day: gameDay(), swaps: {}, skipped: [], short: {} } });
   protectHouses();
-  report(`I'm going to build "${design.name}": ${house.width} by ${house.depth} and ${house.height} high, ${plan.order.length} blocks, at ${site.x}, ${site.y}, ${site.z}. ${design.description}`);
+  const { order, layers, stuck } = buildOrder(house);
+  if (stuck.length > 0) console.log(`Building: nothing to place these against: ${stuck.join("; ")}.`);
+  report(`I'm going to build "${design.name}": ${house.width} by ${house.depth} and ${house.height} high, ${order.length} blocks in ${layers.length} layers, at ${site.x}, ${site.y}, ${site.z}. ${design.description}`);
   await note(`Started building a house, "${design.name}" (${house.width} by ${house.depth}), at ${site.x}, ${site.y}, ${site.z}.`);
 }
-
-let waitingPlan: { plan: Plan; wood: string } | null = null;
 
 // --- Building it ------------------------------------------------------------------------
 
@@ -251,13 +268,14 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
   if (!basicsFine() || asking) return null;
   const j = job();
   if (j) return task(`${String(j.design["name"])}`, shift, goOn);
-  if (waitingPlan) {
-    const { plan, wood } = waitingPlan;
+  if (getMemory().houseDesign)
     return task("picking the place for my house", async () => {
       const home = await comeHome();
-      if (home.ok && !isCommandCancelled()) await start(plan, wood);
+      if (!home.ok || isCommandCancelled()) return;
+      const top = await homeCentre();
+      if (top) await goTo(new pf.goals.GoalNear(top.x, top.y, top.z, 2));
+      if (!isCommandCancelled()) await begin();
     }, goOn);
-  }
   if (!timeToBuild(chestsFull(), gameDay(), getMemory().houseDays ?? {}) || !mayDesign()) return null;
   return task("looking for a place for a house", askForOne, goOn);
 }
@@ -267,8 +285,10 @@ function task(what: string, run: () => Promise<void>, goOn: () => boolean): Task
 }
 
 // The slots of its bag a load may take, and the pieces in one
-const LOAD_SLOTS = 9;
-const LOAD_PIECES = 256;
+const LOAD_SLOTS = 16;
+const LOAD_PIECES = 512;
+// Left free for what the crafts are made of
+const CRAFT_SLOTS = 4;
 // Blocks for scaffolding and filling up the ground
 const SCAFFOLD = 64;
 
@@ -293,6 +313,10 @@ const stack = (item: string): number => (item === "bed" ? 1 : bot.registry.items
 const TRIES = 3;
 // (and a craft that only breaks off, with all it takes in its bag)
 const CRAFT_TRIES = 8;
+// This many in a row it can't reach: it goes on from elsewhere
+const STUCK_AFTER = 5;
+// More than this are never left out at once
+const MOST_LEFT_OUT = 24;
 const failedIn = new Map<string, number>(); // by cell, for pieces that wouldn't go in
 
 async function shift(): Promise<void> {
@@ -313,66 +337,97 @@ async function shift(): Promise<void> {
     if (moved > 0) chatter(`Made the ground ready for my house: ${moved} blocks moved.`, "building");
   }
 
+  // Layer by layer: all its blocks are crafted, then all of them placed, and
+  // only then comes the next one
   const without = new Set<string>(); // can't be had this shift
   let placed = 0;
+  let on = -1;
   while (goOn()) {
     const now = job();
     if (!now) return;
-    const { house, order } = houseNow(now);
-    const todo = stillToPlace(now.site, house, order);
-    if (todo === null) {
+    const { house, order, layers } = houseNow(now);
+    const all = stillToPlace(now.site, house, order);
+    if (all === null) {
       if (!(await goThere(now.site, house))) return;
       continue;
     }
-    if (todo.length === 0) return finish(now, house);
+    const at = layerNow(layers, all);
+    if (!at) return finish(now, house);
+    if (at.layer !== on) {
+      on = at.layer;
+      chatter(`Layer ${on + 1} of ${layers.length}: ${at.cells.length} blocks to craft and place.`, "building");
+    }
 
-    // What it has goes in first
-    const before = placed;
-    for (const k of todo) {
+    // Crafting
+    const next = at.cells.filter((k) => (failedIn.get(k) ?? 0) < TRIES).map((k) => house.cells.get(k)!);
+    const slots = Math.max(1, Math.min(LOAD_SLOTS, bot.inventory.emptySlotCount() - CRAFT_SLOTS));
+    const load = nextLoad(next, slots, without, stack);
+    const has = (item: string): number => (item === "bed" ? (itemCarried({ block: "white_bed" }) ? 1 : 0) : carried(item));
+    const missing = [...load].filter(([item, n]) => has(item) < (item === "bed" ? 1 : n)).map(([item]) => item);
+    if (missing.length > 0) {
+      if (!(await down(now.site, house))) break;
+      // Room for it
+      if (bot.inventory.emptySlotCount() < LOAD_SLOTS) {
+        const { putAwayHaul } = await import("../skills/homeChores");
+        await putAwayHaul([...countPieces(next).keys()]);
+        if (!goOn()) break;
+      }
+      const had = new Map(missing.map((item) => [item, has(item)]));
+      // (all of it together: what one is made of may be wanted for itself)
+      const got = await bring(load, now.wood);
       if (!goOn()) break;
+      for (const item of got.waiting) without.add(item);
+      for (const item of missing) {
+        if (has(item) >= (item === "bed" ? 1 : load.get(item)!)) continue;
+        // Some of it, if not all: it can be had (a big load is often a few short)
+        if (has(item) > had.get(item)!) continue;
+        without.add(item);
+        const why = got.short.get(item);
+        if (why !== undefined) await cameShort(item, why, got.uncrafted.has(item) ? CRAFT_TRIES : TRIES);
+      }
+      // Had after all: whatever went wrong before doesn't count any more
+      await saveJob({ short: Object.fromEntries(Object.entries(job()?.short ?? {}).filter(([item]) => !missing.includes(item) || without.has(item))) });
+      if (!(await goThere(now.site, house))) break;
+      continue;
+    }
+
+    // Placing
+    const before = placed;
+    let outOfReach = 0; // in a row: it's stuck somewhere
+    for (const k of at.cells) {
+      if (!goOn() || outOfReach >= STUCK_AFTER) break;
       if (!itemCarried(house.cells.get(k)!) || (failedIn.get(k) ?? 0) >= TRIES) continue;
       const put = await putIn(now.site, house, k);
       if (put.ok) {
         placed++;
+        outOfReach = 0;
         failedIn.delete(k);
       } else if (wasStopped(put)) break;
       // (nothing to go against yet: its turn comes)
       else if (put.reason !== "no_support" && put.reason !== "missing_items") {
         failedIn.set(k, (failedIn.get(k) ?? 0) + 1);
+        outOfReach = put.reason === "unreachable" || put.reason === "timeout" ? outOfReach + 1 : 0;
         console.log(`Building: ${house.cells.get(k)!.block} at ${worldOf(now.site, cellOf(k))} isn't in: ${describeFailure(put)}.`);
       }
     }
-    if (!goOn()) break;
-    const left = stillToPlace(now.site, house, order);
-    if (left === null || left.length === 0) continue;
-    const gaveUp = left.filter((k) => (failedIn.get(k) ?? 0) >= TRIES);
-    const next = left.filter((k) => !gaveUp.includes(k)).map((k) => house.cells.get(k)!);
-    const load = nextLoad(next, Math.min(LOAD_SLOTS, bot.inventory.emptySlotCount()), without, stack);
-    const missing = new Map([...load].filter(([item, n]) => (item === "bed" ? !itemCarried({ block: "white_bed" }) : carried(item) < n)));
-    if (missing.size === 0) {
-      if (placed > before) continue;
-      // Nothing more to bring and nothing more goes in
-      if (load.size > 0 || next.length === 0) await giveUp(now, left);
-      break;
-    }
-    // Room for it
-    if (bot.inventory.emptySlotCount() < LOAD_SLOTS) {
-      const { putAwayHaul } = await import("../skills/homeChores");
-      await putAwayHaul([...countPieces(next).keys()]);
-      if (!goOn()) break;
-    }
-    const got = await bring(missing, now.wood);
-    if (!goOn()) break;
-    for (const item of got.waiting) without.add(item);
-    for (const [item, why] of got.short) {
-      without.add(item);
-      await cameShort(item, why, got.uncrafted.has(item) ? CRAFT_TRIES : TRIES);
-    }
-    // Had after all: whatever went wrong before doesn't count any more
-    await saveJob({ short: Object.fromEntries(Object.entries(job()?.short ?? {}).filter(([item]) => !missing.has(item) || without.has(item))) });
-    if (!(await goThere(now.site, house))) break;
+    if (placed > before || !goOn()) continue;
+    // Nothing more to bring and nothing more goes in
+    if (!(await down(now.site, house))) break;
+    if (load.size > 0 || next.length === 0) await giveUp(now, at.cells);
+    break;
   }
+  // Not left up there for what comes next
+  const j2 = job();
+  if (j2 && !isCommandCancelled()) await comeDown(j2.site, houseNow(j2).house);
   await afterShift(placed);
+}
+
+/** Down from its house. Stuck up there, nothing can be had or reached, and none of it is wrong with the house. */
+async function down(site: Site, house: House): Promise<boolean> {
+  if (await comeDown(site, house)) return true;
+  if (!isCommandCancelled()) console.log(`Building: I can't get down from ${bot.entity.position.floored()}.`);
+  failedIn.clear();
+  return false;
 }
 
 /** Walks up to its house (by its edge nearest to where it is). */
@@ -410,6 +465,11 @@ async function giveUp(j: Job, left: string[]): Promise<void> {
   for (const k of left) failedIn.set(k, (failedIn.get(k) ?? 0) + 1);
   const out = left.filter((k) => (failedIn.get(k) ?? 0) > TRIES);
   if (out.length === 0) return;
+  // So many at once isn't about them: all of it is tried again
+  if (out.length > MOST_LEFT_OUT) {
+    console.log(`Building: ${out.length} pieces won't go in, too many to leave out; trying them all again.`);
+    return failedIn.clear();
+  }
   const { house } = houseNow(j);
   console.log(`Building: leaving out ${out.map((k) => `${house.cells.get(k)!.block} at ${worldOf(j.site, cellOf(k))}`).join("; ")}.`);
   for (const k of out) failedIn.delete(k);

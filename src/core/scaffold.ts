@@ -39,6 +39,23 @@ export function recordScaffold(p: { x: number; y: number; z: number }, name: str
   saveSoon();
 }
 
+// How long after a placement that failed the block can still turn up
+const LATE_MS = 1_500;
+
+/**
+ * A walk's placement that was said to have failed: the server's answer can
+ * come late, with the block in after all. It's recorded then, or nothing
+ * would ever take it down. `before`: what was there; `held`: what it was
+ * placing. True when it went in.
+ */
+export async function recordIfItWentIn(p: { x: number; y: number; z: number }, before: string | undefined, held: string | undefined, waitMs = LATE_MS): Promise<boolean> {
+  await new Promise((r) => setTimeout(r, waitMs));
+  const now = bot.blockAt?.(new Vec3(p.x, p.y, p.z))?.name;
+  if (!held || now !== held || before === held || isOwnScaffold(p)) return false;
+  recordScaffold(p, now);
+  return true;
+}
+
 // Remembered in the world's memory, so a restart still knows which blocks are
 // its scaffolding (a block left in its tunnel before a restart stayed there)
 let saveTimer: ReturnType<typeof setTimeout> | null = null;

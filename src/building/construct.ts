@@ -16,7 +16,7 @@ import { isOwnScaffold, ownScaffolds } from "../core/scaffold";
 import { isCommandCancelled } from "../core/commandContext";
 import { pickupNearbyItems } from "../actions/pickup";
 import { takeDownScaffolding } from "../actions/scaffolding";
-import { cellOf, type House } from "./design";
+import { cellOf, walkable, type House } from "./design";
 import { at, flowerOf, holds, isPiece, itemOf, key, kindOf, OFFSET, otherCell, waysToPlace, type P3, type Piece, type Side } from "./pieces";
 
 /** Where a house stands: its north-west corner, at the level of its floor. */
@@ -83,6 +83,109 @@ class WithinReach extends pf.goals.Goal {
 // Up and over what it's building: pillars where there's no way up
 const CLIMBING = { allow1by1towers: true };
 
+// Nothing put down on the way, nothing dug but its own scaffolding
+const AS_IT_STANDS = { allow1by1towers: false, scafoldingBlocks: [] as number[], digCost: 100 };
+// This much higher or lower is a block or two of climbing; more is a way by its stairs
+const SAME_LEVEL = 4;
+const spotsIn = new WeakMap<House, P3[]>();
+
+/** Where one can stand in a house now, as far as it's built, in the world. */
+function standsIn(site: Site, house: House): Vec3[] {
+  let cells = spotsIn.get(house);
+  if (!cells) spotsIn.set(house, (cells = [...walkable(house).inside].map(cellOf)));
+  const is = (p: Vec3, box: string): boolean => knownBlock(p)?.boundingBox === box;
+  return cells.map((c) => worldOf(site, c)).filter((p) => is(p, "empty") && is(p.offset(0, 1, 0), "empty") && is(p.offset(0, -1, 0), "block"));
+}
+
+// Looking for a way there isn't takes long: not again for every block
+const NO_WAY_MS = 30_000;
+let noWayUntil = 0;
+
+const across = (a: P3, b: P3): number => Math.hypot(a.x - b.x, a.z - b.z);
+
+/**
+ * To the level of `target` by the house's own floors and stairs, with
+ * nothing put down. Its walks think nothing of a pillar up the outside for
+ * every load: they run out of blocks up there, with no way down.
+ */
+export async function toLevel(site: Site, house: House, target: Vec3): Promise<void> {
+  if (Math.abs(bot.entity.position.y - target.y) <= SAME_LEVEL || Date.now() < noWayUntil) return;
+  const spots = standsIn(site, house)
+    .filter((p) => p.y >= target.y - SAME_LEVEL && p.y <= target.y + 1)
+    .sort((a, b) => b.y - a.y || across(a, target) - across(b, target));
+  // The highest floor there is for it, its nearest spot
+  const [best] = spots;
+  if (!best) return;
+  const there = await pathing.withRules(AS_IT_STANDS, () => goTo(new pf.goals.GoalNear(best.x, best.y, best.z, 1)));
+  if (!there.ok && !wasStopped(there)) noWayUntil = Date.now() + NO_WAY_MS;
+}
+
+/** Down on the ground by a house, or on its ground floor. */
+class OnTheGround extends pf.goals.Goal {
+  constructor(private readonly top: number) {
+    super();
+  }
+  override heuristic(node: P3): number {
+    return Math.max(0, node.y - this.top);
+  }
+  override isEnd(node: P3): boolean {
+    return node.y <= this.top;
+  }
+}
+
+/**
+ * Down from a house it builds, before it goes for more: by its stairs, else
+ * any way it can make, else in through its own wall beside it (what comes
+ * out of it goes back in as it builds on). False when it's stuck up there.
+ */
+export async function comeDown(site: Site, house: House): Promise<boolean> {
+  const top = site.y + 2;
+  const goal = (): pf.goals.Goal => new OnTheGround(top) as unknown as pf.goals.Goal;
+  const down = async (): Promise<boolean> =>
+    bot.entity.position.y < top + 1 || (await pathing.withRules(AS_IT_STANDS, () => goTo(goal()))).ok || (await pathing.withRules(CLIMBING, () => goTo(goal()))).ok;
+  if (await down()) return true;
+  if (isCommandCancelled()) return false;
+  // Straight into the nearest room at its level, a few blocks of wall off
+  const feet = bot.entity.position.floored();
+  const rooms = standsIn(site, house)
+    .filter((p) => p.y === feet.y && (p.x === feet.x) !== (p.z === feet.z) && across(p, feet) <= SAME_LEVEL)
+    .sort((a, b) => across(a, feet) - across(b, feet));
+  for (const room of rooms.slice(0, 2)) {
+    const step = new Vec3(Math.sign(room.x - feet.x), 0, Math.sign(room.z - feet.z));
+    for (let c = feet.plus(step); !c.equals(room); c = c.plus(step))
+      for (const p of [c.offset(0, 1, 0), c]) if (knownBlock(p)?.boundingBox === "block") await breakBlock(p, { allowWithoutHarvest: true });
+    console.log(`Building: no way down from ${feet}; in through the wall to ${room}.`);
+    if ((await pathing.withRules(AS_IT_STANDS, () => goTo(new pf.goals.GoalBlock(room.x, room.y, room.z)))).ok && (await down())) return true;
+    if (isCommandCancelled()) return false;
+  }
+  // On a roof with no way in: down through it into the room below
+  for (const top of [feet, ...AROUND.map((d) => feet.plus(d))].map((p) => p.offset(0, -1, 0))) {
+    const drop = roomUnder(top);
+    if (drop === null || (bot.health ?? 20) < SAFE_TO_DROP || isCommandCancelled()) continue;
+    console.log(`Building: no way down from ${feet}; down through ${top}.`);
+    if (!(await breakBlock(top, { allowWithoutHarvest: true })).ok) continue;
+    await pathing.withRules({ ...AS_IT_STANDS, maxDropDown: drop }, () => goTo(new pf.goals.GoalBlock(top.x, top.y - drop + 1, top.z)));
+    if (bot.entity.position.y < feet.y - 1) return down();
+  }
+  return false;
+}
+
+const AROUND = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
+// A drop into a room: this far at most (a fall of 6 costs 3 health), with this much health
+const MOST_DROP = 6;
+const SAFE_TO_DROP = 12;
+
+/** How far down it is from standing on the block at `p`, through it, to the floor of a room under it; null when there's none near. */
+function roomUnder(p: Vec3): number | null {
+  if (knownBlock(p)?.boundingBox !== "block" || knownBlock(p.offset(0, 1, 0))?.boundingBox !== "empty") return null;
+  for (let d = 1; d <= MOST_DROP; d++) {
+    const b = knownBlock(p.offset(0, -d, 0));
+    if (!b || /water|lava/.test(b.name)) return null;
+    if (b.boundingBox === "block") return d > 2 ? d : null;
+  }
+  return null;
+}
+
 /** Walks to where it can reach `target` (and `near`, what it clicks on) without standing in `clear`. */
 async function within(target: Vec3, near: Vec3 = target, clear: Vec3[] = []): Promise<ActionResult> {
   const goal = new WithinReach(target, near, clear);
@@ -123,6 +226,7 @@ export async function putIn(site: Site, house: House, k: string): Promise<Action
   if (piece.block.startsWith("potted_") && knownBlock(target)?.name === "flower_pot") return potFlower(target, piece);
   const item = itemCarried(piece);
   if (!item) return fail("missing_items", `no ${itemOf(piece.block)}`, itemOf(piece.block));
+  await toLevel(site, house, target);
   if (stateNow(site, k, piece) === "clear") {
     const cleared = await clearAt(target);
     if (!cleared.ok) return cleared;
@@ -264,6 +368,7 @@ export async function makeGround(site: Site, house: House, goOn: () => boolean):
   };
   for (const p of near(work.empty)) {
     if (!goOn()) return moved;
+    await toLevel(site, house, worldOf(site, p));
     if ((await clearAt(worldOf(site, p))).ok) moved++;
   }
   for (const p of near(work.fill)) {
@@ -305,6 +410,7 @@ export async function clearScaffolding(site: Site, house: House, goOn: () => boo
       if (!isOwnScaffold(p)) continue;
       // (not the one it stands on: that goes when it climbs down)
       if (p.equals(bot.entity.position.floored().offset(0, -1, 0))) continue;
+      await toLevel(site, house, p);
       if ((await clearAt(p)).ok) down++;
     }
     down += await takeDownScaffolding();

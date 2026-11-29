@@ -120,3 +120,65 @@ test("a pillar 4 or more over its foot is out of reach from the ground; a short 
   expect(tooTallFromGround(pillarCells(0, 0, 64, 67))).toBe(false);
   expect(tooTallFromGround([])).toBe(false);
 });
+
+test("high up on a walkway of its own it takes none of it down: it would fall, or be left on its last block", async () => {
+  // A walkway 10 over the grass, no pillar under it
+  changed.clear();
+  for (let x = 0; x <= 4; x++) {
+    changed.set(key({ x, y: 74, z: 0 }), "cobblestone");
+    scaffold.recordScaffold({ x, y: 74, z: 0 });
+  }
+  fake.entity.position = new Vec3(2.5, 75, 0.5);
+  expect(await takeDownScaffolding()).toBe(0);
+  expect(dug).toEqual([]);
+  // Low down it's no harm
+  changed.clear();
+  scaffold.clearScaffolds();
+  for (let x = 0; x <= 2; x++) {
+    changed.set(key({ x, y: 66, z: 0 }), "cobblestone");
+    scaffold.recordScaffold({ x, y: 66, z: 0 });
+  }
+  fake.entity.position = new Vec3(1.5, 67, 0.5);
+  expect(await takeDownScaffolding()).toBe(3);
+});
+
+test("down its own pillar it stops where the pillar ends high up in the air", async () => {
+  for (let y = 66; y <= 69; y++) scaffold.recordScaffold({ x: 0, y, z: 0 });
+  for (let y = 64; y <= 69; y++) changed.delete(key({ x: 0, y, z: 0 }));
+  for (let y = 68; y <= 69; y++) changed.set(key({ x: 0, y, z: 0 }), "cobblestone");
+  expect(await takeDownScaffolding()).toBe(1);
+  expect(dug).toEqual(["0,69,0"]);
+});
+
+test("a doorway is walked straight into, never at a slant", () => {
+  fake.entity.position = new Vec3(6.5, 64, 6.5);
+  const moves = safeMovements(fake);
+  const into = (from: [number, number]): boolean =>
+    moves.getNeighbors(new Move(from[0], 64, from[1], 0, 0)).some((m: any) => m.x === 5 && m.z === 5 && m.y === 64);
+  expect([into([6, 6]), into([6, 5])]).toEqual([true, true]);
+  changed.set(key({ x: 5, y: 64, z: 5 }), "oak_door");
+  changed.set(key({ x: 5, y: 65, z: 5 }), "oak_door");
+  expect([into([6, 6]), into([4, 6]), into([6, 4])]).toEqual([false, false, false]);
+  expect([into([6, 5]), into([5, 6])]).toEqual([true, true]);
+  // Nor out of one, or past its corner
+  const from = (x: number, z: number): string[] => moves.getNeighbors(new Move(x, 64, z, 0, 0)).map((m: any) => `${m.x},${m.z}`);
+  expect(from(5, 5)).toContain("6,5");
+  expect(from(5, 5)).not.toContain("6,6");
+  expect(from(5, 4)).not.toContain("4,5");
+  expect(from(7, 7)).toContain("8,8");
+});
+
+test("a block a walk put down that turns up late, after the placement failed, is its scaffolding too", async () => {
+  const spot = new Vec3(3, 64, 3);
+  // Never went in, or something else is there, or it was there before
+  expect(await scaffold.recordIfItWentIn(spot, "air", "cobblestone", 1)).toBe(false);
+  changed.set(key(spot), "dirt");
+  expect(await scaffold.recordIfItWentIn(spot, "air", "cobblestone", 1)).toBe(false);
+  changed.set(key(spot), "cobblestone");
+  expect(await scaffold.recordIfItWentIn(spot, "cobblestone", "cobblestone", 1)).toBe(false);
+  expect(scaffold.isOwnScaffold(spot)).toBe(false);
+  // In after all
+  expect(await scaffold.recordIfItWentIn(spot, "air", "cobblestone", 1)).toBe(true);
+  expect(scaffold.isOwnScaffold(spot)).toBe(true);
+});
+

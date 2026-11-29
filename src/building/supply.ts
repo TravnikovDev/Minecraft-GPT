@@ -16,6 +16,7 @@ import { knownAnimals } from "../actions/hunting";
 import { ownChest, storedNear, takeItems } from "../actions/storage";
 import { acquire } from "../skills/acquire";
 import { shelter } from "../skills/capabilities";
+import { myMine } from "../skills/mine";
 import { liveWorld } from "../skills/world";
 import { billFor, recipesOf, type RecipeOf, type Supplies } from "./materials";
 import { kindOf } from "./pieces";
@@ -63,20 +64,20 @@ export function offered(all: Map<string, number>, isLog: (name: string) => boole
 }
 
 const SIGHT = 64;
-// Sand and clay (a river's, a beach's) are worth a longer walk
-const FAR_SIGHT = 160;
 const MOST_LOGS = 128;
 const FLOWERS = ["dandelion", "poppy", "blue_orchid", "allium", "azure_bluet", "red_tulip", "orange_tulip", "white_tulip", "pink_tulip", "oxeye_daisy", "cornflower", "lily_of_the_valley"];
+// Coal it mines for a house, at most
+const MINED_COAL = 48;
 /** Smelts for a house, at most (its one furnace does about 360 an hour). */
 const MOST_SMELTS = 128;
 
 /** What can be found round where it stands, and how much of it. */
 function findsHere(): Map<string, number> {
   const out = new Map<string, number>();
-  const count = (names: string[], most: number, range = SIGHT): Map<string, number> => {
+  const count = (names: string[], most: number): Map<string, number> => {
     const ids = names.map((n) => bot.registry.blocksByName[n]?.id).filter((id): id is number => id !== undefined);
     const seen = new Map<string, number>();
-    for (const p of bot.findBlocks({ matching: ids, maxDistance: range, count: most })) tally(seen, bot.blockAt(p)?.name ?? "", 1);
+    for (const p of bot.findBlocks({ matching: ids, maxDistance: SIGHT, count: most })) tally(seen, bot.blockAt(p)?.name ?? "", 1);
     return seen;
   };
   const home = shelter();
@@ -88,9 +89,11 @@ function findsHere(): Map<string, number> {
   // (not every tree can be got to, and there are more further on)
   for (const [name, n] of logs) if (n >= 12) out.set(name, Math.min(MOST_LOGS, n));
   for (const [name, n] of count(FLOWERS, 200)) if (n >= 2) out.set(name, Math.min(12, n));
-  for (const [name, n] of count(["sand"], 120, FAR_SIGHT)) if (n >= 8) out.set(name, Math.min(48, Math.floor(n * 0.6)));
-  for (const [, n] of count(["clay"], 40, FAR_SIGHT)) out.set("clay_ball", Math.min(24, n * 4));
+  for (const [name, n] of count(["sand"], 120)) if (n >= 8) out.set(name, Math.min(48, Math.floor(n * 0.6)));
+  for (const [, n] of count(["clay"], 40)) out.set("clay_ball", Math.min(24, n * 4));
   if (knownAnimals().some((a) => a.name === "sheep")) out.set("wool", 3);
+  // For its torches (a big house takes a lot of them)
+  if (myMine()) out.set("coal", MINED_COAL);
   return out;
 }
 
@@ -103,8 +106,8 @@ export function suppliesNow(): { supplies: Supplies; far: Map<string, number>; w
   const woods = [...new Set([...stock.keys(), ...finds.keys()])].filter((n) => /^[a-z_]+_log$/.test(n));
   const most = (n: string): number => (stock.get(n) ?? 0) + (finds.get(n) ?? 0);
   const wood = (woods.sort((a, b) => most(b) - most(a))[0] ?? "oak_log").replace(/_log$/, "");
-  // A coal smelts 8
-  const smelts = Math.min(MOST_SMELTS, 8 * (stock.get("coal") ?? 0));
+  // A coal smelts 8 (half of what it mines is for torches)
+  const smelts = Math.min(MOST_SMELTS, 8 * ((stock.get("coal") ?? 0) + Math.floor((finds.get("coal") ?? 0) / 2)));
   return { supplies: { stock, finds, smelts }, far, wood };
 }
 
@@ -113,6 +116,9 @@ export const recipes = (wood: string): RecipeOf => recipesOf(bot.registry as unk
 // --- A load of materials ---------------------------------------------------------------
 
 const HOME_CHESTS = 96;
+// A few more than a load takes: a craft makes a whole batch each time, and
+// what one took too many of, the next was short of
+const spare = (item: string): number => (/_log$/.test(item) ? 2 : /^(cobblestone|cobbled_deepslate|stone|andesite|diorite|granite|tuff)$/.test(item) ? 8 : 0);
 // This many go through the furnace while it waits; more are made in the background
 const SMELT_HERE = 16;
 
@@ -142,15 +148,6 @@ async function gather(item: string, n: number): Promise<string | null> {
     await (await import("../skills/mine")).upFromTheMine();
     const { collectBlock } = await import("../actions/collectBlock");
     const block = item === "clay_ball" ? "clay" : item;
-    // None near: to the nearest it can see from here first
-    const id = bot.registry.blocksByName[block]!.id;
-    const [spot] = bot.findBlocks({ matching: id, maxDistance: FAR_SIGHT, count: 1 });
-    if (spot && spot.distanceTo(bot.entity.position) > SIGHT) {
-      const { goToKnown } = await import("../actions/goToKnown");
-      console.log(`Building: going to the ${item.replace(/_/g, " ")} at ${spot}.`);
-      const there = await goToKnown(spot);
-      if (!there.ok) return describeFailure(there);
-    }
     await collectBlock(block, block === "clay" ? Math.ceil(short() / 4) : short(), SIGHT);
   } else {
     const got = await acquire(item, carried(item) + short(), liveWorld);
@@ -214,7 +211,7 @@ export async function bring(wanted: Map<string, number>, wood: string): Promise<
   const bill = billFor(todo, recipeOf, stock);
   for (const [item, n] of bill.uses) {
     if (isCommandCancelled()) return load;
-    if (carried(item) < n) await fromChests(item, n - carried(item), HOME_CHESTS);
+    if (carried(item) < n) await fromChests(item, n - carried(item) + spare(item), HOME_CHESTS);
   }
 
   await settle();

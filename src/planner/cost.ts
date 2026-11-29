@@ -13,6 +13,7 @@ import { LLM_MONTHLY_CAP_USD } from "../config/env";
 const PRICES: Record<string, { input: number; output: number }> = {
   "gpt-6-luna": { input: 0.1, output: 0.5 },
   "gpt-6.1-terra": { input: 1, output: 5 },
+  "gpt-6.2-sol": { input: 2, output: 10 },
 };
 // An unknown model is priced high, so the cap errs on the safe side
 const UNKNOWN_PRICE = { input: 2, output: 8 };
