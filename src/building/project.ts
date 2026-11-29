@@ -9,7 +9,7 @@
 
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
-import { Bucket, type TaskSpec } from "../core/arbiter";
+import { Bucket, pendingTasks, type TaskSpec } from "../core/arbiter";
 import { isCommandCancelled } from "../core/commandContext";
 import { chatter, report } from "../core/narrator";
 import { carried, goTo, knownBlock } from "../core/primitives";
@@ -297,8 +297,11 @@ let inShift = false;
  */
 export const buildingFirst = (): boolean => job() !== null && !stalled;
 
-/** True during a shift on its house: its harvest waits until the layer it's on is done. */
-export const inAShift = (): boolean => inShift;
+/**
+ * True during a shift on its house, also one cut off that waits to go on
+ * (its owner called it): its harvest waits until the layer it's on is done.
+ */
+export const inAShift = (): boolean => inShift || (job() !== null && pendingTasks().some((t) => t.name.startsWith(BUILD_PREFIX)));
 
 /** A shift, and whether it got anything done (one cut off says nothing about that). */
 async function shift(): Promise<void> {

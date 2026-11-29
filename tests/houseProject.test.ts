@@ -590,6 +590,14 @@ test("its harvest goes between two layers, never in the middle of one", async ()
   A.propose(B.buildingTask(() => true));
   for (let i = 0; i < 200 && !log.slice(-1)[0]?.startsWith("bring"); i++) await sleep(5);
   expect(B.inAShift()).toBe(true);
+  // Called away in the middle of it: the same while it waits to go on
+  let calledAway = true;
+  A.propose({ name: "goToPlayer", bucket: A.Bucket.Owner, run: async () => { while (calledAway) await sleep(2); } });
+  for (let i = 0; i < 200 && A.currentTask()?.name !== "goToPlayer"; i++) await sleep(5);
+  expect([A.currentTask()?.name, B.inAShift()]).toEqual(["goToPlayer", true]);
+  calledAway = false;
+  for (let i = 0; i < 200 && A.currentTask()?.name !== "building: Test House"; i++) await sleep(5);
+  expect(B.inAShift()).toBe(true);
   await A.stopAll("test");
   await settle();
   expect(B.inAShift()).toBe(false);
