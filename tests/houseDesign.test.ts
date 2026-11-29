@@ -238,6 +238,10 @@ test("it's only in when it's the right way round; any bed will do", () => {
 
 const recipeOf = M.recipesOf(registry, "acacia");
 
+test("one barrel is counted with all the planks its slabs take", () => {
+  expect([...M.billFor(new Map([["barrel", 1]]), recipeOf, new Map()).raw]).toEqual([["acacia_log", 3]]);
+});
+
 test("carpets are made of wool of their own colour, never by dyeing others", () => {
   expect(recipeOf("white_carpet")).toEqual({ makes: 3, takes: { white_wool: 2 } });
   expect([...M.billFor(new Map([["white_carpet", 7]]), recipeOf, new Map()).raw]).toEqual([["white_wool", 6]]);
