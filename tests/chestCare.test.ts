@@ -211,6 +211,33 @@ test("what's over goes outside, part stacks together, whole slots come free, and
   expect(thrown).toEqual([]);
 });
 
+test("with its bag nearly full it goes in rounds, putting away what now fits; all that's too many goes, and nothing is lost", async () => {
+  chests = {
+    "1,64,1": [...stacks("andesite", 6), ...stacks("cobblestone", 21)],
+    "3,64,1": [...stacks("wheat_seeds", 5), ...stacks("cobbled_deepslate", 22)],
+  };
+  await remember();
+  // 2 slots free, and 4 stacks (beyond the 2 it keeps) that don't fit anywhere
+  bag = [...stacks("cobblestone", 6), ...Array.from({ length: 28 }, () => slot("iron_pickaxe", 1))];
+  const before = everything();
+  await care.careForChests();
+  expect(everything()).toEqual(before);
+  expect(thrownAway()).toEqual({ andesite: 256, wheat_seeds: 192 });
+  expect(bag.filter((s) => s.name === "cobblestone").length).toBe(2);
+});
+
+test("no room in its bag at all: nothing comes out, and it tries again once there is some", async () => {
+  chests = { "1,64,1": [...stacks("andesite", 5), ...stacks("cobblestone", 22)] };
+  await remember();
+  bag = Array.from({ length: 35 }, () => slot("iron_pickaxe", 1));
+  await care.careForChests();
+  expect(thrown).toEqual([]);
+  expect(bag.length).toBe(35);
+  bag = bag.slice(0, 30);
+  await care.careForChests();
+  expect(thrownAway()).toEqual({ andesite: 192 });
+});
+
 test("what it remembers is old: it looks first, and keeps what's under the limit", async () => {
   chests = { "1,64,1": [...stacks("wheat_seeds", 3), ...stacks("cobblestone", 20)], "3,64,1": stacks("cobblestone", 24) };
   // Remembered from before someone took most of it out

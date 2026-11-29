@@ -76,6 +76,8 @@ async function lookAfterChests(leftOver: number): Promise<void> {
   if (!made) return console.log("Home: my chests are nearly full and I couldn't add one (no wood for it, or no room in my shelter).");
   report(`My chests were nearly full, so I added one at ${made}.`);
   if (leftOver > 0) await storeItems("half");
+  // Its bag may have been too full to clean them out before
+  await careForChests();
 }
 
 export async function homeChores(): Promise<ActionResult> {

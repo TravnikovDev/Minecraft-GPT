@@ -35,20 +35,39 @@ const PER_FUEL = 8;
 // Items a plank smelts
 const PER_PLANK = 1.5;
 
-/** The planks it has most of (carried or stored), as the fuel to burn: "jungle_planks". */
-function woodPlanksName(): string {
-  const items = bot.inventory.items().filter((i) => i.name.endsWith("_planks")).sort((a, b) => b.count - a.count);
-  if (items[0]) return items[0].name;
-  const log = bot.inventory.items().find((i) => i.name.endsWith("_log"));
-  return log ? log.name.replace(/_log$/, "_planks") : "oak_planks";
-}
+// How far off a chest still counts as here at home
+const AT_HAND = 16;
 
-/** Planks made from the logs it carries beyond its 20-log stock (best effort). */
-async function makePlanks(want: number): Promise<void> {
-  const { acquire } = await import("./acquire");
-  const { liveWorld } = await import("./world");
-  const name = woodPlanksName();
-  await acquire(name, carried(name) + want, liveWorld);
+/**
+ * Planks to burn, `want` of them: what it carries, or makes from the logs it
+ * carries beyond its stock, topped up from its chests right here. Never a
+ * trip for wood: fuel isn't worth one. Which planks, or null when there are
+ * none, or not enough and it `hasCoal` to burn instead. `smelting`: the logs
+ * going in the furnace.
+ */
+export async function planksForFurnace(want: number, hasCoal: boolean, smelting: { name: string; count: number } | null = null): Promise<string | null> {
+  const { planksToBurn } = await import("../actions/fuel");
+  const { storedNear, takeItems } = await import("../actions/storage");
+  const look = (): ReturnType<typeof planksToBurn> => planksToBurn(bot.inventory.items(), want, smelting);
+  let pick = look();
+  const short = (): number => want - (pick?.total ?? 0);
+  const planks = pick?.name ?? "planks";
+  if (short() > 0 && storedNear(planks, AT_HAND) > 0) {
+    await takeItems([{ name: planks, count: short() }], true, undefined, AT_HAND);
+    pick = look();
+  }
+  if (short() > 0 && storedNear("logs", AT_HAND) > 0) {
+    const stockShort = Math.max(0, CARRIED_LOGS + (smelting?.count ?? 0) - carriedLogs());
+    await takeItems([{ name: "logs", count: Math.ceil(short() / 4) + stockShort }], true, undefined, AT_HAND);
+    pick = look();
+  }
+  if (!pick || (short() > 0 && hasCoal) || isCommandCancelled()) return null;
+  if (pick.make > 0) {
+    const { craftRecipe } = await import("../actions/crafting");
+    await craftRecipe(pick.name, pick.make);
+  }
+  const made = carried(pick.name);
+  return made === 0 || (made < want && hasCoal) ? null : pick.name;
 }
 // Torches kept on hand and in its chests (owner, 2026-11-28: "we need a lot of torches")
 const TORCH_STOCK = 64;
@@ -240,20 +259,23 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
     if (!kinds[0]) return ok(done.concat("no spare logs for charcoal").join("; "));
     job = { ...job, input: kinds[0] };
   } else if (storedInReach(job.input) > 0) await fetchSpare(job.input, job.count);
-  const n = Math.min(spare(job.input), job.count);
-  if (n === 0) return ok(done.concat("nothing to smelt").join("; "));
+  const charcoal = job.output === "charcoal";
+  // (of the logs for charcoal, one in seven is the fuel for the rest)
+  const n = Math.min(spare(job.input), job.count, charcoal && !fueled ? Math.floor(((carriedLogs() - CARRIED_LOGS) * 6) / 7) : Infinity);
+  if (n <= 0) return ok(done.concat("nothing to smelt").join("; "));
   // With a lot of wood about, planks burn and the coal is kept for torches
   // (owner); else coal, then charcoal
   const { woodPlenty, woodNow } = await import("../actions/fuel");
-  const planksName = woodPlenty(woodNow()) ? woodPlanksName() : null;
+  const plenty = woodPlenty(woodNow());
+  const coal = spare("coal") + spare("charcoal") + storedInReach("coal") > 0;
+  const planksName = plenty && !fueled ? await planksForFurnace(Math.ceil(n / PER_PLANK), coal && !charcoal, charcoal ? { name: job.input, count: n } : null) : null;
   // Charcoal burns planks, never the coal it's there to save
-  if (job.output === "charcoal" && !planksName) return ok(done.concat("not enough wood to burn for charcoal").join("; "));
+  if (charcoal && (!plenty || (!fueled && !planksName))) return ok(done.concat("not enough wood to burn for charcoal").join("; "));
   const fuelNeeded = fueled ? 0 : Math.ceil(n / (planksName ? PER_PLANK : PER_FUEL));
   // (looking for coal in its chests finds charcoal too: what it has in hand decides)
   let fuelName = planksName ?? "coal";
-  if (fuelNeeded > 0 && storedInReach(fuelName) > 0 && spare(fuelName) < fuelNeeded) await fetchSpare(fuelName, fuelNeeded);
+  if (fuelNeeded > 0 && !planksName && storedInReach(fuelName) > 0 && spare(fuelName) < fuelNeeded) await fetchSpare(fuelName, fuelNeeded);
   if (!planksName && spare("coal") === 0 && spare("charcoal") > 0) fuelName = "charcoal";
-  if (fuelNeeded > 0 && planksName && spare(fuelName) < fuelNeeded) await makePlanks(fuelNeeded - spare(fuelName));
   const { oldWoodenTool } = await import("../actions/fuel");
   const oldTool = oldWoodenTool(bot.inventory.items());
   if (fuelNeeded > 0 && spare(fuelName) === 0 && !oldTool) return ok(done.concat("no spare fuel").join("; "));

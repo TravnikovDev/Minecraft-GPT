@@ -50,6 +50,42 @@ export function oldWoodenTool(items: Array<{ name: string }>): string | null {
   return null;
 }
 
+/**
+ * The planks to burn, out of what it carries: the kind that covers `want`
+ * (or the most of it), counting its planks and the planks its logs of that
+ * kind make, and of those the one it has most planks of. Its stock of logs
+ * (CARRIED_LOGS) and the logs going in the furnace (`smelting`) aren't
+ * touched. `total`: how many there are in all, `make`: how many of them to
+ * make. Null when it has none. Pure over the catalog.
+ */
+export function planksToBurn(
+  items: Array<{ name: string; count: number }>,
+  want: number,
+  smelting: { name: string; count: number } | null = null
+): { name: string; total: number; make: number } | null {
+  const c = catalog();
+  const planks = new Map<string, number>();
+  const logs = new Map<string, number>();
+  const add = (to: Map<string, number>, kind: string, n: number): void => void to.set(kind, (to.get(kind) ?? 0) + n);
+  for (const i of items) {
+    const kind = c.isLog(i.name) ? c.planksFor(i.name) : null;
+    if (kind) add(logs, kind, i.count);
+    else if (c.isPlanks(i.name)) add(planks, i.name, i.count);
+  }
+  const going = smelting ? c.planksFor(smelting.name) : null;
+  if (smelting && going) add(logs, going, -smelting.count);
+  const spare = Math.max(0, [...logs.values()].reduce((a, b) => a + b, 0) - CARRIED_LOGS);
+  const best = [...new Set([...planks.keys(), ...logs.keys()])]
+    .map((name) => {
+      const have = planks.get(name) ?? 0;
+      const makes = 4 * Math.max(0, Math.min(logs.get(name) ?? 0, spare));
+      return { name, have, total: have + makes, make: Math.min(makes, 4 * Math.ceil(Math.max(0, want - have) / 4)) };
+    })
+    .filter((k) => k.total > 0)
+    .sort((a, b) => Math.min(b.total, want) - Math.min(a.total, want) || b.have - a.have)[0];
+  return best ? { name: best.name, total: best.total, make: best.make } : null;
+}
+
 /** The live counts of its wood. */
 export function woodNow(): WoodCounts {
   const items = bot.inventory.items();
