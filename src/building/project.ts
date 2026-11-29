@@ -30,6 +30,7 @@ import { kindOf, type Piece } from "./pieces";
 import { bestSite, biggestPlot, homeCentre, liveGround, SITE_RANGE } from "./site";
 import { bring, everything, recipes, suppliesNow } from "./supply";
 import { fillHoles, holesToFill } from "./holes";
+import { darkRound, lightRound } from "./lights";
 import { goHome, moveInto, resetHome, toMoveInto } from "./home";
 import { myHouse } from "./myHouse";
 import { litBy, renewed } from "./renew";
@@ -171,7 +172,8 @@ export function resetBuilding(lookAfter = LOOK_EVERY_MS): void {
   saidFurnishing = false;
   tooMany = 0;
   resetHome();
-  nextLookAt = Date.now() + lookAfter;
+  nextLookAt = nextLightAt = Date.now() + lookAfter;
+  noTorchesUntil = 0;
   notToday.clear();
 }
 
@@ -338,6 +340,7 @@ const LOOK_EVERY_MS = 60_000;
 // With more than this much of it gone, someone took it down: it's not put up again
 const MOST_GONE = 0.5;
 let nextLookAt = 0;
+let nextLightAt = 0;
 // Houses something couldn't be put back in, and the game day: again on another
 const notToday = new Map<string, number>();
 const atSite = (p: Site): string => `${p.x},${p.y},${p.z}`;
@@ -391,6 +394,47 @@ async function mended(j: Job, house: House): Promise<void> {
   const name = String(j.design["name"]);
   report(without > 0 ? `I mended "${name}" as far as I could; ${without} of its blocks have to wait.` : `"${name}" is whole again: I put back ${j.mending} block${j.mending === 1 ? "" : "s"}.`);
   await note(`Mended my house "${name}" (${j.mending} blocks were gone).`);
+}
+
+// --- Light round it ----------------------------------------------------------------------
+
+// With no torches to be had, they're looked for again this much later
+const NO_TORCHES_MS = 10 * 60_000;
+let noTorchesUntil = 0;
+
+/** Puts torches up all round a house where they're wanted. How many went up. */
+async function lightIt(site: Site, whole: House, name: string, wood: string, goOn: () => boolean): Promise<number> {
+  if (Date.now() < noTorchesUntil) return 0;
+  const dark = darkRound({ ...site, width: whole.width, depth: whole.depth, height: whole.height });
+  if (dark.length === 0) return 0;
+  if (carried("torch") < dark.length) await bring(new Map([["torch", dark.length]]), wood);
+  if (carried("torch") === 0 || !goOn()) {
+    if (goOn()) noTorchesUntil = Date.now() + NO_TORCHES_MS;
+    return 0;
+  }
+  if (!(await goToHouse(site, whole))) return 0;
+  const placed = await lightRound(dark, goOn);
+  console.log(`Building: ${placed} of ${dark.length} torches up round "${name}".`);
+  if (placed > 0) chatter(`Put up ${placed} torch${placed === 1 ? "" : "es"} round "${name}", so nothing spawns by it.`, "building");
+  else if (goOn()) noTorchesUntil = Date.now() + NO_TORCHES_MS;
+  return placed;
+}
+
+/** A finished house with somewhere dark by it; null when there's none, or it's out of sight. Looks once in a while. */
+function houseToLight(): Place | null {
+  if (Date.now() < Math.max(nextLightAt, noTorchesUntil)) return null;
+  const dark = getPlaces("house").find((p) => p.dimension === currentDimension() && darkRound({ x: p.x, y: p.y, z: p.z, ...sizeOf(p.details?.["design"]) }).length > 0);
+  if (!dark) nextLightAt = Date.now() + LOOK_EVERY_MS;
+  return dark ?? null;
+}
+
+async function lightHouse(p: Place): Promise<void> {
+  const whole = wholeOf(plansOf(p.details));
+  if (!whole) return;
+  await (await import("../skills/mine")).upFromTheMine();
+  if (isCommandCancelled()) return;
+  await lightIt({ x: p.x, y: p.y, z: p.z }, whole.house, p.name ?? "my house", String(p.details?.["wood"] ?? "oak"), () => !isCommandCancelled());
+  nextLightAt = Math.max(nextLightAt, Date.now() + LOOK_EVERY_MS);
 }
 
 // --- Bringing its home up to date ---------------------------------------------------------
@@ -500,6 +544,8 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
       }
       await shift();
     }, goOn);
+  const dark = houseToLight();
+  if (dark) return task(`lighting the ground round ${dark.name ?? "my house"}`, () => lightHouse(dark), goOn);
   const old = houseToRenew();
   if (old?.details?.["renewal"]) return task(`renewing ${old.name ?? "my house"}`, () => startRenewing(old), goOn);
   if (old) return task(`planning new furniture for ${old.name ?? "my house"}`, () => planRenewal(old), goOn);
@@ -616,6 +662,13 @@ async function buildOn(): Promise<number> {
       continue;
     }
     const at = layerNow(layers, all);
+    if (now.mending === undefined && at?.layer !== on && (at?.layer ?? walls) >= walls) {
+      // Its walls and its roof stand: light round it first, then what goes in it
+      const lit = await lightIt(now.site, house, String(now.design["name"]), now.wood, goOn);
+      placed += lit;
+      if (!goOn()) break;
+      if (lit > 0) continue;
+    }
     if (!at) {
       if (now.mending !== undefined || now.furnishing) await finish(now, house);
       else {

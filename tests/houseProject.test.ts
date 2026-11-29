@@ -116,6 +116,15 @@ await swap("building/supply", {
   },
 });
 
+let dark: any[] = []; // where it's dark round the house
+await swap("building/lights", {
+  darkRound: () => dark,
+  lightRound: async (spots: any[]) => {
+    log.push(`lit ${spots.length}`);
+    dark = [];
+    return spots.length;
+  },
+});
 await swap("actions/building", { enterShelter: async () => ok() });
 let ripe = false;
 await swap("skills/foodWatch", { harvestDue: async () => ripe, goHarvest: () => void log.push("harvest") });
@@ -169,6 +178,7 @@ beforeEach(async () => {
   clears = 10;
   ripe = false;
   slow = false;
+  dark = [];
   bag = [{ name: "stone_pickaxe", count: 1 }, { name: "bread", count: 20 }, { name: "dirt", count: 64 }];
   Object.assign(fake, { health: 20, time: { timeOfDay: 1000, age: 1000, day: 1 } });
   await P.updateMemory({ autonomy: { on: true, since: 1 }, milestones: undefined, places: [], chests: [], plan: undefined, building: undefined, houseDays: undefined, dayCount: { day: 20 }, choreWaits: undefined, choreTurn: undefined });
@@ -638,10 +648,38 @@ test("first the building, layer by layer, then what goes in it, layer by layer",
   await startJob({ furnishing: THINGS });
   await shift();
   const puts = log.filter((l) => l.startsWith("put")).map((l) => l.slice(4));
-  expect(puts).toEqual([...Array(49).fill("0"), ...Array(7).fill("1"), ...Array(6).fill("2"), ...Array(3).fill("1"), "2"]);
-  expect(log.filter((l) => l.startsWith("bring")).slice(-2).join()).toMatch(/1 (barrel|bed|dirt).*bring 1 poppy/);
+  expect(puts).toEqual([...Array(49).fill("0"), ...Array(7).fill("1"), ...Array(6).fill("2"), "1", "1", "2", "1"]); // (its bed last)
+  expect(log.filter((l) => l.startsWith("bring")).slice(-3).join()).toMatch(/1 (barrel|dirt).*bring 1 poppy,bring 1 bed/);
   expect(said.some((m) => m.includes('walls and the roof of "Test House" stand'))).toBe(true);
   expect(P.getPlaces("house")[0].details.furnishing).toEqual(THINGS);
+});
+
+test("torches go up all round it once its walls and its roof stand, before what goes in it; a finished one's are put back", async () => {
+  dark = [{ x: 26, y: 64, z: 26 }, { x: 40, y: 64, z: 26 }];
+  const key = [["t", "oak_fence"]].map(([symbol, block]) => ({ symbol, block, facing: null, half: null, axis: null }));
+  await startJob({ furnishing: { description: "", key, layers: [DESIGN.layers[0]!.map(() => "......."), [".......", ".t.....", ...Array(5).fill(".......")], ...Array(3).fill(Array(7).fill("......."))] } });
+  await shift();
+  const lit = log.indexOf("lit 2");
+  expect(log.slice(0, lit).filter((l) => l.startsWith("put")).length).toBe(PIECES);
+  expect(log.slice(lit).filter((l) => l.startsWith("put")).length).toBe(1);
+  expect(log.filter((l) => l.startsWith("lit")).length).toBe(1);
+  expect(P.getPlaces("house").length).toBe(1);
+  // One's gone
+  B.resetBuilding(0);
+  log.length = 0;
+  dark = [{ x: 26, y: 64, z: 26 }];
+  const task = B.buildingTask(() => true);
+  expect(task?.name).toBe("building: lighting the ground round Test House");
+  A.propose(task);
+  await settle();
+  expect(log).toContain("lit 1");
+});
+
+test("what's made of wool goes in last, after everything else", () => {
+  const key = [["c", "white_carpet"], ["t", "oak_fence"], ["s", "oak_slab"]].map(([symbol, block]) => ({ symbol, block, facing: null, half: block === "oak_slab" ? "bottom" : null, axis: null }));
+  const furnishing = { description: "", key, layers: [DESIGN.layers[0]!.map(() => "......."), [".......", "ct.....", ...Array(5).fill(".......")], [".......", ".s.....", ...Array(5).fill(".......")], ...Array(2).fill(Array(7).fill("......."))] };
+  const whole = B.wholeOf({ design: DESIGN, furnishing });
+  expect(whole.layers.slice(whole.walls)).toEqual([["1,1,1"], ["1,2,1"], ["0,1,1"]]);
 });
 
 test("what its furniture takes that can't be had is left out, and nothing in the building is changed for it", async () => {

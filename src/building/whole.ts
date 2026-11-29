@@ -21,6 +21,10 @@ export function withSwaps(house: House, swaps: Record<string, string>, skipped: 
   return { ...house, cells };
 }
 
+// What's made of wool, which may be a long way off: it goes in last, all of
+// it together, so it never holds up the rest
+const OF_WOOL = new Set<string>(["painting", "carpet", "bed"]);
+
 /**
  * `house`: all of it; `layers`: the first `walls` of them are the building's
  * own, the rest what goes in it. `stuck`: what nothing holds; `problems`:
@@ -45,16 +49,19 @@ export function wholeOf({ design, furnishing, swaps = {}, skipped = [], was = {}
   const shell = withSwaps(drawn, swaps, skipped);
   const things = withSwaps({ ...drawn, cells: inside.cells }, swaps, skipped);
   const first = buildOrder(shell);
-  const then = buildOrder(things, shell);
+  const part = (wool: boolean): House => ({ ...things, cells: new Map([...things.cells].filter(([, piece]) => OF_WOOL.has(kindOf(piece.block) ?? "") === wool)) });
+  const rest = part(false);
+  const then = buildOrder(rest, shell);
+  const last = buildOrder(part(true), { ...shell, cells: new Map([...shell.cells, ...rest.cells]) });
   const cells = new Map([...shell.cells, ...things.cells]);
   if (laying) for (const k of things.cells.keys()) if (cellOf(k).y === 0) cells.set(k, { ...cells.get(k)!, ground: true });
   for (const [k, block] of Object.entries(was)) if (cells.has(k)) cells.set(k, { ...cells.get(k)!, was: block });
   return {
     house: { ...shell, cells },
-    order: [...first.order, ...then.order],
-    layers: [...first.layers, ...then.layers.filter((layer) => layer.length > 0)],
+    order: [...first.order, ...then.order, ...last.order],
+    layers: [...first.layers, ...[...then.layers, last.order].filter((layer) => layer.length > 0)],
     walls: first.layers.length,
-    stuck: [...first.stuck, ...then.stuck],
+    stuck: [...first.stuck, ...then.stuck, ...last.stuck],
     problems: [...problems, ...inside.problems],
   };
 }
