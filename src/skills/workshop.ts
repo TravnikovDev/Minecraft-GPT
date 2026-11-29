@@ -77,12 +77,24 @@ const KEEP_CARRIED: Record<string, number> = { coal: 16, charcoal: 16, cobblesto
 // Milestones that use iron: raw iron stays out of the furnace while one is open (it smelts it itself)
 const IRON_MILESTONES = ["iron_pickaxe", "iron_sword", "shield", "bucket", "iron_armor", "iron_tools"];
 
-/** What to put in the furnace next, from what it has (carried and stored): the first job with something past its pile. Pure. */
+/** Part of making smooth stone: cobblestone into stone, stone into smooth stone. */
+export const isStoneJob = (job: { output: string }): boolean => job.output === "stone" || job.output === "smooth_stone";
+// While smooth stone is wanted, the stone jobs and the rest take turns (the
+// ores never run out: behind them, stone was never smelted)
+let stoneNext = true;
+
+/**
+ * What to put in the furnace next, from what it has (carried and stored):
+ * the first job with something past its pile, the stone jobs before the
+ * rest when it's their turn (`stoneFirst`). Pure.
+ */
 export function pickSmeltJob(
   have: (name: string) => number,
-  pileOf: (job: (typeof SMELT_JOBS)[number]) => number = (job) => job.above
+  pileOf: (job: (typeof SMELT_JOBS)[number]) => number = (job) => job.above,
+  stoneFirst = false
 ): { input: string; output: string; count: number } | null {
-  for (const job of SMELT_JOBS) {
+  const jobs = stoneFirst ? [...SMELT_JOBS.filter(isStoneJob), ...SMELT_JOBS.filter((j) => !isStoneJob(j))] : SMELT_JOBS;
+  for (const job of jobs) {
     const spare = have(job.input) - pileOf(job);
     if (spare > 0) return { input: job.input, output: job.output, count: Math.min(BATCH, spare) };
   }
@@ -111,7 +123,7 @@ async function fetchSpare(name: string, want: number): Promise<void> {
 
 /**
  * How much more smooth stone its shelter's weak walls want, with coal
- * enough to make it (two stacks, owner); 0 when none.
+ * enough to make it (REINFORCE_COAL); 0 when none.
  */
 async function smoothStoneWanted(): Promise<number> {
   const { owned, REINFORCE_COAL } = await import("./milestones");
@@ -203,18 +215,18 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
   const { storedInReach } = await import("../actions/storage");
   const { MILESTONES } = await import("./milestones");
   const ironOpen = MILESTONES.some((m) => IRON_MILESTONES.includes(m.id) && !m.done());
-  // Smooth stone its shelter still needs (owner: only with two stacks of
-  // coal): stone smelted into it, and cobblestone into stone past a small
-  // pile instead of 256
+  // Smooth stone its shelter still needs (only with coal to spare): stone
+  // smelted into it, and cobblestone into stone past no pile instead of 256
   const smooth = await smoothStoneWanted();
+  const stoneTurn = smooth > 0 && stoneNext;
   const have = (name: string): number => {
     if (name === "raw_iron" && ironOpen) return 0;
     const n = spare(name) + storedInReach(name);
     return name === "stone" ? Math.min(n, smooth) : n;
   };
-  let job = pickSmeltJob(have, (j) => (j.input === "cobblestone" && smooth > 0 ? 0 : j.above));
+  let job = pickSmeltJob(have, (j) => (j.input === "cobblestone" && smooth > 0 ? 0 : j.above), stoneTurn);
   // Raw ores first; then charcoal from spare logs while its light is short
-  if (!job || !job.input.startsWith("raw_")) job = (await charcoalJob()) ?? job;
+  if (!job || !(job.input.startsWith("raw_") || (stoneTurn && isStoneJob(job)))) job = (await charcoalJob()) ?? job;
   if (!job) return ok(done.concat("nothing to smelt").join("; "));
   // The batch from the chests (what it carries beyond its stock counts too)
   if (job.input === "logs") {
@@ -261,6 +273,7 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
     }
     const loaded = await windowStep(`putting ${job.input} in`, () => window!.putInput(bot.registry.itemsByName[job.input]!.id, null, Math.min(n, spare(job.input))));
     if (!loaded.ok) return loaded;
+    stoneNext = !isStoneJob(job);
     done.push(`left ${n} ${job.input.replace(/_/g, " ")} smelting into ${job.output.replace(/_/g, " ")}`);
     // Checked between its tasks once it should be done (cooking's furnaces left cooking)
     const inIt = window.inputItem();

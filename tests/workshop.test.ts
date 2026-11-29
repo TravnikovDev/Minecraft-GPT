@@ -18,13 +18,27 @@ test("sand and cobblestone only once they pile up, keeping the pile", () => {
   expect(pickSmeltJob(stock({ cobblestone: 1400 }))).toEqual({ input: "cobblestone", output: "stone", count: 64 });
 });
 
-test("smooth stone only while the shelter wants it: stone smelted, and cobblestone sooner (owner: only with two stacks of coal)", () => {
+test("smooth stone only while the shelter wants it: stone smelted, and cobblestone sooner", () => {
   // Not wanted (tendFurnace counts stone as 0): nothing
   expect(pickSmeltJob(stock({ cobblestone: 200 }))).toBeNull();
   // Wanted: stone into smooth stone, else cobblestone into stone past no pile
   const wanted = (j: { input: string; above: number }) => (j.input === "cobblestone" ? 0 : j.above);
   expect(pickSmeltJob(stock({ stone: 20, cobblestone: 200 }), wanted)).toEqual({ input: "stone", output: "smooth_stone", count: 20 });
   expect(pickSmeltJob(stock({ cobblestone: 200 }), wanted)).toEqual({ input: "cobblestone", output: "stone", count: 64 });
+});
+
+test("on their turn the stone jobs come before the ores, the last step first; with nothing for them, the ores go on", () => {
+  const wanted = (j: { input: string; above: number }) => (j.input === "cobblestone" ? 0 : j.above);
+  const all = { raw_iron: 100, stone: 20, cobblestone: 900 };
+  expect(pickSmeltJob(stock(all), wanted, true)?.output).toBe("smooth_stone");
+  expect(pickSmeltJob(stock({ ...all, stone: 0 }), wanted, true)?.output).toBe("stone");
+  expect(pickSmeltJob(stock(all), wanted, false)?.output).toBe("iron_ingot");
+  expect(pickSmeltJob(stock({ raw_iron: 100 }), wanted, true)?.output).toBe("iron_ingot");
+});
+
+test("the wall job needs a stack of coal", async () => {
+  const { REINFORCE_COAL } = await import(`${ROOT}/src/skills/milestones.ts`);
+  expect(REINFORCE_COAL).toBe(64);
 });
 
 test("charcoal from spare logs (owner: lots of wood after the clearing, and torches wanted): only while its light is short and it has 32+ spare logs", () => {

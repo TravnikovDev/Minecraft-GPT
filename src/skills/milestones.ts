@@ -759,8 +759,8 @@ export const MILESTONES: Milestone[] = [
   },
   // Owner: the shelter's weak walls (dirt and sand blow out; stone holds
   // against a creeper) changed for smooth stone, a low-priority job, only
-  // with two stacks of coal and smooth stone already made (the workshop makes
-  // it in the background). Nothing to do before then ("not yet", no failure),
+  // with smooth stone already made (the workshop makes it in the background,
+  // with coal to spare). Its home chores do a few at a time too. Nothing to do before then ("not yet", no failure),
   // or when it's all strong. Its walls must be in sight to count as strong
   // (from far away they aren't loaded and read as "nothing weak": it was
   // marked reached before any reinforcing)
@@ -1068,14 +1068,14 @@ export function owned(names: string[]): number {
 function cobblestoneOwned(): number {
   return owned(["cobblestone"]);
 }
-// Owner: the shelter gets smooth stone only, and only once there are two
-// stacks of coal for the furnace (smooth stone is cobblestone smelted twice)
-export const REINFORCE_COAL = 128;
+// Smooth stone for the shelter is only smelted (cobblestone, twice) with this
+// much coal: the job's own (16 for a whole shelter) and enough left for torches
+export const REINFORCE_COAL = 64;
 // Logs it keeps on hand after its stone tools (owner)
 export const WOOD_STOCK = 20;
 const LOG_NAMES = (): string[] => Object.keys(bot.registry.itemsByName).filter((n) => catalog().isLog(n));
-/** Ready to reinforce: coal enough, and smooth stone made (by the workshop, in the background). */
-const readyToReinforce = (): boolean => owned(["coal"]) >= REINFORCE_COAL && owned(["smooth_stone"]) > 0;
+/** Ready to reinforce: smooth stone made (by the workshop, in the background); putting it in takes no coal. */
+const readyToReinforce = (): boolean => owned(["smooth_stone"]) > 0;
 // Each piece, the ingots it takes, and where it's worn
 const IRON_ARMOR: Array<[string, number, "head" | "torso" | "legs" | "feet"]> = [
   ["iron_helmet", 5, "head"],

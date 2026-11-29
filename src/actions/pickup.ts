@@ -21,6 +21,7 @@ import { isCommandCancelled, getCurrentCommandName, markOwnWork } from "../core/
 import { isAnyReflexActive } from "../core/reflexes";
 import { areChoresMuted, inChore, isChoreRunning, runChore } from "../core/chores";
 import { canSeePoint, type SightWorld } from "./sight";
+import { carriedSurplus, stockLimit } from "../core/stockLimits";
 import { ownerEntity } from "../managers/ownerDialog";
 
 const PICKUP_WAIT_MS = 1500; // after arriving: the half-second pickup delay, plus slack
@@ -299,15 +300,28 @@ export async function collectDrops(
 // food when there's nothing else (owner)
 export const CLUTTER = /^(andesite|diorite|granite|tuff|calcite|dripstone_block|pointed_dripstone|gravel|poisonous_potato|dead_bush|spider_eye)$/;
 
+/**
+ * How much of its clutter to drop: of the stones it keeps some of
+ * (core/stockLimits), only what its chests (`stored`) have no more room for
+ * under the limit; all of the rest. Pure.
+ */
+export function clutterToDrop(carried: Map<string, number>, stored: (name: string) => number): Array<{ name: string; count: number }> {
+  return [...carried]
+    .filter(([name]) => CLUTTER.test(name))
+    .map(([name, n]) => ({ name, count: stockLimit(name) === null ? n : carriedSurplus(name, n, stored(name)) }))
+    .filter((c) => c.count > 0);
+}
+
 /** Drops the clutter it carries (never to be picked up again). True when a slot came free. */
 async function dropClutter(): Promise<boolean> {
-  const stacks = bot.inventory.items().filter((i) => CLUTTER.test(i.name));
-  if (stacks.length === 0) return false;
+  const { storedOwn, tally } = await import("./storage");
+  const clutter = clutterToDrop(tally(bot.inventory.items()), storedOwn);
+  if (clutter.length === 0) return false;
   const before = bot.inventory.emptySlotCount();
-  const { discard } = await import("./inventory");
-  for (const name of [...new Set(stacks.map((i) => i.name))]) await discard(name);
+  const { throwAway } = await import("./surplus");
+  const dropped = await throwAway(clutter);
   const freed = bot.inventory.emptySlotCount() - before;
-  if (freed > 0) console.log(`Full: dropped ${[...new Set(stacks.map((i) => i.name.replace(/_/g, " ")))].join(", ")} (${freed} slots free).`);
+  if (freed > 0) console.log(`Full: dropped ${dropped.map((d) => `${d.count} ${d.name.replace(/_/g, " ")}`).join(", ")} (${freed} slots free).`);
   return freed > 0;
 }
 

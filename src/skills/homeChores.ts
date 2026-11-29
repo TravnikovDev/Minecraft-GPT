@@ -10,6 +10,7 @@ import { bot } from "../core/body";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { report } from "../core/narrator";
 import { isCommandCancelled } from "../core/commandContext";
+import { catalog } from "../core/catalog";
 
 /**
  * What it carries put away in its chests at home (owner: keep things in the
@@ -35,6 +36,8 @@ export async function putAwayHere(alsoKeep: string[] = []): Promise<number> {
   // Its seeds stay on it for its fields (owner: they sat in its chests while the fields stood bare)
   const { SEED_NAMES } = await import("./farm");
   const keep = [...SEED_NAMES, ...(toolTier("pickaxe") < TIER.iron ? ["raw_iron"] : []), ...alsoKeep];
+  const { clearMineChest } = await import("./chestCare");
+  await clearMineChest();
   const { storeItems } = await import("../actions/storage");
   const stored = await storeItems("half", [], keep);
   const n = stored ? [...stored.stored.values()].reduce((a, b) => a + b, 0) : 0;
@@ -42,6 +45,37 @@ export async function putAwayHere(alsoKeep: string[] = []): Promise<number> {
   if (stored?.problem) console.log(`Home: couldn't put everything away (${stored.problem}).`);
   else if (stored && stored.leftOver.size > 0) console.log(`Home: my chests are full; ${[...stored.leftOver.values()].reduce((a, b) => a + b, 0)} things stay on me.`);
   return n;
+}
+
+// With this few slots free in its chests at home, it makes another
+const CHEST_SLOTS_LOW = 4;
+// Wood for a chest (8 planks)
+const CHEST_LOGS = 2;
+
+/**
+ * Its chests at home kept in order, and another one added once they're
+ * nearly full or something didn't fit (`leftOver`), which then goes in it.
+ */
+async function lookAfterChests(leftOver: number): Promise<void> {
+  const { careForChests, homeSlotsFree, lookInHomeChests } = await import("./chestCare");
+  await careForChests();
+  if (isCommandCancelled() || (leftOver === 0 && homeSlotsFree() > CHEST_SLOTS_LOW)) return;
+  // As they really are now: something may have been taken out
+  if (!(await lookInHomeChests()) || homeSlotsFree() > CHEST_SLOTS_LOW) return;
+  const { homeChests, storedInReach, storeItems, takeItems } = await import("../actions/storage");
+  if (homeChests().length === 0) return; // not furnished yet (its milestone does that)
+  const { atHome } = await import("../actions/building");
+  if (!atHome()) return;
+  const logs = bot.inventory.items().filter((i) => catalog().isLog(i.name)).reduce((n, i) => n + i.count, 0);
+  if (logs < CHEST_LOGS && storedInReach("logs") > 0) await takeItems([{ name: "logs", count: CHEST_LOGS }], true);
+  const { makeChest } = await import("../actions/overflow");
+  const made = await makeChest();
+  // What it set down to have room to craft
+  const { collectDrops, itemsSetDownForLater } = await import("../actions/pickup");
+  if (itemsSetDownForLater().length > 0) await collectDrops(8);
+  if (!made) return console.log("Home: my chests are nearly full and I couldn't add one (no wood for it, or no room in my shelter).");
+  report(`My chests were nearly full, so I added one at ${made}.`);
+  if (leftOver > 0) await storeItems("half");
 }
 
 export async function homeChores(): Promise<ActionResult> {
@@ -82,6 +116,12 @@ export async function homeChores(): Promise<ActionResult> {
   const stored = await storeItems("half");
   if (stored?.problem) problems.push(`couldn't put things away (${stored.problem})`);
   if (isCommandCancelled()) return fail("aborted", "stopped");
+  try {
+    await lookAfterChests(stored ? [...stored.leftOver.values()].reduce((a, b) => a + b, 0) : 0);
+  } catch (error) {
+    console.log(`Home: looking after my chests failed: ${(error as Error).message}`);
+  }
+  if (isCommandCancelled()) return fail("aborted", "stopped");
   // Its food stock from its chests (cooked first; raw is cooked below), review
   await (await import("../skills/milestones")).foodFromChests();
   // Stair blocks for its mine's bare steps, made here at the table (never a climb home for them)
@@ -106,6 +146,15 @@ export async function homeChores(): Promise<ActionResult> {
     await (await import("./workshop")).workshop();
   } catch (error) {
     console.log(`Home: workshop failed: ${(error as Error).message}`);
+  }
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+
+  // A few of its shelter's weak blocks changed for the smooth stone it has
+  try {
+    const { reinforceALittle } = await import("./reinforce");
+    await reinforceALittle();
+  } catch (error) {
+    console.log(`Home: reinforcing failed: ${(error as Error).message}`);
   }
   if (isCommandCancelled()) return fail("aborted", "stopped");
 
