@@ -18,7 +18,7 @@ import { acquire } from "../skills/acquire";
 import { shelter } from "../skills/capabilities";
 import { myMine } from "../skills/mine";
 import { liveWorld } from "../skills/world";
-import { billFor, recipesOf, type RecipeOf, type Supplies } from "./materials";
+import { billFor, recipesOf, type Bill, type RecipeOf, type Supplies } from "./materials";
 import { takeFromGround } from "./onGround";
 import { kindOf } from "./pieces";
 
@@ -187,9 +187,11 @@ export async function gatherAll(wanted: Map<string, number>, wood: string, goOn:
   }
   const rest = new Map(wanted);
   const bed = rest.delete("bed");
-  const missing = (): Map<string, number> => billFor(rest, recipes(wood), atHand()).raw;
+  // (its chests, as seen from home: its trips for this go far from them)
+  const home = bot.entity.position.clone();
+  const bill = (): Bill => billFor(rest, recipes(wood), atHand(home));
   const late = (item: string): number => (item.endsWith("wool") ? 2 : catalog().isLog(item) ? 0 : 1);
-  const list = [...missing()].sort(([a], [b]) => late(a) - late(b));
+  const list = [...bill().raw].sort(([a], [b]) => late(a) - late(b));
   console.log(`Building: to gather first: ${list.map(([item, n]) => `${n} ${item}`).join(", ") || "nothing"}${bed ? ", and a bed" : ""}.`);
   const getBed = async (): Promise<void> => {
     const { bedInHand } = await import("../skills/milestones");
@@ -205,24 +207,35 @@ export async function gatherAll(wanted: Map<string, number>, wood: string, goOn:
       if (!goOn()) return false;
     }
     // (what came in on the way counts)
-    const room = Math.max(0, bot.inventory.emptySlotCount() - FREE_SLOTS) * (bot.registry.itemsByName[item]?.stackSize ?? 64);
-    const short = missing().get(item) ?? 0;
-    const n = Math.min(short, room);
-    if (n < short) console.log(`Building: room for only ${n} of ${short} ${item} in my bag.`);
-    if (n <= 0) continue;
-    const why = await gather(item, n);
+    const now = bill();
+    const short = now.raw.get(item) ?? 0;
+    if (short <= 0) continue;
+    // What the bill counts of it comes out of the chests first: gathering
+    // looks in them too, and would take that for what's short
+    const counted = now.uses.get(item) ?? 0;
+    const stack = bot.registry.itemsByName[item]?.stackSize ?? 64;
+    const free = bot.inventory.emptySlotCount();
+    const room = (free > FREE_SLOTS ? free - FREE_SLOTS : Math.min(1, free)) * stack;
+    const more = Math.max(0, counted - carried(item));
+    if (more + short > room) {
+      console.log(`Building: no room in my bag for ${more + short} ${item}; its layers get it.`);
+      continue;
+    }
+    if (more > 0) await fromChests(item, more, 2 * HOME_CHESTS);
+    if (!goOn()) return false;
+    const why = await gather(item, short);
     await settle();
-    if (why) console.log(`Building: not all of the ${item.replace(/_/g, " ")} yet (${why}).`);
+    console.log(`Building: ${item}: ${carried(item)} on me of ${counted + short}${why ? ` (${why})` : ""}.`);
   }
   if (!bedDone && goOn()) await getBed();
   return goOn();
 }
 
-/** What it carries and what's in the chests at home (each trip to one finds its own way there). */
-function atHand(): Map<string, number> {
+/** What it carries and what's in the chests round `from`, its own place unless given (each trip to one finds its own way there). */
+function atHand(from = bot.entity.position): Map<string, number> {
   const stock = new Map<string, number>();
   for (const i of bot.inventory.items()) tally(stock, i.name, i.count);
-  for (const c of loadChests().filter((c) => ownChest(c) && bot.entity.position.distanceTo(new Vec3(c.x, c.y, c.z)) <= HOME_CHESTS && !isDeep(c)))
+  for (const c of loadChests().filter((c) => ownChest(c) && from.distanceTo(new Vec3(c.x, c.y, c.z)) <= HOME_CHESTS && !isDeep(c)))
     for (const [name, n] of Object.entries(c.contents ?? {})) tally(stock, name, n);
   return stock;
 }
