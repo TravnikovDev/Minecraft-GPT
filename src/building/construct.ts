@@ -1,0 +1,314 @@
+// Path: src/building/construct.ts
+// Building a house in the world: which of its pieces are in, the ground made
+// ready for it, and one piece put in its place the right way round. Where it
+// stands for each is the pathfinder's to find, with pillars of scaffolding
+// outside and on what's built already; those come down again afterwards.
+
+import { Vec3 } from "vec3";
+import type { Block } from "prismarine-block";
+import pf from "mineflayer-pathfinder";
+import { bot } from "../core/body";
+import { pathing } from "../core/plugins";
+import { isNatural, protectCells } from "../core/movements";
+import { breakBlock, carried, equipItem, goTo, isReplaceable, knownBlock, placeBlockAt, useBlock } from "../core/primitives";
+import { fail, ok, wasStopped, type ActionResult } from "../core/result";
+import { isOwnScaffold, ownScaffolds } from "../core/scaffold";
+import { isCommandCancelled } from "../core/commandContext";
+import { pickupNearbyItems } from "../actions/pickup";
+import { takeDownScaffolding } from "../actions/scaffolding";
+import { cellOf, type House } from "./design";
+import { at, flowerOf, holds, isPiece, itemOf, key, kindOf, OFFSET, otherCell, waysToPlace, type P3, type Piece, type Side } from "./pieces";
+
+/** Where a house stands: its north-west corner, at the level of its floor. */
+export type Site = P3;
+
+export const worldOf = (site: Site, p: P3): Vec3 => new Vec3(site.x + p.x, site.y + p.y, site.z + p.z);
+const vec = (side: Side): Vec3 => new Vec3(OFFSET[side].x, OFFSET[side].y, OFFSET[side].z);
+
+/** Plants and the like, cleared without a thought. */
+const PLANT = /^(short_grass|tall_grass|grass|fern|large_fern|dead_bush|dandelion|poppy|[a-z_]+_tulip|azure_bluet|oxeye_daisy|cornflower|lily_of_the_valley|allium|blue_orchid|sunflower|lilac|rose_bush|peony|[a-z_]+_sapling|sweet_berry_bush|vine|snow|[a-z_]+_mushroom|sugar_cane|bush|firefly_bush|leaf_litter|wildflowers|short_dry_grass|tall_dry_grass|pumpkin)$/;
+export const isAir = (b: { name: string } | null): boolean => b !== null && /^(cave_|void_)?air$/.test(b.name);
+
+/** How a cell of the house stands now: in, still to put in (with nothing in the way), to clear first, in the way for good (never broken), or out of sight. */
+export type State = "in" | "open" | "clear" | "blocked" | "unseen";
+
+/** Pure over the block there: `own`, its own scaffolding. A piece turned the wrong way is to be taken out again. */
+export function stateOf(piece: Piece, b: Pick<Block, "name"> & { props: Record<string, unknown> } | null, own: boolean): State {
+  if (b === null) return "unseen";
+  if (isPiece(piece, b.name, b.props)) return "in";
+  if (isAir(b) || PLANT.test(b.name) || /^(water|lava)$/.test(b.name)) return "open";
+  if (own || isNatural(b.name) || b.name === piece.block || (piece.block.startsWith("potted_") && b.name === "flower_pot")) return b.name === "flower_pot" ? "open" : "clear";
+  return "blocked";
+}
+
+function stateNow(site: Site, k: string, piece: Piece): State {
+  const p = worldOf(site, cellOf(k));
+  const b = knownBlock(p);
+  return stateOf(piece, b && { name: b.name, props: b.getProperties() }, isOwnScaffold(p));
+}
+
+/** The cells of `order` not in yet, in order. Null when some of the house is out of sight. */
+export function stillToPlace(site: Site, house: House, order: string[]): string[] | null {
+  const out: string[] = [];
+  for (const k of order) {
+    const state = stateNow(site, k, house.cells.get(k)!);
+    if (state === "unseen") return null;
+    if (state !== "in" && state !== "blocked") out.push(k);
+  }
+  return out;
+}
+
+/** Keeps a house from its own walks and digging (`name`: whose cells they are), what's still to be built too. */
+export function keepHouse(site: Site, house: House, name: string): void {
+  protectCells([...house.cells.keys()].map((k) => worldOf(site, cellOf(k))), name);
+}
+
+const REACH = 4;
+
+/** Somewhere to stand with `near` (what's clicked) and `target` in reach, and none of `clear` (what's about to fill) in its way. */
+class WithinReach extends pf.goals.Goal {
+  constructor(private readonly target: Vec3, private readonly near: Vec3, private readonly clear: Vec3[]) {
+    super();
+  }
+  override heuristic(node: P3): number {
+    return Math.max(0, Math.hypot(node.x - this.target.x, node.z - this.target.z) + Math.abs(node.y + 1 - this.target.y) - REACH);
+  }
+  override isEnd(node: P3): boolean {
+    if (this.clear.some((c) => c.x === node.x && c.z === node.z && (c.y === node.y || c.y === node.y + 1))) return false;
+    const eye = new Vec3(node.x + 0.5, node.y + 1.62, node.z + 0.5);
+    return [this.target, this.near].every((p) => eye.distanceTo(p.offset(0.5, 0.5, 0.5)) <= REACH);
+  }
+}
+
+// Up and over what it's building: pillars where there's no way up
+const CLIMBING = { allow1by1towers: true };
+
+/** Walks to where it can reach `target` (and `near`, what it clicks on) without standing in `clear`. */
+async function within(target: Vec3, near: Vec3 = target, clear: Vec3[] = []): Promise<ActionResult> {
+  const goal = new WithinReach(target, near, clear);
+  // (where it stands now may do; its body has some width)
+  if (goal.isEnd(bot.entity.position.floored()) && !clear.some((c) => bodyIn(c))) return ok();
+  return pathing.withRules(CLIMBING, () => goTo(goal as unknown as pf.goals.Goal));
+}
+
+function bodyIn(c: Vec3): boolean {
+  const p = bot.entity.position;
+  return p.x + 0.31 > c.x && p.x - 0.31 < c.x + 1 && p.z + 0.31 > c.z && p.z - 0.31 < c.z + 1 && p.y + 1.8 > c.y && p.y < c.y + 1;
+}
+
+/** Breaks the block at `p` from within reach; fine when it's gone already. */
+export async function clearAt(p: Vec3): Promise<ActionResult> {
+  const b = knownBlock(p);
+  if (!b || isAir(b) || /^(water|lava)$/.test(b.name)) return ok();
+  const there = await within(p);
+  if (!there.ok) return there;
+  const broken = await breakBlock(p, { allowWithoutHarvest: true });
+  return broken.ok ? ok() : broken;
+}
+
+/** The item it has for a piece: any bed for a bed. */
+export function itemCarried(piece: Piece): string | null {
+  if (kindOf(piece.block) === "bed") return bot.inventory.items().find((i) => i.name.endsWith("_bed"))?.name ?? null;
+  const item = itemOf(piece.block);
+  return carried(item) > 0 ? item : null;
+}
+
+/** Puts one piece of the house in (it must carry it). Ok when it's in, the right way round. */
+export async function putIn(site: Site, house: House, k: string): Promise<ActionResult> {
+  const p = cellOf(k);
+  const piece = house.cells.get(k)!;
+  const target = worldOf(site, p);
+  const isIn = (): boolean => stateNow(site, k, piece) === "in";
+  if (isIn()) return ok();
+  if (piece.block.startsWith("potted_") && knownBlock(target)?.name === "flower_pot") return potFlower(target, piece);
+  const item = itemCarried(piece);
+  if (!item) return fail("missing_items", `no ${itemOf(piece.block)}`, itemOf(piece.block));
+  if (stateNow(site, k, piece) === "clear") {
+    const cleared = await clearAt(target);
+    if (!cleared.ok) return cleared;
+  }
+  const other = otherCell(p, piece);
+  const fills = [target, ...(other ? [worldOf(site, other.cell)] : [])];
+  for (const cell of fills) {
+    const b = knownBlock(cell);
+    if (b && !isReplaceable(b)) {
+      if (!isNatural(b.name) && !isOwnScaffold(cell)) return fail("occupied", `${b.name} at ${cell}`);
+      const cleared = await clearAt(cell);
+      if (!cleared.ok) return cleared;
+    }
+  }
+  let last: ActionResult = fail("no_support", `nothing to put the ${piece.block} at ${target} against yet`);
+  for (const way of waysToPlace(piece)) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    const near = worldOf(site, at(p, way.against));
+    const support = knownBlock(near);
+    if (!support || isReplaceable(support) || !holds(support.name)) continue;
+    const there = await within(target, near, fills);
+    if (!there.ok) {
+      if (wasStopped(there)) return there;
+      last = there;
+      continue;
+    }
+    const placed = await placeBlockAt(item, target, { against: vec(way.against), exactly: true, half: way.half, look: way.look && vec(way.look) });
+    if (isIn()) return ok();
+    if (piece.block.startsWith("potted_") && knownBlock(target)?.name === "flower_pot") return potFlower(target, piece);
+    if (!placed.ok) {
+      if (wasStopped(placed)) return placed;
+      last = placed;
+      continue;
+    }
+    // In, but the wrong way round: out again, and the next way
+    const b = knownBlock(target);
+    last = fail("refused", `the ${piece.block} at ${target} went in as ${b?.name} ${JSON.stringify(b?.getProperties() ?? {})}`);
+    console.log(`Building: ${last.ok ? "" : last.detail}.`);
+    const out = await clearAt(target);
+    if (!out.ok) return out;
+    await pickupNearbyItems(bot, 4);
+    if (!itemCarried(piece)) return last;
+  }
+  return last;
+}
+
+/** Puts the flower in its pot. */
+async function potFlower(target: Vec3, piece: Piece): Promise<ActionResult> {
+  const flower = flowerOf(piece.block)!;
+  if (carried(flower) === 0) return fail("missing_items", `no ${flower}`, flower);
+  const there = await within(target);
+  if (!there.ok) return there;
+  const held = await equipItem(flower, "hand");
+  const pot = knownBlock(target);
+  if (!held.ok || !pot) return held.ok ? fail("unknown_block", `${target} isn't loaded`) : held;
+  const used = await useBlock(pot);
+  if (!used.ok) return used;
+  await bot.waitForTicks(4);
+  return knownBlock(target)?.name === piece.block ? ok() : fail("refused", `the ${flower} didn't go in its pot`);
+}
+
+// --- The ground --------------------------------------------------------------------
+
+// Room round the house to walk and build in, and how high
+const MARGIN = 1;
+const MARGIN_HEIGHT = 3;
+// The deepest its ground is filled up under it
+export const MAX_FILL = 4;
+
+/**
+ * What's to be done to the ground for a house: cells to empty (top down) and
+ * cells to fill (bottom up) so its floor rests on something. Pure over the
+ * blocks: `solid`, something to stand on; `clears`, something in the way
+ * that may go (never what someone built).
+ */
+export function groundWork(house: House, solid: (p: P3) => boolean, clears: (p: P3) => boolean): { empty: P3[]; fill: P3[] } {
+  const empty: P3[] = [];
+  const fill: P3[] = [];
+  for (let x = -MARGIN; x < house.width + MARGIN; x++)
+    for (let z = -MARGIN; z < house.depth + MARGIN; z++) {
+      const inside = x >= 0 && z >= 0 && x < house.width && z < house.depth;
+      for (let y = 1; y < (inside ? house.height : MARGIN_HEIGHT + 1); y++) {
+        const p = { x, y, z };
+        // (a piece's own cell is cleared when it goes in)
+        if (!house.cells.has(key(p)) && clears(p)) empty.push(p);
+      }
+      // Under its floor, and the floor itself where the ground is to stay
+      const top = inside && house.cells.has(key({ x, y: 0, z })) ? -1 : 0;
+      const column: P3[] = [];
+      for (let y = top; y > top - MAX_FILL && !solid({ x, y, z }); y--) column.push({ x, y, z });
+      fill.push(...column.reverse());
+    }
+  empty.sort((a, b) => b.y - a.y);
+  fill.sort((a, b) => a.y - b.y);
+  return { empty, fill };
+}
+
+const FILLERS = ["cobblestone", "cobbled_deepslate", "dirt"];
+
+/** The ground work left (see groundWork); null when some of it is out of sight. */
+export function groundLeft(site: Site, house: House): { empty: P3[]; fill: P3[] } | null {
+  let unseen = false;
+  const look = (p: P3): Block | null => {
+    const b = knownBlock(worldOf(site, p));
+    if (!b) unseen = true;
+    return b;
+  };
+  const work = groundWork(
+    house,
+    (p) => look(p)?.boundingBox === "block" && !/_leaves$/.test(look(p)!.name),
+    (p) => {
+      const b = look(p);
+      return b !== null && !isAir(b) && !/^(water|lava)$/.test(b.name) && (PLANT.test(b.name) ? b.boundingBox === "block" : isNatural(b.name) || isOwnScaffold(worldOf(site, p)));
+    }
+  );
+  return unseen ? null : work;
+}
+
+/** Makes the ground ready until it's done or `goOn` says stop. How many blocks it moved. */
+export async function makeGround(site: Site, house: House, goOn: () => boolean): Promise<number> {
+  const work = groundLeft(site, house);
+  if (!work) return 0;
+  let moved = 0;
+  // Spots it can't get to now are left for the next go
+  const near = (cells: P3[]): P3[] => {
+    // Level by level, each on to its nearest
+    const out: P3[] = [];
+    const left = [...cells];
+    let last: P3 = { x: 0, y: 0, z: 0 };
+    while (left.length > 0) {
+      const y = left[0]!.y;
+      let best = 0;
+      for (let i = 0; i < left.length && left[i]!.y === y; i++)
+        if (Math.abs(left[i]!.x - last.x) + Math.abs(left[i]!.z - last.z) < Math.abs(left[best]!.x - last.x) + Math.abs(left[best]!.z - last.z)) best = i;
+      last = left.splice(best, 1)[0]!;
+      out.push(last);
+    }
+    return out;
+  };
+  for (const p of near(work.empty)) {
+    if (!goOn()) return moved;
+    if ((await clearAt(worldOf(site, p))).ok) moved++;
+  }
+  for (const p of near(work.fill)) {
+    if (!goOn()) return moved;
+    const target = worldOf(site, p);
+    const item = FILLERS.find((n) => carried(n) > 0);
+    if (!item) return moved;
+    const there = await within(target, target, [target]);
+    if (there.ok && (await placeBlockAt(item, target)).ok) moved++;
+  }
+  return moved;
+}
+
+// --- Its scaffolding -----------------------------------------------------------------
+
+// How far round the house its scaffolding may stand
+const SCAFFOLD_ROUND = 8;
+const CLEAR_PASSES = 4;
+
+/**
+ * Takes down the scaffolding in and round a house, the highest first. What
+ * can't be reached otherwise (under a high roof) it climbs up to on a
+ * pillar, which goes as it comes down: pass after pass, until none is left
+ * or a pass takes nothing down. How many are left.
+ */
+export async function clearScaffolding(site: Site, house: House, goOn: () => boolean): Promise<number> {
+  const mine = (): P3[] =>
+    ownScaffolds().filter(
+      (s) =>
+        s.x >= site.x - SCAFFOLD_ROUND && s.x < site.x + house.width + SCAFFOLD_ROUND &&
+        s.z >= site.z - SCAFFOLD_ROUND && s.z < site.z + house.depth + SCAFFOLD_ROUND &&
+        s.y >= site.y - MAX_FILL && s.y <= site.y + house.height + SCAFFOLD_ROUND
+    );
+  for (let pass = 0; pass < CLEAR_PASSES && mine().length > 0 && goOn(); pass++) {
+    let down = 0;
+    for (const s of mine()) {
+      if (!goOn()) return mine().length;
+      const p = new Vec3(s.x, s.y, s.z);
+      if (!isOwnScaffold(p)) continue;
+      // (not the one it stands on: that goes when it climbs down)
+      if (p.equals(bot.entity.position.floored().offset(0, -1, 0))) continue;
+      if ((await clearAt(p)).ok) down++;
+    }
+    down += await takeDownScaffolding();
+    if (down === 0) break;
+  }
+  return mine().length;
+}

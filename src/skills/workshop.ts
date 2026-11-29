@@ -243,9 +243,11 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
     const n = spare(name) + storedInReach(name);
     return name === "stone" ? Math.min(n, smooth) : n;
   };
-  let job = pickSmeltJob(have, (j) => (j.input === "cobblestone" && smooth > 0 ? 0 : j.above), stoneTurn);
+  // What the house it's building takes, in the same turns
+  const forHouse = stoneNext ? (await import("../building/project")).smeltForHouse((name) => spare(name) + storedInReach(name)) : null;
+  let job = forHouse ?? pickSmeltJob(have, (j) => (j.input === "cobblestone" && smooth > 0 ? 0 : j.above), stoneTurn);
   // Raw ores first; then charcoal from spare logs while its light is short
-  if (!job || !(job.input.startsWith("raw_") || (stoneTurn && isStoneJob(job)))) job = (await charcoalJob()) ?? job;
+  if (!job || !(forHouse || job.input.startsWith("raw_") || (stoneTurn && isStoneJob(job)))) job = (await charcoalJob()) ?? job;
   if (!job) return ok(done.concat("nothing to smelt").join("; "));
   // The batch from the chests (what it carries beyond its stock counts too)
   if (job.input === "logs") {
@@ -295,7 +297,7 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
     }
     const loaded = await windowStep(`putting ${job.input} in`, () => window!.putInput(bot.registry.itemsByName[job.input]!.id, null, Math.min(n, spare(job.input))));
     if (!loaded.ok) return loaded;
-    stoneNext = !isStoneJob(job);
+    stoneNext = !forHouse && !isStoneJob(job);
     done.push(`left ${n} ${job.input.replace(/_/g, " ")} smelting into ${job.output.replace(/_/g, " ")}`);
     // Checked between its tasks once it should be done (cooking's furnaces left cooking)
     const inIt = window.inputItem();

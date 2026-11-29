@@ -450,8 +450,8 @@ export function bedCells(slot: Cell, stand: Cell | null): Cell[] {
   return [slot, head, stand];
 }
 
-/** A bed: 3 wool of one colour (from sheep), crafted, put in its slot in the shelter, used (spawn point). */
-async function getBed(): Promise<ActionResult> {
+/** A bed to carry: one it has, else 3 wool of one colour (from sheep), crafted. */
+export async function bedInHand(): Promise<ActionResult> {
   if (!bot.inventory.items().some((i) => i.name.endsWith("_bed"))) {
     let wool = bestWool();
     // One more wool at a time, the colour chosen again each time: any colour
@@ -471,6 +471,13 @@ async function getBed(): Promise<ActionResult> {
     const made = await acquire(`${wool![0]}_bed`, 1, liveWorld);
     if (!made.ok) return made;
   }
+  return ok();
+}
+
+/** Its bed, put in its slot in the shelter, used (spawn point). */
+async function getBed(): Promise<ActionResult> {
+  const inHand = await bedInHand();
+  if (!inHand.ok) return inHand;
   // In the shelter, in the bed's own spot (never the nearest bed: that may be the owner's)
   const inside = await enterShelter();
   if (!inside.ok) return inside;

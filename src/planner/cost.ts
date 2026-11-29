@@ -12,11 +12,12 @@ import { LLM_MONTHLY_CAP_USD } from "../config/env";
 // price, see reports/Minecraft AI bot architecture.md "Cost"
 const PRICES: Record<string, { input: number; output: number }> = {
   "gpt-6-luna": { input: 0.1, output: 0.5 },
+  "gpt-6.1-terra": { input: 1, output: 5 },
 };
 // An unknown model is priced high, so the cap errs on the safe side
 const UNKNOWN_PRICE = { input: 2, output: 8 };
 
-export type Purpose = "chat" | "plan" | "lessons";
+export type Purpose = "chat" | "plan" | "lessons" | "build";
 export type MonthUsage = { month: string; calls: number; inputTokens: number; outputTokens: number; usd: number; byPurpose: Record<string, number> };
 
 // USAGE_PATH: the tests' throwaway file (tests/setup.ts)
@@ -101,6 +102,15 @@ export const planningSpent = (usage: MonthUsage): number => (usage.byPurpose["pl
 /** True when its own planning has used up its share so far this month: no more plans of its own till tomorrow. */
 export function planningPaced(now = Date.now()): boolean {
   return planningSpent(thisMonth()) >= planningAllowance(LLM_MONTHLY_CAP_USD, now);
+}
+
+// Designing houses may use this share of the cap, apart from its planning's:
+// a run of designs that don't work out never costs it its plans or its chat
+export const BUILD_SHARE = 0.15;
+
+/** True when designing houses has used up its share of the month's cap. */
+export function buildingPaced(): boolean {
+  return (thisMonth().byPurpose["build"] ?? 0) >= LLM_MONTHLY_CAP_USD * BUILD_SHARE;
 }
 
 /** The cap, for chat ("$0.42 of $10 this month"). */

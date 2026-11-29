@@ -1,0 +1,157 @@
+// Path: src/building/pieces.ts
+// What a house can be made of, and how each thing goes in its place: which
+// block it is clicked on, and which way it must be looking for it to face
+// the right way. Pure: nothing here looks at the game.
+
+export type Dir = "north" | "south" | "east" | "west";
+export type Axis = "x" | "y" | "z";
+export type P3 = { x: number; y: number; z: number };
+
+/**
+ * One cell of a house. `half`: stairs, slabs and trapdoors at the top or
+ * bottom of the cell; a lantern at the "top" hangs. `part`: the other cell
+ * of a door or a bed, which comes with the first one.
+ */
+export type Piece = { block: string; facing?: Dir; half?: "top" | "bottom"; axis?: Axis; part?: "upper" | "head" };
+
+export type Kind =
+  | "cube" | "pillar" | "stairs" | "slab" | "fence" | "gate" | "wall" | "pane" | "door" | "trapdoor" | "ladder"
+  | "bed" | "chest" | "barrel" | "furnace" | "table" | "torch" | "wall_torch" | "lantern" | "pot" | "carpet";
+
+export const OFFSET: Record<Dir | "up" | "down", P3> = {
+  north: { x: 0, y: 0, z: -1 },
+  south: { x: 0, y: 0, z: 1 },
+  east: { x: 1, y: 0, z: 0 },
+  west: { x: -1, y: 0, z: 0 },
+  up: { x: 0, y: 1, z: 0 },
+  down: { x: 0, y: -1, z: 0 },
+};
+export type Side = keyof typeof OFFSET;
+export const DIRS: Dir[] = ["north", "south", "east", "west"];
+export const SIDES: Side[] = ["down", ...DIRS, "up"];
+const OPPOSITE: Record<Dir, Dir> = { north: "south", south: "north", east: "west", west: "east" };
+export const opposite = (d: Dir): Dir => OPPOSITE[d];
+export const at = (p: P3, side: Side): P3 => ({ x: p.x + OFFSET[side].x, y: p.y + OFFSET[side].y, z: p.z + OFFSET[side].z });
+export const key = (p: P3): string => `${p.x},${p.y},${p.z}`;
+
+// Full blocks it can make or dig (none that falls, burns down the rest or weathers)
+const CUBE =
+  /^([a-z_]+_planks|cobblestone|cobbled_deepslate|stone|smooth_stone|(chiseled_)?stone_bricks|(polished_)?(andesite|diorite|granite)|tuff|polished_deepslate|deepslate_(bricks|tiles)|chiseled_deepslate|bricks|glass|(cut_|smooth_|chiseled_)?sandstone|[a-z_]+_wool)$/;
+const WOOD = "(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry)";
+const KINDS: Array<[RegExp, Kind]> = [
+  [new RegExp(`^${WOOD}_log$`), "pillar"],
+  [/^[a-z_]+_stairs$/, "stairs"],
+  [/^[a-z_]+_slab$/, "slab"],
+  [new RegExp(`^${WOOD}_fence$`), "fence"],
+  [new RegExp(`^${WOOD}_fence_gate$`), "gate"],
+  [/^[a-z_]+_wall$/, "wall"],
+  [/^glass_pane$/, "pane"],
+  [new RegExp(`^${WOOD}_door$`), "door"],
+  [new RegExp(`^${WOOD}_trapdoor$`), "trapdoor"],
+  [/^ladder$/, "ladder"],
+  [/^[a-z_]+_bed$/, "bed"],
+  [/^chest$/, "chest"],
+  [/^barrel$/, "barrel"],
+  [/^furnace$/, "furnace"],
+  [/^crafting_table$/, "table"],
+  [/^torch$/, "torch"],
+  [/^wall_torch$/, "wall_torch"],
+  [/^lantern$/, "lantern"],
+  [/^(flower_pot|potted_[a-z_]+)$/, "pot"],
+  [/^[a-z_]+_carpet$/, "carpet"],
+  [CUBE, "cube"],
+];
+
+/** What kind of piece a block is, or null when it can't be built with. */
+export const kindOf = (block: string): Kind | null => KINDS.find(([re]) => re.test(block))?.[1] ?? null;
+
+// Kinds that must say which way they face, or where in the cell they are
+export const NEEDS_FACING = new Set<Kind>(["stairs", "gate", "door", "trapdoor", "ladder", "bed", "chest", "barrel", "furnace", "wall_torch"]);
+export const NEEDS_HALF = new Set<Kind>(["stairs", "slab", "trapdoor"]);
+
+/** The item that goes in as this block ("wall_torch" is a torch, a potted flower starts as its pot). */
+export function itemOf(block: string): string {
+  if (block === "wall_torch") return "torch";
+  if (block.startsWith("potted_")) return "flower_pot";
+  return block;
+}
+
+/** The flower that goes in the pot ("potted_poppy": poppy), or null. */
+export const flowerOf = (block: string): string | null => (block.startsWith("potted_") ? block.slice("potted_".length) : null);
+
+// Clicked with something in hand these open instead: never built against
+const OPENS = new Set<Kind>(["gate", "door", "trapdoor", "bed", "chest", "barrel", "furnace", "table", "pot"]);
+/** True when another piece can go against this one. */
+export const holds = (block: string): boolean => {
+  const kind = kindOf(block);
+  return kind === null || !(OPENS.has(kind) || kind === "torch" || kind === "wall_torch" || kind === "carpet" || kind === "ladder" || kind === "lantern");
+};
+
+/** One way to put a piece in: the side of its cell with the block it goes against, where on that block's side it clicks, and which way it looks. */
+export type Way = { against: Side; half?: "top" | "bottom"; look?: Dir };
+
+/** The ways a piece can go in, best first. Whether there's something on that side is for the caller to say. */
+export function waysToPlace(piece: Piece): Way[] {
+  const kind = kindOf(piece.block);
+  const f = piece.facing;
+  const any = SIDES.map((against) => ({ against }));
+  switch (kind) {
+    case "pillar":
+      return (piece.axis === "x" ? ["east", "west"] : piece.axis === "z" ? ["north", "south"] : ["down", "up"]).map((s) => ({ against: s as Side }));
+    case "stairs":
+    case "slab": {
+      const look = kind === "stairs" ? { look: f! } : {};
+      const half = piece.half ?? "bottom";
+      return [{ against: half === "top" ? ("up" as const) : ("down" as const), ...look }, ...DIRS.map((against) => ({ against, half, ...look }))];
+    }
+    case "gate":
+      return any.map((w) => ({ ...w, look: f! }));
+    case "door":
+    case "bed":
+      return [{ against: "down", look: f! }];
+    // These turn their front to whoever places them
+    case "chest":
+    case "furnace":
+    case "barrel":
+      return [{ against: "down", look: opposite(f!) }];
+    case "trapdoor": {
+      const half = piece.half ?? "bottom";
+      return [
+        { against: opposite(f!), half },
+        { against: half === "top" ? "up" : "down", look: opposite(f!) },
+      ];
+    }
+    case "ladder":
+    case "wall_torch":
+      return [{ against: opposite(f!) }];
+    case "lantern":
+      return [{ against: piece.half === "top" ? "up" : "down" }];
+    case "torch":
+    case "pot":
+    case "carpet":
+      return [{ against: "down" }];
+    default:
+      return any;
+  }
+}
+
+/** The cell a two-cell piece also fills (a door's top, a bed's head), or null. */
+export function otherCell(p: P3, piece: Piece): { cell: P3; piece: Piece } | null {
+  const kind = kindOf(piece.block);
+  if (piece.part) return null;
+  if (kind === "door") return { cell: at(p, "up"), piece: { ...piece, part: "upper" } };
+  if (kind === "bed") return { cell: at(p, piece.facing!), piece: { ...piece, part: "head" } };
+  return null;
+}
+
+/** True when the block in the world is this piece, the right way round. A bed of any colour will do. */
+export function isPiece(piece: Piece, name: string, props: Record<string, unknown>): boolean {
+  const kind = kindOf(piece.block);
+  if (kind === "bed" ? !name.endsWith("_bed") : name !== piece.block) return false;
+  if (piece.facing && NEEDS_FACING.has(kind!) && props["facing"] !== piece.facing) return false;
+  if (kind === "pillar" && props["axis"] !== (piece.axis ?? "y")) return false;
+  if (kind === "slab") return props["type"] === (piece.half ?? "bottom");
+  if (kind === "lantern") return String(props["hanging"]) === String(piece.half === "top");
+  if (kind === "stairs" || kind === "trapdoor") return props["half"] === (piece.half ?? "bottom");
+  return true;
+}

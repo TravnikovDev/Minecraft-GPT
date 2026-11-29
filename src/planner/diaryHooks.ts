@@ -24,9 +24,9 @@ export function taskLine(task: { name: string; bucket: number }, outcome: "done"
   if (outcome === "done") {
     if (task.name.startsWith("night")) return "Spent the night in my shelter.";
     // A milestone's success is written when it's reached (curriculum), its
-    // failure there too; a plan step's by the plan runner, a chore's turn by
-    // the chore (skills/choreTurns)
-    if (["milestone: ", "plan: ", "chore: "].some((p) => task.name.startsWith(p))) return null;
+    // failure there too; a plan step's by the plan runner, a chore's turn and
+    // a shift on its house by themselves
+    if (["milestone: ", "plan: ", "chore: ", "building: "].some((p) => task.name.startsWith(p))) return null;
     return owners ? `Did what the owner asked: ${what}.` : `Done: ${what}.`;
   }
   if (task.name.startsWith("plan: ")) return null;

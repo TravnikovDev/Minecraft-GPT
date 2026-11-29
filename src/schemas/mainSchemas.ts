@@ -205,6 +205,22 @@ export const MemorySchema = z.object({
     .record(z.string(), z.object({ day: z.number(), waited: z.number(), left: z.number().optional(), tried: z.number().optional(), failed: z.boolean().optional() }))
     .optional(),
   choreTurn: z.object({ day: z.number() }).optional(),
+  // The house it's building (building/project): as the model drew it, where
+  // it goes, the wood it's of, the blocks changed for others ("": left out),
+  // the cells given up, and how often each thing couldn't be had
+  building: z
+    .object({
+      design: z.record(z.string(), z.unknown()),
+      site: z.object({ x: z.number(), y: z.number(), z: z.number() }),
+      wood: z.string(),
+      day: z.number(),
+      swaps: z.record(z.string(), z.string()),
+      skipped: z.array(z.string()),
+      short: z.record(z.string(), z.number()),
+    })
+    .optional(),
+  // The day it last asked for a house, and the day it finished its last one
+  houseDays: z.object({ asked: z.number().optional(), done: z.number().optional() }).optional(),
   // Trees it cut and hasn't replanted yet (actions/forestry)
   stumps: z
     .array(z.object({ stumps: z.array(z.object({ x: z.number(), y: z.number(), z: z.number() })), sapling: z.string(), at: z.number(), dimension: z.string() }))

@@ -654,7 +654,19 @@ function standingIn(at: Vec3, itemName = ""): boolean {
 export type PlaceOptions = {
   /** Place against the block on this side of the spot (e.g. (0,-1,0): on the floor). */
   against?: Vec3;
+  /** Against that block or not at all (what it faces, or hangs on, depends on it), whatever shape it has. */
+  exactly?: boolean;
+  /** Where on that block's side it clicks: stairs, slabs and trapdoors go in the same half of their cell. */
+  half?: "top" | "bottom";
+  /** Looks along this (level) while it places: stairs, doors, beds, chests... turn by it. */
+  look?: Vec3;
 };
+
+/** Looks level along `way`, and waits until the server knows (it's told on the next ticks; what's placed faces by it). */
+async function lookAlong(way: Vec3): Promise<void> {
+  await bot.look(Math.atan2(-way.x, -way.z), 0, true);
+  await bot.waitForTicks(2);
+}
 
 /**
  * Places the exact item `itemName` at `pos` and checks the block is there.
@@ -688,7 +700,8 @@ async function placeOnce(itemName: string, pos: Pos, options: PlaceOptions): Pro
   const inMine = bot.registry?.blocksByName?.[itemName]?.boundingBox === "block" ? blocksMyMine(at, (p) => knownBlock(p)?.name) : null;
   if (inMine) return fail("refused", inMine);
   if (!isReplaceable(target)) return fail("occupied", `${target.name} at ${at}`);
-  const support = supportFor(at, options.against);
+  const exact = options.exactly && options.against ? knownBlock(at.plus(options.against)) : undefined;
+  const support = exact === undefined ? supportFor(at, options.against) : exact && !isReplaceable(exact) ? { reference: exact, face: options.against!.scaled(-1) } : null;
   if (!support) return fail("no_support", `nothing solid next to ${at}`);
   if (!withinReach(support.reference.position)) return fail("out_of_reach", `${at}`);
   // A solid block can't go where the bot stands; torches, rails, seeds and the
@@ -696,10 +709,15 @@ async function placeOnce(itemName: string, pos: Pos, options: PlaceOptions): Pro
   if (standingIn(at, itemName) && bot.registry.blocksByName[itemName]?.boundingBox === "block") return fail("occupied", "I'm standing there");
   const equipped = await equipItem(itemName, "hand");
   if (!equipped.ok) return equipped;
-  await guarded("looking", () => bot.lookAt(middle(support.reference.position), true), { timeoutMs: 2_000 });
+  await guarded("looking", () => (options.look ? lookAlong(options.look) : bot.lookAt(middle(support.reference.position), true)), { timeoutMs: 2_000 });
   const before = target.stateId;
   markSelfAction(at);
-  const placed = await guarded(`placing ${itemName}`, () => placingOnPurpose(() => bot.placeBlock(support.reference, support.face)), {
+  const place = (): Promise<void> => {
+    if (!options.look && !options.half) return bot.placeBlock(support.reference, support.face);
+    const precise = bot as unknown as { _placeBlockWithOptions: (ref: Block, face: Vec3, o: object) => Promise<void> };
+    return precise._placeBlockWithOptions(support.reference, support.face, { swingArm: "right", half: options.half, forceLook: options.look ? "ignore" : true });
+  };
+  const placed = await guarded(`placing ${itemName}`, () => placingOnPurpose(place), {
     timeoutMs: PLACE_TIMEOUT_MS,
   });
   // mineflayer throws when the server's answer doesn't show the block; check the world either way
