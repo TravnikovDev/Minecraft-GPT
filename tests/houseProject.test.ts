@@ -20,7 +20,9 @@ const fake: any = Object.assign(new EventEmitter(), {
   stopDigging: () => {}, clearControlStates: () => {}, pathfinder: { goal: null, setGoal: () => {}, isMoving: () => false },
   blockAt: (p: any) => {
     const name = world.get(keyOf(p)) ?? (p.y < 63 ? "stone" : p.y < 64 ? "grass_block" : "air");
-    return { name, boundingBox: name === "air" ? "empty" : "block", position: p, getProperties: () => ({}) };
+    // (what faces a way faces it as drawn)
+    const props = { barrel: { facing: "south" }, white_bed: { facing: "north" } }[name] ?? {};
+    return { name, boundingBox: name === "air" ? "empty" : "block", position: p, getProperties: () => props };
   },
   findBlocks: () => [], findBlock: () => null,
   chat: (m: string) => said.push(m), whisper: (_: string, m: string) => said.push(m),
@@ -73,6 +75,7 @@ await swap("building/construct", {
     return ok();
   },
   comeDown: async () => !stuckUp,
+  goInside: async () => (log.push("inside"), ok()),
   goToHouse: async () => true,
   makeGround: async () => {
     const bumps = [...world].filter(([, name]) => name === "dirt").slice(0, clears);
@@ -89,7 +92,8 @@ await swap("building/supply", {
     const waiting = new Set<string>();
     const { isCommandCancelled } = await import(`${ROOT}/src/core/commandContext.ts`);
     while (slow && !isCommandCancelled()) await sleep(5);
-    for (const [item, n] of wanted) {
+    for (const [any, n] of wanted) {
+      const item = any === "bed" ? "white_bed" : any;
       if (uncraftable.has(item)) short.set(item, "I couldn't craft it");
       else if (cantGet.has(item)) short.set(item, "none about");
       else if (smelting.has(item)) waiting.add(item);
@@ -121,8 +125,9 @@ const DESIGN = {
   key: [["#", "cobblestone"], ["p", "oak_planks"], ["g", "glass_pane"]].map(([symbol, block]) => ({ symbol, block, facing: null, half: null, axis: null })),
   layers: [Array(7).fill("#######"), ["ppppppp", ...Array(6).fill(".......")], ["pgp.pgp", ...Array(6).fill(".......")], ...Array(2).fill(Array(7).fill("......."))],
 };
+const EMPTY = { description: "", key: [], layers: [] }; // nothing goes in it
 const PIECES = 49 + 7 + 6;
-const startJob = (over: object = {}): Promise<void> => P.updateMemory({ building: { design: DESIGN, site: SITE, wood: "oak", day: 5, swaps: {}, skipped: [], short: {}, ...over } });
+const startJob = (over: object = {}): Promise<void> => P.updateMemory({ building: { design: DESIGN, furnishing: EMPTY, site: SITE, wood: "oak", day: 5, swaps: {}, skipped: [], short: {}, ...over } });
 const shift = async (): Promise<void> => {
   const task = B.buildingTask(() => true);
   expect(task?.name).toBe("building: Test House");
@@ -299,6 +304,8 @@ test("what can't be had is changed for the same shape in cobblestone or wood, or
   expect(["stone_bricks", "stone_brick_stairs", "stone_brick_slab", "oak_log", "glass_pane", "glass", "birch_door", "cobblestone"].map((block) => B.insteadOf({ block }, "acacia"))).toEqual(
     ["cobblestone", "cobblestone_stairs", "cobblestone_slab", "cobblestone", "acacia_fence", "acacia_fence", "acacia_door", null]
   );
+  // A window is never a wall
+  expect([B.insteadOf({ block: "oak_fence" }, "acacia"), B.insteadOf({ block: "acacia_fence" }, "acacia")]).toEqual(["acacia_fence", null]);
   expect(["lantern", "potted_poppy", "red_carpet", "barrel"].map((block) => B.insteadOf({ block }, "oak"))).toEqual([null, null, null, null]);
   const house = { width: 7, depth: 7, height: 5, cells: new Map<string, any>([["0,0,0", { block: "oak_log", axis: "x" }], ["1,0,0", { block: "lantern" }], ["2,0,0", { block: "stone" }], ["3,0,0", { block: "stone" }]]) };
   const out = B.withSwaps(house, { oak_log: "cobblestone", lantern: "" }, ["3,0,0"]);
@@ -610,6 +617,87 @@ test("a painting is there when its entity is, not by the block", () => {
   expect(real["building/construct"].goneFrom(SITE, house, ["1,1,1"])).toEqual([]);
   expect(real["building/construct"].stillToPlace(SITE, house, ["1,1,1"])).toEqual([]);
   fake.entities = {};
+});
+
+// In the test house: a barrel and a bed on its floor, and a poppy on a planter of soil
+const THINGS = {
+  description: "A bed and a barrel.",
+  key: [["B", "barrel", "south"], ["b", "white_bed", "north"], ["d", "dirt", null], ["f", "poppy", null]].map(([symbol, block, facing]) => ({ symbol, block, facing, half: null, axis: null })),
+  layers: [Array(7).fill("......."), [".......", ".......", "..B....", "...d...", "....b..", ".......", "......."], [".......", ".......", ".......", "...f...", ".......", ".......", "......."], ...Array(2).fill(Array(7).fill("......."))],
+};
+
+test("first the building, layer by layer, then what goes in it, layer by layer", async () => {
+  await startJob({ furnishing: THINGS });
+  await shift();
+  const puts = log.filter((l) => l.startsWith("put")).map((l) => l.slice(4));
+  expect(puts).toEqual([...Array(49).fill("0"), ...Array(7).fill("1"), ...Array(6).fill("2"), ...Array(3).fill("1"), "2"]);
+  expect(log.filter((l) => l.startsWith("bring")).slice(-2).join()).toMatch(/1 (barrel|bed|dirt).*bring 1 poppy/);
+  expect(said.some((m) => m.includes('walls and the roof of "Test House" stand'))).toBe(true);
+  expect(P.getPlaces("house")[0].details.furnishing).toEqual(THINGS);
+});
+
+test("what its furniture takes that can't be had is left out, and nothing in the building is changed for it", async () => {
+  await startJob({ furnishing: THINGS });
+  cantGet.add("barrel");
+  for (let i = 0; i < 4 && P.getMemory().building; i++) await shift();
+  const [house] = P.getPlaces("house");
+  expect([house.details.swaps, house.details.skipped]).toEqual([{}, ["2,1,2"]]);
+  expect(inPlace()).toBe(PIECES);
+  expect(said.some((m) => m.includes("I can't get barrel for my house, so it does without"))).toBe(true);
+});
+
+test("a building that stands with no plan for its furniture waits for it, and the rest of its life goes on", async () => {
+  await startJob({ furnishing: undefined });
+  await shift();
+  expect(inPlace()).toBe(PIECES);
+  expect(P.getMemory().building).toBeDefined(); // not finished
+  expect(P.getPlaces("house")).toEqual([]);
+  expect(said.some((m) => m.includes("waiting for the plan of its furniture"))).toBe(true);
+  expect([B.buildingTask(() => true), B.buildingFirst()]).toEqual([null, false]); // (no money in the tests: nothing is asked)
+  // It comes: on with it
+  await P.updateMemory({ building: { ...P.getMemory().building, furnishing: THINGS } });
+  await shift();
+  expect(P.getPlaces("house").length).toBe(1);
+  expect([...world.values()]).toContain("poppy");
+});
+
+test("it moves into the house it finished: in by the door, its bed its own, and it's its main home from then on", async () => {
+  const { myHouse, inMyHouse } = await import(`${ROOT}/src/building/myHouse.ts`);
+  const { loadBed, saveBed } = await import(`${ROOT}/src/core/session.ts`);
+  let works = false;
+  await swap("commands/Sleep", { sleepAt: async (bed: any) => (works ? saveBed({ ...bed.position, dimension: "overworld", at: 1 }) : undefined) });
+  await saveBed(null);
+  await startJob({ furnishing: THINGS });
+  await shift();
+  expect(myHouse()).toBeNull();
+  const move = async (): Promise<void> => {
+    const task = B.buildingTask(() => true);
+    expect(task?.name).toBe("building: moving into Test House");
+    A.propose(task);
+    await settle();
+  };
+  // The bed isn't its spawn point: not its home yet, and no second try that day
+  log.length = 0;
+  await move();
+  expect([myHouse(), log.includes("inside")]).toEqual([null, true]);
+  expect(B.buildingTask(() => true)).toBeNull();
+  works = true;
+  await P.updateMemory({ dayCount: { day: 21 } });
+  await move();
+  expect(loadBed()).toMatchObject({ x: SITE.x + 4, y: SITE.y + 1, z: SITE.z + 4 });
+  expect([myHouse()?.name, inMyHouse({ x: SITE.x + 3, y: SITE.y + 1, z: SITE.z + 3 }), inMyHouse({ x: SITE.x + 9, y: SITE.y + 1, z: SITE.z })]).toEqual(["Test House", true, false]);
+  expect(said.some((m) => m.includes("it's my main home now"))).toBe(true);
+  B.resetBuilding();
+  expect(B.buildingTask(() => true)).toBeNull(); // once
+  const { placeLines } = await import(`${ROOT}/src/skills/whereThings.ts`);
+  expect(placeLines()[0]).toContain('my main home, the house "Test House"');
+  // Where it spends the night: there from outside, not from its shelter
+  const H = await import(`${ROOT}/src/building/home.ts`);
+  fake.entity.position = new Vec3(SITE.x + 20, 64, SITE.z);
+  expect(await H.nightInHouse()).toBe(true);
+  fake.entity.position = new Vec3(0.5, 64, 0.5);
+  expect(await H.nightInHouse()).toBe(false);
+  await saveBed(null);
 });
 
 /** Its house, finished; then a minute later. */

@@ -475,7 +475,7 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Hurt, short of food, with no stone pickaxe, or attacked that night: no chore's turn. An order cuts in, and the chore goes on afterwards; "stay with me" stops it
 - [ ] A restart keeps the waits. Far down its mine they still count
 - [ ] Trees cut far from home and not replanted within 20 minutes: kept with the world, replanted 8 at a time in the chore's turn; none in the clearing round its home
-- [ ] Its chests at home, or all its chests together, half full: it comes home, says it's having a house designed (one query), and goes on living meanwhile; then it says the building's name, size, number of blocks and layers, and place
+- [ ] Its chests at home, or all its chests together, half full: it comes home, says it's having a house designed, and goes on living meanwhile; then it says the building's name, size, number of blocks and layers, and place. A second query then asks for what goes in it ("I know how I'll furnish ..."), while it's begun already. The second one fails: the building goes up, and it's asked for again another day
 - [ ] The place: level or nearly, within 56 blocks of home, never on its fields, shelter, mine's way, a bridge, water, trees or anything built. Before its first layer all of it is cleared from the top (grass too), then filled, with more cobblestone brought when it runs out
 - [ ] Attacked at night, it mines till morning; in the morning it stops ("the night is over: back to building my house"), comes up and builds on. The mining step stays in the plan, not failed
 - [ ] Ripe fields while it builds: harvested only between two layers, down from the house first, then on with the next layer. Short of food, it gets food at once
@@ -487,6 +487,10 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Something that can't be had three times: changed for the same shape in cobblestone or wood, or left out, and it says so; the house gets finished
 - [ ] Finished: no scaffolding left in, on or round it; it can walk in by the door to the bed, the chests, the furnace and the table; its walks never dig into it; the next house waits 5 game days
 - [ ] A block someone put where a piece goes is never broken
+- [ ] First the building alone, then ("The walls and the roof of ... stand. Now I'm furnishing it.") what goes in it, layer by layer ("Furnishing, layer 2 of 8: ..."), walking in by its door and up its steps. Furniture it can't get or can't reach is left out; nothing in the building changes for it
+- [ ] Windows are wooden fences, never wall blocks or glass. Armor stands stand where they're drawn, flowers grow on the ground or on soil put there, and none of it is put there twice after a restart
+- [ ] Finished, it moves in (also into one finished before): "I've moved into ...: it's my main home now". Its spawn point is its bed there. A night outside: into its house, things in its chests there, asleep in its bed, and nothing outside brings it out. A night that begins in its mine or its shelter: asleep in its shelter, and by day back to its own bed
+- [ ] It rests and puts things away in its house; its chests there are cleaned once a day, with nothing carried between them and its shelter's. "Where is your home?" is its house
 - [ ] Paintings: crafted (8 sticks and 1 wool each), hung on the walls where they're drawn, and none put up twice after a restart. With no wool to be had, the house does without
 - [ ] Inside, lanterns hang from the ceiling, none on the floor; a big house has at least four double chests on its first floor, and no bare room
 - [ ] A hole in a finished house (a creeper's): between its tasks it says "Part of ... is gone (N blocks)", gets what it takes and puts it back, the ground under the floor too; then "... is whole again". Blocks someone put there since stay, and a house mostly gone is left alone
@@ -496,5 +500,5 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A restart between the design and its first block: "picking the place for my house" when it's back, and no second design
 - [ ] House designs stop at 15% of the month's cap; plans and chat go on
 - [ ] "Building: ground for up to N by N; <biome>, near ..." names the biome it stands in and the ones round it; sand and clay count only within 64 blocks, and looking for them never freezes it
-- [ ] With no glass and no sand within 64 blocks, the house has no glass. A row drawn longer than its width: the ground is levelled for it too
+- [ ] A row drawn longer than its width: the ground is levelled for it too
 - [ ] Ore in a stair step's floor: the hole is filled before it goes after what dropped. Standing in a hole in a step, it gets up on a block first, and its mining goes on

@@ -12,14 +12,14 @@ import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { pathing } from "../core/plugins";
 import { diggingOnly, isNatural, protectCells } from "../core/movements";
-import { breakBlock, carried, equipItem, goTo, hangPainting, isReplaceable, knownBlock, paintingAt, placeBlockAt, useBlock } from "../core/primitives";
+import { breakBlock, carried, equipItem, goTo, isReplaceable, knownBlock, placeBlockAt, putUp, putUpAt, useBlock } from "../core/primitives";
 import { fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { isOwnScaffold, ownScaffolds } from "../core/scaffold";
 import { isCommandCancelled } from "../core/commandContext";
 import { pickupNearbyItems } from "../actions/pickup";
 import { takeDownScaffolding } from "../actions/scaffolding";
 import { cellOf, walkable, type House } from "./design";
-import { at, flowerOf, holds, isPiece, itemOf, key, kindOf, OFFSET, otherCell, waysToPlace, type P3, type Piece, type Side } from "./pieces";
+import { at, flowerOf, holds, isEntityPiece, isPiece, itemOf, key, kindOf, OFFSET, otherCell, waysToPlace, type P3, type Piece, type Side } from "./pieces";
 
 /** Where a house stands: its north-west corner, at the level of its floor. */
 export type Site = P3;
@@ -46,8 +46,7 @@ export function stateOf(piece: Piece, b: Pick<Block, "name"> & { props: Record<s
 function stateNow(site: Site, k: string, piece: Piece): State {
   const p = worldOf(site, cellOf(k));
   const b = knownBlock(p);
-  // (a painting is no block: the cell it hangs in stays air)
-  if (kindOf(piece.block) === "painting" && b && paintingAt(p)) return "in";
+  if (isEntityPiece(piece.block) && b && putUpAt(piece.block, p)) return "in";
   return stateOf(piece, b && { name: b.name, props: b.getProperties() }, isOwnScaffold(p));
 }
 
@@ -117,6 +116,23 @@ export async function goToHouse(site: Site, house: House): Promise<boolean> {
   const middle = new Vec3(site.x + Math.floor(house.width / 2), site.y + 1, site.z + Math.floor(house.depth / 2));
   const known = await diggingOnly((p) => isOwnScaffold(new Vec3(p.x, p.y, p.z)), () => goToKnown(middle));
   return known.ok && (await walk(new AtHouse(site, house), {})).ok;
+}
+
+/**
+ * Into a house by its door, to where one can stand nearest to \`near\`: over
+ * the ground, with nothing dug or put down.
+ */
+export async function goInside(site: Site, house: House, near: Vec3): Promise<ActionResult> {
+  if (!(await goToHouse(site, house))) return fail("unreachable", "I can't get to my house");
+  const spots = standsIn(site, house).sort((a, b) => a.distanceTo(near) - b.distanceTo(near));
+  let last: ActionResult = fail("not_found", "there's nowhere to stand in my house");
+  for (const spot of spots.slice(0, 3)) {
+    last = await walk(new pf.goals.GoalBlock(spot.x, spot.y, spot.z), AS_IT_STANDS);
+    if (last.ok || wasStopped(last)) return last;
+  }
+  // The nearest can't be got to: at least in by the door
+  const [first] = standsIn(site, house).sort((a, b) => a.y - b.y || a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position));
+  return first ? walk(new pf.goals.GoalBlock(first.x, first.y, first.z), AS_IT_STANDS) : last;
 }
 
 const REACH = 4;
@@ -311,7 +327,7 @@ export async function putIn(site: Site, house: House, k: string): Promise<Action
       last = there;
       continue;
     }
-    const placed = kindOf(piece.block) === "painting" ? await hangPainting(support, vec(way.against).scaled(-1)) : await placeBlockAt(item, target, { against: vec(way.against), exactly: true, half: way.half, look: way.look && vec(way.look) });
+    const placed = isEntityPiece(piece.block) ? await putUp(piece.block, support, vec(way.against).scaled(-1)) : await placeBlockAt(item, target, { against: vec(way.against), exactly: true, half: way.half, look: way.look && vec(way.look) });
     if (isIn()) return ok();
     if (piece.block.startsWith("potted_") && knownBlock(target)?.name === "flower_pot") return potFlower(target, piece, low);
     if (!placed.ok) {
@@ -389,6 +405,11 @@ const FILLERS = ["cobblestone", "cobbled_deepslate", "dirt"];
  * sight. `mending`: only what's gone from under its floor.
  */
 export function groundLeft(site: Site, house: House, mending = false): { empty: P3[]; fill: P3[] } | null {
+  // (grass over its soil is that soil)
+  const isThere = (p: P3, name: string): boolean => {
+    const piece = house.cells.get(key(p));
+    return piece !== undefined && (name === piece.block || stateNow(site, key(p), piece) === "in");
+  };
   let unseen = false;
   const look = (p: P3): Block | null => {
     const b = knownBlock(worldOf(site, p));
@@ -400,7 +421,7 @@ export function groundLeft(site: Site, house: House, mending = false): { empty: 
     (p) => look(p)?.boundingBox === "block" && !/_leaves$/.test(look(p)!.name),
     (p) => {
       const b = look(p);
-      if (b === null || isAir(b) || /^(water|lava)$/.test(b.name) || b.name === house.cells.get(key(p))?.block) return false;
+      if (b === null || isAir(b) || /^(water|lava)$/.test(b.name) || isThere(p, b.name)) return false;
       // (its scaffolding where a block goes comes out when that goes in)
       return isOwnScaffold(worldOf(site, p)) ? !house.cells.has(key(p)) : PLANT.test(b.name) || isNatural(b.name);
     }
@@ -438,7 +459,8 @@ export async function makeGround(site: Site, house: House, goOn: () => boolean, 
   for (const p of near(work.fill)) {
     if (!goOn()) return moved;
     const target = worldOf(site, p);
-    const item = FILLERS.find((n) => carried(n) > 0);
+    // Soil where the ground shows (grass grows over it, and its garden on it)
+    const item = (p.y === 0 ? ["dirt", ...FILLERS] : FILLERS).find((n) => carried(n) > 0);
     if (!item) return moved;
     const there = await within(target.y, target, target, [target]);
     if (there.ok && (await placeBlockAt(item, target)).ok) moved++;
