@@ -1279,14 +1279,17 @@ const THROWN = 6;
 
 /**
  * Where it throws things away from a floor's room, so it doesn't come by and
- * pick them up again: into a sleeve it's done with. Null when there's none. Pure.
+ * pick them up again: into a sleeve it's done with, or else one it doesn't
+ * dig next. Null when there's none. Pure.
  */
 export function throwSpot(rec: MineRecord, level: number): { stand: Vec3; toward: Vec3 } | null {
   const dug = sleevesKnown(rec, level);
   if (!dug) return null;
   const arrive = dirAt(rec.direction, hubStep(level), rec.turns);
   const arms = armsAt(rec, level);
-  const arm = ARMS.find((a) => dug[a] >= THROWN && sleeveFinished(arms[a]) && pokesTodo(arms[a]).length === 0);
+  const job = nextJob(rec);
+  const long = ARMS.filter((a) => dug[a] >= THROWN && !(job?.do === "sleeve" && job.level === level && job.arm === a));
+  const arm = long.find((a) => sleeveFinished(arms[a]) && pokesTodo(arms[a]).length === 0) ?? long[0];
   if (!arm) return null;
   const stand = sleeveBase(roomAt(rec, level), arrive, arm);
   return { stand, toward: stand.plus(STEP[armDirection(arm, arrive)].scaled(THROWN)).offset(0.5, 1.6, 0.5) };
@@ -3809,6 +3812,8 @@ export async function tendMine(): Promise<ActionResult> {
   return asTrip(async (mine) => {
     const cant = await startOfTrip(mine);
     if (cant) return cant;
+    const noSpace = await roomInBag([]);
+    if (noSpace) return noSpace;
     const unloaded = await loadUp();
     if (unloaded) return unloaded;
     const left = await lookAfterStairs();
@@ -3882,6 +3887,9 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
 
   mine.beenIn = minePlace(bot.entity.position)?.where === "in";
   mine.on = true;
+  // Never down there with its bag nearly full
+  const noSpace = await roomInBag(wants.flatMap((w) => w.counts));
+  if (noSpace) return noSpace;
   // Enough blocks for the trip before it goes down
   const unloaded = await loadUp();
   if (unloaded) return unloaded;
