@@ -1681,6 +1681,9 @@ function bigCaveOpenings(holes: Pos[], own: Set<string>): Pos[] {
   return pockets.filter((p) => p.big).flatMap((p) => p.holes);
 }
 
+// Ore in pockets it found no way to (until it's restarted)
+const outOfReachOre = new Set<string>();
+
 // Ore blocks taken out of one pocket's walls at most (the vein behind them included)
 const POCKET_ORE_MAX = 24;
 
@@ -1698,7 +1701,7 @@ async function minePocketsLeft(): Promise<number> {
   const pickaxe = bestPickaxe();
   const ores = veinFrom(cells, nameAt, () => true, POCKET_ORE_MAX).filter((o) => {
     const name = nameAt(o) ?? "";
-    return pickaxe !== null && catalog().canHarvest(name, pickaxe) && !oreCapped(name);
+    return pickaxe !== null && catalog().canHarvest(name, pickaxe) && !oreCapped(name) && !outOfReachOre.has(o.toString());
   });
   if (ores.length === 0) return 0;
   const { breakBlock } = await import("../core/primitives");
@@ -1707,7 +1710,14 @@ async function minePocketsLeft(): Promise<number> {
   for (const o of ores) {
     if (isCommandCancelled() || hurtInTheMine() || bot.inventory.emptySlotCount() === 0) break;
     if (!/_ore$/.test(nameAt(o) ?? "")) continue;
-    if (!withinReach(o) && !(await whileGathering(() => goTo(new pf.goals.GoalNear(o.x, o.y, o.z, 2)))).ok) continue;
+    if (!withinReach(o)) {
+      const there = await whileGathering(() => goTo(new pf.goals.GoalNear(o.x, o.y, o.z, 2)));
+      if (!there.ok) {
+        // No way to it: not looked for again on every pass
+        if (there.reason === "unreachable" || there.reason === "timeout") outOfReachOre.add(o.toString());
+        continue;
+      }
+    }
     if ((await breakBlock(o)).ok) {
       got++;
       minedOre.add(o.toString());
@@ -3484,6 +3494,10 @@ export function fitForTheMine(health: number, food: number): ActionResult {
   return ok();
 }
 
+// Goes in a row at a tunnel that fails (with nothing in its way) and gets no further
+const STRETCH_TRIES = 3;
+const stretchFails = new Map<string, number>();
+
 /**
  * Mining until it has enough of what it wants (or a trip's worth of digging,
  * CHUNK blocks at a time): the hub's forward, right and left tunnels in
@@ -3808,7 +3822,8 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
     // Gravel or sand fallen into the tunnel: dug out (a walk can't dig a block
     // with gravel over it, game test: a 2-high gravel fall at the forward
     // sleeve's end, and the whole tunnel was given up as done), then again
-    if (!there.ok && !isCommandCancelled() && (await digOutFallen(base, way, arms[arm].dug)) > 0) there = await goToStep(end);
+    // (more can fall in as it's dug out: a few goes)
+    for (let go = 0; go < 4 && !there.ok && !isCommandCancelled() && (await digOutFallen(base, way, arms[arm].dug)) > 0; go++) there = await goToStep(end);
     if (!there.ok) {
       if (isCommandCancelled()) return fail("aborted", "stopped");
       // Can it get to the hub? Then this tunnel's end is what's out of reach:
@@ -3841,6 +3856,19 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
       if (await stockStairsFillers(STAIRS_FILLER_SPARE)) continue;
       if (isCommandCancelled()) return fail("aborted", "stopped");
     }
+    // A walk or a dig that failed (nothing that mustn't be dug): this tunnel
+    // again, and only given up once it gets no further several times
+    const failed = `${level} ${arm}`;
+    if (tunnelColumns() > 0) stretchFails.delete(failed);
+    if (!dug && (stop === "dig_failed" || stop === "unloaded")) {
+      const times = (stretchFails.get(failed) ?? 0) + 1;
+      stretchFails.set(failed, times);
+      if (times < STRETCH_TRIES) {
+        console.log(`Mine: my ${arm} tunnel stopped at ${reached} blocks (${stop}); trying it again.`);
+        continue;
+      }
+      stretchFails.delete(failed);
+    }
     // Its pokeholes wait for the whole sleeve (owner, 2026-11-28)
     if (!dug) arms = await patchArm(arm, (a) => armAfterStretch(a, a.dug, true));
     // A tunnel stopped by water, lava or something built: new stairs never
@@ -3849,7 +3877,7 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
       const h = String(hubStep(level));
       await patchMine((now) => ({ tried: { ...now.tried, [h]: [...new Set([...(now.tried[h] ?? []), way])] } }));
     }
-    const what = stop === "cave" ? "a big cave (its way in plugged)" : stop === "drop" ? "a drop I couldn't build a floor over" : stop === "no_filler" ? "a hole I had nothing to fill" : "water, lava or something it mustn't dig";
+    const what = stop === "cave" ? "a big cave (its way in plugged)" : stop === "drop" ? "a drop I couldn't build a floor over" : stop === "no_filler" ? "a hole I had nothing to fill" : stop === "dig_failed" || stop === "unloaded" ? `something I couldn't get past in ${STRETCH_TRIES} tries` : "water, lava or something it mustn't dig";
     const then = pokesTodo(arms[arm]).length > 0 ? "now its pokeholes, from the far end back" : "on with the next one";
     if (!dug) chatter(`My ${arm} tunnel ${level ? `${level + 1} levels down ` : ""}hit ${what}; ${then}.`, "mining");
     else if (arms[arm].dug >= ARM_LENGTH) chatter(`My ${arm} tunnel is ${ARM_LENGTH} blocks long; ${then}.`, "mining");

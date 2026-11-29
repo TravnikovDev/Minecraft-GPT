@@ -14,7 +14,7 @@ import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
 import { goTo } from "../core/primitives";
 import { pathing } from "../core/plugins";
-import { describeFailure, expectOk } from "../core/result";
+import { describeFailure, expectOk, type ActionResult } from "../core/result";
 
 export type DirectionType = "north" | "south" | "west" | "east";
 
@@ -600,25 +600,45 @@ export async function digDoorway(position: Vec3, direction: string) {
 // Blocks that fall: what drops into a column from above after it's dug
 const FALLING = /^(gravel|sand|red_sand|suspicious_gravel|suspicious_sand)$/;
 
-/** A just-dug column's cells cleared of gravel and sand that fell in, top down, again while more falls (a few goes). */
+// Looks (every FALL_LOOK_MS) with nothing falling before a column has settled
+const FALL_LOOK_MS = 350;
+const QUIET_LOOKS = 3;
+const MOST_LOOKS = 40;
+// How far up over a column what could fall into it is looked for
+const LOOK_OVER = 12;
+
+/**
+ * A just-dug column's cells cleared of gravel and sand that fell in, top
+ * down, until no more falls: what's in the air is no block yet, so a moment
+ * with nothing in the column doesn't mean it's over. Nothing to wait for
+ * under a solid roof.
+ */
 async function clearFallen(position: Vec3, side: Vec3, half: number, width: number, height: number, keep: (p: Vec3) => boolean = () => false): Promise<void> {
   const cols = Array.from({ length: width }, (_, k) => position.offset(side.x * (k - half), 0, side.z * (k - half)));
-  const falling = (c: Vec3): boolean => !keep(c) && FALLING.test(bot.blockAt(c)?.name ?? "");
-  // Nothing that falls in the column or over it (a few blocks up: the block
-  // right over the roof is often already falling, out of sight as a block)
-  const anyFalling = (): boolean => cols.some((c) => Array.from({ length: height + 6 }, (_, y) => c.offset(0, y, 0)).some(falling));
-  for (let round = 0; round < 12 && !isCommandCancelled() && anyFalling(); round++) {
-    await new Promise((r) => setTimeout(r, 350)); // the next block falls
-    let fell = false;
+  const falls = (c: Vec3): boolean => !keep(c) && FALLING.test(bot.blockAt(c)?.name ?? "");
+  const inAir = (c: Vec3): boolean =>
+    Object.values(bot.entities ?? {}).some((e) => e.name === "falling_block" && Math.floor(e.position.x) === c.x && Math.floor(e.position.z) === c.z && e.position.y >= c.y - 1 && e.position.y <= c.y + height + LOOK_OVER);
+  // In the column, or the first block over it (with nothing under it)
+  const loose = (c: Vec3): boolean => {
+    for (let y = 0; y < height + LOOK_OVER; y++) {
+      const at = c.offset(0, y, 0);
+      if (falls(at)) return true;
+      if (y >= height && bot.blockAt(at)?.boundingBox !== "empty") return false;
+    }
+    return false;
+  };
+  if (!cols.some((c) => loose(c) || inAir(c))) return;
+  for (let look = 0, quiet = 0; look < MOST_LOOKS && quiet < QUIET_LOOKS && !isCommandCancelled(); look++) {
+    await sleep(FALL_LOOK_MS);
+    quiet = cols.some(inAir) ? 0 : quiet + 1;
     for (let y = height - 1; y >= 0; y--) {
-      for (let x = -half; x <= width - 1 - half; x++) {
-        const c = position.offset(side.x * x, y, side.z * x);
-        if (!falling(c)) continue;
-        fell = true;
+      for (const col of cols) {
+        const c = col.offset(0, y, 0);
+        if (!falls(c)) continue;
+        quiet = 0;
         if (!(await digTunnelBlock(c))) return;
       }
     }
-    if (!fell) return;
   }
 }
 
@@ -653,7 +673,26 @@ export async function digStraightTunnel(
     // Digging costs so much on this walk that the open tunnel always wins.
     const stand = startPosition.offset(offsetX * (i - 1), 0, offsetZ * (i - 1));
     if (!bot.entity.position.floored().equals(stand)) {
-      await pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z)));
+      const walk = (): Promise<ActionResult> => pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z)));
+      // Gravel fallen into it is cleared first: a walk never digs a block
+      // with more of it on top
+      const cleared = (): Promise<void> => clearFallen(stand, side, half, width, height, hooks.keep);
+      const fallenIn = Array.from({ length: height }, (_, y) => stand.offset(0, y, 0)).some((c) => FALLING.test(bot.blockAt(c)?.name ?? ""));
+      if (fallenIn) await cleared();
+      let there = await walk();
+      if (!there.ok && !isCommandCancelled() && i > 1) {
+        await cleared();
+        there = await walk();
+      }
+      // Never on from further back: what it can't walk into it hasn't dug
+      if (!there.ok && i > 1) {
+        if (!isCommandCancelled()) {
+          lastStop = "dig_failed";
+          columnsDug = i - 2;
+          console.log(`Tunnel stopped: can't walk into what I dug at ${stand} (${describeFailure(there)}).`);
+        }
+        return false;
+      }
     }
     if (hooks.before && (await hooks.before(position, i)) === "stop") {
       lastStop = "cave";
