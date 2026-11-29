@@ -1048,12 +1048,27 @@ export async function protectMine(): Promise<void> {
   // Its floors' rooms, sleeves and pokeholes are its passages too: no block
   // is put down in them on a walk (owner: dirt and cobblestone left standing
   // in the tunnels, footholds from digging the 3-high pokeholes)
-  const floors: Vec3[] = [];
-  for (let l = 0; l <= rec.level && hubStep(l) < rec.stairs; l++) {
-    floors.push(...floorCells(stepAt(rec.start, rec.direction, hubStep(l), rec.turns), dirAt(rec.direction, hubStep(l), rec.turns), l, roomBeside(l, rec.sideFrom)));
-  }
   const stairFloors = stairFloorCells(rec.start, rec.direction, rec.stairs, rec.turns);
-  setOwnPassages([...walk, ...floors.filter((c) => !stairFloors.has(c.toString()))], "mine");
+  setOwnPassages([...walk, ...passageCells(rec).filter((c) => !stairFloors.has(c.toString()))], "mine");
+}
+
+/**
+ * Its floors' passages, which its walks may clear of what fell in: what's
+ * still to be dug counts too, but past the end of a sleeve it's done with or
+ * a pokehole there's no passage, only rock and maybe the cave it was closed
+ * off from; nor is a plug one.
+ */
+export function passageCells(rec: MineRecord): Vec3[] {
+  const plugs = new Set(rec.cavePlugs.map((p) => new Vec3(p.x, p.y, p.z).toString()));
+  const out: Vec3[] = [];
+  for (let l = 0; l <= rec.level && hubStep(l) < rec.stairs; l++) {
+    const arms = armsAt(rec, l);
+    const known = sleevesKnown(rec, l);
+    const to = (a: ArmName): number => (known && sleeveFinished(arms[a]) ? known[a] : ARM_LENGTH);
+    const dugTo = { forward: to("forward"), right: to("right"), left: to("left"), back: to("back") };
+    out.push(...floorCells(roomAt(rec, l), dirAt(rec.direction, hubStep(l), rec.turns), l, true, dugTo, (arm, k, sd) => pokeDug(rec, l, arm, k, sd) ?? POKE_LENGTH));
+  }
+  return out.filter((c) => !plugs.has(c.toString()));
 }
 
 /**
