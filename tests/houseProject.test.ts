@@ -105,6 +105,9 @@ await swap("building/supply", {
 });
 
 await swap("actions/building", { enterShelter: async () => ok() });
+let ripe = false;
+await swap("skills/foodWatch", { harvestDue: async () => ripe, goHarvest: () => void log.push("harvest") });
+const Day = await import(`${ROOT}/src/core/daylight.ts`);
 
 const MILESTONES = [...M.MILESTONES];
 const CHORES = [...T.CHORES];
@@ -151,6 +154,7 @@ beforeEach(async () => {
   stuckUp = false;
   tries = 0;
   clears = 10;
+  ripe = false;
   slow = false;
   bag = [{ name: "stone_pickaxe", count: 1 }, { name: "bread", count: 20 }, { name: "dirt", count: 64 }];
   Object.assign(fake, { health: 20, time: { timeOfDay: 1000, age: 1000, day: 1 } });
@@ -501,6 +505,94 @@ test("a piece that won't go in is left out in the end", async () => {
   for (let i = 0; i < 8 && P.getMemory().building; i++) await shift();
   expect(P.getPlaces("house")[0]?.details.skipped).toEqual(["1,2,0"]);
   expect(inPlace()).toBe(PIECES - 1);
+});
+
+test("while its shifts get something done they follow each other; once one doesn't, the rest has a turn in between", async () => {
+  await startJob();
+  smelting = new Set(["glass_pane"]); // all but the last layer's panes can go in
+  bag = bag.filter((i) => i.name !== "dirt");
+  const ran: string[] = [];
+  A.onTaskStart((t: any) => ran.push(t.name));
+  M.MILESTONES.push({ id: "x", title: "something else", tier: 2, done: () => false, achieve: async () => fail("partial", "some") });
+  for (let i = 0; i < 5; i++) {
+    await C.considerNextStep();
+    await settle();
+  }
+  const turns = ran.filter((n) => /^(building|milestone)/.test(n));
+  const [house, other] = ["building: Test House", "milestone: something else"];
+  expect(turns.slice(0, 5)).toEqual([house, house, other, house, other]);
+});
+
+test("work of its night doesn't go on into the day with a house to build: stopped, nothing counted against it", async () => {
+  await startJob();
+  slow = true; // (the shift goes on)
+  bag = bag.filter((i) => i.name !== "dirt");
+  let stopped = "";
+  const { currentSignal } = await import(`${ROOT}/src/core/commandContext.ts`);
+  const trip = (): any => ({
+    name: "milestone: a mining trip", bucket: A.Bucket.Self,
+    run: async () => {
+      const signal = currentSignal();
+      while (!signal.aborted) await sleep(2);
+      stopped = String(signal.reason);
+    },
+  });
+  const working = async (): Promise<void> => {
+    for (let i = 0; i < 100 && A.currentTask()?.name !== "milestone: a mining trip"; i++) await sleep(2);
+  };
+  // Begun by day: it goes on
+  A.propose(trip());
+  await working();
+  await C.considerNextStep();
+  expect([A.currentTask()?.name, stopped]).toEqual(["milestone: a mining trip", ""]);
+  // Begun at night, after it was hit
+  await A.stopAll("test");
+  stopped = "";
+  fake.time = { timeOfDay: 15_000, age: 15_000, day: 3 };
+  Day.noteAttacked();
+  expect(Day.workingTime()).toBe(false);
+  A.propose({ ...trip(), bucket: A.Bucket.Self });
+  await working();
+  A.propose({ name: "night: going to my shelter", bucket: A.Bucket.Idle, run: async () => {} }); // (waits behind it)
+  fake.isSleeping = true; // (the night routine is seen to)
+  await C.considerNextStep();
+  expect([A.currentTask()?.name, stopped]).toEqual(["milestone: a mining trip", ""]);
+  // Morning
+  fake.isSleeping = false;
+  fake.time = { timeOfDay: 23_500, age: 23_500, day: 3 };
+  expect(Day.workingTime()).toBe(true);
+  await C.considerNextStep();
+  expect(stopped).toContain("the night is over");
+  for (let i = 0; i < 200 && A.currentTask()?.name !== "building: Test House"; i++) {
+    await C.considerNextStep();
+    await sleep(5);
+  }
+  expect(A.currentTask()?.name).toBe("building: Test House");
+  expect(A.pendingTasks().some((t: any) => t.name === "milestone: a mining trip")).toBe(false);
+  await A.stopAll("test");
+});
+
+test("its harvest goes between two layers, never in the middle of one", async () => {
+  await startJob();
+  ripe = true;
+  await shift();
+  const at = (line: string): number[] => log.flatMap((l, i) => (l === line ? [i] : []));
+  expect(at("harvest").length).toBe(2); // before layers 2 and 3 (none before the first)
+  expect(at("harvest")[0]).toBeGreaterThan(at("put 0").at(-1)!);
+  expect(at("harvest")[0]).toBeLessThan(at("put 1")[0]!);
+  expect(at("harvest")[1]).toBeGreaterThan(at("put 1").at(-1)!);
+  expect(at("harvest")[1]).toBeLessThan(at("put 2")[0]!);
+  expect(B.inAShift()).toBe(false);
+  // In a shift, it's told so
+  await startJob();
+  world.clear();
+  slow = true;
+  A.propose(B.buildingTask(() => true));
+  for (let i = 0; i < 200 && !log.slice(-1)[0]?.startsWith("bring"); i++) await sleep(5);
+  expect(B.inAShift()).toBe(true);
+  await A.stopAll("test");
+  await settle();
+  expect(B.inAShift()).toBe(false);
 });
 
 test("what a house needs smelted goes to its furnace, the last step that can be done first", async () => {
