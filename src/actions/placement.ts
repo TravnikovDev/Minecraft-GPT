@@ -109,9 +109,19 @@ export function nicheSpot(feet: Vec3, blockAt: BlockAt, guarded: (p: Vec3) => bo
 /**
  * Places a chest where it isn't in the way. Underground (in a tunnel or a
  * cave) it digs a 2-high niche into the wall beside it and puts the chest in
- * the bottom of it, like a miner; in the open, on free ground nearby.
+ * the bottom of it, like a miner; in the open, on free ground nearby; at
+ * home, in its shelter's places for them.
  */
 export async function placeChestOutOfTheWay(itemName = "chest"): Promise<Block | null> {
+  // At home: in its shelter's own places for them, or nowhere (its room is
+  // one block wide between its chests: one put down there blocks the way)
+  const { atHome, placeHomeChest } = await import("./building");
+  if (itemName === "chest" && atHome()) {
+    const spot = await placeHomeChest();
+    const block = spot ? bot.blockAt(new Vec3(spot.x, spot.y, spot.z)) : null;
+    if (!block) console.log("No room for another chest in my shelter.");
+    return block ? markOwn(block) : null;
+  }
   const placed = await placeOutOfTheWay(itemName);
   return placed ? markOwn(placed) : null;
 }

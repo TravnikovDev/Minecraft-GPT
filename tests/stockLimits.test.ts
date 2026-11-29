@@ -1,0 +1,54 @@
+// How much of the cheap things it keeps: over the limit it's never put in a
+// chest, and only that much of what it carries is thrown away.
+import { expect, test } from "bun:test";
+import { useFakeBot } from "./fakeBody";
+const ROOT = `${import.meta.dir}/..`;
+useFakeBot({});
+const { stockLimit, carriedSurplus, oddAndEnd, trimmed } = await import(`${ROOT}/src/core/stockLimits.ts`);
+const { withinLimits } = await import(`${ROOT}/src/actions/storage.ts`);
+const { clutterToDrop } = await import(`${ROOT}/src/actions/pickup.ts`);
+
+// Building material, and things worth having: never thrown away for being too much
+const KEPT = ["cobblestone", "cobbled_deepslate", "stone", "deepslate", "smooth_stone", "sand", "oak_log", "oak_planks", "coal", "raw_copper", "copper_ingot", "lapis_lazuli", "bread", "wheat", "carrot", "beetroot_seeds", "flint", "calcite", "bone", "wither_rose"];
+
+test("the limits: 128 seeds, dirt and each kind of stone it digs through, 64 of each sapling; nothing else has one", () => {
+  for (const n of ["wheat_seeds", "dirt", "andesite", "diorite", "granite", "gravel", "tuff"]) expect(stockLimit(n)).toBe(128);
+  for (const n of ["oak_sapling", "dark_oak_sapling", "mangrove_propagule"]) expect(stockLimit(n)).toBe(64);
+  for (const n of KEPT) {
+    expect([n, stockLimit(n), carriedSurplus(n, 5000, 5000), oddAndEnd(n, 5000, false), trimmed(n, 5001, 64)]).toEqual([n, null, 0, false, 0]);
+  }
+});
+
+test("of what it carries, only what its chests have no room for under the limit is too much", () => {
+  expect(carriedSurplus("tuff", 50, 0)).toBe(0);
+  expect(carriedSurplus("tuff", 50, 100)).toBe(22);
+  expect(carriedSurplus("tuff", 50, 400)).toBe(50);
+  // What it carries for its own work stays on it, however much is stored
+  expect(carriedSurplus("dirt", 16, 400)).toBe(0);
+  expect(carriedSurplus("dirt", 80, 400)).toBe(64);
+  expect(carriedSurplus("wheat_seeds", 64, 400)).toBe(0);
+  expect(carriedSurplus("oak_sapling", 10, 64)).toBe(2);
+});
+
+test("odds and ends: flowers, stair blocks while nothing is paved, a fence or two", () => {
+  expect(oddAndEnd("poppy", 1, false)).toBe(true);
+  expect(oddAndEnd("cobblestone_stairs", 40, false)).toBe(true);
+  expect(oddAndEnd("cobblestone_stairs", 40, true)).toBe(false);
+  expect(oddAndEnd("oak_fence", 3, false)).toBe(true);
+  expect(oddAndEnd("oak_fence", 4, false)).toBe(false);
+  expect(oddAndEnd("oak_fence_gate", 1, false)).toBe(false);
+  expect(oddAndEnd("stone_stairs", 1, false)).toBe(false);
+  // A few past whole stacks go, never all it has of something
+  expect([trimmed("dirt", 71, 64), trimmed("andesite", 67, 64), trimmed("andesite", 64, 64), trimmed("dirt", 75, 64), trimmed("dirt", 5, 64)]).toEqual([7, 3, 0, 0, 0]);
+});
+
+test("putting away stops at the limit, over several stacks; no limit, no stop", () => {
+  const d = (name: string, count: number): any => ({ stack: { name, count, type: 1 }, count });
+  const got = withinLimits([d("gravel", 64), d("gravel", 64), d("cobblestone", 64), d("tuff", 10)], (n: string) => ({ gravel: 50, cobblestone: 5000, tuff: 128 })[n] ?? 0);
+  expect(got.map((x: any) => [x.stack.name, x.count])).toEqual([["gravel", 64], ["gravel", 14], ["cobblestone", 64]]);
+});
+
+test("with full pockets, of the stones it keeps some of only what's over the limit is dropped; the other clutter all goes", () => {
+  const bag = new Map([["andesite", 70], ["tuff", 30], ["calcite", 20], ["cobblestone", 640], ["dirt", 300]]);
+  expect(clutterToDrop(bag, (n: string) => ({ andesite: 100, tuff: 20 })[n] ?? 0)).toEqual([{ name: "andesite", count: 42 }, { name: "calcite", count: 20 }]);
+});

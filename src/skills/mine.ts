@@ -1237,6 +1237,9 @@ export async function haulHomeIfHeavy(keep: string[] = []): Promise<void> {
 
 async function haulIfHeavy(keep: string[]): Promise<void> {
   if (bot.inventory.items().length < HEAVY_SLOTS || isCommandCancelled()) return;
+  // What's over its limits isn't carried anywhere
+  const { throwSurplus } = await import("../actions/surplus");
+  if ((await throwSurplus(keep)) > 0 && bot.inventory.items().length < HEAVY_SLOTS) return;
   // A chest of its mine near (on every second floor): it goes in there, no climb home
   const { chooseChest } = await import("../actions/storage");
   const chest = await chooseChest(undefined, true);

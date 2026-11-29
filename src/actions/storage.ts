@@ -22,6 +22,7 @@ import { goToKnown, longTripsWait, NEAR_TRIP, noteCouldNot, reachNow, tripHeldBa
 import { forgetChest, isChestAt, loadChests, rememberChest, type KnownChest } from "../core/session";
 import { isCommandCancelled } from "../core/commandContext";
 import { shelter } from "../skills/capabilities";
+import { roomUnderLimit } from "../core/stockLimits";
 import { itemMatcher } from "./inventory";
 import { countList } from "./hunting";
 
@@ -275,6 +276,32 @@ export function chooseToStore(stacks: Stack[], mode: StoreMode, wanted: Wanted[]
   return out;
 }
 
+/**
+ * What of these goes in its chests without going over its limits, with
+ * `stored` of each there now. Pure.
+ */
+export function withinLimits(deposits: Deposit[], stored: (name: string) => number): Deposit[] {
+  const room = new Map<string, number>();
+  const out: Deposit[] = [];
+  for (const d of deposits) {
+    const left = room.get(d.stack.name) ?? roomUnderLimit(d.stack.name, stored(d.stack.name));
+    const count = Math.min(d.count, left);
+    room.set(d.stack.name, left - count);
+    if (count > 0) out.push({ stack: d.stack, count });
+  }
+  return out;
+}
+
+// Putting away what it picks itself (not what the owner named): within its limits
+const BY_ITSELF = new Set<StoreMode>(["half", "room"]);
+
+/** What `mode` puts away of what it carries now. */
+function depositsNow(mode: StoreMode, wanted: Wanted[], keep: string[]): Deposit[] {
+  const stacks: Stack[] = bot.inventory.items().map((i: Item) => ({ name: i.name, count: i.count, type: i.type, nbt: i.nbt }));
+  const chosen = chooseToStore(stacks, mode, wanted, keep);
+  return BY_ITSELF.has(mode) ? withinLimits(chosen, storedOwn) : chosen;
+}
+
 /** Item counts by name ("cobblestone" -> 128). */
 export function tally(items: { name: string; count: number }[]): Map<string, number> {
   const counts = new Map<string, number>();
@@ -470,8 +497,7 @@ export type StoreResult = {
 
 /** How many things `mode` would put away now (what it carries, `keep` aside). */
 export function toStoreNow(mode: StoreMode, keep: string[] = []): number {
-  const stacks: Stack[] = bot.inventory.items().map((i: Item) => ({ name: i.name, count: i.count, type: i.type, nbt: i.nbt }));
-  return chooseToStore(stacks, mode, [], keep).reduce((n, d) => n + d.count, 0);
+  return depositsNow(mode, [], keep).reduce((n, d) => n + d.count, 0);
 }
 
 /**
@@ -481,11 +507,12 @@ export function toStoreNow(mode: StoreMode, keep: string[] = []): number {
  * what went in and what didn't fit anywhere (null: no chest).
  */
 export async function storeItems(mode: StoreMode, wanted: Wanted[] = [], keep: string[] = []): Promise<StoreResult> {
-  const stacks: Stack[] = bot.inventory.items().map((i: Item) => ({ name: i.name, count: i.count, type: i.type, nbt: i.nbt }));
-  let todo = chooseToStore(stacks, mode, wanted, keep);
+  let todo = depositsNow(mode, wanted, keep);
   const stored = new Map<string, number>();
   let leftOver = new Map<string, number>();
-  const used: Vec3[] = [];
+  // (the owner's own order tries every chest)
+  const full = BY_ITSELF.has(mode) ? fullChests() : [];
+  const used: Vec3[] = [...full];
   let first: Block | null = null;
   let problem: string | undefined;
   for (let n = 0; n < MAX_CHESTS; n++) {
@@ -520,10 +547,10 @@ export async function storeItems(mode: StoreMode, wanted: Wanted[] = [], keep: s
     todo = next;
     if (stopped) break;
   }
-  if (!first) return null;
+  if (!first && full.length === 0) return null;
   leftOver = tally(todo.map((d) => ({ name: d.stack.name, count: d.count })));
   if (leftOver.size > 0) console.log(`No room in my chests for ${[...leftOver].map(([name, k]) => `${k} ${pretty(name)}`).join(", ")}.`);
-  return { stored, leftOver, chestAt: at(first.position), ...(problem && stored.size === 0 ? { problem } : {}) };
+  return { stored, leftOver, chestAt: at(first?.position ?? full[0]!), ...(problem && stored.size === 0 ? { problem } : {}) };
 }
 
 /**
@@ -669,6 +696,49 @@ export function storedNear(itemName: string, range = Infinity, which: (c: KnownC
   return loadChests()
     .filter((c) => ownChest(c) && which(c) && c.dimension === dimension() && me.distanceTo(new Vec3(c.x, c.y, c.z)) <= Math.min(range, reachNow()))
     .reduce((n, c) => n + Object.entries(c.contents ?? {}).filter(([name]) => matches(name)).reduce((m, [, k]) => m + k, 0), 0);
+}
+
+/** How many of exactly this item all its own chests hold, as last seen, wherever they are. */
+export function storedOwn(name: string): number {
+  return loadChests()
+    .filter(ownChest)
+    .reduce((n, c) => n + (c.contents?.[name] ?? 0), 0);
+}
+
+/** How many of it go in one slot. */
+export const stackSize = (name: string): number => bot.registry.itemsByName[name]?.stackSize ?? 64;
+
+/** A chest's slots (a double chest has both halves'). */
+export const slotsOf = (c: KnownChest): number => (c.half ? 54 : 27);
+
+/** The slots these take up, at least (in full stacks). */
+export const slotsUsed = (contents: Record<string, number>): number => Object.entries(contents).reduce((n, [name, k]) => n + Math.ceil(k / stackSize(name)), 0);
+
+// A chest this near is looked into even when it was full (something may have been taken out)
+const WORTH_A_LOOK = 16;
+
+/** The chests it knows were full, too far off just to look. */
+export function fullChests(): Vec3[] {
+  const me = bot.entity.position;
+  return loadChests()
+    .filter((c) => c.dimension === dimension() && c.contents !== null && me.distanceTo(new Vec3(c.x, c.y, c.z)) > WORTH_A_LOOK)
+    .filter((c) => slotsUsed(c.contents!) >= slotsOf(c))
+    .map((c) => new Vec3(c.x, c.y, c.z));
+}
+
+/** Its chests in its shelter. */
+export function homeChests(): KnownChest[] {
+  const home = shelter();
+  return home === null ? [] : loadChests().filter((c) => c.dimension === dimension() && new Vec3(home.x, home.y, home.z).distanceTo(new Vec3(c.x, c.y, c.z)) <= SHELTER_CHEST_RANGE);
+}
+
+/** The nearest of its own chests down its mine, when it's down there by it. */
+export function ownMineChestNear(range = 40): KnownChest | null {
+  const home = shelter();
+  if (!home || bot.entity.position.y >= home.y - 3) return null;
+  const me = bot.entity.position;
+  const away = (c: KnownChest): number => me.distanceTo(new Vec3(c.x, c.y, c.z));
+  return loadChests().filter((c) => ownChest(c) && c.dimension === dimension() && c.y < home.y - 3 && away(c) <= range).sort((a, b) => away(a) - away(b))[0] ?? null;
 }
 
 /** How many of an item its own chests near enough to be worth going to for it hold (only the near ones while long trips have to wait). */

@@ -15,6 +15,8 @@ const item = (name: string, count: number): It => ({ name, count, type: registry
 let inv: It[] = [];
 let chestItems: It[] = [];
 let chestAt: any = null;
+let onPlaced = (): void => {};
+let looked = 0; // how often it looked for a chest
 const said: string[] = [];
 let nextEntity = 100;
 
@@ -50,6 +52,7 @@ mock.module(`${ROOT}/src/actions/placement.ts`, () => ({
   placeChestOutOfTheWay: async (name = "chest") => {
     inv = inv.filter((i) => i.name !== name);
     chestAt = new Vec3(3, 64, 0);
+    onPlaced();
     return fake.blockAt(chestAt);
   },
 }));
@@ -72,7 +75,8 @@ const fake: any = Object.assign(new EventEmitter(), {
     b.position = new Vec3(p.x, p.y, p.z);
     return b;
   },
-  findBlock: () => (chestAt ? fake.blockAt(chestAt) : null),
+  findBlock: () => (looked++, chestAt ? fake.blockAt(chestAt) : null),
+  findBlocks: () => (chestAt ? [chestAt] : []),
   // Tossing: the stack leaves the inventory and lands as an item entity in front
   toss: async (type: number, _m: unknown, count: number) => {
     const s = inv.find((i) => i.type === type)!;
@@ -115,6 +119,7 @@ beforeEach(() => {
   useFakeBot(fake);
   chestItems = [];
   chestAt = null;
+  onPlaced = () => {};
   said.length = 0;
   fake.entities = {};
 });
@@ -191,4 +196,34 @@ test("only mineral blocks count as precious; hay and bone blocks are ordinary", 
   expect(itemValue("hay_block")).toBe(2);
   expect(itemValue("bone_block")).toBe(2);
   expect(itemValue("dripstone_block")).toBe(1);
+});
+
+test("its chest is full too: it makes another and fills that, instead of going back to the full one", async () => {
+  const { resetMakingRoom } = await import(`${ROOT}/src/actions/overflow.ts`);
+  resetMakingRoom();
+  // The one it has is full; a new one goes beside it, and is the nearest from then on
+  const full = Array.from({ length: 27 }, () => item("cobblestone", 64));
+  chestItems = full;
+  chestAt = new Vec3(-4, 64, 0);
+  onPlaced = () => (chestItems = []);
+  inv = [item("oak_log", 4), item("bread", 6), item("stick", 16), ...Array.from({ length: 33 }, () => item("cobblestone", 64))];
+  expect(await makeRoom("pick up the logs")).toBe(true);
+  expect(chestItems).not.toBe(full);
+  expect(full.length).toBe(27); // nothing lost out of it
+  expect(chestItems.some((i) => i.name === "cobblestone")).toBe(true);
+  expect(inv.length).toBeLessThan(36);
+});
+
+test("when nothing it does helps, it doesn't try again for a while", async () => {
+  const { resetMakingRoom } = await import(`${ROOT}/src/actions/overflow.ts`);
+  resetMakingRoom();
+  chestAt = new Vec3(2, 64, 0);
+  inv = Array.from({ length: 36 }, () => item("diamond", 64)); // all things it keeps
+  expect(await makeRoom("pick up the logs")).toBe(false);
+  expect(said.length).toBeGreaterThan(0);
+  expect(looked).toBeGreaterThan(0);
+  looked = 0;
+  expect(await makeRoom("pick up the logs")).toBe(false);
+  expect(looked).toBe(0);
+  resetMakingRoom();
 });

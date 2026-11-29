@@ -5,7 +5,7 @@ import pf from "mineflayer-pathfinder";
 import { breakBlockAt, breakBlockAtResult } from "./blockBreaking";
 import { placeBlock, placeBlockResult } from "./blockPlacing";
 import { pickupNearbyItems } from "./pickup";
-import { goTo, knownBlock, useBlock, withinReach } from "../core/primitives";
+import { goTo, knownBlock, placeBlockAt, useBlock, withinReach } from "../core/primitives";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { chatter, report } from "../core/narrator";
 import { isCommandCancelled } from "../core/commandContext";
@@ -767,6 +767,20 @@ const cellsOf = (room: { details?: Record<string, unknown> }, key: string): Pos[
   return Array.isArray(v) ? (v as Pos[]) : v ? [v as Pos] : [];
 };
 
+/** True in or right by its shelter's room. */
+export function atHome(): boolean {
+  const room = shelterPlace(false);
+  return room !== undefined && !!bot.entity && bot.entity.position.distanceTo(new Vec3(room.x, room.y, room.z)) <= 8;
+}
+
+/** Where its shelter's stairs start, up on the ground, and the way that leads away from them; null without one. */
+export function shelterEntrance(): (Pos & { away: Vec3 }) | null {
+  const room = shelterPlace(false);
+  const start = room?.details?.["start"] as Pos | undefined;
+  const dir = room?.details?.["direction"] as DirectionType | undefined;
+  return start && dir ? { ...start, away: ALONG[dir].scaled(-1) } : null;
+}
+
 /** The spots in its shelter (null without one). */
 export function shelterSlots(): {
   stand: Pos;
@@ -1055,6 +1069,44 @@ async function placeFromRow(item: string, spot: Pos, stand: Pos, dir: DirectionT
   // On the floor under the spot: it looks across the row, so a chest faces the middle
   const placed = await placeBlockResult(item, spot.x, spot.y, spot.z, "bottom");
   return placed.ok ? ok() : placed;
+}
+
+/**
+ * Where the next chest in its shelter goes: one of its own spots that's
+ * free, else over one of its chests (a chest opens with a chest on it, not
+ * with the roof on it), first where two can join into a double chest, then
+ * any that's free (`free`; `chest`: there's one there). Null: no room left.
+ * Never in the way through the room. Pure.
+ */
+export function nextChestSpot(spots: Pos[], height: number, free: (p: Pos) => boolean, chest: (p: Pos) => boolean): Pos | null {
+  const below = spots.find(free);
+  if (below) return below;
+  if (height < 3) return null; // (no room over it to open)
+  const over = spots.map((p) => ({ x: p.x, y: p.y + 1, z: p.z }));
+  const good = (i: number): boolean => free(over[i]!) && chest(spots[i]!);
+  const double = over.findIndex((_, i) => good(i) && (i ^ 1) < over.length && (good(i ^ 1) || chest(over[i ^ 1]!)));
+  const any = double >= 0 ? double : over.findIndex((_, i) => good(i));
+  return any >= 0 ? over[any]! : null;
+}
+
+/** Puts a chest it carries in its shelter where the next one goes (nextChestSpot); null when there's no room or it can't. */
+export async function placeHomeChest(): Promise<Pos | null> {
+  const slots = shelterSlots();
+  if (!slots?.direction) return null;
+  const room = shelterPlace(false);
+  const height = (room?.details?.["room"] as RoomSize | undefined)?.height ?? DEFAULT_ROOM.height;
+  const is = (p: Pos, name: string): boolean => knownBlock(p)?.name === name;
+  const spot = nextChestSpot(slots.chests, height, (p) => is(p, "air") || is(p, "cave_air"), (p) => is(p, "chest"));
+  if (!spot) return null;
+  const floor = slots.chests.find((c) => c.x === spot.x && c.y === spot.y && c.z === spot.z);
+  if (floor) return (await placeFromRow("chest", spot, slots.stand, slots.direction)).ok ? spot : null;
+  // Over another: against the wall behind it, never the chest under it
+  // (that would open), and facing the middle like the one under it
+  const from = rowStand({ ...spot, y: slots.stand.y }, slots.stand, slots.direction);
+  const wall = new Vec3(Math.sign(spot.x - from.x), 0, Math.sign(spot.z - from.z));
+  if (knownBlock(new Vec3(spot.x, spot.y, spot.z).plus(wall))?.boundingBox !== "block") return null;
+  if (!(await goTo(new pf.goals.GoalBlock(from.x, from.y, from.z))).ok) return null;
+  return (await placeBlockAt("chest", spot, { against: wall })).ok ? spot : null;
 }
 
 /** Gets `n` of `item` into the inventory (the planner: wood, a table, crafting). */

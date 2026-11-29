@@ -1,7 +1,7 @@
 // Path: src/skills/reinforce.ts
-// A stone shelter, like a player (owner: reinforce the shelter's walls with
-// smooth stone; a low-priority job, smooth stone only, and only once it has
-// two stacks of coal for the furnace: see the stone_shelter milestone). Its
+// A stone shelter, like a player: smooth stone only, made in the background
+// with the coal it can spare (skills/workshop), a few blocks each time it
+// does its chores at home, and the stone_shelter milestone for the rest. Its
 // shelter is dug into the ground, so its walls, roof and floor are whatever
 // was there: dirt, grass, sand, gravel, snow, planks it patched with. A
 // creeper blows those out (blast resistance under 1; stone is 6). Each weak
@@ -49,10 +49,13 @@ function shellCellAt(p: P3): ShellCell {
   return { name: b.name, solid: b.boundingBox === "block" && !b.name.endsWith("_door"), resistance };
 }
 
-/** Its shelter's weak cells now. */
+/**
+ * Its shelter's weak cells now, all it can change: not the ones over its
+ * doors (smooth stone doesn't stay there, and counted, the job was never done).
+ */
 export function shelterWeakCells(): P3[] {
   const home = shelterLayout();
-  return home ? weakCells(home.shell, shellCellAt) : [];
+  return home ? weakCells(home.shell, shellCellAt).filter((p) => !overADoor(p)) : [];
 }
 
 /** True when every block of its shelter's shell is loaded (in sight): only then does "nothing weak" mean it. */
@@ -77,22 +80,46 @@ async function getSmoothStone(n: number): Promise<void> {
   if (storedInReach(BUILD_WITH) > 0) await takeItems([{ name: BUILD_WITH, count: n - count(BUILD_WITH) }], true);
 }
 
-/** True when the block over `p` is the top half of a door: the cell over a door is left (smooth stone didn't stay there). */
+/** True when the block under `p` is the top half of a door: the cell over a door is left. */
 const overADoor = (p: P3): boolean => /_door$/.test(knownBlock(new Vec3(p.x, p.y - 1, p.z))?.name ?? "");
+
+// A cell that couldn't be changed is left this long, so the ones after it get their turn
+const LEAVE_MS = 30 * 60_000;
+const couldNot = new Map<string, number>();
+const cellId = (p: P3): string => `${p.x},${p.y},${p.z}`;
+
+/** The first `n` of these cells that didn't fail lately (`failedAt`: when each did). Pure. */
+export function nextCells(cells: P3[], n: number, failedAt: (id: string) => number | undefined, now: number): P3[] {
+  return cells.filter((p) => now - (failedAt(cellId(p)) ?? -Infinity) >= LEAVE_MS).slice(0, n);
+}
+
+// Blocks it changes at each of its chores at home
+const AT_CHORES = 8;
+
+/** A few of its shelter's weak blocks changed, with the smooth stone it has (none: nothing to do yet). */
+export async function reinforceALittle(): Promise<void> {
+  const { workingTime } = await import("../core/daylight");
+  const { storedInReach } = await import("../actions/storage");
+  if (!workingTime() || count(BUILD_WITH) + storedInReach(BUILD_WITH) === 0 || shelterWeakCells().length === 0) return;
+  const result = await reinforceShelter(true, AT_CHORES);
+  if (!result.ok && result.reason !== "not_found") console.log(`Home: reinforcing stopped (${describeFailure(result)}).`);
+}
 
 /**
  * Reinforces its shelter: each weak block of its walls, roof, floor and
- * stairs broken and stone put in its place. By day only (a wall is open for
- * a moment). Done over a few visits for a big shelter.
+ * stairs broken and stone put in its place, `most` at a time. Not once a
+ * mob has attacked it tonight (`byDay` false: a wall is open for a moment).
  */
-export async function reinforceShelter(byDay: boolean): Promise<ActionResult> {
+export async function reinforceShelter(byDay: boolean, most = PER_RUN): Promise<ActionResult> {
   const cells = shelterWeakCells();
   if (cells.length === 0) return ok();
   if (!byDay) return fail("refused", "the shelter's walls are changed by day");
-  await getSmoothStone(Math.min(cells.length, PER_RUN));
+  const next = nextCells(cells, most, (id) => couldNot.get(id), Date.now());
+  if (next.length === 0) return fail("not_found", `${cells.length} weak block${cells.length === 1 ? "" : "s"} of my shelter I couldn't change`);
+  await getSmoothStone(next.length);
   // As many cells as it has smooth stone for (a short batch now, more next time)
-  const batch = cells.filter((p) => !overADoor(p)).slice(0, Math.min(PER_RUN, count(BUILD_WITH)));
-  if (batch.length === 0) return count(BUILD_WITH) === 0 ? fail("missing_items", "no smooth stone to reinforce my shelter with") : ok();
+  const batch = next.slice(0, count(BUILD_WITH));
+  if (batch.length === 0) return fail("missing_items", "no smooth stone to reinforce my shelter with");
   report(`Reinforcing my shelter: ${batch.length} weak block${batch.length === 1 ? "" : "s"} of dirt and the like to change for smooth stone.`);
   const { breakBlock } = await import("../core/primitives");
   const { placeBlockResult } = await import("../actions/blockPlacing");
@@ -101,6 +128,7 @@ export async function reinforceShelter(byDay: boolean): Promise<ActionResult> {
     if (isCommandCancelled()) return fail("aborted", "stopped");
     if (count(BUILD_WITH) === 0) break;
     const at = new Vec3(p.x, p.y, p.z);
+    couldNot.set(cellId(p), Date.now()); // until it's done
     // Sand or gravel over it would drop in: left as it is
     const old = knownBlock(at)?.name ?? "";
     if (FALLING.has(knownBlock(at.offset(0, 1, 0))?.name ?? "")) continue;
@@ -110,6 +138,7 @@ export async function reinforceShelter(byDay: boolean): Promise<ActionResult> {
     const placed = await placeBlockResult(BUILD_WITH, p.x, p.y, p.z, "side");
     if (placed.ok) {
       done++;
+      couldNot.delete(cellId(p));
       continue;
     }
     console.log(`Reinforcing: couldn't put smooth stone at ${at}: ${describeFailure(placed)}; putting the ${old} back.`);
