@@ -627,15 +627,15 @@ export type TakeResult = {
  * nearest chest around. `from`: out of this one. `within`: how far off it
  * goes for them (what each is worth, unless given). `byOwner`: an order goes
  * any distance, to a chest that had them and no other; when it can't, it
- * says which one and why.
+ * says which one and why. `except`: never out of these.
  */
-export async function takeItems(wanted: Wanted[] | null, ownOnly = false, from?: Block, within?: number, byOwner = false): Promise<TakeResult> {
+export async function takeItems(wanted: Wanted[] | null, ownOnly = false, from?: Block, within?: number, byOwner = false, except: Vec3[] = []): Promise<TakeResult> {
   const has = (contents: Record<string, number>, name: string): boolean => Object.keys(contents).some(itemMatcher(name));
   const holds = wanted
     ? (contents: Record<string, number>, away: number, c: KnownChest): boolean =>
         wanted.some((w) => (byOwner || (within === undefined ? away <= worthTrip(w.name) && (worthTrip(w.name) === Infinity || !downBelow(c)) : away <= within)) && has(contents, w.name))
     : undefined;
-  let chest = from ?? (holds || ownOnly ? await chooseChest(holds ?? (() => true), ownOnly, [], { ...(holds ? {} : { within: STORE_TRIP }), byOwner }) : await chooseChest());
+  let chest = from ?? (holds || ownOnly ? await chooseChest(holds ?? (() => true), ownOnly, except, { ...(holds ? {} : { within: STORE_TRIP }), byOwner }) : await chooseChest());
   if (!chest && !ownOnly && holds) {
     const known = isCommandCancelled() ? undefined : whereItIs((c) => wanted!.some((w) => has(c, w.name)));
     if (known) return { taken: new Map(), missing: [], full: false, chestAt: at(known), problem: await whyNotTo(known, byOwner) };
