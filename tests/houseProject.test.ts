@@ -57,6 +57,7 @@ let atMost = Infinity; // of each thing, a load gets no more than this, and says
 let slow = false;
 let stuckUp = false; // no way down from where it builds
 let tries = 0;
+let clears = 10; // bumps it clears at a go
 await swap("core/primitives", { goTo: async () => ok() });
 await swap("building/construct", {
   itemCarried: (piece: any) => (bag.some((i) => i.name === piece.block && i.count > 0) ? piece.block : null),
@@ -72,7 +73,13 @@ await swap("building/construct", {
     return ok();
   },
   comeDown: async () => !stuckUp,
-  makeGround: async () => (log.push("ground"), 0),
+  goToHouse: async () => true,
+  makeGround: async () => {
+    const bumps = [...world].filter(([, name]) => name === "dirt").slice(0, clears);
+    for (const [k] of bumps) world.delete(k);
+    log.push(`ground ${bumps.length}`);
+    return bumps.length;
+  },
   clearScaffolding: async () => (log.push("scaffolding down"), 0),
 });
 await swap("building/supply", {
@@ -143,6 +150,7 @@ beforeEach(async () => {
   atMost = Infinity;
   stuckUp = false;
   tries = 0;
+  clears = 10;
   slow = false;
   bag = [{ name: "stone_pickaxe", count: 1 }, { name: "bread", count: 20 }, { name: "dirt", count: 64 }];
   Object.assign(fake, { health: 20, time: { timeOfDay: 1000, age: 1000, day: 1 } });
@@ -218,6 +226,43 @@ test("the ground: what's over the floor emptied from the top, what's missing und
   const work = Build.groundWork(house, solid, (p: any) => (p.x === 5 && p.z === 5 && p.y <= 2) || (p.x === -1 && p.z === 0 && p.y <= 6) || p.x > 8);
   expect(work.fill).toEqual([{ x: 2, y: -2, z: 2 }, { x: 2, y: -1, z: 2 }]);
   expect(work.empty.map((p: any) => `${p.x},${p.y},${p.z}`)).toEqual(["-1,3,0", "-1,2,0", "5,2,5", "-1,1,0", "5,1,5"]);
+  // Where its blocks go too
+  const wall = { ...house, cells: new Map([...house.cells, ["5,1,5", { block: "stone" }]]) };
+  expect(Build.groundWork(wall, () => true, (p: any) => p.x === 5 && p.z === 5 && p.y <= 2).empty.length).toBe(2);
+});
+
+test("it works on the ground it builds on, never from under it", () => {
+  const size = { width: 16, depth: 14, height: 14 };
+  const at = (x: number, y: number, z: number): boolean => Build.atHouse(SITE, size, { x: SITE.x + x, y: SITE.y + y, z: SITE.z + z });
+  for (const there of [[0, 1, 0], [-3, 1, 5], [18, -2, 13], [8, 15, 7]] as const) expect([there, at(...there)]).toEqual([there, true]);
+  // Under it (however near over the map), and off to the side
+  for (const not of [[8, -20, 7], [0, -3, 0], [-4, 1, 5], [8, 40, 7]] as const) expect([not, at(...not)]).toEqual([not, false]);
+  const target = new Vec3(30, 63, 30);
+  const floor = new Build.WithinReach(target, target, [target], 64);
+  expect([floor.isEnd(new Vec3(32, 64, 30)), floor.isEnd(new Vec3(32, 62, 30)), floor.isEnd(new Vec3(30, 61, 31))]).toEqual([true, false, false]);
+});
+
+test("its ground is made ready, all of it, before its first layer; what can't be got to holds it up, but a few spots don't", async () => {
+  const bump = (n: number): void => {
+    for (let i = 0; i < n; i++) world.set(`${SITE.x + (i % 7)},${SITE.y + 1 + Math.floor(i / 49)},${SITE.z + (Math.floor(i / 7) % 7)}`, "dirt");
+  };
+  await startJob();
+  bump(25);
+  await shift();
+  expect(log.filter((l) => /^(ground|put)/.test(l)).slice(0, 4)).toEqual(["ground 10", "ground 10", "ground 5", "put 0"]);
+  expect(inPlace()).toBe(PIECES);
+
+  world.clear();
+  log.length = 0;
+  await startJob();
+  bump(9);
+  clears = 0;
+  await shift();
+  expect(log.some((l) => l.startsWith("put"))).toBe(false);
+  world.clear();
+  bump(8);
+  await shift();
+  expect(log.some((l) => l.startsWith("put 0"))).toBe(true);
 });
 
 test("what's there decides what's done: never break what someone else put there", () => {
@@ -477,10 +522,14 @@ test("shifts take turns with its plan, after its chores, and wait for whatever's
     await C.considerNextStep();
     await settle();
   }
-  expect(ran.filter((n) => /^(building|milestone)/.test(n))).toEqual(["building: Test House", "milestone: something else", "building: Test House", "milestone: something else"]);
+  // (the next one may start by itself before the last is looked at)
+  const turns = ran.filter((n) => /^(building|milestone)/.test(n));
+  expect(turns.length).toBeGreaterThanOrEqual(4);
+  expect(turns).toEqual(turns.map((_, i) => (i % 2 === 0 ? "building: Test House" : "milestone: something else")));
   // Told to stay: it stops
   await C.setAutonomy(false);
+  const before = ran.length;
   await C.considerNextStep();
   await settle();
-  expect(ran.length).toBe(4);
+  expect(ran.length).toBe(before);
 });

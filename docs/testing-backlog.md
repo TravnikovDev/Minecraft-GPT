@@ -476,7 +476,8 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A restart keeps the waits. Far down its mine they still count
 - [ ] Trees cut far from home and not replanted within 20 minutes: kept with the world, replanted 8 at a time in the chore's turn; none in the clearing round its home
 - [ ] Its chests at home, or all its chests together, half full: it comes home, says it's having a house designed (one query), and goes on living meanwhile; then it says the building's name, size, number of blocks and layers, and place
-- [ ] The place: level or nearly, within 56 blocks of home, never on its fields, shelter, mine's way, a bridge, water, trees or anything built. Bumps dug off, dips filled
+- [ ] The place: level or nearly, within 56 blocks of home, never on its fields, shelter, mine's way, a bridge, water, trees or anything built. Before its first layer all of it is cleared from the top (grass too), then filled, with more cobblestone brought when it runs out
+- [ ] From home or its mine it walks to the site over the ground, by its door, and digs no way there. It never goes under the floor, and places each block from on top or outside
 - [ ] The house goes up layer by layer, in shifts with the plan's steps in between: all of a layer's blocks are crafted (polished, bricks, tiles, stairs, slabs; the house's own kind of wood cut), then all placed, then the next layer ("Layer 3 of 15: ..."). A layer waiting for its furnace (more than 16 smelts) holds up the next one. The last layer in: "My house is finished!"
 - [ ] Stairs, slabs, doors, beds, chests, furnaces, trapdoors, ladders and torches face as drawn; two chests side by side join; the roof is closed
 - [ ] A restart, a death or an order in the middle: it goes on from what stands there. Attacked at night: it waits for the morning

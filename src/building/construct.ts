@@ -2,14 +2,16 @@
 // Building a house in the world: which of its pieces are in, the ground made
 // ready for it, and one piece put in its place the right way round. Where it
 // stands for each is the pathfinder's to find, with pillars of scaffolding
-// outside and on what's built already; those come down again afterwards.
+// outside and on what's built already; those come down again afterwards. All
+// of it is done from on top or outside, as its fields are: its walks there
+// dig nothing but that scaffolding, and it never works from under the floor.
 
 import { Vec3 } from "vec3";
 import type { Block } from "prismarine-block";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { pathing } from "../core/plugins";
-import { isNatural, protectCells } from "../core/movements";
+import { diggingOnly, isNatural, protectCells } from "../core/movements";
 import { breakBlock, carried, equipItem, goTo, isReplaceable, knownBlock, placeBlockAt, useBlock } from "../core/primitives";
 import { fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { isOwnScaffold, ownScaffolds } from "../core/scaffold";
@@ -63,17 +65,60 @@ export function keepHouse(site: Site, house: House, name: string): void {
   protectCells([...house.cells.keys()].map((k) => worldOf(site, cellOf(k))), name);
 }
 
+/** A walk to or round a house it builds: over the ground, never a way dug to it. */
+const walk = (goal: unknown, rules: Parameters<typeof pathing.withRules>[0]): Promise<ActionResult> =>
+  diggingOnly((p) => isOwnScaffold(new Vec3(p.x, p.y, p.z)), () => pathing.withRules(rules, () => goTo(goal as pf.goals.Goal)));
+
+// Its ground may lie this much lower than its floor, before it's made ready
+const LOWER = 2;
+const BESIDE = 3;
+
+/** True at a house: by it or on it, on its own level or higher, never under it. Pure. */
+export function atHouse(site: Site, house: Pick<House, "width" | "depth" | "height">, p: P3): boolean {
+  const x = Math.max(site.x - p.x, 0, p.x - (site.x + house.width - 1));
+  const z = Math.max(site.z - p.z, 0, p.z - (site.z + house.depth - 1));
+  return Math.hypot(x, z) <= BESIDE && p.y >= site.y - LOWER && p.y <= site.y + house.height + 4;
+}
+
+/** By a house, or where it's to stand, up on its ground. */
+class AtHouse extends pf.goals.Goal {
+  constructor(private readonly site: Site, private readonly house: House) {
+    super();
+  }
+  override heuristic(node: P3): number {
+    const { site, house } = this;
+    const x = Math.max(site.x - node.x, 0, node.x - (site.x + house.width - 1));
+    const z = Math.max(site.z - node.z, 0, node.z - (site.z + house.depth - 1));
+    return Math.max(0, Math.hypot(x, z) - BESIDE) + Math.max(0, site.y - LOWER - node.y);
+  }
+  override isEnd(node: P3): boolean {
+    return atHouse(this.site, this.house, node);
+  }
+}
+
+/** Over the ground up to a house, or where it's to stand: out of its mine by its stairs, out of its home by its door. */
+export async function goToHouse(site: Site, house: House): Promise<boolean> {
+  if (atHouse(site, house, bot.entity.position.floored())) return true;
+  await (await import("../skills/mine")).upFromTheMine();
+  if (isCommandCancelled()) return false;
+  const { goToKnown } = await import("../actions/goToKnown");
+  const middle = new Vec3(site.x + Math.floor(house.width / 2), site.y + 1, site.z + Math.floor(house.depth / 2));
+  const known = await diggingOnly((p) => isOwnScaffold(new Vec3(p.x, p.y, p.z)), () => goToKnown(middle));
+  return known.ok && (await walk(new AtHouse(site, house), {})).ok;
+}
+
 const REACH = 4;
 
-/** Somewhere to stand with `near` (what's clicked) and `target` in reach, and none of `clear` (what's about to fill) in its way. */
-class WithinReach extends pf.goals.Goal {
-  constructor(private readonly target: Vec3, private readonly near: Vec3, private readonly clear: Vec3[]) {
+/** Somewhere to stand, no lower than `low`, with `near` (what's clicked) and `target` in reach, and none of `clear` (what's about to fill) in its way. */
+export class WithinReach extends pf.goals.Goal {
+  constructor(private readonly target: Vec3, private readonly near: Vec3, private readonly clear: Vec3[], private readonly low: number) {
     super();
   }
   override heuristic(node: P3): number {
     return Math.max(0, Math.hypot(node.x - this.target.x, node.z - this.target.z) + Math.abs(node.y + 1 - this.target.y) - REACH);
   }
   override isEnd(node: P3): boolean {
+    if (node.y < this.low) return false;
     if (this.clear.some((c) => c.x === node.x && c.z === node.z && (c.y === node.y || c.y === node.y + 1))) return false;
     const eye = new Vec3(node.x + 0.5, node.y + 1.62, node.z + 0.5);
     return [this.target, this.near].every((p) => eye.distanceTo(p.offset(0.5, 0.5, 0.5)) <= REACH);
@@ -116,11 +161,11 @@ export async function toLevel(site: Site, house: House, target: Vec3): Promise<v
   // The highest floor there is for it, its nearest spot
   const [best] = spots;
   if (!best) return;
-  const there = await pathing.withRules(AS_IT_STANDS, () => goTo(new pf.goals.GoalNear(best.x, best.y, best.z, 1)));
+  const there = await walk(new pf.goals.GoalNear(best.x, best.y, best.z, 1), AS_IT_STANDS);
   if (!there.ok && !wasStopped(there)) noWayUntil = Date.now() + NO_WAY_MS;
 }
 
-/** Down on the ground by a house, or on its ground floor. */
+/** Down on the ground by a house, or on its ground floor (never under it). */
 class OnTheGround extends pf.goals.Goal {
   constructor(private readonly top: number) {
     super();
@@ -129,7 +174,7 @@ class OnTheGround extends pf.goals.Goal {
     return Math.max(0, node.y - this.top);
   }
   override isEnd(node: P3): boolean {
-    return node.y <= this.top;
+    return node.y <= this.top && node.y >= this.top - 2 - MAX_FILL;
   }
 }
 
@@ -140,9 +185,8 @@ class OnTheGround extends pf.goals.Goal {
  */
 export async function comeDown(site: Site, house: House): Promise<boolean> {
   const top = site.y + 2;
-  const goal = (): pf.goals.Goal => new OnTheGround(top) as unknown as pf.goals.Goal;
   const down = async (): Promise<boolean> =>
-    bot.entity.position.y < top + 1 || (await pathing.withRules(AS_IT_STANDS, () => goTo(goal()))).ok || (await pathing.withRules(CLIMBING, () => goTo(goal()))).ok;
+    bot.entity.position.y < top + 1 || (await walk(new OnTheGround(top), AS_IT_STANDS)).ok || (await walk(new OnTheGround(top), CLIMBING)).ok;
   if (await down()) return true;
   if (isCommandCancelled()) return false;
   // Straight into the nearest room at its level, a few blocks of wall off
@@ -155,7 +199,7 @@ export async function comeDown(site: Site, house: House): Promise<boolean> {
     for (let c = feet.plus(step); !c.equals(room); c = c.plus(step))
       for (const p of [c.offset(0, 1, 0), c]) if (knownBlock(p)?.boundingBox === "block") await breakBlock(p, { allowWithoutHarvest: true });
     console.log(`Building: no way down from ${feet}; in through the wall to ${room}.`);
-    if ((await pathing.withRules(AS_IT_STANDS, () => goTo(new pf.goals.GoalBlock(room.x, room.y, room.z)))).ok && (await down())) return true;
+    if ((await walk(new pf.goals.GoalBlock(room.x, room.y, room.z), AS_IT_STANDS)).ok && (await down())) return true;
     if (isCommandCancelled()) return false;
   }
   // On a roof with no way in: down through it into the room below
@@ -164,7 +208,7 @@ export async function comeDown(site: Site, house: House): Promise<boolean> {
     if (drop === null || (bot.health ?? 20) < SAFE_TO_DROP || isCommandCancelled()) continue;
     console.log(`Building: no way down from ${feet}; down through ${top}.`);
     if (!(await breakBlock(top, { allowWithoutHarvest: true })).ok) continue;
-    await pathing.withRules({ ...AS_IT_STANDS, maxDropDown: drop }, () => goTo(new pf.goals.GoalBlock(top.x, top.y - drop + 1, top.z)));
+    await walk(new pf.goals.GoalBlock(top.x, top.y - drop + 1, top.z), { ...AS_IT_STANDS, maxDropDown: drop });
     if (bot.entity.position.y < feet.y - 1) return down();
   }
   return false;
@@ -186,12 +230,12 @@ function roomUnder(p: Vec3): number | null {
   return null;
 }
 
-/** Walks to where it can reach `target` (and `near`, what it clicks on) without standing in `clear`. */
-async function within(target: Vec3, near: Vec3 = target, clear: Vec3[] = []): Promise<ActionResult> {
-  const goal = new WithinReach(target, near, clear);
+/** Walks to where it can reach `target` (and `near`, what it clicks on), standing no lower than `low` and not in `clear`. */
+async function within(low: number, target: Vec3, near: Vec3 = target, clear: Vec3[] = []): Promise<ActionResult> {
+  const goal = new WithinReach(target, near, clear, low);
   // (where it stands now may do; its body has some width)
   if (goal.isEnd(bot.entity.position.floored()) && !clear.some((c) => bodyIn(c))) return ok();
-  return pathing.withRules(CLIMBING, () => goTo(goal as unknown as pf.goals.Goal));
+  return walk(goal, CLIMBING);
 }
 
 function bodyIn(c: Vec3): boolean {
@@ -199,11 +243,11 @@ function bodyIn(c: Vec3): boolean {
   return p.x + 0.31 > c.x && p.x - 0.31 < c.x + 1 && p.z + 0.31 > c.z && p.z - 0.31 < c.z + 1 && p.y + 1.8 > c.y && p.y < c.y + 1;
 }
 
-/** Breaks the block at `p` from within reach; fine when it's gone already. */
-export async function clearAt(p: Vec3): Promise<ActionResult> {
+/** Breaks the block at `p` from within reach, standing no lower than `low`; fine when it's gone already. */
+async function clearAt(p: Vec3, low: number): Promise<ActionResult> {
   const b = knownBlock(p);
   if (!b || isAir(b) || /^(water|lava)$/.test(b.name)) return ok();
-  const there = await within(p);
+  const there = await within(low, p);
   if (!there.ok) return there;
   const broken = await breakBlock(p, { allowWithoutHarvest: true });
   return broken.ok ? ok() : broken;
@@ -223,12 +267,14 @@ export async function putIn(site: Site, house: House, k: string): Promise<Action
   const target = worldOf(site, p);
   const isIn = (): boolean => stateNow(site, k, piece) === "in";
   if (isIn()) return ok();
-  if (piece.block.startsWith("potted_") && knownBlock(target)?.name === "flower_pot") return potFlower(target, piece);
+  // From on top of its floor, never from under it
+  const low = site.y + 1;
+  if (piece.block.startsWith("potted_") && knownBlock(target)?.name === "flower_pot") return potFlower(target, piece, low);
   const item = itemCarried(piece);
   if (!item) return fail("missing_items", `no ${itemOf(piece.block)}`, itemOf(piece.block));
   await toLevel(site, house, target);
   if (stateNow(site, k, piece) === "clear") {
-    const cleared = await clearAt(target);
+    const cleared = await clearAt(target, low);
     if (!cleared.ok) return cleared;
   }
   const other = otherCell(p, piece);
@@ -237,7 +283,7 @@ export async function putIn(site: Site, house: House, k: string): Promise<Action
     const b = knownBlock(cell);
     if (b && !isReplaceable(b)) {
       if (!isNatural(b.name) && !isOwnScaffold(cell)) return fail("occupied", `${b.name} at ${cell}`);
-      const cleared = await clearAt(cell);
+      const cleared = await clearAt(cell, low);
       if (!cleared.ok) return cleared;
     }
   }
@@ -247,7 +293,7 @@ export async function putIn(site: Site, house: House, k: string): Promise<Action
     const near = worldOf(site, at(p, way.against));
     const support = knownBlock(near);
     if (!support || isReplaceable(support) || !holds(support.name)) continue;
-    const there = await within(target, near, fills);
+    const there = await within(low, target, near, fills);
     if (!there.ok) {
       if (wasStopped(there)) return there;
       last = there;
@@ -255,7 +301,7 @@ export async function putIn(site: Site, house: House, k: string): Promise<Action
     }
     const placed = await placeBlockAt(item, target, { against: vec(way.against), exactly: true, half: way.half, look: way.look && vec(way.look) });
     if (isIn()) return ok();
-    if (piece.block.startsWith("potted_") && knownBlock(target)?.name === "flower_pot") return potFlower(target, piece);
+    if (piece.block.startsWith("potted_") && knownBlock(target)?.name === "flower_pot") return potFlower(target, piece, low);
     if (!placed.ok) {
       if (wasStopped(placed)) return placed;
       last = placed;
@@ -265,7 +311,7 @@ export async function putIn(site: Site, house: House, k: string): Promise<Action
     const b = knownBlock(target);
     last = fail("refused", `the ${piece.block} at ${target} went in as ${b?.name} ${JSON.stringify(b?.getProperties() ?? {})}`);
     console.log(`Building: ${last.ok ? "" : last.detail}.`);
-    const out = await clearAt(target);
+    const out = await clearAt(target, low);
     if (!out.ok) return out;
     await pickupNearbyItems(bot, 4);
     if (!itemCarried(piece)) return last;
@@ -274,10 +320,10 @@ export async function putIn(site: Site, house: House, k: string): Promise<Action
 }
 
 /** Puts the flower in its pot. */
-async function potFlower(target: Vec3, piece: Piece): Promise<ActionResult> {
+async function potFlower(target: Vec3, piece: Piece, low: number): Promise<ActionResult> {
   const flower = flowerOf(piece.block)!;
   if (carried(flower) === 0) return fail("missing_items", `no ${flower}`, flower);
-  const there = await within(target);
+  const there = await within(low, target);
   if (!there.ok) return there;
   const held = await equipItem(flower, "hand");
   const pot = knownBlock(target);
@@ -297,10 +343,11 @@ const MARGIN_HEIGHT = 3;
 export const MAX_FILL = 4;
 
 /**
- * What's to be done to the ground for a house: cells to empty (top down) and
- * cells to fill (bottom up) so its floor rests on something. Pure over the
- * blocks: `solid`, something to stand on; `clears`, something in the way
- * that may go (never what someone built).
+ * What's to be done to the ground for a house, all of it before its first
+ * layer: everything over its floor emptied (top down, where its blocks go
+ * too) and what's missing under it filled (bottom up). Pure over the blocks:
+ * `solid`, something to stand on; `clears`, something in the way that may go
+ * (never what someone built, nor what's in of the house).
  */
 export function groundWork(house: House, solid: (p: P3) => boolean, clears: (p: P3) => boolean): { empty: P3[]; fill: P3[] } {
   const empty: P3[] = [];
@@ -310,8 +357,7 @@ export function groundWork(house: House, solid: (p: P3) => boolean, clears: (p: 
       const inside = x >= 0 && z >= 0 && x < house.width && z < house.depth;
       for (let y = 1; y < (inside ? house.height : MARGIN_HEIGHT + 1); y++) {
         const p = { x, y, z };
-        // (a piece's own cell is cleared when it goes in)
-        if (!house.cells.has(key(p)) && clears(p)) empty.push(p);
+        if (clears(p)) empty.push(p);
       }
       // Under its floor, and the floor itself where the ground is to stay
       const top = inside && house.cells.has(key({ x, y: 0, z })) ? -1 : 0;
@@ -339,7 +385,9 @@ export function groundLeft(site: Site, house: House): { empty: P3[]; fill: P3[] 
     (p) => look(p)?.boundingBox === "block" && !/_leaves$/.test(look(p)!.name),
     (p) => {
       const b = look(p);
-      return b !== null && !isAir(b) && !/^(water|lava)$/.test(b.name) && (PLANT.test(b.name) ? b.boundingBox === "block" : isNatural(b.name) || isOwnScaffold(worldOf(site, p)));
+      if (b === null || isAir(b) || /^(water|lava)$/.test(b.name) || b.name === house.cells.get(key(p))?.block) return false;
+      // (its scaffolding where a block goes comes out when that goes in)
+      return isOwnScaffold(worldOf(site, p)) ? !house.cells.has(key(p)) : PLANT.test(b.name) || isNatural(b.name);
     }
   );
   return unseen ? null : work;
@@ -369,14 +417,14 @@ export async function makeGround(site: Site, house: House, goOn: () => boolean):
   for (const p of near(work.empty)) {
     if (!goOn()) return moved;
     await toLevel(site, house, worldOf(site, p));
-    if ((await clearAt(worldOf(site, p))).ok) moved++;
+    if ((await clearAt(worldOf(site, p), site.y - LOWER)).ok) moved++;
   }
   for (const p of near(work.fill)) {
     if (!goOn()) return moved;
     const target = worldOf(site, p);
     const item = FILLERS.find((n) => carried(n) > 0);
     if (!item) return moved;
-    const there = await within(target, target, [target]);
+    const there = await within(target.y, target, target, [target]);
     if (there.ok && (await placeBlockAt(item, target)).ok) moved++;
   }
   return moved;
@@ -411,7 +459,7 @@ export async function clearScaffolding(site: Site, house: House, goOn: () => boo
       // (not the one it stands on: that goes when it climbs down)
       if (p.equals(bot.entity.position.floored().offset(0, -1, 0))) continue;
       await toLevel(site, house, p);
-      if ((await clearAt(p)).ok) down++;
+      if ((await clearAt(p, Math.min(p.y, site.y - LOWER))).ok) down++;
     }
     down += await takeDownScaffolding();
     if (down === 0) break;

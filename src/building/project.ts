@@ -23,7 +23,7 @@ import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
 import { askForHouse, mayDesign, type Brief } from "./architect";
-import { clearScaffolding, comeDown, groundLeft, itemCarried, keepHouse, makeGround, putIn, stillToPlace, worldOf, type Site } from "./construct";
+import { clearScaffolding, comeDown, goToHouse, groundLeft, itemCarried, keepHouse, makeGround, putIn, stillToPlace, worldOf, type Site } from "./construct";
 import { buildOrder, cellOf, DesignSchema, layerNow, MAX_SIDE, MIN_SIDE, readDesign, type Design, type House } from "./design";
 import { billFor, countPieces } from "./materials";
 import { kindOf, type Piece } from "./pieces";
@@ -291,6 +291,10 @@ const LOAD_PIECES = 512;
 const CRAFT_SLOTS = 4;
 // Blocks for scaffolding and filling up the ground
 const SCAFFOLD = 64;
+// So few spots of its ground that can't be got to don't hold up its first layer
+const FEW_SPOTS = 8;
+// The most it brings at a time to fill the ground
+const MOST_FILL = 256;
 
 /** What to bring for the next pieces: in building order, as much as fits, without what can't be had now. Pure. */
 export function nextLoad(pieces: Piece[], slots: number, without: Set<string>, stack: (item: string) => number): Map<string, number> {
@@ -327,15 +331,7 @@ async function shift(): Promise<void> {
   await (await import("../skills/mine")).upFromTheMine();
   if (!goOn()) return;
 
-  // The ground first (with something to fill it and to climb with)
-  const blocks = (): number => carried("cobblestone") + carried("dirt");
-  if (blocks() < SCAFFOLD) await bring(new Map([["cobblestone", carried("cobblestone") + SCAFFOLD]]), j.wood);
-  if (!(await goThere(j.site, houseNow(j).house))) return console.log(`Building: I can't get to the site at ${j.site.x}, ${j.site.z}.`);
-  const ground = groundLeft(j.site, houseNow(j).house);
-  if (ground && ground.empty.length + ground.fill.length > 0 && (stillToPlace(j.site, houseNow(j).house, houseNow(j).order)?.length ?? 0) > 0) {
-    const moved = await makeGround(j.site, houseNow(j).house, goOn);
-    if (moved > 0) chatter(`Made the ground ready for my house: ${moved} blocks moved.`, "building");
-  }
+  if (!(await groundReady(j, goOn)) || !goOn()) return;
 
   // Layer by layer: all its blocks are crafted, then all of them placed, and
   // only then comes the next one
@@ -348,7 +344,7 @@ async function shift(): Promise<void> {
     const { house, order, layers } = houseNow(now);
     const all = stillToPlace(now.site, house, order);
     if (all === null) {
-      if (!(await goThere(now.site, house))) return;
+      if (!(await goToHouse(now.site, house))) return;
       continue;
     }
     const at = layerNow(layers, all);
@@ -387,7 +383,7 @@ async function shift(): Promise<void> {
       }
       // Had after all: whatever went wrong before doesn't count any more
       await saveJob({ short: Object.fromEntries(Object.entries(job()?.short ?? {}).filter(([item]) => !missing.includes(item) || without.has(item))) });
-      if (!(await goThere(now.site, house))) break;
+      if (!(await goToHouse(now.site, house))) break;
       continue;
     }
 
@@ -422,21 +418,60 @@ async function shift(): Promise<void> {
   await afterShift(placed);
 }
 
+/**
+ * All of its ground first, as its fields are made: cleared from the top,
+ * then filled. Only then comes the first layer. False when it can't get
+ * there or the ground isn't ready.
+ */
+async function groundReady(j: Job, goOn: () => boolean): Promise<boolean> {
+  const { house, order } = houseNow(j);
+  const blocks = (): number => carried("cobblestone") + carried("dirt");
+  // (with something to climb with)
+  if (blocks() < SCAFFOLD) await bring(new Map([["cobblestone", carried("cobblestone") + SCAFFOLD]]), j.wood);
+  let moved = 0;
+  while (goOn()) {
+    if (!(await goToHouse(j.site, house))) {
+      if (!isCommandCancelled()) console.log(`Building: I can't get to the site at ${j.site.x}, ${j.site.z}.`);
+      return false;
+    }
+    const left = groundLeft(j.site, house);
+    if (!left) {
+      console.log(`Building: I can't see all of the site at ${j.site.x}, ${j.site.z}.`);
+      return false;
+    }
+    const toPlace = stillToPlace(j.site, house, order)?.length ?? order.length;
+    if (left.empty.length + left.fill.length === 0 || toPlace === 0) break;
+    // Enough to fill all of it, as far as its bag takes it
+    const short = Math.min(left.fill.length, MOST_FILL) - blocks();
+    if (left.empty.length === 0 && short > 0) {
+      const had = blocks();
+      await bring(new Map([["cobblestone", carried("cobblestone") + short]]), j.wood);
+      if (!goOn()) return false;
+      if (blocks() <= had && had === 0) {
+        console.log(`Building: nothing to fill the ground with (${left.fill.length} blocks to go).`);
+        return false;
+      }
+      if (!(await goToHouse(j.site, house))) return false;
+    }
+    const now = await makeGround(j.site, house, goOn);
+    moved += now;
+    if (now > 0) continue;
+    if (!goOn()) return false;
+    console.log(`Building: ${left.empty.length} blocks to clear and ${left.fill.length} to fill on the site that I can't get to.`);
+    // (a few spots, or once it's begun: no reason never to build it)
+    if (toPlace < order.length || left.empty.length + left.fill.length <= FEW_SPOTS) break;
+    return false;
+  }
+  if (moved > 0) chatter(`Made the ground ready for my house: ${moved} blocks moved.`, "building");
+  return true;
+}
+
 /** Down from its house. Stuck up there, nothing can be had or reached, and none of it is wrong with the house. */
 async function down(site: Site, house: House): Promise<boolean> {
   if (await comeDown(site, house)) return true;
   if (!isCommandCancelled()) console.log(`Building: I can't get down from ${bot.entity.position.floored()}.`);
   failedIn.clear();
   return false;
-}
-
-/** Walks up to its house (by its edge nearest to where it is). */
-async function goThere(site: Site, house: House): Promise<boolean> {
-  const me = bot.entity.position;
-  const x = Math.min(Math.max(me.x, site.x - 2), site.x + house.width + 1);
-  const z = Math.min(Math.max(me.z, site.z - 2), site.z + house.depth + 1);
-  if (Math.hypot(me.x - x, me.z - z) <= 3 && Math.abs(me.y - site.y) < house.height + 4) return true;
-  return (await goTo(new pf.goals.GoalNearXZ(Math.floor(x), Math.floor(z), 3))).ok;
 }
 
 /** Something couldn't be had: after a few times the house is changed to do without it. */
