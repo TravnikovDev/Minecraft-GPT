@@ -91,14 +91,15 @@ export async function makeRoom(why: string, keep: string[] = [], early = false):
   if (Date.now() - lastFailedAt < RETRY_AFTER_FAIL_MS) return false;
   busy = true;
   try {
+    const { minePlace } = await import("../skills/mine");
+    const place = minePlace(bot.entity.position)?.where;
     // What's over its limits first, right here: it would only fill its chests
-    await throwSurplus(keep);
+    // (in its mine it's thrown where it won't walk over it and pick it up again)
+    if (place !== "in") await throwSurplus(keep);
     if (!isFull()) return true;
     // Down in its mine only its floors' chests: a new one put down anywhere
     // else is a walk that digs its own way there, through its floors. Off it
     // under ground, none at all
-    const { minePlace } = await import("../skills/mine");
-    const place = minePlace(bot.entity.position)?.where;
     if (place === "in" || place === "under") {
       const { emptyBag, isEmptyingBag } = await import("../skills/mineBag");
       if (place === "in" && !isEmptyingBag()) await emptyBag(keep, undefined, { home: false });

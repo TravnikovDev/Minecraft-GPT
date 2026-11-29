@@ -16,8 +16,8 @@ const fake: any = {
   entity: { position: new Vec3(0, 0, 0) },
   entities: {}, health: 20, registry,
   game: { dimension: "overworld" },
-  inventory: { items: () => Array.from({ length: used }, () => ({ name: "cobbled_deepslate", count: 64 })), emptySlotCount: () => 36 - used, slots: [] },
-  blockAt: () => null, findBlocks: () => [],
+  inventory: { items: () => Array.from({ length: used }, (_, i) => (i === 0 ? { name: "chest", count: 1 } : { name: "cobbled_deepslate", count: 64 })), emptySlotCount: () => 36 - used, slots: [] },
+  blockAt: () => null, findBlock: () => null, findBlocks: () => [],
 };
 useFakeBot(fake);
 
@@ -64,6 +64,9 @@ await swap("skills/homeChores", {
   },
   putAwayHaul: async () => void ((used -= home), did.push("home")),
 });
+await swap("actions/surplus", { throwSurplus: async () => (did.push("thrown at its feet"), 0) });
+await swap("actions/placement", { placeChestOutOfTheWay: async () => (did.push("a chest anywhere"), null) });
+const { makeRoom, resetMakingRoom } = await import(`${ROOT}/src/actions/overflow.ts`);
 const { emptyBag, isEmptyingBag, resetMineBag, seeToFloorChests } = await import(`${ROOT}/src/skills/mineBag.ts`);
 
 const log = console.log;
@@ -78,9 +81,11 @@ beforeEach(() => {
   added = new Set();
   floors = { 8: { chests: 0, clean: 0, more: 0 }, 9: { chests: 0, clean: 0, more: 0 }, 10: { chests: 0, clean: 0, more: 0 }, 3: { chests: 20, clean: 0, more: 0 } };
   resetMineBag();
+  resetMakingRoom();
   console.log = () => {};
 });
 afterAll(() => {
+  resetMakingRoom();
   console.log = log;
   for (const [path, was] of Object.entries(real)) mock.module(`${ROOT}/src/${path}.ts`, () => was);
 });
@@ -160,4 +165,21 @@ test("on the way down, a floor's missing chests go in and the chests there are c
   cleaned = new Set();
   await seeToFloorChests();
   expect(did).toEqual([]);
+});
+
+test("full down in its mine (crafting, picking up): only its floors' chests, nothing thrown at its feet, no chest put down anywhere, no climb home", async () => {
+  used = 36;
+  floors[10]!.chests = 9;
+  expect(await makeRoom("craft a chest")).toBe(true);
+  expect(did).toEqual(["room 10", "mend 10", "put 9"]);
+  // No room there either, or in a cave off its mine: nothing is put down
+  used = 36;
+  did = [];
+  resetMakingRoom();
+  expect(await makeRoom("craft a chest")).toBe(false);
+  expect(did).toEqual([]);
+  resetMakingRoom();
+  where = "under";
+  expect(await makeRoom("craft a chest")).toBe(false);
+  expect(did).toEqual(["thrown at its feet"]);
 });

@@ -188,7 +188,10 @@ test("things are thrown away into a sleeve it's done with, never one it still wo
   const at = throwSpot(rec, 5);
   expect(at.stand.equals(sleeveBase(hubOf(5), "west", "forward"))).toBe(true);
   expect(at.toward.x).toBeLessThan(at.stand.x - 4);
-  expect(throwSpot(record({ arms: { ...fresh(), forward: { dug: 20, blocked: false } } }), 5)).toBe(null);
+  expect(throwSpot(record({ arms: { ...fresh(), forward: { dug: 20, blocked: false } } }), 5)).toBe(null); // (it digs that one next)
+  // None it's done with: one it doesn't dig next
+  const later = throwSpot(record({ arms: { ...fresh(), forward: { dug: 20, blocked: false }, left: { dug: 20, blocked: false } } }), 5);
+  expect(later.stand.equals(sleeveBase(hubOf(5), "west", "left"))).toBe(true);
   expect(throwSpot(record({ floorsDug: { ...record().floorsDug, "2": all } }), 2)).not.toBe(null);
   expect(throwSpot(record(), 2)).toBe(null);
 });
