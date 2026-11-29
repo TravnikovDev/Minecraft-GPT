@@ -273,14 +273,18 @@ export function buildOrder(house: House): { order: string[]; stuck: string[] } {
 
 const WINDOWS = 2;
 
-/** Everything wrong with a house as a place to live in and to build, in words the model can act on. */
-export function lookOver(house: House): string[] {
+/**
+ * Everything wrong with a house as a place to live in and to build, in words
+ * the model can act on. `glass`: there's some to be had; without it, fences
+ * in the wall do for windows.
+ */
+export function lookOver(house: House, glass = true): string[] {
   const problems: string[] = [];
   const cells = [...house.cells].map(([k, piece]) => ({ p: cellOf(k), piece, kind: kindOf(piece.block)! }));
   const count = (...kinds: string[]): number => cells.filter((c) => !c.piece.part && kinds.includes(c.kind)).length;
   for (const [what, n] of [["a crafting table", count("table")], ["a furnace", count("furnace")], ["a bed", count("bed")], ["a chest", count("chest")]] as const) if (n === 0) problems.push(`It has no ${what.slice(2)}: every house needs ${what}.`);
-  const windows = cells.filter((c) => c.kind === "pane" || c.piece.block === "glass").length;
-  if (windows < WINDOWS) problems.push("It has no windows to speak of (glass or glass_pane).");
+  const windows = cells.filter((c) => c.kind === "pane" || c.piece.block === "glass" || (!glass && c.kind === "fence")).length;
+  if (windows < WINDOWS) problems.push(`It has no windows to speak of (${glass ? "glass or glass_pane" : "fences in the walls, as there's no glass"}).`);
 
   problems.push(...some("Not held up", cells.flatMap(({ p, piece }) => {
     const why = unsupported(house, p, piece);

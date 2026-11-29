@@ -163,10 +163,13 @@ export function resetBuilding(): void {
 }
 
 /** The biomes round where it stands, the nearest first, with how far off; the first is the one it's in. */
-function biomesHere(): { biome: string; near: string[] } {
+export function biomesHere(): { biome: string; near: string[] } {
+  // (by its number: the name a block gives its biome can be empty)
+  const biomes = bot.registry.biomes as unknown as Record<number, { name?: string } | undefined>;
   const name = (p: Vec3): string | null => {
     try {
-      return bot.blockAt(p)?.biome?.name ?? null;
+      const b = bot.blockAt(p)?.biome;
+      return (b && (b.name || biomes[b.id]?.name)) || null;
     } catch {
       return null;
     }
