@@ -48,7 +48,7 @@ const SHIFT_MS = 12 * 60_000;
 /** How full its chests have to be: those at home, or all of them together. */
 export const FULL_ENOUGH = 0.5;
 // Game days between finishing a house and starting on another
-const REST_DAYS = 5;
+const REST_DAYS = 10;
 
 /**
  * How full its own chests are: those at home together, or all of them when
