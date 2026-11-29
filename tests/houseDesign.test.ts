@@ -137,6 +137,22 @@ test("a garden: flowers on the ground where the building leaves it, and on soil 
   expect([[...order.slice(0, 2)].sort(), order.slice(2), stuck]).toEqual([["0,1,6", "3,1,6"], ["3,2,6"], []]);
 });
 
+test("its rooms are walked to from the door, up its steps, whatever opens to the sky; a roof terrace isn't one of them", () => {
+  const rooms = (d: any): Map<number, number> => {
+    const at = new Map<number, number>();
+    for (const c of D.walkable(read(d).house).inside) at.set(D.cellOf(c).y, (at.get(D.cellOf(c).y) ?? 0) + 1);
+    return at;
+  };
+  const closed = rooms(hut());
+  expect([closed.get(1)! > 9, closed.get(5)! > 9]).toEqual([true, true]); // both floors
+  // The way out onto the roof, open over the steps: the rooms are still inside
+  const opened = rooms(hut((l) => (l[8]![2] = "#...###")));
+  expect([opened.get(1), opened.get(5)! >= closed.get(5)! - 3]).toEqual([closed.get(1), true]);
+  expect([...closed.keys()].some((y) => y >= 9)).toBe(false); // on the roof, under the sky
+  // No door, no way in
+  expect(D.walkable(read(hut((l) => (l[1]![6] = "#######"))).house).inside.size).toBe(0);
+});
+
 test("two requests: the building with fenced windows and no furniture, then what goes in it", () => {
   for (const part of ["WINDOWS ARE WOODEN FENCES", "Never wall blocks", "Draw NO furniture", "PLAIN FULL BLOCKS ON A WALL", "ROOM FOR A GARDEN"]) expect(A.ARCHITECT).toContain(part);
   for (const part of ["glass_pane", "crafting_table", "armor_stand", "carpets"]) expect(A.ARCHITECT).not.toContain(part);
