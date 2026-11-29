@@ -18,6 +18,7 @@ import { inOwnPassage, isNatural, isProtected, liquidBehind, protectedBy, wallsM
 import { recordSighting } from "./perception";
 import { tunnelTo } from "./digging";
 import { makeRoom } from "./overflow";
+import { bagNearlyFull } from "../core/bag";
 
 // Walking prefers to go around (digCost 6); a miner expects to dig
 const MINING_DIG_COST = 1;
@@ -223,9 +224,11 @@ export async function collectBlock(
         reportProgress(collected); // cut off now, it collects only what's left
         failures = 0;
 
-        // Full: put things away (in a chest it knows, or one it makes) and go on
+        // Nearly full: put things away (in a chest it knows, or one it makes)
+        // while there's still room, and go on; stopping only once it's full
         const here = bot.entity?.position.clone();
-        if (bot.inventory.emptySlotCount() === 0 && !(await makeRoom(`collect more ${blockType.replace(/_/g, " ")}`, blockTypes.flatMap((b) => [b, ...c.dropsOf(b)])))) {
+        const roomy = !bagNearlyFull() || (await makeRoom(`collect more ${blockType.replace(/_/g, " ")}`, blockTypes.flatMap((b) => [b, ...c.dropsOf(b)]), true));
+        if (!roomy && bot.inventory.emptySlotCount() === 0) {
           console.log("Inventory is full, cannot collect more items.");
           break;
         }

@@ -11,35 +11,50 @@ import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { report } from "../core/narrator";
 import { isCommandCancelled } from "../core/commandContext";
 import { catalog } from "../core/catalog";
+import type { Vec3 } from "vec3";
+import type { StoreResult } from "../actions/storage";
 
 /**
  * What it carries put away in its chests at home (owner: keep things in the
  * shelter, not on it): all but its working kit (tools and armour, its food,
  * torches, 32 cobblestone, 16 dirt, 16 coal, sticks, a few logs) and
  * precious things. Raw iron stays while it has no iron pickaxe (it's for
- * that). In its shelter first. How many it put away.
+ * that). In its shelter first.
  */
-export async function putAwayHaul(alsoKeep: string[] = []): Promise<number> {
+export async function putAwayHaul(alsoKeep: string[] = []): Promise<void> {
   const { enterShelter } = await import("../actions/building");
   const home = await enterShelter();
-  if (!home.ok || isCommandCancelled()) return 0;
-  return putAwayHere(alsoKeep);
+  if (!home.ok || isCommandCancelled()) return;
+  await putSpareGearAway();
+  const { bagNearlyFull } = await import("../core/bag");
+  const keep = await whatStays(alsoKeep);
+  await putAwayIn(keep);
+  if (isCommandCancelled() || !bagNearlyFull()) return;
+  // Still nearly full: its chests are. They're cleaned out, or it adds one,
+  // and what it has too much of itself goes
+  const { storeItems, toStoreNow } = await import("../actions/storage");
+  await lookAfterChests(toStoreNow("unload", keep), () => storeItems("unload", [], keep), true);
+  if (isCommandCancelled() || !bagNearlyFull()) return;
+  const { throwSurplusOutside } = await import("./chestCare");
+  await throwSurplusOutside();
 }
 
-/**
- * Its haul put away in the nearest of its chests (at home, or a floor of its
- * mine), as putAwayHaul. `alsoKeep`: what the job it's on is getting stays
- * on it too. How many.
- */
-export async function putAwayHere(alsoKeep: string[] = []): Promise<number> {
+/** What stays on it when it empties its bag, `alsoKeep` included. */
+async function whatStays(alsoKeep: string[]): Promise<string[]> {
   const { toolTier, TIER } = await import("../skills/capabilities");
   // Its seeds stay on it for its fields (owner: they sat in its chests while the fields stood bare)
   const { SEED_NAMES } = await import("./farm");
-  const keep = [...SEED_NAMES, ...(toolTier("pickaxe") < TIER.iron ? ["raw_iron"] : []), ...alsoKeep];
-  const { clearMineChest } = await import("./chestCare");
-  await clearMineChest();
+  return [...SEED_NAMES, ...(toolTier("pickaxe") < TIER.iron ? ["raw_iron"] : []), ...alsoKeep];
+}
+
+/** Its bag emptied into the chests at `into` (a floor of its mine), as putAwayHaul. How many things. */
+export async function putAwayAt(into: Vec3[], alsoKeep: string[] = []): Promise<number> {
+  return putAwayIn(await whatStays(alsoKeep), into);
+}
+
+async function putAwayIn(keep: string[], into?: Vec3[]): Promise<number> {
   const { storeItems } = await import("../actions/storage");
-  const stored = await storeItems("half", [], keep);
+  const stored = await storeItems("unload", [], keep, into);
   const n = stored ? [...stored.stored.values()].reduce((a, b) => a + b, 0) : 0;
   if (n > 0) report(`Put ${n} things away in my chests${stored?.chestAt ? ` at ${stored.chestAt}` : ""}.`);
   if (stored?.problem) console.log(`Home: couldn't put everything away (${stored.problem}).`);
@@ -54,15 +69,17 @@ const CHEST_LOGS = 2;
 
 /**
  * Its chests at home kept in order, and another one added once they're
- * nearly full or something didn't fit (`leftOver`), which then goes in it.
+ * nearly full or something didn't fit (`leftOver`), which then goes in it
+ * (`store`). `now`: they're cleaned out whatever was done today.
  */
-async function lookAfterChests(leftOver: number): Promise<void> {
+async function lookAfterChests(leftOver: number, store: () => Promise<StoreResult>, now = false): Promise<void> {
   const { careForChests, homeSlotsFree, lookInHomeChests } = await import("./chestCare");
-  await careForChests();
+  await careForChests(now);
+  if (now) await store();
   if (isCommandCancelled() || (leftOver === 0 && homeSlotsFree() > CHEST_SLOTS_LOW)) return;
   // As they really are now: something may have been taken out
   if (!(await lookInHomeChests()) || homeSlotsFree() > CHEST_SLOTS_LOW) return;
-  const { homeChests, storedInReach, storeItems, takeItems } = await import("../actions/storage");
+  const { homeChests, storedInReach, takeItems } = await import("../actions/storage");
   if (homeChests().length === 0) return; // not furnished yet (its milestone does that)
   const { atHome } = await import("../actions/building");
   if (!atHome()) return;
@@ -75,9 +92,25 @@ async function lookAfterChests(leftOver: number): Promise<void> {
   if (itemsSetDownForLater().length > 0) await collectDrops(8);
   if (!made) return console.log("Home: my chests are nearly full and I couldn't add one (no wood for it, or no room in my shelter).");
   report(`My chests were nearly full, so I added one at ${made}.`);
-  if (leftOver > 0) await storeItems("half");
+  if (leftOver > 0) await store();
   // Its bag may have been too full to clean them out before
   await careForChests();
+}
+
+/**
+ * Gear it doesn't work with in its chests: of each tool kind the best and a
+ * stone fallback stay, armour no better than what it wears goes (old wooden
+ * tools stay for the furnace to burn). Why it couldn't, or null.
+ */
+async function putSpareGearAway(): Promise<string | null> {
+  const { spareGear, storeItems } = await import("../actions/storage");
+  const worn = bot.inventory.slots.slice(5, 9).filter((i): i is NonNullable<typeof i> => i !== null).map((i) => i.name);
+  const spare = spareGear(bot.inventory.items(), worn);
+  if (spare.length === 0) return null;
+  const put = await storeItems("items", spare);
+  if (put?.problem) return put.problem;
+  console.log(`Home: put my spare gear away (${spare.map((w) => `${w.count} ${w.name.replace(/_/g, " ")}`).join(", ")}).`);
+  return null;
 }
 
 export async function homeChores(): Promise<ActionResult> {
@@ -102,24 +135,17 @@ export async function homeChores(): Promise<ActionResult> {
   }
   if (isCommandCancelled()) return fail("aborted", "stopped");
 
-  // Gear it doesn't work with in the chests first: of each tool kind the
-  // best and a stone fallback stay, armour no better than what it wears goes
-  // (old wooden tools stay for the furnace to burn)
-  const { spareGear, storeItems } = await import("../actions/storage");
-  const worn = bot.inventory.slots.slice(5, 9).filter((i): i is NonNullable<typeof i> => i !== null).map((i) => i.name);
-  const spare = spareGear(bot.inventory.items(), worn);
-  if (spare.length > 0) {
-    const put = await storeItems("items", spare);
-    if (put?.problem) problems.push(`couldn't put my spare tools away (${put.problem})`);
-    else console.log(`Home: put my spare gear away (${spare.map((w) => `${w.count} ${w.name.replace(/_/g, " ")}`).join(", ")}).`);
-  }
+  // Its spare gear first
+  const { storeItems } = await import("../actions/storage");
+  const gearStays = await putSpareGearAway();
+  if (gearStays) problems.push(`couldn't put my spare tools away (${gearStays})`);
   if (isCommandCancelled()) return fail("aborted", "stopped");
   // Cheap stuff and half of the valuable things in the chests (it keeps its working supply)
   const stored = await storeItems("half");
   if (stored?.problem) problems.push(`couldn't put things away (${stored.problem})`);
   if (isCommandCancelled()) return fail("aborted", "stopped");
   try {
-    await lookAfterChests(stored ? [...stored.leftOver.values()].reduce((a, b) => a + b, 0) : 0);
+    await lookAfterChests(stored ? [...stored.leftOver.values()].reduce((a, b) => a + b, 0) : 0, () => storeItems("half"));
   } catch (error) {
     console.log(`Home: looking after my chests failed: ${(error as Error).message}`);
   }

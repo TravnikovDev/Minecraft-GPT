@@ -441,6 +441,23 @@ test("iron armour piece by piece: what the iron affords now, best piece first (r
   expect(ids.indexOf("iron_sword")).toBeLessThan(ids.indexOf("iron_armor"));
 });
 
+test("better armour counts as iron armour, and only the pieces missing are made", () => {
+  const iron = REAL.find((m: { id: string }) => m.id === "iron_armor")!;
+  const was = fake.inventory;
+  const wearing = (...names: string[]): void => void (fake.inventory = { ...was, slots: names.map((name) => ({ name, count: 1 })) });
+  try {
+    wearing("iron_helmet", "diamond_chestplate", "netherite_leggings", "iron_boots");
+    expect(iron.done()).toBe(true);
+    wearing("iron_helmet", "chainmail_chestplate", "diamond_leggings", "iron_boots");
+    expect(iron.done()).toBe(false);
+    // A better piece for another place is no chestplate
+    wearing("iron_helmet", "diamond_leggings", "diamond_boots", "iron_boots");
+    expect(iron.done()).toBe(false);
+  } finally {
+    fake.inventory = was;
+  }
+});
+
 test("hungry: its hunger bar low or next to nothing to eat on it (game test: starved making a farm)", () => {
   expect(M.isHungry(20, 30)).toBe(false);
   expect(M.isHungry(14, 30)).toBe(true);

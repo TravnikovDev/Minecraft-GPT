@@ -730,7 +730,7 @@ export const MILESTONES: Milestone[] = [
     reached: () => stairsPaved(),
     achieve: paveMineStairs,
   },
-  // More fields, up to its 4 (owner: a low-priority job, after everything else)
+  // More fields, up to FIELDS_WANTED: a low-priority job, after everything else
   {
     id: "more_fields",
     title: "more fields",
@@ -850,24 +850,23 @@ export const MILESTONES: Milestone[] = [
     title: "iron armor",
     tier: 3,
     requires: ["iron_pickaxe"],
-    done: () => IRON_ARMOR.every(([piece]) => owns(piece)),
+    // A better piece is as good: counting only iron ones, it made another each
+    // time and took the diamond one off for it
+    done: () => IRON_ARMOR.every(([piece]) => ownsArmor(piece)),
     // Piece by piece (review: it waited for all 24 ingots before wearing
     // any): what the iron it has affords is made and worn first, best piece
     // first; then one trip down for the rest
     achieve: async () => {
-      const { equipItem } = await import("../core/primitives");
-      const wear = async (): Promise<void> => {
-        for (const [piece, , slot] of IRON_ARMOR) if (carriedOf([piece]) > 0) await equipItem(piece, slot);
-      };
+      const { wearBestArmor } = await import("../actions/armor");
       const { storedNear } = await import("../actions/storage");
       const iron = (): number => carriedOf(["iron_ingot", "raw_iron"]) + storedNear("iron_ingot") + storedNear("raw_iron");
-      for (const [piece, n] of armorPiecesNow(iron(), owns)) {
+      for (const [piece, n] of armorPiecesNow(iron(), ownsArmor)) {
         if (isCommandCancelled()) return fail("aborted", "stopped");
         if (iron() < n) continue;
-        if ((await makeFromIron([[piece, n]])).ok) await wear();
+        if ((await makeFromIron([[piece, n]])).ok) await wearBestArmor();
       }
-      const made = await makeFromIron(IRON_ARMOR.map(([piece, n]) => [piece, n]));
-      await wear();
+      const made = await makeFromIron(IRON_ARMOR.filter(([piece]) => !ownsArmor(piece)).map(([piece, n]) => [piece, n]));
+      await wearBestArmor();
       return made;
     },
   },
@@ -1076,12 +1075,12 @@ export const WOOD_STOCK = 20;
 const LOG_NAMES = (): string[] => Object.keys(bot.registry.itemsByName).filter((n) => catalog().isLog(n));
 /** Ready to reinforce: smooth stone made (by the workshop, in the background); putting it in takes no coal. */
 const readyToReinforce = (): boolean => owned(["smooth_stone"]) > 0;
-// Each piece, the ingots it takes, and where it's worn
-const IRON_ARMOR: Array<[string, number, "head" | "torso" | "legs" | "feet"]> = [
-  ["iron_helmet", 5, "head"],
-  ["iron_chestplate", 8, "torso"],
-  ["iron_leggings", 7, "legs"],
-  ["iron_boots", 4, "feet"],
+// Each piece and the ingots it takes
+const IRON_ARMOR: Array<[string, number]> = [
+  ["iron_helmet", 5],
+  ["iron_chestplate", 8],
+  ["iron_leggings", 7],
+  ["iron_boots", 4],
 ];
 
 // Armour by what it protects for the iron: chestplate, leggings, helmet, boots
@@ -1107,6 +1106,12 @@ export function armorPiecesNow(iron: number, owned: (item: string) => boolean): 
 /** Carried, worn or in the off-hand. */
 function owns(item: string): boolean {
   return bot.inventory.slots.some((i) => i?.name === item);
+}
+
+/** This piece of armour, or a better one for the same place, carried or worn. */
+function ownsArmor(piece: string): boolean {
+  const c = catalog();
+  return bot.inventory.slots.some((i) => i && c.armorSlot(i.name) === c.armorSlot(piece) && c.armorTier(i.name) >= c.armorTier(piece));
 }
 
 /**
