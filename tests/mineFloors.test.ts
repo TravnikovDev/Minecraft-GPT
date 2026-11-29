@@ -7,7 +7,7 @@ import { useFakeBot } from "./fakeBody";
 const ROOT = `${import.meta.dir}/..`;
 useFakeBot({ entity: { position: new Vec3(0, 64, 0) }, game: { dimension: "overworld" }, blockAt: () => null });
 const { isMineTrouble } = await import(`${ROOT}/src/core/result.ts`);
-const { ARM_LENGTH, armDugTo, dirAt, endOfTrip, floorChestSpots, floorsAfter, hubStep, keptMineCells, measureFloors, PLUGS_AT_ONCE, sleeveBase, sleevesKnown, stairFloorCells, stepAt, TOO_MANY_OPENINGS } = await import(`${ROOT}/src/skills/mine.ts`);
+const { ARM_LENGTH, armDugTo, dirAt, endOfTrip, floorChestSpots, floorsAfter, hubStep, inAStepsFloor, keptMineCells, measureFloors, PLUGS_AT_ONCE, sleeveBase, sleevesKnown, stairFloorCells, stepAt, TOO_MANY_OPENINGS } = await import(`${ROOT}/src/skills/mine.ts`);
 
 const START = { x: 0, y: 91, z: 0 };
 const arm = (dug: number, blocked = false) => ({ dug, blocked });
@@ -85,4 +85,15 @@ test("a trip that ends early still counts what it got; nothing got, stopped or d
 
 test("at most 32 openings at once, and over 64 can't be right", () => {
   expect([PLUGS_AT_ONCE, TOO_MANY_OPENINGS]).toEqual([32, 64]);
+});
+
+test("standing in a hole in a step's floor is told from standing on its stairs", () => {
+  const rec = record();
+  const step: Vec3 = stepAt(START, "west", 10);
+  expect(inAStepsFloor(rec, step)).toBe(false);
+  expect(inAStepsFloor(rec, step.offset(0, 1, 0))).toBe(false);
+  expect(inAStepsFloor(rec, step.offset(0, -1, 0))).toBe(true);
+  expect(inAStepsFloor(rec, step.offset(0, -2, 0))).toBe(true);
+  expect(inAStepsFloor(rec, step.offset(0, -3, 0))).toBe(false);
+  expect(inAStepsFloor(rec, step.offset(0, -1, 3))).toBe(false);
 });
