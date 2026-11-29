@@ -475,3 +475,12 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Hurt, short of food, with no stone pickaxe, or attacked that night: no chore's turn. An order cuts in, and the chore goes on afterwards; "stay with me" stops it
 - [ ] A restart keeps the waits. Far down its mine they still count
 - [ ] Trees cut far from home and not replanted within 20 minutes: kept with the world, replanted 8 at a time in the chore's turn; none in the clearing round its home
+- [ ] Its chests at home, or all its chests together, half full: it comes home, says it's having a house designed, and goes on living meanwhile; then it says the house's name, size, number of blocks and place. The log shows each round and what was wrong with it
+- [ ] The place: level or nearly, within 56 blocks of home, never on its fields, shelter, mine's way, a bridge, water, trees or anything built. Bumps dug off, dips filled
+- [ ] The house goes up in shifts with the plan's steps in between: loads of materials from its chests, crafted (polished, bricks, tiles, stairs, slabs), glass and stone smelted (more than 16 at its home furnace in the background), the house's own kind of wood cut
+- [ ] Stairs, slabs, doors, beds, chests, furnaces, trapdoors, ladders and torches face as drawn; two chests side by side join; the roof is closed
+- [ ] A restart, a death or an order in the middle: it goes on from what stands there. Attacked at night: it waits for the morning
+- [ ] Something that can't be had three times: changed for the same shape in cobblestone or wood, or left out, and it says so; the house gets finished
+- [ ] Finished: no scaffolding left in, on or round it; it can walk in by the door to the bed, the chests, the furnace and the table; its walks never dig into it; the next house waits 5 game days
+- [ ] A block someone put where a piece goes is never broken
+- [ ] House designs stop at 15% of the month's cap; plans and chat go on

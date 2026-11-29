@@ -1,0 +1,381 @@
+// Building a house from start to finish: when, where, with what, in shifts
+// in turns with its plan, carried on after a restart, and finished even when
+// something for it can't be had.
+import { EventEmitter } from "node:events";
+import { afterAll, beforeEach, expect, mock, test } from "bun:test";
+import { Vec3 } from "vec3";
+import { useFakeBot } from "./fakeBody";
+
+const ROOT = `${import.meta.dir}/..`;
+const registry = require(`${ROOT}/node_modules/prismarine-registry`)("1.20.4");
+let bag: Array<{ name: string; count: number }> = [];
+const said: string[] = [];
+const world = new Map<string, string>();
+const keyOf = (p: any): string => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`;
+const fake: any = Object.assign(new EventEmitter(), {
+  registry, version: "1.20.4", health: 20, food: 20,
+  game: { dimension: "overworld" }, entity: { position: new Vec3(0.5, 64, 0.5), yaw: 0, metadata: [] },
+  entities: {}, players: {}, isSleeping: false, time: { timeOfDay: 1000, age: 1000, day: 1 },
+  inventory: { items: () => bag, emptySlotCount: () => 20, slots: [] },
+  stopDigging: () => {}, clearControlStates: () => {}, pathfinder: { goal: null, setGoal: () => {}, isMoving: () => false },
+  blockAt: (p: any) => {
+    const name = world.get(keyOf(p)) ?? (p.y < 63 ? "stone" : p.y < 64 ? "grass_block" : "air");
+    return { name, boundingBox: name === "air" ? "empty" : "block", position: p, getProperties: () => ({}) };
+  },
+  findBlocks: () => [], findBlock: () => null,
+  chat: (m: string) => said.push(m), whisper: (_: string, m: string) => said.push(m),
+});
+useFakeBot(fake);
+const real: Record<string, any> = {};
+const swap = async (path: string, over: object): Promise<void> => {
+  real[path] = { ...(await import(`${ROOT}/src/${path}.ts`)) };
+  mock.module(`${ROOT}/src/${path}.ts`, () => ({ ...real[path], ...over }));
+};
+const { fail, ok } = await import(`${ROOT}/src/core/result.ts`);
+const P = await import(`${ROOT}/src/managers/persistenceManager.ts`);
+await P.loadDb();
+const A = await import(`${ROOT}/src/core/arbiter.ts`);
+const M = await import(`${ROOT}/src/skills/milestones.ts`);
+const T = await import(`${ROOT}/src/skills/choreTurns.ts`);
+const C = await import(`${ROOT}/src/skills/curriculum.ts`);
+const B = await import(`${ROOT}/src/building/project.ts`);
+const Build = await import(`${ROOT}/src/building/construct.ts`);
+const Site = await import(`${ROOT}/src/building/site.ts`);
+const Supply = await import(`${ROOT}/src/building/supply.ts`);
+const D = await import(`${ROOT}/src/building/design.ts`);
+const { isProtected, protectCells } = await import(`${ROOT}/src/core/movements.ts`);
+const { resetChores } = await import(`${ROOT}/src/core/chores.ts`);
+
+// Placing is the game's work: it goes straight into the world here
+const SITE = { x: 30, y: 63, z: 30 };
+const log: string[] = [];
+let cantGet = new Set<string>();
+let smelting = new Set<string>();
+let refuses = new Set<string>();
+let uncraftable = new Set<string>();
+let slow = false;
+await swap("core/primitives", { goTo: async () => ok() });
+await swap("building/construct", {
+  itemCarried: (piece: any) => (bag.some((i) => i.name === piece.block && i.count > 0) ? piece.block : null),
+  putIn: async (site: any, house: any, k: string) => {
+    if (refuses.has(k)) return fail("refused", "the server said no");
+    const piece = house.cells.get(k);
+    bag.find((i) => i.name === piece.block)!.count--;
+    bag = bag.filter((i) => i.count > 0);
+    world.set(keyOf(real["building/construct"].worldOf(site, D.cellOf(k))), piece.block);
+    return ok();
+  },
+  makeGround: async () => (log.push("ground"), 0),
+  clearScaffolding: async () => (log.push("scaffolding down"), 0),
+});
+await swap("building/supply", {
+  bring: async (wanted: Map<string, number>) => {
+    log.push(`bring ${[...wanted].map(([i, n]) => `${n} ${i}`).join(", ")}`);
+    const short = new Map<string, string>();
+    const waiting = new Set<string>();
+    const { isCommandCancelled } = await import(`${ROOT}/src/core/commandContext.ts`);
+    while (slow && !isCommandCancelled()) await sleep(5);
+    for (const [item, n] of wanted) {
+      if (uncraftable.has(item)) short.set(item, "I couldn't craft it");
+      else if (cantGet.has(item)) short.set(item, "none about");
+      else if (smelting.has(item)) waiting.add(item);
+      else bag = [...bag.filter((i) => i.name !== item), { name: item, count: n }];
+    }
+    return { short, waiting, uncrafted: uncraftable };
+  },
+});
+
+await swap("actions/building", { enterShelter: async () => ok() });
+
+const MILESTONES = [...M.MILESTONES];
+const CHORES = [...T.CHORES];
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 400 && (A.currentTask() || A.pendingTasks().length > 0); i++) await sleep(5);
+};
+// A small "house": a floor of cobblestone with a wall of planks and two panes on it
+const DESIGN = {
+  width: 7, depth: 7, height: 5, name: "Test House", description: "A test.",
+  key: [["#", "cobblestone"], ["p", "oak_planks"], ["g", "glass_pane"]].map(([symbol, block]) => ({ symbol, block, facing: null, half: null, axis: null })),
+  layers: [Array(7).fill("#######"), ["ppppppp", ...Array(6).fill(".......")], ["pgp.pgp", ...Array(6).fill(".......")], ...Array(2).fill(Array(7).fill("......."))],
+};
+const PIECES = 49 + 7 + 6;
+const startJob = (over: object = {}): Promise<void> => P.updateMemory({ building: { design: DESIGN, site: SITE, wood: "oak", day: 5, swaps: {}, skipped: [], short: {}, ...over } });
+const shift = async (): Promise<void> => {
+  const task = B.buildingTask(() => true);
+  expect(task?.name).toBe("building: Test House");
+  A.propose(task);
+  await settle();
+};
+const inPlace = (): number => {
+  const house = D.readDesign(DESIGN, () => true).house;
+  return [...house.cells].filter(([k, piece]: any) => world.get(keyOf(Build.worldOf(SITE, D.cellOf(k)))) === piece.block).length;
+};
+const full = (n: number): Promise<void> => P.updateMemory({ chests: [{ x: 1, y: 64, z: 1, dimension: "overworld", own: true, seenAt: 1, contents: { cobblestone: n * 64 } }] });
+
+const print = console.log;
+beforeEach(async () => {
+  useFakeBot(fake);
+  A.resetArbiter();
+  resetChores();
+  C.resetCurriculum();
+  M.MILESTONES.splice(0);
+  T.CHORES.splice(0);
+  world.clear();
+  log.length = 0;
+  said.length = 0;
+  cantGet = new Set();
+  smelting = new Set();
+  refuses = new Set();
+  uncraftable = new Set();
+  slow = false;
+  bag = [{ name: "stone_pickaxe", count: 1 }, { name: "bread", count: 20 }, { name: "dirt", count: 64 }];
+  Object.assign(fake, { health: 20, time: { timeOfDay: 1000, age: 1000, day: 1 } });
+  await P.updateMemory({ autonomy: { on: true, since: 1 }, milestones: undefined, places: [], chests: [], plan: undefined, building: undefined, houseDays: undefined, dayCount: { day: 20 }, choreWaits: undefined, choreTurn: undefined });
+  await P.addPlace({ kind: "basement", name: "shelter", x: 0, y: 64, z: 0, details: {} });
+  console.log = () => {};
+});
+afterAll(async () => {
+  console.log = print;
+  A.resetArbiter();
+  M.MILESTONES.splice(0, M.MILESTONES.length, ...MILESTONES);
+  T.CHORES.splice(0, T.CHORES.length, ...CHORES);
+  for (const [path, was] of Object.entries(real)) mock.module(`${ROOT}/src/${path}.ts`, () => was);
+  protectCells([], "house");
+  protectCells([], `house ${SITE.x},${SITE.z}`);
+  await P.updateMemory({ autonomy: undefined, places: [], chests: [], plan: undefined, building: undefined, houseDays: undefined, dayCount: undefined });
+});
+
+// --- When ---
+
+test("a house once its chests at home, or all of them together, are half full; one try a day, and five days' rest after one", async () => {
+  expect(B.FULL_ENOUGH).toBe(0.5);
+  await full(13);
+  expect(B.chestsFull()).toBeCloseTo(13 / 27);
+  expect(B.timeToBuild(13 / 27, 5, {})).toBe(false);
+  // Those at home fuller than all of them (new empty ones down its mine), then the other way round
+  const chest = (x: number, y: number, n: number): object => ({ x, y, z: 0, dimension: "overworld", own: true, seenAt: 1, contents: n === 0 ? {} : { cobblestone: n * 64 } });
+  await P.addPlace({ kind: "basement", name: "shelter", x: 0, y: 64, z: 0, details: { start: { x: 5, y: 67, z: 0 }, direction: "west" } });
+  await P.updateMemory({ chests: [chest(1, 64, 20), chest(80, 5, 0), chest(80, -5, 0)] });
+  expect(B.chestsFull()).toBeCloseTo(20 / 27);
+  await P.updateMemory({ chests: [chest(1, 64, 0), chest(80, 5, 27), chest(80, -5, 27)] });
+  expect(B.chestsFull()).toBeCloseTo(2 / 3);
+  expect(B.timeToBuild(0.5, 5, {})).toBe(true);
+  expect(B.timeToBuild(0.9, 5, { asked: 5 })).toBe(false);
+  expect(B.timeToBuild(0.9, 6, { asked: 5 })).toBe(true);
+  expect([B.timeToBuild(0.9, 14, { done: 10 }), B.timeToBuild(0.9, 15, { done: 10 })]).toEqual([false, true]);
+});
+
+test("never with its basics wanting, nor once it's been attacked that night", async () => {
+  await startJob();
+  expect(B.buildingTask(() => true)).not.toBeNull();
+  fake.health = 8;
+  expect(B.buildingTask(() => true)).toBeNull();
+  fake.health = 20;
+  bag = [{ name: "bread", count: 20 }];
+  expect(B.buildingTask(() => true)).toBeNull();
+});
+
+test("no model money (the tests' cap is $0): full chests ask for nothing", async () => {
+  await full(27);
+  expect(B.buildingTask(() => true)).toBeNull();
+});
+
+// --- Where ---
+
+test("a place: level or nearly, with a margin, the least work first; none on water, trees or anything built", () => {
+  const flat = (x: number, z: number): number | null => (x > 20 && x < 24 ? null : 70);
+  expect(Site.levelled(0, 0, 8, 8, flat)).toEqual({ y: 70, work: 0 });
+  expect(Site.levelled(13, 0, 8, 8, flat)).toBeNull(); // the margin touches it
+  expect(Site.levelled(0, 0, 8, 8, (x: number) => (x === 4 ? 72 : 70))).toEqual({ y: 70, work: 20 });
+  expect(Site.levelled(0, 0, 8, 8, (x: number) => (x === 4 ? 75 : 70))).toBeNull(); // too high to cut
+  expect(Site.levelled(0, 0, 8, 8, (x: number) => (x === 4 ? 66 : 70))).toBeNull(); // too deep to fill
+  expect(Site.levelled(0, 0, 8, 8, (x: number) => 70 + (x % 2) * 3)).toBeNull(); // too much work
+  const near = Site.bestSite(8, 8, { x: 0, z: 0 }, 30, (x: number, z: number) => (Math.abs(x) < 10 && Math.abs(z) < 10 ? null : 70));
+  expect(near).not.toBeNull();
+  expect(Site.biggestPlot(7, 20, { x: 0, z: 0 }, 30, (x: number, z: number) => (x >= 0 && x <= 12 && z >= 0 && z <= 12 ? 70 : null))).toBe(10); // (it looks at every second spot)
+  expect(Site.biggestPlot(7, 20, { x: 0, z: 0 }, 30, () => null)).toBe(0);
+});
+
+test("the ground: what's over the floor emptied from the top, what's missing under it filled from the bottom", () => {
+  const house = { width: 7, depth: 7, height: 5, cells: new Map([["2,0,2", { block: "stone" }], ["3,0,2", { block: "stone" }]]) };
+  const solid = (p: any): boolean => p.y <= (p.x === 2 && p.z === 2 ? -3 : 0);
+  const work = Build.groundWork(house, solid, (p: any) => (p.x === 5 && p.z === 5 && p.y <= 2) || (p.x === -1 && p.z === 0 && p.y <= 6) || p.x > 8);
+  expect(work.fill).toEqual([{ x: 2, y: -2, z: 2 }, { x: 2, y: -1, z: 2 }]);
+  expect(work.empty.map((p: any) => `${p.x},${p.y},${p.z}`)).toEqual(["-1,3,0", "-1,2,0", "5,2,5", "-1,1,0", "5,1,5"]);
+});
+
+test("what's there decides what's done: never break what someone else put there", () => {
+  const state = (name: string, own = false): string => Build.stateOf({ block: "stone_bricks" }, { name, props: {} }, own);
+  expect([state("stone_bricks"), state("air"), state("short_grass"), state("water"), state("grass_block"), state("cobblestone", true)]).toEqual(["in", "open", "open", "open", "clear", "clear"]);
+  for (const theirs of ["chest", "oak_planks", "cobblestone", "white_bed", "oak_sign"]) expect([theirs, state(theirs)]).toEqual([theirs, "blocked"]);
+  expect(Build.stateOf({ block: "stone" }, null, false)).toBe("unseen");
+  // Its own piece the wrong way round comes out again
+  expect(Build.stateOf({ block: "oak_stairs", facing: "east", half: "top" }, { name: "oak_stairs", props: { facing: "west", half: "top" } }, false)).toBe("clear");
+});
+
+// --- With what ---
+
+test("what's offered for building leaves out what it needs: some stone, coal, iron, 20 logs, tools, food and valuables", () => {
+  const all = new Map(Object.entries({ cobblestone: 1000, cobbled_deepslate: 100, coal: 60, iron_ingot: 40, oak_log: 15, acacia_log: 25, diamond: 5, gold_ingot: 9, bread: 50, torch: 30, stone_pickaxe: 3, white_wool: 2, gray_wool: 1, smooth_stone: 48, chest: 2, lapis_lazuli: 300 }));
+  expect(Object.fromEntries(Supply.offered(all, (n: string) => n.endsWith("_log")))).toEqual({ cobblestone: 744, coal: 12, iron_ingot: 8, oak_log: 15, acacia_log: 5, white_wool: 2, gray_wool: 1, smooth_stone: 48, wool: 3 });
+});
+
+test("a load is the next pieces, as many as the bag takes, without what can't be had", () => {
+  const pieces = [...Array(70).fill({ block: "stone" }), ...Array(5).fill({ block: "oak_planks" }), { block: "glass" }];
+  const load = (slots: number, without: string[] = []): object => Object.fromEntries(B.nextLoad(pieces, slots, new Set(without), () => 64));
+  expect(load(9)).toEqual({ stone: 70, oak_planks: 5, glass: 1 });
+  expect(load(1)).toEqual({ stone: 64 });
+  expect(load(3)).toEqual({ stone: 70, oak_planks: 5 });
+  expect(load(2, ["stone"])).toEqual({ oak_planks: 5, glass: 1 });
+  expect(Object.fromEntries(B.nextLoad([{ block: "potted_poppy" }], 9, new Set(), () => 64))).toEqual({ flower_pot: 1, poppy: 1 });
+});
+
+test("what can't be had is changed for the same shape in cobblestone or wood, or left out", () => {
+  expect(["stone_bricks", "stone_brick_stairs", "stone_brick_slab", "oak_log", "glass_pane", "glass", "birch_door", "cobblestone"].map((block) => B.insteadOf({ block }, "acacia"))).toEqual(
+    ["cobblestone", "cobblestone_stairs", "cobblestone_slab", "cobblestone", "acacia_fence", "acacia_fence", "acacia_door", null]
+  );
+  expect(["lantern", "potted_poppy", "red_carpet", "barrel"].map((block) => B.insteadOf({ block }, "oak"))).toEqual([null, null, null, null]);
+  const house = { width: 7, depth: 7, height: 5, cells: new Map<string, any>([["0,0,0", { block: "oak_log", axis: "x" }], ["1,0,0", { block: "lantern" }], ["2,0,0", { block: "stone" }], ["3,0,0", { block: "stone" }]]) };
+  const out = B.withSwaps(house, { oak_log: "cobblestone", lantern: "" }, ["3,0,0"]);
+  expect([...out.cells.keys()]).toEqual(["0,0,0", "2,0,0"]);
+  expect(out.cells.get("0,0,0").block).toBe("cobblestone");
+});
+
+// --- Building it ---
+
+test("from the ground to the finished house: load by load, then kept as its house, its walks keeping off it", async () => {
+  await startJob();
+  B.protectHouses();
+  expect(isProtected({ x: SITE.x + 3, y: SITE.y, z: SITE.z + 3 })).toBe(true);
+  await shift();
+  expect(inPlace()).toBe(PIECES);
+  expect(P.getMemory().building).toBeUndefined();
+  expect(P.getMemory().houseDays.done).toBe(20);
+  const [house] = P.getPlaces("house");
+  expect([house.name, house.x, house.details.width]).toEqual(["Test House", SITE.x, 7]);
+  expect(isProtected({ x: SITE.x + 3, y: SITE.y, z: SITE.z + 3 })).toBe(true);
+  expect(said.some((m) => m.includes("My house is finished"))).toBe(true);
+  expect(log.at(-1)).toBe("scaffolding down");
+  // Another rests first
+  await full(27);
+  expect(B.timeToBuild(B.chestsFull(), 21, P.getMemory().houseDays)).toBe(false);
+});
+
+test("in and right by a house of its own, half built or finished, no torches of its own go up", async () => {
+  const near = (dx: number, dy: number, dz: number): boolean => B.byMyHouse({ x: SITE.x + dx, y: SITE.y + dy, z: SITE.z + dz });
+  expect(near(3, 2, 3)).toBe(false);
+  await startJob();
+  for (const there of [[3, 2, 3], [-2, 1, 0], [8, 6, 8]] as const) expect(near(...there)).toBe(true);
+  for (const off of [[-3, 1, 0], [9, 1, 3], [3, 20, 3], [3, -5, 3]] as const) expect(near(...off)).toBe(false);
+  await shift();
+  expect(P.getMemory().building).toBeUndefined();
+  expect(near(3, 2, 3)).toBe(true);
+  fake.game.dimension = "the_nether";
+  expect(near(3, 2, 3)).toBe(false);
+  fake.game.dimension = "overworld";
+});
+
+test("after a restart it goes on from what stands there", async () => {
+  await startJob();
+  const house = D.readDesign(DESIGN, () => true).house;
+  for (const k of [...house.cells.keys()].slice(0, 40)) world.set(keyOf(Build.worldOf(SITE, D.cellOf(k))), house.cells.get(k).block);
+  C.resetCurriculum();
+  expect(B.houseProgress()).toContain(`${Math.round((100 * 40) / PIECES)}% done`);
+  await shift();
+  expect(inPlace()).toBe(PIECES);
+  expect(log.filter((l) => l.startsWith("bring")).join()).not.toContain("49 cobblestone");
+});
+
+test("something in the furnace holds up only what's made of it, and never counts as missing", async () => {
+  await startJob();
+  smelting.add("glass_pane");
+  for (let i = 0; i < 4; i++) await shift();
+  expect(inPlace()).toBe(PIECES - 2);
+  expect(P.getMemory().building.short).toEqual({});
+  smelting.clear();
+  await shift();
+  expect(inPlace()).toBe(PIECES);
+});
+
+test("what can't be had is tried three times, then changed, and the house is finished", async () => {
+  await startJob();
+  cantGet.add("glass_pane");
+  await shift();
+  expect(inPlace()).toBe(PIECES - 2); // the rest goes on
+  expect(P.getMemory().building.short).toEqual({ glass_pane: 1 });
+  await shift();
+  await shift();
+  expect(P.getMemory().building?.swaps ?? P.getPlaces("house")[0].details.swaps).toEqual({ glass_pane: "oak_fence" });
+  expect(said.some((m) => m.includes("I can't get glass pane for my house, so it's oak fence instead"))).toBe(true);
+  if (P.getMemory().building) await shift();
+  expect(P.getPlaces("house").length).toBe(1);
+  expect([...world.values()].filter((n) => n === "oak_fence").length).toBe(2);
+});
+
+test("got after all: what went wrong before doesn't count; a craft that breaks off gets more tries", async () => {
+  await startJob();
+  cantGet.add("glass_pane");
+  smelting.add("oak_planks"); // (so the house isn't finished meanwhile)
+  await shift();
+  await shift();
+  expect(P.getMemory().building.short).toEqual({ glass_pane: 2 });
+  cantGet.clear();
+  await shift();
+  expect(P.getMemory().building.short).toEqual({});
+
+  await startJob();
+  world.clear();
+  uncraftable.add("glass_pane");
+  for (let i = 0; i < 7; i++) await shift();
+  expect([P.getMemory().building.short, P.getMemory().building.swaps]).toEqual([{ glass_pane: 7 }, {}]);
+  await shift();
+  expect(P.getMemory().building.swaps).toEqual({ glass_pane: "oak_fence" });
+});
+
+test("told to stay in the middle of a shift: it stops", async () => {
+  await startJob();
+  slow = true;
+  bag = bag.filter((i) => i.name !== "dirt"); // (nothing to put away at home)
+  await C.considerNextStep();
+  for (let i = 0; i < 100 && !log.some((l) => l.startsWith("bring")); i++) await sleep(5);
+  expect(A.currentTask()?.name).toBe("building: Test House");
+  await C.setAutonomy(false);
+  expect(A.currentTask()).toBeNull();
+  expect(P.getMemory().building).toBeDefined();
+});
+
+test("a piece that won't go in is left out in the end", async () => {
+  await startJob();
+  refuses.add("1,2,0");
+  for (let i = 0; i < 8 && P.getMemory().building; i++) await shift();
+  expect(P.getPlaces("house")[0]?.details.skipped).toEqual(["1,2,0"]);
+  expect(inPlace()).toBe(PIECES - 1);
+});
+
+test("what a house needs smelted goes to its furnace, the last step that can be done first", async () => {
+  await startJob();
+  expect(B.smeltForHouse((i: string) => (i === "sand" ? 30 : 0))).toEqual({ input: "sand", output: "glass", count: 6 });
+  expect(B.smeltForHouse(() => 0)).toBeNull();
+  await P.updateMemory({ building: undefined });
+  expect(B.smeltForHouse(() => 99)).toBeNull();
+});
+
+test("shifts take turns with its plan, after its chores, and wait for whatever's running", async () => {
+  await startJob();
+  smelting = new Set(["cobblestone", "oak_planks", "glass_pane"]); // nothing to place: short shifts
+  bag = bag.filter((i) => i.name !== "dirt"); // (nothing to put away at home)
+  const ran: string[] = [];
+  A.onTaskStart((t: any) => ran.push(t.name));
+  M.MILESTONES.push({ id: "x", title: "something else", tier: 2, done: () => false, achieve: async () => fail("partial", "some") });
+  for (let i = 0; i < 4; i++) {
+    await C.considerNextStep();
+    await settle();
+  }
+  expect(ran.filter((n) => /^(building|milestone)/.test(n))).toEqual(["building: Test House", "milestone: something else", "building: Test House", "milestone: something else"]);
+  // Told to stay: it stops
+  await C.setAutonomy(false);
+  await C.considerNextStep();
+  await settle();
+  expect(ran.length).toBe(4);
+});

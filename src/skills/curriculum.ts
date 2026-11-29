@@ -29,6 +29,7 @@ import { Vec3 } from "vec3";
 import { fitForTheMine } from "./mine";
 import { buildShelter, enterShelter, leaveShelter, shelterIntact } from "../actions/building";
 import { clearDemotions } from "./acquire";
+import { BUILD_PREFIX, buildingTask, resetBuilding } from "../building/project";
 import { CHORE_PREFIX, choreTurn, lookAtChores, resetChoreLooks } from "./choreTurns";
 import { attackedTonight, daylight, workingTime } from "../core/daylight";
 
@@ -42,7 +43,7 @@ const NIGHT_MAX_MS = 12 * 60_000;
 const MILESTONE_PREFIX = "milestone: ";
 const NIGHT_NAME = "night: going to my shelter";
 const isOwnLife = (task: { name: string; bucket: number }): boolean =>
-  (task.bucket === Bucket.Self && [MILESTONE_PREFIX, PLAN_PREFIX, CHORE_PREFIX].some((p) => task.name.startsWith(p))) || task.name === NIGHT_NAME;
+  (task.bucket === Bucket.Self && [MILESTONE_PREFIX, PLAN_PREFIX, CHORE_PREFIX, BUILD_PREFIX].some((p) => task.name.startsWith(p))) || task.name === NIGHT_NAME;
 const blockedUntil = new Map<string, number>();
 // Failures in a row per milestone: each one sets it aside twice as long, up
 // to half an hour (review: one it could never do came back every 2 minutes
@@ -462,6 +463,8 @@ export async function considerNextStep(): Promise<void> {
   // A chore that has waited days for its turn goes before the plan's next
   // step, or between two plans (skills/choreTurns)
   if (!isNight() && (await choreProposed())) return;
+  // Its house, in turns with the plan's steps (building/project)
+  if (!isNight() && buildingProposed()) return;
   // Past its first day the day plan decides what's next (Phase 7); with no
   // plan step to do (not made yet, the model unavailable, the money spent)
   // the next milestone below is the fallback
@@ -547,6 +550,18 @@ function storeTask(): TaskSpec {
 /** Plan steps that make sense at night: under ground, like its night milestones. */
 const nightStep = (goal: string, args: Record<string, unknown>): boolean =>
   worksInTheMine(goal) || (goal === "reachMilestone" && UNDERGROUND.has(String(args["milestone"])));
+
+// A shift on its house, then a step of its plan, and so on
+let builtLast = false;
+
+/** Proposes a shift on its house when it's its turn. */
+function buildingProposed(): boolean {
+  if (busyWith(Bucket.Self)) return true;
+  const task = builtLast ? null : buildingTask(autonomyOn);
+  builtLast = task !== null;
+  if (task) propose(task);
+  return task !== null;
+}
 
 /** Proposes the chore whose turn it is. True when one was (or something else got in first). */
 async function choreProposed(): Promise<boolean> {
@@ -667,6 +682,8 @@ export function progressReport(): string {
 /** A new connection: blocked milestones get another chance. */
 export function resetCurriculum(): void {
   resetChoreLooks();
+  resetBuilding();
+  builtLast = false;
   blockedUntil.clear();
   failuresInRow.clear();
   ownLifeFrom = 0;

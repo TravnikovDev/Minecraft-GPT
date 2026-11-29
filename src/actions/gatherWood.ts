@@ -23,11 +23,13 @@ const MAX_FAILED_ATTEMPTS = 5;
  * Gather wood blocks nearby to collect logs.
  * @param num The number of wood logs to gather.
  * @param maxDistance The maximum distance to search for wood blocks.
+ * @param only Just this kind of log ("acacia_log"), for something built of it.
  * @returns Whether the wood gathering was successful.
  */
 export async function gatherWood(
   num: number,
-  maxDistance = 64
+  maxDistance = 64,
+  only: string | null = null
 ): Promise<boolean> {
   // Never from down in its mine or a cave: the logs near there hold up a
   // mineshaft. Up first, and without a way up there's no wood to be had
@@ -42,11 +44,12 @@ export async function gatherWood(
   bot.chat(`Gathering wood... I need to collect ${num} logs.`);
   // Up a tree (spawned on top of one): chop down the trunk under it first,
   // top to bottom, like a player would (owner)
-  const startingLogs = getLogsCount(); // the trunk's logs count toward `num`
+  const logsNow = (): number => (only ? bot.inventory.items().filter((i) => i.name === only).reduce((n, i) => n + i.count, 0) : getLogsCount());
+  const startingLogs = logsNow(); // the trunk's logs count toward `num`
   await climbDownTree();
 
   try {
-    let logsCount = getLogsCount();
+    let logsCount = logsNow();
     const targetLogs = startingLogs + num; // Collect `num` new logs
     let failedAttempts = 0;
     // Logs it couldn't walk to (up a jungle trunk, behind leaves); without
@@ -81,7 +84,7 @@ export async function gatherWood(
       console.log(`Looking for wood blocks nearby... (${logsCount}/${targetLogs})`);
 
       const woodBlock = bot.findBlock({
-        matching: (block) => catalog().isTreeLog(block.name), // nether stems too, never stripped logs in builds
+        matching: (block) => (only ? block.name === only : catalog().isTreeLog(block.name)), // nether stems too, never stripped logs in builds
         // Not one it couldn't reach, nor one in an area it must keep out of
         // Told to be a tree from here, before it walks to it
         useExtraInfo: (block) => !unreachable.has(block.position.toString()) && (wetOk || !wet.has(block.position.toString())) && !forbiddenAt(block.position) && tree(block),
@@ -151,7 +154,7 @@ export async function gatherWood(
         await takeDownScaffolding();
         rememberFelledTree(stumps, woodBlock.name); // back for the saplings once the leaves fall
         await pickupNearbyItems(bot);
-        const newCount = getLogsCount();
+        const newCount = logsNow();
         failedAttempts = newCount > logsCount ? 0 : failedAttempts + 1;
         logsCount = newCount;
         reportProgress(logsCount - startingLogs); // cut off now, it gathers only what's left

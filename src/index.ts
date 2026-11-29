@@ -164,6 +164,9 @@ onConnectionReady((currentBot) => {
       everyWhileConnected(currentBot, 1_000, m.noteSwim); // where it swims near home (a bridge there)
     })
     .catch((error: unknown) => console.error("Couldn't set up my bridge:", error));
+  void import("./building/project")
+    .then((m) => m.protectHouses()) // and its houses, the one it's building too
+    .catch((error: unknown) => console.error("Couldn't protect my houses:", error));
   void import("./skills/farm")
     .then((m) => m.protectFields()) // and its fields' ground
     .catch((error: unknown) => console.error("Couldn't protect my fields:", error));

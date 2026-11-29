@@ -209,7 +209,7 @@ export const CHORES: Chore[] = [
 ];
 
 /** Up out of its mine by its stairs, and home from further off. */
-async function comeHome(): Promise<ActionResult> {
+export async function comeHome(): Promise<ActionResult> {
   await (await import("./mine")).upFromTheMine();
   if (isCommandCancelled()) return fail("aborted", "stopped");
   const home = shelter();
@@ -261,12 +261,14 @@ export async function lookAtChores(): Promise<void> {
   for (const c of CHORES) await look(c);
 }
 
-/** True when a chore may go before its plan: its basics are fine (food, tools, a home), nothing is after it, and it hasn't had one today. */
-function mayHaveTurn(): boolean {
+/** True when a chore may go before its plan: its basics are fine, and it hasn't had one today. */
+const mayHaveTurn = (): boolean => getMemory().choreTurn?.day !== gameDay() && basicsFine();
+
+/** True with its basics fine (food, tools, a home) and nothing after it: the rest of its life may go on. */
+export function basicsFine(): boolean {
   return (
     dimensionNow() === "overworld" &&
     workingTime() &&
-    getMemory().choreTurn?.day !== gameDay() &&
     tier1Reached() &&
     shelter() !== null &&
     toolTier("pickaxe") >= TIER.stone &&

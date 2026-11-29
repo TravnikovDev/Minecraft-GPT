@@ -45,6 +45,10 @@ export async function lightTheWay(): Promise<void> {
   // Not in its own room (lit already, and open enough to look like a cave)
   const { inShelterRoom } = await import("./building");
   if (inShelterRoom(bot.entity.position)) return;
+  // Nor in a house of its own: half built it's dark and open, and its lights
+  // are in its design
+  const { byMyHouse } = await import("../building/project");
+  if (byMyHouse(feet)) return;
   const blockAt = (p: Vec3): Block | null => bot.blockAt(p);
   if (!underRoof(feet, blockAt)) return;
   const open = (x: number, y: number, z: number): boolean => {

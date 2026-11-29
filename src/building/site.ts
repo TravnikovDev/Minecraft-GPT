@@ -1,0 +1,126 @@
+// Path: src/building/site.ts
+// Where a house goes: level ground by its home, or ground it can level with
+// a little digging and filling; never on anything that's there already (its
+// fields, its shelter, the way to its mine, a bridge, whatever anyone
+// built), trees, water or a cave's roof.
+
+import { Vec3 } from "vec3";
+import { bot } from "../core/body";
+import { forbiddenAt } from "../core/forbidden";
+import { inOwnPassage, isNatural, isProtected, nearOwnPassage, noDig } from "../core/movements";
+import { knownBlock } from "../core/primitives";
+import { getPlaces } from "../managers/persistenceManager";
+import { currentDimension } from "../actions/perception";
+import { myFarms } from "../skills/farm";
+import { MAX_FILL } from "./construct";
+import type { P3 } from "./pieces";
+
+/** How high the ground is in a column (its top block), or null where nothing can be built. */
+export type GroundAt = (x: number, z: number) => number | null;
+
+// The most it cuts off a bump, and fills a dip (under the floor, MAX_FILL in all)
+const MAX_CUT = 4;
+const MAX_DIP = MAX_FILL - 1;
+// Blocks to move for each block of ground, on average, at most
+const WORK = 1.2;
+
+/** How much work levelling this ground is, and the level of its floor; null when it can't be. With a block's margin round it. Pure. */
+export function levelled(x0: number, z0: number, width: number, depth: number, groundAt: GroundAt): { y: number; work: number } | null {
+  const heights: number[] = [];
+  for (let x = x0 - 1; x <= x0 + width; x++)
+    for (let z = z0 - 1; z <= z0 + depth; z++) {
+      const h = groundAt(x, z);
+      if (h === null) return null;
+      heights.push(h);
+    }
+  const y = [...heights].sort((a, b) => a - b)[Math.floor(heights.length / 2)]!;
+  let work = 0;
+  for (const h of heights) {
+    if (h - y > MAX_CUT || y - h > MAX_DIP) return null;
+    work += Math.abs(h - y);
+  }
+  return work <= heights.length * WORK ? { y, work } : null;
+}
+
+const STEP = 2;
+
+/** The best place for a house this size within `range` of `home` (not right on it): the least work, then the nearest. Pure. */
+export function bestSite(width: number, depth: number, home: { x: number; z: number }, range: number, groundAt: GroundAt): P3 | null {
+  let best: { site: P3; cost: number } | null = null;
+  for (let x = home.x - range; x + width <= home.x + range; x += STEP)
+    for (let z = home.z - range; z + depth <= home.z + range; z += STEP) {
+      const away = Math.hypot(x + width / 2 - home.x, z + depth / 2 - home.z);
+      // (a quick look at its corners first)
+      if (groundAt(x, z) === null || groundAt(x + width - 1, z + depth - 1) === null || groundAt(x, z + depth - 1) === null || groundAt(x + width - 1, z) === null) continue;
+      const level = levelled(x, z, width, depth, groundAt);
+      if (!level) continue;
+      const cost = level.work + away * 1.5;
+      if (!best || cost < best.cost) best = { site: { x, y: level.y, z }, cost };
+    }
+  return best?.site ?? null;
+}
+
+/** The biggest square there's a site for, from `max` down to `min`; 0 for none. Pure. */
+export function biggestPlot(min: number, max: number, home: { x: number; z: number }, range: number, groundAt: GroundAt): number {
+  for (let side = max; side >= min; side--) if (bestSite(side, side, home, range, groundAt)) return side;
+  return 0;
+}
+
+/** How far from its home it builds. */
+export const SITE_RANGE = 56;
+const UP = 16; // how far over and under its home it looks for the ground
+const FIELD_GAP = 4;
+const HOUSE_GAP = 4;
+const SOLID_UNDER = 4; // no cave this close under a floor
+
+type Laid = { x: number; z: number; width: number; depth: number };
+/** The ground its houses stand on. */
+const houses = (): Laid[] =>
+  getPlaces("house")
+    .filter((p) => p.dimension === currentDimension())
+    .map((p) => ({ x: p.x, z: p.z, width: Number(p.details?.["width"] ?? 20), depth: Number(p.details?.["depth"] ?? 20) }));
+
+/** The live ground round its home, each column looked at once. */
+export function liveGround(home: P3): GroundAt {
+  const fields = myFarms();
+  const built = houses();
+  const seen = new Map<string, number | null>();
+  const kept = (x: number, y: number, z: number): boolean => {
+    const p = { x, y, z };
+    return isProtected(p) || inOwnPassage(p) || nearOwnPassage(p) || noDig(p) || forbiddenAt(new Vec3(x, y, z)) !== null;
+  };
+  const look = (x: number, z: number): number | null => {
+    if (fields.some((f) => Math.max(Math.abs(x - f.x), Math.abs(z - f.z)) <= f.reserve + FIELD_GAP)) return null;
+    if (built.some((h) => x >= h.x - HOUSE_GAP && x < h.x + h.width + HOUSE_GAP && z >= h.z - HOUSE_GAP && z < h.z + h.depth + HOUSE_GAP)) return null;
+    for (let y = home.y + UP; y >= home.y - UP; y--) {
+      const b = knownBlock(new Vec3(x, y, z));
+      if (!b || /^(water|lava)$/.test(b.name) || b.getProperties()["waterlogged"] === true) return null;
+      if (b.boundingBox !== "block") {
+        // (a torch, a sign: someone put it there)
+        if (/torch|_sign$|rail|redstone/.test(b.name)) return null;
+        continue;
+      }
+      if (/_leaves$/.test(b.name)) continue;
+      if (!isNatural(b.name)) return null;
+      for (let d = -2; d <= SOLID_UNDER; d++) {
+        if (kept(x, y - d, z)) return null;
+        if (d > 0 && knownBlock(new Vec3(x, y - d, z))?.boundingBox !== "block") return null;
+      }
+      return y;
+    }
+    return null;
+  };
+  return (x, z) => {
+    const k = `${x},${z}`;
+    let y = seen.get(k);
+    if (y === undefined) seen.set(k, (y = look(x, z)));
+    return y;
+  };
+}
+
+/** Its home's entrance, where the search starts; null without a home or with it out of sight. */
+export async function homeCentre(): Promise<P3 | null> {
+  const { shelterEntrance } = await import("../actions/building");
+  const top = shelterEntrance();
+  return top && bot.blockAt(new Vec3(top.x, top.y, top.z)) ? { x: top.x, y: top.y, z: top.z } : null;
+}

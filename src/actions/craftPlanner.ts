@@ -82,12 +82,14 @@ function simulatedMissing(
 
 /**
  * Recipes that re-color an item of the same kind (white_dye + black_bed ->
- * white_bed) are never what the owner means by "craft a bed".
+ * white_bed) are never what the owner means by "craft a bed". They always
+ * take a dye: cobbled_deepslate into polished_deepslate is no re-coloring.
  */
 function isRecolorRecipe(targetName: string, recipe: RecipeLike): boolean {
   const kind = targetName.includes("_") ? targetName.slice(targetName.lastIndexOf("_")) : null;
   if (!kind) return false;
-  return recipe.delta.some((d) => d.count < 0 && itemName(d.id).endsWith(kind));
+  const takes = recipe.delta.filter((d) => d.count < 0).map((d) => itemName(d.id));
+  return takes.some((n) => n.endsWith("_dye")) && takes.some((n) => n.endsWith(kind));
 }
 
 function planInto(
