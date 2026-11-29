@@ -12,12 +12,14 @@ import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { goTo } from "../core/primitives";
-import { expectOk, wasStopped } from "../core/result";
-import { markOwnWork } from "../core/commandContext";
+import { expectOk, fail, ok, wasStopped, type ActionResult } from "../core/result";
+import { isCommandCancelled, markOwnWork } from "../core/commandContext";
+import { goToKnown, tripHeldBack } from "./goToKnown";
+import { currentDimension } from "./perception";
 import { asBackgroundJob, collectDrops, isIdle, mayWanderTo, noRealWork } from "./pickup";
 import { placeBlock } from "./blockPlacing";
 import { tellOwner } from "../managers/ownerDialog";
-import { getMemory } from "../managers/persistenceManager";
+import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { workingTime } from "../core/daylight";
 
 type BlockAt = (pos: Vec3) => Block | null;
@@ -26,7 +28,7 @@ const MAX_TRUNK = 64; // logs in one tree (a giant jungle tree has many)
 const TRUNK_RADIUS = 6; // how far a trunk spreads sideways (acacia, branches)
 const SOIL = new Set(["dirt", "grass_block", "podzol", "coarse_dirt", "rooted_dirt", "mud", "moss_block", "muddy_mangrove_roots"]);
 export const LEAF_DECAY_WAIT_MS = 60_000; // most leaves fall within a minute once the trunk is gone
-const FORGET_AFTER_MS = 20 * 60_000; // a stump it never got back to
+const FORGET_AFTER_MS = 20 * 60_000; // a stump it never got back to: left for its turn as a chore (replantWaiting)
 const REPLANT_RANGE = 48; // only goes back for stumps this close
 
 /** The sapling a tree of this log grows from ("oak_log" -> oak_sapling), or null (nether stems). */
@@ -107,6 +109,78 @@ export function rememberFelledTree(stumps: Vec3[], logName: string): void {
   const sapling = saplingFor(logName);
   if (!sapling || stumps.length === 0) return;
   felled.push({ stumps, sapling, at: Date.now(), nextTry: Date.now() + LEAF_DECAY_WAIT_MS });
+  void saveStumps(stumps, sapling).catch((error: Error) => console.error(`Saving a stump failed: ${error.message}`));
+}
+
+// --- Stumps kept until they're replanted ---------------------------------------
+
+type Pos = { x: number; y: number; z: number };
+export type SavedStump = { stumps: Pos[]; sapling: string; at: number; dimension: string };
+const CLEAR_OF_HOME = 16; // the clearing round its home stays clear (skills/clearing)
+const samePos = (a: Pos, b: Pos): boolean => a.x === b.x && a.y === b.y && a.z === b.z;
+
+const savedStumps = (): SavedStump[] => getMemory().stumps ?? [];
+
+/** Keeps where a tree stood, with the world; not round its home, which stays clear of trees. */
+async function saveStumps(stumps: Vec3[], sapling: string): Promise<void> {
+  const { shelter } = await import("../skills/capabilities");
+  const top = shelter()?.details?.["start"] as Pos | undefined;
+  const at = stumps[0]!;
+  if (top && Math.hypot(at.x - top.x, at.z - top.z) <= CLEAR_OF_HOME) return;
+  const saved = { stumps: stumps.map(({ x, y, z }) => ({ x, y, z })), sapling, at: Date.now(), dimension: currentDimension() };
+  await updateMemory({ stumps: [...savedStumps().filter((s) => !samePos(s.stumps[0]!, at)), saved] });
+}
+
+/** Replanted, or nothing can be planted there any more. */
+async function forgetStump(at: Pos): Promise<void> {
+  if (savedStumps().some((s) => samePos(s.stumps[0]!, at))) await updateMemory({ stumps: savedStumps().filter((s) => !samePos(s.stumps[0]!, at)) });
+}
+
+/** The trees here still to replant that it isn't already going back to (replantWhenIdle has the first while). Pure. */
+export function stumpsWaiting(saved: SavedStump[], dimension: string, now: number): SavedStump[] {
+  return saved.filter((s) => s.dimension === dimension && now - s.at > FORGET_AFTER_MS);
+}
+
+/** How many trees are still to replant (see stumpsWaiting). */
+export const treesWaiting = (): number => stumpsWaiting(savedStumps(), currentDimension(), Date.now()).length;
+
+// Trees replanted in one go
+const REPLANT_AT_ONCE = 8;
+
+/**
+ * Replants trees it cut a while ago, the nearest first: what's lying round
+ * each stump picked up, and a sapling planted. A stump where something
+ * stands now, or with its soil gone, is forgotten.
+ */
+export async function replantWaiting(): Promise<ActionResult> {
+  let planted = 0;
+  let why = "no saplings to replant my trees with";
+  const me = bot.entity.position;
+  const away = (s: SavedStump): number => me.distanceTo(new Vec3(s.stumps[0]!.x, s.stumps[0]!.y, s.stumps[0]!.z));
+  for (const saved of stumpsWaiting(savedStumps(), currentDimension(), Date.now()).sort((a, b) => away(a) - away(b)).slice(0, REPLANT_AT_ONCE)) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    const stumps = saved.stumps.map((p) => new Vec3(p.x, p.y, p.z));
+    const at = stumps[0]!;
+    const held = await tripHeldBack(at);
+    const there = held ?? (await goToKnown(at));
+    const walked = there.ok ? await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 2)) : there;
+    if (!walked.ok) {
+      if (wasStopped(walked)) return walked;
+      why = "I couldn't get to the trees I cut";
+      continue;
+    }
+    if (!stumps.some((s) => SOIL.has(bot.blockAt(s.offset(0, -1, 0))?.name ?? "") && bot.blockAt(s)?.boundingBox === "empty")) {
+      await forgetStump(at);
+      continue;
+    }
+    await collectDrops(6);
+    if (await replantStump({ stumps, sapling: saved.sapling, at: saved.at, nextTry: 0 })) {
+      planted++;
+      await forgetStump(at);
+    }
+  }
+  if (planted > 0) tellOwner(`Replanted ${planted} tree${planted === 1 ? "" : "s"} I cut a while ago.`);
+  return planted > 0 ? ok() : fail("missing_items", why);
 }
 
 /** How many cut trees are waiting to be replanted. */
@@ -178,7 +252,7 @@ export async function replantWhenIdle(): Promise<void> {
   for (let i = felled.length - 1; i >= 0; i--) {
     if (now - felled[i].at <= FORGET_AFTER_MS) continue;
     const gone = felled.splice(i, 1)[0];
-    console.log(`Giving up on replanting the ${gone.sapling.replace(/_sapling$/, "")} tree at ${gone.stumps[0]}: no sapling.`);
+    console.log(`Not replanting now the ${gone.sapling.replace(/_sapling$/, "")} tree at ${gone.stumps[0]}: no sapling; later, as a chore.`);
   }
   const me = bot.entity.position;
   const ready = felled.filter((t) => now >= t.nextTry && t.stumps[0].distanceTo(me) <= REPLANT_RANGE && mayWanderTo(t.stumps[0]));
@@ -204,6 +278,7 @@ async function replant(ready: Felled[]): Promise<void> {
       if (used) {
         planted.set(used, (planted.get(used) ?? 0) + 1);
         felled.splice(felled.indexOf(tree), 1);
+        await forgetStump(tree.stumps[0]!);
       } else {
         tree.nextTry = Date.now() + RETRY_MS;
         console.log(`No sapling yet for the stump at ${stump}; I'll look again in a couple of minutes.`);
@@ -272,6 +347,7 @@ export async function plantSaplings(center: Vec3 | null, kind: string | null, ma
       if (used) {
         add(used);
         felled.splice(felled.indexOf(tree), 1);
+        await forgetStump(tree.stumps[0]!);
       }
     }
   }

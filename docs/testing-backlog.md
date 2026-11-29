@@ -459,3 +459,10 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Chests at home nearly full: "My chests were nearly full, so I added one at ...", over the ones it has, and the second joins the first into a double chest; all of them still open. With no place left it says so, and nothing is put in the way through the room
 - [ ] With smooth stone in its chests and weak blocks in the shelter: 8 changed at each home chores, no hole left; with 64 coal and not enough smooth stone, the furnace takes turns between stone and ores
 - [ ] At the home furnace with plenty of wood of one kind and a few planks of another: it burns the kind it has logs for, made there, and keeps its 20 logs. Short of wood: its chests at home, then coal; it never goes out or down for fuel wood
+- [ ] A chore with work left (another field, the walls, the wider lights, the bridge, trees near home, replanting) after 5 game days: "...: waited 5 days, normal priority now."; it runs once the plan has no steps left, before a new plan. After 10: high, before the plan's next step; never in the middle of one
+- [ ] Done (all of it, or 8 wall blocks, 4 torches, a field, a tree): "Done for now: ... It's low priority again." and its wait starts over; done by its home chores or the plan too
+- [ ] One chore's turn a game day. One that fails keeps its level, says why, and lets the other raised ones go first
+- [ ] A high one short of something (coal for smooth stone, seeds for a field, torches): "I need more first (40 of 64 coal)", it gets it, then does the chore; when it can't: "still missing: ..."
+- [ ] Hurt, short of food, with no stone pickaxe, or attacked that night: no chore's turn. An order cuts in, and the chore goes on afterwards; "stay with me" stops it
+- [ ] A restart keeps the waits. Far down its mine they still count
+- [ ] Trees cut far from home and not replanted within 20 minutes: kept with the world, replanted 8 at a time in the chore's turn; none in the clearing round its home

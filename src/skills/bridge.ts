@@ -234,6 +234,13 @@ export function bridgeDone(): boolean {
   return swims < SWIMS_WANTED || swims === noCrossingAt;
 }
 
+/** 1 with a bridge to build or mend, 0 with none; null when it can't see its bridge from here. */
+export function bridgeLeft(): number | null {
+  const plan = myBridge();
+  if (plan && deckCells(plan).some((c) => knownBlock(c) === null)) return null;
+  return bridgeDone() ? 0 : 1;
+}
+
 /** True when it has a whole bridge (not just nothing to do yet): what "reached" means. */
 export function bridgeBuilt(): boolean {
   const plan = myBridge();

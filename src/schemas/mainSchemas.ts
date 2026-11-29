@@ -199,6 +199,16 @@ export const MemorySchema = z.object({
   // The bot's own day count (the world clock moves with /time set and stands
   // still in the Nether)
   dayCount: z.object({ day: z.number() }).optional(),
+  // How long each chore has waited for its turn (skills/choreTurns), and the
+  // last day a raised one had one
+  choreWaits: z
+    .record(z.string(), z.object({ day: z.number(), waited: z.number(), left: z.number().optional(), tried: z.number().optional(), failed: z.boolean().optional() }))
+    .optional(),
+  choreTurn: z.object({ day: z.number() }).optional(),
+  // Trees it cut and hasn't replanted yet (actions/forestry)
+  stumps: z
+    .array(z.object({ stumps: z.array(z.object({ x: z.number(), y: z.number(), z: z.number() })), sapling: z.string(), at: z.number(), dimension: z.string() }))
+    .optional(),
   daySummaries: z.array(z.object({ day: z.number(), text: z.string(), at: z.number().optional() })).optional(),
   // What it has learned, written again by the model once a game week (planner/lessons)
   lessons: z.object({ day: z.number(), items: z.array(z.string()), v: z.number().optional() }).optional(),

@@ -26,6 +26,9 @@ test("the same line again is counted, a new one is added", () => {
 test("task outcomes: owner's orders, failures and give-ups make lines; idle chores and reflexes don't", () => {
   expect(taskLine({ name: "gatherWood", bucket: 2 }, "done", "")).toBe("Did what the owner asked: gather wood.");
   expect(taskLine({ name: "homeChores", bucket: 2 }, "failed", "")).toBe("Couldn't finish home chores (the owner's order).");
+  // A chore's turn writes its own outcome (it may have come to nothing)
+  expect(taskLine({ name: "chore: another field", bucket: 5 }, "done", "")).toBeNull();
+  expect(taskLine({ name: "chore: another field", bucket: 5 }, "cancelled", "stuck")).toBe("Gave up on chore: another field: stuck.");
   expect(taskLine({ name: "milestone: coal", bucket: 5 }, "cancelled", "stuck")).toBe("Gave up on milestone: coal: stuck.");
   expect(taskLine({ name: "night: going to my shelter", bucket: 4 }, "done", "")).toBe("Spent the night in my shelter.");
   expect(taskLine({ name: "milestone: coal", bucket: 5 }, "done", "")).toBeNull(); // written when reached
