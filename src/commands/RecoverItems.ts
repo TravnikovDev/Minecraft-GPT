@@ -1,5 +1,6 @@
 // Path: src/commands/RecoverItems.ts
 
+import { keepNear } from "../actions/goToKnown";
 import { z } from "zod";
 import { Vec3 } from "vec3";
 import { tunnelTo } from "../actions/digging";
@@ -125,7 +126,7 @@ async function armFromChests(): Promise<void> {
     if (food) wanted.push({ name: food, count: 8 });
   }
   if (wanted.length === 0) return;
-  await takeItems(wanted, true);
+  await keepNear(32, () => takeItems(wanted, true)); // only what's right here: its things don't wait
   console.log(`Recovery: took ${wanted.map((w) => w.name.replace(/_/g, " ")).join(", ")} from my chests for the trip back.`);
 }
 

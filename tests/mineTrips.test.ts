@@ -20,7 +20,7 @@ const fake: any = {
   inventory: { items: () => Object.entries(bag).filter(([, n]) => n > 0).map(([name, count]) => ({ name, count })), emptySlotCount: () => 30 },
   registry: require(`${ROOT}/node_modules/prismarine-registry`)("1.20.4"),
   version: "1.20.4",
-  findBlocks: () => [],
+  recipesAll: () => [], recipesFor: () => [], findBlocks: () => [],
   player: { ping: 5 },
   blockAt,
   on() {}, off() {}, once() {}, removeListener() {}, chat() {}, whisper() {},
@@ -36,7 +36,7 @@ type Chest = { at: any; holds: Record<string, number> };
 let chests: Chest[] = [];
 const picked: { y: number; from: any }[] = [];
 let bag: Record<string, number> = {};
-const storage = await import(`${ROOT}/src/actions/storage.ts`);
+const storage = { ...(await import(`${ROOT}/src/actions/storage.ts`)) };
 mock.module(`${ROOT}/src/actions/storage.ts`, () => ({
   ...storage,
   ownChestsWith: (holding: any) => chests.filter((c) => holding(c.holds)).map((c) => c.at),

@@ -813,12 +813,19 @@ async function walkHome(room: { x: number; y: number; z: number; details?: Recor
   // test: 54 blocks out it never tried them and a plain walk found no path;
   // the climb itself checks it's near its stairs)
   if (here.y < room.y - 2 && !notByMine) {
-    const { backToMyMine, byMyStairs, climbMineStairs, minePlace } = await import("../skills/mine");
+    const { backToMyMine, byMyStairs, climbMineStairs, isTrapped, minePlace } = await import("../skills/mine");
     // Out in the open (a valley lower than its home): over the land, by the door
     const outside = minePlace(here)?.where === "out";
-    // Deep under ground away from its mine: to its mine first (walking, or a
-    // tunnel to it), then up its stairs like any other way home from below
-    if (!outside && bot.entity.position.y < room.y - DEEP_BELOW_HOME && !byMyStairs(bot.entity.position)) await backToMyMine();
+    // Trapped in a cave off its mine: to the closest part of its mine, then
+    // up its stairs like any other way home from below; no other way is dug
+    // (but with nothing to dig with, the plain way home is all there is)
+    if (isTrapped(here) && !(await backToMyMine())) {
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      const { TIER, toolTier } = await import("../skills/capabilities");
+      if (toolTier("pickaxe") >= TIER.wooden) return fail("unreachable", "I can't dig my way to my mine from here");
+      console.log("On the way to my shelter: no pickaxe to dig to my mine with; the plain way home.");
+      return walkHome(room, true);
+    }
     const up = !outside && (await climbMineStairs());
     // Deep down by its mine and its stairs out of reach: no new way dug home
     // through the rock (it digs for minutes toward the shelter and can come
@@ -1071,7 +1078,7 @@ export async function placeShelterTable(): Promise<ActionResult> {
   if (!table.ok) return table;
   const placed = await placeFromRow("crafting_table", slots.table, slots.stand, slots.direction);
   if (!placed.ok) return placed;
-  await saveCraftingTableLocation(slots.table);
+  await saveCraftingTableLocation(slots.table, currentDimension());
   return ok();
 }
 
@@ -1134,9 +1141,9 @@ export async function setupTheShelter(): Promise<ActionResult> {
     }
     const placed = await placeFromRow(item, spot!, stand, dir);
     if (!placed.ok) return placed;
-    if (item === "chest") await saveChestLocation(spot!);
-    else if (item === "furnace") await saveFurnaceLocation(spot!);
-    else await saveCraftingTableLocation(spot!);
+    if (item === "chest") await saveChestLocation(spot!, currentDimension());
+    else if (item === "furnace") await saveFurnaceLocation(spot!, currentDimension());
+    else await saveCraftingTableLocation(spot!, currentDimension());
   }
   await goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z));
   return ok();

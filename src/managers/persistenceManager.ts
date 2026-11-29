@@ -55,9 +55,19 @@ export function currentWorldId(): string | null {
   return currentWorld;
 }
 
+const savesBeforeLeaving = new Set<() => void>();
+
+/** Runs `save` just before memory switches to another world. Returns how to stop that. */
+export function beforeWorldChange(save: () => void): () => void {
+  savesBeforeLeaving.add(save);
+  return () => void savesBeforeLeaving.delete(save);
+}
+
 /** Switches memory to this world's file (loading it, or starting empty). */
 export async function useWorld(id: string): Promise<void> {
   if (id === currentWorld) return;
+  // What's waiting to be saved goes with the world it's from
+  for (const save of [...savesBeforeLeaving]) save();
   currentWorld = id;
   mkdirSync(worldsDir, { recursive: true });
   dbPath = join(worldsDir, `${id}.json`);
@@ -184,8 +194,10 @@ export function getPlaces(kind?: PlaceKind): Place[] {
 
 /** Remembers a place (replacing one of the same kind at the same spot). */
 export async function addPlace(place: Omit<Place, "at" | "dimension"> & { dimension?: string }): Promise<void> {
-  const others = getPlaces().filter((p) => !(p.kind === place.kind && p.x === place.x && p.y === place.y && p.z === place.z));
-  await updateMemory({ places: [...others, { dimension: OVERWORLD, ...place, at: Date.now() }] });
+  const added = { dimension: OVERWORLD, ...place, at: Date.now() };
+  // (the same spot in another dimension is another place)
+  const others = getPlaces().filter((p) => !(p.kind === added.kind && p.dimension === added.dimension && p.x === added.x && p.y === added.y && p.z === added.z));
+  await updateMemory({ places: [...others, added] });
 }
 
 /** Forgets places matching `which` (a table that was broken). Returns how many. */
@@ -199,31 +211,32 @@ export async function forgetPlaces(which: (p: Place) => boolean): Promise<number
 const pos = (p: Place): PositionType => ({ x: p.x, y: p.y, z: p.z });
 
 /** Sets the base (one base; the old one is replaced). */
-export async function saveBaseLocation(baseName = "base", location: PositionType): Promise<void> {
+export async function saveBaseLocation(baseName = "base", location: PositionType, dimension = OVERWORLD): Promise<void> {
   const parsed = PositionSchema.safeParse(location);
   if (!parsed.success) return;
   await forgetPlaces((p) => p.kind === "base");
-  await addPlace({ kind: "base", name: baseName, ...parsed.data });
+  await addPlace({ kind: "base", name: baseName, ...parsed.data, dimension });
 }
 
-export async function saveBasementLocation(location: PositionType): Promise<void> {
+export async function saveBasementLocation(location: PositionType, dimension = OVERWORLD): Promise<void> {
   await forgetPlaces((p) => p.kind === "basement");
-  await addPlace({ kind: "basement", ...location });
+  await addPlace({ kind: "basement", ...location, dimension });
 }
 
-export async function saveCraftingTableLocation(position: PositionType): Promise<void> {
-  await addPlace({ kind: "crafting_table", ...position });
+export async function saveCraftingTableLocation(position: PositionType, dimension = OVERWORLD): Promise<void> {
+  await addPlace({ kind: "crafting_table", ...position, dimension });
 }
 
-export async function saveFurnaceLocation(position: PositionType): Promise<void> {
-  await addPlace({ kind: "furnace", ...position });
+export async function saveFurnaceLocation(position: PositionType, dimension = OVERWORLD): Promise<void> {
+  await addPlace({ kind: "furnace", ...position, dimension });
 }
 
 /** A chest it placed: in the chest index, contents unknown until it looks inside. */
-export async function saveChestLocation(position: PositionType): Promise<void> {
+export async function saveChestLocation(position: PositionType, dimension = OVERWORLD): Promise<void> {
   const chests = getMemory().chests ?? [];
-  if (chests.some((c) => c.x === position.x && c.y === position.y && c.z === position.z)) return;
-  await updateMemory({ chests: [...chests, { ...position, dimension: OVERWORLD, contents: null, seenAt: 0 }] });
+  const there = (p?: PositionType): boolean => p !== undefined && p.x === position.x && p.y === position.y && p.z === position.z;
+  if (chests.some((c) => c.dimension === dimension && (there(c) || there(c.half)))) return;
+  await updateMemory({ chests: [...chests, { ...position, dimension, contents: null, seenAt: 0 }] });
 }
 
 export async function saveMineLocation(mine: {
@@ -232,11 +245,13 @@ export async function saveMineLocation(mine: {
   startsAt: PositionType;
   endsAt: PositionType;
   depth: number;
+  dimension?: string;
 }): Promise<void> {
   await addPlace({
     kind: "mine",
     name: mine.name,
     ...mine.startsAt,
+    ...(mine.dimension ? { dimension: mine.dimension } : {}),
     details: { direction: mine.direction, depth: mine.depth, endsAt: mine.endsAt },
   });
 }

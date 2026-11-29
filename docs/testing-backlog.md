@@ -418,8 +418,23 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A rail, cobweb or vine where a cave opening is plugged: broken first, then the block goes in
 - [ ] Lost on a mining trip, with an order given while it walks back: after the order it goes on back to its stairs; the plan step it was on counts as failed
 - [ ] One repair that can't be done (a mob near): tried once, then not again for 10 minutes
-- [ ] A mining job started in a cave's mouth or under an overhang: home by the front door and down the stairs, nothing tunnelled; from a closed cave more than 40 blocks off its mine it doesn't tunnel there either
+- [ ] A mining job started in a cave's mouth or under an overhang: home by the front door and down the stairs, nothing tunnelled
+- [ ] Trapped in a cave (no way to walk out), close to its mine or far off: it digs its way to the closest room or sleeve it dug (the log says which, and how many blocks), closes where it came in if the cave is a big one, then goes up its stairs. Water or lava in the way: on to the next closest, three at most. It never takes another way home unless it has no pickaxe and can't make one
+- [ ] Far from its mine, in a cave or tunnel it can walk out of (256 steps at most): out on foot and home by the front door, no tunnel to its mine
 - [ ] Its things lying in a valley lower than the mine's top: straight over the land to them, from its bed and from near them; a death down in the mine still goes down its stairs
 - [ ] Snow, seagrass, a rail or a cobweb (with no shovel or sword) where a wall or floor is filled: the block goes in
 - [ ] Stopped for too few blocks on the stairs: the next trip gets them first (its chests, then outside its front door) and doesn't go down without them
 - [ ] "come here" while it walks back to its stairs after getting lost: afterwards it stays where it is
+- [ ] In a world from before: once its double chests are in sight, "Where are the chests?" lists each one once; barrels and single chests side by side stay apart
+- [ ] A single chest put beside another one of its own: one double chest, with what was in it still known
+- [ ] Hundreds of blocks from home with no iron on it and some in its chests: "Going to my chest at … (out of sight from here)", it walks there and takes it; for logs or stone it uses what's near first
+- [ ] A chest broken while it was away: it walks there, forgets it and goes on to the next one that has the item
+- [ ] From its mine to a chest at home (seen or not): up its stairs and in; from outside to a floor's chest: in by the door and down its stairs; never one long walk across
+- [ ] More than 96 blocks over the land: by night too, until a mob attacks it that night; not hurt (under 12) or short of food; a chest it couldn't get to is left alone for 20 minutes and stays known
+- [ ] "Take 5 logs from the chest" with the only ones far off: it goes there, whatever the time; hurt or hungry it says which chest has them and why it isn't going
+- [ ] It needs sticks, with trees near and sticks in a far chest: it cuts wood. A far chest is used only after the ways near by failed on two tries, never because it's night or it's hurt
+- [ ] Going back for its things after a death: gear only from chests within 32 blocks
+- [ ] In a world that keeps inventories: after a death, `lastDeath.items` lists nothing it still has
+- [ ] "Where's the 4th floor?", "Where's your home?", "Where are your fields?", "Where is the iron?": right, from anywhere, with the dimension when it's another one
+- [ ] A death: `lastDeath.items` in the world's file lists exactly what it had on it, armour too; after a restart `carried` still says what it carries
+- [ ] The same coordinates used in the Overworld and the Nether (a chest, a furnace): both are kept

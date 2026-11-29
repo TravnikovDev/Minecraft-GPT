@@ -111,8 +111,8 @@ export const SEED_NAMES: readonly string[] = SEEDS;
 
 /** Seeds of a kind it has, carried and in its chests near home. */
 async function seedsOwned(seed: string): Promise<number> {
-  const { storedNear } = await import("../actions/storage");
-  return count(seed) + storedNear(seed, 32);
+  const { storedInReach } = await import("../actions/storage");
+  return count(seed) + storedInReach(seed);
 }
 
 /** A hoe: stone if it can, wooden otherwise (game test: after a death it had none, and four hours went by with 3 seeds sown). */
@@ -128,8 +128,8 @@ async function ensureHoe(): Promise<ActionResult> {
 /** Seeds for `n` cells on it, from its chests if it carries fewer. */
 async function seedsOnHand(seed: string, n: number): Promise<void> {
   if (count(seed) >= n) return;
-  const { storedNear, takeItems } = await import("../actions/storage");
-  if (storedNear(seed, 32) > 0) await takeItems([{ name: seed, count: n - count(seed) }], true);
+  const { storedInReach, takeItems } = await import("../actions/storage");
+  if (storedInReach(seed) > 0) await takeItems([{ name: seed, count: n - count(seed) }], true);
 }
 
 /** Its first field (the plot's middle), or null. */
@@ -485,8 +485,8 @@ async function levelPlot(middle: P3, reserve: number): Promise<number> {
   if (todo.length === 0) return 0;
   const need = todo.reduce((n, w) => n + (w.swap ? 1 : 0) + w.fill, 0);
   if (count("dirt") < need) {
-    const { storedNear, takeItems } = await import("../actions/storage");
-    if (storedNear("dirt", 32) > 0) await takeItems([{ name: "dirt", count: need - count("dirt") }], true);
+    const { storedInReach, takeItems } = await import("../actions/storage");
+    if (storedInReach("dirt") > 0) await takeItems([{ name: "dirt", count: need - count("dirt") }], true);
   }
   if (count("dirt") < need) {
     // Dug from the ground it can see round the field (its fields and home
@@ -774,8 +774,8 @@ async function lightFarm(middle: P3, half = FARM_HALF): Promise<number> {
     return knownBlock(post.offset(0, 1, 0))?.name !== "torch";
   }).length;
   // (from coal or torches it has, at hand or in its chests; never a trip to its mine for them)
-  const { storedNear } = await import("../actions/storage");
-  const fuel = ["coal", "charcoal", "torch"].some((n) => count(n) > 0 || storedNear(n) > 0);
+  const { storedInReach } = await import("../actions/storage");
+  const fuel = ["coal", "charcoal", "torch"].some((n) => count(n) > 0 || storedInReach(n) > 0);
   if (dark > count("torch") && fuel) {
     const { acquire } = await import("./acquire");
     const { liveWorld } = await import("./world");

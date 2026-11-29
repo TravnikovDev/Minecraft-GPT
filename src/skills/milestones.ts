@@ -243,9 +243,9 @@ export async function stockFood(options: { emergency?: boolean } = {}): Promise<
 
 /** Food points short of its carried stock and the reserve in its chests near home (as last seen). */
 async function stockShortfall(): Promise<number> {
-  const { storedNear } = await import("../actions/storage");
+  const { storedInReach } = await import("../actions/storage");
   const foods = (bot.registry.foodsByName ?? {}) as Record<string, { foodPoints?: number }>;
-  const stored = READY_FOOD.reduce((n, name) => n + (foods[name]?.foodPoints ?? 2) * storedNear(name, 32), 0);
+  const stored = READY_FOOD.reduce((n, name) => n + (foods[name]?.foodPoints ?? 2) * storedInReach(name), 0);
   return Math.max(0, FOOD_STOCK + STORE_RESERVE - foodPoints() - stored);
 }
 
@@ -394,12 +394,12 @@ const READY_FOOD = ["cooked_beef", "cooked_porkchop", "cooked_mutton", "golden_c
 
 /** Ready food from its own chests near home, then raw food to cook, until the stock is full. */
 export async function foodFromChests(): Promise<void> {
-  const { storedNear, takeItems } = await import("../actions/storage");
+  const { storedInReach, takeItems } = await import("../actions/storage");
   const foods = (bot.registry.foodsByName ?? {}) as Record<string, { foodPoints?: number }>;
   for (const name of [...READY_FOOD, ...RAW_FOOD]) {
     const short = FOOD_STOCK - foodPoints();
     if (short <= 0 || isCommandCancelled()) return;
-    const stored = storedNear(name, 32);
+    const stored = storedInReach(name);
     if (stored === 0) continue;
     const per = foods[name]?.foodPoints ?? 2;
     const take = Math.min(stored, Math.ceil(short / per) + (RAW_FOOD.has(name) ? 2 : 0));
@@ -427,8 +427,8 @@ async function cookTheMeat(cookIt: (only: string | null, limit: number, leave: b
     const there = await goTo(new pf.goals.GoalNear(home.x, home.y, home.z, 2));
     if (!there.ok || isCommandCancelled()) return;
     if (!carriesFuel()) {
-      const { storedNear, takeItems } = await import("../actions/storage");
-      const fuel = ["coal", "charcoal", "logs"].find((f) => storedNear(f, 32) > 0);
+      const { storedInReach, takeItems } = await import("../actions/storage");
+      const fuel = ["coal", "charcoal", "logs"].find((f) => storedInReach(f) > 0);
       if (fuel) await takeItems([{ name: fuel, count: fuel === "logs" ? 6 : 4 }], true);
     }
     if ((await cookFood()) !== null || knownBlock(home)?.name === "furnace") return;
@@ -682,8 +682,8 @@ export const MILESTONES: Milestone[] = [
     // Coal put away at home first, the mine only if that's not enough (review)
     achieve: async () => {
       const short = (reachedAt()["coal"] ? 4 : COAL.enough) - carriedOf(COAL.counts);
-      const { storedNear, takeItems } = await import("../actions/storage");
-      if (short > 0 && storedNear("coal", 32) > 0) await takeItems([{ name: "coal", count: Math.max(short, COAL.enough - carriedOf(COAL.counts)) }], true);
+      const { storedInReach, takeItems } = await import("../actions/storage");
+      if (short > 0 && storedInReach("coal") > 0) await takeItems([{ name: "coal", count: Math.max(short, COAL.enough - carriedOf(COAL.counts)) }], true);
       if (carriedOf(COAL.counts) >= (reachedAt()["coal"] ? 4 : COAL.enough)) return ok();
       // Its mine dry of coal for a while and plenty of wood: charcoal
       // (owner); at night with no spare logs at hand, the mine after all
@@ -860,7 +860,7 @@ export const MILESTONES: Milestone[] = [
         for (const [piece, , slot] of IRON_ARMOR) if (carriedOf([piece]) > 0) await equipItem(piece, slot);
       };
       const { storedNear } = await import("../actions/storage");
-      const iron = (): number => carriedOf(["iron_ingot", "raw_iron"]) + storedNear("iron_ingot", 32) + storedNear("raw_iron", 32);
+      const iron = (): number => carriedOf(["iron_ingot", "raw_iron"]) + storedNear("iron_ingot") + storedNear("raw_iron");
       for (const [piece, n] of armorPiecesNow(iron(), owns)) {
         if (isCommandCancelled()) return fail("aborted", "stopped");
         if (iron() < n) continue;
@@ -1121,10 +1121,10 @@ export async function makeFromIron(things: Array<[string, number]>): Promise<Act
   const have = (): number => carriedOf(["iron_ingot"]) + carriedOf(["raw_iron"]);
   // Iron in its own chests first (put away at home), then the mine (review)
   if (have() < ingots) {
-    const { storedNear, takeItems } = await import("../actions/storage");
+    const { storedInReach, takeItems } = await import("../actions/storage");
     for (const name of ["iron_ingot", "raw_iron"]) {
       const short = ingots - have();
-      if (short > 0 && storedNear(name, 32) > 0) await takeItems([{ name, count: short }], true);
+      if (short > 0 && storedInReach(name) > 0) await takeItems([{ name, count: short }], true);
     }
   }
   // ... and in its home furnace (the workshop may be smelting it, review)
@@ -1206,10 +1206,10 @@ export function ironJobCarried(things: Array<[string, number]>, items: Array<{ n
 
 /** At home: coal and wood from its chests for an iron job it's short for (best effort). */
 async function takeForIronJob(things: Array<[string, number]>): Promise<void> {
-  const { storedNear, takeItems } = await import("../actions/storage");
+  const { storedInReach, takeItems } = await import("../actions/storage");
   for (const [name, n] of [["coal", 8], ["charcoal", 8], ["logs", 4]] as const) {
     if (ironJobCarried(things, bot.inventory.items())) return;
-    if (storedNear(name, 32) > 0) await takeItems([{ name, count: n }], true);
+    if (storedInReach(name) > 0) await takeItems([{ name, count: n }], true);
   }
 }
 

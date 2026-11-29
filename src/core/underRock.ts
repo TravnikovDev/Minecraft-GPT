@@ -42,18 +42,20 @@ const SKY_TOP = 200;
 // A way out is looked for this many steps, over this many cells at most
 export const WAY_OUT_STEPS = 24;
 const WAY_OUT_CELLS = 3000;
+// The same for a long walk out (a big cave, a tunnel it dug down itself)
+export const LONG_WAY_OUT = { steps: 256, cells: 30_000 };
 
 /**
  * True when it can walk from `from` (its feet) out to open sky within
- * `steps`: along open floors, a block up (with room to jump) or up to 3
+ * `steps`, over at most `cells`: along open floors, a block up (with room to jump) or up to 3
  * down, nothing dug. What isn't loaded is no way out. Pure over `at`.
  */
-export function wayToOpenSky(from: Pos, at: (p: Vec3) => Look = (c) => bot.blockAt(c), steps = WAY_OUT_STEPS): boolean {
+export function wayToOpenSky(from: Pos, at: (p: Vec3) => Look = (c) => bot.blockAt(c), steps = WAY_OUT_STEPS, cells = WAY_OUT_CELLS): boolean {
   const start = new Vec3(Math.floor(from.x), Math.floor(from.y), Math.floor(from.z));
   const canStand = (c: Vec3): boolean => isOpen(at(c)) && isOpen(at(c.offset(0, 1, 0))) && at(c.offset(0, -1, 0))?.boundingBox === "block";
   const seen = new Set<string>([start.toString()]);
   let edge = [start];
-  for (let n = 0; n <= steps && edge.length > 0 && seen.size <= WAY_OUT_CELLS; n++) {
+  for (let n = 0; n <= steps && edge.length > 0 && seen.size <= cells; n++) {
     const next: Vec3[] = [];
     for (const c of edge) {
       if (!underRock(c, at) && openSky(c.offset(0, 1, 0), at)) return true;

@@ -151,7 +151,7 @@ beforeEach(() => {
   trees = 10;
   sheep = 0;
   coalOre = 0;
-  clearDemotions();
+  clearDemotions(true);
 });
 
 test("a stone pickaxe from nothing: wood, a table, a wooden pickaxe, stone, then the stone pickaxe", async () => {
@@ -186,7 +186,7 @@ test("a bed needs wool: no sheep around means no bed, said plainly", async () =>
   expect(result.ok).toBe(false);
   expect(inv.white_bed ?? 0).toBe(0);
   sheep = 3;
-  clearDemotions();
+  clearDemotions(true);
   expect((await acquire("white_bed", 1, world)).ok).toBe(true);
 });
 
@@ -240,7 +240,7 @@ test("gathering takes about 20% more than is missing, at least one spare", () =>
 });
 
 test("its mine not being ready says nothing about the item: the reason comes through, with no item on it", async () => {
-  clearDemotions();
+  clearDemotions(true);
   const notReady = { ok: false as const, reason: "not_ready" as const, detail: "a room is open to a cave" };
   const world = {
     have: () => 0,
@@ -251,5 +251,5 @@ test("its mine not being ready says nothing about the item: the reason comes thr
   };
   const result = await acquire("raw_iron", 3, world as any);
   expect(result).toEqual(notReady);
-  clearDemotions();
+  clearDemotions(true);
 });

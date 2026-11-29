@@ -5,6 +5,7 @@
 // iron (raw iron is smelted), stone from the cobblestone in its chests,
 // wooden only with nothing else.
 
+import { keepNear } from "../actions/goToKnown";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 
@@ -33,13 +34,16 @@ const has = (tool: Tool): boolean => bot.inventory.items().some((i) => catalog()
  * A pickaxe and a sword, each the best it can make from what it owns (bag
  * and chests), for the ones it lacks. True when it has both afterwards.
  */
-export async function gearUp(): Promise<boolean> {
+export const gearUp = (): Promise<boolean> => keepNear(GEAR_REACH, makeGear);
+// In its bag and its chests near (home, or a floor of its mine): nothing it
+// would have to go mining for or fetch from far off
+const GEAR_REACH = 32;
+
+async function makeGear(): Promise<boolean> {
   const { makeFromIron, makeDiamondGear } = await import("./milestones");
   const { storedNear, takeItems } = await import("../actions/storage");
-  // In its bag and its chests near (home, or a floor of its mine): nothing
-  // it would have to go mining for or fetch from far off
   const owned = (names: string[]): number =>
-    names.reduce((n, name) => n + bot.inventory.items().filter((i) => i.name === name).reduce((m, i) => m + i.count, 0) + storedNear(name, 32), 0);
+    names.reduce((n, name) => n + bot.inventory.items().filter((i) => i.name === name).reduce((m, i) => m + i.count, 0) + storedNear(name), 0);
   const { acquire } = await import("./acquire");
   const { liveWorld } = await import("./world");
   for (const tool of ["pickaxe", "sword"] as const) {

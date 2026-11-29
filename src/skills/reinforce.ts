@@ -73,8 +73,8 @@ const BUILD_WITH = "smooth_stone";
  */
 async function getSmoothStone(n: number): Promise<void> {
   if (count(BUILD_WITH) >= n) return;
-  const { storedNear, takeItems } = await import("../actions/storage");
-  if (storedNear(BUILD_WITH, 32) > 0) await takeItems([{ name: BUILD_WITH, count: n - count(BUILD_WITH) }], true);
+  const { storedInReach, takeItems } = await import("../actions/storage");
+  if (storedInReach(BUILD_WITH) > 0) await takeItems([{ name: BUILD_WITH, count: n - count(BUILD_WITH) }], true);
 }
 
 /** True when the block over `p` is the top half of a door: the cell over a door is left (smooth stone didn't stay there). */

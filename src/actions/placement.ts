@@ -193,9 +193,8 @@ async function shelterSpotFor(itemName: string): Promise<Block | null> {
 
 /** A chest it just placed is its own (the planner takes only from its own chests). */
 async function markOwn(chest: Block): Promise<Block> {
-  const { rememberChest } = await import("../core/session");
-  const p = chest.position;
-  await rememberChest({ x: p.x, y: p.y, z: p.z, dimension: (bot.game as { dimension?: string }).dimension ?? "overworld", contents: {}, seenAt: Date.now(), own: true });
+  const { noteChest } = await import("./storage");
+  await noteChest(chest, "placed");
   return chest;
 }
 

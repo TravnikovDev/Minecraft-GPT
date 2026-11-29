@@ -9,7 +9,8 @@ import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { on } from "../core/events";
-import { forgetChest, loadBed, loadChests, saveBed } from "../core/session";
+import { forgetChest, isChestAt, loadBed, loadChests, saveBed } from "../core/session";
+import { noteChest } from "./storage";
 import { forgetPlaces, getPlaces, type Place } from "../managers/persistenceManager";
 import { currentDimension } from "./perception";
 
@@ -35,14 +36,19 @@ async function verify(pos: { x: number; y: number; z: number }, blockName: strin
   const dim = currentDimension();
   for (const p of getPlaces().filter((p) => checkable(p) && same(p, pos) && p.dimension === dim)) {
     if (!stillThere(p.kind as "crafting_table" | "furnace", blockName)) {
-      await forgetPlaces((q) => q.kind === p.kind && same(q, pos));
+      await forgetPlaces((q) => q.kind === p.kind && q.dimension === dim && same(q, pos));
       console.log(`The ${p.kind.replace(/_/g, " ")} at ${key(pos)} is gone (${blockName} now); forgetting it.`);
     }
   }
-  const chest = loadChests().find((c) => same(c, pos) && c.dimension === dim);
+  const here = { x: pos.x, y: pos.y, z: pos.z, dimension: dim };
+  const chest = loadChests().find((c) => isChestAt(c, here));
   if (chest && !stillThere("chest", blockName)) {
-    await forgetChest(pos);
+    await forgetChest(here);
     console.log(`The chest at ${key(pos)} is gone; forgetting it.`);
+  } else if (chest) {
+    // One chest or two, and which: from its blocks
+    const block = bot.blockAt(new Vec3(pos.x, pos.y, pos.z));
+    if (block && stillThere("chest", block.name)) await noteChest(block, null);
   }
   const bed = loadBed();
   if (bed && same(bed, pos) && bed.dimension === dim && !stillThere("bed", blockName)) {
@@ -56,17 +62,18 @@ export async function checkPlacesNearby(): Promise<void> {
   if (!bot.entity) return;
   const me = bot.entity.position;
   const dim = currentDimension();
-  const near = (p: { x: number; y: number; z: number; dimension: string }): boolean =>
-    p.dimension === dim && !checkedThisSession.has(key(p)) && me.distanceTo(new Vec3(p.x, p.y, p.z)) <= NEAR;
+  const near = (p: { x: number; y: number; z: number; dimension: string }, within = NEAR): boolean =>
+    p.dimension === dim && !checkedThisSession.has(`${dim} ${key(p)}`) && me.distanceTo(new Vec3(p.x, p.y, p.z)) <= within;
   const spots = [
-    ...getPlaces().filter(checkable).filter(near),
-    ...loadChests().filter(near),
+    ...getPlaces().filter(checkable).filter((p) => near(p)),
+    // (chests from as far as it can see: the same one kept twice counts twice)
+    ...loadChests().filter((c) => near(c, Infinity)),
     ...[loadBed()].filter((b): b is NonNullable<typeof b> => b !== null && near(b)),
   ];
   for (const spot of spots) {
     const block = bot.blockAt(new Vec3(spot.x, spot.y, spot.z));
     if (!block) continue; // not loaded: unknown, check later
-    checkedThisSession.add(key(spot));
+    checkedThisSession.add(`${dim} ${key(spot)}`);
     await verify(spot, block.name);
   }
 }

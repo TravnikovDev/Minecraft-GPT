@@ -162,15 +162,15 @@ export async function takeFromHomeFurnace(names: string[]): Promise<number> {
 
 /** Its light now, in torches: torches, coal and charcoal (4 each), carried and in its chests. */
 async function lightOwned(): Promise<number> {
-  const { storedNear } = await import("../actions/storage");
+  const { storedInReach } = await import("../actions/storage");
   // (looking for coal in its chests finds charcoal too)
-  return carried("torch") + storedNear("torch", 32) + 4 * (carried("coal") + carried("charcoal") + storedNear("coal", 32));
+  return carried("torch") + storedInReach("torch") + 4 * (carried("coal") + carried("charcoal") + storedInReach("coal"));
 }
 
 /** Charcoal from spare logs while its light is short (see charcoalBatch), or null. */
 async function charcoalJob(): Promise<{ input: string; output: string; count: number } | null> {
-  const { storedNear } = await import("../actions/storage");
-  const spareLogs = Math.max(0, carriedLogs() - CARRIED_LOGS) + storedNear("logs", 32);
+  const { storedInReach } = await import("../actions/storage");
+  const spareLogs = Math.max(0, carriedLogs() - CARRIED_LOGS) + storedInReach("logs");
   const count = charcoalBatch(await lightOwned(), spareLogs);
   return count > 0 ? { input: "logs", output: "charcoal", count } : null;
 }
@@ -200,7 +200,7 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
     closeWindow(window);
   }
   if (busy) return ok(done.concat("the furnace is still busy").join("; "));
-  const { storedNear } = await import("../actions/storage");
+  const { storedInReach } = await import("../actions/storage");
   const { MILESTONES } = await import("./milestones");
   const ironOpen = MILESTONES.some((m) => IRON_MILESTONES.includes(m.id) && !m.done());
   // Smooth stone its shelter still needs (owner: only with two stacks of
@@ -209,7 +209,7 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
   const smooth = await smoothStoneWanted();
   const have = (name: string): number => {
     if (name === "raw_iron" && ironOpen) return 0;
-    const n = spare(name) + storedNear(name, 32);
+    const n = spare(name) + storedInReach(name);
     return name === "stone" ? Math.min(n, smooth) : n;
   };
   let job = pickSmeltJob(have, (j) => (j.input === "cobblestone" && smooth > 0 ? 0 : j.above));
@@ -220,14 +220,14 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
   if (job.input === "logs") {
     // Logs of any kind from its chests (its own 20 kept), then the kind it has most of
     const short = job.count + Math.ceil(job.count / 6) - Math.max(0, carriedLogs() - CARRIED_LOGS);
-    if (short > 0 && storedNear("logs", 32) > 0) {
+    if (short > 0 && storedInReach("logs") > 0) {
       const { takeItems } = await import("../actions/storage");
       await takeItems([{ name: "logs", count: short + Math.max(0, CARRIED_LOGS - carriedLogs()) }], true);
     }
     const kinds = [...new Set(bot.inventory.items().filter((i) => isLog(i.name)).map((i) => i.name))].sort((a, b) => carried(b) - carried(a));
     if (!kinds[0]) return ok(done.concat("no spare logs for charcoal").join("; "));
     job = { ...job, input: kinds[0] };
-  } else if (storedNear(job.input, 32) > 0) await fetchSpare(job.input, job.count);
+  } else if (storedInReach(job.input) > 0) await fetchSpare(job.input, job.count);
   const n = Math.min(spare(job.input), job.count);
   if (n === 0) return ok(done.concat("nothing to smelt").join("; "));
   // With a lot of wood about, planks burn and the coal is kept for torches
@@ -239,7 +239,7 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
   const fuelNeeded = fueled ? 0 : Math.ceil(n / (planksName ? PER_PLANK : PER_FUEL));
   // (looking for coal in its chests finds charcoal too: what it has in hand decides)
   let fuelName = planksName ?? "coal";
-  if (fuelNeeded > 0 && storedNear(fuelName, 32) > 0 && spare(fuelName) < fuelNeeded) await fetchSpare(fuelName, fuelNeeded);
+  if (fuelNeeded > 0 && storedInReach(fuelName) > 0 && spare(fuelName) < fuelNeeded) await fetchSpare(fuelName, fuelNeeded);
   if (!planksName && spare("coal") === 0 && spare("charcoal") > 0) fuelName = "charcoal";
   if (fuelNeeded > 0 && planksName && spare(fuelName) < fuelNeeded) await makePlanks(fuelNeeded - spare(fuelName));
   const { oldWoodenTool } = await import("../actions/fuel");
@@ -278,12 +278,12 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
  * for 32 torches with 2 coal sent it mining from inside its night routine).
  */
 export async function topUpTorches(): Promise<void> {
-  const { storedNear } = await import("../actions/storage");
-  const torches = carried("torch") + storedNear("torch", 32);
+  const { storedInReach } = await import("../actions/storage");
+  const torches = carried("torch") + storedInReach("torch");
   if (torches >= TORCH_STOCK) return;
   const coalWanted = Math.ceil((TORCH_STOCK - torches) / 4);
   // (coal from its chests finds charcoal too: whichever it takes is spare)
-  if (storedNear("coal", 32) > 0) {
+  if (storedInReach("coal") > 0) {
     await fetchSpare("coal", coalWanted);
     if (spare("coal") + spare("charcoal") < coalWanted) await fetchSpare("charcoal", coalWanted - spare("coal"));
   }

@@ -105,8 +105,10 @@ function inventoryLine(): string {
 /** What its own chests hold (as last seen), the most first. */
 async function chestsLine(): Promise<string> {
   const { loadChests } = await import("../core/session");
+  const { ownChest } = await import("../actions/storage");
   const counts = new Map<string, number>();
-  for (const c of loadChests()) for (const [n, k] of Object.entries(c.contents ?? {})) counts.set(n, (counts.get(n) ?? 0) + k);
+  // (each chest once: a double one is one; the owner's aren't its own)
+  for (const c of loadChests().filter(ownChest)) for (const [n, k] of Object.entries(c.contents ?? {})) counts.set(n, (counts.get(n) ?? 0) + k);
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([n, c]) => `${c} ${n}`).join(", ") || "nothing known";
 }
 
@@ -157,6 +159,7 @@ export async function planningContext(trigger: Trigger, ownerRequest: string | n
     `Your job for the owner: ${describeRole(currentRole())} (it runs on its own, ahead of your plan: plan around it).`,
     `Carrying: ${inventoryLine()}.`,
     `In its chests: ${await chestsLine()}.`,
+    `Where everything you know of is, at any distance (what was in a chest when you last looked). ${(await import("../skills/whereThings")).whereThings()}`,
     `Milestones done: ${done.join(", ") || "none"}.`,
     `Your last plan and how it went:\n${lastPlan}`,
     learned ? `What you've learned (your own lessons):\n${learned}` : "",

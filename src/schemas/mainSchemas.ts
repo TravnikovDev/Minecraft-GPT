@@ -55,7 +55,8 @@ export const BotProgressSchema = z.object({
 
 /** A remembered point of interest (memory schema v2). */
 export const PlaceSchema = z.object({
-  kind: z.enum(["base", "basement", "crafting_table", "furnace", "mine", "farm", "bridge"]),
+  // (a pier, a house and a storage are for what it will build: their chests and barrels go in `details`)
+  kind: z.enum(["base", "basement", "crafting_table", "furnace", "mine", "farm", "bridge", "pier", "house", "storage"]),
   name: z.string().optional(),
   x: z.number(),
   y: z.number(),
@@ -90,6 +91,8 @@ export const MemorySchema = z.object({
       itemCount: z.number(),
       // Under ground, with no way to just walk out
       under: z.boolean().optional(),
+      // What it had on it, bag and worn
+      items: z.record(z.string(), z.number()).optional(),
     })
     .optional(),
   ownerPosition: z.object({ x: z.number(), y: z.number(), z: z.number(), at: z.number() }).optional(),
@@ -107,6 +110,10 @@ export const MemorySchema = z.object({
         seenAt: z.number(),
         // A chest it placed itself (its own, for the planner to take from)
         own: z.boolean().optional(),
+        // A double chest's other half: one chest, one set of contents
+        half: z.object({ x: z.number(), y: z.number(), z: z.number() }).optional(),
+        // What it is: chest, trapped_chest or barrel (from its block)
+        block: z.string().optional(),
       })
     )
     .optional(),
@@ -115,7 +122,19 @@ export const MemorySchema = z.object({
     .optional(),
   // The last few deaths, kept for "where did you die?" (recovering items clears lastDeath, not this)
   deaths: z
-    .array(z.object({ x: z.number(), y: z.number(), z: z.number(), dimension: z.string(), at: z.number() }))
+    .array(z.object({ x: z.number(), y: z.number(), z: z.number(), dimension: z.string(), at: z.number(), items: z.record(z.string(), z.number()).optional() }))
+    .optional(),
+  // Its own items as they last changed, what it wore, and where it was
+  carried: z
+    .object({
+      items: z.record(z.string(), z.number()),
+      worn: z.record(z.string(), z.string()),
+      x: z.number(),
+      y: z.number(),
+      z: z.number(),
+      dimension: z.string(),
+      at: z.number(),
+    })
     .optional(),
   // Milestones (Phase 6): when each was first reached
   milestones: z.record(z.string(), z.number()).optional(),

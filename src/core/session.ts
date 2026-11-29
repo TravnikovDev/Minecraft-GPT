@@ -35,6 +35,11 @@ export async function logDeath(death: DeathEntry): Promise<void> {
   await updateMemory({ deaths: [...loadDeaths(), death].slice(-DEATHS_KEPT) });
 }
 
+/** What the death at `at` really dropped. */
+export async function fixDeathItems(at: number, items: Record<string, number>): Promise<void> {
+  await updateMemory({ deaths: loadDeaths().map((d) => (d.at === at ? { ...d, items } : d)) });
+}
+
 // --- Owner's last known position -------------------------------------------
 
 export type SavedPosition = NonNullable<MemoryType["ownerPosition"]>;
@@ -75,25 +80,42 @@ export async function saveBed(bed: SavedBed | null): Promise<void> {
 // --- Chests it knows ------------------------------------------------------------
 
 export type KnownChest = NonNullable<MemoryType["chests"]>[number];
-const samePlace = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }): boolean =>
-  a.x === b.x && a.y === b.y && a.z === b.z;
+type Cell = { x: number; y: number; z: number };
+const sameCell = (a: Cell, b: Cell): boolean => a.x === b.x && a.y === b.y && a.z === b.z;
 
 export function loadChests(): KnownChest[] {
   return getMemory().chests ?? [];
 }
 
-/** Remembers a chest and what's in it now (replacing what it knew about that spot). */
-export async function rememberChest(chest: KnownChest): Promise<void> {
-  const before = loadChests().find((c) => samePlace(c, chest));
-  const others = loadChests().filter((c) => !samePlace(c, chest));
-  // Once its own, always its own (opening it again doesn't say who placed it)
-  const own = chest.own ?? before?.own;
-  await updateMemory({ chests: [...others, own ? { ...chest, own } : chest] });
+/** True when `c` is the chest at `at` (either half of a double one), in its dimension. Pure. */
+export function isChestAt(c: KnownChest, at: Cell & { dimension: string }): boolean {
+  return c.dimension === at.dimension && (sameCell(c, at) || (c.half !== undefined && sameCell(c.half, at)));
 }
 
-/** Forgets a chest (it was broken or isn't there any more). */
-export async function forgetChest(at: { x: number; y: number; z: number }): Promise<void> {
-  await updateMemory({ chests: loadChests().filter((c) => !samePlace(c, at)) });
+/** Remembers a chest and what's in it now (replacing what it knew about it, under either half). */
+export async function rememberChest(chest: KnownChest): Promise<void> {
+  const known = (c: KnownChest): boolean => isChestAt(c, chest) || (chest.half !== undefined && isChestAt(c, { ...chest.half, dimension: chest.dimension }));
+  const before = loadChests().filter(known);
+  // Once its own, always its own (opening it again doesn't say who placed it)
+  const own = chest.own ?? before.some((c) => c.own);
+  await updateMemory({ chests: [...loadChests().filter((c) => !known(c)), own ? { ...chest, own } : chest] });
+}
+
+/**
+ * Forgets a chest seen to be gone. One half of a double chest gone: the
+ * other is a chest of its own, and what's in it isn't known any more
+ * (contents null, though it was looked into: seenAt stays).
+ */
+export async function forgetChest(at: Cell & { dimension: string }): Promise<void> {
+  await updateMemory({
+    chests: loadChests().flatMap((c) => {
+      if (!isChestAt(c, at)) return [c];
+      if (!c.half) return [];
+      const { half, ...rest } = c;
+      const left = sameCell(c, at) ? half : { x: c.x, y: c.y, z: c.z };
+      return [{ ...rest, ...left, contents: null }];
+    }),
+  });
 }
 
 // --- Conversation memory -----------------------------------------------------

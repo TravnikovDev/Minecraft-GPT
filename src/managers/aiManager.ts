@@ -1,5 +1,6 @@
 // Path: src/managers/aiManager.ts
 
+import { whereThings } from "../skills/whereThings";
 import OpenAI from "openai";
 import { OPENAI_API_KEY } from "../config/env";
 import { bot } from "../core/body";
@@ -152,7 +153,7 @@ export async function sendMessageToOpenAI(
           content: setupMessage,
         },
         ...conversationHistory(username, userMessage),
-        { role: "user", content: `${stateLine()}\n${friendLine()}\n${username}: ${userMessage}` },
+        { role: "user", content: `${stateLine()}\n${friendLine()}\n[what the bot knows of, at any distance. ${whereThings(6, 0.5)}]\n${username}: ${userMessage}` },
       ],
       tools: tools,
     });
