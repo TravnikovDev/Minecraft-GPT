@@ -6,7 +6,8 @@ import { currentWorldId } from "../managers/persistenceManager";
 import { Vec3 } from "vec3";
 import { catalog } from "../core/catalog";
 import { bot } from "../core/body";
-import { loadDeath, saveDeath, logDeath } from "../core/session";
+import { fixDeathItems, loadDeath, saveDeath, logDeath } from "../core/session";
+import { allOf, itemsAtDeath, itemsNow, noteItemsDropped } from "../core/ownItems";
 import { shutUnderground } from "../core/underRock";
 
 /** Dropped items despawn 5 minutes after death. */
@@ -19,6 +20,8 @@ export interface DeathRecord {
   dimension: string;
   at: number;
   itemCount: number;
+  /** What it had on it, bag and worn; undefined: not known. */
+  items?: Record<string, number>;
   /** Under ground with no way to just walk out; undefined: not known (a death from before this was kept). */
   under?: boolean;
 }
@@ -45,18 +48,39 @@ export function recordDeath(): void {
   const pos = bot.entity?.position;
   if (!pos) return;
   sameWorld();
+  const items = itemsAtDeath();
   lastDeath = {
     position: pos.clone(),
     dimension: String(bot.game?.dimension ?? "overworld"),
     at: Date.now(),
-    itemCount: bot.inventory.items().reduce((n, item) => n + item.count, 0),
+    itemCount: Object.values(items).reduce((n, k) => n + k, 0),
+    items,
     under: shutUnderground(pos),
   };
   recoveryPending = true;
   loadedFromSession = true;
-  void saveDeath({ x: pos.x, y: pos.y, z: pos.z, dimension: lastDeath.dimension, at: lastDeath.at, itemCount: lastDeath.itemCount, under: lastDeath.under });
-  void logDeath({ x: pos.x, y: pos.y, z: pos.z, dimension: lastDeath.dimension, at: lastDeath.at });
+  void saveDeath({ x: pos.x, y: pos.y, z: pos.z, dimension: lastDeath.dimension, at: lastDeath.at, itemCount: lastDeath.itemCount, items, under: lastDeath.under });
+  void logDeath({ x: pos.x, y: pos.y, z: pos.z, dimension: lastDeath.dimension, at: lastDeath.at, items });
+  void noteItemsDropped();
   console.log(`Recorded death at ${pos.floored()} with ${lastDeath.itemCount} items.`);
+}
+
+/**
+ * Just back from a death: what's still on it (the world keeps inventories)
+ * wasn't dropped. Returns how many things it did drop.
+ */
+export async function noteWhatItKept(): Promise<number> {
+  const death = lastDeath;
+  if (!death?.items) return death?.itemCount ?? 0;
+  const kept = allOf(itemsNow());
+  if (Object.keys(kept).length === 0) return death.itemCount;
+  const items = Object.fromEntries(Object.entries(death.items).map(([name, n]) => [name, n - (kept[name] ?? 0)] as const).filter(([, n]) => n > 0));
+  death.items = items;
+  death.itemCount = Object.values(items).reduce((n, k) => n + k, 0);
+  const saved = loadDeath();
+  if (saved?.at === death.at) await saveDeath({ ...saved, items, itemCount: death.itemCount });
+  await fixDeathItems(death.at, items);
+  return death.itemCount;
 }
 
 /** The last death, including one saved before the bot restarted. */
@@ -71,6 +95,7 @@ export function getLastDeath(): DeathRecord | null {
         dimension: saved.dimension,
         at: saved.at,
         itemCount: saved.itemCount,
+        items: saved.items,
         under: saved.under,
       };
     }

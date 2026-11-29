@@ -11,7 +11,8 @@ import { craftNow, planCraft } from "../actions/craftPlanner";
 import { gatherWood } from "../actions/gatherWood";
 import type { AcquireWorld, Source } from "./acquire";
 import { carried, hasTableAccess, TIER, toolTier } from "./capabilities";
-import { storedNear } from "../actions/storage";
+import { longTripsWait, NEAR_TRIP } from "../actions/goToKnown";
+import { storedInReach, storedNear } from "../actions/storage";
 import { pickaxeFor, smeltedFrom, STANDS_IN_FOR } from "./techTree";
 import { workingTime } from "../core/daylight";
 
@@ -36,7 +37,8 @@ export const SOURCES: Source[] = [
     // pickaxes and wanted cobblestone for new ones, with a pile of it at
     // home, and "didn't know how to get cobblestone"
     name: "taking from my chests",
-    gets: (m) => storedNear(m) > 0,
+    // (near enough to be worth the trip for it; further off: the last source)
+    gets: (m) => storedInReach(m) > 0,
     run: async (m, count) => {
       const before = carried(m);
       const { takeItems } = await import("../actions/storage");
@@ -196,6 +198,19 @@ export const SOURCES: Source[] = [
       return got(before, carried(out), out.replace(/_/g, " "));
     },
   },
+  {
+    // Its chests further off than that: still written down, so once nothing
+    // nearer gets it, it goes for it there, however far (skills/acquire `last`)
+    name: "fetching from my far chests",
+    last: true,
+    gets: (m) => storedNear(m) > 0,
+    run: async (m, count) => {
+      const before = carried(m);
+      const { takeItems } = await import("../actions/storage");
+      await takeItems([{ name: m, count }], true, undefined, Infinity);
+      return got(before, carried(m), `${m.replace(/_/g, " ")} in my chests`);
+    },
+  },
 ];
 
 /** A furnace carried or within 24 blocks. */
@@ -230,6 +245,7 @@ export const liveWorld: AcquireWorld = {
     return { missing: plan.missing, needsTable: plan.steps.some((s) => needsTable(s.name)) };
   },
   craft: async (item, count) => (await craftNow(item, count)).ok,
-  tableAccess: () => hasTableAccess(),
+  // (one further off than a near trip is none while long trips have to wait)
+  tableAccess: () => hasTableAccess(longTripsWait() ? NEAR_TRIP : undefined),
   sources: SOURCES,
 };

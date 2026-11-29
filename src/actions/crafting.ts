@@ -13,6 +13,7 @@ import { closeWindow, openFurnaceAt, windowStep } from "../core/containers";
 import { describeFailure } from "../core/result";
 import { placeBlock } from "./blockPlacing";
 import pf from "mineflayer-pathfinder";
+import { goToKnown } from "./goToKnown";
 import { goToPosition, travelToResult } from "./movement";
 import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
@@ -91,7 +92,8 @@ export function tableNear(range: number): Vec3 | null {
 /** True when one of the item's recipes needs a crafting table (it doesn't fit the bot's own 2x2 grid). */
 export const hasTableRecipe = (recipes: { requiresTable?: boolean }[]): boolean => recipes.some((r) => r.requiresTable === true);
 
-const FAR_TABLE_RANGE = 256;
+// With nothing to make one from, one it remembers, however far
+const FAR_TABLE_RANGE = Infinity;
 
 /** The nearest table it remembers placing within `range` (any distance it would walk back), or null. */
 function rememberedTable(range: number): Vec3 | null {
@@ -259,10 +261,11 @@ export async function craftRecipe(
       const home = rememberedTable(FAR_TABLE_RANGE);
       if (home) {
         console.log(`No crafting table here and nothing to make one; going to mine at ${home}.`);
-        const walked = await travelToResult(() => ({ x: home.x, y: home.y, z: home.z }), { range: 2 });
+        const walked = await goToKnown(home);
         const there = bot.blockAt(home);
         if (walked.ok && there?.name === "crafting_table") return moveToAndCraft(there);
-        markTableUnreachable(home);
+        // (a trip that only has to wait says nothing about the table)
+        if (walked.ok || walked.reason !== "refused") markTableUnreachable(home);
       }
       console.log(`No crafting table, and nothing to make one from, to craft ${itemName}.`);
       return false;
@@ -289,7 +292,7 @@ export async function craftRecipe(
     } finally {
       // It stays where it is, always, and is remembered (owner: never pick
       // the crafting table back up; the next craft walks to it)
-      await saveCraftingTableLocation({ x: placed.position.x, y: placed.position.y, z: placed.position.z });
+      await saveCraftingTableLocation({ x: placed.position.x, y: placed.position.y, z: placed.position.z }, currentDimension());
       console.log(`Leaving my crafting table at ${placed.position}.`);
     }
   }

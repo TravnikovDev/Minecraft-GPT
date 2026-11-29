@@ -6,7 +6,7 @@
 
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
-import { CARRIED_LOGS, storedNear } from "./storage";
+import { CARRIED_LOGS, storedInReach } from "./storage";
 
 // Planks' worth of spare wood (beyond its 20-log stock) that counts as "a lot"
 export const WOOD_PLENTY = 64;
@@ -57,8 +57,8 @@ export function woodNow(): WoodCounts {
   return {
     planks: sum((n) => catalog().isPlanks(n)),
     logs: sum((n) => catalog().isLog(n)),
-    storedPlanks: storedNear("planks"),
-    storedLogs: storedNear("logs"),
+    storedPlanks: storedInReach("planks"),
+    storedLogs: storedInReach("logs"),
   };
 }
 

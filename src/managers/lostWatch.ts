@@ -55,7 +55,8 @@ function backTask(again = false): TaskSpec {
   return {
     name: BACK,
     bucket: Bucket.Upkeep,
-    maxMs: 5 * 60_000,
+    // (digging its way back can be a long tunnel; what's dug stays, so the next go is shorter)
+    maxMs: 15 * 60_000,
     resume: () => (cutOffOnTheWay ? backTask(true) : null),
     run: async () => {
       const { backToMyStairs, minePlace } = await import("../skills/mine");

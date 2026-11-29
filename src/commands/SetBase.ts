@@ -6,6 +6,7 @@ import {
   getBaseLocation,
   saveBaseLocation,
 } from "../managers/persistenceManager";
+import { currentDimension } from "../actions/perception";
 import { __actionsDelay } from "../utils/utility";
 import { ensureLocation } from "../actions/ensureLocation";
 import { ensureAxe, ensurePickaxe, ensureShovel } from "../actions/ensureTools";
@@ -47,7 +48,7 @@ export async function execute(args: any) {
 
     // Placeholder: Mark the location as the base
     console.log(`Setting base with name "${baseName}".`);
-    await saveBaseLocation(baseName, basePosition);
+    await saveBaseLocation(baseName, basePosition, currentDimension());
 
     // Clear the area around the bot for building
     bot.chat(`Clearing the area around the bot for building...`);

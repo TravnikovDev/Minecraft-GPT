@@ -18,7 +18,9 @@ import { closeStorage, depositInto, openStorage, STORAGE_BLOCKS, withdrawFrom, t
 import { goTo } from "../core/primitives";
 import { ago } from "./perception";
 import { describeFailure, expectOk, explain, wasStopped } from "../core/result";
-import { forgetChest, loadChests, rememberChest, type KnownChest } from "../core/session";
+import { goToKnown, longTripsWait, NEAR_TRIP, noteCouldNot, reachNow, tripHeldBack } from "./goToKnown";
+import { forgetChest, isChestAt, loadChests, rememberChest, type KnownChest } from "../core/session";
+import { isCommandCancelled } from "../core/commandContext";
 import { shelter } from "../skills/capabilities";
 import { itemMatcher } from "./inventory";
 import { countList } from "./hunting";
@@ -283,36 +285,131 @@ export function tally(items: { name: string; count: number }[]): Map<string, num
 // --- Finding and remembering chests ------------------------------------------------
 
 const SEARCH_RADIUS = 32;
-const REMEMBERED_RANGE = 96;
+// Everything it knows of is remembered at any distance; how far off only
+// says what a trip there is worth. Putting things away: no further than this
+const STORE_TRIP = 96;
+// Taking them: precious things from anywhere, ordinary ones (logs, coal,
+// wool, food...) from fairly near, cheap ones (stone, dirt...) from near.
+// Further off they're got another way first, and from there after that
+// (skills/world)
+const TRIP_FOR_VALUE = [96, 96, 256, Infinity];
+
+/** How far off it goes for an item (or a group like "logs") before getting it some other way. Pure. */
+export const worthTrip = (item: string): number => (ALSO_PRECIOUS.test(item) ? Infinity : TRIP_FOR_VALUE[itemValue(item)] ?? 256);
+const ALSO_PRECIOUS = /^(diamond|netherite)_|^elytra$|shulker_box$|^ender_eye$/;
+
+/** A double chest's other half, from its block; null for a single chest or a barrel. Pure. */
+export function otherHalf(block: { name: string; position: { x: number; y: number; z: number }; getProperties: () => Record<string, unknown> }): { x: number; y: number; z: number } | null {
+  if (!/chest$/.test(block.name)) return null;
+  const { type, facing } = block.getProperties();
+  if (type !== "left" && type !== "right") return null;
+  const side = { north: [1, 0], east: [0, 1], south: [-1, 0], west: [0, -1] }[String(facing)]; // clockwise of where it faces
+  if (!side) return null;
+  const way = type === "left" ? 1 : -1;
+  const p = block.position;
+  return { x: p.x + side[0]! * way, y: p.y, z: p.z + side[1]! * way };
+}
+
+/**
+ * A chest as its block is now (`block`): which half it goes with is told
+ * from the block alone, never guessed from what's in it. `seen`: what's in
+ * it, just looked into; "placed": it has just put it down; null: only its
+ * block was seen. A half it was taken to have and hasn't is a chest of its
+ * own, and what's in either isn't known.
+ */
+export async function noteChest(block: Block, seen: Record<string, number> | "placed" | null): Promise<void> {
+  const dim = dimension();
+  const here = { x: block.position.x, y: block.position.y, z: block.position.z };
+  const half = otherHalf(block);
+  const cells = half ? [here, half] : [here];
+  const isCell = (p: { x: number; y: number; z: number }): boolean => cells.some((c) => c.x === p.x && c.y === p.y && c.z === p.z);
+  const before = loadChests().filter((c) => cells.some((p) => isChestAt(c, { ...p, dimension: dim })));
+  if (before.length === 0 && seen === null) return;
+  const apart = before.flatMap((c) => [{ x: c.x, y: c.y, z: c.z }, ...(c.half ? [c.half] : [])]).filter((p) => !isCell(p));
+  // Two it knew that are one now: as last seen with something in it (one
+  // just put beside a full one is empty in its memory only)
+  const known = apart.length > 0 ? [] : before.filter((c) => c.contents !== null);
+  const full = known.filter((c) => Object.keys(c.contents!).length > 0);
+  const last = (full.length > 0 ? full : known).sort((a, b) => b.seenAt - a.seenAt)[0];
+  const opened = seen !== null && seen !== "placed";
+  const inside = opened
+    ? { contents: seen, seenAt: Date.now() }
+    : last
+      ? { contents: last.contents, seenAt: last.seenAt }
+      : // Put down now: empty, unless it joined one it doesn't know
+        { contents: seen === "placed" && !half && apart.length === 0 ? {} : null, seenAt: seen === "placed" ? Date.now() : Math.max(0, ...before.map((c) => c.seenAt)) };
+  const own = seen === "placed" || before.some((c) => c.own);
+  const at0 = last && !opened && isCell(last) ? { x: last.x, y: last.y, z: last.z } : here;
+  const other = cells.find((c) => c.x !== at0.x || c.y !== at0.y || c.z !== at0.z);
+  const now: KnownChest = { ...at0, dimension: dim, ...inside, block: block.name, ...(other ? { half: other } : {}), ...(own ? { own } : {}) };
+  if (!opened && before.length === 1 && JSON.stringify(Object.entries(before[0]!).sort()) === JSON.stringify(Object.entries(now).sort())) return;
+  await rememberChest(now);
+  for (const p of apart) {
+    const b = bot.blockAt(new Vec3(p.x, p.y, p.z));
+    if (b && !STORAGE_BLOCKS.has(b.name)) continue; // seen to be gone
+    await rememberChest({ ...p, dimension: dim, contents: null, seenAt: now.seenAt, ...(b ? { block: b.name } : {}), ...(own ? { own } : {}) });
+  }
+}
+
 const dimension = (): string => (bot.game as { dimension?: string }).dimension ?? "overworld";
+const dimensionName = (d: string): string => ({ overworld: "the Overworld", the_nether: "the Nether", the_end: "the End" })[d.replace(/^minecraft:/, "")] ?? d;
 const at = (c: { x: number; y: number; z: number }): string => `${c.x}, ${c.y}, ${c.z}`;
 const pretty = (name: string): string => name.replace(/_/g, " ");
 
-/** A known chest that is really still there (forgets it if the spot is loaded and it's gone). */
-async function stillThere(c: KnownChest): Promise<Block | null> {
-  const block = bot.blockAt(new Vec3(c.x, c.y, c.z));
-  if (!block) return null; // too far to see: can't tell
+/**
+ * A known chest that is really still there. Out of sight it's still known:
+ * with `go` it goes there and looks, else it can't tell. Forgotten only once
+ * it's seen to be gone.
+ */
+async function stillThere(c: KnownChest, go: boolean, byOwner = false): Promise<Block | null> {
+  const p = new Vec3(c.x, c.y, c.z);
+  if (!bot.blockAt(p) && go) {
+    console.log(`Going to my chest at ${at(c)} (out of sight from here).`);
+    await goToKnown(p, byOwner);
+  }
+  const block = bot.blockAt(p);
+  if (!block) return null;
   if (STORAGE_BLOCKS.has(block.name)) return block;
   await forgetChest(c);
-  return null;
+  // Its other half may be left, a chest of its own now
+  return c.half ? stillThere({ ...c, ...c.half, half: undefined }, false) : null;
 }
+
+// Known chests out of sight it goes to see in one go (each could be gone)
+const MAX_LOOKS = 3;
 
 /**
  * The chest to use: a remembered one (nearest first; for taking items, one
  * that had them), else the nearest chest or barrel it can see around.
+ * Remembered ones are picked from what it has written down, wherever they
+ * are: `within` is how far a trip is worth it (any distance for taking what
+ * only they hold), and `go` whether it goes to one out of sight. Not one a
+ * trip to has to wait, or it couldn't get to lately (see goToKnown);
+ * `byOwner`: an order goes at night too, and tries again. `holding` is also
+ * told how far off the chest is.
  */
-export async function chooseChest(holding?: (contents: Record<string, number>) => boolean, ownOnly = false, skip: Vec3[] = []): Promise<Block | null> {
+export async function chooseChest(
+  holding?: (contents: Record<string, number>, away: number) => boolean,
+  ownOnly = false,
+  skip: Vec3[] = [],
+  { within = holding ? Infinity : STORE_TRIP, go = holding !== undefined, byOwner = false }: { within?: number; go?: boolean; byOwner?: boolean } = {}
+): Promise<Block | null> {
   const me = bot.entity.position;
   // Chests already used this time (a full one), and the other half of a double chest
   const skipped = (p: { x: number; y: number; z: number }): boolean => skip.some((q) => sameChest(q, p));
   const known = loadChests()
-    .filter((c) => !skipped(c))
-    .filter((c) => (!ownOnly || ownChest(c)) && c.dimension === dimension() && me.distanceTo(new Vec3(c.x, c.y, c.z)) <= REMEMBERED_RANGE)
+    .filter((c) => !skip.some((q) => isChestAt(c, { x: q.x, y: q.y, z: q.z, dimension: dimension() })))
+    .filter((c) => (!ownOnly || ownChest(c)) && c.dimension === dimension() && me.distanceTo(new Vec3(c.x, c.y, c.z)) <= Math.min(within, reachNow()))
     // A chest never opened (contents unknown) can't be said to hold anything
-    .filter((c) => !holding || (c.contents !== null && holding(c.contents)))
+    .filter((c) => !holding || (c.contents !== null && holding(c.contents, me.distanceTo(new Vec3(c.x, c.y, c.z)))))
     .sort((a, b) => me.distanceTo(new Vec3(a.x, a.y, a.z)) - me.distanceTo(new Vec3(b.x, b.y, b.z)));
+  let looks = 0;
   for (const c of known) {
-    const block = await stillThere(c);
+    if (isCommandCancelled()) return null;
+    if (await tripHeldBack(c, byOwner)) continue;
+    const away = bot.blockAt(new Vec3(c.x, c.y, c.z)) === null;
+    if (away && go && looks++ >= MAX_LOOKS) break;
+    const block = await stillThere(c, go, byOwner);
     if (block) return block;
   }
   // Looking for one that holds something: only chests it knows hold it, never
@@ -335,17 +432,24 @@ export function sameChest(a: { x: number; y: number; z: number }, b: { x: number
 // Chests it fills in one go before it gives up (each one full in turn)
 const MAX_CHESTS = 6;
 
-/** Walks to a chest, opens it, runs `use`, remembers what's inside, closes it. */
-export async function withChest<T>(block: Block, use: (open: OpenContainer) => Promise<T>): Promise<T> {
+// A chest further off than this that it can't walk up to is left for a while
+const FAR_OFF = 32;
+
+/** Goes to a chest (see goToKnown), opens it, runs `use`, remembers what's inside, closes it. */
+export async function withChest<T>(block: Block, use: (open: OpenContainer) => Promise<T>, byOwner = false): Promise<T> {
   const p = block.position;
-  expectOk(await goTo(new pf.goals.GoalGetToBlock(p.x, p.y, p.z)));
+  const away = bot.entity.position.distanceTo(p);
+  expectOk(await goToKnown(p, byOwner));
+  const there = await goTo(new pf.goals.GoalGetToBlock(p.x, p.y, p.z));
+  if (!there.ok && there.reason === "unreachable" && away > FAR_OFF) noteCouldNot(p, describeFailure(there));
+  expectOk(there);
   const open = expectOk(await openStorage(block));
   try {
     return await use(open);
   } finally {
     const contents = Object.fromEntries(tally(open.containerItems()));
     await closeStorage(open);
-    await rememberChest({ x: p.x, y: p.y, z: p.z, dimension: dimension(), contents, seenAt: Date.now() });
+    await noteChest(bot.blockAt(p) ?? block, contents);
   }
 }
 
@@ -433,6 +537,11 @@ export async function depositAt(
   which: (name: string) => boolean,
   keep: Record<string, number> = {}
 ): Promise<{ stored: number; problem?: string }> {
+  // (out of sight isn't gone: it goes and looks)
+  if (spot && !bot.blockAt(new Vec3(spot.x, spot.y, spot.z))) {
+    const there = await goToKnown(new Vec3(spot.x, spot.y, spot.z));
+    if (!there.ok) return { stored: 0, problem: describeFailure(there) };
+  }
   const chest = spot ? bot.blockAt(new Vec3(spot.x, spot.y, spot.z)) : await chooseChest();
   if (!chest || !STORAGE_BLOCKS.has(chest.name)) return { stored: 0, problem: spot ? `there's no chest at ${spot.x}, ${spot.y}, ${spot.z} any more` : "I know no chest to put it in" };
   const totals = tally(bot.inventory.items().filter((i) => which(i.name)));
@@ -474,12 +583,22 @@ export type TakeResult = {
 /**
  * Takes items (or everything, with no list) from the chest that has them.
  * `ownOnly`: only from its own chests that had them (the planner), never the
- * nearest chest around. `from`: out of this one.
+ * nearest chest around. `from`: out of this one. `within`: how far off it
+ * goes for them (what each is worth, unless given). `byOwner`: an order goes
+ * any distance, to a chest that had them and no other; when it can't, it
+ * says which one and why.
  */
-export async function takeItems(wanted: Wanted[] | null, ownOnly = false, from?: Block): Promise<TakeResult> {
-  const holds = (contents: Record<string, number>): boolean =>
-    !wanted || wanted.some((w) => Object.keys(contents).some(itemMatcher(w.name)));
-  const chest = from ? from : ownOnly ? await chooseChest(holds, true) : ((await chooseChest(holds)) ?? (await chooseChest()));
+export async function takeItems(wanted: Wanted[] | null, ownOnly = false, from?: Block, within?: number, byOwner = false): Promise<TakeResult> {
+  const has = (contents: Record<string, number>, name: string): boolean => Object.keys(contents).some(itemMatcher(name));
+  const holds = wanted
+    ? (contents: Record<string, number>, away: number): boolean => wanted.some((w) => (byOwner || away <= (within ?? worthTrip(w.name))) && has(contents, w.name))
+    : undefined;
+  let chest = from ?? (holds || ownOnly ? await chooseChest(holds ?? (() => true), ownOnly, [], { ...(holds ? {} : { within: STORE_TRIP }), byOwner }) : await chooseChest());
+  if (!chest && !ownOnly && holds) {
+    const known = isCommandCancelled() ? undefined : whereItIs((c) => wanted!.some((w) => has(c, w.name)));
+    if (known) return { taken: new Map(), missing: [], full: false, chestAt: at(known), problem: await whyNotTo(known, byOwner) };
+    chest = await chooseChest();
+  }
   if (!chest) return null;
   const taken = new Map<string, number>();
   const missing: string[] = [];
@@ -506,18 +625,31 @@ export async function takeItems(wanted: Wanted[] | null, ownOnly = false, from?:
           }
         }
       }
-    });
+    }, byOwner);
   } catch (error) {
     return { taken, missing, full, chestAt: at(chest.position), problem: explain(error) };
   }
   return { taken, missing, full, chestAt: at(chest.position) };
 }
 
+/** The nearest chest it knows that holds something (this dimension's first), whoever's it is. */
+function whereItIs(holding: (contents: Record<string, number>) => boolean): KnownChest | undefined {
+  const me = bot.entity.position;
+  const away = (c: KnownChest): number => (c.dimension === dimension() ? 0 : 1e9) + me.distanceTo(new Vec3(c.x, c.y, c.z));
+  return loadChests().filter((c) => c.contents !== null && holding(c.contents)).sort((a, b) => away(a) - away(b))[0];
+}
+
+async function whyNotTo(c: KnownChest, byOwner: boolean): Promise<string> {
+  if (c.dimension !== dimension()) return `it's in ${dimensionName(c.dimension)}`;
+  // (what it couldn't do just now is kept for it too)
+  return ((await tripHeldBack(c, byOwner)) ?? (await tripHeldBack(c)))?.detail ?? "I couldn't get there";
+}
+
 // Its shelter's chests count as its own (older memory has no "own" mark)
 const SHELTER_CHEST_RANGE = 8;
 
 /** True for a chest of its own: one it placed, or one in its shelter. Never the owner's or one it found. */
-function ownChest(c: KnownChest): boolean {
+export function ownChest(c: KnownChest): boolean {
   if (c.own) return true;
   const home = shelter();
   return home !== null && new Vec3(home.x, home.y, home.z).distanceTo(new Vec3(c.x, c.y, c.z)) <= SHELTER_CHEST_RANGE;
@@ -525,30 +657,34 @@ function ownChest(c: KnownChest): boolean {
 
 /**
  * How many of an item (exact name or group like "logs") its own chests
- * within `range` hold, as last seen. Only its own: the owner's chests it has
- * looked into are the owner's (architect review).
+ * hold, as last seen, in this dimension: all of them, however far off, or
+ * those within `range`. Only its own: the owner's chests it has looked into
+ * are the owner's.
  */
-export function storedNear(itemName: string, range = REMEMBERED_RANGE): number {
+export function storedNear(itemName: string, range = Infinity): number {
   if (!bot.entity) return 0;
   const matches = itemMatcher(itemName);
   const me = bot.entity.position;
   return loadChests()
-    .filter((c) => ownChest(c) && c.dimension === dimension() && me.distanceTo(new Vec3(c.x, c.y, c.z)) <= range)
+    .filter((c) => ownChest(c) && c.dimension === dimension() && me.distanceTo(new Vec3(c.x, c.y, c.z)) <= Math.min(range, reachNow()))
     .reduce((n, c) => n + Object.entries(c.contents ?? {}).filter(([name]) => matches(name)).reduce((m, [, k]) => m + k, 0), 0);
 }
+
+/** How many of an item its own chests near enough to be worth going to for it hold (only the near ones while long trips have to wait). */
+export const storedInReach = (itemName: string): number => storedNear(itemName, longTripsWait() ? Math.min(NEAR_TRIP, worthTrip(itemName)) : worthTrip(itemName));
 
 /** Where its own chests that hold something are, however far off (this dimension). */
 export function ownChestsWith(holding: (contents: Record<string, number>) => boolean): { x: number; y: number; z: number }[] {
   return loadChests().filter((c) => ownChest(c) && c.dimension === dimension() && c.contents !== null && holding(c.contents));
 }
 
-/** Where an item is stored, from what it saw in its chests (this dimension): "12 diamonds in the chest at x, y, z (checked 2 h ago)". */
+/** Where an item is stored, from what it saw in its chests: "12 diamonds in the chest at x, y, z (checked 2 h ago)", with the dimension when it's another one. */
 export function whereStored(itemName: string): string[] {
   const matches = itemMatcher(itemName);
   const found: string[] = [];
-  for (const c of loadChests().filter((c) => c.dimension === dimension())) {
+  for (const c of [...loadChests()].sort((a, b) => Number(b.dimension === dimension()) - Number(a.dimension === dimension()))) {
     const here = Object.entries(c.contents ?? {}).filter(([name]) => matches(name));
-    if (here.length > 0) found.push(`${countList(new Map(here))} in the chest at ${at(c)} (checked ${ago(c.seenAt)})`);
+    if (here.length > 0) found.push(`${countList(new Map(here))} in the chest at ${at(c)}${c.dimension === dimension() ? "" : ` in ${dimensionName(c.dimension)}`} (checked ${ago(c.seenAt)})`);
   }
   return found;
 }

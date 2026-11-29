@@ -16,7 +16,7 @@ import { catalog } from "../core/catalog";
 import { digTally } from "../core/digTally";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { woodNow, woodPlenty } from "../actions/fuel";
-import { CARRIED_LOGS, storedNear } from "../actions/storage";
+import { CARRIED_LOGS, storedInReach } from "../actions/storage";
 import { workingTime } from "../core/daylight";
 import { fail, ok, type ActionResult } from "../core/result";
 import { chatter } from "../core/narrator";
@@ -94,7 +94,7 @@ function treeLogsNearHome(): number {
 export function makeCharcoalNow(): boolean {
   const trips = dryCoalTrips();
   if (trips === 0) return false;
-  const noLight = noLightAtAll((n) => carriedOf((name) => name === n) + storedNear(n));
+  const noLight = noLightAtAll((n) => carriedOf((name) => name === n) + storedInReach(n));
   if (trips < (noLight ? 1 : DRY_TRIPS)) return false;
   return charcoalInstead(trips, woodPlenty(woodNow()), treeLogsNearHome(), noLight);
 }
@@ -112,8 +112,8 @@ export async function makeCharcoal(n: number): Promise<ActionResult> {
   // A log a smelt per charcoal, and planks from a log fire six
   const want = n + Math.ceil(n / 6);
   const spare = (): number => carriedOf(isLog) - CARRIED_LOGS;
-  const { storedNear, takeItems } = await import("../actions/storage");
-  if (spare() < want && storedNear("logs") > 0) {
+  const { storedInReach, takeItems } = await import("../actions/storage");
+  if (spare() < want && storedInReach("logs") > 0) {
     const { makeRoom } = await import("../actions/overflow");
     await makeRoom("take logs for charcoal", ["logs"]);
     await takeItems([{ name: "logs", count: want - Math.max(0, spare()) }], true);

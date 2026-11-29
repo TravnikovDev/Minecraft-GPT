@@ -49,7 +49,9 @@ import { registerLavaReflex } from "./actions/lavaReflex";
 import { registerSuffocationReflex } from "./actions/suffocationReflex";
 import { checkProgress, resetStuckWatch } from "./managers/stuckWatch";
 import { checkLost, resetLostWatch } from "./managers/lostWatch";
-import { needsRecoveryAfterRestart, recordDeath, takeRecoveryPending } from "./actions/recovery";
+import { watchOwnItems } from "./core/ownItems";
+import { resetTrips } from "./actions/goToKnown";
+import { needsRecoveryAfterRestart, noteWhatItKept, recordDeath, takeRecoveryPending } from "./actions/recovery";
 import { BotCommands } from "./commands/types";
 import { autonomyOn, considerNextStep, greetOwner, resetCurriculum } from "./skills/curriculum";
 import { protectShelter, rememberShelterDoor } from "./actions/building";
@@ -84,6 +86,9 @@ let restartRecoveryChecked = false;
 /** Loads plugins and per-connection behavior once a connection first spawns. */
 onConnectionReady((currentBot) => {
   installPlugins(currentBot); // plugins, safe walking rules, dig/place hooks, eating (core/setup)
+
+  // Its own items, written down in this world's memory as they change
+  onConnectionEnd(currentBot, watchOwnItems(currentBot));
 
   // Armor it carries but doesn't wear (crafted, given, or after a restart) goes on
   everyWhileConnected(currentBot, 10_000, autoWearArmor);
@@ -123,6 +128,7 @@ onConnectionReady((currentBot) => {
   resetStuckWatch(); // stuck counters from an old connection don't apply
   everyWhileConnected(currentBot, 5_000, checkProgress); // nudge, replan, give up (managers/stuckWatch)
   resetLostWatch();
+  resetTrips();
   everyWhileConnected(currentBot, 5_000, checkLost); // back to its mine when a mining trip got away from it (managers/lostWatch)
   resetCurriculum(); // milestones set aside on the old connection get another chance
   everyWhileConnected(currentBot, 15_000, considerNextStep); // its own life, when the owner turned it on (skills/curriculum)
@@ -147,7 +153,10 @@ onConnectionReady((currentBot) => {
   registerFaceFix(); // never a hair inside a block face (the server put it back 20 times a second)
   protectShelter(); // its shelter's walls are off limits to walks and collecting from the start
   void import("./skills/mine")
-    .then((m) => m.protectMine()) // and its mine stairs (lazy: skills load commands)
+    .then(async (m) => {
+      await m.protectMine(); // and its mine stairs (lazy: skills load commands)
+      await m.writeDownFloors(); // where each floor is, in this world's memory
+    })
     .catch((error: unknown) => console.error("Couldn't protect my mine stairs:", error));
   void import("./skills/bridge")
     .then((m) => {
@@ -178,7 +187,11 @@ onConnectionReady((currentBot) => {
 // First spawn of each connection and every respawn after death
 on("bot:spawned", () => {
   handleBotRejoin();
-  if (takeRecoveryPending()) void startRecovery(bot);
+  if (takeRecoveryPending()) {
+    void startRecovery(bot);
+    // Its bag as it is now it's back, once the server has sent it
+    setTimeout(() => void noteWhatItKept(), 1000);
+  }
 });
 
 // Recent hits, so a death in the log shows what caused it

@@ -9,7 +9,7 @@ const registry = require(`${ROOT}/node_modules/prismarine-registry`)("1.20.4");
 const Block = require(`${ROOT}/node_modules/prismarine-block`)(registry);
 const { Vec3 } = require(`${ROOT}/node_modules/vec3`);
 
-const utility = await import(`${ROOT}/src/utils/utility.ts`);
+const utility = { ...(await import(`${ROOT}/src/utils/utility.ts`)) };
 mock.module(`${ROOT}/src/utils/utility.ts`, () => ({ ...utility, __actionsDelay: async () => {} }));
 
 // Open space with only these blocks in it
@@ -72,7 +72,7 @@ const fake: any = {
 useFakeBot(fake);
 const persistence = await import(`${ROOT}/src/managers/persistenceManager.ts`);
 const { setOwnPassages } = await import(`${ROOT}/src/core/movements.ts`);
-const overflow = await import(`${ROOT}/src/actions/overflow.ts`);
+const overflow = { ...(await import(`${ROOT}/src/actions/overflow.ts`)) };
 mock.module(`${ROOT}/src/actions/overflow.ts`, () => ({
   ...overflow,
   // Its chest is a walk away
@@ -86,7 +86,10 @@ const { collectBlock, MINE_LEASH } = await import(`${ROOT}/src/actions/collectBl
 const { downInMyMine } = await import(`${ROOT}/src/skills/mine.ts`);
 const itsMine = (): Promise<void> => persistence.addPlace({ kind: "mine", name: "shelter mine", dimension: "overworld", x: 20, y: 60, z: 0, details: { direction: "west", depth: 20, stairs: 21, done: true, endsAt: { x: 0, y: 40, z: 0 }, level: 0, roomsDone: 0 } });
 
-afterAll(() => persistence.updateMemory({ places: [] }));
+afterAll(async () => {
+  await persistence.updateMemory({ places: [] });
+  mock.module(`${ROOT}/src/actions/overflow.ts`, () => ({ ...overflow }));
+});
 beforeEach(async () => {
   useFakeBot(fake);
   // The test files share one memory: only this mine in it

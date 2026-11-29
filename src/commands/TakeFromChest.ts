@@ -30,7 +30,7 @@ export async function execute(args: any): Promise<void> {
     console.error(`Invalid parameters for TakeFromChest.`, parsed.error);
     return;
   }
-  const result = await takeItems(parsed.data.items);
+  const result = await takeItems(parsed.data.items, false, undefined, undefined, true);
   if (!result) {
     reply("I don't know any chest around here.");
     return;

@@ -1,4 +1,5 @@
 import { bot } from "../core/body";
+import { currentDimension } from "./perception";
 import { breakBlockAt, breakBlockAtResult } from "./blockBreaking";
 import { placeBlock, placeBlockResult } from "./blockPlacing";
 import { pickupInTunnel, pickupNearbyItems } from "./pickup";
@@ -498,6 +499,7 @@ export async function digDiagonalTunnel(
 
   if (remember)
     saveMineLocation({
+      dimension: currentDimension(),
       name: tunnelName,
       direction,
       startsAt: startPosition,
@@ -903,6 +905,18 @@ export async function digDiagonalTunnelUp(
 /** Walks to a spot inside a tunnel it just dug (the path is clear, nothing to dig). */
 async function walkTo(pos: Vec3): Promise<void> {
   expectOk(await goTo(new pf.goals.GoalBlock(pos.x, pos.y, pos.z)));
+}
+
+/**
+ * How many columns tunnelTo digs from `from` to `to` (a staircase for the
+ * height, then along the level): what's closest for it, not in a straight
+ * line. Pure.
+ */
+export function tunnelLength(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }): number {
+  const rise = Math.abs(to.y - from.y);
+  const steps = rise >= 2 ? rise : 0;
+  const { x, z } = OFFSETS[directionToward(to.x - from.x, to.z - from.z)];
+  return steps + Math.abs(to.x - from.x - x * steps) + Math.abs(to.z - from.z - z * steps);
 }
 
 /**

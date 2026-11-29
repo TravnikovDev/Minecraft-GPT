@@ -75,8 +75,8 @@ export function markTableUnreachable(p: { x: number; y: number; z: number }): vo
 /** True for a table it couldn't get to a little while ago. */
 export const tableUnreachable = (p: { x: number; y: number; z: number }): boolean => (unreachableTables.get(tableKey(p)) ?? 0) > Date.now();
 
-/** True when it carries a crafting table or one stands within reach of a short walk. */
-export function hasTableAccess(): boolean {
+/** True when it carries a crafting table, one stands within reach of a short walk, or it knows one of its own within `range`. */
+export function hasTableAccess(range = REMEMBERED_TABLE_RANGE): boolean {
   if (carried("crafting_table") > 0) return true;
   const id = bot.registry.blocksByName["crafting_table"]?.id;
   if (id !== undefined && bot.findBlock({ matching: id, maxDistance: TABLE_RANGE, useExtraInfo: (b) => !tableUnreachable(b.position) })) return true;
@@ -85,7 +85,7 @@ export function hasTableAccess(): boolean {
   const dim = currentDimension();
   const here = bot.entity?.position;
   // (not one it couldn't get to lately: the planner would wait on it for ever)
-  return Boolean(here) && getPlaces("crafting_table").some((t) => (t.dimension ?? dim) === dim && !tableUnreachable(t) && here!.distanceTo(new Vec3(t.x, t.y, t.z)) <= REMEMBERED_TABLE_RANGE);
+  return Boolean(here) && getPlaces("crafting_table").some((t) => (t.dimension ?? dim) === dim && !tableUnreachable(t) && here!.distanceTo(new Vec3(t.x, t.y, t.z)) <= range);
 }
 
 /** Its shelter (the room it dug), in this dimension, if it has one. */
@@ -108,10 +108,10 @@ export function hasBed(): boolean {
   return !block || catalog().isBed(block.name); // not loaded: still believed
 }
 
-/** Chests it knows within `radius` of a spot (its shelter). */
+/** Chest blocks it knows within `radius` of a spot (its shelter): a double chest is two. */
 export function chestsNear(spot: { x: number; y: number; z: number }, radius = 16): number {
   const dim = currentDimension();
-  return loadChests().filter((c) => c.dimension === dim && Math.hypot(c.x - spot.x, c.y - spot.y, c.z - spot.z) <= radius).length;
+  return loadChests().filter((c) => c.dimension === dim && Math.hypot(c.x - spot.x, c.y - spot.y, c.z - spot.z) <= radius).reduce((n, c) => n + (c.half ? 2 : 1), 0);
 }
 
 /** Wool of one colour it carries the most of: [colour, count]. */

@@ -20,6 +20,9 @@ const MAX_DEPTH = 6;
 const DEMOTED_FOR_MS = 60_000;
 const FAILS_BEFORE_DEMOTION = 2;
 const failsInARow = new Map<string, number>();
+// How many tries at a material in a row came to nothing near by (for `last`)
+const triesFailed = new Map<string, number>();
+const TRIES_BEFORE_LAST = 2;
 
 /** A way to get a raw material. */
 export type Source = {
@@ -32,6 +35,13 @@ export type Source = {
   run: (material: string, count: number) => Promise<ActionResult>;
   /** It collects from the world (trees, stone, ores, animals): those get the margin; making things (smelting) doesn't. */
   collects?: boolean;
+  /**
+   * A last resort (a long trip): used only for what nothing nearer gets, or
+   * what its nearer ways really failed at (not a wait: night, hurt, its mine
+   * not ready) in two tries at it; never for something it can make or
+   * collect near by.
+   */
+  last?: boolean;
 };
 
 /** What acquire works with: the live game by default, a fake in tests. */
@@ -71,6 +81,30 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
   // (game test: mining refused, it was hurt, and it said "I don't know how
   // to get raw iron block")
   let lastFailure: ActionResult | null = null;
+  // The last resort for a material, when its nearer ways are out of it
+  const counted = new Set<string>();
+  const lastResort = (material: string): Source | undefined => {
+    const far = world.sources.find((s) => s.last && s.gets(material) && !demoted(s, material));
+    if (!far || !world.sources.some((s) => !s.last && s.gets(material))) return far;
+    if (!lastFailure || lastFailure.ok || isWaiting(lastFailure)) return undefined;
+    if (!counted.has(material)) triesFailed.set(material, (triesFailed.get(material) ?? 0) + 1);
+    counted.add(material);
+    return (triesFailed.get(material) ?? 0) >= TRIES_BEFORE_LAST ? far : undefined;
+  };
+  // It can't be made or collected: the item itself out of its last resort
+  const orElse = async (result: ActionResult): Promise<ActionResult> => {
+    const failed = lastFailure && !lastFailure.ok ? lastFailure : null;
+    if (depth > 0 || result.ok || isCommandCancelled() || isWaiting(result) || (failed && isWaiting(failed))) return result;
+    const far = world.sources.find((s) => s.last && s.gets(item) && !demoted(s, item));
+    if (!far) return result;
+    const tries = (triesFailed.get(`made ${item}`) ?? 0) + 1;
+    triesFailed.set(`made ${item}`, tries);
+    if (failed && tries < TRIES_BEFORE_LAST) return result;
+    await far.run(item, count - world.have(item));
+    if (world.have(item) < count) return result;
+    triesFailed.delete(`made ${item}`);
+    return ok();
+  };
   for (let round = 0, stalled = 0; stalled < MAX_ROUNDS && round < MAX_ROUNDS * 4; round++) {
     if (isCommandCancelled()) return fail("aborted", "stopped");
     const have = world.have(item);
@@ -91,7 +125,7 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
     // A raw material itself (logs, cobblestone, wool, coal): straight from
     // its source, not through some recipe for it (wool from string, coal
     // from a coal block) unless that recipe can be made right now
-    const direct = world.sources.find((s) => s.gets(item) && !demoted(s, item));
+    const direct = world.sources.find((s) => !s.last && s.gets(item) && !demoted(s, item));
     let raw = direct && plan.missing.length > 0 ? [{ name: item, count: want }] : plan.missing;
     console.log(`Getting ${want} ${item} (round ${round + 1}): ${raw.length ? `missing ${raw.map((m) => `${m.count} ${m.name}`).join(", ")}` : "crafting it"}.`);
 
@@ -106,8 +140,8 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
     }
 
     for (const m of raw) {
-      const source = world.sources.find((s) => s.gets(m.name) && !demoted(s, m.name));
-      if (!source) return lastFailure ?? fail("missing_items", `I don't know how to get ${m.name.replace(/_/g, " ")}`);
+      const source = world.sources.find((s) => !s.last && s.gets(m.name) && !demoted(s, m.name)) ?? lastResort(m.name);
+      if (!source) return orElse(lastFailure ?? fail("missing_items", `I don't know how to get ${m.name.replace(/_/g, " ")}`));
       for (const need of source.needs?.(m.name, m.count) ?? []) {
         if (world.have(need.item) >= need.count) continue;
         const got = await acquire(need.item, need.count, world, depth + 1);
@@ -119,6 +153,7 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
       const key = `${source.name}:${m.name}`;
       if (result.ok) {
         failsInARow.delete(key);
+        triesFailed.delete(m.name);
       } else {
         // What it came short of goes with the failure (its failures are
         // counted by that item too, whatever was being made)
@@ -139,16 +174,20 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
   if (world.have(item) >= count) return ok();
   if (lastFailure && !lastFailure.ok && isMineTrouble(lastFailure)) return lastFailure;
   const short = lastFailure && !lastFailure.ok ? lastFailure.item : undefined;
-  return fail("missing_items", `couldn't get ${count} ${item.replace(/_/g, " ")}`, short ?? item);
+  return orElse(fail("missing_items", `couldn't get ${count} ${item.replace(/_/g, " ")}`, short ?? item));
 }
+
+/** A failure that's only a wait (night, hurt, its mine not ready): no reason for a long trip. */
+const isWaiting = (result: ActionResult): boolean => !result.ok && (isMineTrouble(result) || result.reason === "refused");
 
 /** Set aside for this material only: no coal ore around says nothing about iron. */
 function demoted(source: Source, material: string): boolean {
   return (demotedUntil.get(`${source.name}:${material}`) ?? 0) > Date.now();
 }
 
-/** Forgets which sources failed (tests, a new day). */
-export function clearDemotions(): void {
+/** Forgets which sources failed lately (an order tries them all again); `all`: how many tries came to nothing too. */
+export function clearDemotions(all = false): void {
   demotedUntil.clear();
   failsInARow.clear();
+  if (all) triesFailed.clear();
 }

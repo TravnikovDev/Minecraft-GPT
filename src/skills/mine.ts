@@ -17,13 +17,14 @@ import { isNatural, protectCells, setNoDig, setOwnPassages, whileGathering } fro
 import { goTo, withinReach } from "../core/primitives";
 import { plannedInMine, setKeptOpen } from "../core/keptOpen";
 import { pathing } from "../core/plugins";
-import { describeFailure, fail, isMineTrouble, ok, wasStopped, type ActionResult } from "../core/result";
+import { ActionError, describeFailure, explain, fail, isMineTrouble, ok, wasStopped, type ActionResult } from "../core/result";
 import { currentSignal, isCommandCancelled } from "../core/commandContext";
-import { shutUnderground } from "../core/underRock";
+import { LONG_WAY_OUT, shutUnderground, wayToOpenSky } from "../core/underRock";
 import { chatter, report } from "../core/narrator";
+import { loadChests } from "../core/session";
 import { addPlace, getPlaces } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
-import { digDiagonalTunnel, digStraightTunnel, ensureBlock, tunnelColumns, tunnelStopReason, type ColumnHooks, type DirectionType } from "../actions/digging";
+import { digDiagonalTunnel, digStraightTunnel, ensureBlock, tunnelColumns, tunnelLength, tunnelStopReason, type ColumnHooks, type DirectionType } from "../actions/digging";
 import { collectBlock, MINE_LEASH } from "../actions/collectBlock";
 import { shelterSlots } from "../actions/building";
 import { foodPoints, shelter, TIER, toolTier } from "./capabilities";
@@ -357,44 +358,148 @@ export async function upFromTheMine(): Promise<void> {
   await climbMineStairs();
 }
 
+/** A floor's room or a sleeve it dug: its cell that's closest to dig to, and how many blocks of tunnel that is. */
+export type MineArea = { cell: Vec3; area: string; length: number };
+
 /**
- * Up its mine's stairs from down in its mine: to the nearest step, then up
- * them to the top (the shelter's back door). True when it got to the top.
- * Game test: walking home from 35 blocks down the pathfinder dug straight up
- * through the rock to under the shelter, then a new way to the surface
- * beside its entrance stairs, instead of taking the stairs it had dug.
+ * The places of its mine it can dig its way to, the least digging first: for
+ * each floor's room and each sleeve it dug, the cell that's closest to dig
+ * to. By its record, so wherever it is and whether they're loaded or not;
+ * never a sleeve that's only planned, a pokehole, or where something stands
+ * (`free`: what's loaded and can't be stood in isn't). Pure over `free`.
  */
+export function areasByDigging(rec: MineRecord, from: Pos, free: (c: Vec3) => boolean = () => true): MineArea[] {
+  const out: MineArea[] = [];
+  const closest = (cells: Vec3[], area: string): void => {
+    let best: MineArea | null = null;
+    for (const cell of cells) {
+      const length = tunnelLength(from, cell);
+      if ((best === null || length < best.length) && free(cell)) best = { cell, area, length };
+    }
+    if (best) out.push(best);
+  };
+  for (const level of dugRooms(rec)) {
+    const hub = stepAt(rec.start, rec.direction, hubStep(level), rec.turns);
+    const arrive = dirAt(rec.direction, hubStep(level), rec.turns);
+    const taken = new Set([floorTableSpot(hub, arrive), floorFurnaceSpot(hub, arrive)].map((c) => c.toString()));
+    const room = ROOM_CELLS.map(([a, b]) => hub.plus(STEP[RIGHT[arrive]].scaled(a)).plus(STEP[arrive].scaled(b)));
+    closest(room.filter((c) => !taken.has(c.toString())), `the ${floorName(level)}'s room`);
+    const dug = sleevesKnown(rec, level) ?? NO_SLEEVES;
+    for (const arm of ARMS) {
+      const base = sleeveBase(hub, arrive, arm);
+      const way = STEP[armDirection(arm, arrive)];
+      closest(Array.from({ length: dug[arm] }, (_, k) => base.plus(way.scaled(k + 1))), `the ${floorName(level)}'s ${arm} sleeve`);
+    }
+  }
+  return out.sort((a, b) => a.length - b.length);
+}
+
+// Areas of its mine it tries to dig to in one go (water, lava or something
+// built can be in the way of the closest)
+const AREAS_TRIED = 3;
+
 /**
- * From deep under ground away from its mine (a cave it died in or wandered
- * into): to the nearest cell of its mine (its stairs or a floor's tunnels),
- * walking if it can, else a tunnel dug to it (diagonally up or down to its
- * level first, then straight), so home is then up its own stairs, never a
- * shaft dug up toward the shelter. True when it's in its mine.
+ * Trapped under ground off its mine (a cave it fell into, or where a task
+ * cut it off): to the closest part of it, a floor's room or a sleeve it dug,
+ * walking if it can, else digging its way there, however far; then the
+ * tunnel it dug is closed behind it. Home is up its own stairs from there,
+ * never a way of its own. Out in the open, or where it can walk out: in by
+ * its door, never a tunnel in from outside. True when it's in its mine (or
+ * its shelter).
  */
 export async function backToMyMine(): Promise<boolean> {
   const rec = mineRecord();
   if (!rec || rec.stairs < 2 || !bot.entity) return false;
-  // The ordinary way home (never back here: it's asked not to come by the mine)
-  const home = async (): Promise<boolean> => (await (await import("../actions/building")).walkIntoShelter(true)).ok;
   const here = bot.entity.position;
-  // Out in the open, or a walk away from it: in by its door and down its
-  // stairs, never a tunnel in from outside
   const place = minePlace(here);
-  if (place?.where === "out") return home();
-  const { walk } = mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom);
-  const open = (c: Vec3): boolean => bot.blockAt(c)?.boundingBox === "empty" && bot.blockAt(c.offset(0, -1, 0))?.boundingBox === "block";
-  // A floor's room or tunnel first (its stairs' walls are kept: a tunnel stops at them)
-  const nearest = (cells: Vec3[]): Vec3 | null => cells.filter(open).sort((a, b) => a.distanceTo(here) - b.distanceTo(here))[0] ?? null;
-  const target = nearest(floorsAsDug(rec)) ?? nearest(walk);
-  if (!target) return false;
-  console.log(`Mine: far from my mine at ${here.floored()}; to its nearest tunnel at ${target}, then up its stairs.`);
-  const walked = await pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalNear(target.x, target.y, target.z, 1)));
-  if (walked.ok) return true;
+  if (place && place.where !== "out" && place.off <= BY_MY_MINE) return true;
+  if (!isTrapped(here)) return (await (await import("../actions/building")).walkIntoShelter(true)).ok;
+  const tried = new Set<string>();
+  const closest = (): MineArea | undefined => areasToDigTo(rec).find((a) => !tried.has(a.area));
+  const first = closest();
+  if (!first) return false;
+  console.log(`Mine: off my mine at ${here.floored()}; to its closest part, ${first.area} at ${first.cell} (${first.length} blocks to dig).`);
+  // A walk only to what's loaded: to anything else it'd be a search for nothing
+  if (bot.blockAt(first.cell) !== null) {
+    const walked = await pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalNear(first.cell.x, first.cell.y, first.cell.z, 1)));
+    if (walked.ok) return true;
+  }
   if (isCommandCancelled()) return false;
-  // Only from close by: a long tunnel through the rock is no way back
-  if (place && place.off > REGAIN_RANGE) return home();
+  if (toolTier("pickaxe") < TIER.wooden) await fromBag("stone_pickaxe");
+  // Where it got to, another part may be the closest; one it couldn't dig
+  // to (water, lava or something built in the way) isn't tried again now
+  for (let to = closest(); to && tried.size < AREAS_TRIED && !isCommandCancelled(); to = closest()) {
+    if (tried.size > 0) console.log(`Mine: something's in the way; to the next closest, ${to.area} at ${to.cell} (${to.length} blocks to dig).`);
+    tried.add(to.area);
+    if (await dugTo(to)) {
+      await closeBehind(to.cell);
+      return !isCommandCancelled();
+    }
+  }
+  return false;
+}
+
+/** The parts of its mine it can dig to from where it stands, the least digging first. */
+function areasToDigTo(rec: MineRecord): MineArea[] {
+  const here = bot.entity.position.floored();
+  const open = (c: Vec3): boolean => bot.blockAt(c)?.boundingBox === "empty" && bot.blockAt(c.offset(0, -1, 0))?.boundingBox === "block";
+  // Loaded, it must be one it can stand in; not loaded, its record says so
+  const areas = areasByDigging(rec, here, (c) => bot.blockAt(c) === null || open(c));
+  if (areas.length > 0) return areas;
+  // No floor dug yet: its stairs (else never: their walls are kept, and a
+  // tunnel stops at them)
+  const stair = mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom)
+    .walk.filter(open)
+    .sort((a, b) => tunnelLength(here, a) - tunnelLength(here, b))[0];
+  return stair ? [{ cell: stair, area: "my stairs", length: tunnelLength(here, stair) }] : [];
+}
+
+/** Digs its way to a part of its mine; a walk in its own tunnel that fails ends it, like anything in the way. */
+async function dugTo(to: MineArea): Promise<boolean> {
   const { tunnelTo } = await import("../actions/digging");
-  return tunnelTo(target, "my mine");
+  try {
+    return await tunnelTo(to.cell, to.area.replace(/^the /, ""));
+  } catch (error) {
+    if (!(error instanceof ActionError)) throw error;
+    console.log(`Mine: digging to ${to.area} ended: ${explain(error)}.`);
+    return false;
+  }
+}
+
+// How far round where its tunnel came in its mine is closed again: a
+// staircase down into a sleeve opens its roof for a few blocks
+const CLOSE_BEHIND = 5;
+
+/**
+ * In from the tunnel it dug to `cell` of its mine, and where it came in
+ * closed behind it, like any opening into a cave: the cave it was in stays
+ * out of its mine.
+ */
+async function closeBehind(cell: Vec3): Promise<void> {
+  if (isCommandCancelled()) return;
+  if (!(await pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalBlock(cell.x, cell.y, cell.z)))).ok) return;
+  const rec = mineRecord();
+  if (!rec) return;
+  const own = ownCellsForRooms(rec);
+  const near = mineSpace(rec).filter((c) => c.distanceTo(cell) <= CLOSE_BEHIND);
+  const open = (p: Pos): boolean => {
+    const b = bot.blockAt(new Vec3(p.x, p.y, p.z));
+    return b !== null && b.boundingBox === "empty" && !/water|lava|torch/.test(b.name);
+  };
+  const holes = bigCaveOpenings(caveOpenings(near, own, open), own);
+  if (holes.length === 0 || tooManyOpenings(holes.length, `where I dug back into my mine at ${cell}`, PLUGS_AT_ONCE)) return;
+  await plugCave(holes, `where I dug back into my mine at ${cell}`);
+}
+
+/**
+ * True when `p` is under ground off its mine with no way to walk out. Far
+ * from its stairs a long walk out counts as one too (a big cave, the tunnel
+ * it dug down to a stronghold): no tunnel home across the world from those.
+ */
+export function isTrapped(p: Vec3): boolean {
+  const at = minePlace(p);
+  if (at?.where !== "under" || at.off <= BY_MY_MINE) return false;
+  return byMyStairs(p) || !wayToOpenSky(p, undefined, LONG_WAY_OUT.steps, LONG_WAY_OUT.cells);
 }
 
 /** True when `p` is down by its mine's stairs (within reach of its tunnels), where home is only up those stairs. */
@@ -510,12 +615,23 @@ export async function backToMyStairs(): Promise<ActionResult> {
   return i === null ? ok() : goToStep(stepAt(rec.start, rec.direction, i, rec.turns));
 }
 
+/**
+ * Up its mine's stairs from down in its mine: to the nearest step, then up
+ * them to the top (the shelter's back door). True when it got to the top.
+ * A plain walk home from deep down digs straight up through the rock instead
+ * of taking the stairs.
+ */
 export async function climbMineStairs(): Promise<boolean> {
   const rec = mineRecord();
   if (!rec || rec.stairs < 2) return false;
-  const here = bot.entity.position;
+  let here = bot.entity.position;
   // Only from down in its mine, near it (never from out in the open, however low)
   if (here.y > rec.start.y - 3 || minePlace(here)?.where === "out") return false;
+  // Off its mine (trapped in a cave): to its closest part first
+  if (isTrapped(here)) {
+    if (!(await backToMyMine())) return false;
+    here = bot.entity.position;
+  }
   // On one of its floors (in its tunnels), the way to the stairs is that
   // floor's room, along its own tunnels (owner: from a sleeve's far end
   // under the shelter it took the nearest step in a straight line, 30
@@ -556,6 +672,10 @@ export async function climbMineStairs(): Promise<boolean> {
     if (!onMyStairs() && step.y - feet.y >= 2) {
       if (!dugUp) {
         dugUp = true;
+        if (isTrapped(feet)) {
+          if (await backToMyMine()) continue;
+          return false;
+        }
         const target = tunnelCellAbove(rec, walk, feet) ?? step;
         console.log(`Mine: fallen below my tunnels at ${feet.floored()}; digging a staircase up to ${target}.`);
         const { tunnelTo } = await import("../actions/digging");
@@ -2759,13 +2879,13 @@ async function fillFromChests(want: number, near: boolean): Promise<void> {
   const rec = mineRecord();
   const holds = (c: Record<string, number>): boolean => CHEST_FILL.some((n) => (c[n] ?? 0) > 0);
   const atHome = (p: Pos): boolean => rec !== null && p.y > rec.start.y - 3;
-  if (!near && !upTop(rec) && ownChestsWith(holds).some(atHome)) {
+  if (!near && !upTop(rec) && ownChestsWith(holds).some((p) => atHome(p) && Math.hypot(p.x - rec!.start.x, p.z - rec!.start.z) <= 64)) {
     if (!(await climbMineStairs())) return;
     if (isCommandCancelled()) return;
   }
   const used: Vec3[] = [];
   for (let i = 0; i < MAX_LOAD_CHESTS && blocksCarried() < want && !isCommandCancelled(); i++) {
-    const chest = await chooseChest(holds, true, used);
+    const chest = await chooseChest(holds, true, used, { within: LOAD_TRIP, go: !near });
     if (!chest) return;
     const isNear = atHome(chest.position) ? upTop(rec) : chest.position.distanceTo(bot.entity.position) <= CHEST_ON_THE_WAY;
     if (near && !isNear) return;
@@ -2779,6 +2899,8 @@ async function fillFromChests(want: number, near: boolean): Promise<void> {
     if (blocksCarried() > before) console.log(`Mine: took ${blocksCarried() - before} blocks from my chest at ${chest.position} to build with.`);
   }
 }
+// How far off it goes to its chests for blocks to build with
+const LOAD_TRIP = 256;
 // What it takes out of its chests to build with
 const CHEST_FILL = ["cobblestone", "cobbled_deepslate"];
 
@@ -2858,9 +2980,53 @@ async function saveMine(start: Pos, direction: DirectionType, stairs: number, br
     name: MINE_NAME,
     dimension: currentDimension(),
     ...start,
-    details: { direction, depth: firstFloorAt, stairs, done: bottom !== null, endsAt: { x: endsAt.x, y: endsAt.y, z: endsAt.z }, branches, ...keep },
+    details: {
+      direction, depth: firstFloorAt, stairs, done: bottom !== null, endsAt: { x: endsAt.x, y: endsAt.y, z: endsAt.z }, branches, ...keep,
+      // Where each floor is and what's on it, for anything that reads its memory
+      floors: floorNotesOf({ start, direction, stairs, branches, bottom, ...keep }),
+    },
   });
   protectMine();
+}
+
+/** A floor of its mine, as it's written down: its room (the stairs' end), what stands in it, and how far its sleeves go. */
+export type FloorNote = { floor: number; name: string; room: Pos; table?: Pos; furnace?: Pos; chest?: Pos; sleeves: Record<ArmName, number> | null; dimension?: string };
+
+// What stands within this of a floor's room belongs to it
+const IN_ROOM = 5;
+
+/** Its mine's floors with where everything on them is, from its record and the places it knows. */
+export function floorNotesOf(rec: MineRecord): FloorNote[] {
+  const dim = currentDimension();
+  return dugRooms(rec).map((level) => {
+    const hub = stepAt(rec.start, rec.direction, hubStep(level), rec.turns);
+    const near = (p: Pos & { dimension?: string }): boolean => (p.dimension ?? dim) === dim && Math.abs(p.y - hub.y) <= 2 && Math.hypot(p.x - hub.x, p.z - hub.z) <= IN_ROOM;
+    const pos = (p: Pos | undefined): Pos | undefined => (p ? { x: p.x, y: p.y, z: p.z } : undefined);
+    const table = pos(getPlaces("crafting_table").find(near));
+    const furnace = pos(getPlaces("furnace").find(near));
+    const chest = pos(loadChests().find(near));
+    return { floor: level + 1, name: floorName(level), room: { x: hub.x, y: hub.y, z: hub.z }, ...(table ? { table } : {}), ...(furnace ? { furnace } : {}), ...(chest ? { chest } : {}), sleeves: sleevesKnown(rec, level) };
+  });
+}
+
+/** The floors of its mine in this dimension as they are now (none without one). */
+const floorsHere = (): FloorNote[] => {
+  const rec = mineRecord();
+  return rec ? floorNotesOf(rec) : [];
+};
+
+/** The floors of its mines: the one here as it is now, one in another dimension as written down there. */
+export const floorNotes = (): FloorNote[] => [
+  ...floorsHere(),
+  ...getPlaces("mine")
+    .filter((m) => m.name === MINE_NAME && m.dimension !== currentDimension())
+    .flatMap((m) => ((m.details?.["floors"] as FloorNote[] | undefined) ?? []).map((f) => ({ ...f, dimension: m.dimension }))),
+];
+
+/** Its floors written down again when what's on them has changed (a chest put in, a floor from before they were kept). */
+export async function writeDownFloors(): Promise<void> {
+  const saved = getPlaces("mine").find((m) => m.name === MINE_NAME && m.dimension === currentDimension())?.details?.["floors"];
+  if (mineRecord() && JSON.stringify(saved) !== JSON.stringify(floorsHere())) await patchMine(() => ({}));
 }
 
 /** Its mine under the shelter, once the stairs are dug: the bottom, the direction and branches done. */
@@ -3151,13 +3317,13 @@ export async function makeStairBlocks(): Promise<void> {
   if (!rec?.bottom) return;
   const want = stairsToMake(unpavedSteps().length);
   if (want === 0 || carried(["cobblestone_stairs"]) >= want) return;
-  const { storedNear, takeItems } = await import("../actions/storage");
+  const { storedInReach, takeItems } = await import("../actions/storage");
   // Ones it has stored already first
-  if (storedNear("cobblestone_stairs", 32) > 0) await takeItems([{ name: "cobblestone_stairs", count: want - carried(["cobblestone_stairs"]) }], true);
+  if (storedInReach("cobblestone_stairs") > 0) await takeItems([{ name: "cobblestone_stairs", count: want - carried(["cobblestone_stairs"]) }], true);
   if (carried(["cobblestone_stairs"]) >= want) return;
   const cobble = Math.ceil((want - carried(["cobblestone_stairs"])) / 4) * 6;
   // Once 200 have piled up (owner), and its building stock stays
-  const owned = carried(["cobblestone"]) + storedNear("cobblestone", 32);
+  const owned = carried(["cobblestone"]) + storedInReach("cobblestone");
   if (owned < 200 || owned < cobble + 32) return;
   if (carried(["cobblestone"]) < cobble + 32) await takeItems([{ name: "cobblestone", count: cobble }], true);
   const { acquire } = await import("./acquire");
@@ -3603,7 +3769,9 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
     // Its crafting table, furnace, chest and sign in its room
     if (Date.now() >= (furnishNext.get(level) ?? 0)) {
       furnishNext.set(level, Infinity);
-      if (!(await furnishFloor(hub, arrive, level))) furnishNext.set(level, isCommandCancelled() ? 0 : Date.now() + FURNISH_AGAIN_MS); // cut off: on the next pass
+      const furnished = await furnishFloor(hub, arrive, level);
+      await writeDownFloors();
+      if (!furnished) furnishNext.set(level, isCommandCancelled() ? 0 : Date.now() + FURNISH_AGAIN_MS); // cut off: on the next pass
       // The small air pockets beside the room stay open; their ore is mined
       const recRoom = mineRecord();
       if (recRoom) {
@@ -3875,7 +4043,7 @@ async function furnishFloor(hub: Vec3, arrive: DirectionType, level: number): Pr
     const placed = await plannedInMine(() => placeBlockResult(item, spot.x, spot.y, spot.z, "bottom"));
     if (!placed.ok) continue;
     const { saveCraftingTableLocation, saveFurnaceLocation } = await import("../managers/persistenceManager");
-    await (item === "crafting_table" ? saveCraftingTableLocation(spot) : saveFurnaceLocation(spot));
+    await (item === "crafting_table" ? saveCraftingTableLocation(spot, currentDimension()) : saveFurnaceLocation(spot, currentDimension()));
     put.push(item === "crafting_table" ? "a crafting table" : "a furnace");
   }
   // The chest: in a niche dug into the room's wall (a chest won't open under
@@ -3912,8 +4080,8 @@ async function placeFloorChest(spot: Vec3): Promise<boolean> {
   }
   const placed = bot.blockAt(spot);
   if (placed?.name !== "chest") return false;
-  const { rememberChest } = await import("../core/session");
-  await rememberChest({ x: spot.x, y: spot.y, z: spot.z, dimension: (bot.game as { dimension?: string }).dimension ?? "overworld", contents: {}, seenAt: Date.now(), own: true });
+  const { noteChest } = await import("../actions/storage");
+  await noteChest(placed, "placed");
   return true;
 }
 

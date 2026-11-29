@@ -12,7 +12,8 @@ import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
 import { depositInto, withdrawFrom } from "../core/containers";
 import { fail, ok } from "../core/result";
-import { loadChests } from "../core/session";
+import { loadChests, type KnownChest } from "../core/session";
+import { currentDimension } from "../actions/perception";
 import type { Role } from "./role";
 import type { Shift } from "./guard";
 
@@ -78,10 +79,13 @@ export function distinctContainers<T extends { x: number; y: number; z: number; 
   return kept;
 }
 
+/** The chests it knows in the dimension it's in. */
+const chestsHere = (): KnownChest[] => loadChests().filter((c) => c.dimension === currentDimension());
+
 /** The chests (one per container) around its post that it knows. */
 function chestsAround(role: Role): { block: Block; key: string }[] {
   const centre = role.anchor ?? bot.entity.position;
-  const near = loadChests().filter((c) => new Vec3(c.x, c.y, c.z).distanceTo(new Vec3(centre.x, centre.y, centre.z)) <= role.radius);
+  const near = chestsHere().filter((c) => new Vec3(c.x, c.y, c.z).distanceTo(new Vec3(centre.x, centre.y, centre.z)) <= role.radius);
   const blocks = near.map((c) => bot.blockAt(new Vec3(c.x, c.y, c.z))).filter((b): b is Block => b !== null && /chest|barrel/.test(b.name));
   const typed = blocks.map((b) => ({ x: b.position.x, y: b.position.y, z: b.position.z, double: b.name.includes("chest") && String(b.getProperties()["type"] ?? "single") !== "single", block: b }));
   return distinctContainers(typed).map((t) => ({ block: t.block, key: keyOf(t.block.position) }));
@@ -91,7 +95,7 @@ function chestsAround(role: Role): { block: Block; key: string }[] {
 export function haulHasWork(role: Role): boolean {
   const chests = chestsAround(role);
   if (chests.length < 2) return false;
-  const known = new Map(loadChests().map((c) => [keyOf(c), c.contents ?? {}]));
+  const known = new Map(chestsHere().map((c) => [keyOf(c), c.contents ?? {}]));
   return sortPlan(chests.map((c) => ({ key: c.key, contents: known.get(c.key) ?? {} }))).moves.length > 0;
 }
 
