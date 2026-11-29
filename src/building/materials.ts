@@ -95,12 +95,15 @@ type Registry = { recipes: Record<number, RegistryRecipe[]>; itemsByName: Record
 
 /**
  * The game's recipes as RecipeOf. Planks are cut from their own wood's logs;
- * "planks" (of any kind) from `wood`'s, the wood there's most of.
+ * "planks" (of any kind) from `wood`'s, the wood there's most of. Carpets
+ * are made of wool of their own colour.
  */
 export function recipesOf(registry: Registry, wood: string): RecipeOf {
   return (item) => {
     if (item === "planks") return { makes: 4, takes: { [`${wood}_log`]: 1 } };
     if (item.endsWith("_planks")) return { makes: 4, takes: { [item.replace(/_planks$/, "_log")]: 1 } };
+    // (the game's first one for a white one dyes 8 others)
+    if (item.endsWith("_carpet") && registry.itemsByName[item]) return { makes: 3, takes: { [item.replace(/_carpet$/, "_wool")]: 2 } };
     const id = registry.itemsByName[item]?.id;
     const recipe = id === undefined ? undefined : registry.recipes[id]?.[0];
     if (!recipe) return null;

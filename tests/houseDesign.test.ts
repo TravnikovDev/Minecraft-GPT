@@ -237,6 +237,12 @@ test("it's only in when it's the right way round; any bed will do", () => {
 // --- Materials ---
 
 const recipeOf = M.recipesOf(registry, "acacia");
+
+test("carpets are made of wool of their own colour, never by dyeing others", () => {
+  expect(recipeOf("white_carpet")).toEqual({ makes: 3, takes: { white_wool: 2 } });
+  expect([...M.billFor(new Map([["white_carpet", 7]]), recipeOf, new Map()).raw]).toEqual([["white_wool", 6]]);
+  expect(recipeOf("no_such_carpet")).toBeNull();
+});
 const bill = (wanted: Record<string, number>, stock: Record<string, number> = {}): any => M.billFor(new Map(Object.entries(wanted)), recipeOf, new Map(Object.entries(stock)));
 const obj = (m: Map<string, number>): object => Object.fromEntries(m);
 
