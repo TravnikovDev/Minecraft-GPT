@@ -19,16 +19,23 @@ import { pathing } from "../core/plugins";
 
 // Give up after this many failed attempts in a row to find or reach a tree
 const MAX_FAILED_ATTEMPTS = 5;
+// Never a trip for a few logs: at least what 2 or 3 medium trees give
+const LEAST_LOGS = 15;
+// Rounds of a tree's logs that are still up
+const ROUNDS = 3;
+// How far under a half-cut top the ground is looked for
+const MOST_UNDER = 16;
 
 /**
- * Gather wood blocks nearby to collect logs.
- * @param num The number of wood logs to gather.
+ * Gather wood blocks nearby to collect logs: whole trees, and never just a
+ * few logs (LEAST_LOGS).
+ * @param asked The number of wood logs that are needed.
  * @param maxDistance The maximum distance to search for wood blocks.
  * @param only Just this kind of log ("acacia_log"), for something built of it.
- * @returns Whether the wood gathering was successful.
+ * @returns Whether it got as many as are needed.
  */
 export async function gatherWood(
-  num: number,
+  asked: number,
   maxDistance = 64,
   only: string | null = null
 ): Promise<boolean> {
@@ -41,6 +48,7 @@ export async function gatherWood(
     console.log(`No wood gathering from under ground (at ${bot.entity.position.floored()}).`);
     return false;
   }
+  const num = Math.max(asked, LEAST_LOGS);
   console.log(`Gathering wood... I need to collect ${num} logs.`);
   bot.chat(`Gathering wood... I need to collect ${num} logs.`);
   // Up a tree (spawned on top of one): chop down the trunk under it first,
@@ -70,7 +78,8 @@ export async function gatherWood(
       }
       if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
         const collected = logsCount - startingLogs;
-        console.log(`Giving up on wood after ${failedAttempts} failed attempts.`);
+        console.log(`Giving up on wood after ${failedAttempts} failed attempts (${collected} of ${num} logs, ${asked} needed).`);
+        if (collected >= asked) return true;
         // Say what really happened: trees it couldn't get to are not "no trees"
         bot.chat(
           collected > 0
@@ -115,7 +124,8 @@ export async function gatherWood(
       }
 
       // Dry ground beside the trunk to stand on: digging in water is 5 times slower
-      const base = seen[0]?.position ?? woodBlock.position;
+      // (a half-cut top: from the ground under it)
+      const base = groundUnder(seen[0]?.position ?? woodBlock.position, (p: Vec3) => bot.blockAt(p));
       const stand = dryStandSpot(base, bot.entity.position, (p: Vec3) => bot.blockAt(p));
       if (!stand && !wetOk) {
         for (const log of seen) wet.add(log.position.toString());
@@ -125,7 +135,7 @@ export async function gatherWood(
       const destinationReached = await overGround(async () =>
         stand
           ? (await goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z))).ok
-          : await goToPosition(woodBlock.position.x, woodBlock.position.y, woodBlock.position.z, 2)
+          : await goToPosition(base.x, base.y, base.z, 2)
       );
 
       if (!destinationReached) {
@@ -155,6 +165,7 @@ export async function gatherWood(
         // Off the pillar it built to reach the top, and its scaffolding gone,
         // before moving on (otherwise it bridges from tree to tree)
         await takeDownScaffolding();
+        for (const log of stillUp(aTree)) unreachable.add(log.position.toString()); // not again this time
         rememberFelledTree(stumps, woodBlock.name); // back for the saplings once the leaves fall
         await overGround(() => pickupNearbyItems(bot));
         const newCount = logsNow();
@@ -326,23 +337,39 @@ export async function fellTree(trunk: Block[]): Promise<boolean> {
         // The block under its feet (each break waits for the server; it drops onto the next)
         await breakBlockAt(p.x, p.y, p.z);
       }
-      return true;
-    }
-    console.log(`Couldn't get up beside the ${trunk[0]!.name}'s crown at ${trunk[0]!.position}; from the bottom instead.`);
+    } else console.log(`Couldn't get up beside the ${trunk[0]!.name}'s crown at ${trunk[0]!.position}; from the bottom instead.`);
   }
+  if (isCommandCancelled()) return false;
   // A giant 2x2 trunk (jungle, dark oak, big spruce): only what it can reach
   // from the ground (game test: pillaring up a giant jungle tree for 2 logs,
   // it went round in circles placing and breaking one block for minutes)
   const wide = isGiant(trunk);
   const reach = trunk[0]!.position.y + 4;
   if (wide) console.log(`A giant ${trunk[0]!.name.replace(/_/g, " ")} tree: cutting what I can reach from the ground.`);
-  for (const aLog of trunk) {
-    if (isCommandCancelled()) return false;
-    if (wide && aLog.position.y > reach) continue;
-    // Log after log, like a player (each break already waits for the server)
-    await breakBlockAt(aLog.position.x, aLog.position.y, aLog.position.z);
-  }
+  // Every log of it, branches too: with one left up its leaves stay, a roof
+  // that mobs appear under. One that was out of reach may not be once the
+  // rest is down
+  const left = (): Block[] => stillUp(trunk).filter((l) => !wide || l.position.y <= reach);
+  for (let round = 0; round < ROUNDS && left().length > 0; round++)
+    for (const aLog of left()) {
+      if (isCommandCancelled()) return false;
+      // Log after log, like a player (each break already waits for the server)
+      await breakBlockAt(aLog.position.x, aLog.position.y, aLog.position.z);
+    }
+  if (left().length > 0) console.log(`Trees: ${left().length} logs of the ${trunk[0]!.name} at ${trunk[0]!.position} are still up: ${left().map((l) => l.position).join("; ")}.`);
   return true;
+}
+
+/** A tree's logs that are still there. */
+const stillUp = (trunk: Block[]): Block[] => trunk.filter((l) => bot.blockAt(l.position)?.name === l.name);
+
+/** The cell on the ground under a tree's foot: that of its foot, but for a half-cut top. Pure over `blockAt`. */
+function groundUnder(foot: Vec3, blockAt: (p: Vec3) => { boundingBox: string; name: string } | null): Vec3 {
+  for (let d = 1; d <= MOST_UNDER; d++) {
+    const b = blockAt(foot.offset(0, -d, 0));
+    if (b && b.boundingBox === "block" && !b.name.endsWith("_leaves")) return foot.offset(0, 1 - d, 0);
+  }
+  return foot;
 }
 
 const WATERY = /^(water|bubble_column|seagrass|tall_seagrass|kelp|kelp_plant)$/;
@@ -376,6 +403,7 @@ export function dryStandSpot(base: { x: number; y: number; z: number }, from: { 
 
 // Jungle trees taller than this (one trunk) are left standing (owner)
 export const JUNGLE_LOGS_MAX = 6;
+const GROWS_GIANT = /^(jungle|spruce|dark_oak|pale_oak)_/;
 
 /**
  * True for a giant tree: a 2x2 trunk (jungle, dark oak, big spruce), four
@@ -392,8 +420,9 @@ export function isGiant(trunk: Array<{ position: { x: number; y: number; z: numb
 /**
  * True for a tree it never cuts (owner, 2026-11-27): a giant 2x2 one, or a
  * jungle tree of more than JUNGLE_LOGS_MAX logs. With `at` (the block at a
- * spot), also what's left of a tree up in the air, its foot standing on
- * nothing (a half-cut giant's top: game test). Pure but for `at`.
+ * spot), also what's left up in the air, its foot standing on nothing, of a
+ * kind that grows giants (a half-cut giant's top: game test); of any other
+ * it's a tree to finish. Pure but for `at`.
  */
 export function leftStanding(
   trunk: Array<{ name: string; position: { x: number; y: number; z: number } }>,
@@ -402,7 +431,7 @@ export function leftStanding(
   if (trunk.length === 0) return false;
   if (isGiant(trunk)) return true;
   if (trunk.length > JUNGLE_LOGS_MAX && trunk.some((l) => l.name.startsWith("jungle"))) return true;
-  if (!at) return false;
+  if (!at || !GROWS_GIANT.test(trunk[0]!.name)) return false;
   const foot = trunk.reduce((a, b) => (b.position.y < a.position.y ? b : a));
   const under = at(new Vec3(foot.position.x, foot.position.y - 1, foot.position.z));
   return under !== null && (under.boundingBox === "empty" || under.name.endsWith("_leaves"));
