@@ -162,11 +162,15 @@ export function briefText(b: Brief): string {
 /** What the one who furnishes it is told; `supplies`: what's left after the building. */
 export type FurnishingBrief = Pick<Brief, "biome" | "nearBiomes" | "supplies" | "farStock" | "history">;
 
-/** The request for what goes in: the building first, as it was drawn. */
-export function furnishingText(b: FurnishingBrief, d: Design): string {
+const LIVED_IN =
+  "It's lived in already. Its bed, crafting table, furnace, chests, barrels, table and seats are in its matrix and stay where they are: count them in, keep them easy to get to, and don't draw another bed or crafting table. Furnish the rest of every room round them, with much more storage. Its old lanterns, which stood on the floor, are being taken down: they aren't in its matrix, so light all of it anew, its roof too.";
+
+/** The request for what goes in: the building first, as it was drawn. `livedIn`: it has some furniture, which stays. */
+export function furnishingText(b: FurnishingBrief, d: Design, livedIn = false): string {
   const key = d.key.map((k) => `${k.symbol} = ${[k.block, k.facing && `facing ${k.facing}`, k.half, k.axis && `axis ${k.axis}`].filter(Boolean).join(", ")}`);
   return inOne([
     `The building: "${d.name}", ${d.width} wide, ${d.depth} deep, ${d.height} layers. ${d.description}`,
+    livedIn ? LIVED_IN : "",
     `Its key:\n${key.join("\n")}`,
     d.layers.map((rows, y) => `Layer ${y}:\n${rows.join("\n")}`).join("\n\n"),
     `Biome: ${b.biome}. Near by: ${b.nearBiomes.join(", ") || "the same all round"}.`,
@@ -211,5 +215,5 @@ export const askForHouse = (brief: Brief): Promise<Design | null> =>
   ask("submitHouse", "The whole building: its size, its key and its 3D matrix.", DesignSchema, ARCHITECT, briefText(brief));
 
 /** Asks for what goes in a building, once, and takes it as it is. Null when there's no answer. */
-export const askForFurnishing = (brief: FurnishingBrief, design: Design): Promise<Furnishing | null> =>
-  ask("submitFurnishing", "Everything that goes in the building and its garden: its key and its 3D matrix.", FurnishingSchema, FURNISHER, furnishingText(brief, design));
+export const askForFurnishing = (brief: FurnishingBrief, design: Design, livedIn = false): Promise<Furnishing | null> =>
+  ask("submitFurnishing", "Everything that goes in the building and its garden: its key and its 3D matrix.", FurnishingSchema, FURNISHER, furnishingText(brief, design, livedIn));

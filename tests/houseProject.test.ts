@@ -76,6 +76,14 @@ await swap("building/construct", {
   },
   comeDown: async () => !stuckUp,
   goInside: async () => (log.push("inside"), ok()),
+  takeOut: async (site: any, k: string, was: string) => {
+    const at = keyOf(real["building/construct"].worldOf(site, D.cellOf(k)));
+    if (world.get(at) === was) {
+      world.delete(at);
+      log.push(`out ${k}`);
+    }
+    return ok();
+  },
   goToHouse: async () => true,
   makeGround: async () => {
     const bumps = [...world].filter(([, name]) => name === "dirt").slice(0, clears);
@@ -698,6 +706,41 @@ test("it moves into the house it finished: in by the door, its bed its own, and 
   fake.entity.position = new Vec3(0.5, 64, 0.5);
   expect(await H.nightInHouse()).toBe(false);
   await saveBed(null);
+});
+
+test("its home is brought up to date by the plan it keeps: only old windows and lights change, what was changed by hand stays", async () => {
+  // As it was: a window of walls, a chest, and two lanterns on the floor
+  const symbols = [["#", "cobblestone"], ["p", "oak_planks"], ["w", "cobblestone_wall"], ["C", "barrel", "south"], ["L", "lantern", null, "bottom"]];
+  const key = (more: any[] = []): any[] => [...symbols, ...more].map(([symbol, block, facing, half]) => ({ symbol, block, facing: facing ?? null, half: half ?? null, axis: null }));
+  const layers = [Array(7).fill("#######"), ["pwwpwpp", "......L", "C......", ...Array(3).fill("......."), "L......"], ["ppppppp", ...Array(6).fill(".......")], ...Array(2).fill(Array(7).fill("......."))];
+  const old = { width: 7, depth: 7, height: 5, name: "Old House", description: "Old.", key: key(), layers };
+  const walls = ["1,1,0", "2,1,0", "4,1,0"];
+  const was = { ...Object.fromEntries(walls.map((c) => [c, "cobblestone_wall"])), "6,1,1": "lantern", "0,1,6": "lantern" };
+  const design = { ...old, key: key([["f", "oak_fence"]]), layers: layers.map((rows: string[]) => rows.map((r) => r.replace(/w/g, "f").replace(/L/g, "."))) };
+  // A new light in the first one's corner only, hung from the planks over it
+  const furnishing = { description: "More.", key: key([["h", "torch"]]).slice(-1), layers: [layers[0].map(() => "......."), [".......", ".......", "......h", ...Array(4).fill(".......")], ...Array(3).fill(Array(7).fill("......."))] };
+  for (const [c, piece] of D.readDesign(old, () => true).house.cells as Map<string, any>) world.set(keyOf(Build.worldOf(SITE, D.cellOf(c))), piece.block);
+  const spotOf = (c: string): string => keyOf(Build.worldOf(SITE, D.cellOf(c)));
+  world.set(spotOf("2,1,0"), "acacia_fence"); // changed by hand
+  world.set(spotOf("3,2,0"), "bookshelf");
+  await P.addPlace({ kind: "house", name: "Old House", ...SITE, details: { width: 7, depth: 7, height: 5, home: true, wood: "oak", design: old, swaps: {}, skipped: [], renewal: { design, furnishing, was } } });
+  const task = B.buildingTask(() => true);
+  expect(task?.name).toBe("building: renewing Old House");
+  A.propose(task);
+  await settle();
+  for (let i = 0; i < 3 && P.getMemory().building; i++) {
+    A.propose(B.buildingTask(() => true));
+    await settle();
+  }
+  expect(["1,1,0", "2,1,0", "4,1,0", "3,2,0", "0,1,2"].map((c) => world.get(spotOf(c)))).toEqual(["oak_fence", "acacia_fence", "oak_fence", "bookshelf", "barrel"]);
+  // Its windows first, then what goes in it, then the old light near the new one
+  expect(log.filter((l) => /^(put|out)/.test(l))).toEqual(["put 1", "put 1", "put 1", "out 6,1,1"]);
+  expect([world.get(spotOf("6,1,2")), world.get(spotOf("0,1,6"))]).toEqual(["torch", "lantern"]); // (none near that one)
+  const [house] = P.getPlaces("house");
+  expect([P.getPlaces("house").length, house.details.home, house.details.furnishing, house.details.design, house.details.renewal]).toEqual([1, true, furnishing, design, undefined]);
+  expect(P.getMemory().building).toBeUndefined();
+  expect(B.buildingTask(() => true)).toBeNull(); // once
+  expect(said.some((m) => m.includes('"Old House" is up to date'))).toBe(true);
 });
 
 /** Its house, finished; then a minute later. */

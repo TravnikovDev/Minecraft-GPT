@@ -10,9 +10,10 @@ export type P3 = { x: number; y: number; z: number };
 /**
  * One cell of a house. `half`: stairs, slabs and trapdoors at the top or
  * bottom of the cell; a lantern at the "top" hangs. `part`: the other cell
- * of a door or a bed, which comes with the first one.
+ * of a door or a bed, which comes with the first one. `was`: what may be
+ * taken out for it (a house brought up to date), and nothing else.
  */
-export type Piece = { block: string; facing?: Dir; half?: "top" | "bottom"; axis?: Axis; part?: "upper" | "head" };
+export type Piece = { block: string; facing?: Dir; half?: "top" | "bottom"; axis?: Axis; part?: "upper" | "head"; was?: string };
 
 export type Kind =
   | "cube" | "pillar" | "stairs" | "slab" | "fence" | "gate" | "wall" | "pane" | "door" | "trapdoor" | "ladder"
