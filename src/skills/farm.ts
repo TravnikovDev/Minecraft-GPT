@@ -537,6 +537,12 @@ const count = (name: string): number => bot.inventory.items().filter((i) => i.na
 async function getSeeds(): Promise<string | null> {
   const have = SEEDS.find((s) => count(s) >= 8);
   if (have) return have;
+  await breakGrass(SEEDS_WANTED);
+  return SEEDS.find((s) => count(s) > 0) ?? null;
+}
+
+/** Breaks the grass round about until it carries `wanted` wheat seeds (or there's none left near). */
+export async function breakGrass(wanted: number): Promise<void> {
   const ids = ["short_grass", "grass", "tall_grass"].map((n) => bot.registry.blocksByName[n]?.id).filter((id): id is number => id !== undefined);
   const { breakBlock, withinReach } = await import("../core/primitives");
   const { pickupNearbyItems } = await import("../actions/pickup");
@@ -544,7 +550,7 @@ async function getSeeds(): Promise<string | null> {
   const done = new Set<string>();
   // The nearest grass from where it stands now, and every blade in reach
   // there, then on to the next nearest (owner: not one here, one there)
-  for (let walks = 0; walks < GRASS_TRIES && count("wheat_seeds") < SEEDS_WANTED && !isCommandCancelled(); walks++) {
+  for (let walks = 0; walks < GRASS_TRIES && count("wheat_seeds") < wanted && !isCommandCancelled(); walks++) {
     const near = bot
       .findBlocks({ matching: ids, maxDistance: 48, count: 64 })
       .filter((p) => !done.has(p.toString()))
@@ -561,7 +567,6 @@ async function getSeeds(): Promise<string | null> {
   }
   await pickupNearbyItems(bot, 6);
   console.log(`Farm: broke ${broken} grass for ${count("wheat_seeds")} wheat seeds.`);
-  return SEEDS.find((s) => count(s) > 0) ?? null;
 }
 
 /**
@@ -576,6 +581,18 @@ export function nextFieldWaits(owned: (name: string) => number): boolean {
   if (fields.some((f) => bareCells(f) > 1)) return true;
   const want = (2 * FARM_HALF + 1) ** 2 - 1;
   return !SEEDS.some((s) => owned(s) >= want);
+}
+
+/**
+ * What its next field waits for (see nextFieldWaits): the cells not sown in
+ * the fields it has, of those it can see, and the seeds it has and needs.
+ */
+export function nextFieldShort(owned: (name: string) => number): { bare: number; seeds: number; want: number } {
+  const bare = myFarms().reduce((n, f) => {
+    const here = bareCells(f, true);
+    return here > 1 ? n + here : n;
+  }, 0);
+  return { bare, seeds: Math.max(...SEEDS.map(owned)), want: (2 * FARM_HALF + 1) ** 2 - 1 };
 }
 
 /**
@@ -804,11 +821,12 @@ async function lightFarm(middle: P3, half = FARM_HALF): Promise<number> {
   return placed;
 }
 
-/** Cells of a field not sown yet (no crop on them; the middle's water hole aside). */
-function bareCells(f: Field): number {
+/** Cells of a field not sown yet (no crop on them; the middle's water hole aside); `seen`: not the ones out of sight. */
+function bareCells(f: Field, seen = false): number {
   return sowOrder(f, f.half).filter((c) => {
     const over = knownBlock(new Vec3(c.x, c.y + 1, c.z));
-    return over === null || over.name === "air" || CLEARABLE.test(over.name);
+    if (over === null) return !seen;
+    return over.name === "air" || CLEARABLE.test(over.name);
   }).length;
 }
 

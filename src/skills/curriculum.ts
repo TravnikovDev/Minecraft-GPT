@@ -29,6 +29,7 @@ import { Vec3 } from "vec3";
 import { fitForTheMine } from "./mine";
 import { buildShelter, enterShelter, leaveShelter, shelterIntact } from "../actions/building";
 import { clearDemotions } from "./acquire";
+import { CHORE_PREFIX, choreTurn, lookAtChores, resetChoreLooks } from "./choreTurns";
 import { attackedTonight, daylight, workingTime } from "../core/daylight";
 
 // A milestone that failed waits a little (10 minutes left it idle in a field)
@@ -41,7 +42,7 @@ const NIGHT_MAX_MS = 12 * 60_000;
 const MILESTONE_PREFIX = "milestone: ";
 const NIGHT_NAME = "night: going to my shelter";
 const isOwnLife = (task: { name: string; bucket: number }): boolean =>
-  (task.bucket === Bucket.Self && (task.name.startsWith(MILESTONE_PREFIX) || task.name.startsWith(PLAN_PREFIX))) || task.name === NIGHT_NAME;
+  (task.bucket === Bucket.Self && [MILESTONE_PREFIX, PLAN_PREFIX, CHORE_PREFIX].some((p) => task.name.startsWith(p))) || task.name === NIGHT_NAME;
 const blockedUntil = new Map<string, number>();
 // Failures in a row per milestone: each one sets it aside twice as long, up
 // to half an hour (review: one it could never do came back every 2 minutes
@@ -421,6 +422,8 @@ export async function considerNextStep(): Promise<void> {
   // Dusk: tomorrow is planned now, busy or not (the night routine starts at
   // dusk and runs till dawn: checked after it, this never fired)
   await planAtDusk();
+  // How long its chores have waited (counted busy or not)
+  await lookAtChores();
   // Night comes first: it cuts in on a milestone (upkeep outranks "self"),
   // but waits for the owner's commands
   // The world's day (it moves on when someone sleeps; the age doesn't)
@@ -456,6 +459,9 @@ export async function considerNextStep(): Promise<void> {
     propose(storeTask());
     return;
   }
+  // A chore that has waited days for its turn goes before the plan's next
+  // step, or between two plans (skills/choreTurns)
+  if (!isNight() && (await choreProposed())) return;
   // Past its first day the day plan decides what's next (Phase 7); with no
   // plan step to do (not made yet, the model unavailable, the money spent)
   // the next milestone below is the fallback
@@ -541,6 +547,16 @@ function storeTask(): TaskSpec {
 /** Plan steps that make sense at night: under ground, like its night milestones. */
 const nightStep = (goal: string, args: Record<string, unknown>): boolean =>
   worksInTheMine(goal) || (goal === "reachMilestone" && UNDERGROUND.has(String(args["milestone"])));
+
+/** Proposes the chore whose turn it is. True when one was (or something else got in first). */
+async function choreProposed(): Promise<boolean> {
+  const { nextStep } = await import("../planner/plan");
+  const { thinkingItOver } = await import("../planner/planner");
+  if (busyWith(Bucket.Self)) return true;
+  const task = choreTurn(nextStep() === null && !thinkingItOver(), autonomyOn);
+  if (task) propose(task);
+  return task !== null;
+}
 
 /**
  * The day plan's part in choosing what's next: plans at dusk (once a game
@@ -650,6 +666,7 @@ export function progressReport(): string {
 
 /** A new connection: blocked milestones get another chance. */
 export function resetCurriculum(): void {
+  resetChoreLooks();
   blockedUntil.clear();
   failuresInRow.clear();
   ownLifeFrom = 0;

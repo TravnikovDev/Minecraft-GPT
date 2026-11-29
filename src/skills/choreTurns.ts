@@ -1,0 +1,343 @@
+// Path: src/skills/choreTurns.ts
+// Chores that get their turn however busy it is. Its low-priority jobs run
+// only when there's nothing else to do, and with a day plan there always
+// is. So each one's wait is counted, in game days it played with work left
+// for it, and it rises: low, then normal (done between two plans), then high
+// (done after the plan step it's on). Done, by whatever way, it's low again.
+//
+// A turn never cuts in on anything, and there is one a game day at most.
+// Survival, orders, its basics (food, tools, a home) and a night it was
+// attacked in always come first (see mayHaveTurn and the curriculum).
+
+import { Vec3 } from "vec3";
+import { bot } from "../core/body";
+import { Bucket, type TaskSpec } from "../core/arbiter";
+import { isCommandCancelled } from "../core/commandContext";
+import { workingTime } from "../core/daylight";
+import { report } from "../core/narrator";
+import { describeFailure, fail, ok, type ActionResult } from "../core/result";
+import { getMemory, updateMemory } from "../managers/persistenceManager";
+import { enterShelter } from "../actions/building";
+import { replantWaiting, treesWaiting } from "../actions/forestry";
+import { gameDay, note } from "../planner/diary";
+import { acquire } from "./acquire";
+import { bridgeLeft, buildBridge } from "./bridge";
+import { foodPoints, shelter, TIER, toolTier } from "./capabilities";
+import { clearAroundHome, treeLogsLeft } from "./clearing";
+import { dimensionNow } from "./endgame/state";
+import { breakGrass, FIELDS_WANTED, makeFarm, myFarms, nextFieldShort, tendFarm } from "./farm";
+import { darkSpots, lightUpHome } from "./lighting";
+import { fitForTheMine } from "./mine";
+import { owned, reachedAt, REINFORCE_COAL, STARVING_FOOD, tier1Reached } from "./milestones";
+import { reinforceShelter, shelterSeen, shelterWeakCells } from "./reinforce";
+import { liveWorld } from "./world";
+
+// --- The rules (pure) -------------------------------------------------------------
+
+/** Game days of waiting that raise a chore one level. */
+export const RAISE_AFTER = 5;
+
+export type Level = "low" | "normal" | "high";
+
+export const levelOf = (waited: number): Level => (waited >= 2 * RAISE_AFTER ? "high" : waited >= RAISE_AFTER ? "normal" : "low");
+
+/**
+ * How a chore's wait stands: the last game day counted, the days waited, how
+ * much work was left (as last seen, before the part done since), the day it
+ * was last tried, and whether that try failed.
+ */
+export type Wait = { day: number; waited: number; left?: number; tried?: number; failed?: boolean };
+
+/**
+ * A chore's wait after a look at it on game day `day`: `left` is the work
+ * left (null: it can't tell from here, so as last seen). A new day with work
+ * left counts. Done is all of it, or a useful part (`batch`) since the last
+ * time it counted as done: the wait starts over.
+ */
+export function afterLook(before: Wait | undefined, day: number, left: number | null, batch: number): { wait: Wait; done: boolean } {
+  if (!before) return { wait: { day, waited: 0, ...(left !== null ? { left } : {}) }, done: false };
+  const had = before.left;
+  if (left !== null && had !== undefined && had > 0 && (left === 0 || had - left >= batch)) return { wait: { day, waited: 0, left }, done: true };
+  const work = left ?? had ?? 0;
+  const waited = before.waited + (day > before.day && work > 0 ? 1 : 0);
+  return { wait: { ...before, day, waited, ...(left !== null ? { left: Math.max(left, had ?? 0) } : {}) }, done: false };
+}
+
+/** A chore as its turn is decided. `missing`: it lacks what it's made with. */
+export type Waiting = { id: string; wait: Wait; missing: boolean };
+
+/**
+ * Whose turn it is on game day `day`, or null. `between`: no plan step is
+ * left, so normal ones may go too. Only a high one goes without what it
+ * needs (it gets that first). One whose last try failed lets the others go
+ * first; then the one that has waited longest.
+ */
+export function whoseTurn(chores: Waiting[], day: number, between: boolean): string | null {
+  const may = chores.filter(({ wait, missing }) => {
+    if ((wait.left ?? 0) === 0 || wait.tried === day) return false;
+    const level = levelOf(wait.waited);
+    return level === "high" || (level === "normal" && between && !missing);
+  });
+  return may.sort((a, b) => Number(a.wait.failed ?? false) - Number(b.wait.failed ?? false) || b.wait.waited - a.wait.waited)[0]?.id ?? null;
+}
+
+// --- The chores -------------------------------------------------------------------
+
+type Chore = {
+  id: string;
+  title: string;
+  /** Work left (blocks, spots, trees...); null when it can't tell from here. */
+  left: () => number | null;
+  /** How much of it done counts as a turn's work. */
+  batch: number;
+  run: () => Promise<ActionResult>;
+  /** What it lacks, in words ("40 of 64 coal"); null when it can start. From memory: the same wherever it stands. */
+  missing?: () => string | null;
+  /** Gets what's missing. */
+  get?: () => Promise<ActionResult>;
+};
+
+const WALLS = 8; // blocks of its shelter
+const LIGHTS = 4; // torches round its home
+const NEAR_HOME = 24;
+const carried = (names: string[]): number => bot.inventory.items().filter((i) => names.includes(i.name)).reduce((n, i) => n + i.count, 0);
+const left = (id: string): number => getMemory().choreWaits?.[id]?.left ?? 0;
+
+/** Torches it has, and can make from its coal. */
+const torchesOwned = (): number => owned(["torch"]) + 4 * owned(["coal", "charcoal"]);
+
+/** What's short of the torches `id` takes (a few are enough to go out with). */
+function torchesMissing(id: string): string | null {
+  const want = Math.min(left(id), LIGHTS);
+  const have = torchesOwned();
+  return have >= want ? null : `${have} of ${want} torches`;
+}
+
+const lighting = (id: string, title: string, grades: number[]): Chore => ({
+  id,
+  title,
+  batch: LIGHTS,
+  left: () => {
+    const dark = grades.map((g) => darkSpots(g));
+    return dark.includes(null) ? null : dark.reduce<number>((n, d) => n + d!, 0);
+  },
+  missing: () => torchesMissing(id),
+  get: () => acquire("torch", carried(["torch"]) + LIGHTS, liveWorld),
+  run: async () => {
+    // From its chests too (as it goes it makes more only from what it
+    // carries), as far as its coal goes: no trip for more
+    await acquire("torch", Math.min(left(id), 32, torchesOwned()), liveWorld);
+    let result: ActionResult = ok();
+    for (const g of grades) {
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      if (darkSpots(g) !== 0) result = await lightUpHome(workingTime(), g);
+    }
+    return result;
+  },
+});
+
+/** The chores, all of them done up top by its home. */
+export const CHORES: Chore[] = [
+  {
+    id: "more_fields",
+    title: "another field",
+    batch: 1,
+    // (its first field isn't a chore)
+    left: () => (myFarms().length === 0 ? 0 : FIELDS_WANTED - myFarms().length),
+    missing: () => {
+      const { bare, seeds, want } = nextFieldShort((n) => owned([n]));
+      if (bare > 0) return `my fields sown all over (${bare} spots are bare)`;
+      return seeds >= want ? null : `${seeds} of ${want} seeds`;
+    },
+    get: async () => {
+      const home = await comeHome();
+      if (!home.ok) return home;
+      const { bare, want } = nextFieldShort((n) => owned([n]));
+      const short = want + bare - owned(["wheat_seeds"]);
+      if (short > 0) await breakGrass(carried(["wheat_seeds"]) + short);
+      if (bare > 0 && !isCommandCancelled()) await tendFarm();
+      return ok();
+    },
+    run: makeFarm,
+  },
+  {
+    id: "stone_shelter",
+    title: "my shelter's stone walls",
+    batch: WALLS,
+    left: () => (shelterSeen() ? shelterWeakCells().length : null),
+    missing: () => {
+      if (owned(["smooth_stone"]) > 0) return null;
+      const coal = owned(["coal"]);
+      return coal < REINFORCE_COAL ? `${coal} of ${REINFORCE_COAL} coal` : "smooth stone (my furnace makes it first)";
+    },
+    get: async () => {
+      const short = REINFORCE_COAL - owned(["coal"]);
+      if (short > 0) {
+        const { branchMine, COAL } = await import("./mine");
+        return branchMine([{ ...COAL, enough: carried(COAL.counts) + short }]);
+      }
+      const home = await enterShelter();
+      if (!home.ok) return home;
+      await (await import("./workshop")).workshop();
+      return ok();
+    },
+    run: () => reinforceShelter(workingTime()),
+  },
+  // The first grade is its first day's: what's dark of it again goes first
+  lighting("lit_home_2", "the lights twice as far round my home", [0, 1]),
+  lighting("lit_home_3", "the lights three times as far round my home", [2]),
+  { id: "bridge", title: "the bridge by my home", batch: 1, left: bridgeLeft, run: buildBridge },
+  { id: "clearing", title: "clearing the trees round my home", batch: 4, left: treeLogsLeft, run: clearAroundHome },
+  {
+    id: "replanting",
+    title: "replanting the trees I cut",
+    batch: 1,
+    left: treesWaiting,
+    missing: () => {
+      const saplings = Object.keys(bot.registry.itemsByName).filter((n) => n !== "dark_oak_sapling" && (n.endsWith("_sapling") || n === "mangrove_propagule"));
+      return owned(saplings) > 0 ? null : "a sapling";
+    },
+    // (some may lie round the stumps)
+    get: replantWaiting,
+    run: async () => {
+      const { storedInReach, takeItems } = await import("../actions/storage");
+      const kinds = [...new Set((getMemory().stumps ?? []).map((s) => s.sapling))];
+      for (const name of kinds) if (carried([name]) === 0 && storedInReach(name) > 0) await takeItems([{ name, count: 8 }], true);
+      return replantWaiting();
+    },
+  },
+];
+
+/** Up out of its mine by its stairs, and home from further off. */
+async function comeHome(): Promise<ActionResult> {
+  await (await import("./mine")).upFromTheMine();
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  const home = shelter();
+  return home && bot.entity.position.distanceTo(new Vec3(home.x, home.y, home.z)) > NEAR_HOME ? enterShelter() : ok();
+}
+
+// --- Their turns --------------------------------------------------------------------
+
+export const CHORE_PREFIX = "chore: ";
+const TURN_MAX_MS = 15 * 60_000;
+const LOOK_EVERY_MS = 2 * 60_000;
+let lookedAt = 0;
+
+/** A new connection: looks again at once. */
+export function resetChoreLooks(): void {
+  lookedAt = 0;
+}
+
+function leftNow(c: Chore): number | null {
+  try {
+    return dimensionNow() === "overworld" && shelter() !== null ? c.left() : null;
+  } catch (error) {
+    console.log(`Chores: couldn't look at ${c.title}: ${(error as Error).message}`);
+    return null;
+  }
+}
+
+/** Looks at one chore and keeps its wait. True when it counts as done since the last look. */
+async function look(c: Chore): Promise<boolean> {
+  const before = getMemory().choreWaits?.[c.id];
+  const { wait, done } = afterLook(before, gameDay(), leftNow(c), c.batch);
+  if (JSON.stringify(wait) === JSON.stringify(before)) return false;
+  await setWait(c.id, wait);
+  const [was, now] = [levelOf(before?.waited ?? 0), levelOf(wait.waited)];
+  if (now !== was && now !== "low") report(`${capital(c.title)}: waited ${wait.waited} days, ${now} priority now.`);
+  else if (done && was !== "low") console.log(`Chores: ${c.title} done; low priority again.`);
+  return done;
+}
+
+const capital = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
+const setWait = (id: string, wait: Wait): Promise<void> => updateMemory({ choreWaits: { ...getMemory().choreWaits, [id]: wait } });
+const change = (id: string, part: Partial<Wait>): Promise<void> => setWait(id, { day: gameDay(), waited: 0, ...getMemory().choreWaits?.[id], ...part });
+
+/** Counts its chores' waits (called often; it looks every couple of minutes). */
+export async function lookAtChores(): Promise<void> {
+  // (past its first day: a dark spot or a hole at home holds their turns up, not the count)
+  if (!(tier1Reached() || reachedAt()["tier1"]) || Date.now() - lookedAt < LOOK_EVERY_MS) return;
+  lookedAt = Date.now();
+  for (const c of CHORES) await look(c);
+}
+
+/** True when a chore may go before its plan: its basics are fine (food, tools, a home), nothing is after it, and it hasn't had one today. */
+function mayHaveTurn(): boolean {
+  return (
+    dimensionNow() === "overworld" &&
+    workingTime() &&
+    getMemory().choreTurn?.day !== gameDay() &&
+    tier1Reached() &&
+    shelter() !== null &&
+    toolTier("pickaxe") >= TIER.stone &&
+    foodPoints() >= STARVING_FOOD &&
+    fitForTheMine(bot.health ?? 20, foodPoints()).ok
+  );
+}
+
+/** The chore whose turn it is now, as a task; null when there's none. `between`: no plan step is left to do. */
+export function choreTurn(between: boolean, goOn: () => boolean): TaskSpec | null {
+  if (!mayHaveTurn()) return null;
+  const waiting = CHORES.flatMap((c) => {
+    const wait = getMemory().choreWaits?.[c.id];
+    return wait && levelOf(wait.waited) !== "low" ? [{ id: c.id, wait, missing: (c.missing?.() ?? null) !== null }] : [];
+  });
+  const id = whoseTurn(waiting, gameDay(), between);
+  const chore = CHORES.find((c) => c.id === id);
+  return chore ? turnTask(chore, goOn) : null;
+}
+
+function turnTask(c: Chore, goOn: () => boolean): TaskSpec {
+  return {
+    name: `${CHORE_PREFIX}${c.title}`,
+    bucket: Bucket.Self,
+    maxMs: TURN_MAX_MS,
+    run: () => takeTurn(c),
+    // Cut off by something more urgent: on with it afterwards
+    resume: () => (goOn() && workingTime() && (getMemory().choreWaits?.[c.id]?.waited ?? 0) >= RAISE_AFTER ? turnTask(c, goOn) : null),
+  };
+}
+
+async function takeTurn(c: Chore): Promise<void> {
+  const day = gameDay();
+  const { waited = 0, tried } = getMemory().choreWaits?.[c.id] ?? {};
+  // Its day's turn, failed until it's done: cut short (stuck, too long), it waits for another day
+  await updateMemory({ choreTurn: { day } });
+  await change(c.id, { tried: day, failed: true });
+  // (cut off and on with it now: said already)
+  if (tried !== day) report(`${capital(c.title)}: waited ${waited} days, so that's next.`);
+  const done = async (): Promise<void> => {
+    report(`Done for now: ${c.title}. It's low priority again.`);
+    await note(`Did a chore that had waited ${waited} days: ${c.title}.`);
+  };
+
+  const missing = c.missing?.() ?? null;
+  if (missing !== null && c.get) {
+    report(`${capital(c.title)}: I need more first (${missing}).`);
+    const got = await c.get();
+    if (isCommandCancelled()) return;
+    if (await look(c)) return done();
+    const still = c.missing?.() ?? null;
+    if (still !== null) return failed(c, `still missing: ${still}${got.ok ? "" : ` (${describeFailure(got)})`}`);
+  }
+
+  // All of them are up top by its home
+  const home = await comeHome();
+  if (isCommandCancelled()) return;
+  if (!home.ok) return failed(c, `I couldn't get home (${describeFailure(home)})`);
+  // Seen from here, done already or nothing to do: another may have today's turn
+  const before = await look(c);
+  const nothing = leftNow(c) === 0;
+  if (nothing) await setWait(c.id, { day, waited: 0, left: 0 });
+  if (before || nothing) return updateMemory({ choreTurn: undefined });
+  const result = await c.run();
+  if (isCommandCancelled()) return;
+  if (await look(c)) return done();
+  await failed(c, result.ok ? "not enough of it got done" : describeFailure(result));
+}
+
+/** Its turn came to nothing: it keeps its level and goes again another day. */
+async function failed(c: Chore, why: string): Promise<void> {
+  report(`Couldn't do ${c.title}: ${why}. I'll try again another day.`);
+  await note(`Couldn't do the chore ${c.title}: ${why}.`);
+}

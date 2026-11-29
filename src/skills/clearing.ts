@@ -32,6 +32,14 @@ export const CLEARED_BELOW = 5;
 /** True when the trees round its home are cleared (a stray log or two don't count). */
 export const homeCleared = (): boolean => treesNearHome().length < CLEARED_BELOW;
 
+/** The logs of trees still to clear round its home (a stray one or two don't count); null when it can't see it all from here. */
+export function treeLogsLeft(): number | null {
+  const c = homeCentre();
+  if (!c || [-1, 1].some((x) => [-1, 1].some((z) => !bot.blockAt(c.offset(x * CLEAR_RADIUS, 0, z * CLEAR_RADIUS))))) return null;
+  const left = treesNearHome().length;
+  return left < CLEARED_BELOW ? 0 : left;
+}
+
 /** Its shelter's entrance (where the clearing is centred), or null. */
 function homeCentre(): Vec3 | null {
   const start = shelter()?.details?.["start"] as { x: number; y: number; z: number } | undefined;

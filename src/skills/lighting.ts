@@ -122,7 +122,7 @@ const SIDE_NAMES: Array<[string, P3]> = [
  * What lighting its home still needs: wall torches in the room (one near
  * each end: none within 4), and grid spots on the ground with no torch near.
  */
-function lightPlan(grade = 0): LightPlan {
+function lightPlan(grade = 0, evenFailed = false): LightPlan {
   const empty: LightPlan = { inside: [], outside: [], unknown: 0 };
   const home = shelterLayout();
   const g = LIGHT_GRADES[grade];
@@ -157,7 +157,7 @@ function lightPlan(grade = 0): LightPlan {
     if (!spot || shell.has(`${spot.x},${spot.y},${spot.z}`)) continue;
     // Never where it must keep out or keeps (its shelter, its stairs), nor a spot it just failed at
     const v = new Vec3(spot.x, spot.y, spot.z);
-    if (forbiddenAt(v) || isProtected(spot) || isProtected({ ...spot, y: spot.y - 1 }) || failedLately(spot)) continue;
+    if (forbiddenAt(v) || isProtected(spot) || isProtected({ ...spot, y: spot.y - 1 }) || (!evenFailed && failedLately(spot))) continue;
     if (!torchNear(spot, torches)) outside.push(spot);
   }
   return { inside, outside, unknown };
@@ -181,6 +181,17 @@ export function homeLit(grade = 0): boolean {
 export function homeLitSeen(grade = 0): boolean {
   const plan = lightPlan(grade);
   return plan.inside.length === 0 && plan.outside.length === 0 && plan.unknown === 0;
+}
+
+/**
+ * The dark spots left at this grade, with the ones it couldn't light lately;
+ * null when it can't see them all from here.
+ */
+export function darkSpots(grade = 0): number | null {
+  const home = shelterLayout();
+  if (!home || !knownBlock(new Vec3(home.start.x, home.start.y, home.start.z))) return null;
+  const plan = lightPlan(grade, true);
+  return plan.unknown > 0 ? null : plan.inside.length + plan.outside.length;
 }
 
 /** Torches it needs for what's dark now at this grade. */
