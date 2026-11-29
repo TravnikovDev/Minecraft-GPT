@@ -83,7 +83,7 @@ bun run check   # type check, boundary check and tests
 
 ## AI model and providers
 
-The bot uses OpenAI's `gpt-6-luna`, and `gpt-6.2-sol` to design the houses it builds (`src/building/architect.ts`; at most 15% of the monthly cap). Chat goes through the Chat Completions API (`src/managers/aiManager.ts`): every command is sent to the model as a tool, and the model picks one per message. Day plans and the weekly lessons go through the Responses API with reasoning (`src/planner/`).
+The bot uses OpenAI's `gpt-6-luna`, and `gpt-6.2-sol` to design and furnish the houses it builds (`src/building/architect.ts`, a request each; at most 15% of the monthly cap). Chat goes through the Chat Completions API (`src/managers/aiManager.ts`): every command is sent to the model as a tool, and the model picks one per message. Day plans and the weekly lessons go through the Responses API with reasoning (`src/planner/`).
 
 The bot depends on **strict tool arguments**. Tool definitions are built with `zodFunction` from `openai/helpers/zod`, which sets `strict: true` so the model's arguments always match each command's Zod schema.
 

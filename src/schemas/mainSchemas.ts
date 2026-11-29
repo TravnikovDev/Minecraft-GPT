@@ -211,6 +211,8 @@ export const MemorySchema = z.object({
   building: z
     .object({
       design: z.record(z.string(), z.unknown()),
+      // What goes in it once it stands (asked for apart)
+      furnishing: z.record(z.string(), z.unknown()).optional(),
       site: z.object({ x: z.number(), y: z.number(), z: z.number() }),
       wood: z.string(),
       day: z.number(),
@@ -222,9 +224,9 @@ export const MemorySchema = z.object({
     })
     .optional(),
   // A house designed and not begun yet (its place is picked by its home)
-  houseDesign: z.object({ design: z.record(z.string(), z.unknown()), wood: z.string() }).optional(),
-  // The day it last asked for a house, and the day it finished its last one
-  houseDays: z.object({ asked: z.number().optional(), done: z.number().optional() }).optional(),
+  houseDesign: z.object({ design: z.record(z.string(), z.unknown()), furnishing: z.record(z.string(), z.unknown()).optional(), wood: z.string() }).optional(),
+  // The day it last asked for a house, for its furnishing, and the day it finished its last one
+  houseDays: z.object({ asked: z.number().optional(), furnished: z.number().optional(), done: z.number().optional() }).optional(),
   // Trees it cut and hasn't replanted yet (actions/forestry)
   stumps: z
     .array(z.object({ stumps: z.array(z.object({ x: z.number(), y: z.number(), z: z.number() })), sapling: z.string(), at: z.number(), dimension: z.string() }))

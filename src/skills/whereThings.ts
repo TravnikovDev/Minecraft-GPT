@@ -38,15 +38,18 @@ export function chestLine(c: KnownChest, most = 10, mine = true): string {
 /** Its home and what it built, its mine's floors, portals: a line each. */
 export function placeLines(): string[] {
   const out: string[] = [];
+  // Its main home first
+  const lives = getPlaces("house").filter((p) => p.details?.["home"] === true).at(-1);
+  if (lives) out.push(`my main home, the house "${lives.name ?? "my house"}", at ${at(lives)}${elsewhere(lives.dimension)}`);
   for (const home of getPlaces("basement").filter((p) => p.details?.["incomplete"] !== true)) {
     const door = home.details?.["start"] as Pos | undefined;
-    out.push(`my shelter at ${at(home)}${elsewhere(home.dimension)}${door ? `, its front door's stairs at ${at(door)}` : ""}`);
+    out.push(`${lives ? "my old shelter (the way down to my mine, and my workshop)" : "my shelter"} at ${at(home)}${elsewhere(home.dimension)}${door ? `, its front door's stairs at ${at(door)}` : ""}`);
   }
   const bed = loadBed();
   if (bed) out.push(`my bed at ${at(bed)}${elsewhere(bed.dimension)}`);
   for (const mine of getPlaces("mine")) out.push(`my mine's stairs start at ${at(mine)}${elsewhere(mine.dimension)}`);
   out.push(...floorNotes().map(floorLine));
-  for (const p of getPlaces().filter((p) => BUILT[p.kind])) {
+  for (const p of getPlaces().filter((p) => BUILT[p.kind] && p !== lives)) {
     const crop = p.kind === "farm" && p.details?.["seed"] ? ` (${words(String(p.details["seed"]))})` : "";
     out.push(`${p.name && p.name !== BUILT[p.kind] ? `${p.name}, a ${BUILT[p.kind]}` : `my ${BUILT[p.kind]}`}${crop} at ${at(p)}${elsewhere(p.dimension)}`);
   }

@@ -740,28 +740,31 @@ async function placeOnce(itemName: string, pos: Pos, options: PlaceOptions): Pro
   return fail(blocker ? "occupied" : "reverted", blocker ? `${blocker} is standing at ${at}` : `${itemName} at ${at} didn't stay${why}`);
 }
 
-// --- Paintings ---------------------------------------------------------------------
+// --- Paintings and armor stands ----------------------------------------------------
 
-/** True when a painting hangs at `at` (where it was put on the wall: it's an entity, not a block). */
-export function paintingAt(at: Pos): boolean {
+/** True when a painting or an armor stand is at `at`, where it was put up (entities, not blocks). */
+export function putUpAt(name: string, at: Pos): boolean {
   const cell = floor(at);
-  return Object.values(bot.entities).some((e) => e.name === "painting" && (e.position.floored().equals(cell) || e.position.distanceTo(middle(cell)) < 0.75));
+  return Object.values(bot.entities).some((e) => e.name === name && (e.position.floored().equals(cell) || e.position.distanceTo(middle(cell)) < 0.75));
 }
 
-/** Hangs a painting on the `side` of the block `wall` (the game picks the biggest that fits) and checks it's there. */
-async function hangPaintingNow(wall: Block, side: Vec3): Promise<ActionResult> {
-  const at = wall.position.plus(side);
+/**
+ * Puts up a painting or an armor stand on the `side` of the block `on` and
+ * checks it's there (the game picks the biggest painting that fits).
+ */
+async function putUpNow(name: string, on: Block, side: Vec3): Promise<ActionResult> {
+  const at = on.position.plus(side);
   const keepOut = forbiddenAt(at);
   if (keepOut) return fail("forbidden", keepOut.reason);
-  if (paintingAt(at)) return ok();
-  if (!withinReach(wall.position)) return fail("out_of_reach", `${wall.position}`);
-  const equipped = await equipItem("painting", "hand");
+  if (putUpAt(name, at)) return ok();
+  if (!withinReach(on.position)) return fail("out_of_reach", `${on.position}`);
+  const equipped = await equipItem(name, "hand");
   if (!equipped.ok) return equipped;
   const precise = bot as unknown as { _genericPlace: (ref: Block, face: Vec3, o: object) => Promise<void> };
-  const hung = await guarded("hanging a painting", () => precise._genericPlace(wall, side, { swingArm: "right", forceLook: true }), { timeoutMs: PLACE_TIMEOUT_MS });
+  const hung = await guarded(`putting up the ${name}`, () => precise._genericPlace(on, side, { swingArm: "right", forceLook: true }), { timeoutMs: PLACE_TIMEOUT_MS });
   if (!hung.ok) return hung;
-  if (await until(() => paintingAt(at), CONFIRM_MS)) return ok();
-  return fail("refused", `the painting didn't stay at ${at}`);
+  if (await until(() => putUpAt(name, at), CONFIRM_MS)) return ok();
+  return fail("refused", `the ${name} didn't stay at ${at}`);
 }
 
 // --- Hands and inventory ---------------------------------------------------------
@@ -1087,9 +1090,9 @@ export function placeBlockAt(itemName: string, pos: Pos, options: PlaceOptions =
   return using(["hands"], () => placeBlockAtNow(itemName, pos, options));
 }
 
-/** hangPainting, with its hands free. */
-export function hangPainting(wall: Block, side: Vec3): Promise<ActionResult> {
-  return using(["hands"], () => hangPaintingNow(wall, side));
+/** Puts up a painting or an armor stand, with its hands free. */
+export function putUp(name: string, on: Block, side: Vec3): Promise<ActionResult> {
+  return using(["hands"], () => putUpNow(name, on, side));
 }
 
 /** equipItem, waiting its turn while a reflex or a borrower has the body (core/leases). */

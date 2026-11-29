@@ -22,13 +22,17 @@ import { gameDay, note, renderDay, rawDays, summaries } from "../planner/diary";
 import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
-import { askForHouse, mayDesign, type Brief } from "./architect";
+import { askForFurnishing, askForHouse, mayDesign, type Brief, type FurnishingBrief } from "./architect";
 import { clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, itemCarried, keepHouse, makeGround, putIn, stillToPlace, worldOf, type Site } from "./construct";
-import { buildOrder, cellOf, DesignSchema, layerNow, MAX_SIDE, MIN_SIDE, readDesign, type Design, type House } from "./design";
-import { billFor, countPieces } from "./materials";
+import { cellOf, DesignSchema, layerNow, MAX_SIDE, MIN_SIDE, type Design, type Furnishing, type House } from "./design";
+import { billFor, countPieces, suppliesAfter } from "./materials";
 import { kindOf, type Piece } from "./pieces";
 import { bestSite, biggestPlot, homeCentre, liveGround, SITE_RANGE } from "./site";
 import { bring, everything, recipes, suppliesNow } from "./supply";
+import { moveInto, resetHome, toMoveInto } from "./home";
+import { wholeOf, type Whole } from "./whole";
+
+export { withSwaps } from "./whole";
 
 export const BUILD_PREFIX = "building: ";
 const SHIFT_MAX_MS = 15 * 60_000;
@@ -70,51 +74,41 @@ const saveJob = (part: Partial<Job>): Promise<void> => {
   return now ? updateMemory({ building: { ...now, ...part } }) : Promise.resolve();
 };
 
-// (a painting is an item and an entity, never a block)
-const knownToGame = (block: string): boolean => block === "painting" || bot.registry.blocksByName[block] !== undefined;
-
 /** What a piece is changed for when it can't be had: the same shape in cobblestone or any wood; null to leave it out. Pure. */
 export function insteadOf(piece: Piece, wood: string): string | null {
   const [cube, stairs, slab, wall] = ["cobblestone", "cobblestone_stairs", "cobblestone_slab", "cobblestone_wall"];
-  const swap = { cube, pillar: cube, stairs, slab, wall, fence: wall, pane: `${wood}_fence`, door: `${wood}_door` }[kindOf(piece.block) as string] ?? null;
+  const swap = { cube, pillar: cube, stairs, slab, wall, fence: `${wood}_fence`, pane: `${wood}_fence`, door: `${wood}_door` }[kindOf(piece.block) as string] ?? null;
   return swap === piece.block ? null : piece.block === "glass" ? `${wood}_fence` : swap;
-}
-
-/** The house with what couldn't be had changed. Pure. */
-export function withSwaps(house: House, swaps: Record<string, string>, skipped: string[] = []): House {
-  const cells = new Map<string, Piece>();
-  for (const [k, piece] of house.cells) {
-    const swap = swaps[piece.block];
-    if (skipped.includes(k) || swap === "") continue;
-    cells.set(k, swap === undefined ? piece : { ...piece, block: swap, ...(kindOf(swap) === "pillar" ? {} : { axis: undefined }) });
-  }
-  return { ...house, cells };
 }
 
 /** What's still to place: of a house it mends, only what's gone from it. Null when some of it is out of sight. */
 const leftOf = (j: Job, house: House, order: string[]): string[] | null => (j.mending === undefined ? stillToPlace : goneFrom)(j.site, house, order);
 
-let read: { of: Job; house: House; order: string[]; layers: string[][] } | null = null;
+let read: { of: Job; whole: Whole } | null = null;
+const NOTHING: Whole = { house: { width: 0, depth: 0, height: 0, cells: new Map() }, order: [], layers: [], walls: 0, stuck: [], problems: [] };
 
-/** The house being built, as it's to be now, and the order it's built in. */
-function houseNow(j: Job): { house: House; order: string[]; layers: string[][] } {
-  if (read && read.of.design === j.design && read.of.swaps === j.swaps && read.of.skipped === j.skipped) return read;
-  const { house: drawn } = readDesign(j.design as Design, knownToGame);
-  const house = withSwaps(drawn, j.swaps, j.skipped);
-  const { order, layers } = buildOrder(house);
-  read = { of: j, house, order, layers };
-  return read;
+/** The house being built, as it's to be now, and the layers it's built in. */
+function houseNow(j: Job): Whole {
+  if (read && read.of.design === j.design && read.of.furnishing === j.furnishing && read.of.swaps === j.swaps && read.of.skipped === j.skipped) return read.whole;
+  read = { of: j, whole: wholeOf(j) ?? NOTHING };
+  return read.whole;
 }
+
+/** A finished house's plans, as they're kept with its place. */
+const plansOf = (details: Record<string, unknown> | undefined): { design: unknown; furnishing?: unknown; swaps: Record<string, string>; skipped: string[] } => ({
+  design: details?.["design"],
+  furnishing: details?.["furnishing"],
+  swaps: (details?.["swaps"] as Record<string, string>) ?? {},
+  skipped: (details?.["skipped"] as string[]) ?? [],
+});
 
 /** Keeps its houses (built and being built) from its walks and digging; on joining, and when one changes. */
 export function protectHouses(): void {
   const j = job();
   if (j) keepHouse(j.site, houseNow(j).house, "house");
   for (const p of getPlaces("house")) {
-    const design = DesignSchema.safeParse(p.details?.["design"]);
-    if (!design.success || p.dimension !== currentDimension()) continue;
-    const { house } = readDesign(design.data, knownToGame);
-    keepHouse(p, withSwaps(house, (p.details?.["swaps"] as Record<string, string>) ?? {}), `house ${p.x},${p.z}`);
+    const whole = p.dimension === currentDimension() ? wholeOf(plansOf(p.details)) : null;
+    if (whole) keepHouse(p, whole.house, `house ${p.x},${p.z}`);
   }
 }
 
@@ -167,6 +161,10 @@ export function resetBuilding(lookAfter = LOOK_EVERY_MS): void {
   read = null;
   stalled = false;
   inShift = false;
+  standsEmpty = false;
+  saidFurnishing = false;
+  tooMany = 0;
+  resetHome();
   nextLookAt = Date.now() + lookAfter;
   notToday.clear();
 }
@@ -195,18 +193,24 @@ export function biomesHere(): { biome: string; near: string[] } {
   return { biome, near: [...found].map(([b, r]) => `${b} (${r} blocks off)`) };
 }
 
+/** What there is round here and to build with, and what it's been doing. */
+function aboutHere(): { brief: FurnishingBrief; wood: string } {
+  const { supplies, far, wood } = suppliesNow();
+  const { biome, near } = biomesHere();
+  const today = rawDays().find((d) => d.day === gameDay());
+  const history = [...summaries().slice(-5).map((s) => `Day ${s.day}: ${s.text}`), ...(today ? [`Today: ${renderDay(today)}`] : [])];
+  return { brief: { biome, nearBiomes: near, supplies, farStock: far, history }, wood };
+}
+
 /** Everything the architect is told; null when it can't see its home's surroundings, or there's no ground to build on. */
 async function briefNow(): Promise<{ brief: Brief; wood: string; home: Site } | null> {
   const home = await homeCentre();
   if (!home) return null;
   const plot = biggestPlot(MIN_SIDE, MAX_SIDE, home, SITE_RANGE, liveGround(home));
   if (plot === 0) return null;
-  const { supplies, far, wood } = suppliesNow();
-  const { biome, near } = biomesHere();
-  const today = rawDays().find((d) => d.day === gameDay());
-  const history = [...summaries().slice(-5).map((s) => `Day ${s.day}: ${s.text}`), ...(today ? [`Today: ${renderDay(today)}`] : [])];
+  const { brief, wood } = aboutHere();
   const before = getPlaces("house").map((p) => `${p.name ?? "a house"}: ${String(p.details?.["description"] ?? "")}`);
-  return { brief: { biome, nearBiomes: near, plot, supplies, farStock: far, history, before }, wood, home };
+  return { brief: { ...brief, plot, before }, wood, home };
 }
 
 /** Looks round its home and sends off for a house; it comes while it lives on. */
@@ -228,16 +232,66 @@ async function askForOne(): Promise<void> {
   report(`My chests are ${Math.round(chestsFull() * 100)}% full: time to build a house! I'm having one designed for what I've got.`);
   asking = true;
   void askForHouse(brief)
-    .then((design) => designed(design, wood))
+    .then((design) => designed(design, wood, brief))
     .catch((error: Error) => console.error(`Building: asking for a house failed: ${error.message}`))
     .finally(() => (asking = false));
 }
 
+let furnishing = false; // being asked for
+// It stands, and what goes in it isn't there yet
+let standsEmpty = false;
+
+/**
+ * Sends off for what goes in a building: what's there to make it with is
+ * what's left once the building is paid for (\`left\`, what's still to place
+ * of it). Once a game day; it's kept with the building, wherever that is by
+ * then.
+ */
+async function askToFurnish(design: Design, wood: string, brief: FurnishingBrief, left: Piece[]): Promise<void> {
+  if (furnishing || !mayDesign() || getMemory().houseDays?.furnished === gameDay()) return;
+  furnishing = true;
+  try {
+    await updateMemory({ houseDays: { ...getMemory().houseDays, furnished: gameDay() } });
+    const bill = billFor(countPieces(left), recipes(wood), brief.supplies.stock);
+    const answer = await askForFurnishing({ ...brief, supplies: suppliesAfter(brief.supplies, bill) }, design);
+    if (!answer) return report("I didn't get a plan for the furniture. The building goes on, and I'll ask again another day once it stands.");
+    await furnishWith(design, answer);
+  } catch (error) {
+    console.error(`Building: asking for its furnishing failed: ${(error as Error).message}`);
+  } finally {
+    furnishing = false;
+  }
+}
+
+/** Asks again for what goes in the building that stands, from where things are now. */
+async function furnishTheOneThatStands(j: Job): Promise<void> {
+  if (furnishing || !mayDesign() || getMemory().houseDays?.furnished === gameDay()) return;
+  const design = DesignSchema.safeParse(j.design);
+  if (design.success) await askToFurnish(design.data, j.wood, aboutHere().brief, []);
+}
+
+/** A furnishing kept (it's paid for), with the building it's for. */
+async function furnishWith(design: Design, answer: Furnishing): Promise<void> {
+  const plan = answer as unknown as Record<string, unknown>;
+  const [waiting, j] = [getMemory().houseDesign, job()];
+  const isIts = (d: Record<string, unknown> | undefined): boolean => d?.["name"] === design.name;
+  if (j && j.mending === undefined && isIts(j.design)) await saveJob({ furnishing: plan });
+  else if (waiting && isIts(waiting.design)) await updateMemory({ houseDesign: { ...waiting, furnishing: plan } });
+  else return console.log(`Building: there's no "${design.name}" any more to furnish.`);
+  standsEmpty = false;
+  stalled = false;
+  if (job()) protectHouses();
+  report(`I know how I'll furnish "${design.name}": ${answer.description}`);
+}
+
 /** A design kept (it's paid for: a restart doesn't lose it), and begun. */
-async function designed(design: Design | null, wood: string): Promise<void> {
+async function designed(design: Design | null, wood: string, brief: FurnishingBrief): Promise<void> {
   if (!design) return report("I didn't get a house design. I'll ask again tomorrow.");
   await updateMemory({ houseDesign: { design: design as unknown as Record<string, unknown>, wood } });
   await begin();
+  // (its own request: the building is begun meanwhile)
+  const whole = wholeOf({ design });
+  if (whole && (job() || getMemory().houseDesign)) void askToFurnish(design, wood, brief, whole.order.map((k) => whole.house.cells.get(k)!));
 }
 
 let noPlace = 0;
@@ -248,7 +302,7 @@ async function begin(): Promise<void> {
   const read = DesignSchema.safeParse(waiting?.design);
   if (!waiting || !read.success) return void (await updateMemory({ houseDesign: undefined }));
   const design = read.data;
-  const { house, problems } = readDesign(design, knownToGame);
+  const { house, order, layers, stuck, problems } = wholeOf({ design }) ?? NOTHING;
   if (problems.length > 0) console.log(`Building: read "${design.name}" as well as it can be: ${problems.join("; ")}.`);
   const { wood } = waiting;
   const home = await homeCentre();
@@ -261,9 +315,8 @@ async function begin(): Promise<void> {
     return void (await updateMemory({ houseDesign: undefined }));
   }
   noPlace = 0;
-  await updateMemory({ houseDesign: undefined, building: { design: design as unknown as Record<string, unknown>, site, wood, day: gameDay(), swaps: {}, skipped: [], short: {} } });
+  await updateMemory({ houseDesign: undefined, building: { design: design as unknown as Record<string, unknown>, ...(getMemory().houseDesign?.furnishing ? { furnishing: getMemory().houseDesign!.furnishing } : {}), site, wood, day: gameDay(), swaps: {}, skipped: [], short: {} } });
   protectHouses();
-  const { order, layers, stuck } = buildOrder(house);
   if (stuck.length > 0) console.log(`Building: nothing to place these against: ${stuck.join("; ")}.`);
   report(`I'm going to build "${design.name}": ${house.width} by ${house.depth} and ${house.height} high, ${order.length} blocks in ${layers.length} layers, at ${site.x}, ${site.y}, ${site.z}. ${design.description}`);
   await note(`Started building a house, "${design.name}" (${house.width} by ${house.depth}), at ${site.x}, ${site.y}, ${site.z}.`);
@@ -296,12 +349,12 @@ function houseToMend(): Job | null {
   nextLookAt = Date.now() + LOOK_EVERY_MS;
   for (const p of getPlaces("house")) {
     const site = { x: p.x, y: p.y, z: p.z };
-    const design = DesignSchema.safeParse(p.details?.["design"]);
-    if (!design.success || p.dimension !== currentDimension() || notToday.get(atSite(site)) === gameDay()) continue;
-    const swaps = (p.details?.["swaps"] as Record<string, string>) ?? {};
-    const skipped = (p.details?.["skipped"] as string[]) ?? [];
-    const house = withSwaps(readDesign(design.data, knownToGame).house, swaps, skipped);
-    const { order } = buildOrder(house);
+    if (p.dimension !== currentDimension() || notToday.get(atSite(site)) === gameDay()) continue;
+    const plans = plansOf(p.details);
+    const design = DesignSchema.safeParse(plans.design);
+    const whole = wholeOf(plans);
+    if (!design.success || !whole) continue;
+    const { house, order } = whole;
     const gone = goneFrom(site, house, order);
     if (!gone || gone.length === 0) continue;
     if (gone.length > order.length * MOST_GONE) {
@@ -310,7 +363,7 @@ function houseToMend(): Job | null {
       continue;
     }
     console.log(`Building: ${gone.length} blocks are gone from "${design.data.name}": ${gone.slice(0, 10).map((k) => `${house.cells.get(k)!.block} at ${worldOf(site, cellOf(k))}`).join("; ")}.`);
-    return { design: design.data as unknown as Record<string, unknown>, site, wood: String(p.details?.["wood"] ?? woodOf(design.data)), day: gameDay(), swaps, skipped, short: {}, mending: gone.length };
+    return { design: design.data as unknown as Record<string, unknown>, ...(plans.furnishing ? { furnishing: plans.furnishing as Record<string, unknown> } : {}), site, wood: String(p.details?.["wood"] ?? woodOf(design.data)), day: gameDay(), swaps: plans.swaps, skipped: plans.skipped, short: {}, mending: gone.length };
   }
   return null;
 }
@@ -338,7 +391,14 @@ async function mended(j: Job, house: House): Promise<void> {
 export function buildingTask(goOn: () => boolean): TaskSpec | null {
   if (!basicsFine() || asking) return null;
   const j = job();
+  if (j && standsEmpty && !j.furnishing) {
+    // Asked again once a day; the rest of its life goes on meanwhile
+    void furnishTheOneThatStands(j);
+    return null;
+  }
   if (j) return task(`${j.mending === undefined ? "" : "mending "}${String(j.design["name"])}`, shift, goOn);
+  const newHome = toMoveInto();
+  if (newHome) return task(`moving into ${newHome.name ?? "my house"}`, () => moveInto(newHome), goOn);
   const broken = houseToMend();
   if (broken)
     return task(`mending ${String(broken.design["name"])}`, async () => {
@@ -367,13 +427,14 @@ function task(what: string, run: () => Promise<void>, goOn: () => boolean): Task
 // Its last shift got nothing done (something can't be had yet, or it can't get there)
 let stalled = false;
 let inShift = false;
+let saidFurnishing = false;
 
 /**
  * True while a house it has begun comes before the other work of its own.
  * Once a shift gets nothing done, the rest gets a turn in between: a block
  * that can't be had never holds everything else up.
  */
-export const buildingFirst = (): boolean => job() !== null && !stalled;
+export const buildingFirst = (): boolean => job() !== null && !stalled && !standsEmpty;
 
 /**
  * True during a shift on its house, also one cut off that waits to go on
@@ -430,6 +491,7 @@ const CRAFT_TRIES = 8;
 const STUCK_AFTER = 5;
 // More than this are never left out at once
 const MOST_LEFT_OUT = 24;
+let tooMany = 0; // times in a row that was so, furnishing it
 const failedIn = new Map<string, number>(); // by cell, for pieces that wouldn't go in
 
 /** Builds on until its time is up; how many blocks it placed or moved. */
@@ -452,7 +514,7 @@ async function buildOn(): Promise<number> {
   while (goOn()) {
     const now = job();
     if (!now) return ground.moved + placed;
-    const { house, order, layers } = houseNow(now);
+    const { house, order, layers, walls } = houseNow(now);
     const all = leftOf(now, house, order);
     if (all === null) {
       if (!(await goToHouse(now.site, house))) return ground.moved + placed;
@@ -460,7 +522,14 @@ async function buildOn(): Promise<number> {
     }
     const at = layerNow(layers, all);
     if (!at) {
-      await finish(now, house);
+      if (now.mending !== undefined || now.furnishing) await finish(now, house);
+      else {
+        // The building stands; what goes in it isn't planned yet
+        standsEmpty = true;
+        await down(now.site, house);
+        report(`"${String(now.design["name"])}" stands. I'm waiting for the plan of its furniture.`);
+        void furnishTheOneThatStands(now);
+      }
       return ground.moved + placed;
     }
     if (at.layer !== on) {
@@ -475,7 +544,12 @@ async function buildOn(): Promise<number> {
         }
       }
       on = at.layer;
-      chatter(`Layer ${on + 1} of ${layers.length}: ${at.cells.length} blocks to craft and place.`, "building");
+      const inside = on >= walls;
+      if (inside && now.mending === undefined && !saidFurnishing) {
+        saidFurnishing = true;
+        report(`The walls and the roof of "${String(now.design["name"])}" stand. Now I'm furnishing it.`);
+      }
+      chatter(`${inside ? `Furnishing, layer ${on - walls + 1} of ${layers.length - walls}: ${at.cells.length} things` : `Layer ${on + 1} of ${walls}: ${at.cells.length} blocks`} to craft and place.`, "building");
     }
 
     // Crafting
@@ -609,11 +683,16 @@ async function cameShort(item: string, why: string, most: number): Promise<void>
   const { house, order } = houseNow(j);
   const swaps = { ...j.swaps };
   const { [item]: _done, ...short } = j.short;
-  if (j.mending !== undefined) {
-    // Never changed for something else in a house that stands: it waits
-    const waits = (goneFrom(j.site, house, order) ?? []).filter((k) => countPieces([house.cells.get(k)!]).has(item));
-    console.log(`Building: no ${item.replace(/_/g, " ")} to mend with; ${waits.length} blocks wait for another day.`);
-    return saveJob({ skipped: [...j.skipped, ...waits], short });
+  const { layers, walls } = houseNow(j);
+  const left = leftOf(j, house, order) ?? [];
+  const inside = (layerNow(layers, left)?.layer ?? 0) >= walls;
+  if (j.mending !== undefined || inside) {
+    // Never changed for something else where the building stands: that would
+    // change what's in it already. Mending, it waits for another day
+    const without = left.filter((k) => countPieces([house.cells.get(k)!]).has(item));
+    console.log(`Building: no ${item.replace(/_/g, " ")}; ${without.length} pieces ${j.mending === undefined ? "left out" : "wait for another day"}.`);
+    if (j.mending === undefined) report(`I can't get ${item.replace(/_/g, " ")} for my house, so it does without.`);
+    return saveJob({ skipped: [...j.skipped, ...without], short });
   }
   for (const block of new Set([...house.cells.values()].filter((p) => [...countPieces([p]).keys()].includes(item)).map((p) => p.block))) {
     const swap = insteadOf({ block: block }, j.wood);
@@ -632,11 +711,14 @@ async function giveUp(j: Job, left: string[]): Promise<void> {
   const out = left.filter((k) => (failedIn.get(k) ?? 0) > TRIES);
   if (out.length === 0) return;
   // So many at once isn't about them: all of it is tried again
-  if (out.length > MOST_LEFT_OUT) {
+  const { layers, walls, house } = houseNow(j);
+  const inside = j.mending === undefined && (layerNow(layers, left)?.layer ?? 0) >= walls;
+  // (furniture where it can't get at all doesn't hold up the house for ever)
+  if (out.length > MOST_LEFT_OUT && !(inside && ++tooMany >= TRIES)) {
     console.log(`Building: ${out.length} pieces won't go in, too many to leave out; trying them all again.`);
     return failedIn.clear();
   }
-  const { house } = houseNow(j);
+  tooMany = 0;
   console.log(`Building: leaving out ${out.map((k) => `${house.cells.get(k)!.block} at ${worldOf(j.site, cellOf(k))}`).join("; ")}.`);
   for (const k of out) failedIn.delete(k);
   await saveJob({ skipped: [...j.skipped, ...out] });
@@ -654,6 +736,7 @@ async function afterShift(placed: number): Promise<void> {
 /** The last piece is in: its scaffolding down, and the house kept as a place of its own. */
 async function finish(j: Job, house: House): Promise<void> {
   if (j.mending !== undefined) return mended(j, house);
+  saidFurnishing = false;
   const up = await clearScaffolding(j.site, house, () => !isCommandCancelled());
   if (isCommandCancelled()) return;
   if (up > 0) console.log(`Building: ${up} of my scaffolding blocks are still up; they go when I'm idle.`);
@@ -665,7 +748,7 @@ async function finish(j: Job, house: House): Promise<void> {
     kind: "house",
     name: design.name,
     ...j.site,
-    details: { width: house.width, depth: house.depth, height: house.height, description: design.description, design: j.design, wood: j.wood, swaps: j.swaps, skipped: j.skipped },
+    details: { width: house.width, depth: house.depth, height: house.height, description: design.description, design: j.design, furnishing: j.furnishing, wood: j.wood, swaps: j.swaps, skipped: j.skipped },
   });
   for (const [k, piece] of house.cells) {
     if (!["chest", "barrel"].includes(kindOf(piece.block)!)) continue;

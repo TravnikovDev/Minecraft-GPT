@@ -13,6 +13,8 @@ let shelteredSince: number | null = null;
 type Pos = { x: number; y: number; z: number };
 // Whether a position is in its shelter's room (set by actions/building)
 let inRoom: ((p: Pos) => boolean) | null = null;
+// ... or in the house it lives in (set by building/home)
+let inHouse: ((p: Pos) => boolean) | null = null;
 
 /** The night routine: shut in (true), or out again / cut off (false). */
 export function setSheltered(on: boolean): void {
@@ -24,9 +26,14 @@ export function setShelterRoomCheck(check: (p: Pos) => boolean): void {
   inRoom = check;
 }
 
-/** True while it's shut in its shelter: the night routine says so and it stands in the room. */
+/** Where the house it lives in is, for the check below (building/home). */
+export function setHouseCheck(check: (p: Pos) => boolean): void {
+  inHouse = check;
+}
+
+/** True while it's shut in its shelter or its house: the night routine says so and it stands in there. */
 export function isSheltered(): boolean {
   if (shelteredSince === null) return false;
   const at = bot.entity?.position;
-  return !inRoom || !at || inRoom(at);
+  return !inRoom || !at || inRoom(at) || (inHouse?.(at) ?? false);
 }

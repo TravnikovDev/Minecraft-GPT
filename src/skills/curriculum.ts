@@ -288,6 +288,21 @@ function nightTask(): TaskSpec {
     // The owner called it out at night: back in afterwards
     resume: () => (isNight() && autonomyOn() ? nightTask() : null),
     run: async () => {
+      // Its main home, the house it built (from its mine and its shelter it
+      // stays down there: building/home)
+      const { goHome, nightInHouse, noteSleptInShelter, stayTheNight } = await import("../building/home");
+      const { inMyHouse, myHouse } = await import("../building/myHouse");
+      if (await nightInHouse()) {
+        const { setHurry: hurry } = await import("../core/movements");
+        hurry(bot, "dusk", true);
+        try {
+          await goHome();
+        } finally {
+          hurry(bot, "dusk", false);
+        }
+        if (isCommandCancelled()) return;
+        if (inMyHouse(bot.entity.position)) return stayTheNight(() => !isNight(), await keepOnMe());
+      }
       // No shelter: dig one. A hole or a missing door: mend it as well as it
       // can, then in anyway (a door it can't make in the dark must never
       // leave it outside; the doorway gets blocks then)
@@ -394,12 +409,17 @@ function nightTask(): TaskSpec {
         }
         // Wait for the morning in bed: at dusk the bed says "not yet", so it
         // tries again every few seconds until it sleeps
-        const { execute: sleepInBed } = await import("../commands/Sleep");
+        const { execute: sleepInBed, sleepAt } = await import("../commands/Sleep");
+        const { findNearestBed } = await import("../actions/placement");
         let lastTry = 0;
         while (isNight() && !isCommandCancelled()) {
           if (hasBed() && !bot.isSleeping && Date.now() - lastTry > BED_RETRY_MS) {
             lastTry = Date.now();
-            await sleepInBed({ newBed: false });
+            // (its own bed is in its house: the one down here for tonight)
+            const here = myHouse() ? findNearestBed(10) : null;
+            if (here) await sleepAt(here);
+            else if (!myHouse()) await sleepInBed({ newBed: false });
+            if (here && bot.isSleeping) noteSleptInShelter();
           }
           await sleep(2_000);
         }

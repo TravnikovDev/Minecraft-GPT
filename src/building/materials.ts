@@ -22,6 +22,8 @@ const ANY_WOOD: Record<string, Recipe> = {
   barrel: { makes: 1, takes: { planks: 7 } },
   stick: { makes: 4, takes: { planks: 2 } },
   bed: { makes: 1, takes: { planks: 3, wool: 3 } },
+  composter: { makes: 1, takes: { planks: 6 } },
+  smithing_table: { makes: 1, takes: { planks: 4, iron_ingot: 2 } },
 };
 
 /** The item a bill counts for a block: any bed is "bed". */
@@ -126,11 +128,9 @@ export function castle(s: Supplies): boolean {
   return stones(s) > wood;
 }
 
-// Sand for a few windows (6 glass are 16 panes)
-const SAND_FOR_WINDOWS = 6;
-
-/** True when there's glass for windows, or sand for it. */
-export function canGlaze(s: Supplies): boolean {
-  const all = (item: string): number => (s.stock.get(item) ?? 0) + (s.finds.get(item) ?? 0);
-  return all("glass") + all("sand") >= SAND_FOR_WINDOWS || all("glass_pane") >= SAND_FOR_WINDOWS;
+/** What's left of it all once this bill is paid. Pure. */
+export function suppliesAfter(s: Supplies, bill: Bill): Supplies {
+  const without = (from: Map<string, number>, used: Map<string, number>): Map<string, number> =>
+    new Map([...from].map(([item, n]): [string, number] => [item, n - (used.get(item) ?? 0)]).filter(([, n]) => n > 0));
+  return { stock: without(s.stock, bill.uses), finds: without(s.finds, bill.raw), smelts: Math.max(0, s.smelts - [...bill.smelts.values()].reduce((a, b) => a + b, 0)) };
 }

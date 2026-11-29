@@ -13,26 +13,36 @@ export const MAX_SIDE = 15;
 export const MIN_HEIGHT = 9;
 export const MAX_HEIGHT = 15;
 
+const KeySchema = z
+  .array(
+    z.object({
+      symbol: z.string().describe("One character (not '.', which is air)."),
+      block: z.string().describe("The block id: oak_planks, deepslate_tile_stairs, wall_torch, white_bed..."),
+      facing: z.enum(["north", "south", "east", "west"]).nullable().describe("Where it needs one; else null."),
+      half: z.enum(["top", "bottom"]).nullable().describe("Stairs, slabs, trapdoors, and lanterns (top: hanging); else null."),
+      axis: z.enum(["x", "y", "z"]).nullable().describe("Logs; else null."),
+    })
+  )
+  .describe("What each character stands for. The same block facing two ways is two characters.");
+
 export const DesignSchema = z.object({
   width: z.number().int().describe(`Blocks from west to east, ${MIN_SIDE} to ${MAX_SIDE}. Decide the size first, from what there is to build with.`),
   depth: z.number().int().describe(`Blocks from north to south, ${MIN_SIDE} to ${MAX_SIDE}.`),
   height: z.number().int().describe(`Layers, floor and roof included, ${MIN_HEIGHT} to ${MAX_HEIGHT}.`),
   name: z.string().describe("A short name for the house."),
   description: z.string().describe("One or two sentences: its style, what it's built of and what's inside."),
-  key: z
-    .array(
-      z.object({
-        symbol: z.string().describe("One character (not '.', which is air)."),
-        block: z.string().describe("The block id: oak_planks, deepslate_tile_stairs, wall_torch, white_bed..."),
-        facing: z.enum(["north", "south", "east", "west"]).nullable().describe("Where it needs one; else null."),
-        half: z.enum(["top", "bottom"]).nullable().describe("Stairs, slabs, trapdoors, and lanterns (top: hanging); else null."),
-        axis: z.enum(["x", "y", "z"]).nullable().describe("Logs; else null."),
-      })
-    )
-    .describe("What each character stands for. The same block facing two ways is two characters."),
+  key: KeySchema,
   layers: z.array(z.array(z.string())).describe("The 3D matrix: layers from the bottom (0, the floor) up; in each, `depth` rows from north to south; in each, `width` characters from west to east."),
 });
 export type Design = z.infer<typeof DesignSchema>;
+
+/** What goes in a building once it stands, drawn over its own matrix. */
+export const FurnishingSchema = z.object({
+  description: z.string().describe("Two or three sentences: each room, what it's for and what's in it, and the garden."),
+  key: KeySchema,
+  layers: z.array(z.array(z.string())).describe("The 3D matrix of what you put in, exactly the building's size: the same layers, rows and characters. '.' wherever you put nothing."),
+});
+export type Furnishing = z.infer<typeof FurnishingSchema>;
 
 /** Where everything goes, by "x,y,z" (x east, y up from the floor, z south). */
 export type House = { width: number; depth: number; height: number; cells: Map<string, Piece> };
@@ -115,7 +125,7 @@ export function readDesign(d: Design, known: (block: string) => boolean): { hous
 
 // --- Looking it over ----------------------------------------------------------------
 
-const PASSABLE = new Set(["torch", "wall_torch", "carpet", "door", "gate", "ladder", "painting"]);
+const PASSABLE = new Set(["torch", "wall_torch", "carpet", "door", "gate", "ladder", "painting", "flower"]);
 /** Nothing in the way of walking through this cell. */
 const open = (house: House, p: P3): boolean => {
   const piece = house.cells.get(key(p));
@@ -188,8 +198,30 @@ export function walkable(house: House, outside: Map<string, string | null> = out
 
 // In a layer, laid in this order: what holds the rest up, then what closes
 // it, then what's in it, its lights last
-const PHASE: Partial<Record<string, number>> = { door: 1, gate: 1, trapdoor: 1, bed: 2, chest: 2, barrel: 2, furnace: 2, table: 2, pot: 3, carpet: 3, torch: 3, wall_torch: 3, lantern: 3, painting: 4 };
+const PHASE: Partial<Record<string, number>> = { door: 1, gate: 1, trapdoor: 1, bed: 2, chest: 2, barrel: 2, furnace: 2, table: 2, pot: 3, carpet: 3, torch: 3, wall_torch: 3, lantern: 3, stand: 3, flower: 3, painting: 4 };
 export const phaseOf = (piece: Piece): number => PHASE[kindOf(piece.block)!] ?? 0;
+
+/**
+ * Reads what goes in a building (`house`). Only its empty cells are used:
+ * what's drawn anywhere else is left out, and told in `problems`.
+ */
+export function readFurnishing(f: Furnishing, house: House, known: (block: string) => boolean): { cells: Map<string, Piece>; problems: string[] } {
+  const { house: drawn, problems } = readDesign({ width: house.width, depth: house.depth, height: house.height, name: "", description: "", key: f.key, layers: f.layers }, known);
+  const free = (p: P3): boolean => inBox(house, p) && !house.cells.has(key(p));
+  const cells = new Map<string, Piece>();
+  const taken: string[] = [];
+  for (const [k, piece] of drawn.cells) {
+    if (piece.part) continue;
+    const other = otherCell(cellOf(k), piece);
+    if (!free(cellOf(k)) || (other && !free(other.cell))) {
+      taken.push(`${piece.block} at ${spot(cellOf(k))}`);
+      continue;
+    }
+    cells.set(k, piece);
+    if (other) cells.set(key(other.cell), other.piece);
+  }
+  return { cells, problems: [...problems, ...some("Drawn where the building is", taken)] };
+}
 
 /** The way a piece can go in, with these cells filled already (the floor layer stands on the ground), or null. */
 export function wayNow(p: P3, piece: Piece, filled: (p: P3) => boolean): Way | null {
@@ -200,19 +232,25 @@ export function wayNow(p: P3, piece: Piece, filled: (p: P3) => boolean): Way | n
  * Its layers in the order they're built, the lowest first, and each one's
  * cells in theirs: each with something to go against by then, going on to the
  * nearest one. What has nothing to go against yet (a lantern hanging from the
- * next layer) goes in with the layer that holds it; a painting with the one
- * over it, when there's wall above it too. `stuck`: what never has anything
- * to go against.
+ * next layer) goes in with the layer that holds it. `standing`: what's there
+ * already (a building, for what goes in it). Where neither has anything in
+ * the floor's layer, the ground is. `stuck`: what never has anything to go
+ * against.
  */
-export function buildOrder(house: House): { order: string[]; layers: string[][]; stuck: string[] } {
+export function buildOrder(house: House, standing?: House): { order: string[]; layers: string[][]; stuck: string[] } {
   type Cell = { k: string; p: P3; piece: Piece };
   const filled = new Set<string>();
-  const holding = (p: P3): boolean => p.y < 0 || (filled.has(key(p)) && holds(house.cells.get(key(p))!.block));
+  const there = (k: string): Piece | undefined => standing?.cells.get(k) ?? (filled.has(k) ? house.cells.get(k) : undefined);
+  const ground = (p: P3): boolean => p.y < 0 || (p.y === 0 && !house.cells.has(key(p)) && !standing?.cells.has(key(p)));
+  const holding = (p: P3): boolean => {
+    const piece = there(key(p));
+    return ground(p) || (piece !== undefined && holds(piece.block));
+  };
   const at: Cell[][] = [];
   for (const [k, piece] of house.cells) {
     if (piece.part) continue;
     const c = { k, p: cellOf(k), piece };
-    (at[c.p.y + (kindOf(piece.block) === "painting" ? 1 : 0)] ??= []).push(c);
+    (at[c.p.y] ??= []).push(c);
   }
   const layers: string[][] = [];
   let waiting: Cell[] = [];

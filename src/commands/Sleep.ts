@@ -142,7 +142,11 @@ export async function execute(args: any = {}): Promise<void> {
     }
   }
   if (isCommandCancelled()) return;
+  await sleepAt(bed);
+}
 
+/** Goes to this bed and sleeps in it (by day: makes it its spawn point), and remembers it as its own. */
+export async function sleepAt(bed: Block): Promise<void> {
   if (!(await goToPosition(bed.position.x, bed.position.y, bed.position.z, 2))) {
     bot.chat(`I can't find a way to the bed at ${bed.position.x}, ${bed.position.y}, ${bed.position.z} without breaking anything.`);
     return;

@@ -19,11 +19,11 @@ import type { StoreResult } from "../actions/storage";
  * shelter, not on it): all but its working kit (tools and armour, its food,
  * torches, 32 cobblestone, 16 dirt, 16 coal, sticks, a few logs) and
  * precious things. Raw iron stays while it has no iron pickaxe (it's for
- * that). In its shelter first.
+ * that). Home first (the house it lives in, else its shelter).
  */
 export async function putAwayHaul(alsoKeep: string[] = []): Promise<void> {
-  const { enterShelter } = await import("../actions/building");
-  const home = await enterShelter();
+  const { goHome } = await import("../building/home");
+  const home = await goHome();
   if (!home.ok || isCommandCancelled()) return;
   await putSpareGearAway();
   const { bagNearlyFull } = await import("../core/bag");
@@ -114,10 +114,10 @@ async function putSpareGearAway(): Promise<string | null> {
 }
 
 export async function homeChores(): Promise<ActionResult> {
-  const { enterShelter } = await import("../actions/building");
+  const { goHome } = await import("../building/home");
   const { shelter, toolTier, TIER } = await import("../skills/capabilities");
   if (!shelter()) return fail("not_found", "I have no shelter to go home to yet");
-  const home = await enterShelter();
+  const home = await goHome();
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (!home.ok) return fail(home.reason, `I couldn't get home: ${describeFailure(home)}`);
   report("Home. Putting things away, cooking and checking my tools.");
@@ -145,6 +145,8 @@ export async function homeChores(): Promise<ActionResult> {
   if (stored?.problem) problems.push(`couldn't put things away (${stored.problem})`);
   if (isCommandCancelled()) return fail("aborted", "stopped");
   try {
+    await (await import("./chestCare")).careForHouseChests();
+    if (isCommandCancelled()) return fail("aborted", "stopped");
     await lookAfterChests(stored ? [...stored.leftOver.values()].reduce((a, b) => a + b, 0) : 0, () => storeItems("half"));
   } catch (error) {
     console.log(`Home: looking after my chests failed: ${(error as Error).message}`);

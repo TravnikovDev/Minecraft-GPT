@@ -18,8 +18,10 @@ import { isCommandCancelled } from "../core/commandContext";
 import { chatter, report } from "../core/narrator";
 import { workingTime } from "../core/daylight";
 import { oddAndEnd, stockLimit, trimmed } from "../core/stockLimits";
-import type { KnownChest } from "../core/session";
-import { depositAt, homeChests, lookInChest, slotsOf, slotsUsed, stackSize, storeItems, storedOwn, toStoreNow, withChest } from "../actions/storage";
+import { loadChests, type KnownChest } from "../core/session";
+import { currentDimension } from "../actions/perception";
+import { inMyHouse } from "../building/myHouse";
+import { depositAt, homeChests, lookInChest, ownChest, slotsOf, slotsUsed, stackSize, storeItems, storedOwn, toStoreNow, withChest } from "../actions/storage";
 import { surplusCarried, throwAway } from "../actions/surplus";
 
 // --- What to do (pure) ---------------------------------------------------------
@@ -254,6 +256,7 @@ let caredOn = -1;
 /** For the tests. */
 export function resetCare(): void {
   caredOn = -1;
+  houseCaredOn = -1;
 }
 
 /**
@@ -373,6 +376,21 @@ export async function careForMineChests(which: () => KnownChest[], throwIt: (wha
     if (plan.toss.length === 0 && plan.moves.length === 0) return;
     if ((await careRound(chests, plan.toss, plan.moves, throwIt)) === 0) return;
   }
+}
+
+let houseCaredOn = -1;
+
+/**
+ * The same for the chests in the house it lives in, while it's in there, once
+ * a game day. By themselves: nothing is carried between them and its shelter's.
+ */
+export async function careForHouseChests(): Promise<void> {
+  const day = bot.time?.day ?? 0;
+  if (houseCaredOn === day || !inMyHouse(bot.entity.position)) return;
+  const which = (): KnownChest[] => loadChests().filter((c) => c.dimension === currentDimension() && ownChest(c) && inMyHouse(c));
+  if (which().length === 0 || !(await needCare(which()))) return;
+  houseCaredOn = day;
+  await careForMineChests(which, throwOutside);
 }
 
 /** Slots free in its chests at home, as remembered. */

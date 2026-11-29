@@ -22,7 +22,7 @@ import { billFor, recipesOf, type RecipeOf, type Supplies } from "./materials";
 import { kindOf } from "./pieces";
 
 // What it keeps for itself, whatever it builds
-const KEEP: Record<string, number> = { cobblestone: 256, cobbled_deepslate: 192, coal: 48, iron_ingot: 32 };
+const KEEP: Record<string, number> = { dirt: 64, cobblestone: 256, cobbled_deepslate: 192, coal: 48, iron_ingot: 32 };
 const KEEP_LOGS = 20;
 // Other things it may build with that aren't blocks of a house themselves
 const PARTS = /^(coal|iron_ingot|sand|clay_ball|[a-z_]+_wool|dandelion|poppy|blue_orchid|allium|azure_bluet|[a-z]+_tulip|oxeye_daisy|cornflower|lily_of_the_valley)$/;
