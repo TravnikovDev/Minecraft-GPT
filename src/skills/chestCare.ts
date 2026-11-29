@@ -19,7 +19,7 @@ import { chatter, report } from "../core/narrator";
 import { workingTime } from "../core/daylight";
 import { oddAndEnd, stockLimit, trimmed } from "../core/stockLimits";
 import type { KnownChest } from "../core/session";
-import { depositAt, homeChests, lookInChest, ownMineChestNear, slotsOf, slotsUsed, stackSize, storeItems, storedOwn, withChest } from "../actions/storage";
+import { depositAt, homeChests, lookInChest, ownMineChestNear, slotsOf, slotsUsed, stackSize, storeItems, storedOwn, toStoreNow, withChest } from "../actions/storage";
 import { surplusCarried, throwAway } from "../actions/surplus";
 
 // --- What to do (pure) ---------------------------------------------------------
@@ -237,9 +237,9 @@ export async function lookInHomeChests(): Promise<boolean> {
   return true;
 }
 
-// At most this many stacks in one go, with some of its bag left free
+// At most this many stacks a day, in as many goes as its bag has room for
 const MOST_STACKS = 16;
-const KEEP_FREE = 4;
+const ROUNDS = 5;
 let caredOn = -1;
 
 /** For the tests. */
@@ -251,28 +251,44 @@ export function resetCare(): void {
  * Sees to its chests at home, once a game day while they're filling up (it
  * stands in its shelter): too many and odds and ends out and thrown away
  * outside (not once a mob has attacked it tonight), part stacks put
- * together. What it can't throw away or put in goes back.
+ * together. What it can't throw away or put in goes back. Its bag is often
+ * nearly full just then (nothing more fits in its chests): it takes out what
+ * it has room for, puts away what now fits, and goes on. With no room at
+ * all, it waits for some.
  */
 export async function careForChests(): Promise<void> {
   const day = bot.time?.day ?? 0;
-  if (caredOn === day) return;
-  const budget = Math.min(MOST_STACKS, bot.inventory.emptySlotCount() - KEEP_FREE);
-  if (budget <= 0 || !fillingUp(seen(homeChests()), stackSize)) return;
-  // As they really are now
-  if (!(await lookInHomeChests())) return;
-  const chests = seen(homeChests());
-  if (!fillingUp(chests, stackSize)) return;
-  const { PAVING } = await import("./mine");
-  const { toss, moves } = planCare(chests, stackSize, budget, { mayThrow: workingTime(), paving: PAVING });
-  if (toss.length === 0 && moves.length === 0) return;
-  caredOn = day;
+  if (caredOn === day || !fillingUp(seen(homeChests()), stackSize)) return;
+  let left = MOST_STACKS;
+  for (let round = 0; round < ROUNDS && left > 0 && !isCommandCancelled(); round++) {
+    if (round > 0 && toStoreNow("half") > 0) await storeItems("half");
+    // As they really are now
+    if (!(await lookInHomeChests())) return;
+    const chests = seen(homeChests());
+    if (round === 0 && !fillingUp(chests, stackSize)) return;
+    // (whole stacks come out: one more than it takes away)
+    const budget = Math.min(left, bot.inventory.emptySlotCount() - 1);
+    if (budget <= 0) return console.log("Chests: no room in my bag to clean them out; later.");
+    const { PAVING } = await import("./mine");
+    const plan = planCare(chests, stackSize, budget, { mayThrow: workingTime(), paving: PAVING });
+    if (plan.toss.length === 0 && plan.moves.length === 0) return;
+    caredOn = day;
+    const done = await careRound(chests, plan.toss, plan.moves);
+    if (done === 0) return;
+    left -= done;
+  }
+}
+
+/** One go at its chests at home: out, together, the rest thrown away. How many stacks it dealt with (0: it can't go on). */
+async function careRound(chests: Stored[], toss: Pile[], moves: Move[]): Promise<number> {
   console.log(`Chests: out to throw away: ${listed(toss) || "nothing"}; to put together: ${listed(moves) || "nothing"}.`);
+  const slots = (piles: Pile[]): number => piles.reduce((n, p) => n + Math.ceil(p.count / stackSize(p.name)), 0);
 
   // Out of each chest once
   const out: Pile[] = [];
   const moving: Move[] = [];
   for (const { id } of chests) {
-    if (isCommandCancelled()) return;
+    if (isCommandCancelled()) return 0;
     const piles: Array<Pile & { to?: string }> = [...toss, ...moves].filter((p) => p.from === id);
     if (piles.length === 0) continue;
     try {
@@ -286,21 +302,25 @@ export async function careForChests(): Promise<void> {
   }
   let together = 0;
   for (const m of moving) {
-    if (isCommandCancelled()) return;
+    if (isCommandCancelled()) return 0;
     const put = await putIn(m.to, m.name, m.count);
     if (put > 0) together++;
     if (put < m.count) await putIn(m.from, m.name, m.count - put);
   }
   if (together > 0) chatter(`Put ${together} part stack${together === 1 ? "" : "s"} together in my chests.`, "chests");
-  if (out.length === 0 || isCommandCancelled()) return;
+  if (isCommandCancelled()) return 0;
+  if (out.length === 0) return together;
 
   // With what it carries over its limits
   const going = new Map<string, number>();
   for (const { name, count } of [...out, ...surplusCarried(out.map((p) => p.name))]) going.set(name, (going.get(name) ?? 0) + count);
-  const what = [...going].map(([name, count]) => ({ name, count }));
-  const thrown = await throwOutside(what);
-  if (thrown.length > 0) report(`Cleaned out my chests: threw away ${listed(thrown)}.`);
-  else if (!isCommandCancelled()) await storeItems("items", out.map(({ name, count }) => ({ name, count })));
+  const thrown = await throwOutside([...going].map(([name, count]) => ({ name, count })));
+  if (thrown.length > 0) {
+    report(`Cleaned out my chests: threw away ${listed(thrown)}.`);
+    return slots(out) + together;
+  }
+  if (!isCommandCancelled()) await storeItems("items", out.map(({ name, count }) => ({ name, count })));
+  return 0;
 }
 
 // Rounds of taking out and throwing away at a chest of its mine (its bag is nearly full there)
