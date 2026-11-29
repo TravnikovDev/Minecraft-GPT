@@ -15,7 +15,7 @@ import { foodPoints, shelter, TIER, toolTier } from "../skills/capabilities";
 import { liveWorld } from "../skills/world";
 import { forbiddenAt } from "../core/forbidden";
 import { fitForTheMine, myMine } from "../skills/mine";
-import { farmRipe, myFarms } from "../skills/farm";
+import { enoughWheat, farmRipe, myFarms } from "../skills/farm";
 import { isGame, knownAnimals } from "../actions/hunting";
 import { smeltedFrom } from "../skills/techTree";
 import { oreCapped } from "../skills/oreCaps";
@@ -345,12 +345,12 @@ export const GOALS: Goal[] = [
   },
   {
     name: "tendFarm",
-    about: "look after its fields: harvest what's ripe, sow the bare ground again, mend the plot, bake the wheat into bread",
+    about: "look after its fields: harvest what's ripe (no wheat once it has 128 bread, its chests counted), sow the bare ground again, mend the plot, bake the wheat into bread",
     args: z.object({}),
     feasible: () => (myFarms().length > 0 ? yes : no("it has no field yet (the farm milestone makes the first)")),
     menu: () => {
       const n = myFarms().length;
-      return n > 0 ? `possible (${n} field${n === 1 ? "" : "s"}, ${farmRipe()} ripe crops in sight)` : "not yet: no field";
+      return n > 0 ? `possible (${n} field${n === 1 ? "" : "s"}, ${farmRipe()} ripe crops to harvest in sight${enoughWheat() ? "; it has enough bread, so its wheat stays standing" : ""})` : "not yet: no field";
     },
     run: async () => {
       const { tendFarm } = await import("../skills/farm");

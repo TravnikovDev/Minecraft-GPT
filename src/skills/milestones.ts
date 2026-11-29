@@ -180,7 +180,7 @@ export async function stockFood(options: { emergency?: boolean } = {}): Promise<
   // grass for seeds for 6 minutes to make a farm, then 107 oak leaves for
   // no apple, and starved to death without ever going for the animals near)
   if (hungryNow()) {
-    if (short() && myFarm() && farmRipe() > 0) await tendFarm();
+    if (short() && myFarm() && farmRipe(true) > 0) await tendFarm(true);
     if (short()) await pickBerries();
     if (short()) await cocoaAndCookies();
     if (short()) await wildFood();
