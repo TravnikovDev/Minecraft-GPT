@@ -11,7 +11,7 @@
 // The owner's "stop" pauses all of it (the same quiet minute as the chores).
 
 import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planner/diaryHooks";
-import { failureKey, goesOn, isWait, noteDone, noteFailure, noteProgress } from "../planner/failures";
+import { failureKey, goesOn, heldForMine, isWait, noteDone, noteFailure, noteProgress } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
 import { ENDGAME_NIGHT_OK } from "./endgame/milestones";
 import { needsDaylight, PLAN_PREFIX, setMilestoneAside, setStepGate, stepAllowedNow, worksInTheMine } from "../planner/names";
@@ -644,6 +644,9 @@ async function planStepProposed(): Promise<boolean> {
   // waited all night; it said "carrying on in my mine" and only replanted
   // and tidied till dawn)
   if (!stepAllowedNow(next.step)) return false;
+  // Nor does a step that waits for its mine to be put right (it stopped
+  // there minutes ago): the plan waits behind it, the rest of its life goes on
+  if (heldForMine(failureKey(next.step.goal, next.step.args))) return false;
   const task = planStepTask(next.planId, next.index);
   if (!task) return false;
   propose(task);

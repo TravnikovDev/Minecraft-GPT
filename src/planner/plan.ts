@@ -50,14 +50,15 @@ export const currentPlanId = (): number | null => {
 /**
  * A step's status once it ran: done, failed (an error, given up as stuck,
  * too long or lost, a failed result), or pending again when something else cut it off (it goes
- * on later) or it brought part of what it went for (`partial`: it runs
- * again for the rest). Pure.
+ * on later), it brought part of what it went for (`partial`: it runs
+ * again for the rest), or its mine wasn't fit to work in (`forMine`: it
+ * waits for the mine). Pure.
  */
-export function stepStatusAfter(r: { threw: boolean; cancelled: boolean; reason: string; ok: boolean; partial?: boolean }): "done" | "failed" | "pending" {
+export function stepStatusAfter(r: { threw: boolean; cancelled: boolean; reason: string; ok: boolean; partial?: boolean; forMine?: boolean }): "done" | "failed" | "pending" {
   if (r.threw) return "failed";
   if (r.cancelled) return isGivenUp(r.reason) ? "failed" : "pending";
   if (r.ok) return "done";
-  return r.partial ? "pending" : "failed";
+  return r.partial || r.forMine ? "pending" : "failed";
 }
 
 /** The goal's own arguments out of a flat step ({goal: "mineFor", item, count}). */
