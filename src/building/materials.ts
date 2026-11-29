@@ -19,7 +19,7 @@ const RAW =
 const ANY_WOOD: Record<string, Recipe> = {
   chest: { makes: 1, takes: { planks: 8 } },
   crafting_table: { makes: 1, takes: { planks: 4 } },
-  barrel: { makes: 1, takes: { planks: 7 } },
+  barrel: { makes: 1, takes: { planks: 9 } }, // (6, and 2 slabs: 3 make 6 of those at once)
   stick: { makes: 4, takes: { planks: 2 } },
   bed: { makes: 1, takes: { planks: 3, wool: 3 } },
   composter: { makes: 1, takes: { planks: 6 } },
