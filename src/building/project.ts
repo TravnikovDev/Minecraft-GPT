@@ -34,7 +34,7 @@ import { myHouse } from "./myHouse";
 import { litBy, renewed } from "./renew";
 import { knownToGame, wholeOf, type Whole } from "./whole";
 
-export { withSwaps } from "./whole";
+export { wholeOf, withSwaps } from "./whole";
 
 export const BUILD_PREFIX = "building: ";
 const SHIFT_MAX_MS = 15 * 60_000;
@@ -95,7 +95,7 @@ const NOTHING: Whole = { house: { width: 0, depth: 0, height: 0, cells: new Map(
 /** The house being built, as it's to be now, and the layers it's built in. */
 function houseNow(j: Job): Whole {
   if (read && read.of.design === j.design && read.of.furnishing === j.furnishing && read.of.swaps === j.swaps && read.of.skipped === j.skipped) return read.whole;
-  read = { of: j, whole: wholeOf(j) ?? NOTHING };
+  read = { of: j, whole: wholeOf({ ...j, laying: j.mending === undefined }) ?? NOTHING };
   return read.whole;
 }
 

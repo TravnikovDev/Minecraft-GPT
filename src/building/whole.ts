@@ -4,7 +4,7 @@
 // What couldn't be had is changed or left out.
 
 import { bot } from "../core/body";
-import { buildOrder, DesignSchema, FurnishingSchema, readDesign, readFurnishing, type House } from "./design";
+import { buildOrder, cellOf, DesignSchema, FurnishingSchema, readDesign, readFurnishing, type House } from "./design";
 import { isEntityPiece, kindOf, type Piece } from "./pieces";
 
 // (a painting or an armor stand is an item and an entity, never a block)
@@ -28,11 +28,15 @@ export function withSwaps(house: House, swaps: Record<string, string>, skipped: 
  */
 export type Whole = { house: House; order: string[]; layers: string[][]; walls: number; stuck: string[]; problems: string[] };
 
-/** `was`: what may be taken out of these cells for what goes in them (building/renew). */
-export type Plans = { design: unknown; furnishing?: unknown; swaps?: Record<string, string>; skipped?: string[]; was?: Record<string, string> };
+/**
+ * `was`: what may be taken out of these cells for what goes in them
+ * (building/renew). `laying`: what goes in the floor's layer (a garden) is
+ * laid in the ground there; not when it's only mended.
+ */
+export type Plans = { design: unknown; furnishing?: unknown; swaps?: Record<string, string>; skipped?: string[]; was?: Record<string, string>; laying?: boolean };
 
 /** Reads a building's plans; null when there's no reading the building's own. */
-export function wholeOf({ design, furnishing, swaps = {}, skipped = [], was = {} }: Plans): Whole | null {
+export function wholeOf({ design, furnishing, swaps = {}, skipped = [], was = {}, laying = false }: Plans): Whole | null {
   const building = DesignSchema.safeParse(design);
   if (!building.success) return null;
   const { house: drawn, problems } = readDesign(building.data, knownToGame);
@@ -43,6 +47,7 @@ export function wholeOf({ design, furnishing, swaps = {}, skipped = [], was = {}
   const first = buildOrder(shell);
   const then = buildOrder(things, shell);
   const cells = new Map([...shell.cells, ...things.cells]);
+  if (laying) for (const k of things.cells.keys()) if (cellOf(k).y === 0) cells.set(k, { ...cells.get(k)!, ground: true });
   for (const [k, block] of Object.entries(was)) if (cells.has(k)) cells.set(k, { ...cells.get(k)!, was: block });
   return {
     house: { ...shell, cells },

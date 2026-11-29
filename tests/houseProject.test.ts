@@ -654,6 +654,28 @@ test("what its furniture takes that can't be had is left out, and nothing in the
   expect(said.some((m) => m.includes("I can't get barrel for my house, so it does without"))).toBe(true);
 });
 
+test("a garden's soil and paths go in the ground, whatever was filled in there; mended, nothing that's there goes for them", async () => {
+  // The last row of the floor is left as ground, with a path and soil laid in it
+  const design = { ...DESIGN, layers: [[...Array(6).fill("#######"), "......."], ...DESIGN.layers.slice(1)] };
+  const key = [["t", "tuff"], ["d", "dirt"], ["f", "poppy"]].map(([symbol, block]) => ({ symbol, block, facing: null, half: null, axis: null }));
+  const garden = { description: "A garden.", key, layers: [[...Array(6).fill("......."), "ttd...."], [...Array(6).fill("......."), "..f...."], ...Array(3).fill(Array(7).fill("......."))] };
+  const at = (x: number, y: number): string => keyOf(Build.worldOf(SITE, { x, y, z: 6 }));
+  world.set(at(1, 0), "cobblestone"); // its own filling; the rest is grass
+  for (const [c, piece] of D.readDesign(design, () => true).house.cells as Map<string, any>) world.set(keyOf(Build.worldOf(SITE, D.cellOf(c))), piece.block);
+  await startJob({ design, furnishing: garden, renewing: true, was: {} });
+  A.propose(B.buildingTask(() => true));
+  await settle();
+  expect([world.get(at(0, 0)), world.get(at(1, 0)), world.get(at(2, 1))]).toEqual(["tuff", "tuff", "poppy"]);
+  expect(log.filter((l) => l.startsWith("put"))).toEqual(["put 0", "put 0", "put 1"]); // (grass is soil already)
+  // Mending leaves what's in its place now
+  const whole = (laying: boolean): any => B.wholeOf({ design, furnishing: garden, laying }).house;
+  world.set(at(0, 0), "stone");
+  expect(real["building/construct"].goneFrom(SITE, whole(false), ["0,0,6"])).toEqual([]);
+  expect(real["building/construct"].goneFrom(SITE, whole(true), ["0,0,6"])).toEqual(["0,0,6"]);
+  world.set(at(0, 0), "oak_planks"); // someone's
+  expect(real["building/construct"].goneFrom(SITE, whole(true), ["0,0,6"])).toEqual([]);
+});
+
 test("a building that stands with no plan for its furniture waits for it, and the rest of its life goes on", async () => {
   await startJob({ furnishing: undefined });
   await shift();
