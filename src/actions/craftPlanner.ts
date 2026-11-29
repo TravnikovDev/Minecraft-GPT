@@ -116,8 +116,8 @@ function planInto(
       : [];
   // Rank by what would really be missing after making parts (so birch logs
   // lead to birch planks), then by what is directly missing
+  // (all of them: a barrel has 121, one for each mix of woods, oak first)
   const ranked = recipes
-    .slice(0, 24)
     .map((recipe) => ({
       recipe,
       shortfall: directShortfall(recipe, short, inv),
