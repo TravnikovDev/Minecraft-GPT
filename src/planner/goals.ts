@@ -233,7 +233,7 @@ export const GOALS: Goal[] = [
     args: z.object({ count: z.number().int().min(4).max(64) }),
     defaults: { count: 16 },
     feasible: () => yes,
-    menu: () => "always possible (4 to 64 logs)",
+    menu: () => "always possible (15 to 64 logs: whole trees, never just a few logs)",
     run: async (a) => {
       const { gatherWood } = await import("../actions/gatherWood");
       return (await gatherWood(Number(a["count"]))) ? ok() : fail("missing_items", "couldn't get all the logs");
