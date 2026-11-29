@@ -13,6 +13,7 @@ const { walksMayDig } = await import(`${ROOT}/src/core/movements.ts`);
 
 let flowers: Vec3[] = [];
 let roofed: Vec3[] = [];
+let way = false; // whether there's a way to them
 const goals: Vec3[] = [];
 const dug: string[] = [];
 const mayDig: boolean[] = [];
@@ -25,19 +26,24 @@ const blockAt = (p: any): any => {
   return b;
 };
 const fake: any = Object.assign(new EventEmitter(), {
-  registry, version: "1.20.4", vehicle: null, health: 20, game: { gameMode: "survival", dimension: "overworld" },
+  registry, version: "1.20.4", vehicle: null, health: 20, game: { gameMode: "creative", dimension: "overworld" },
   entity: { position: new Vec3(0.5, 64, 0.5), eyeHeight: 1.62, metadata: [], onGround: true }, entities: {}, players: {}, controlState: {},
   inventory: { items: () => [], slots: [], emptySlotCount: () => 30 },
   findBlocks: () => flowers,
   blockAt,
   world: { getBlock: blockAt, raycast: () => null },
-  dig: async (b: any) => void dug.push(b.position.toString()),
+  canDigBlock: () => true, digTime: () => 50, stopDigging: () => {},
+  dig: async (b: any) => {
+    dug.push(b.position.toString());
+    flowers = flowers.filter((f) => !f.equals(b.position));
+  },
   pathfinder: {
     movements: {},
     goto: async (goal: any) => {
       goals.push(new Vec3(goal.x, goal.y, goal.z));
       mayDig.push(walksMayDig(new Vec3(4, GROUND, 0)));
-      throw Object.assign(new Error("No path to the goal!"), { name: "NoPath" });
+      if (!way) throw Object.assign(new Error("No path to the goal!"), { name: "NoPath" });
+      fake.entity.position = new Vec3(goal.x + 1.5, goal.y, goal.z + 0.5);
     },
     setGoal: () => {}, stop: () => {}, isMoving: () => false, isMining: () => false,
   },
@@ -47,6 +53,8 @@ beforeEach(() => {
   useFakeBot(fake);
   for (const list of [goals, dug, mayDig]) list.length = 0;
   roofed = [];
+  way = false;
+  fake.entity.position = new Vec3(0.5, 64, 0.5);
 });
 
 test("the nearest in the open and not kept comes first", () => {
@@ -70,3 +78,14 @@ test("one under a roof isn't gone for at all", async () => {
   expect(goals).toEqual([]);
   expect(dug).toEqual([]);
 });
+
+test("flowers it can walk to are picked, though a line of sight never ends on one", async () => {
+  // (as in the game: no shape, so a ray goes through it)
+  expect(Block.fromStateId(registry.blocksByName["dandelion"].defaultState, 0).shapes).toEqual([]);
+  flowers = [new Vec3(20, 64, 0), new Vec3(9, 64, 0), new Vec3(30, 64, 0)];
+  way = true;
+  await takeFromGround("dandelion", () => 2 - dug.length, 64);
+  // Just those flowers, the nearest first, and no more than it's short of
+  expect(dug).toEqual([new Vec3(9, 64, 0), new Vec3(20, 64, 0)].map(String));
+  expect(mayDig.every((may) => !may)).toBe(true);
+}, 20_000);
