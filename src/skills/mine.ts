@@ -2778,6 +2778,9 @@ export async function lookAfterStairs(): Promise<number> {
   // Enough to build with for every hole first (it came down with 7
   // cobblestone and left a cavern's worth of steps open)
   await stockStairsFillers(allShellHoles(rec, walkSet, tunnels).length);
+  // Fallen into a hole in a step's floor: up out of it on blocks, which
+  // fill it (nothing can be put where it stands)
+  for (let k = 0; k < 3 && inAStepsFloor(rec, bot.entity.position.floored()) && !isCommandCancelled(); k++) if (!(await unstickOnStairs())) break;
   const inWalk = (p: Vec3): boolean => walkSet.has(p.toString());
   const torchIds = ["torch", "wall_torch"].map((n) => bot.registry.blocksByName[n]?.id).filter((id): id is number => id !== undefined);
   const darkAt = (s: Vec3): boolean => bot.findBlocks({ matching: torchIds, point: s, maxDistance: 5, count: 1 }).length === 0;
@@ -2901,11 +2904,20 @@ async function mineStepOre(rec: MineRecord, i: number, s: Vec3): Promise<number>
     }
   }
   if (got > 0) {
+    // The step's floor back first: going after the drops, it fell in, and
+    // couldn't fill the hole it stood in
+    if (isOpenForStairs(bot.blockAt(floor))) await fillFromSolid([floor], () => false);
     const { pickupNearbyItems } = await import("../actions/pickup");
     await pickupNearbyItems(bot, 4);
     if (!stand.equals(s)) await goToStep(s);
   }
   return got;
+}
+
+/** True when `feet` (it) is in a hole in its steps' floor, up to two deep. Pure. */
+export function inAStepsFloor(rec: StairsRec, feet: Vec3): boolean {
+  const floors = stairFloorCells(rec.start, rec.direction, rec.stairs, rec.turns);
+  return floors.has(feet.toString()) || floors.has(feet.offset(0, 1, 0).toString());
 }
 
 /** A step just dug: its open floor, walls and roof filled (fillers stocked first). */
