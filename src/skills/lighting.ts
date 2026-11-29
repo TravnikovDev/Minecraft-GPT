@@ -86,7 +86,7 @@ export function groundSpot(x: number, z: number, y: number, look: (x: number, y:
 // as open, and the home was "lit" with no torch out)
 const SOFT = /^(snow|short_grass|grass|fern|dead_bush|dandelion|poppy|[a-z_]+_tulip|azure_bluet|oxeye_daisy|cornflower|allium|blue_orchid|lily_of_the_valley)$/;
 
-function groundCellAt(x: number, y: number, z: number): GroundCell {
+export function groundCellAt(x: number, y: number, z: number): GroundCell {
   const b = knownBlock(new Vec3(x, y, z));
   if (!b) return null;
   const open = b.name === "air" || b.name === "cave_air" || SOFT.test(b.name);
@@ -96,7 +96,7 @@ function groundCellAt(x: number, y: number, z: number): GroundCell {
 }
 
 /** Torches it can see around `center` (both kinds). */
-function torchesAround(center: Vec3, range: number): P3[] {
+export function torchesAround(center: Vec3, range: number): P3[] {
   const ids = ["torch", "wall_torch"].map((n) => bot.registry.blocksByName[n]?.id).filter((id): id is number => id !== undefined);
   return bot.findBlocks({ matching: ids, point: center, maxDistance: range, count: 256 }).map((p) => ({ x: p.x, y: p.y, z: p.z }));
 }
@@ -109,7 +109,7 @@ type LightPlan = { inside: Array<{ cell: P3; side: string }>; outside: P3[]; unk
 const FAILED_FOR_MS = 30 * 60_000;
 const failedSpots = new Map<string, number>();
 const spotKey = (p: P3): string => `${p.x},${p.y},${p.z}`;
-const failedLately = (p: P3): boolean => (failedSpots.get(spotKey(p)) ?? 0) > Date.now();
+export const failedLately = (p: P3): boolean => (failedSpots.get(spotKey(p)) ?? 0) > Date.now();
 
 const SIDE_NAMES: Array<[string, P3]> = [
   ["north", { x: 0, y: 0, z: -1 }],
@@ -200,6 +200,23 @@ export function torchesNeeded(grade = 0): number {
   return plan.inside.length + plan.outside.length;
 }
 
+/** Puts a torch on the ground at `spot`; one it can't put up is left for a while (unless it was stopped). */
+export async function lightGround(spot: P3): Promise<boolean> {
+  const there = await goTo(new pf.goals.GoalNear(spot.x, spot.y, spot.z, 3));
+  if (there.ok) {
+    // Thin snow or a plant there: cleared first
+    const now = knownBlock(new Vec3(spot.x, spot.y, spot.z));
+    if (now && SOFT.test(now.name)) {
+      const { breakBlock } = await import("../core/primitives");
+      await breakBlock(now.position, { allowWithoutHarvest: true });
+    }
+    const { placeBlockResult } = await import("../actions/blockPlacing");
+    if ((await placeBlockResult("torch", spot.x, spot.y, spot.z, "bottom")).ok) return true;
+  }
+  if (!isCommandCancelled()) failedSpots.set(spotKey(spot), Date.now() + FAILED_FOR_MS);
+  return false;
+}
+
 /**
  * Lights its home: the room's walls first, then (by day: out at night is
  * where the mobs are) the ground round it. Crafts torches as it goes. A
@@ -229,24 +246,8 @@ export async function lightUpHome(byDay: boolean, grade = 0): Promise<ActionResu
     for (const spot of plan.outside) {
       if (isCommandCancelled()) return fail("aborted", "stopped");
       if (!(await ready())) break;
-      const there = await goTo(new pf.goals.GoalNear(spot.x, spot.y, spot.z, 3));
-      if (!there.ok) {
-        missed++;
-        failedSpots.set(spotKey(spot), Date.now() + FAILED_FOR_MS);
-        continue;
-      }
-      // Thin snow or a plant there: cleared first
-      const there2 = knownBlock(new Vec3(spot.x, spot.y, spot.z));
-      if (there2 && SOFT.test(there2.name)) {
-        const { breakBlock } = await import("../core/primitives");
-        await breakBlock(there2.position, { allowWithoutHarvest: true });
-      }
-      const got = await placeBlockResult("torch", spot.x, spot.y, spot.z, "bottom");
-      if (got.ok) placed++;
-      else {
-        missed++;
-        failedSpots.set(spotKey(spot), Date.now() + FAILED_FOR_MS);
-      }
+      if (await lightGround(spot)) placed++;
+      else missed++;
     }
   }
   litCache.delete(grade);
