@@ -7,6 +7,7 @@ import { Vec3 } from "vec3";
 import { catalog } from "../core/catalog";
 import { bot } from "../core/body";
 import { loadDeath, saveDeath, logDeath } from "../core/session";
+import { shutUnderground } from "../core/underRock";
 
 /** Dropped items despawn 5 minutes after death. */
 export const ITEM_DESPAWN_MS = 5 * 60 * 1000;
@@ -18,6 +19,8 @@ export interface DeathRecord {
   dimension: string;
   at: number;
   itemCount: number;
+  /** Under ground with no way to just walk out; undefined: not known (a death from before this was kept). */
+  under?: boolean;
 }
 
 let lastDeath: DeathRecord | null = null;
@@ -47,10 +50,11 @@ export function recordDeath(): void {
     dimension: String(bot.game?.dimension ?? "overworld"),
     at: Date.now(),
     itemCount: bot.inventory.items().reduce((n, item) => n + item.count, 0),
+    under: shutUnderground(pos),
   };
   recoveryPending = true;
   loadedFromSession = true;
-  void saveDeath({ x: pos.x, y: pos.y, z: pos.z, dimension: lastDeath.dimension, at: lastDeath.at, itemCount: lastDeath.itemCount });
+  void saveDeath({ x: pos.x, y: pos.y, z: pos.z, dimension: lastDeath.dimension, at: lastDeath.at, itemCount: lastDeath.itemCount, under: lastDeath.under });
   void logDeath({ x: pos.x, y: pos.y, z: pos.z, dimension: lastDeath.dimension, at: lastDeath.at });
   console.log(`Recorded death at ${pos.floored()} with ${lastDeath.itemCount} items.`);
 }
@@ -67,6 +71,7 @@ export function getLastDeath(): DeathRecord | null {
         dimension: saved.dimension,
         at: saved.at,
         itemCount: saved.itemCount,
+        under: saved.under,
       };
     }
   }

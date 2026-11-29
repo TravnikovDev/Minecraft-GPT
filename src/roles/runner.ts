@@ -10,7 +10,7 @@
 // nothing done three shifts running pauses for 10 minutes and says why.
 // Outdoor jobs work by day; the guard and the miner day and night.
 
-import { Bucket, currentTask, pendingTasks, propose, type TaskSpec } from "../core/arbiter";
+import { Bucket, currentTask, isGivenUp, pendingTasks, propose, type TaskSpec } from "../core/arbiter";
 import { bot, isOnline } from "../core/body";
 import { areChoresMuted } from "../core/chores";
 import { currentSignal, isCommandCancelled } from "../core/commandContext";
@@ -106,7 +106,7 @@ function shiftTask(role: Role): TaskSpec {
         console.error(`Role shift (${role.job}) went wrong:`, error);
       } finally {
         const why = String(currentSignal()?.reason ?? "");
-        const gaveUp = isCommandCancelled() && (why === "stuck" || why === "took too long");
+        const gaveUp = isCommandCancelled() && isGivenUp(why);
         if (!shift || gaveUp || !shift.result.ok) {
           failures++;
           const result = shift?.result;

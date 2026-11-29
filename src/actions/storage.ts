@@ -474,12 +474,12 @@ export type TakeResult = {
 /**
  * Takes items (or everything, with no list) from the chest that has them.
  * `ownOnly`: only from its own chests that had them (the planner), never the
- * nearest chest around.
+ * nearest chest around. `from`: out of this one.
  */
-export async function takeItems(wanted: Wanted[] | null, ownOnly = false): Promise<TakeResult> {
+export async function takeItems(wanted: Wanted[] | null, ownOnly = false, from?: Block): Promise<TakeResult> {
   const holds = (contents: Record<string, number>): boolean =>
     !wanted || wanted.some((w) => Object.keys(contents).some(itemMatcher(w.name)));
-  const chest = ownOnly ? await chooseChest(holds, true) : ((await chooseChest(holds)) ?? (await chooseChest()));
+  const chest = from ? from : ownOnly ? await chooseChest(holds, true) : ((await chooseChest(holds)) ?? (await chooseChest()));
   if (!chest) return null;
   const taken = new Map<string, number>();
   const missing: string[] = [];
@@ -535,6 +535,11 @@ export function storedNear(itemName: string, range = REMEMBERED_RANGE): number {
   return loadChests()
     .filter((c) => ownChest(c) && c.dimension === dimension() && me.distanceTo(new Vec3(c.x, c.y, c.z)) <= range)
     .reduce((n, c) => n + Object.entries(c.contents ?? {}).filter(([name]) => matches(name)).reduce((m, [, k]) => m + k, 0), 0);
+}
+
+/** Where its own chests that hold something are, however far off (this dimension). */
+export function ownChestsWith(holding: (contents: Record<string, number>) => boolean): { x: number; y: number; z: number }[] {
+  return loadChests().filter((c) => ownChest(c) && c.dimension === dimension() && c.contents !== null && holding(c.contents));
 }
 
 /** Where an item is stored, from what it saw in its chests (this dimension): "12 diamonds in the chest at x, y, z (checked 2 h ago)". */

@@ -1,6 +1,7 @@
 // Path: src/actions/placement.ts
 // Putting items from the inventory down in the world (beds, chests, tables...).
 
+import { shutUnderground } from "../core/underRock";
 import type { Block } from "prismarine-block";
 import { catalog } from "../core/catalog";
 import { bot } from "../core/body";
@@ -178,7 +179,7 @@ async function shelterSpotFor(itemName: string): Promise<Block | null> {
   const at = new Vec3(spot.x, spot.y, spot.z);
   const here = bot.entity.position;
   // Down its mine (well under its home): a niche there is fine
-  if (here.distanceTo(at) > HOME_PLACE_RANGE || here.y < slots.stand.y - 6) return null;
+  if (here.distanceTo(at) > HOME_PLACE_RANGE || (here.y < slots.stand.y - 6 && shutUnderground(here))) return null;
   const now = bot.blockAt(at);
   if (!now || now.boundingBox !== "empty") return null; // something's there already
   const near = await goTo(new pf.goals.GoalNear(slots.stand.x, slots.stand.y, slots.stand.z, 1));

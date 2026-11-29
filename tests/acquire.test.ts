@@ -238,3 +238,18 @@ test("a craft that claims success but makes nothing: it goes to the source inste
 test("gathering takes about 20% more than is missing, at least one spare", () => {
   expect([1, 2, 5, 8, 11, 16].map(withMargin)).toEqual([2, 3, 6, 10, 14, 20]);
 });
+
+test("its mine not being ready says nothing about the item: the reason comes through, with no item on it", async () => {
+  clearDemotions();
+  const notReady = { ok: false as const, reason: "not_ready" as const, detail: "a room is open to a cave" };
+  const world = {
+    have: () => 0,
+    plan: () => ({ missing: [{ name: "raw_iron", count: 3 }], needsTable: false }),
+    craft: async () => false,
+    tableAccess: () => true,
+    sources: [{ name: "mining", gets: (m: string) => m === "raw_iron", run: async () => notReady }],
+  };
+  const result = await acquire("raw_iron", 3, world as any);
+  expect(result).toEqual(notReady);
+  clearDemotions();
+});

@@ -8,7 +8,7 @@
 
 import { isDrowningReflexActive } from "../actions/drowningReflex";
 import { bot } from "../core/body";
-import { cancelRunning, currentTask, onTaskStart } from "../core/arbiter";
+import { cancelRunning, currentTask, onTaskStart, STUCK } from "../core/arbiter";
 import { isAnyReflexActive } from "../core/reflexes";
 import { pathing } from "../core/plugins";
 import { lastWalkGoal } from "../core/primitives";
@@ -122,7 +122,7 @@ export async function checkProgress(): Promise<void> {
       console.log(`Still stuck on ${task.name}: giving up${goal ? ` (${goal.x}, ${goal.y}, ${goal.z} unreachable for a while)` : ""}.`);
       if (task.bucket < 6) bot.chat(`I'm stuck, so I gave up on ${task.name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()}.`);
       level = 0;
-      await cancelRunning("stuck", false);
+      await cancelRunning(STUCK, false);
     }
   } catch (error) {
     console.error("Stuck watcher failed:", error);

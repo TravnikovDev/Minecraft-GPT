@@ -5,7 +5,7 @@
 // work across reconnects (the arbiter and event bus outlive a connection).
 
 import { bot, listen } from "../core/body";
-import { Bucket, onTaskEnd } from "../core/arbiter";
+import { Bucket, isGivenUp, onTaskEnd } from "../core/arbiter";
 import { on } from "../core/events";
 import { catalog } from "../core/catalog";
 import { note, noteGain, resetDayCount, tickDayCount } from "./diary";
@@ -31,7 +31,7 @@ export function taskLine(task: { name: string; bucket: number }, outcome: "done"
   if (task.name.startsWith("plan: ")) return null;
   if (outcome === "failed") return `Couldn't finish ${what}${owners ? " (the owner's order)" : ""}.`;
   // Cancelled: only the telling reasons
-  if (reason === "stuck" || reason === "took too long") return `Gave up on ${what}: ${reason}.`;
+  if (isGivenUp(reason)) return `Gave up on ${what}: ${reason}.`;
   if (/stop/i.test(reason) && owners) return `The owner stopped me: ${what}.`;
   return null;
 }

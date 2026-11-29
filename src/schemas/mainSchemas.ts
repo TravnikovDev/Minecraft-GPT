@@ -88,6 +88,8 @@ export const MemorySchema = z.object({
       dimension: z.string(),
       at: z.number(),
       itemCount: z.number(),
+      // Under ground, with no way to just walk out
+      under: z.boolean().optional(),
     })
     .optional(),
   ownerPosition: z.object({ x: z.number(), y: z.number(), z: z.number(), at: z.number() }).optional(),

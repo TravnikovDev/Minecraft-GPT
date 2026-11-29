@@ -16,7 +16,7 @@ import { automationAllowed } from "../config/serverProfile";
 import { ENDGAME_NIGHT_OK } from "./endgame/milestones";
 import { needsDaylight, PLAN_PREFIX, setMilestoneAside, setStepGate, stepAllowedNow, worksInTheMine } from "../planner/names";
 import { bot, isOnline } from "../core/body";
-import { Bucket, cancelRunning, type TaskSpec, currentTask, dropPending, onTaskEnd, onTaskStart, pendingTasks, propose } from "../core/arbiter";
+import { Bucket, cancelRunning, type TaskSpec, currentTask, dropPending, isGivenUp, onTaskEnd, onTaskStart, pendingTasks, propose } from "../core/arbiter";
 import { areChoresMuted } from "../core/chores";
 import { isCommandCancelled } from "../core/commandContext";
 import { chatter, report } from "../core/narrator";
@@ -320,7 +320,8 @@ function nightTask(): TaskSpec {
         // Down in its mine with mine work to do: it stays and works the night
         // through (under ground the night doesn't matter), rather than trying
         // to climb out again and again
-        if (mineWorkTonight() && bot.entity.position.y < (shelter()?.y ?? 0) - 2) {
+        // (not out on a hillside below its home: there it tries again)
+        if (mineWorkTonight() && bot.entity.position.y < (shelter()?.y ?? 0) - 2 && (await import("./mine")).minePlace(bot.entity.position)?.where !== "out") {
           reportOnce(`I can't get back up to my shelter (${describeFailure(inside)}); working on in my mine tonight.`);
           return;
         }
@@ -670,7 +671,7 @@ onTaskEnd((task, outcome) => {
   const why = String(task.signal.reason ?? "");
   const gained = itemsNow() - (itemsAtStart.get(task.name) ?? itemsNow());
   itemsAtStart.delete(task.name);
-  if (outcome === "cancelled" && task.name.startsWith(MILESTONE_PREFIX) && (why === "stuck" || why === "took too long")) {
+  if (outcome === "cancelled" && task.name.startsWith(MILESTONE_PREFIX) && isGivenUp(why)) {
     const m = MILESTONES.find((x) => `${MILESTONE_PREFIX}${x.title}` === task.name);
     if (m && why === "took too long" && UNDERGROUND.has(m.id) && gained > 0) console.log(`${m.title}: the time ran out with ${gained} things brought in; going on.`);
     else if (m) setAside(m.id);

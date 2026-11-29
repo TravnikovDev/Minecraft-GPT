@@ -10,6 +10,7 @@
 //   a restock by day, as upkeep, ahead of its milestones and the day plan.
 // A try that found nothing waits a little before the next.
 
+import { shutUnderground } from "../core/underRock";
 import { bot } from "../core/body";
 import { Bucket, currentTask, pendingTasks, propose, type TaskSpec } from "../core/arbiter";
 import { areChoresMuted } from "../core/chores";
@@ -43,10 +44,10 @@ export function foodNeed(bar: number, points: number, day: boolean, ownLife: boo
   return null;
 }
 
-/** Up at its home's level, not down its mine. */
+/** Up at its home's level or out in the open, not down its mine. */
 const upTop = (): boolean => {
   const home = shelter();
-  return home === null || bot.entity.position.y >= home.y - 3;
+  return home === null || bot.entity.position.y >= home.y - 3 || !shutUnderground(bot.entity.position);
 };
 
 let nextTryAt = 0;

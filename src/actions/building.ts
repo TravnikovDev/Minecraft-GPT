@@ -11,6 +11,7 @@ import { chatter, report } from "../core/narrator";
 import { isCommandCancelled } from "../core/commandContext";
 import { catalog } from "../core/catalog";
 import { inOwnPassage, isNatural, isWoodenDoor, protectCells, setNoDig, setOwnPassages } from "../core/movements";
+import { underRock } from "../core/underRock";
 import { forbiddenAt } from "../core/forbidden";
 import { forgetDoor, markDoor } from "../core/scaffold";
 import { currentDimension } from "./perception";
@@ -795,7 +796,7 @@ export function shelterSlots(): {
 // Deeper than this under its home, home is only by its mine's stairs
 const DEEP_BELOW_HOME = 12;
 
-async function walkHome(room: { x: number; y: number; z: number; details?: Record<string, unknown> }): Promise<ActionResult> {
+async function walkHome(room: { x: number; y: number; z: number; details?: Record<string, unknown> }, notByMine = false): Promise<ActionResult> {
   // The way a player goes home: to the top of its stairs first (from far off
   // in legs), then down them and in. One path search straight into the
   // room "took too long to decide" from 15 blocks away (fresh-world test):
@@ -803,24 +804,27 @@ async function walkHome(room: { x: number; y: number; z: number; details?: Recor
   const top = room.details?.["start"] as Pos | undefined;
   // Already under ground near home (the room, or down its mine): straight
   // there, not out to the surface and back in
+  // (under rock or in its own passages: a hillside can be lower than its home)
   const here = bot.entity.position;
-  const inside = Math.hypot(here.x - room.x, here.z - room.z) <= 32 && here.y < (top?.y ?? Infinity) - 1;
+  const inside = Math.hypot(here.x - room.x, here.z - room.z) <= 32 && here.y < (top?.y ?? Infinity) - 1 && (underRock(here) || inOwnPassage(here));
   // Down in its mine: up its own stairs first (they lead to the back door),
   // not a new way dug up through the rock (game test)
   // (anywhere below its home: its stairs may have turned far off across, game
   // test: 54 blocks out it never tried them and a plain walk found no path;
   // the climb itself checks it's near its stairs)
-  if (here.y < room.y - 2) {
-    const { backToMyMine, byMyStairs, climbMineStairs } = await import("../skills/mine");
+  if (here.y < room.y - 2 && !notByMine) {
+    const { backToMyMine, byMyStairs, climbMineStairs, minePlace } = await import("../skills/mine");
+    // Out in the open (a valley lower than its home): over the land, by the door
+    const outside = minePlace(here)?.where === "out";
     // Deep under ground away from its mine: to its mine first (walking, or a
     // tunnel to it), then up its stairs like any other way home from below
-    if (bot.entity.position.y < room.y - DEEP_BELOW_HOME && !byMyStairs(bot.entity.position)) await backToMyMine();
-    const up = await climbMineStairs();
+    if (!outside && bot.entity.position.y < room.y - DEEP_BELOW_HOME && !byMyStairs(bot.entity.position)) await backToMyMine();
+    const up = !outside && (await climbMineStairs());
     // Deep down by its mine and its stairs out of reach: no new way dug home
     // through the rock (it digs for minutes toward the shelter and can come
     // out anywhere); far from its mine (a cave elsewhere), the plain way home
     const p = bot.entity.position;
-    if (!up && p.y < room.y - DEEP_BELOW_HOME && byMyStairs(p)) return fail("unreachable", "I can't get back onto my mine's stairs from here");
+    if (!outside && !up && p.y < room.y - DEEP_BELOW_HOME && byMyStairs(p)) return fail("unreachable", "I can't get back onto my mine's stairs from here");
   }
   if (top && !inside) {
     const atTop = (): boolean => bot.entity.position.distanceTo(new Vec3(top.x + 0.5, top.y, top.z + 0.5)) <= 1.5;
@@ -837,11 +841,11 @@ async function walkHome(room: { x: number; y: number; z: number; details?: Recor
   return goTo(new pf.goals.GoalBlock(room.x, room.y, room.z));
 }
 
-/** Walks into its shelter's room by the top of its stairs (no doors shut): the way down to its mine too. */
-export async function walkIntoShelter(): Promise<ActionResult> {
+/** Walks into its shelter's room by the top of its stairs (no doors shut): the way down to its mine too. `notByMine`: the ordinary way, never first to its mine. */
+export async function walkIntoShelter(notByMine = false): Promise<ActionResult> {
   const room = shelterPlace(false);
   if (!room) return fail("not_found", "no shelter");
-  return walkHome(room);
+  return walkHome(room, notByMine);
 }
 
 /** Goes into the shelter (to the stand cell) and shuts the door, or closes the doorway with blocks. */

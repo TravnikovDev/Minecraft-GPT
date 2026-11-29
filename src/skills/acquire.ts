@@ -9,7 +9,7 @@
 // Nothing here calls the ensure* helpers, and they call this (actions/ensure):
 // the old ensure -> tools -> crafting -> gathering recursion is gone.
 
-import { fail, ok, type ActionResult } from "../core/result";
+import { fail, isMineTrouble, ok, type ActionResult } from "../core/result";
 import { isCommandCancelled } from "../core/commandContext";
 
 const MAX_ROUNDS = 6;
@@ -122,7 +122,8 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
       } else {
         // What it came short of goes with the failure (its failures are
         // counted by that item too, whatever was being made)
-        lastFailure = result.item ? result : { ...result, item: m.name };
+        // (but its mine not being ready is nothing about the item)
+        lastFailure = result.item || isMineTrouble(result) ? result : { ...result, item: m.name };
         const fails = (failsInARow.get(key) ?? 0) + 1;
         failsInARow.set(key, fails);
         if (fails >= FAILS_BEFORE_DEMOTION) {
@@ -136,6 +137,7 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
     }
   }
   if (world.have(item) >= count) return ok();
+  if (lastFailure && !lastFailure.ok && isMineTrouble(lastFailure)) return lastFailure;
   const short = lastFailure && !lastFailure.ok ? lastFailure.item : undefined;
   return fail("missing_items", `couldn't get ${count} ${item.replace(/_/g, " ")}`, short ?? item);
 }

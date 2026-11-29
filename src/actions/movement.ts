@@ -1,5 +1,7 @@
 // src/actions/movement.ts
 
+import { inOwnPassage } from "../core/movements";
+import { underRock } from "../core/underRock";
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import * as world from "./world.js";
@@ -43,10 +45,11 @@ const AWAY_BLOCKS = 32;
  * Whether a trip should start by going up and out of its home: it's below
  * the top of its stairs (in its shelter or its mine, near home), and the
  * place it's going is on the surface (no height given, or not far below the
- * top of its stairs) and far. Pure.
+ * top of its stairs) and far. `under`: under rock or in its own passages
+ * (a hillside can be lower than its home). Pure.
  */
-export function startsOutByTheFront(me: { x: number; y: number; z: number }, top: { x: number; y: number; z: number }, target: { x: number; z: number; y: number | null }, distance: number): boolean {
-  if (distance < AWAY_BLOCKS) return false;
+export function startsOutByTheFront(me: { x: number; y: number; z: number }, top: { x: number; y: number; z: number }, target: { x: number; z: number; y: number | null }, distance: number, under = true): boolean {
+  if (distance < AWAY_BLOCKS || !under) return false;
   const nearHome = Math.hypot(me.x - top.x, me.z - top.z) <= 64;
   const belowHome = me.y < top.y - 2;
   const toSurface = target.y === null || target.y >= top.y - 8;
@@ -57,7 +60,7 @@ export function startsOutByTheFront(me: { x: number; y: number; z: number }, top
 async function outByTheFront(target: { x: number; y: number | null; z: number }, distance: number): Promise<void> {
   const { shelterLayout } = await import("./building");
   const top = shelterLayout()?.start;
-  if (!top || !startsOutByTheFront(bot.entity.position, top, target, distance)) return;
+  if (!top || !startsOutByTheFront(bot.entity.position, top, target, distance, underRock(bot.entity.position) || inOwnPassage(bot.entity.position))) return;
   console.log(`Long trip: out by the front of my home first (up to ${top.x}, ${top.y}, ${top.z}).`);
   const out = await goTo(new pf.goals.GoalNear(top.x, top.y, top.z, 1));
   if (!out.ok) console.log(`Long trip: couldn't get out by the front (${out.ok ? "" : out.detail}); going as I can.`);

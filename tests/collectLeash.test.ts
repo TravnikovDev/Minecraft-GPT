@@ -1,6 +1,6 @@
 // Collecting down in the mine keeps near where it started. Each block is the
 // nearest to where it stands then, so a trail of them would lead it on.
-import { beforeEach, expect, mock, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeEach, expect, mock, setDefaultTimeout, test } from "bun:test";
 import { arriveAt, useFakeBot } from "./fakeBody";
 
 const ROOT = `${import.meta.dir}/..`;
@@ -84,10 +84,14 @@ mock.module(`${ROOT}/src/actions/overflow.ts`, () => ({
 }));
 const { collectBlock, MINE_LEASH } = await import(`${ROOT}/src/actions/collectBlock.ts`);
 const { downInMyMine } = await import(`${ROOT}/src/skills/mine.ts`);
-await persistence.addPlace({ kind: "mine", name: "shelter mine", dimension: "overworld", x: 20, y: 60, z: 0, details: { direction: "west", depth: 20, stairs: 21, done: true, endsAt: { x: 0, y: 40, z: 0 }, level: 0, roomsDone: 0 } });
+const itsMine = (): Promise<void> => persistence.addPlace({ kind: "mine", name: "shelter mine", dimension: "overworld", x: 20, y: 60, z: 0, details: { direction: "west", depth: 20, stairs: 21, done: true, endsAt: { x: 0, y: 40, z: 0 }, level: 0, roomsDone: 0 } });
 
-beforeEach(() => {
+afterAll(() => persistence.updateMemory({ places: [] }));
+beforeEach(async () => {
   useFakeBot(fake);
+  // The test files share one memory: only this mine in it
+  await persistence.updateMemory({ places: [] });
+  await itsMine();
   blocks.clear();
   dug = [];
   free = 30;
@@ -159,4 +163,21 @@ test("up out of its mine nothing of this holds", async () => {
   expect(downInMyMine(fake.entity.position)).toBe(false);
   fake.health = 9;
   expect(await collectBlock("dirt", 12, 6, { seenOnly: true })).toBe(12);
+});
+
+test("flint is one job: however many rounds of gravel, from one spot; buried gravel is never tunnelled to", async () => {
+  const { SOURCES } = await import(`${ROOT}/src/skills/world.ts`);
+  const flint = SOURCES.find((s: any) => s.gets("flint") && s.collects);
+  for (let i = 1; i <= 40; i++) blocks.set(`${i},40,0`, "gravel");
+  await flint.run("flint", 5);
+  expect(dug.length).toBeGreaterThan(0);
+  expect(farthest()).toBeLessThanOrEqual(MINE_LEASH.reach);
+  // Shut in by other blocks: not in sight
+  blocks.clear();
+  dug = [];
+  fake.entity.position = START.clone();
+  blocks.set("4,40,0", "gravel");
+  for (const [x, y, z] of [[3, 40, 0], [5, 40, 0], [4, 41, 0], [4, 39, 0], [4, 40, 1], [4, 40, -1]]) blocks.set(`${x},${y},${z}`, "bedrock");
+  await collectBlock("gravel", 4, 8);
+  expect(dug.length).toBe(0);
 });

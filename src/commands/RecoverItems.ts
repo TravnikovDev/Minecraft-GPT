@@ -95,7 +95,7 @@ export async function execute(): Promise<void> {
   await (await import("../skills/gearUp")).gearUp();
   for (let attempt = 1; attempt <= RECOVERY_TRIES; attempt++) {
     if (isCommandCancelled()) return;
-    if (await goBackOnce(p)) break;
+    if (await goBackOnce(p, death.under)) break;
     if (attempt < RECOVERY_TRIES) tellOwner(`Couldn't get to my things at ${where} yet; trying again (${attempt + 1} of ${RECOVERY_TRIES}).`);
   }
   if (isCommandCancelled()) return;
@@ -133,12 +133,12 @@ async function armFromChests(): Promise<void> {
 const RECOVERY_TRIES = 4;
 
 /** One go at getting to where it died and picking up what's there. True when it got there. */
-async function goBackOnce(p: { x: number; y: number; z: number }): Promise<boolean> {
+async function goBackOnce(p: { x: number; y: number; z: number }, under?: boolean): Promise<boolean> {
   // Died down below its home: in by its shelter and down its own mine's
   // stairs to the floor nearest that depth first (fast, and safe), then
   // across from there, never a way dug down from the surface
   const { downIntoTheMine } = await import("../skills/mine");
-  await downIntoTheMine(p);
+  await downIntoTheMine(p, under);
   if (isCommandCancelled()) return false;
   const distance = Math.round(bot.entity.position.distanceTo(new Vec3(p.x, p.y, p.z)));
 

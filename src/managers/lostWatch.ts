@@ -3,14 +3,16 @@
 // getting things, so nothing else sees anything wrong (managers/stuckWatch).
 // More than LOST_BLOCKS off its stairs, rooms and sleeves for LOST_MS, the
 // trip ends and it goes back to its stairs. Time a reflex has it (a fight,
-// running from a creeper) doesn't count, nor does anything that isn't a
+// running from a creeper), or that it spends at home's chests or fetching
+// blocks on purpose, doesn't count, nor does anything that isn't a
 // mining trip (getting its things back after a death, a cave it goes to).
 
 import { bot } from "../core/body";
-import { Bucket, cancelRunning, currentTask, propose } from "../core/arbiter";
+import { Bucket, cancelRunning, currentTask, LOST, propose, type TaskSpec } from "../core/arbiter";
+import { isCommandCancelled } from "../core/commandContext";
 import { report } from "../core/narrator";
 import { isAnyReflexActive } from "../core/reflexes";
-import { describeFailure } from "../core/result";
+import { describeFailure, wasStopped } from "../core/result";
 
 export const LOST_BLOCKS = 12;
 export const LOST_MS = 60_000;
@@ -46,37 +48,50 @@ export function resetLostWatch(): void {
   timer.reset();
 }
 
-/** Called every few seconds: ends a mining trip that has got away from its mine, and takes it back. */
+const BACK = "going back to my mine's stairs";
+
+/** Back to its stairs; cut off on the way under ground, it goes on afterwards (after a death it's elsewhere, and other things come first). */
+function backTask(again = false): TaskSpec {
+  return {
+    name: BACK,
+    bucket: Bucket.Upkeep,
+    maxMs: 5 * 60_000,
+    resume: () => (cutOffOnTheWay ? backTask(true) : null),
+    run: async () => {
+      const { backToMyStairs, minePlace } = await import("../skills/mine");
+      // What cut it off may have taken it elsewhere (an order to come): then
+      // there's nothing left to go back from
+      const at = again && bot.entity ? minePlace(bot.entity.position) : null;
+      if (again && (at?.where !== "under" || at.off <= LOST_BLOCKS / 4)) return;
+      cutOffOnTheWay = true;
+      const back = await backToMyStairs();
+      cutOffOnTheWay = isCommandCancelled() && bot.entity !== undefined && minePlace(bot.entity.position)?.where === "under";
+      if (!back.ok && !wasStopped(back)) report(`I couldn't get back to my mine's stairs: ${describeFailure(back)}.`);
+    },
+  };
+}
+let cutOffOnTheWay = false;
+
+/** Called every few seconds: ends a trip to its mine that has got away from it, and takes it back. */
 export async function checkLost(): Promise<void> {
   if (busy || !bot.entity) return;
-  const { backToMyStairs, miningTrip, offMyMine } = await import("../skills/mine");
+  const { miningTrip, minePlace } = await import("../skills/mine");
   const trip = miningTrip();
   const task = currentTask();
-  const off = trip && task ? offMyMine(bot.entity.position) : null;
-  if (!trip || !task || off === null) return timer.reset();
+  const at = trip && task && bot.entity ? minePlace(bot.entity.position) : null;
+  if (!trip || !task || !at) return timer.reset();
+  if (at.where === "in") trip.beenIn = true;
   // On the way there it isn't lost
-  if (off <= 2) trip.beenIn = true;
   if (!trip.beenIn) return timer.reset();
-  if (!timer.check(off, isAnyReflexActive(), Date.now())) return;
+  // What it does away from its mine on purpose doesn't count, like a reflex
+  if (!timer.check(at.off, isAnyReflexActive() || trip.errands > 0, Date.now())) return;
   busy = true;
   try {
     timer.reset();
-    const at = bot.entity.position.floored();
-    console.log(`Lost: ${Math.round(off)} blocks from my mine at ${at} for over ${LOST_MS / 1000}s, on ${task.name}.`);
-    report(`I got ${Math.round(off)} blocks away from my mine, so I stopped ${task.name} and I'm going back to its stairs.`);
-    await cancelRunning("too far from my mine", false);
-    propose(
-      {
-        name: "going back to my mine's stairs",
-        bucket: Bucket.Upkeep,
-        maxMs: 5 * 60_000,
-        run: async () => {
-          const back = await backToMyStairs();
-          if (!back.ok) report(`I couldn't get back to my mine's stairs: ${describeFailure(back)}.`);
-        },
-      },
-      { front: true }
-    );
+    console.log(`Lost: ${Math.round(at.off)} blocks from my mine at ${bot.entity.position.floored()} for over ${LOST_MS / 1000}s, on ${task.name}.`);
+    report(`I got ${Math.round(at.off)} blocks away from my mine, so I stopped ${task.name} and I'm going back to its stairs.`);
+    await cancelRunning(LOST, false);
+    propose(backTask(), { front: true });
   } catch (error) {
     console.error("Lost watcher failed:", error);
   } finally {
