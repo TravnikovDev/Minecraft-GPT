@@ -9,6 +9,7 @@ import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { forbiddenAt } from "../core/forbidden";
+import { overGround } from "../core/overGround";
 import { breakBlock, equipItem, goTo, knownBlock, placeBlockAt, useBlock, withinReach } from "../core/primitives";
 import { describeFailure } from "../core/result";
 import { isCommandCancelled } from "../core/commandContext";
@@ -95,13 +96,15 @@ async function harvestOne(block: Block): Promise<boolean> {
   }
 }
 
+type Harvest = { maxDistance?: number; only?: string[] | null; enough?: () => boolean; point?: Vec3 | null };
+
 /**
- * Harvests ripe crops nearby until `enough()` says so or none are left.
- * Returns how many crops it harvested.
+ * Harvests ripe crops nearby until `enough()` says so or none are left,
+ * walking over the ground only. Returns how many crops it harvested.
  */
-export async function harvestCrops(
-  options: { maxDistance?: number; only?: string[] | null; enough?: () => boolean; point?: Vec3 | null } = {}
-): Promise<number> {
+export const harvestCrops = (options: Harvest = {}): Promise<number> => overGround(() => harvestThem(options));
+
+async function harvestThem(options: Harvest): Promise<number> {
   const maxDistance = options.maxDistance ?? 24;
   let harvested = 0;
   let failures = 0;
@@ -142,7 +145,7 @@ export async function tillAndSow(x: number, y: number, z: number, seedType: stri
     return false;
   }
   if (!withinReach(blockPos)) {
-    const walked = await goTo(new pf.goals.GoalNear(blockPos.x, blockPos.y, blockPos.z, 3));
+    const walked = await overGround(() => goTo(new pf.goals.GoalNear(blockPos.x, blockPos.y, blockPos.z, 3)));
     if (!walked.ok) {
       console.log(`Can't get to the ground to till: ${describeFailure(walked)}`);
       return false;

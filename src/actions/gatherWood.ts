@@ -1,6 +1,7 @@
 import { bot } from "../core/body";
 import { Vec3 } from "vec3";
 import { catalog } from "../core/catalog";
+import { overGround } from "../core/overGround";
 import { breakBlockAt } from "./blockBreaking";
 import { pickupNearbyItems } from "./pickup";
 import { climbDownTree } from "../core/primitives";
@@ -121,9 +122,11 @@ export async function gatherWood(
         console.log(`The ${woodBlock.name} tree at ${base} has only water beside it; another tree first.`);
         continue;
       }
-      const destinationReached = stand
-        ? (await goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z))).ok
-        : await goToPosition(woodBlock.position.x, woodBlock.position.y, woodBlock.position.z, 2);
+      const destinationReached = await overGround(async () =>
+        stand
+          ? (await goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z))).ok
+          : await goToPosition(woodBlock.position.x, woodBlock.position.y, woodBlock.position.z, 2)
+      );
 
       if (!destinationReached) {
         // The whole tree, not just this log: from where it got stuck the
@@ -148,12 +151,12 @@ export async function gatherWood(
       const stumps = stumpsOf(aTree, at);
 
       try {
-        if (!(await fellTree(aTree))) return false;
+        if (!(await overGround(() => fellTree(aTree)))) return false;
         // Off the pillar it built to reach the top, and its scaffolding gone,
         // before moving on (otherwise it bridges from tree to tree)
         await takeDownScaffolding();
         rememberFelledTree(stumps, woodBlock.name); // back for the saplings once the leaves fall
-        await pickupNearbyItems(bot);
+        await overGround(() => pickupNearbyItems(bot));
         const newCount = logsNow();
         failedAttempts = newCount > logsCount ? 0 : failedAttempts + 1;
         logsCount = newCount;

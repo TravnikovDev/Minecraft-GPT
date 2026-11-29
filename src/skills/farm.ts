@@ -11,10 +11,12 @@ import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { goTo, knownBlock } from "../core/primitives";
-import { fail, ok, describeFailure, type ActionResult } from "../core/result";
+import { fail, ok, describeFailure, wasStopped, type ActionResult } from "../core/result";
 import { isCommandCancelled } from "../core/commandContext";
 import { chatter, report } from "../core/narrator";
 import { isProtected, nearOwnPassage, protectCells, protectedBy } from "../core/movements";
+import { overGround } from "../core/overGround";
+import { pathing } from "../core/plugins";
 import { forbiddenAt } from "../core/forbidden";
 import { addPlace, getPlaces } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
@@ -57,6 +59,21 @@ const SEEDS_WANTED = 64;
 export const FIELDS_WANTED = 3;
 // Ripe crops that make a harvest worth the walk, by day (bread: 3 wheat each)
 export const RIPE_ENOUGH = 9;
+
+// Nothing put down on the way either: no climbing over a fence
+const AS_IT_STANDS = { allow1by1towers: false, scafoldingBlocks: [] as number[] };
+
+/**
+ * A walk to or in a field: over the ground and in by the opening in its
+ * fence, never dug under it. Only when there's no such way (in a crater) may
+ * it put blocks down.
+ */
+async function fieldWalk(goal: pf.goals.Goal): Promise<ActionResult> {
+  return overGround(async () => {
+    const there = await pathing.withRules(AS_IT_STANDS, () => goTo(goal));
+    return there.ok || wasStopped(there) ? there : goTo(goal);
+  });
+}
 
 /** Its fields (each plot's middle), first made first. */
 export type Field = P3 & { name: string; seed: string; half: number; reserve: number };
@@ -490,9 +507,9 @@ async function levelPlot(middle: P3, reserve: number): Promise<number> {
   if (count("dirt") < need) {
     // Dug from the ground it can see round the field (its fields and home
     // are kept; never a tunnel from its shelter: it broke the roof that way)
-    if (!(await goTo(new pf.goals.GoalNear(middle.x, middle.y + 1, middle.z, 3))).ok) return 0;
+    if (!(await fieldWalk(new pf.goals.GoalNear(middle.x, middle.y + 1, middle.z, 3))).ok) return 0;
     const { collectBlock } = await import("../actions/collectBlock");
-    for (const ground of ["dirt", "grass_block"]) if (count("dirt") < need) await collectBlock(ground, need - count("dirt"), 20, { seenOnly: true });
+    for (const ground of ["dirt", "grass_block"]) if (count("dirt") < need) await overGround(() => collectBlock(ground, need - count("dirt"), 20, { seenOnly: true }));
     if (count("dirt") < need) console.log(`Farm: only ${count("dirt")} dirt of the ${need} the field at ${middle.x}, ${middle.z} needs; the rest next time.`);
   }
   const { breakBlock } = await import("../core/primitives");
@@ -502,7 +519,7 @@ async function levelPlot(middle: P3, reserve: number): Promise<number> {
   const ring = (w: ColumnWork): number => Math.max(Math.abs(w.x - middle.x), Math.abs(w.z - middle.z));
   for (const w of todo.sort((a, b) => ring(a) - ring(b))) {
     if (isCommandCancelled()) break;
-    if (!(await goTo(new pf.goals.GoalNear(w.x, middle.y + 1, w.z, 3))).ok) continue;
+    if (!(await fieldWalk(new pf.goals.GoalNear(w.x, middle.y + 1, w.z, 3))).ok) continue;
     // Bumps over the ground, top down
     for (const dy of [...w.bumps].sort((a, b) => b - a)) {
       if ((await breakBlock(new Vec3(w.x, middle.y + dy, w.z), { allowWithoutHarvest: true })).ok) moved++;
@@ -512,7 +529,7 @@ async function levelPlot(middle: P3, reserve: number): Promise<number> {
     // A dip (or the swapped cell): filled from the bottom up, not standing in it
     const from = w.swap ? 0 : 1 - w.fill;
     const feet = bot.entity.position.floored();
-    if (feet.x === w.x && feet.z === w.z) await goTo(new pf.goals.GoalInvert(new pf.goals.GoalNear(w.x, feet.y, w.z, 1)));
+    if (feet.x === w.x && feet.z === w.z) await fieldWalk(new pf.goals.GoalInvert(new pf.goals.GoalNear(w.x, feet.y, w.z, 1)));
     for (let dy = from; dy <= 0; dy++) {
       if (count("dirt") === 0) break;
       if (levelCellAt(w.x, middle.y + dy, w.z)?.solid) continue;
@@ -520,7 +537,7 @@ async function levelPlot(middle: P3, reserve: number): Promise<number> {
     }
   }
   const { pickupNearbyItems } = await import("../actions/pickup");
-  await pickupNearbyItems(bot, 6);
+  await overGround(() => pickupNearbyItems(bot, 6));
   const left = work().length;
   if (moved > 0) console.log(`Farm: levelled the field at ${middle.x}, ${middle.z}, its fence ring and the path round it (${moved} blocks moved${left > 0 ? `, ${left} spots left` : ""}).`);
   return moved;
@@ -557,7 +574,7 @@ export async function breakGrass(wanted: number): Promise<void> {
     const p = near[0];
     if (!p) break;
     done.add(p.toString());
-    if (!withinReach(p) && !(await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 2))).ok) continue;
+    if (!withinReach(p) && !(await fieldWalk(new pf.goals.GoalNear(p.x, p.y, p.z, 2))).ok) continue;
     for (const q of near.filter((q) => withinReach(q))) {
       done.add(q.toString());
       if ((await breakBlock(q, { allowWithoutHarvest: true })).ok) broken++;
@@ -628,7 +645,7 @@ export async function makeFarm(): Promise<ActionResult> {
   const half = reserve;
   const n = myFarms().length + 1;
   report(`Making ${n === 1 ? "my first field" : `field ${n}`} (${2 * half + 1} by ${2 * half + 1}, sown all over) at ${middle.x}, ${middle.z}: ${seed.replace(/_/g, " ")}${count("water_bucket") > 0 ? ", water in the middle" : "; water in its middle once I have a bucket"}.`);
-  if (!(await goTo(new pf.goals.GoalNear(middle.x, middle.y + 1, middle.z, 2))).ok) return fail("unreachable", "I can't get to the field's spot");
+  if (!(await fieldWalk(new pf.goals.GoalNear(middle.x, middle.y + 1, middle.z, 2))).ok) return fail("unreachable", "I can't get to the field's spot");
   // Water now if it has it (owner: crops grow without it too, slower; the
   // middle gets it once it has a bucket)
   if (count("water_bucket") > 0) await waterField(middle);
@@ -660,7 +677,7 @@ async function waterField(middle: P3): Promise<boolean> {
   // The hole must hold the water: solid ground under it (a cave below would drain it)
   if (knownBlock(mid.offset(0, -1, 0))?.boundingBox !== "block") return false;
   const { breakBlock, equipItem, useHeldItemToward } = await import("../core/primitives");
-  if (!(await goTo(new pf.goals.GoalNear(mid.x, mid.y + 1, mid.z, 2))).ok) return false;
+  if (!(await fieldWalk(new pf.goals.GoalNear(mid.x, mid.y + 1, mid.z, 2))).ok) return false;
   if (knownBlock(mid)?.name !== "air" && !(await breakBlock(mid, { allowWithoutHarvest: true })).ok) return false;
   if (!(await equipItem("water_bucket")).ok) return false;
   await useHeldItemToward({ x: mid.x + 0.5, y: mid.y, z: mid.z + 0.5 }); // the hole's floor
@@ -752,7 +769,7 @@ async function fenceField(middle: P3, reserve: number): Promise<number> {
   let placed = 0;
   const put = async (name: string, at: Vec3): Promise<void> => {
     if (count(name) === 0 || isCommandCancelled()) return;
-    if (!(await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 3))).ok) return;
+    if (!(await fieldWalk(new pf.goals.GoalNear(at.x, at.y, at.z, 3))).ok) return;
     const there = knownBlock(at);
     // A torch standing where the post goes (put down before the fence) is
     // taken up: the post goes there and the torch goes back on top of it
@@ -763,7 +780,7 @@ async function fenceField(middle: P3, reserve: number): Promise<number> {
   // No gate: an opening (owner: the bot couldn't get through its gate, so
   // none at all); a gate from before is taken out, a fence post there too
   if (gateCell && /_fence(_gate)?$/.test(knownBlock(gateCell)?.name ?? "") && !isCommandCancelled()) {
-    await goTo(new pf.goals.GoalNear(gateCell.x, gateCell.y, gateCell.z, 3));
+    await fieldWalk(new pf.goals.GoalNear(gateCell.x, gateCell.y, gateCell.z, 3));
     if ((await breakBlock(gateCell)).ok) {
       const { pickupNearbyItems } = await import("../actions/pickup");
       await pickupNearbyItems(bot, 4);
@@ -809,7 +826,7 @@ async function lightFarm(middle: P3, half = FARM_HALF): Promise<number> {
     const here = knownBlock(at);
     if (here?.name === "torch") continue;
     if (here && here.name !== "air" && !CLEARABLE.test(here.name)) continue;
-    if (!(await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 3))).ok) continue;
+    if (!(await fieldWalk(new pf.goals.GoalNear(at.x, at.y, at.z, 3))).ok) continue;
     if (here && CLEARABLE.test(here.name)) {
       const { breakBlock } = await import("../core/primitives");
       await breakBlock(at, { allowWithoutHarvest: true });
@@ -843,7 +860,7 @@ export async function tendFarm(): Promise<number> {
   for (const farm of myFarms()) {
     if (isCommandCancelled()) break;
     const field = new Vec3(farm.x, farm.y + 1, farm.z);
-    if (!(await goTo(new pf.goals.GoalNear(field.x, field.y, field.z, 4))).ok) continue;
+    if (!(await fieldWalk(new pf.goals.GoalNear(field.x, field.y, field.z, 4))).ok) continue;
     // Checked and mended like its shelter (owner: a creeper can blow a
     // crater in it): the ground made flat again, dirt in the holes
     // (not while starving: the harvest first, game test)
