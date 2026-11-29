@@ -18,6 +18,9 @@ import { report } from "../core/narrator";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { enterShelter } from "../actions/building";
+import { ownChest, storeItems } from "../actions/storage";
+import { catalog } from "../core/catalog";
+import { loadChests } from "../core/session";
 import { replantWaiting, treesWaiting } from "../actions/forestry";
 import { gameDay, note } from "../planner/diary";
 import { acquire } from "./acquire";
@@ -99,9 +102,36 @@ type Chore = {
 
 const WALLS = 8; // blocks of its shelter
 const LIGHTS = 4; // torches round its home
+/** Logs kept in its chests, all kinds together. */
+export const LOGS_STORED = 128;
+const LOGS = 64; // a useful part of them
 const NEAR_HOME = 24;
 const carried = (names: string[]): number => bot.inventory.items().filter((i) => names.includes(i.name)).reduce((n, i) => n + i.count, 0);
 const left = (id: string): number => getMemory().choreWaits?.[id]?.left ?? 0;
+
+/** Logs of any kind in its own chests, wherever they are. */
+const logsStored = (): number =>
+  loadChests()
+    .filter((c) => ownChest(c) && c.dimension === "overworld")
+    .reduce((n, c) => n + Object.entries(c.contents ?? {}).reduce((m, [name, k]) => m + (catalog().isLog(name) ? k : 0), 0), 0);
+const logsCarried = (): number => bot.inventory.items().filter((i) => catalog().isLog(i.name)).reduce((n, i) => n + i.count, 0);
+
+/** Fells trees for what its chests are short of, and puts that in them; what it carries for itself stays on it. */
+async function stockLogs(): Promise<ActionResult> {
+  const had = logsCarried();
+  const { gatherWood } = await import("../actions/gatherWood");
+  await gatherWood(LOGS_STORED - logsStored());
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  // (what it got goes in, if not all of it was to be had)
+  const got = logsCarried() - had;
+  if (got <= 0) return fail("not_found", "I couldn't get to any trees");
+  const { goHome } = await import("../building/home");
+  const home = await goHome();
+  if (!home.ok || isCommandCancelled()) return home;
+  const put = await storeItems("items", [{ name: "logs", count: got }]);
+  const stored = [...(put?.stored.values() ?? [])].reduce((n, k) => n + k, 0);
+  return stored > 0 ? ok() : fail("full", put?.problem ?? "there's no room for logs in my chests");
+}
 
 /** Torches it has, and can make from its coal. */
 const torchesOwned = (): number => owned(["torch"]) + 4 * owned(["coal", "charcoal"]);
@@ -186,6 +216,7 @@ export const CHORES: Chore[] = [
   // The first grade is its first day's: what's dark of it again goes first
   lighting("lit_home_2", "the lights twice as far round my home", [0, 1]),
   lighting("lit_home_3", "the lights three times as far round my home", [2]),
+  { id: "logs", title: `the stock of ${LOGS_STORED} logs in my chests`, batch: LOGS, left: () => Math.max(0, LOGS_STORED - logsStored()), run: stockLogs },
   { id: "bridge", title: "the bridge by my home", batch: 1, left: bridgeLeft, run: buildBridge },
   { id: "clearing", title: "clearing the trees round my home", batch: 4, left: treeLogsLeft, run: clearAroundHome },
   {
