@@ -230,6 +230,11 @@ export const MemorySchema = z.object({
   houseDesign: z.object({ design: z.record(z.string(), z.unknown()), furnishing: z.record(z.string(), z.unknown()).optional(), wood: z.string() }).optional(),
   // The day it last asked for a house, for its furnishing, and the day it finished its last one
   houseDays: z.object({ asked: z.number().optional(), furnished: z.number().optional(), done: z.number().optional() }).optional(),
+  // Holes to fill in (building/holes): each one's cells from its way in, and
+  // what each is filled with (null: open anyway, left as it is)
+  holes: z
+    .array(z.object({ dimension: z.string(), cells: z.array(z.object({ x: z.number(), y: z.number(), z: z.number(), fill: z.string().nullable() })).min(1) }))
+    .optional(),
   // Trees it cut and hasn't replanted yet (actions/forestry)
   stumps: z
     .array(z.object({ stumps: z.array(z.object({ x: z.number(), y: z.number(), z: z.number() })), sapling: z.string(), at: z.number(), dimension: z.string() }))

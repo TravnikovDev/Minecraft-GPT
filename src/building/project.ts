@@ -29,6 +29,7 @@ import { billFor, countPieces, suppliesAfter } from "./materials";
 import { kindOf, type Piece } from "./pieces";
 import { bestSite, biggestPlot, homeCentre, liveGround, SITE_RANGE } from "./site";
 import { bring, everything, recipes, suppliesNow } from "./supply";
+import { fillHoles, holesToFill } from "./holes";
 import { goHome, moveInto, resetHome, toMoveInto } from "./home";
 import { myHouse } from "./myHouse";
 import { litBy, renewed } from "./renew";
@@ -480,6 +481,7 @@ async function isRenewed(j: Job, house: House): Promise<void> {
 /** The next thing to do about a house, as a task; null when there's none. */
 export function buildingTask(goOn: () => boolean): TaskSpec | null {
   if (!basicsFine() || asking) return null;
+  if (holesToFill()) return task("filling in a hole", fillHoles, goOn);
   const j = job();
   if (j && standsEmpty && !j.furnishing) {
     // Asked again once a day; the rest of its life goes on meanwhile

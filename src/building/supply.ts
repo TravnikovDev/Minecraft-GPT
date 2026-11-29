@@ -134,7 +134,7 @@ const spare = (item: string): number => (/_log$/.test(item) ? 2 : /^(cobblestone
 const SMELT_HERE = 16;
 
 /** Takes up to `n` more of an item out of its chests, from one after another; `within`: how far off they may be. */
-async function fromChests(item: string, n: number, within: number): Promise<number> {
+export async function fromChests(item: string, n: number, within: number): Promise<number> {
   const had = carried(item);
   for (let tries = 0; tries < 8 && carried(item) < had + n && !isCommandCancelled(); tries++) {
     if (storedNear(item, within) <= 0) break;
