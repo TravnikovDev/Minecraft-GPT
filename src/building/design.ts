@@ -5,7 +5,7 @@
 // by layer. Pure.
 
 import { z } from "zod";
-import { at, DIRS, holds, key, kindOf, NEEDS_FACING, NEEDS_HALF, otherCell, SIDES, waysToPlace, type P3, type Piece, type Way } from "./pieces";
+import { at, DIRS, holds, key, kindOf, NEEDS_FACING, NEEDS_HALF, otherCell, waysToPlace, type P3, type Piece, type Way } from "./pieces";
 
 export const MIN_SIDE = 7;
 export const MAX_SIDE = 15;
@@ -136,43 +136,29 @@ const floorIn = (house: House, p: P3): boolean => {
   const piece = house.cells.get(key(p));
   return piece !== undefined && ["cube", "pillar", "stairs", "slab"].includes(kindOf(piece.block)!);
 };
-/** Keeps the weather and mobs out. */
-const seals = (piece: Piece | undefined): boolean =>
-  piece !== undefined && ["cube", "pillar", "stairs", "slab", "pane", "door", "fence", "wall", "gate", "trapdoor", "bed", "chest", "barrel", "furnace", "table"].includes(kindOf(piece.block)!);
 
 const inBox = (h: House, p: P3, margin = 0): boolean =>
   p.x >= -margin && p.x < h.width + margin && p.z >= -margin && p.z < h.depth + margin && p.y >= 0 && p.y < h.height + margin;
 
-/** The open cells the outside air reaches, and the cell each was reached from. */
-function outsideAir(house: House): Map<string, string | null> {
-  const start = { x: -1, y: house.height, z: -1 };
-  const from = new Map<string, string | null>([[key(start), null]]);
-  const queue = [start];
-  for (let i = 0; i < queue.length; i++) {
-    for (const s of SIDES) {
-      const n = at(queue[i]!, s);
-      if (!inBox(house, n, 1) || from.has(key(n)) || seals(house.cells.get(key(n)))) continue;
-      from.set(key(n), key(queue[i]!));
-      queue.push(n);
-    }
-  }
-  return from;
-}
-
 /**
- * The cells one can stand in inside, walking in by a door that leads outside
- * (by its ladders too); `doors`:
- * the ways in.
+ * The cells one can stand in inside: walked to from its doors (by its steps
+ * and ladders too), with some of the house over them. The way there may go
+ * out under the sky (a terrace, the open steps to a castle's roof): an
+ * opening in the roof doesn't make the rooms under it outside. `doors`: the
+ * ways in.
  */
-export function walkable(house: House, outside: Map<string, string | null> = outsideAir(house)): { inside: Set<string>; doors: P3[] } {
+export function walkable(house: House): { inside: Set<string>; doors: P3[] } {
   const fits = (p: P3): boolean => open(house, p) && open(house, at(p, "up")) && inBox(house, p);
   const ladder = (p: P3): boolean => house.cells.get(key(p))?.block === "ladder";
   const stands = (p: P3): boolean => fits(p) && (ladder(p) || (p.y > 0 && (floorIn(house, at(p, "down")) || ladder(at(p, "down")))));
-  const isOut = (p: P3): boolean => !inBox(house, p) || outside.has(key(p));
-  const doors = [...house.cells]
-    .filter(([k, piece]) => kindOf(piece.block) === "door" && !piece.part && cellOf(k).y === 1)
-    .map(([k]) => cellOf(k))
-    .filter((p) => DIRS.some((d) => isOut(at(p, d)) && (!inBox(house, at(p, d)) || fits(at(p, d)))));
+  // The highest thing in each column
+  const top = new Map<string, number>();
+  for (const k of house.cells.keys()) {
+    const c = cellOf(k);
+    top.set(`${c.x},${c.z}`, Math.max(c.y, top.get(`${c.x},${c.z}`) ?? 0));
+  }
+  const covered = (p: P3): boolean => (top.get(`${p.x},${p.z}`) ?? 0) > p.y + 1;
+  const doors = [...house.cells].filter(([k, piece]) => kindOf(piece.block) === "door" && !piece.part && cellOf(k).y === 1).map(([k]) => cellOf(k));
   const inside = new Set<string>();
   const queue: P3[] = [...doors];
   const seen = new Set(queue.map(key));
@@ -187,9 +173,9 @@ export function walkable(house: House, outside: Map<string, string | null> = out
     });
     if (ladder(p)) next.push(at(p, "up"), at(p, "down"));
     for (const n of next) {
-      if (seen.has(key(n)) || isOut(n) || !stands(n)) continue;
+      if (seen.has(key(n)) || !stands(n)) continue;
       seen.add(key(n));
-      inside.add(key(n));
+      if (covered(n)) inside.add(key(n));
       queue.push(n);
     }
   }
