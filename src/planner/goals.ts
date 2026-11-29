@@ -418,12 +418,7 @@ export const GOALS: Goal[] = [
       const fit = fitForTheMine(bot.health ?? 20, foodPoints());
       return fit.ok ? yes : no(fit.detail);
     },
-    run: async () => {
-      const mine = await import("../skills/mine");
-      const left = await mine.lookAfterStairs();
-      await mine.lookAfterFloors();
-      return left === 0 ? ok() : fail("missing_items", `${left} hole${left === 1 ? "" : "s"} in my mine stairs still open (nothing to fill them with, or no way to them)`);
-    },
+    run: async () => (await import("../skills/mine")).tendMine(),
     describe: () => "mending my mine",
   },
 ];

@@ -60,6 +60,13 @@ export type TaskSpec = {
 type Entry = { id: number; spec: TaskSpec; resumed: boolean; front?: boolean };
 type Running = Entry & { abort: AbortController; done: Promise<Outcome>; startedAt: number; noResume?: boolean };
 
+// Why a task was given up (not cut off for something else): it counts as a
+// failure, and nothing carries it on
+export const STUCK = "stuck";
+export const TOO_LONG = "took too long";
+export const LOST = "too far from my mine";
+export const isGivenUp = (reason: string): boolean => reason === STUCK || reason === TOO_LONG || reason === LOST;
+
 /** How long a cancelled task gets to clean up before the next one starts anyway. */
 const CLEANUP_MS = 10_000;
 
@@ -167,7 +174,7 @@ function start(entry: Entry): void {
     limit = setTimeout(() => {
       if (running?.id !== entry.id) return;
       console.log(`Task ${spec.name} ran longer than ${Math.round(spec.maxMs! / 60_000)} min; stopping it.`);
-      void cancelRunning("took too long", false);
+      void cancelRunning(TOO_LONG, false);
     }, spec.maxMs);
   }
   for (const hook of startHooks) safely(() => hook(task));

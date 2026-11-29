@@ -329,6 +329,47 @@ test("water in a wall only: plugged, and the tunnel digs on past it", async () =
   expect(dug).toContain(key({ x: 6, y: 50, z: 0 }));
 });
 
+test("what isn't solid where a block goes: the game puts it straight in, or it's broken first (with no tool for it too); a torch or a crop is left", async () => {
+  const { inTheWay, placeBlockResult } = await import(`${ROOT}/src/actions/blockPlacing.ts`);
+  const way = (name: string, props: object = {}) => inTheWay({ name, boundingBox: "empty", getProperties: () => props as Record<string, unknown> });
+  expect(["air", "water", "seagrass", "short_grass", "vine", "glow_lichen"].map((n) => way(n))).toEqual(Array(6).fill("nothing"));
+  expect([way("snow", { layers: 1 }), way("snow", { layers: 4 })]).toEqual(["nothing", "break"]);
+  expect(["rail", "cobweb", "cave_vines", "brown_mushroom", "big_dripleaf_stem", "kelp"].map((n) => way(n))).toEqual(Array(6).fill("break"));
+  expect(["torch", "wall_torch", "oak_wall_sign", "wheat", "melon_stem", "oak_sapling"].map((n) => way(n))).toEqual(Array(6).fill("leave"));
+  // Not for what isn't a full block, and never a torch
+  fake.entity.position = new Vec3(0.5, 60, 0.5);
+  changed.set(key({ x: 1, y: 60, z: 0 }), "air");
+  const spot = new Vec3(2, 60, 0);
+  items = [{ name: "torch", count: 4 }, { name: "cobblestone", count: 8 }];
+  changed.set(key(spot), "brown_mushroom");
+  await placeBlockResult("torch", spot.x, spot.y, spot.z, "side");
+  expect(dug).not.toContain(key(spot));
+  changed.set(key(spot), "wall_torch");
+  expect(await placeBlockResult("cobblestone", spot.x, spot.y, spot.z, "side")).toMatchObject({ ok: false, reason: "occupied" });
+  expect(dug).not.toContain(key(spot));
+  for (const name of ["rail", "cobweb", "brown_mushroom"]) {
+    items = [{ name: "cobblestone", count: 8 }];
+    const at = new Vec3(2, 60, 0);
+    changed.set(key({ x: 1, y: 60, z: 0 }), "air");
+    changed.set(key(at), name);
+    dug.length = 0;
+    expect(await digging.ensureBlock(at)).toBe(true);
+    expect(dug).toContain(key(at));
+    expect(blockAt(at).name).toBe("cobblestone");
+  }
+  // Not in creative: a cobweb with nothing that harvests it
+  fake.game.gameMode = "survival";
+  try {
+    items = [{ name: "cobblestone", count: 8 }];
+    changed.set(key(spot), "cobweb");
+    dug.length = 0;
+    expect(await digging.ensureBlock(spot)).toBe(true);
+    expect(dug).toContain(key(spot));
+  } finally {
+    fake.game.gameMode = "creative";
+  }
+});
+
 test("a pokehole passes under a block it must keep over its head (a stair's floor); one in its way ends it, undug", async () => {
   const kept = key({ x: 0, y: 52, z: 1 });
   fake.entity.position = new Vec3(0.5, 50, 0.5);

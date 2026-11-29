@@ -23,12 +23,16 @@ export type FailReason =
   | "no_support" // nothing to place it against
   | "full" // no room in the inventory or the container
   | "missing_items" // not enough materials
+  | "not_ready" // its mine isn't fit to work in yet (a room open to a cave, its stairs not whole, no blocks to build with): nothing to do with what it went for
   | "partial" // it brought part of what it went for: the same job again goes on with the rest
   | "error"; // anything else (logged)
 
 export type Ok<T> = { ok: true; value: T };
-/** `item`: what it came short of, when the failure is about getting something. */
-export type Failed = { ok: false; reason: FailReason; detail: string; item?: string };
+/**
+ * `item`: what it came short of, when the failure is about getting
+ * something. `cause`: why it ended, when it ended early with part of it.
+ */
+export type Failed = { ok: false; reason: FailReason; detail: string; item?: string; cause?: FailReason };
 export type ActionResult<T = void> = Ok<T> | Failed;
 
 export function ok(): Ok<void>;
@@ -45,6 +49,9 @@ export function fail(reason: FailReason, detail: string, item?: string): Failed 
 export function wasStopped(result: ActionResult<unknown>): boolean {
   return !result.ok && (result.reason === "aborted" || result.reason === "disconnected");
 }
+
+/** True when its mine was the trouble (not fit to work in): never counted against what it went for. */
+export const isMineTrouble = (result: Failed): boolean => result.reason === "not_ready" || result.cause === "not_ready";
 
 const SAY: Record<FailReason, string> = {
   aborted: "I stopped",
@@ -63,6 +70,7 @@ const SAY: Record<FailReason, string> = {
   no_support: "there's nothing to put it against",
   full: "there's no room",
   missing_items: "I don't have what I need",
+  not_ready: "my mine isn't ready",
   partial: "I got part of it",
   error: "something went wrong",
 };

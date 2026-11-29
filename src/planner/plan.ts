@@ -3,6 +3,7 @@
 // the validator (every plan is untrusted input), and the plan store in world
 // memory that the curriculum runs in bucket B5, one step at a time.
 
+import { isGivenUp } from "../core/arbiter";
 import { z } from "zod";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { failedToday, failureKey, needFailedToday, needOf, needStruckOut, struckOut } from "./failures";
@@ -47,14 +48,14 @@ export const currentPlanId = (): number | null => {
 };
 
 /**
- * A step's status once it ran: done, failed (an error, stuck, too long, a
- * failed result), or pending again when something else cut it off (it goes
+ * A step's status once it ran: done, failed (an error, given up as stuck,
+ * too long or lost, a failed result), or pending again when something else cut it off (it goes
  * on later) or it brought part of what it went for (`partial`: it runs
  * again for the rest). Pure.
  */
 export function stepStatusAfter(r: { threw: boolean; cancelled: boolean; reason: string; ok: boolean; partial?: boolean }): "done" | "failed" | "pending" {
   if (r.threw) return "failed";
-  if (r.cancelled) return r.reason === "stuck" || r.reason === "took too long" ? "failed" : "pending";
+  if (r.cancelled) return isGivenUp(r.reason) ? "failed" : "pending";
   if (r.ok) return "done";
   return r.partial ? "pending" : "failed";
 }

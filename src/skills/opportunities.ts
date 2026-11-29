@@ -30,6 +30,7 @@ import { inOwnPassage, whileGathering } from "../core/movements";
 import { daylight } from "../core/daylight";
 import { underRoof } from "../actions/placement";
 import { skyAbove } from "../actions/hunting";
+import { shutUnderground } from "../core/underRock";
 
 const LOOK_RANGE = 12;
 const FAILED_FOR_MS = 10 * 60_000;
@@ -41,10 +42,10 @@ const GOES_FIRST = ORE_RANK.indexOf("iron");
 
 const failed = new Map<string, number>();
 const NEXT_TO = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, -1, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
-/** Well under its home's ground (in its mine or a cave). */
+/** Well under its home's ground (in its mine or a cave), not out on a hillside below it. */
 const underground = (): boolean => {
   const home = shelter();
-  return home !== null && bot.entity.position.y < home.y - 4;
+  return home !== null && bot.entity.position.y < home.y - 4 && shutUnderground(bot.entity.position);
 };
 // Failures by area (about 4 blocks): an unreachable vein isn't retried block by block
 const keyOf = (b: Block): string => `${Math.floor(b.position.x / 4)},${Math.floor(b.position.y / 4)},${Math.floor(b.position.z / 4)}`;
@@ -109,6 +110,7 @@ export function bestOreInSight(): Block | null {
   const eyes = bot.entity.position.offset(0, 1.62, 0);
   const world = bot.world as unknown as SightWorld;
   const now = Date.now();
+  const down = underground();
   const candidates = bot
     .findBlocks({ matching: ids, maxDistance: LOOK_RANGE, count: 64 })
     .map((p) => bot.blockAt(p))
@@ -122,7 +124,7 @@ export function bestOreInSight(): Block | null {
     // Down in its mine, only ore its own tunnels opened up (the floor's
     // pass mines those); never a side trip dug to ore seen in a cave (owner:
     // the mine looked worse and worse, odd cuts and pillars everywhere)
-    .filter((b) => !underground() || NEXT_TO.some((d) => inOwnPassage(b.position.plus(d))));
+    .filter((b) => !down || NEXT_TO.some((d) => inOwnPassage(b.position.plus(d))));
   candidates.sort((a, b) => oreRank(oreKind(a.name)!) - oreRank(oreKind(b.name)!) || a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position));
   return candidates[0] ?? null;
 }

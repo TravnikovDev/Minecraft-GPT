@@ -412,3 +412,14 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Stairs through a big cave: the blocks come from its chests or its next sleeve, never "Going for the stone I can see" down there
 - [ ] Ore in the mine with more of it further on: nothing taken more than 8 blocks from where it started or 4 under it; with a full bag emptied at a chest, it doesn't go back for the rest
 - [ ] Led more than 12 blocks off its mine for a minute on a mining trip: it says so, stops, and walks back to its stairs; a fight or getting its things back doesn't count
+- [ ] Started or resumed on a mining job while in a cave off the mine: "Mine: starting N blocks off my mine …; back to its stairs first", it gets back, then works; it never digs its own way up to the top of the stairs
+- [ ] Walking home from a valley lower than its home: over the land and in by the front door; it never heads for a floor of its mine or tunnels in from the hillside
+- [ ] Out of blocks on the stairs deep down: it goes up its stairs, takes cobblestone (or cobbled deepslate) from several chests at home, and comes back down
+- [ ] A rail, cobweb or vine where a cave opening is plugged: broken first, then the block goes in
+- [ ] Lost on a mining trip, with an order given while it walks back: after the order it goes on back to its stairs; the plan step it was on counts as failed
+- [ ] One repair that can't be done (a mob near): tried once, then not again for 10 minutes
+- [ ] A mining job started in a cave's mouth or under an overhang: home by the front door and down the stairs, nothing tunnelled; from a closed cave more than 40 blocks off its mine it doesn't tunnel there either
+- [ ] Its things lying in a valley lower than the mine's top: straight over the land to them, from its bed and from near them; a death down in the mine still goes down its stairs
+- [ ] Snow, seagrass, a rail or a cobweb (with no shovel or sword) where a wall or floor is filled: the block goes in
+- [ ] Stopped for too few blocks on the stairs: the next trip gets them first (its chests, then outside its front door) and doesn't go down without them
+- [ ] "come here" while it walks back to its stairs after getting lost: afterwards it stays where it is

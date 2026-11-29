@@ -5,7 +5,7 @@ import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import * as gameData from "../utils/minecraftData";
-import { bodyReaches, giveCreativeItem, goTo, isReplaceable, knownBlock, placeBlockAt, withinReach } from "../core/primitives";
+import { bodyReaches, breakBlock, giveCreativeItem, goTo, isReplaceable, knownBlock, placeBlockAt, withinReach } from "../core/primitives";
 import { describeFailure, fail, wasStopped, type ActionResult } from "../core/result";
 import { breakBlockAtResult } from "./blockBreaking";
 
@@ -22,6 +22,28 @@ const PLACE_WHILE_STANDING = new Set([
   "torch", "redstone_torch", "redstone", "lever", "button", "rail", "detector_rail",
   "powered_rail", "activator_rail", "tripwire_hook", "tripwire", "water_bucket",
 ]);
+
+// What the game puts a block straight into (and takes its place)
+const GAVE_WAY = /^(air|cave_air|void_air|water|lava|bubble_column|fire|soul_fire|light|structure_void|grass|short_grass|tall_grass|fern|large_fern|dead_bush|bush|short_dry_grass|tall_dry_grass|leaf_litter|vine|glow_lichen|seagrass|tall_seagrass|hanging_roots|crimson_roots|warped_roots|nether_sprouts)$/;
+// What someone put or planted there: left as it is, nothing is put in it
+const PUT_THERE = /torch|_sign$|lever|_button$|redstone|repeater|comparator|_pressure_plate$|tripwire|_banner$|ladder|_portal$|candle|_head$|_skull$|wheat|carrots|potatoes|beetroots|(pumpkin|melon)_stem$|_sapling$|nether_wart|berry_bush|sugar_cane|cocoa|torchflower|pitcher/;
+
+/**
+ * What a full block needs of what's in its way but isn't solid: nothing
+ * (the game puts it straight in), `break` it first (a rail, a cobweb, a
+ * mushroom...), or `leave` it (a torch, a crop). Pure.
+ */
+export function inTheWay(b: { name: string; boundingBox: string; getProperties?: () => Record<string, unknown> }): "nothing" | "break" | "leave" {
+  if (b.boundingBox !== "empty" || GAVE_WAY.test(b.name)) return "nothing";
+  if (PUT_THERE.test(b.name)) return "leave";
+  // A thin layer of snow gives way; more doesn't
+  if (b.name === "snow" && Number(b.getProperties?.()["layers"] ?? 1) <= 1) return "nothing";
+  return "break";
+}
+
+/** A full block (stone, dirt...), not a door, a bed or the like. */
+const isFullBlock = (name: string): boolean =>
+  bot.registry?.blocksByName?.[name]?.boundingBox === "block" && !/_door$|_bed$|_trapdoor$|_fence$|_fence_gate$|_wall$|_stairs$|_slab$/.test(name);
 
 /**
  * Places the exact item `blockType` at x, y, z: breaks what's in the way,
@@ -72,6 +94,19 @@ export async function placeBlockResult(blockType: string, x: number, y: number, 
   if (!withinReach(targetDest)) {
     const near = await goTo(new pf.goals.GoalNear(targetDest.x, targetDest.y, targetDest.z, 3));
     if (!near.ok) return done(near);
+  }
+
+  // A rail, a cobweb, a mushroom where a full block goes: broken first, with
+  // whatever it holds (its drop doesn't matter). Refused placements there
+  // would also make the spot look protected
+  const there = knownBlock(targetDest);
+  if (there && isFullBlock(blockType)) {
+    const what = inTheWay(there);
+    if (what === "leave") return done(fail("occupied", `${there.name} is there`));
+    if (what === "break") {
+      const cleared = await breakBlock(targetDest, { allowWithoutHarvest: true });
+      if (!cleared.ok) return done(cleared);
+    }
   }
 
   const against = placeOn === "side" ? undefined : FACE_BY_NAME[placeOn];

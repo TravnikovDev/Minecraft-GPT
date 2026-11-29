@@ -6,7 +6,8 @@ import { useFakeBot } from "./fakeBody";
 
 const ROOT = `${import.meta.dir}/..`;
 useFakeBot({ entity: { position: new Vec3(0, 64, 0) }, game: { dimension: "overworld" }, blockAt: () => null });
-const { ARM_LENGTH, dirAt, floorChestSpot, floorsAfter, hubStep, keptMineCells, measureFloors, PLUGS_AT_ONCE, sleeveBase, sleevesKnown, stairFloorCells, stepAt, TOO_MANY_OPENINGS } = await import(`${ROOT}/src/skills/mine.ts`);
+const { isMineTrouble } = await import(`${ROOT}/src/core/result.ts`);
+const { ARM_LENGTH, armDugTo, dirAt, endOfTrip, floorChestSpot, floorsAfter, hubStep, keptMineCells, measureFloors, PLUGS_AT_ONCE, sleeveBase, sleevesKnown, stairFloorCells, stepAt, TOO_MANY_OPENINGS } = await import(`${ROOT}/src/skills/mine.ts`);
 
 const START = { x: 0, y: 91, z: 0 };
 const arm = (dug: number, blocked = false) => ({ dug, blocked });
@@ -17,6 +18,13 @@ const record = (over: object = {}) => ({
   start: START, direction: "west", stairs: hubStep(1) + 1, branches: 0, bottom: null, level: 1,
   arms: { forward: arm(15), right: arm(0), left: arm(0), back: arm(0) }, deepest: false,
   turns: [], tried: {}, seals: [], exhausted: false, sidesDone: 0, roomsDone: 1, sideFrom: 0, cavePlugs: [], repairs: [], floorsDug: { "0": dug(50, 20) }, ...over,
+});
+
+test("however a stretch ended, the columns it dug are kept, and never fewer than before", () => {
+  const a = { dug: 10, blocked: false, pokedTo: 0, pokesLeft: 10 };
+  expect(armDugTo(a, 14)).toMatchObject({ dug: 14, blocked: false, pokesLeft: 14 });
+  expect(armDugTo(a, 10)).toEqual(a);
+  expect(armDugTo({ ...a, dug: 34 }, 14).dug).toBe(34);
 });
 
 test("going down a floor writes down the one it leaves; the others stay", () => {
@@ -61,8 +69,20 @@ test("kept open: the stairs, the rooms and the sleeves as dug, and over a floor'
   expect(before.has(forward.offset(-5, 0, 0).toString())).toBe(false);
 });
 
-test("a whole room fits under the number of openings that can't be right", () => {
-  expect(PLUGS_AT_ONCE).toBeLessThan(TOO_MANY_OPENINGS);
-  // A room with caves on both sides has 16 openings, one with a cave all round well under 64
-  expect(TOO_MANY_OPENINGS).toBeGreaterThanOrEqual(62);
+test("a trip that ends early still counts what it got; nothing got, stopped or done: as it was", () => {
+  const notReady = { ok: false, reason: "not_ready", detail: "a room is open" };
+  const some = [{ item: "raw_iron", asked: 10, got: 4 }];
+  expect(endOfTrip(notReady, some)).toEqual({ ok: false, reason: "partial", cause: "not_ready", detail: "4 of 10 raw iron so far; a room is open" });
+  expect(isMineTrouble(endOfTrip(notReady, some))).toBe(true);
+  // Short for another reason: that's about the item
+  expect(endOfTrip({ ok: false, reason: "no_tool", detail: "its pickaxe wore out" }, some)).toMatchObject({ reason: "partial", item: "raw_iron", cause: "no_tool" });
+  expect(endOfTrip(notReady, [{ item: "raw_iron", asked: 10, got: 0 }])).toEqual(notReady);
+  expect(endOfTrip(notReady, [{ item: "raw_iron", asked: 10, got: 12 }]).ok).toBe(true);
+  // Stopped (lost, or cut off) is never "go again at once"
+  const stopped = { ok: false, reason: "aborted", detail: "stopped" };
+  expect(endOfTrip(stopped, some)).toEqual(stopped);
+});
+
+test("at most 32 openings at once, and over 64 can't be right", () => {
+  expect([PLUGS_AT_ONCE, TOO_MANY_OPENINGS]).toEqual([32, 64]);
 });

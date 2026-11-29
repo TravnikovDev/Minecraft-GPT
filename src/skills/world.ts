@@ -25,6 +25,9 @@ function needsTable(item: string): boolean {
 
 const got = (before: number, after: number, what: string): ActionResult => (after > before ? ok() : fail("missing_items", `found no ${what}`));
 
+/** As `got`, but with none gained the real failure comes through (its mine not ready, say), not "found none". */
+const gotOr = (result: ActionResult, before: number, after: number, what: string): ActionResult => (after > before || result.ok ? got(before, after, what) : result);
+
 /** Where raw materials come from, in the order they're tried. */
 export const SOURCES: Source[] = [
   {
@@ -74,8 +77,7 @@ export const SOURCES: Source[] = [
       // The owner's rules (skills/mine mineFor): in sight, the first mine
       // stairs, or the mine; never a hole wherever it stands
       const { mineFor } = await import("./mine");
-      await mineFor("cobblestone", count);
-      return got(before, carried("cobblestone"), "stone");
+      return gotOr(await mineFor("cobblestone", count), before, carried("cobblestone"), "stone");
     },
   },
   {
@@ -85,10 +87,12 @@ export const SOURCES: Source[] = [
     gets: (m) => m === "flint",
     run: async (_m, count) => {
       const before = carried("flint");
-      const { collectBlock } = await import("../actions/collectBlock");
-      // About one in ten gravel gives flint; a few rounds of digging
+      const { collectBlock, MINE_LEASH } = await import("../actions/collectBlock");
+      // About one in ten gravel gives flint; a few rounds of digging, all one
+      // job (down in its mine: from one spot, within one limit)
+      const job = { from: bot.entity.position.clone(), until: Date.now() + MINE_LEASH.ms };
       for (let round = 0; round < 4 && carried("flint") < before + count; round++) {
-        if ((await collectBlock("gravel", 8, 32)) === 0) break;
+        if ((await collectBlock("gravel", 8, 32, job)) === 0) break;
       }
       return got(before, carried("flint"), "flint in the gravel");
     },
@@ -156,8 +160,7 @@ export const SOURCES: Source[] = [
       const before = carried(m);
       // In sight, or down its mine with a stone pickaxe (skills/mine mineFor)
       const { mineFor } = await import("./mine");
-      await mineFor(m, count);
-      return got(before, carried(m), m.replace(/_/g, " "));
+      return gotOr(await mineFor(m, count), before, carried(m), m.replace(/_/g, " "));
     },
   },
   {

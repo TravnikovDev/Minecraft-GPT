@@ -14,7 +14,7 @@ useFakeBot({
   blockAt: (p: Vec3) => (air.has(`(${p.x}, ${p.y}, ${p.z})`) ? AIR : STONE),
 });
 const mine = await import(`${ROOT}/src/skills/mine.ts`);
-const { ARMS, armDirection, dirAt, floorCells, floorChestSpot, hubStep, judgeRun, mineStairCells, openRooms, ownCellsForRooms, plugStands, pokeCellsAsDug, roomSpace, sleeveBase, stepAt, STAIR_HEADROOM } = mine;
+const { ARMS, armDirection, dirAt, floorCells, floorChestSpot, hubStep, judgeRun, mineStairCells, openRooms, ownCellsForRooms, plugStands, PLUGS_AT_ONCE, pokeCellsAsDug, roomSpace, sleeveBase, stepAt, STAIR_HEADROOM, TOO_MANY_OPENINGS, TOO_MANY_ROOM_OPENINGS } = mine;
 
 const START = { x: 0, y: 91, z: 0 };
 const arm = (dug: number, blocked = false) => ({ dug, blocked });
@@ -136,6 +136,8 @@ test("a tunnel it dug is told from a cave by its walls, over its whole length; i
     const gone = (n: number) => (p: Vec3) => Math.max(Math.abs(p.x - base.x), Math.abs(p.z - base.z)) > n;
     expect(judgeRun(base, way, 50, gone(5))).toBe("dug");
     expect(judgeRun(base, way, 50, gone(28))).toBe("unsure");
+    // Nearly all its walls gone: still not called a cave
+    expect(judgeRun(base, way, 15, gone(13))).toBe("unsure");
   }
 });
 
@@ -154,9 +156,42 @@ test("it plugs from beside the opening, else from in reach; never from its own c
   expect(plugStands(hole, columns, () => false)).toEqual([]);
 });
 
-test("no code that gets building blocks in the mine goes for stone it sees, except up by the shelter", async () => {
-  const src = await Bun.file(`${ROOT}/src/skills/mine.ts`).text();
-  const uses = src.split("\n").filter((l) => /collectBlock\((rock|"stone"|"deepslate")/.test(l));
-  expect(uses.length).toBe(1);
-  expect(uses[0]).toContain("upTop(");
+test("a room in the middle of a cave, its floor and stairs whole, has more than 64 openings and can still be closed", async () => {
+  const { stairFloorCells } = mine;
+  // The deepest floor, with no chest: no stairs going on down cover a side of it
+  const hub = hubOf(4);
+  const stairs = hubStep(4) + 1;
+  air.clear();
+  dig(mineStairCells(START, "west", stairs, 4).walk);
+  for (let l = 0; l <= 4; l++) dig(roomSpace(START, "west", stairs, l));
+  const space: Vec3[] = roomSpace(START, "west", stairs, 4);
+  const keep = new Set<string>([...mineStairCells(START, "west", stairs, 4).keep.map((c: Vec3) => c.toString()), ...stairFloorCells(START, "west", stairs)]);
+  for (const c of space) if (c.y === hub.y) keep.add(c.offset(0, -1, 0).toString());
+  for (let x = -12; x <= 10; x++) for (let y = -3; y <= 8; y++) for (let z = -8; z <= 8; z++) {
+    const c = hub.offset(x, y, z);
+    if (!keep.has(c.toString())) air.add(c.toString());
+  }
+  const rec = record({ stairs, level: 4, roomsDone: 4 });
+  const room = openRooms(rec, ownCellsForRooms(rec)).find((r: any) => r.level === 4);
+  expect(room.holes.length).toBeGreaterThan(TOO_MANY_OPENINGS);
+  expect(room.holes.length).toBeLessThanOrEqual(TOO_MANY_ROOM_OPENINGS);
+  expect(TOO_MANY_ROOM_OPENINGS).toBeLessThanOrEqual(3 * PLUGS_AT_ONCE);
+});
+
+test("a floor it has no record of: nothing there is a way in from outside, however open it is", async () => {
+  const { unknownFloorCells, waysInFromOutside, mineSpace } = mine;
+  // A sleeve dug there, its far end open to the sky; no record of it
+  const hub = hubOf(3);
+  const right = sleeveBase(hub, "west", "right");
+  for (let k = 1; k <= 12; k++) for (let dy = 0; dy < 3; dy++) air.add(right.offset(0, dy, -k).toString());
+  for (let dy = 3; dy <= 60; dy++) air.add(right.offset(0, dy, -12).toString());
+  const { "3": _gone, ...rest } = record().floorsDug as Record<string, unknown>;
+  const rec = record({ floorsDug: rest });
+  const unknown: Vec3[] = unknownFloorCells(rec);
+  const keys = new Set(unknown.map((c) => c.toString()));
+  const space: Vec3[] = mineSpace(rec);
+  const openCells = space.filter((c) => air.has(c.toString()));
+  // Its room and the stairs through it looked out from, as before: the sleeve's mouth would be sealed
+  expect(waysInFromOutside(space, openCells, () => false).length).toBeGreaterThan(0);
+  expect(waysInFromOutside(space, openCells.filter((c) => !keys.has(c.toString())), () => false, unknown)).toEqual([]);
 });

@@ -8,10 +8,10 @@
 // run or marked again. Without a plan step the curriculum's next milestone
 // is the fallback.
 
-import { Bucket, type TaskSpec } from "../core/arbiter";
+import { Bucket, LOST, type TaskSpec } from "../core/arbiter";
 import { currentSignal, isCommandCancelled } from "../core/commandContext";
 import { on } from "../core/events";
-import { describeFailure, type ActionResult } from "../core/result";
+import { describeFailure, isMineTrouble, type ActionResult } from "../core/result";
 import { note } from "./diary";
 import { failureKey, goesOn, isWait, noteDone, noteFailure, noteProgress } from "./failures";
 import { goalNamed, policy, worksInTheMine } from "./goals";
@@ -120,7 +120,9 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
         const wait = !threw && !cancelled && result !== null && !result.ok && (await waitNotFailure(result.reason));
         // Counted against the job, and against what it came short of (the
         // result says, else what the goal is there to get)
-        const need = (result && !result.ok ? result.item : undefined) ?? goal.gets?.(step.args);
+        // (its mine not being ready, or getting lost off it, says nothing about the item)
+        const notTheItem = (result && !result.ok && isMineTrouble(result)) || (cancelled && reason === LOST);
+        const need = notTheItem ? undefined : (result && !result.ok ? result.item : undefined) ?? goal.gets?.(step.args);
         const failed = noteFailure("plan step", key, what, why, wait, need);
         // The diary keeps the place too (its weekly lessons are written from
         // the diary: with no place in it there was nothing to learn)
