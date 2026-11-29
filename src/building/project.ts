@@ -398,7 +398,7 @@ async function mended(j: Job, house: House): Promise<void> {
 
 // --- Light round it ----------------------------------------------------------------------
 
-// With no torches to be had, they're looked for again this much later
+// With no torches to be had, or no way there, it tries again this much later
 const NO_TORCHES_MS = 10 * 60_000;
 let noTorchesUntil = 0;
 
@@ -412,7 +412,10 @@ async function lightIt(site: Site, whole: House, name: string, wood: string, goO
     if (goOn()) noTorchesUntil = Date.now() + NO_TORCHES_MS;
     return 0;
   }
-  if (!(await goToHouse(site, whole))) return 0;
+  if (!(await goToHouse(site, whole))) {
+    if (goOn()) noTorchesUntil = Date.now() + NO_TORCHES_MS;
+    return 0;
+  }
   const placed = await lightRound(dark, goOn);
   console.log(`Building: ${placed} of ${dark.length} torches up round "${name}".`);
   if (placed > 0) chatter(`Put up ${placed} torch${placed === 1 ? "" : "es"} round "${name}", so nothing spawns by it.`, "building");
@@ -526,6 +529,9 @@ async function isRenewed(j: Job, house: House): Promise<void> {
 export function buildingTask(goOn: () => boolean): TaskSpec | null {
   if (!basicsFine() || asking) return null;
   if (holesToFill()) return task("filling in a hole", fillHoles, goOn);
+  // (short, and what spawns by its home comes for it whatever it builds)
+  const dark = houseToLight();
+  if (dark) return task(`lighting the ground round ${dark.name ?? "my house"}`, () => lightHouse(dark), goOn);
   const j = job();
   if (j && standsEmpty && !j.furnishing) {
     // Asked again once a day; the rest of its life goes on meanwhile
@@ -544,8 +550,6 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
       }
       await shift();
     }, goOn);
-  const dark = houseToLight();
-  if (dark) return task(`lighting the ground round ${dark.name ?? "my house"}`, () => lightHouse(dark), goOn);
   const old = houseToRenew();
   if (old?.details?.["renewal"]) return task(`renewing ${old.name ?? "my house"}`, () => startRenewing(old), goOn);
   if (old) return task(`planning new furniture for ${old.name ?? "my house"}`, () => planRenewal(old), goOn);
