@@ -21,7 +21,7 @@ const fakeBot: any = {
 };
 const persistence = await import(`${ROOT}/src/managers/persistenceManager.ts`);
 const mine = await import(`${ROOT}/src/skills/mine.ts`);
-const { airPockets, ARMS, armDirection, caveHooks, caveOpenings, dirAt, floorCells, floorChestSpots, hubStep, judgeRun, measurePokes, mineStairCells, openRooms, ownCells, ownCellsForRooms, pokeDug, plugStands, PLUGS_AT_ONCE, roomSpace, sleeveBase, stepAt, STAIR_HEADROOM, throwSpot, TOO_MANY_OPENINGS, tunnelCells, TOO_MANY_ROOM_OPENINGS } = mine;
+const { airPockets, ARMS, armDirection, caveHooks, caveOpenings, dirAt, floorCells, floorChestSpots, hubStep, judgeRun, measurePokes, mineStairCells, openRooms, ownCells, ownCellsForRooms, passageCells, pokeDug, plugStands, PLUGS_AT_ONCE, roomSpace, sleeveBase, stepAt, STAIR_HEADROOM, throwSpot, TOO_MANY_OPENINGS, tunnelCells, TOO_MANY_ROOM_OPENINGS } = mine;
 
 const START = { x: 0, y: 91, z: 0 };
 const arm = (dug: number, blocked = false) => ({ dug, blocked });
@@ -178,6 +178,23 @@ test("a pokehole stops before cave air in its plan, and any digging before a col
     bag = [];
     await persistence.updateMemory({ places: [] });
   }
+});
+
+test("its walks' passages end where its tunnels do: never on into the rock or the cave past a pokehole or a sleeve it's done with, nor through a plug", () => {
+  const { rec, cell, across } = intoCavern(1);
+  const plug = cell.plus(across).offset(0, 1, 0);
+  const has = (r: any, p: Vec3): boolean => passageCells(r).some((c: Vec3) => c.equals(p));
+  const known = { ...rec, pokesDug: { "4 right": "55155555" }, cavePlugs: [{ x: plug.x, y: plug.y, z: plug.z }] };
+  expect(has(known, cell)).toBe(true);
+  expect(has(known, cell.plus(across))).toBe(true);
+  expect(has(known, plug)).toBe(false);
+  expect(has(known, cell.plus(across.scaled(2)))).toBe(false);
+  // Not dug yet, it's still one to be
+  expect(has(rec, cell.plus(across.scaled(2)))).toBe(true);
+  const end = sleeveBase(hubOf(5), "west", "right");
+  expect(has(record({ arms: { ...fresh(), right: arm(12) } }), end.offset(0, 0, -13))).toBe(true);
+  expect(has(record({ arms: { ...fresh(), right: arm(12, true) } }), end.offset(0, 0, -13))).toBe(false);
+  expect(has(record({ arms: { ...fresh(), right: arm(12, true) } }), end.offset(0, 0, -12))).toBe(true);
 });
 
 test("things are thrown away into a sleeve it's done with, never one it still works in", () => {
