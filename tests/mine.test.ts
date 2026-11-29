@@ -231,36 +231,6 @@ test("stairs that turn at a hub go the new way from there (owner: blocked, turn 
   expect(stepAt(start, "south", h + 3, turns).toArray()).toEqual([3, y - 1, h]);
 });
 
-test("blocked stairs: right, then left from the same crossroad, then one crossroad higher (owner)", async () => {
-  const { nextTurn, hubStep } = await import(`${ROOT}/src/skills/mine.ts`);
-  // Going south; level 1 hub's stairs south hit the sea
-  let t = nextTurn("south", [], {}, 1, "south");
-  expect(t).toEqual({ level: 1, dir: "west", out: "south" }); // right of south is west
-  // That's blocked too: the left
-  t = nextTurn("south", [{ at: hubStep(1), dir: "west" }], { [String(hubStep(1))]: ["south", "west"] }, 1, "west");
-  expect(t).toEqual({ level: 1, dir: "east", out: "west" });
-  // Left blocked as well: one crossroad higher, its right
-  t = nextTurn("south", [{ at: hubStep(1), dir: "east" }], { [String(hubStep(1))]: ["south", "west", "east"] }, 1, "east");
-  expect(t).toEqual({ level: 0, dir: "west", out: "south" });
-  // Every way from every crossroad tried: none
-  const all = { [String(hubStep(0))]: ["south", "west", "east"], [String(hubStep(1))]: ["south", "west", "east"] };
-  expect(nextTurn("south", [{ at: hubStep(0), dir: "east" }], all, 0, "east")).toBeNull();
-});
-
-test("a turn's record: stairs end at the hub, the new way from it, tried kept above (review)", async () => {
-  const { planTurn, hubStep } = await import(`${ROOT}/src/skills/mine.ts`);
-  const h0 = hubStep(0);
-  const h1 = hubStep(1);
-  // Level 1's stairs south blocked: right (west) from hub 1
-  let p = planTurn({ direction: "south", turns: [], tried: {} }, 1, "south");
-  expect(p).toMatchObject({ level: 1, dir: "west", hubAt: h1, stairs: h1 + 1, turns: [{ at: h1, dir: "west" }] });
-  expect(p!.tried[String(h1)]).toEqual(["south", "west"]);
-  // West and east blocked there too: back to hub 0; what was tried at hub 1 is forgotten (it moves)
-  p = planTurn({ direction: "south", turns: [{ at: h1, dir: "east" }], tried: { [String(h1)]: ["south", "west", "east"] } }, 1, "east");
-  expect(p).toMatchObject({ level: 0, dir: "west", hubAt: h0, stairs: h0 + 1, turns: [{ at: h0, dir: "west" }] });
-  expect(Object.keys(p!.tried)).toEqual([String(h0)]);
-});
-
 test("one turn: the steps after it have side walls along the way the stairs came in (review)", async () => {
   const { mineStairCells, hubStep, stepAt } = await import(`${ROOT}/src/skills/mine.ts`);
   const start = { x: 0, y: 64, z: 0 };
@@ -397,7 +367,8 @@ test("iron depth (owner): one sleeve done and still short of iron for a pickaxe 
   expect(IRON_TRIP_COAL).toBe(32);
   expect(goDeeperEarly(arms(20), 0, 5, 0)).toBe(false); // no sleeve done yet
   expect(goDeeperEarly(arms(50), 2, 5, 40)).toBe(true); // a sleeve done, short of iron
-  expect(goDeeperEarly(arms(12, true), 5, 5, 10)).toBe(true); // a sleeve stopped, short of coal
+  expect(goDeeperEarly(arms(12, true), 0, 5, 10)).toBe(false); // one cut short never counts
+  expect(goDeeperEarly(arms(50), 5, 5, 10)).toBe(true); // a whole one, short of coal
   expect(goDeeperEarly(arms(50), 5, 5, 32)).toBe(false); // enough: the floor is finished
 });
 

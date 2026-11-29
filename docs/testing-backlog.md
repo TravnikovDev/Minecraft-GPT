@@ -438,3 +438,9 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] "Where's the 4th floor?", "Where's your home?", "Where are your fields?", "Where is the iron?": right, from anywhere, with the dimension when it's another one
 - [ ] A death: `lastDeath.items` in the world's file lists exactly what it had on it, armour too; after a restart `carried` still says what it carries
 - [ ] The same coordinates used in the Overworld and the Nether (a chest, a furnace): both are kept
+- [ ] A sleeve that ends early: the next one is dug, all four, and only then the stairs down (short of iron or coal they come first, but only once a sleeve is dug its whole 50 blocks)
+- [ ] Before any stairs down are dug: "Stairs going forward from the 4th floor would lead to a cave; looking another way.", then right, left and back; back goes two flat blocks to the right and then down beside the stairs it came by
+- [ ] Stairs that meet water, lava or a drop on the way: the first step down is closed off, floor to roof, and the next way is dug from the same floor
+- [ ] All four sleeves and all four ways down done or blocked: "Every way down from the 7th floor is blocked.", then back on the floor above for its unfinished sleeves, then its other ways down; what's under that floor is closed off only once another way looks clear
+- [ ] A furnace where the stairs turn: picked up and put in the room's forward middle
+- [ ] A water spring it can't get to: tried once, then left until a restart
