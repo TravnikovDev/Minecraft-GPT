@@ -707,6 +707,8 @@ export function resetCurriculum(): void {
   resetBuilding();
   builtLast = false;
   nightWorkFrom = null;
+  for (const look of looks) clearTimeout(look);
+  looks.clear();
   blockedUntil.clear();
   failuresInRow.clear();
   ownLifeFrom = 0;
@@ -724,6 +726,8 @@ const itemsNow = (): number => bot.inventory?.items().reduce((n, i) => n + i.cou
 onTaskStart((task) => {
   if (task.name.startsWith(MILESTONE_PREFIX)) itemsAtStart.set(task.name, itemsNow());
 });
+// Its looks at what's next still to come (a new connection drops them)
+const looks = new Set<ReturnType<typeof setTimeout>>();
 onTaskEnd((task, outcome) => {
   const why = String(task.signal.reason ?? "");
   const gained = itemsNow() - (itemsAtStart.get(task.name) ?? itemsNow());
@@ -733,7 +737,11 @@ onTaskEnd((task, outcome) => {
     if (m && why === "took too long" && UNDERGROUND.has(m.id) && gained > 0) console.log(`${m.title}: the time ran out with ${gained} things brought in; going on.`);
     else if (m) setAside(m.id);
   }
-  setTimeout(() => void considerNextStep(), 1_000);
+  const look = setTimeout(() => {
+    looks.delete(look);
+    void considerNextStep();
+  }, 1_000);
+  looks.add(look);
 });
 
 // The owner's own orders get a fresh start: a source that failed during its
