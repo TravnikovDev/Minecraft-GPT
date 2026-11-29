@@ -518,7 +518,8 @@ async function isRenewed(j: Job, house: House): Promise<void> {
   const { renewal: _done, ...details } = place?.details ?? {};
   const description = `${String(details["description"] ?? "")} ${String(j.furnishing?.["description"] ?? "")}`.trim();
   if (place) await addPlace({ ...place, details: { ...details, description, design: j.design, furnishing: j.furnishing, wood: j.wood, swaps: j.swaps, skipped: j.skipped } });
-  await updateMemory({ building: undefined });
+  // (its rest starts now: the next house never comes right after this)
+  await updateMemory({ building: undefined, houseDays: { ...getMemory().houseDays, done: gameDay() } });
   protectHouses();
   failedIn.clear();
   report(`"${String(j.design["name"])}" is up to date: new windows, furniture and lights. Come and see it!`);
