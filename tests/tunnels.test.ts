@@ -171,6 +171,103 @@ test("a tunnel never breaks something built, and stops at lava", async () => {
   expect(dug).not.toContain(key({ x: 3, y: 57, z: 0 }));
 });
 
+// Gravel over a tunnel as the game drops it: what loses its floor is in the
+// air for a while (an entity, no block), then lands on what's below it; and a
+// walk never digs a block with gravel on top
+const gravelWorld = (): (() => void) => {
+  const dig = fake.dig;
+  const goto = fake.pathfinder.goto;
+  const at = (x: number, y: number, z: number): string => blockAt(new Vec3(x, y, z)).name;
+  const timers: ReturnType<typeof setTimeout>[] = [];
+  let id = 1;
+  const settle = (x: number, z: number, y: number): void => {
+    for (let up = y; up < y + 12; up++) {
+      if (at(x, up, z) === "air") continue;
+      if (at(x, up, z) !== "gravel" || at(x, up - 1, z) !== "air") return;
+      changed.set(`${x},${up},${z}`, "air");
+      const e = id++;
+      fake.entities[e] = { id: e, name: "falling_block", position: new Vec3(x + 0.5, up, z + 0.5) };
+      timers.push(setTimeout(() => {
+        delete fake.entities[e];
+        let land = up;
+        while (at(x, land - 1, z) === "air") land--;
+        changed.set(`${x},${land},${z}`, "gravel");
+      }, 600));
+      timers.push(setTimeout(() => settle(x, z, y), 100));
+      return;
+    }
+  };
+  fake.dig = async (b: any) => {
+    await dig(b);
+    const { x, y, z } = b.position;
+    setTimeout(() => settle(x, z, y), 50);
+  };
+  fake.pathfinder.goto = async (g: any) => {
+    if (at(g.x, g.y, g.z) === "gravel" || at(g.x, g.y + 1, g.z) === "gravel") throw new Error("No path to the goal!");
+    return goto(g);
+  };
+  return () => {
+    timers.forEach(clearTimeout);
+    fake.dig = dig;
+    fake.pathfinder.goto = goto;
+    fake.entities = {};
+  };
+};
+
+test("gravel thick over a sleeve: each column is cleared until no more falls, and it's dug on from inside it", async () => {
+  fake.entity.position = new Vec3(0.5, 40, 0.5);
+  for (let x = 2; x <= 4; x++) for (let y = x === 2 ? 42 : 43; y <= 46; y++) changed.set(`${x},${y},0`, "gravel");
+  const done = gravelWorld();
+  const walks: string[] = [];
+  const goto = fake.pathfinder.goto;
+  fake.pathfinder.goto = async (g: any) => (walks.push(`${g.x},${g.y},${g.z}`), goto(g));
+  try {
+    expect(await digging.digStraightTunnel("east", 5, new Vec3(0, 40, 0), 1, 3)).toBe(true);
+    for (let x = 1; x <= 5; x++) for (let y = 40; y <= 42; y++) expect([x, y, blockAt(new Vec3(x, y, 0)).name]).toEqual([x, y, "air"]);
+    for (let x = 2; x <= 4; x++) expect(blockAt(new Vec3(x, 44, 0)).name).not.toBe("gravel"); // all of it came down and was dug out
+    expect(new Set(walks)).toEqual(new Set(["1,40,0", "2,40,0", "3,40,0", "4,40,0"]));
+  } finally {
+    done();
+  }
+});
+
+test("gravel that falls into a column later is cleared before it walks in; one it can't walk into is never dug on past, nor counted", async () => {
+  fake.entity.position = new Vec3(0.5, 40, 0.5);
+  const done = gravelWorld();
+  try {
+    // Fallen in after the column was dug and cleared
+    const before = async (_c: any, i: number): Promise<"go" | "stop"> => "go";
+    const after = async (c: any, i: number): Promise<"go" | "stop"> => {
+      if (i === 2) for (let dy = 0; dy < 3; dy++) changed.set(key(c.offset(0, dy, 0)), "gravel");
+      return "go";
+    };
+    expect(await digging.digStraightTunnel("east", 4, new Vec3(0, 40, 0), 1, 3, { before, after })).toBe(true);
+    expect(digging.tunnelColumns()).toBe(4);
+    // Nothing fallen in, but no way into column 2
+    fake.entity.position = new Vec3(0.5, 30, 0.5);
+    dug.length = 0;
+    const goto = fake.pathfinder.goto;
+    fake.pathfinder.goto = async (g: any) => {
+      if (g.x === 2) throw new Error("No path to the goal!");
+      return goto(g);
+    };
+    expect(await digging.digStraightTunnel("east", 5, new Vec3(0, 30, 0), 1, 3)).toBe(false);
+    expect([digging.tunnelStopReason(), digging.tunnelColumns()]).toEqual(["dig_failed", 1]);
+    expect(dug.some((k) => k.startsWith("3,"))).toBe(false);
+  } finally {
+    done();
+  }
+});
+
+test("gravel over a solid roof costs no waiting", async () => {
+  fake.entity.position = new Vec3(0.5, 40, 0.5);
+  for (let x = 1; x <= 4; x++) changed.set(`${x},44,0`, "gravel");
+  const took = Date.now();
+  expect(await digging.digStraightTunnel("east", 4, new Vec3(0, 40, 0), 1, 3)).toBe(true);
+  expect(blockAt(new Vec3(1, 44, 0)).name).toBe("gravel");
+  expect(Date.now() - took).toBeLessThan(2_500);
+});
+
 test("a dig something else cut off is done again, and the tunnel goes on; cut off every time, it ends", async () => {
   const dig = fake.dig;
   let cut = 2;
