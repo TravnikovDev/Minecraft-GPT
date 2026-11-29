@@ -1,23 +1,21 @@
 // Path: src/building/architect.ts
 // The architect: a stronger model than the one that plans its days, asked
-// once for a whole house. It's told what there is to build with, what can be
-// made or found round about, how much flat ground there is and what the bot
-// has been doing; it answers with the size and the 3D matrix, through one
-// strict function call. Code reads the house over (building/design) and what
-// it takes (building/materials), and what's wrong goes back to it to put
-// right, a few times at most. Never inside a task: the bot lives on meanwhile.
+// once for a whole building. It's told what there is to build with, what can
+// be found round about, how much flat ground there is and what the bot has
+// been doing; it answers with the size and the 3D matrix, through one strict
+// function call, and that's what is built. Never inside a task: the bot lives
+// on meanwhile.
 
 import OpenAI from "openai";
 import { zodResponsesFunction } from "openai/helpers/zod";
 import { OPENAI_API_KEY } from "../config/env";
 import { overBudget, buildingPaced, recordCall } from "../planner/cost";
-import { buildOrder, DesignSchema, lookOver, MAX_HEIGHT, MIN_HEIGHT, MIN_SIDE, readDesign, type Design, type House } from "./design";
-import { billFor, canGlaze, cantHave, countPieces, shortBy, type Bill, type RecipeOf, type Supplies } from "./materials";
+import { DesignSchema, MAX_HEIGHT, MAX_SIDE, MIN_SIDE, type Design } from "./design";
+import { canGlaze, castle, type Supplies } from "./materials";
 
-const MODEL = "gpt-6.1-terra";
+const MODEL = "gpt-6.2-sol";
 // A big house thought over takes minutes
 const TIMEOUT_MS = 10 * 60_000;
-const ROUNDS = 5;
 
 /** What the architect is told (all of it seen or remembered by the bot). */
 export type Brief = {
@@ -34,143 +32,123 @@ export type Brief = {
   before: string[];
 };
 
-export type Plan = { design: Design; house: House; order: string[]; bill: Bill };
+export const ARCHITECT = `You are a master Minecraft builder. Design one building that a bot will craft the blocks for and place exactly as you draw it. Nobody corrects your answer, so draw it carefully. Answer by calling submitHouse once.
 
-export const ARCHITECT = `You are a master Minecraft builder designing a survival house that a bot will build block by block, exactly as you draw it. Answer by calling submitHouse once.
+The building:
+- At most ${MAX_SIDE} wide, ${MAX_SIDE} deep and ${MAX_HEIGHT} layers high in all, roof, towers and overhangs included. At least ${MIN_SIDE} by ${MIN_SIDE}. Decide the size first.
+- You're told whether it's a CASTLE or a HOUSE.
+  CASTLE: exactly 2 floors, each 4 blocks high inside, and a roof one can stand on. Layer 0 is the ground floor, layers 1-4 the first floor's rooms, layer 5 its ceiling and the second floor's floor, layers 6-9 the second floor's rooms, layer 10 the roof, and layers 11-14 what stands on it (battlements, tower tops).
+  HOUSE: a first floor 4 blocks high inside with several rooms, and an attic under a real pitched roof. Layer 0 is the ground floor, layers 1-4 the rooms, layer 5 their ceiling and the attic's floor, and from layer 6 up the roof (14 at most) with the attic inside it.
+- BEAUTIFUL: the kind of building players show off.
+- NEW: never your standard design. You're given a starting idea; build on it and make it your own, so its outline, roofline, entrance, materials and name are unlike any other building.
+- MADE OF WHAT THERE IS: the materials with the most in stock make up most of it and decide its style. Mostly stone: a castle of refined stone. Plenty of wood: a proper wooden house. A good mix: stone below and timber above. Spend the stock on shape and detail, never on thick walls: walls are ONE block thick, two at a castle's base.
+- EVERY LEVEL IS DIFFERENT, so that from outside one can tell each from the one below by its shape, not only its colour. Change its outline (set back, or jutting out on upside-down stairs), its main wall material or pattern, the shape and places of its openings, and its details (pillars, buttresses, arches, niches, ledges), and give it something of its own (a balcony, terrace, bay, gallery or turret). Plan each level's outline, height and main feature before you draw it. Never copy one level's walls to the next.
+- NOT A BOX, AND NOT FLAT: an outline of several parts (wings, towers, bays, a recessed entrance), and no plain stretch of wall wider than 4 blocks without a pillar, opening, recess or ledge.
+- 3 to 5 materials that go well together, each with a job: base, walls, pillars, trim, roof. Prefer refined blocks (polished, bricks, tiles, stairs, slabs, walls) to raw cobblestone.
+- Furnished rooms, each with a use: somewhere a bed, a crafting table, a furnace, chests (two side by side make a double one) and light, and what fits of barrels, tables (a fence with a slab or carpet on it), seats (stairs) and potted flowers. Furniture stands along the walls, with a clear way past it.
+- Torches or lanterns in every room, in the attic and on every flat roof, about 6 blocks apart, so no mobs appear.
 
-Make a BEAUTIFUL house, the kind players show off, not a box of whatever is lying around:
-- First decide the size from the materials: a cottage when they are few, a manor or a small castle when there are thousands of blocks.
-- Pick 3 to 5 materials that look good together and give each a job: a darker base, a main wall, log or contrasting corner pillars and beams, a trim, a roof. Prefer the refined forms of what there is plenty of (polished, bricks, tiles, stairs, slabs, walls) to raw cobblestone; use rough blocks as an accent or a base.
-- Give it depth: a shape that isn't a plain box (a wing, a porch, a tower, a recessed entrance), pillars standing out of the walls, window frames, sills or shutters, and a roof that overhangs the walls by one block. The overhang counts in width and depth, so keep the walls in from the edge.
-- A real roof: gables, hips, or battlements and a tower on a castle. Stairs face UP the slope: stairs climbing toward the north have facing north. Close the gable ends. A ridge of slabs or full blocks.
-- Furnish it like a home in the biome it stands in, with rooms that make sense: bed, crafting table, furnaces, chests and barrels for storage, light, and what fits of carpets, tables (a fence with a slab or carpet on top), seats (stairs), flowers in pots. Two chests side by side along a wall with the same facing make a double chest.
+The way up is simple: PLAIN FULL BLOCKS ON A WALL, not stairs blocks. Each step is one block against the inside of a wall, one further along it and one higher than the step before. Nothing is needed under them. From layer 1 up to the floor in layer 5 that's 4 steps, and the floor is left open over the last three. Seen along the wall (s a step, f the floor above, # the side walls), the row of cells right beside the wall is:
+  layer 5: #ff...fff#
+  layer 4: #....s...#
+  layer 3: #...s....#
+  layer 2: #..s.....#
+  layer 1: #.s......#
+Keep the cells in these rows empty except for the steps, and the first cells upstairs clear, so one can walk off the last step onto the floor. In a castle go up from the second floor to the roof the same way, along another wall (steps in layers 6-9, the roof in layer 10 open over the last three). Never put anything else in the way of the steps, and keep all the steps inside.
 
 How it's drawn:
-- layers[y][z][x]: y up from 0 (the floor), z from north (0) to south, x from west (0) to east. Every row is exactly \`width\` characters, every layer exactly \`depth\` rows, and there are exactly \`height\` layers. '.' is air.
-- Layer 0 is the floor, level with the ground outside (it replaces the top of the ground). People walk in layer 1. Leave layer 0 '.' only where the ground should stay (under an overhang, beside a porch).
+- layers[y][z][x]: y up from 0 (the floor), z from north (0) to south, x from west (0) to east. Every row is exactly \`width\` characters, every layer exactly \`depth\` rows, and there are exactly \`height\` layers: count them. '.' is air.
+- Layer 0 is level with the ground outside (it replaces the top of the ground). People walk in layer 1. Leave layer 0 '.' only where the ground should stay (outside the walls).
 - The key gives each character one block and, where it needs them, facing, half and axis. The same block facing another way is another character. Use only printable single characters.
-- facing: stairs: the way they climb (the high side). door: the way you look walking in from outside. bed: from its foot to its head. chest, furnace, barrel: the way its front faces (into the room). wall_torch, ladder: away from the wall it's on. trapdoor: away from the block it hangs on. fence gate: either way through it.
+- facing: stairs: the way they climb (the high side); on a roof they face UP the slope. door: the way you look walking in from outside. bed: from its foot to its head. chest, furnace, barrel: the way its front faces (into the room). wall_torch, ladder: away from the wall it's on. trapdoor: away from the block it hangs on. fence gate: either way through it.
 - half: stairs, slabs and trapdoors: bottom or top of the cell. lantern: top hangs from the block over it, bottom stands.
 - axis of logs: y upright, x west-east, z north-south.
-- A door is drawn ONLY in its lower cell and a bed ONLY at its foot; leave their other cell (above the door; the bed's head, one step toward facing) '.'.
+- A door is drawn ONLY in its lower cell, in layer 1, and a bed ONLY at its foot; leave their other cell (above the door; the bed's head, one step toward facing) '.'. Keep two open cells, one above the other, in front of a door on both sides.
+- Walls, floors, roofs and gable ends have no gaps but the door and the openings over the steps.
+- Every block touches another by a face, all the way down to the ground. Torches, pots and carpets stand on something; wall torches have a full block behind them; doors and beds have a full block under them. No full block over a chest.
 
-What must be right (it is checked, and sent back to you if not):
-- A door in layer 1 that leads outside, with two open cells in front of it on both sides. The whole inside closed off from the outside: walls, roof and gable ends with no gaps (diagonal gaps are fine; stairs, slabs, panes, fences, walls and doors count as closed).
-- At least a crafting table, a furnace, a bed, a chest, and some windows. Each can be walked up to from the door: ways one wide and two high, with steps of one block. More floors need stairs (with headroom: an open cell over every step two above) or a ladder through a hole.
-- Every place one can stand inside is lit by torches, wall torches or lanterns (not daylight): each lights about 13 blocks round it, losing one per block and stopped by full blocks, stairs and slabs.
-- Everything is held up: each block touches another one by a face, all the way down to the floor layer. Torches, pots and carpets stand on something; wall torches and ladders have a full block behind them; doors and beds have a full block under them. No full block over a chest.
-- It can be made of what there is: see the supplies.
+Use only these, as block ids. Full blocks: planks of any wood, cobblestone, cobbled_deepslate, stone, smooth_stone, stone_bricks, chiseled_stone_bricks, andesite, diorite, granite and their polished_ forms, tuff, polished_deepslate, deepslate_bricks, deepslate_tiles, chiseled_deepslate, bricks, glass, sandstone and its forms, wool; logs (not stripped); and of those materials that have them in the game: stairs, slabs, walls (*_wall). Wood: fences, fence gates, doors, trapdoors. Also glass_pane, ladder, beds, chest, barrel, furnace, crafting_table, torch, wall_torch, lantern, flower_pot and potted_<flower>, carpets.
 
-What can be built with, as block ids: full blocks: planks of any wood, cobblestone, cobbled_deepslate, stone, smooth_stone, stone_bricks, chiseled_stone_bricks, andesite, diorite, granite and their polished_ forms, tuff, polished_deepslate, deepslate_bricks, deepslate_tiles, chiseled_deepslate, bricks, glass, sandstone and its forms, wool; logs (not stripped); and of those materials that have them in the game: stairs, slabs, walls (*_wall). Wood: fences, fence gates, doors, trapdoors. Also glass_pane, ladder, beds, chest, barrel, furnace, crafting_table, torch, wall_torch, lantern, flower_pot and potted_<flower>, carpets.
+Use no more than the stock and what can be found near make. How things are made: 4 cobbled_deepslate -> 4 polished_deepslate; 4 polished_deepslate -> 4 deepslate_bricks; 4 deepslate_bricks -> 4 deepslate_tiles (no furnace). 6 blocks -> 4 stairs; 3 -> 6 slabs; 6 -> 6 walls. andesite, diorite, granite: 4 -> 4 polished. cobblestone smelted -> stone; stone smelted again -> smooth_stone; 4 stone -> 4 stone_bricks. sand smelted -> glass; 6 glass -> 16 panes. A log -> 4 planks; 6 planks -> 3 doors or 2 trapdoors; 4 planks and 2 sticks -> 3 fences; 8 planks -> a chest. A bed: 3 wool and 3 planks. A lantern: 1 torch and 8 iron nuggets (an ingot is 9). A pot: 3 bricks, from clay. 2 wool -> 3 carpets.`;
 
-How they're made: 4 cobbled_deepslate -> 4 polished_deepslate; 4 polished_deepslate -> 4 deepslate_bricks; 4 deepslate_bricks -> 4 deepslate_tiles (no furnace). 6 blocks -> 4 stairs; 3 -> 6 slabs; 6 -> 6 walls. andesite, diorite, granite: 4 -> 4 polished. cobblestone smelted -> stone; stone smelted again -> smooth_stone; 4 stone -> 4 stone_bricks. sand smelted -> glass; 6 glass -> 16 panes. A log -> 4 planks; 6 planks -> 3 doors or 2 trapdoors; 4 planks and 2 sticks -> 3 fences. A bed: 3 wool and 3 planks. A lantern: 1 torch and 8 iron nuggets (an ingot is 9). A pot: 3 bricks, from clay. 2 wool -> 3 carpets.`;
+// Where each building starts from, the next one every time, so no two are
+// the same
+const CASTLES = [
+  "a gatehouse between two towers of different heights and widths, with a small hall behind",
+  "an L-shaped fortress round a small walled courtyard, with one tower where its wings meet",
+  "a stepped citadel: the second floor set well back, with a terrace and battlements all round it",
+  "an eight-sided keep with a narrow watch turret growing out of one side",
+  "a long hall with a big tower at one end and a raised gallery on arches along its side",
+  "a cross-shaped stronghold, its four arms of different lengths, with a raised middle",
+  "a U-shaped castle open at the front, with a bridge between its two arms on the second floor",
+  "a narrow keep with a second floor that juts out all round on upside-down stairs, and a low walled yard beside it",
+];
+const HOUSES = [
+  "an L-shaped house with a covered porch where its wings meet, and crossing gables",
+  "a steep A-frame lodge with a balcony under the front gable",
+  "a farmhouse with a long veranda, dormers and a stone chimney",
+  "a T-shaped house with a tall front gable and lower roofs on both sides",
+  "a house with a small square corner tower and a hipped roof",
+  "a long hall with a steep roof curving out at the eaves, and porches at both ends",
+  "two joined cottages of different heights, with a walled garden between them",
+  "a house with a half-open ground floor on log posts, and bay windows",
+];
+let turn = Math.floor(Math.random() * 64);
 
 const list = (m: Map<string, number>): string => [...m].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([item, n]) => `${n} ${item}`).join(", ") || "nothing";
-
-// Asked once a house can be built: the first one that can is often a plain one
-const SECOND_LOOK = `It can be built. Before it is, look at it again the way a proud player would, and make it clearly more beautiful. Walk up to it: is it more than a box with a roof (a wing, tower, bay, balcony or porch that belongs to it)? Do the walls have depth (pillars and beams standing out, framed windows with sills and shutters, a base course, changes of material between floors)? Is the roof worth looking at (layered overhangs, dormers, a chimney, trim along its edges, battlements on a castle)? Walk through it: are there real rooms, each with a use and furnished for it (a bedroom, a kitchen, a storeroom, a hall with a table and seats), more than one floor if it's tall, light in every corner, details on the walls? There's plenty to build with: use it where it shows. Then submit the whole improved house. All the rules still hold.`;
 
 /** The request itself. */
 export function briefText(b: Brief): string {
   const far = new Map([...b.farStock].filter(([item, n]) => n > 0 && (b.supplies.stock.get(item) ?? 0) > 0));
+  const side = Math.min(b.plot, MAX_SIDE);
+  const stone = castle(b.supplies);
+  const ideas = stone ? CASTLES : HOUSES;
   return [
+    stone ? "Build a CASTLE: there's more stone than wood. Wood only for doors, fences and furniture." : "Build a HOUSE: there's plenty of wood. Use the wood for most of it.",
+    `Its starting idea: ${ideas[turn++ % ideas.length]}.`,
     `Biome: ${b.biome}. Near by: ${b.nearBiomes.join(", ") || "the same all round"}.`,
-    `Size: width and depth ${MIN_SIDE} to ${b.plot} each (the ground there is; overhangs included), height ${MIN_HEIGHT} to ${MAX_HEIGHT}. It needn't be square.`,
+    `Size: width and depth ${MIN_SIDE} to ${side} each (overhangs included), height ${MAX_HEIGHT} at most. It needn't be square.`,
     `In stock (all the chests and the bag; what the bot needs for itself is left out already): ${list(b.supplies.stock)}.`,
     far.size > 0 ? `Of that, this much is deep in the mine, a long way to carry (use what's at home first): ${list(far)}.` : "",
     `More can be found near (about this many on top of the stock, each a trip: the fewer the better): ${list(b.supplies.finds)}. Nothing else can.`,
-    canGlaze(b.supplies) ? "" : "There's no glass, nor sand for it: no glass or glass_pane anywhere. Its windows are fences standing in the walls.",
+    canGlaze(b.supplies) ? "" : "There's no glass, nor sand for it: NO glass or glass_pane anywhere. Its openings are narrow: fences or wall blocks (*_wall) set into the walls.",
     `Smelting: ${b.supplies.smelts} items in all at most (smooth_stone counts twice, glass and stone once each).`,
     `Wool of any colour does for the bed; "wool" in the lists is any colour.`,
-    b.before.length > 0 ? `Already built, so make this one different: ${b.before.join("; ")}.` : "This is the bot's first house: its home until now is a small room dug into the ground.",
+    b.before.length > 0 ? `Already built, so make this one different: ${b.before.join("; ")}.` : "",
     b.history.length > 0 ? `What the bot has been doing lately:\n${b.history.join("\n")}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
 }
 
-// This few raw things short, a house is still built: what can't be had in
-// the end is changed or left out then
-const NEARLY = 16;
-
-/**
- * Reads a design and checks all of it: the plan to build, or what's wrong
- * with it; `nearly`, the plan when all that's wrong is a few things short.
- */
-export function checkDesign(design: Design, brief: Pick<Brief, "plot" | "supplies">, known: (block: string) => boolean, recipeOf: RecipeOf): { plan: Plan | null; nearly?: Plan; problems: string[] } {
-  const { house, problems } = readDesign(design, known);
-  if (Math.max(design.width, design.depth) > brief.plot) problems.push(`it's ${design.width} by ${design.depth}; there's ground for ${brief.plot} by ${brief.plot} at most`);
-  // Drawn wrong, anything else it's told would only confuse
-  if (problems.length > 0) return { plan: null, problems };
-  const bill = billFor(countPieces(house.cells.values()), recipeOf, brief.supplies.stock);
-  const wrong = lookOver(house, canGlaze(brief.supplies));
-  const short = cantHave(bill, brief.supplies);
-  problems.push(...wrong, ...short);
-  if (wrong.length > 0) return { plan: null, problems };
-  const plan = { design, house, order: buildOrder(house).order, bill };
-  if (short.length === 0) return { plan, problems };
-  // (too much to smelt is never only a few things short)
-  const few = shortBy(bill, brief.supplies) <= NEARLY && [...bill.smelts.values()].reduce((a, b) => a + b, 0) <= brief.supplies.smelts;
-  return { plan: null, problems, ...(few ? { nearly: plan } : {}) };
-}
-
-const tool = zodResponsesFunction({ name: "submitHouse", description: "The whole house: its size, its key and its 3D matrix.", parameters: DesignSchema });
+const tool = zodResponsesFunction({ name: "submitHouse", description: "The whole building: its size, its key and its 3D matrix.", parameters: DesignSchema });
 
 /** True when another design may be asked for this month. */
 export const mayDesign = (): boolean => !overBudget() && !buildingPaced();
 
-/**
- * Asks for a house, and has what's wrong with it put right. Null when there's
- * none that can be built, or nearly (what was wrong with the last one is
- * logged).
- * `seen` is told each answer and what was found wrong with it.
- */
-export async function askForHouse(brief: Brief, known: (block: string) => boolean, recipeOf: RecipeOf, seen: (design: Design, problems: string[]) => void = () => {}): Promise<Plan | null> {
-  const openai = new OpenAI({ apiKey: OPENAI_API_KEY });
-  let input: OpenAI.Responses.ResponseInput = [{ role: "user", content: briefText(brief) }];
-  let previous: string | undefined;
-  let first: Plan | null = null; // one that can be built, before the second look
-  let close: Plan | null = null; // the last one only a few things short
-  for (let round = 1; round <= ROUNDS; round++) {
-    if (!mayDesign()) {
-      console.log("Architect: no money left for designs this month.");
-      return first ?? close;
-    }
-    const response = await openai.responses.create(
-      {
-        model: MODEL,
-        reasoning: { effort: "medium" },
-        instructions: ARCHITECT,
-        input,
-        tools: [tool],
-        tool_choice: { type: "function", name: "submitHouse" },
-        ...(previous ? { previous_response_id: previous } : {}),
-      },
-      { timeout: TIMEOUT_MS, maxRetries: 0 }
-    );
-    recordCall("build", MODEL, response.usage?.input_tokens ?? 0, response.usage?.output_tokens ?? 0);
-    const call = response.output.find((o) => o.type === "function_call");
-    if (!call || call.type !== "function_call") {
-      console.log(`Architect: it answered without a house (${response.status ?? "?"}).`);
-      return first ?? close;
-    }
-    const parsed = DesignSchema.safeParse(JSON.parse(call.arguments));
-    if (!parsed.success) {
-      console.log(`Architect: the house didn't match the schema: ${parsed.error.message}`);
-      return first ?? close;
-    }
-    const { plan, nearly, problems } = checkDesign(parsed.data, brief, known, recipeOf);
-    close = nearly ?? close;
-    seen(parsed.data, problems);
-    if (plan && (first || round === ROUNDS)) return plan;
-    previous = response.id;
-    if (plan) {
-      first = plan;
-      input = [{ type: "function_call_output", call_id: call.call_id, output: SECOND_LOOK }];
-      continue;
-    }
-    console.log(`Architect: round ${round}, "${parsed.data.name}" (${parsed.data.width} by ${parsed.data.depth}, ${parsed.data.height} high) has ${problems.length} thing(s) to put right:\n- ${problems.join("\n- ")}`);
-    input = [{ type: "function_call_output", call_id: call.call_id, output: `It can't be built yet. Put these right and submit the whole house again (keep what's good about it):\n- ${problems.join("\n- ")}` }];
+/** Asks for a building, once, and takes it as it is. Null when there's no answer. */
+export async function askForHouse(brief: Brief): Promise<Design | null> {
+  if (!mayDesign()) {
+    console.log("Architect: no money left for designs this month.");
+    return null;
   }
-  return first ?? close;
+  const openai = new OpenAI({ apiKey: OPENAI_API_KEY });
+  const response = await openai.responses.create(
+    {
+      model: MODEL,
+      reasoning: { effort: "medium" },
+      instructions: ARCHITECT,
+      input: briefText(brief),
+      tools: [tool],
+      tool_choice: { type: "function", name: "submitHouse" },
+    },
+    { timeout: TIMEOUT_MS, maxRetries: 0 }
+  );
+  recordCall("build", MODEL, response.usage?.input_tokens ?? 0, response.usage?.output_tokens ?? 0);
+  const call = response.output.find((o) => o.type === "function_call");
+  if (call?.type !== "function_call" || response.status !== "completed") {
+    console.log(`Architect: no whole building in its answer (${response.status ?? "?"}${response.incomplete_details?.reason ? `, ${response.incomplete_details.reason}` : ""}).`);
+    return null;
+  }
+  return JSON.parse(call.arguments) as Design;
 }

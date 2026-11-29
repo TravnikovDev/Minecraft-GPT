@@ -219,6 +219,8 @@ export const MemorySchema = z.object({
       short: z.record(z.string(), z.number()),
     })
     .optional(),
+  // A house designed and not begun yet (its place is picked by its home)
+  houseDesign: z.object({ design: z.record(z.string(), z.unknown()), wood: z.string() }).optional(),
   // The day it last asked for a house, and the day it finished its last one
   houseDays: z.object({ asked: z.number().optional(), done: z.number().optional() }).optional(),
   // Trees it cut and hasn't replanted yet (actions/forestry)

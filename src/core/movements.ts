@@ -360,6 +360,14 @@ export function safeMovements(bot: Bot): pf.Movements {
       return super.safeToBreak(...args);
     }
 
+    // Never through a doorway at a slant: the frame or the open door's leaf is
+    // in the way, and it stood against it until it gave up. Straight in and out
+    getMoveDiagonal(...args: Parameters<pf.Movements["getMoveDiagonal"]>): void {
+      const [node, dir] = args;
+      for (const [x, z] of [[0, 0], [dir.x, dir.z], [dir.x, 0], [0, dir.z]] as const) if (doorIds.has(this.getBlock(node as never, x, 0, z).type)) return;
+      super.getMoveDiagonal(...args);
+    }
+
     // Straight down by digging the block underfoot: a 1x1 shaft no player
     // digs. Falling into an existing hole or climbing down a ladder is fine.
     getMoveDown(...args: Parameters<pf.Movements["getMoveDown"]>): void {

@@ -28,15 +28,35 @@ async function landed(fromY: number): Promise<void> {
   while (Date.now() < until && !(bot.entity.onGround && bot.entity.position.y < fromY - 0.5)) await sleep(50);
 }
 
+// A fall this far does no harm
+const SAFE_FALL = 3;
+
+/** True when it stands high up on the block at `p` (no more than SAFE_FALL over something solid: not high). */
+export function highOn(p: Vec3): boolean {
+  for (let dy = 1; dy <= SAFE_FALL; dy++) if (bot.blockAt(p.offset(0, -dy, 0))?.boundingBox === "block") return false;
+  return true;
+}
+
+/**
+ * True when it stands on its scaffolding with a long fall under it (a
+ * walkway, not a pillar down to the ground): nothing's taken down from
+ * there, or it would fall, or be left on its last block.
+ */
+function highOnWalkway(): boolean {
+  const under = bot.entity.position.offset(0, -0.1, 0).floored();
+  return isOwnScaffold(under) && highOn(under);
+}
+
 /**
  * Standing on its own pillar: digs the block underfoot, drops onto the next,
- * and so on down to the ground. Never digs into lava or water below.
+ * and so on down to the ground. Never digs into lava or water below, nor
+ * where it would fall far.
  */
 async function climbDownOwnPillar(keepGoing: () => boolean): Promise<number> {
   let removed = 0;
   for (let i = 0; i < MAX_PILLAR && keepGoing(); i++) {
     const below = bot.entity.position.floored().offset(0, -1, 0);
-    if (!isOwnScaffold(below)) break;
+    if (!isOwnScaffold(below) || highOn(below)) break;
     const under = bot.blockAt(below.offset(0, -1, 0));
     if (under && (under.name === "lava" || under.name === "water")) break;
     const y = bot.entity.position.y;
@@ -51,7 +71,7 @@ async function climbDownOwnPillar(keepGoing: () => boolean): Promise<number> {
 async function breakWithinReach(keepGoing: () => boolean, which: (p: Vec3) => boolean = () => true): Promise<number> {
   let removed = 0;
   for (const s of ownScaffolds()) {
-    if (!keepGoing()) break;
+    if (!keepGoing() || highOnWalkway()) break;
     if (!which(new Vec3(s.x, s.y, s.z))) continue;
     if (eyes().distanceTo(center(s)) > REACH) continue;
     if (await breakBlockAt(s.x, s.y, s.z)) removed++;
@@ -115,7 +135,7 @@ async function takeDownTallPillar(column: Array<{ x: number; y: number; z: numbe
   for (let i = 0; i < MAX_PILLAR && keepGoing(); i++) {
     removed += await breakWithinReach(keepGoing, inOld);
     const below = bot.entity.position.floored().offset(0, -1, 0);
-    if (!isOwnScaffold(below) || inOld(below)) break;
+    if (!isOwnScaffold(below) || inOld(below) || highOn(below)) break;
     const y = bot.entity.position.y;
     if (!(await breakBlockAt(below.x, below.y, below.z))) break;
     removed++;

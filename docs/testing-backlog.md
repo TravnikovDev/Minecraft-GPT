@@ -475,15 +475,19 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Hurt, short of food, with no stone pickaxe, or attacked that night: no chore's turn. An order cuts in, and the chore goes on afterwards; "stay with me" stops it
 - [ ] A restart keeps the waits. Far down its mine they still count
 - [ ] Trees cut far from home and not replanted within 20 minutes: kept with the world, replanted 8 at a time in the chore's turn; none in the clearing round its home
-- [ ] Its chests at home, or all its chests together, half full: it comes home, says it's having a house designed, and goes on living meanwhile; then it says the house's name, size, number of blocks and place. The log shows each round and what was wrong with it
+- [ ] Its chests at home, or all its chests together, half full: it comes home, says it's having a house designed (one query), and goes on living meanwhile; then it says the building's name, size, number of blocks and layers, and place
 - [ ] The place: level or nearly, within 56 blocks of home, never on its fields, shelter, mine's way, a bridge, water, trees or anything built. Bumps dug off, dips filled
-- [ ] The house goes up in shifts with the plan's steps in between: loads of materials from its chests, crafted (polished, bricks, tiles, stairs, slabs), glass and stone smelted (more than 16 at its home furnace in the background), the house's own kind of wood cut
+- [ ] The house goes up layer by layer, in shifts with the plan's steps in between: all of a layer's blocks are crafted (polished, bricks, tiles, stairs, slabs; the house's own kind of wood cut), then all placed, then the next layer ("Layer 3 of 15: ..."). A layer waiting for its furnace (more than 16 smelts) holds up the next one. The last layer in: "My house is finished!"
 - [ ] Stairs, slabs, doors, beds, chests, furnaces, trapdoors, ladders and torches face as drawn; two chests side by side join; the roof is closed
 - [ ] A restart, a death or an order in the middle: it goes on from what stands there. Attacked at night: it waits for the morning
 - [ ] Something that can't be had three times: changed for the same shape in cobblestone or wood, or left out, and it says so; the house gets finished
 - [ ] Finished: no scaffolding left in, on or round it; it can walk in by the door to the bed, the chests, the furnace and the table; its walks never dig into it; the next house waits 5 game days
 - [ ] A block someone put where a piece goes is never broken
+- [ ] With more stone than wood: a castle of 2 floors and a roof, else a house with rooms and an attic; 15 by 15 by 15 at most; steps of plain blocks on a wall; each level looks different, and so does each building
+- [ ] One half built over several nights: it gets down before each trip for materials, and doesn't fall
+- [ ] A load of one kind a few blocks short: the next load brings more, and that block is never changed for another
+- [ ] A restart between the design and its first block: "picking the place for my house" when it's back, and no second design
 - [ ] House designs stop at 15% of the month's cap; plans and chat go on
-- [ ] "Building: ground for up to N by N; <biome>, near ..." names the biome it stands in and the ones round it; sand and clay up to 160 blocks off count, and it walks there for them ("going to the sand at ...")
-- [ ] With no glass and no sand to be had, the house has fences for windows; a last design only a few things short is built all the same
+- [ ] "Building: ground for up to N by N; <biome>, near ..." names the biome it stands in and the ones round it; sand and clay count only within 64 blocks, and looking for them never freezes it
+- [ ] With no glass and no sand within 64 blocks, the house has no glass. A row drawn longer than its width: the ground is levelled for it too
 - [ ] Ore in a stair step's floor: the hole is filled before it goes after what dropped. Standing in a hole in a step, it gets up on a block first, and its mining goes on

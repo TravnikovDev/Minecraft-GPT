@@ -13,7 +13,7 @@ import { plugin as tool } from "mineflayer-tool";
 import { everyWhileConnected } from "./body";
 import { getCurrentCommandName } from "./commandContext";
 import { avoidStep, isSafeMovements, walkingRules } from "./movements";
-import { forgetScaffold, isPlacingOnPurpose, recordScaffold } from "./scaffold";
+import { forgetScaffold, isPlacingOnPurpose, recordScaffold, recordIfItWentIn } from "./scaffold";
 import { forbiddenAt, onForbiddenChange } from "./forbidden";
 import { pathing } from "./plugins";
 
@@ -84,7 +84,16 @@ export function installPlugins(currentBot: Bot): void {
     // Every placement (the pathfinder's pillars and bridges too) stays out of keep-out areas
     const keepOut = forbiddenAt(target);
     if (keepOut) throw new Error(`forbidden area: ${keepOut.reason}`);
-    await place(reference, face);
+    const [before, held, onPurpose] = [currentBot.blockAt(target)?.name, currentBot.heldItem?.name, isPlacingOnPurpose()];
+    try {
+      await place(reference, face);
+    } catch (error) {
+      if (!onPurpose)
+        void recordIfItWentIn(target, before, held).then((in_) => {
+          if (in_) console.log(`Placed scaffolding (${held}) at ${target} after all.`);
+        });
+      throw error;
+    }
     if (!isPlacingOnPurpose()) {
       // Remember what it placed, so a block someone puts there later is never taken for it
       const name = currentBot.blockAt(target)?.name ?? null;
