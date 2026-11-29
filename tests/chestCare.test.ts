@@ -42,8 +42,9 @@ const swap = async (path: string, over: object): Promise<void> => {
 const { fail, ok } = await import(`${ROOT}/src/core/result.ts`);
 const storage = await import(`${ROOT}/src/actions/storage.ts`);
 const care = await import(`${ROOT}/src/skills/chestCare.ts`);
-const { throwSurplus } = await import(`${ROOT}/src/actions/surplus.ts`);
+const { throwAway, throwSurplus } = await import(`${ROOT}/src/actions/surplus.ts`);
 const persistence = await import(`${ROOT}/src/managers/persistenceManager.ts`);
+const { loadChests } = await import(`${ROOT}/src/core/session.ts`);
 
 // As the game moves them: out of the first stack it finds, into part stacks first
 const put = (into: Slot[], name: string, count: number, most: number): number => {
@@ -109,6 +110,8 @@ const remember = async (over: Record<string, object> = {}): Promise<void> => {
     }),
   });
 };
+const floorChests = (): any[] => loadChests().filter((c: any) => c.y === 20);
+const floorChest = floorChests;
 const stacks = (name: string, n: number): Slot[] => Array.from({ length: n }, () => slot(name, 64));
 const everything = (): Record<string, number> => {
   const all = storage.tally([...bag, ...Object.values(chests).flat(), ...thrown.map(([name, count]) => ({ name, count }))]);
@@ -256,7 +259,7 @@ test("what it remembers is old: it looks first, and keeps what's under the limit
   chests = { "60,20,0": [...stacks("wheat_seeds", 1), ...stacks("cobblestone", 24)] };
   await remember({ "60,20,0": { contents: { wheat_seeds: 640, cobblestone: 960 } } });
   fake.entity.position = new Vec3(62.5, 20, 0.5);
-  await care.clearMineChest();
+  await care.careForMineChests(floorChest, throwAway);
   expect(thrown).toEqual([]);
 });
 
@@ -280,21 +283,52 @@ test("at home it throws nothing at its own feet; out of it, what it carries over
   expect(thrownAway()).toEqual({ tuff: 40 });
 });
 
-test("at a filling chest of its mine, what's too many is thrown away there, over a few rounds with a nearly full bag; its building stone stays", async () => {
+test("at a floor's chests in its mine, what's too many is thrown away there, over a few rounds with a nearly full bag; its building stone stays", async () => {
   chests = { "1,64,1": stacks("wheat_seeds", 2), "60,20,0": [...stacks("wheat_seeds", 4), ...stacks("cobbled_deepslate", 21)] };
   await remember();
   fake.entity.position = new Vec3(62.5, 20, 0.5);
   bag = stacks("iron_ore", 33);
-  await care.clearMineChest();
+  expect(await care.needCare(floorChest())).toBe(true);
+  await care.careForMineChests(floorChest, throwAway);
   expect(thrownAway()).toEqual({ wheat_seeds: 256 });
   expect(chests["60,20,0"]!.map((s) => s.name)).toEqual(Array(21).fill("cobbled_deepslate"));
-  // Up at home its mine's chests are left alone
-  thrown = [];
-  chests["60,20,0"]!.push(...stacks("tuff", 4));
+  expect(await care.needCare(floorChest())).toBe(false);
+});
+
+test("a floor's chests are cleaned like the ones at home, filling up or not: odds and ends out, a few left over out, part stacks together; what has no limit stays", async () => {
+  chests = {
+    "1,64,1": [slot("cobblestone", 10)],
+    "60,20,0": [slot("cobblestone_stairs", 1), slot("poppy", 2), slot("flint", 5), slot("egg", 1), slot("bone", 2), ...stacks("tuff", 1), slot("tuff", 4)],
+    "60,20,4": [slot("flint", 20), slot("diamond", 3), slot("oak_fence", 1)],
+  };
   await remember();
-  fake.entity.position = new Vec3(0.5, 64, 0.5);
-  await care.clearMineChest();
-  expect(thrown).toEqual([]);
+  fake.entity.position = new Vec3(62.5, 20, 0.5);
+  bag = stacks("iron_ore", 33);
+  const before = everything();
+  await care.careForMineChests(floorChests, throwAway);
+  expect(thrownAway()).toEqual({ cobblestone_stairs: 1, oak_fence: 1, poppy: 2, tuff: 4 });
+  expect(everything()).toEqual(before);
+  expect([...chests["60,20,0"]!, ...chests["60,20,4"]!].filter((s) => s.name === "flint").map((s) => s.count)).toEqual([25]);
+  for (const name of ["egg", "bone", "diamond"]) expect([...chests["60,20,0"]!, ...chests["60,20,4"]!].some((s) => s.name === name)).toBe(true);
+  expect(bag.length).toBe(33);
+  expect(await care.needCare(floorChests())).toBe(false);
+});
+
+test("emptying its bag puts everything but its kit in the chests it's told, the most valuable first", async () => {
+  chests = { "1,64,1": [], "60,20,0": stacks("cobblestone", 25), "60,20,4": stacks("cobblestone", 26) };
+  await remember();
+  bag = [slot("cobbled_deepslate", 64), slot("cobbled_deepslate", 64), slot("cobbled_deepslate", 64), slot("cobbled_deepslate", 64), slot("raw_iron", 30), slot("diamond", 7), slot("bread", 5), slot("torch", 20)];
+  const into = [new Vec3(60, 20, 0), new Vec3(60, 20, 4)];
+  const got = await storage.storeItems("unload", [], ["raw_iron"], into);
+  expect(chests["60,20,0"]!.slice(25).map((s) => s.name)).toEqual(["diamond", "cobbled_deepslate"]);
+  expect(chests["60,20,4"]!.slice(26).map((s) => s.name)).toEqual(["cobbled_deepslate"]);
+  expect(Object.fromEntries(got.leftOver)).toEqual({});
+  expect(chests["1,64,1"]).toEqual([]); // never another chest
+  expect(bag.map((s) => s.name).sort()).toEqual(["bread", "cobbled_deepslate", "cobbled_deepslate", "raw_iron", "torch"]);
+  // No room in them: it stays, and goes nowhere else
+  bag.push(slot("emerald", 5));
+  expect(Object.fromEntries((await storage.storeItems("unload", [], ["raw_iron"], into)).leftOver)).toEqual({ emerald: 5 });
+  expect(chests["1,64,1"]).toEqual([]);
 });
 
 test("putting away stops at its limits; what the owner names goes in whatever the limit, and its building stone always", async () => {

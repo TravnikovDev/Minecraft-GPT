@@ -7,6 +7,7 @@
 // niche dug into the wall), remember it, and fill it. Then tell the owner.
 
 import { bot } from "../core/body";
+import { bagNearlyFull } from "../core/bag";
 import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
 import { tellOwner } from "../managers/ownerDialog";
@@ -81,16 +82,32 @@ export const isMakingRoom = (): boolean => busy;
  * limits, stores the less valuable stuff in a chest it knows nearby, or
  * makes, places and fills a new chest (none near, or all of them full). `why` is what
  * it was doing (for the message if it can't); `keep` is what that job needs
- * and stays with it (the ore it's mining). Returns true if it made room.
+ * and stays with it (the ore it's mining). `early`: while there's still
+ * room for a few things (core/bag). Returns true if it made room.
  */
-export async function makeRoom(why: string, keep: string[] = []): Promise<boolean> {
-  if (busy || !inventoryFull()) return !inventoryFull();
+export async function makeRoom(why: string, keep: string[] = [], early = false): Promise<boolean> {
+  const isFull = (): boolean => (early ? bagNearlyFull() : inventoryFull());
+  if (busy || !isFull()) return !isFull();
   if (Date.now() - lastFailedAt < RETRY_AFTER_FAIL_MS) return false;
   busy = true;
   try {
     // What's over its limits first, right here: it would only fill its chests
     await throwSurplus(keep);
-    if (!inventoryFull()) return true;
+    if (!isFull()) return true;
+    // Down in its mine only its floors' chests: a new one put down anywhere
+    // else is a walk that digs its own way there, through its floors. Off it
+    // under ground, none at all
+    const { minePlace } = await import("../skills/mine");
+    const place = minePlace(bot.entity.position)?.where;
+    if (place === "in" || place === "under") {
+      const { emptyBag, isEmptyingBag } = await import("../skills/mineBag");
+      if (place === "in" && !isEmptyingBag()) await emptyBag(keep, undefined, { home: false });
+      if (isFull()) {
+        lastFailedAt = Date.now();
+        console.log(`My bag is full down here, so I can't ${why} now.`);
+      }
+      return !isFull();
+    }
     // One with room, as far as it knows (it went from one full chest to the
     // next, again for every pickup, and none of it helped)
     let made = null as string | null;
@@ -118,7 +135,7 @@ export async function makeRoom(why: string, keep: string[] = []): Promise<boolea
     let first = await storeItems("room", [], keep);
     const stored = first?.stored ?? new Map<string, number>();
     // They were all full after all: a new one, right where it is
-    if (!made && inventoryFull() && !isCommandCancelled() && toStoreNow("room", keep) > 0) {
+    if (!made && isFull() && !isCommandCancelled() && toStoreNow("room", keep) > 0) {
       if (!(await newChest())) return false;
       first = await storeItems("room", [], keep);
       for (const [name, n] of first?.stored ?? []) stored.set(name, (stored.get(name) ?? 0) + n);
@@ -139,8 +156,8 @@ export async function makeRoom(why: string, keep: string[] = []): Promise<boolea
         : `My inventory is full of things I keep (tools, food, valuables); tell me what to put away.`
     );
     // It didn't help: not again for a while (every pickup asks)
-    if (inventoryFull()) lastFailedAt = Date.now();
-    return !inventoryFull();
+    if (isFull()) lastFailedAt = Date.now();
+    return !isFull();
   } catch (error) {
     console.log(`Making room failed: ${(error as Error).message}`);
     lastFailedAt = Date.now();

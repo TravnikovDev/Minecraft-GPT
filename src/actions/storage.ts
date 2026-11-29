@@ -32,7 +32,7 @@ import { countList } from "./hunting";
 export type Stack = { name: string; count: number; type: number; nbt?: unknown };
 /** How much of which stack to put away. */
 export type Deposit = { stack: Stack; count: number };
-export type StoreMode = "items" | "resources" | "lowValue" | "half" | "room" | "duplicates" | "all";
+export type StoreMode = "items" | "resources" | "lowValue" | "half" | "unload" | "room" | "duplicates" | "all";
 export type Wanted = { name: string; count: number | null };
 
 // (its buckets too: stored, the bucket milestone reopened and it mined iron for another, review)
@@ -216,7 +216,9 @@ export function chooseToStore(stacks: Stack[], mode: StoreMode, wanted: Wanted[]
   // takes from its chests when it runs short): cheap bulk beyond its working
   // reserve stored, and of each valuable material (logs, coal, iron, wool...)
   // half, never below its working reserve. Gear, food, torches stay on it
-  if (mode === "half") {
+  // unload: the same, but all of each valuable material, the most valuable
+  // first (there may not be room for everything)
+  if (mode === "half" || mode === "unload") {
     // Its wood stock stays on it (owner: at least 20 logs carried; game
     // test: it took 8 logs from its chests for its stock and put them
     // straight back, keeping only 8)
@@ -229,7 +231,7 @@ export function chooseToStore(stacks: Stack[], mode: StoreMode, wanted: Wanted[]
       const r = reserve.find((x) => x.matches(name));
       const held = r ? Math.min(r.left, total) : 0;
       if (r) r.left -= held;
-      const n = itemValue(name) <= 1 ? total - held : Math.min(total - held, Math.floor(total / 2));
+      const n = itemValue(name) <= 1 || mode === "unload" ? total - held : Math.min(total - held, Math.floor(total / 2));
       if (n > 0) toStore.set(name, n);
     }
     const deposits: Deposit[] = [];
@@ -240,6 +242,7 @@ export function chooseToStore(stacks: Stack[], mode: StoreMode, wanted: Wanted[]
       deposits.push({ stack, count: n });
       toStore.set(stack.name, left - n);
     }
+    if (mode === "unload") deposits.sort((a, b) => itemValue(b.stack.name) - itemValue(a.stack.name));
     return deposits;
   }
 
@@ -293,7 +296,7 @@ export function withinLimits(deposits: Deposit[], stored: (name: string) => numb
 }
 
 // Putting away what it picks itself (not what the owner named): within its limits
-const BY_ITSELF = new Set<StoreMode>(["half", "room"]);
+const BY_ITSELF = new Set<StoreMode>(["half", "unload", "room"]);
 
 /** What `mode` puts away of what it carries now. */
 function depositsNow(mode: StoreMode, wanted: Wanted[], keep: string[]): Deposit[] {
@@ -500,24 +503,35 @@ export function toStoreNow(mode: StoreMode, keep: string[] = []): number {
   return depositsNow(mode, [], keep).reduce((n, d) => n + d.count, 0);
 }
 
+/** The first of these places with a chest that isn't in `used`. */
+function nextOf(places: Vec3[], used: Vec3[]): Block | null {
+  for (const p of places) {
+    if (used.some((u) => u.equals(p))) continue;
+    const block = bot.blockAt(p);
+    if (block && STORAGE_BLOCKS.has(block.name)) return block;
+  }
+  return null;
+}
+
 /**
  * Puts items in its chests, nearest first: what doesn't fit goes in the next
  * one (owner: "why is he stuck with one chest? he has 3"; the nearest was
  * full, and every night a dozen stacks of cobblestone stayed on it). Returns
- * what went in and what didn't fit anywhere (null: no chest).
+ * what went in and what didn't fit anywhere (null: no chest). `into`: only
+ * in these, in this order.
  */
-export async function storeItems(mode: StoreMode, wanted: Wanted[] = [], keep: string[] = []): Promise<StoreResult> {
+export async function storeItems(mode: StoreMode, wanted: Wanted[] = [], keep: string[] = [], into?: Vec3[]): Promise<StoreResult> {
   let todo = depositsNow(mode, wanted, keep);
   const stored = new Map<string, number>();
   let leftOver = new Map<string, number>();
   // (the owner's own order tries every chest)
-  const full = BY_ITSELF.has(mode) ? fullChests() : [];
+  const full = BY_ITSELF.has(mode) && !into ? fullChests() : [];
   const used: Vec3[] = [...full];
   let first: Block | null = null;
   let problem: string | undefined;
   for (let n = 0; n < MAX_CHESTS; n++) {
     if (n > 0 && todo.length === 0) break; // all in
-    const chest = await chooseChest(undefined, false, used);
+    const chest = into ? nextOf(into, used) : await chooseChest(undefined, false, used);
     if (!chest) break;
     first ??= chest;
     if (todo.length === 0) break;
@@ -730,15 +744,6 @@ export function fullChests(): Vec3[] {
 export function homeChests(): KnownChest[] {
   const home = shelter();
   return home === null ? [] : loadChests().filter((c) => c.dimension === dimension() && new Vec3(home.x, home.y, home.z).distanceTo(new Vec3(c.x, c.y, c.z)) <= SHELTER_CHEST_RANGE);
-}
-
-/** The nearest of its own chests down its mine, when it's down there by it. */
-export function ownMineChestNear(range = 40): KnownChest | null {
-  const home = shelter();
-  if (!home || bot.entity.position.y >= home.y - 3) return null;
-  const me = bot.entity.position;
-  const away = (c: KnownChest): number => me.distanceTo(new Vec3(c.x, c.y, c.z));
-  return loadChests().filter((c) => ownChest(c) && c.dimension === dimension() && c.y < home.y - 3 && away(c) <= range).sort((a, b) => away(a) - away(b))[0] ?? null;
 }
 
 /** How many of an item its own chests near enough to be worth going to for it hold (only the near ones while long trips have to wait). */

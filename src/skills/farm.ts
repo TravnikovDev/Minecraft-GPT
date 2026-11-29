@@ -32,7 +32,7 @@ export const FARM_HALF = 4;
 export const FIELD_HALVES = [4, 3, 2];
 // Fields are made this close to its home (levelled with dirt where needed:
 // owner, take a bunch of dirt and build it near the shelter)
-// (owner: bigger fields, bread; four fields need a little more room)
+// (room enough for all its fields)
 const NEAR_HOME = 22;
 export const FIELD_RANGE = 34;
 // Blocks it may move to level a field, per size (beyond: a smaller field):
@@ -53,9 +53,8 @@ const SEEDS = ["carrot", "potato", "beetroot_seeds", "wheat_seeds"] as const;
 const GRASS_TRIES = 80;
 const SEEDS_WANTED = 64;
 
-// Fields it keeps (owner: at least 2 to live on; then: bigger fields and
-// bread, the animals round its home are too few to live on)
-export const FIELDS_WANTED = 4;
+// The most fields it makes: three of them give bread enough to live on
+export const FIELDS_WANTED = 3;
 // Ripe crops that make a harvest worth the walk, by day (bread: 3 wheat each)
 export const RIPE_ENOUGH = 9;
 

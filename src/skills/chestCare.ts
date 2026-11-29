@@ -19,7 +19,7 @@ import { chatter, report } from "../core/narrator";
 import { workingTime } from "../core/daylight";
 import { oddAndEnd, stockLimit, trimmed } from "../core/stockLimits";
 import type { KnownChest } from "../core/session";
-import { depositAt, homeChests, lookInChest, ownMineChestNear, slotsOf, slotsUsed, stackSize, storeItems, storedOwn, toStoreNow, withChest } from "../actions/storage";
+import { depositAt, homeChests, lookInChest, slotsOf, slotsUsed, stackSize, storeItems, storedOwn, toStoreNow, withChest } from "../actions/storage";
 import { surplusCarried, throwAway } from "../actions/surplus";
 
 // --- What to do (pure) ---------------------------------------------------------
@@ -36,14 +36,28 @@ const OWN_KIND = /^(tipped_arrow|filled_map|written_book|firework_(rocket|star)|
 // Up to this many stacks of a thing in all are kept together in one chest
 const FEW_STACKS = 2;
 
+/** How many of `name` to throw away when its chests hold `all`: odds and ends, what's over its limit, a few left over. Pure. */
+function tooManyOf(name: string, all: number, stack: number, paving: boolean): number {
+  if (oddAndEnd(name, all, paving)) return all;
+  const limit = stockLimit(name);
+  const over = limit === null ? 0 : Math.max(0, all - limit);
+  return over + trimmed(name, all - over, stack);
+}
+
 /**
  * What to take out and throw away (`mayThrow`), then what to put together,
  * `budget` stacks at most. Of each thing over its limit, the thing with the
  * most to throw first, from the chests that hold the least of it. A part
  * stack goes to the chest with the most of that thing when it frees a slot,
- * or when there's little of it and it belongs together.
+ * or when there's little of it and it belongs together. `tooMany`: how many
+ * of a thing are too many, given how many these chests hold.
  */
-export function planCare(chests: Stored[], stack: (name: string) => number, budget: number, { mayThrow = true, paving = false } = {}): { toss: Pile[]; moves: Move[] } {
+export function planCare(
+  chests: Stored[],
+  stack: (name: string) => number,
+  budget: number,
+  { mayThrow = true, paving = false, tooMany = (name, all) => tooManyOf(name, all, stack(name), paving) }: { mayThrow?: boolean; paving?: boolean; tooMany?: (name: string, all: number) => number } = {}
+): { toss: Pile[]; moves: Move[] } {
   const now = chests.map((c) => ({ ...c, items: { ...c.items } }));
   const slots = (n: number, name: string): number => Math.ceil(n / stack(name));
   const free = (c: Stored): number => c.slots - Object.entries(c.items).reduce((n, [name, k]) => n + slots(k, name), 0);
@@ -53,15 +67,8 @@ export function planCare(chests: Stored[], stack: (name: string) => number, budg
   let left = budget;
 
   const toss: Pile[] = [];
-  const tooMany = (name: string): number => {
-    const all = total(name);
-    if (oddAndEnd(name, all, paving)) return all;
-    const limit = stockLimit(name);
-    const over = limit === null ? 0 : Math.max(0, all - limit);
-    return over + trimmed(name, all - over, stack(name));
-  };
   if (mayThrow) {
-    const over = names.map((name) => ({ name, n: tooMany(name) })).filter((o) => o.n > 0).sort((a, b) => b.n - a.n);
+    const over = names.map((name) => ({ name, n: tooMany(name, total(name)) })).filter((o) => o.n > 0).sort((a, b) => b.n - a.n);
     for (const { name, n } of over) {
       let more = n;
       for (const c of holding(name).sort((a, b) => a.items[name]! - b.items[name]!)) {
@@ -108,13 +115,15 @@ export function fillingUp(chests: Stored[], stack: (name: string) => number): bo
 }
 
 /**
- * How many of `name` to throw away out of one of its mine's chests: its
- * chests at home have the first claim on what's kept. Pure.
+ * How many of `name` to throw away out of a floor's chests in its mine
+ * (`here` of it, out of `inAll` in all its chests): the same as at home,
+ * where its chests (`atHome`) have the first claim on what's kept. Pure.
  */
-export function mineTooMany(name: string, inChest: number, inAll: number, atHome: number): number {
+export function mineTooMany(name: string, here: number, inAll: number, atHome: number, stack = 64, paving = false): number {
+  if (oddAndEnd(name, inAll, paving)) return here;
   const limit = stockLimit(name);
-  if (limit === null) return 0;
-  return Math.min(inChest, Math.max(0, inAll - Math.max(limit, atHome)));
+  const over = limit === null ? 0 : Math.min(here, Math.max(0, inAll - Math.max(limit, atHome)));
+  return over + trimmed(name, here - over, stack);
 }
 
 // --- Doing it -------------------------------------------------------------------
@@ -254,11 +263,11 @@ export function resetCare(): void {
  * together. What it can't throw away or put in goes back. Its bag is often
  * nearly full just then (nothing more fits in its chests): it takes out what
  * it has room for, puts away what now fits, and goes on. With no room at
- * all, it waits for some.
+ * all, it waits for some. `now`: whatever it did today (they're full).
  */
-export async function careForChests(): Promise<void> {
+export async function careForChests(now = false): Promise<void> {
   const day = bot.time?.day ?? 0;
-  if (caredOn === day || !fillingUp(seen(homeChests()), stackSize)) return;
+  if ((caredOn === day && !now) || !fillingUp(seen(homeChests()), stackSize)) return;
   let left = MOST_STACKS;
   for (let round = 0; round < ROUNDS && left > 0 && !isCommandCancelled(); round++) {
     if (round > 0 && toStoreNow("half") > 0) await storeItems("half");
@@ -273,14 +282,23 @@ export async function careForChests(): Promise<void> {
     const plan = planCare(chests, stackSize, budget, { mayThrow: workingTime(), paving: PAVING });
     if (plan.toss.length === 0 && plan.moves.length === 0) return;
     caredOn = day;
-    const done = await careRound(chests, plan.toss, plan.moves);
+    const done = await careRound(chests, plan.toss, plan.moves, throwOutside);
     if (done === 0) return;
     left -= done;
   }
 }
 
-/** One go at its chests at home: out, together, the rest thrown away. How many stacks it dealt with (0: it can't go on). */
-async function careRound(chests: Stored[], toss: Pile[], moves: Move[]): Promise<number> {
+/** What it carries over its limits taken out of its shelter and thrown away (it stands in there). */
+export async function throwSurplusOutside(): Promise<void> {
+  const what = surplusCarried();
+  const thrown = what.length > 0 && workingTime() ? await throwOutside(what) : [];
+  if (thrown.length > 0) report(`Threw away what I had too much of: ${listed(thrown)}.`);
+}
+
+type Thrown = Array<{ name: string; count: number }>;
+
+/** One go at some of its chests: out, together, the rest thrown away (`throwIt`). How many stacks it dealt with (0: it can't go on). */
+async function careRound(chests: Stored[], toss: Pile[], moves: Move[], throwIt: (what: Thrown) => Promise<Thrown>): Promise<number> {
   console.log(`Chests: out to throw away: ${listed(toss) || "nothing"}; to put together: ${listed(moves) || "nothing"}.`);
   const slots = (piles: Pile[]): number => piles.reduce((n, p) => n + Math.ceil(p.count / stackSize(p.name)), 0);
 
@@ -314,48 +332,46 @@ async function careRound(chests: Stored[], toss: Pile[], moves: Move[]): Promise
   // With what it carries over its limits
   const going = new Map<string, number>();
   for (const { name, count } of [...out, ...surplusCarried(out.map((p) => p.name))]) going.set(name, (going.get(name) ?? 0) + count);
-  const thrown = await throwOutside([...going].map(([name, count]) => ({ name, count })));
+  const thrown = await throwIt([...going].map(([name, count]) => ({ name, count })));
   if (thrown.length > 0) {
     report(`Cleaned out my chests: threw away ${listed(thrown)}.`);
     return slots(out) + together;
   }
-  if (!isCommandCancelled()) await storeItems("items", out.map(({ name, count }) => ({ name, count })));
+  if (!isCommandCancelled()) await storeItems("items", out.map(({ name, count }) => ({ name, count })), [], chests.map((c) => spotOf(c.id)));
   return 0;
 }
 
-// Rounds of taking out and throwing away at a chest of its mine (its bag is nearly full there)
-const MINE_ROUNDS = 4;
+// Rounds at a floor's chests in its mine (its bag is nearly full there, so each is small)
+const MINE_ROUNDS = 12;
+
+/** How many of `name` are too many in a floor's chests that hold `here` of it, with the rest of its chests as remembered. */
+function mineTooManyNow(name: string, here: number, paving: boolean): number {
+  const atHome = homeChests().reduce((sum, c) => sum + ((c.contents as Record<string, number> | null)?.[name] ?? 0), 0);
+  return mineTooMany(name, here, storedOwn(name), atHome, stackSize(name), paving);
+}
+
+/** True when, as remembered, these chests of a floor have something to throw away or put together. */
+export async function needCare(chests: KnownChest[]): Promise<boolean> {
+  const { PAVING } = await import("./mine");
+  const plan = planCare(seen(chests), stackSize, MOST_STACKS, { tooMany: (name, here) => mineTooManyNow(name, here, PAVING) });
+  return plan.toss.length > 0 || plan.moves.length > 0;
+}
 
 /**
- * At a chest of its mine it's about to use, filling up: what's too many in
- * it thrown away right there. Never a trip of its own.
+ * Sees to a floor's chests in its mine, standing by them (`which`: them, as
+ * remembered now), the same way as at home: looked into first, then too many
+ * and odds and ends thrown away (`throwIt`), part stacks put together.
  */
-export async function clearMineChest(): Promise<void> {
+export async function careForMineChests(which: () => KnownChest[], throwIt: (what: Thrown) => Promise<Thrown>): Promise<void> {
+  const { PAVING } = await import("./mine");
   for (let round = 0; round < MINE_ROUNDS && !isCommandCancelled(); round++) {
-    const known = ownMineChestNear();
-    if (!known || !fillingUp(seen([known]), stackSize) || !(await lookAgain(known))) return;
-    const chest = ownMineChestNear();
-    const [view] = chest ? seen([chest]) : [];
-    if (!view || !fillingUp([view], stackSize)) return;
-    let room = bot.inventory.emptySlotCount() - 1; // (whole stacks come out: one more than it throws away)
-    const piles: Pile[] = [];
-    for (const [name, n] of Object.entries(view.items)) {
-      const atHome = homeChests().reduce((sum, c) => sum + ((c.contents as Record<string, number> | null)?.[name] ?? 0), 0);
-      const count = Math.min(mineTooMany(name, n, storedOwn(name), atHome), room * stackSize(name));
-      if (count <= 0) continue;
-      piles.push({ from: view.id, name, count });
-      room -= Math.ceil(count / stackSize(name));
-    }
-    if (piles.length === 0) return;
-    try {
-      const got = await takePiles(view.id, piles);
-      const thrown = await throwAway(got);
-      if (thrown.length === 0) return;
-      console.log(`Chests: threw away ${listed(thrown)} from my mine's chest at ${view.id}.`);
-    } catch (error) {
-      console.log(`Chests: couldn't clear out my mine's chest at ${view.id} (${explain(error)}).`);
-      return;
-    }
+    for (const chest of which()) if (!(await lookAgain(chest))) return;
+    const budget = Math.min(MOST_STACKS, bot.inventory.emptySlotCount() - 1);
+    if (budget <= 0) return;
+    const chests = seen(which());
+    const plan = planCare(chests, stackSize, budget, { tooMany: (name, here) => mineTooManyNow(name, here, PAVING) });
+    if (plan.toss.length === 0 && plan.moves.length === 0) return;
+    if ((await careRound(chests, plan.toss, plan.moves, throwIt)) === 0) return;
   }
 }
 

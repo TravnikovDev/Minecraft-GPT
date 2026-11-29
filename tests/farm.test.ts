@@ -45,9 +45,9 @@ test("four torches by the sides light every cell to 9 or more (crops grow at nig
     }
 });
 
-test("fields: four to live on (owner: bigger fields, bread); snow on the plot is cleared like grass (owner)", async () => {
+test("three fields at most; snow on the plot is cleared like grass", async () => {
   const { FIELDS_WANTED, plotFits } = await import(`${ROOT}/src/skills/farm.ts`);
-  expect(FIELDS_WANTED).toBe(4); // owner: bigger fields and bread
+  expect(FIELDS_WANTED).toBe(3);
   // A snow layer over the grass: the plot still fits (the snow counts as clear in the live view)
   expect(plotFits({ x: 0, y: 63, z: 0 }, flat(63))).toBe(true);
 });

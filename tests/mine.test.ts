@@ -561,16 +561,17 @@ test("cave plugs in its stairs' cells (the next flight dug through them) aren't 
   expect(plugsOutsideStairs(plugs, after)).toEqual([{ x: 85, y: 20, z: -90 }]);
 });
 
-test("its pokeholes' planned cells are its own, never a cave (game test: a pass cut off, its pokeholes plugged on the next)", async () => {
-  const { pokePlanCells } = await import(`${ROOT}/src/skills/mine.ts`);
-  const pokes: Set<string> = pokePlanCells({ x: 83, y: 59, z: -43 }, "north", 45, 2);
-  // The 3rd floor's right sleeve runs east along z -88; a pokehole every 3, both sides
-  expect(pokes.has("(90, 19, -87)")).toBe(true);
-  expect(pokes.has("(90, 21, -86)")).toBe(true);
-  expect(pokes.has("(90, 19, -89)")).toBe(true);
-  expect(pokes.has("(90, 19, -88)")).toBe(false); // the sleeve itself
-  expect(pokes.has("(84, 19, -88)")).toBe(false); // the room
-  expect(pokes.has("(91, 19, -87)")).toBe(false); // between pokeholes: a cave there is still a cave
+test("how long each pokehole was dug is kept by sleeve, two to a column; one never written down isn't known", async () => {
+  const { pokeDug, withPoke } = await import(`${ROOT}/src/skills/mine.ts`);
+  let pokes = withPoke({}, 10, "right", 9, -1, 1);
+  pokes = withPoke(pokes, 10, "right", 3, 1, 5);
+  expect(pokes).toEqual({ "10 right": "5----1" });
+  expect(pokeDug({ pokesDug: pokes }, 10, "right", 9, -1)).toBe(1);
+  expect(pokeDug({ pokesDug: pokes }, 10, "right", 3, 1)).toBe(5);
+  for (const [level, arm, k, sd] of [[10, "right", 3, -1], [10, "right", 12, 1], [10, "left", 3, 1], [9, "right", 3, 1]]) expect(pokeDug({ pokesDug: pokes }, level, arm, k, sd)).toBe(null);
+  expect(pokeDug({}, 10, "right", 3, 1)).toBe(null);
+  // Written again: only that one changes
+  expect(withPoke(pokes, 10, "right", 9, -1, 0)).toEqual({ "10 right": "5----0" });
 });
 
 test("the ground beside its shelter: a shaft dug from the grass is a hole to fill, lowest first; water and its passages aren't", async () => {
@@ -657,9 +658,12 @@ test("a small air pocket left open: its cells known, so the ore in its walls is 
   expect(ore.map((o: P) => `${o.x},${o.y},${o.z}`).sort()).toEqual(["1,2,0", "1,3,0"]);
 });
 
-test("every floor a crafting table; a furnace and a chest on every second floor (the 2nd, the 4th...)", async () => {
-  const { floorHasStore, floorName } = await import(`${ROOT}/src/skills/mine.ts`);
-  expect([0, 1, 2, 3, 4, 5].filter(floorHasStore).map(floorName)).toEqual(["2nd floor", "4th floor", "6th floor"]);
+test("a furnace on every second floor; a chest there too, and two on every floor after the 6th or under y 10", async () => {
+  const { floorChestsWanted, floorHasFurnace, floorName } = await import(`${ROOT}/src/skills/mine.ts`);
+  expect([0, 1, 2, 3, 4, 5].filter(floorHasFurnace).map(floorName)).toEqual(["2nd floor", "4th floor", "6th floor"]);
+  expect([0, 1, 2, 3, 4, 5, 6, 7, 8].map((l) => floorChestsWanted(l, 60))).toEqual([0, 1, 0, 1, 0, 1, 2, 2, 2]);
+  expect([0, 1, 2].map((l) => floorChestsWanted(l, 9))).toEqual([2, 2, 2]);
+  expect(floorChestsWanted(0, 10)).toBe(0);
 });
 
 test("a lone water spring (one or two joined sources) is sealed; a lake's many sources are left", async () => {
@@ -677,24 +681,34 @@ test("a lone water spring (one or two joined sources) is sealed; a lake's many s
   expect(loneSprings(lake, (p: P) => lakeSet.has(k(p)))).toEqual([]);
 });
 
-test("a floor's chest niche is on no way through: not a room, sleeve or pokehole cell, nor the stairs, nor the table's spot", async () => {
-  const { floorChestSpot, floorTableSpot, floorFurnaceSpot, floorCells, stepAt, dirAt, hubStep, mineStairCells: cells } = await import(`${ROOT}/src/skills/mine.ts`);
+test("a floor's chest niches are on no way through: not a room, sleeve or pokehole cell, nor its stairs whichever way they go on, nor the table's spot", async () => {
+  const { floorChestSpots, floorTableSpot, floorFurnaceSpot, floorCells, stepAt, dirAt, hubStep, turnsFor, waysDown, mineStairCells: cells } = await import(`${ROOT}/src/skills/mine.ts`);
   const exit = { x: 0, y: 64, z: 0 };
   for (const dir of ["north", "east", "south", "west"]) {
     for (const level of [1, 3]) {
       const h = hubStep(level);
       const hub = stepAt(exit, dir, h);
       const arrive = dirAt(dir, h);
-      const chest = floorChestSpot(hub, arrive);
       const tunnels = new Set(floorCells(hub, arrive, level).map((c: { toString(): string }) => c.toString()));
-      const stairs = new Set(cells(exit, dir, h + 12, level).walk.map((c: { toString(): string }) => c.toString()));
-      expect(tunnels.has(chest.toString())).toBe(false);
-      expect(tunnels.has(chest.offset(0, 1, 0).toString())).toBe(false);
-      expect(stairs.has(chest.toString())).toBe(false);
-      expect(chest.equals(floorTableSpot(hub, arrive))).toBe(false);
-      expect(chest.equals(floorFurnaceSpot(hub, arrive))).toBe(false);
-      // Beside the room: one step from a room cell
-      expect(chest.distanceTo(floorTableSpot(hub, arrive))).toBe(1);
+      const room = floorCells(hub, arrive, level, true, { forward: 0, right: 0, left: 0, back: 0 }, false);
+      const ways = { start: exit, direction: dir, stairs: h + 1, level, turns: [], tried: {}, deepest: false };
+      const stairs = new Set<string>(
+        waysDown(ways, level).flatMap((way: string) => cells(exit, dir, h + 12, level, turnsFor(ways, level, way)).walk.map((c: { toString(): string }) => c.toString()))
+      );
+      const spots = floorChestSpots(hub, arrive);
+      expect(spots.length).toBe(2);
+      for (const chest of spots) {
+        for (const c of [chest, chest.offset(0, 1, 0)]) {
+          expect(tunnels.has(c.toString())).toBe(false);
+          expect(stairs.has(c.toString())).toBe(false);
+        }
+        expect(chest.equals(floorTableSpot(hub, arrive))).toBe(false);
+        expect(chest.equals(floorFurnaceSpot(hub, arrive))).toBe(false);
+        // Beside the room: one step from a room cell
+        expect(room.some((c: { distanceTo(p: unknown): number }) => c.distanceTo(chest) === 1)).toBe(true);
+      }
+      expect(spots[0].distanceTo(floorTableSpot(hub, arrive))).toBe(1);
+      expect(spots[0].distanceTo(spots[1])).toBeGreaterThan(1); // two chests, never one double one
     }
   }
 });

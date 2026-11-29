@@ -7,7 +7,7 @@ import { useFakeBot } from "./fakeBody";
 const ROOT = `${import.meta.dir}/..`;
 useFakeBot({ entity: { position: new Vec3(0, 64, 0) }, game: { dimension: "overworld" }, blockAt: () => null });
 const { isMineTrouble } = await import(`${ROOT}/src/core/result.ts`);
-const { ARM_LENGTH, armDugTo, dirAt, endOfTrip, floorChestSpot, floorsAfter, hubStep, keptMineCells, measureFloors, PLUGS_AT_ONCE, sleeveBase, sleevesKnown, stairFloorCells, stepAt, TOO_MANY_OPENINGS } = await import(`${ROOT}/src/skills/mine.ts`);
+const { ARM_LENGTH, armDugTo, dirAt, endOfTrip, floorChestSpots, floorsAfter, hubStep, keptMineCells, measureFloors, PLUGS_AT_ONCE, sleeveBase, sleevesKnown, stairFloorCells, stepAt, TOO_MANY_OPENINGS } = await import(`${ROOT}/src/skills/mine.ts`);
 
 const START = { x: 0, y: 91, z: 0 };
 const arm = (dug: number, blocked = false) => ({ dug, blocked });
@@ -62,8 +62,8 @@ test("kept open: the stairs, the rooms and the sleeves as dug, and over a floor'
   expect(has(forward.offset(-15, 0, 0))).toBe(true);
   expect(has(forward.offset(-16, 0, 0))).toBe(false); // not dug yet
   expect(has(sleeveBase(hub, arrive, "right").offset(0, 0, -1))).toBe(false); // planned only
-  expect(has(floorChestSpot(hub, arrive).offset(0, 1, 0))).toBe(true);
-  expect(has(floorChestSpot(hub, arrive))).toBe(false);
+  expect(has(floorChestSpots(hub, arrive)[0].offset(0, 1, 0))).toBe(true);
+  expect(has(floorChestSpots(hub, arrive)[0])).toBe(false);
   // Its room isn't dug yet: nothing of it but the stairs
   const before = new Set<string>(keptMineCells(record({ roomsDone: 0 })).map((c: Vec3) => c.toString()));
   expect(before.has(forward.offset(-5, 0, 0).toString())).toBe(false);

@@ -50,15 +50,17 @@ export function inStaircase(p: Vec3, start: Vec3, direction: DirectionType, widt
 // "blocked": water, lava or something built (a real blocker); "dig_failed"
 // and "unloaded": a dig that may work next time (review: one failed dig must
 // never end a way down for good)
-export type TunnelStop = "blocked" | "drop" | "no_filler" | "no_tool" | "dig_failed" | "unloaded" | "cave";
+// "full": its bag is (see ColumnHooks)
+export type TunnelStop = "blocked" | "drop" | "no_filler" | "no_tool" | "dig_failed" | "unloaded" | "cave" | "full";
 
 /**
  * Checks a straight tunnel runs at each column (the mine's caves rules):
  * `before` the column is dug, `after` it is; "stop" ends the tunnel there
- * (`tunnelStopReason()` says "cave", `tunnelColumns()` how far it got).
+ * (`tunnelStopReason()` says "cave", `tunnelColumns()` how far it got), and
+ * "full" before a column there's no room in its bag for.
  */
 export type ColumnHooks = {
-  before?: (column: Vec3, i: number) => Promise<"go" | "stop">;
+  before?: (column: Vec3, i: number) => Promise<"go" | "stop" | "full">;
   after?: (column: Vec3, i: number) => Promise<"go" | "stop">;
   /** Cells the tunnel never digs (a stair's floor over it): passed under, or the tunnel ends where one is in its walking space. */
   keep?: (p: Vec3) => boolean;
@@ -694,8 +696,9 @@ export async function digStraightTunnel(
         return false;
       }
     }
-    if (hooks.before && (await hooks.before(position, i)) === "stop") {
-      lastStop = "cave";
+    const first = (await hooks.before?.(position, i)) ?? "go";
+    if (first !== "go") {
+      lastStop = first === "full" ? "full" : "cave";
       return false;
     }
     // Dig out a tunnel `height` high (2: a walkway; 3: a pokehole), `width` wide
@@ -721,12 +724,15 @@ export async function digStraightTunnel(
     // left in, the next walk into this column found no way and thought for
     // the full 15-20 s each time ("path partial, 0 moves")
     await clearFallen(position, side, half, width, height, hooks.keep);
+    columnsDug = i;
+    // What it opened first (a cave ahead or beside it), then the drops: they
+    // may lie out in that cave, and it would go out after them
+    const then = await hooks.after?.(position, i);
     await pickupInTunnel();
     // On the outer column's wall, at the top of the 2-high tunnel
     const outer = width - 1 - half;
     await torchStep(position.offset(side.x * outer, 1, side.z * outer), direction);
-    columnsDug = i;
-    if (hooks.after && (await hooks.after(position, i)) === "stop") {
+    if (then === "stop") {
       lastStop = "cave";
       return false;
     }

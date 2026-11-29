@@ -35,11 +35,12 @@ async function faceOpenSpace(): Promise<void> {
   await lookAt(bot.entity.position.plus(best.scaled(THROW)).offset(0, 1.6, 0));
 }
 
-/** Throws these away, away from itself. What really went. */
-export async function throwAway(what: Wanted[]): Promise<Array<{ name: string; count: number }>> {
+/** Throws these away, away from itself (or `toward` somewhere it won't come by). What really went. */
+export async function throwAway(what: Wanted[], toward?: Vec3): Promise<Array<{ name: string; count: number }>> {
   const carried = (name: string): number => bot.inventory.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
   if (what.length === 0) return [];
-  await faceOpenSpace();
+  if (toward) await lookAt(toward);
+  else await faceOpenSpace();
   const thrown: Array<{ name: string; count: number }> = [];
   for (const { name, count } of what) {
     if (isCommandCancelled()) break;

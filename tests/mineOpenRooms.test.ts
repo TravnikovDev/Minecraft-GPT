@@ -8,13 +8,20 @@ const ROOT = `${import.meta.dir}/..`;
 const AIR = { name: "air", boundingBox: "empty" };
 const STONE = { name: "stone", boundingBox: "block" };
 const air = new Set<string>();
-useFakeBot({
+let bag: Array<{ name: string; count: number }> = [];
+const fakeBot: any = {
   entity: { position: new Vec3(0, 64, 0) },
+  entities: {},
+  health: 20,
   game: { dimension: "overworld" },
+  registry: require(`${ROOT}/node_modules/prismarine-registry`)("1.20.4"),
+  inventory: { items: () => bag, emptySlotCount: () => 36 - bag.length, slots: [] },
+  findBlocks: () => [],
   blockAt: (p: Vec3) => (air.has(`(${p.x}, ${p.y}, ${p.z})`) ? AIR : STONE),
-});
+};
+const persistence = await import(`${ROOT}/src/managers/persistenceManager.ts`);
 const mine = await import(`${ROOT}/src/skills/mine.ts`);
-const { ARMS, armDirection, dirAt, floorCells, floorChestSpot, hubStep, judgeRun, mineStairCells, openRooms, ownCellsForRooms, plugStands, PLUGS_AT_ONCE, pokeCellsAsDug, roomSpace, sleeveBase, stepAt, STAIR_HEADROOM, TOO_MANY_OPENINGS, TOO_MANY_ROOM_OPENINGS } = mine;
+const { airPockets, ARMS, armDirection, caveHooks, caveOpenings, dirAt, floorCells, floorChestSpots, hubStep, judgeRun, measurePokes, mineStairCells, openRooms, ownCells, ownCellsForRooms, pokeDug, plugStands, PLUGS_AT_ONCE, roomSpace, sleeveBase, stepAt, STAIR_HEADROOM, throwSpot, TOO_MANY_OPENINGS, tunnelCells, TOO_MANY_ROOM_OPENINGS } = mine;
 
 const START = { x: 0, y: 91, z: 0 };
 const arm = (dug: number, blocked = false) => ({ dug, blocked });
@@ -22,7 +29,7 @@ const fresh = () => ({ forward: arm(0), right: arm(0), left: arm(0), back: arm(0
 // On the 6th floor, its room dug; the 5th floor left with none of its sleeves dug
 const record = (over: object = {}) => ({
   start: START, direction: "west", stairs: hubStep(5) + 1, branches: 0, bottom: null, level: 5, arms: fresh(), deepest: false,
-  turns: [], tried: {}, seals: [], exhausted: false, sidesDone: 0, roomsDone: 5, sideFrom: 0, cavePlugs: [], repairs: [],
+  turns: [], tried: {}, seals: [], exhausted: false, sidesDone: 0, roomsDone: 5, sideFrom: 0, cavePlugs: [], repairs: [], floorArms: {},
   // Nothing but their rooms dug on the floors above
   floorsDug: Object.fromEntries([0, 1, 2, 3, 4].map((l) => [String(l), { forward: 0, right: 0, left: 0, back: 0 }])), ...over,
 });
@@ -34,6 +41,7 @@ const caveNorth = (hub: Vec3): void => {
 };
 
 beforeEach(() => {
+  useFakeBot(fakeBot);
   air.clear();
   const rec = record();
   dig(mineStairCells(START, "west", rec.stairs, rec.level).walk);
@@ -63,14 +71,126 @@ test("a cave where a sleeve was never dug has no pokeholes of its own to plug", 
   const hub = hubOf(4);
   for (let x = -8; x <= 6; x++) for (let y = -2; y <= 3; y++) for (let z = -30; z <= -2; z++) air.add(hub.offset(x, y, z).toString());
   const rec = record();
-  const open = (p: any): boolean => air.has(`(${p.x}, ${p.y}, ${p.z})`);
-  expect(pokeCellsAsDug(rec, open)).toEqual([]);
-  // A sleeve it did dig there has its pokeholes
+  expect(measurePokes(rec)).toEqual({});
+  expect(tunnelCells(rec)).toEqual([]);
+  // A sleeve it did dig there has its pokeholes, the length they were dug
   air.clear();
   const sleeves = { forward: 0, right: 12, left: 0, back: 0 };
-  dig(floorCells(hub, "west", 4, true, sleeves));
+  dig(floorCells(hub, "west", 4, true, sleeves, (_a: string, k: number, sd: number) => (k === 6 && sd === 1 ? 2 : 5)));
   const dug = record({ floorsDug: { ...record().floorsDug, "4": sleeves } });
-  expect(pokeCellsAsDug(dug, open).length).toBe(4 * 2 * 5 * 3);
+  expect(measurePokes(dug)).toEqual({ "4 right": "55255555" });
+  expect(tunnelCells({ ...dug, pokesDug: measurePokes(dug) }).length).toBe(12 * 3 + (7 * 5 + 2) * 3);
+});
+
+// A floor whose right sleeve is 12 long, one pokehole of it `length` long with
+// a cavern right beyond, where the rest of the pokehole was planned
+const intoCavern = (length: number): { rec: any; cell: Vec3; across: Vec3 } => {
+  const hub = hubOf(4);
+  const sleeves = { forward: 0, right: 12, left: 0, back: 0 };
+  dig(floorCells(hub, "west", 4, true, sleeves, (_a: string, k: number, sd: number) => (k === 6 && sd === 1 ? length : 5)));
+  // The right sleeve goes north: its right side is east
+  const cell: Vec3 = sleeveBase(hub, "west", "right").offset(0, 0, -6);
+  const across = new Vec3(1, 0, 0);
+  for (let q = length + 1; q <= length + 8; q++) for (let y = -2; y <= 5; y++) for (let z = -1; z <= 1; z++) air.add(cell.plus(across.scaled(q)).offset(0, y, z).toString());
+  return { rec: record({ floorsDug: { ...record().floorsDug, "4": sleeves } }), cell, across };
+};
+const bigHoles = (rec: any): string[] => {
+  const own = ownCells(rec);
+  const open = (p: any): boolean => air.has(`(${p.x}, ${p.y}, ${p.z})`);
+  const holes = airPockets(caveOpenings(tunnelCells(rec), own, open), own, (p: any) => (open(p) ? "air" : "stone")).filter((p: any) => p.big).flatMap((p: any) => p.holes);
+  return [...new Set<string>(holes.map((h: any) => `(${h.x}, ${h.y}, ${h.z})`))].sort();
+};
+
+test("cave air where a pokehole was only planned is never its own: the whole way out into the cave is found, and plugged it's closed", () => {
+  for (const length of [1, 3]) {
+    air.clear();
+    const { rec, cell, across } = intoCavern(length);
+    const known = { ...rec, pokesDug: measurePokes(rec) };
+    expect(pokeDug(known, 4, "right", 6, 1)).toBe(length);
+    const face = [0, 1, 2].map((dy) => cell.plus(across.scaled(length + 1)).offset(0, dy, 0).toString()).sort();
+    expect(bigHoles(known)).toEqual(face);
+    for (const h of face) air.delete(h);
+    expect(bigHoles(known)).toEqual([]);
+  }
+  // By its record alone too, however it looks now
+  air.clear();
+  const { rec, cell, across } = intoCavern(2);
+  expect(bigHoles({ ...rec, pokesDug: { "4 right": "55255555" } })).toContain(cell.plus(across.scaled(3)).toString());
+  // One never dug, with the cave right beside its sleeve: the sleeve opens into it
+  air.clear();
+  const bare = intoCavern(0);
+  expect(bigHoles({ ...bare.rec, pokesDug: { "4 right": "55-55555" } })).toContain(bare.cell.plus(bare.across).toString());
+  air.clear();
+  intoCavern(2);
+  // Closed at its mouth: it's no tunnel of its own any more
+  const mouth = [0, 1, 2].map((dy) => cell.plus(across).offset(0, dy, 0));
+  for (const c of mouth) air.delete(c.toString());
+  expect(bigHoles({ ...rec, pokesDug: { "4 right": "55055555" } })).toEqual([]);
+});
+
+test("a pokehole not loaded yet isn't measured, and what isn't known is never looked out from", () => {
+  const { rec } = intoCavern(1);
+  const was = fakeBot.blockAt;
+  fakeBot.blockAt = (p: Vec3) => (p.x > sleeveBase(hubOf(4), "west", "right").x ? null : was(p));
+  try {
+    const got = measurePokes(rec)["4 right"] ?? "";
+    expect(got[2] ?? "-").toBe("-");
+    expect(got[3]).toBe("5"); // its other side is loaded
+  } finally {
+    fakeBot.blockAt = was;
+  }
+  expect(tunnelCells(rec).length).toBe(12 * 3);
+});
+
+test("a pokehole stops before cave air in its plan, and any digging before a column its bag has no room for", async () => {
+  const { rec, cell, across } = intoCavern(1);
+  await persistence.addPlace({ kind: "mine", name: "shelter mine", dimension: "overworld", ...START, details: { ...rec, start: undefined, bottom: undefined, done: true, endsAt: hubOf(0), depth: hubStep(0), pokesDug: { "4 right": "55155555" } } });
+  const log = console.log;
+  const said: string[] = [];
+  console.log = (l: unknown) => void said.push(String(l));
+  try {
+    const { before, after } = caveHooks("poke", "east", 3);
+    expect(await before(cell.plus(across.scaled(2)), 2)).toBe("stop");
+    // The one it digs out of the rock is still its own
+    expect(await before(cell.plus(across), 1)).toBe("go");
+    // As soon as it's dug, what's ahead of it is closed off (before the drops
+    // are picked up: they may lie out in the cave)
+    expect(await after(cell.plus(across), 1)).toBe("stop");
+    expect(said.some((l) => l.includes("plugged 0 of 4"))).toBe(true); // (its whole face and the block under it; it has nothing to plug with here)
+    // Dug again, it stops at its own plug (the cave behind it stays closed)
+    const at = cell.plus(across.scaled(-1));
+    for (const dy of [0, 1, 2]) air.delete(at.offset(0, dy, 0).toString());
+    expect(await caveHooks("poke", "west", 3).before(at, 1)).toBe("go");
+    await mine.patchMine(() => ({ cavePlugs: [{ x: at.x, y: at.y + 1, z: at.z }] }));
+    expect(await caveHooks("poke", "west", 3).before(at, 1)).toBe("stop");
+    for (const dy of [0, 1, 2]) air.add(at.offset(0, dy, 0).toString());
+    expect(await caveHooks("poke", "west", 3).before(at, 1)).toBe("go"); // (dug out since)
+    // Rock ahead: on it goes
+    const other = caveHooks("poke", "west", 3);
+    expect(await other.after(cell.minus(across), 1)).toBe("go");
+    bag = Array.from({ length: 33 }, () => ({ name: "stone", count: 64 }));
+    expect(await before(cell.plus(across), 1)).toBe("full");
+    expect(await caveHooks("sleeve", "north", 3).before(cell.offset(0, 0, -1), 1)).toBe("full");
+    bag = bag.slice(1);
+    expect(await before(cell.plus(across), 1)).toBe("go");
+  } finally {
+    console.log = log;
+    bag = [];
+    await persistence.updateMemory({ places: [] });
+  }
+});
+
+test("things are thrown away into a sleeve it's done with, never one it still works in", () => {
+  const all = { forward: 50, right: 50, left: 50, back: 50 };
+  const doneArm = { dug: 50, blocked: false, pokedTo: 50, pokesLeft: 50 };
+  // On the floor it works on: the forward sleeve done, the right one's pokeholes still to dig
+  const rec = record({ arms: { ...fresh(), forward: doneArm, right: { dug: 50, blocked: false, pokedTo: 0, pokesLeft: 12 } } });
+  const at = throwSpot(rec, 5);
+  expect(at.stand.equals(sleeveBase(hubOf(5), "west", "forward"))).toBe(true);
+  expect(at.toward.x).toBeLessThan(at.stand.x - 4);
+  expect(throwSpot(record({ arms: { ...fresh(), forward: { dug: 20, blocked: false } } }), 5)).toBe(null);
+  expect(throwSpot(record({ floorsDug: { ...record().floorsDug, "2": all } }), 2)).not.toBe(null);
+  expect(throwSpot(record(), 2)).toBe(null);
 });
 
 test("the floor it works on counts once its room is dug, whatever else is left to do there", () => {
@@ -111,13 +231,13 @@ test("a floor with no record of its sleeves is left alone, its room and its poke
   const { "4": _gone, ...rest } = record().floorsDug as Record<string, unknown>;
   const rec = record({ floorsDug: rest });
   expect(openRooms(rec, ownCellsForRooms(rec))).toEqual([]);
-  expect(pokeCellsAsDug(rec, (p: any) => air.has(`(${p.x}, ${p.y}, ${p.z})`))).toEqual([]);
+  expect(measurePokes(rec)).toEqual({});
 });
 
 test("a floor's chest and the space over it are its own, never an opening", () => {
   // The 6th floor has a chest: its niche open into a cave behind it
   const hub = hubOf(5);
-  const chest: Vec3 = floorChestSpot(hub, "west");
+  const chest: Vec3 = floorChestSpots(hub, "west")[0];
   air.add(chest.offset(0, 1, 0).toString());
   for (let x = -4; x <= 4; x++) for (let y = 0; y <= 4; y++) for (let z = 1; z <= 6; z++) air.add(chest.offset(x, y, z).toString());
   const rec = record();
