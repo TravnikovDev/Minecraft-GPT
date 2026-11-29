@@ -158,6 +158,9 @@ export function shelterPlan(start: Pos, dir: DirectionType, room: RoomSize = DEF
     shell: [...new Map([...shellAround(roomCells, doorways, across), ...stairsShell(stairs, [...doorways, ...roomCells], across, s.y)].map((p) => [cellKey(p), p])).values()],
     // The stairs' open cells (kept clear: a block fallen or put in them is dug out)
     stairs,
+    // The top of both walls with a door in them, level with the roof: no way
+    // in, so not its shell, but its weakest spot once the rest is stone
+    overDoors: [entrance, exit].flatMap((door) => [-1, 0, 1].map((x) => door.plus(across.scaled(x)).offset(0, room.height, 0))),
   };
 }
 
@@ -490,12 +493,12 @@ function myShelterPlan(): { room: NonNullable<ReturnType<typeof shelterPlace>>; 
   return { room, plan };
 }
 
-/** Its shelter's layout: the top of its stairs (on the surface), the room's cells and the shell around them. */
-export function shelterLayout(): { start: Pos; room: Vec3[]; shell: Vec3[] } | null {
+/** Its shelter's layout: the top of its stairs (on the surface), the room's cells, the shell around them and the walls' tops over its doors. */
+export function shelterLayout(): { start: Pos; room: Vec3[]; shell: Vec3[]; overDoors: Vec3[] } | null {
   const mine = myShelterPlan();
   const start = mine?.room.details?.["start"] as Pos | undefined;
   if (!mine || !start) return null;
-  return { start, room: mine.plan.room, shell: mine.plan.shell };
+  return { start, room: mine.plan.room, shell: mine.plan.shell, overDoors: mine.plan.overDoors };
 }
 
 // The inside-the-shelter answer, kept a second (the reflexes ask every 150 ms)

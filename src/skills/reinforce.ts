@@ -6,8 +6,7 @@
 // was there: dirt, grass, sand, gravel, snow, planks it patched with. A
 // creeper blows those out (blast resistance under 1; stone is 6). Each weak
 // block of the shell is broken and smelted stone put in its place, one at a
-// time, by day, never leaving a hole (game test: the smooth stone wouldn't
-// stay over its doors, and two holes were left in its shelter's front).
+// time, by day, never leaving a hole.
 
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
@@ -49,19 +48,20 @@ function shellCellAt(p: P3): ShellCell {
   return { name: b.name, solid: b.boundingBox === "block" && !b.name.endsWith("_door"), resistance };
 }
 
-/**
- * Its shelter's weak cells now, all it can change: not the ones over its
- * doors (smooth stone doesn't stay there, and counted, the job was never done).
- */
-export function shelterWeakCells(): P3[] {
+/** All that's made of stone: its shell, and its walls' tops over its doors. */
+function toReinforce(): P3[] | null {
   const home = shelterLayout();
-  return home ? weakCells(home.shell, shellCellAt).filter((p) => !overADoor(p)) : [];
+  return home && [...home.shell, ...home.overDoors];
 }
 
-/** True when every block of its shelter's shell is loaded (in sight): only then does "nothing weak" mean it. */
+/** Its shelter's weak cells now. */
+export function shelterWeakCells(): P3[] {
+  return weakCells(toReinforce() ?? [], shellCellAt);
+}
+
+/** True when all of that is loaded (in sight): only then does "nothing weak" mean it. */
 export function shelterSeen(): boolean {
-  const home = shelterLayout();
-  return home !== null && home.shell.every((p) => shellCellAt(p) !== null);
+  return toReinforce()?.every((p) => shellCellAt(p) !== null) ?? false;
 }
 
 const count = (name: string): number => bot.inventory.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
@@ -79,9 +79,6 @@ async function getSmoothStone(n: number): Promise<void> {
   const { storedInReach, takeItems } = await import("../actions/storage");
   if (storedInReach(BUILD_WITH) > 0) await takeItems([{ name: BUILD_WITH, count: n - count(BUILD_WITH) }], true);
 }
-
-/** True when the block under `p` is the top half of a door: the cell over a door is left. */
-const overADoor = (p: P3): boolean => /_door$/.test(knownBlock(new Vec3(p.x, p.y - 1, p.z))?.name ?? "");
 
 // A cell that couldn't be changed is left this long, so the ones after it get their turn
 const LEAVE_MS = 30 * 60_000;
