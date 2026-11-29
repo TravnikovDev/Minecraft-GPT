@@ -221,6 +221,13 @@ export const MemorySchema = z.object({
       short: z.record(z.string(), z.number()),
       // What was still to be found for all of it has been gathered
       stocked: z.boolean().optional(),
+      // Its store by it (building/depot), while it's built
+      depot: z
+        .object({
+          table: z.object({ x: z.number(), y: z.number(), z: z.number() }),
+          chests: z.array(z.object({ x: z.number(), y: z.number(), z: z.number() })),
+        })
+        .optional(),
       // A finished house being mended: how many of its blocks were gone
       mending: z.number().optional(),
       // One brought up to date, and what may be taken out of it for that

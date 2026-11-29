@@ -12,6 +12,7 @@ import { bot } from "../core/body";
 import { Bucket, pendingTasks, type TaskSpec } from "../core/arbiter";
 import { isCommandCancelled } from "../core/commandContext";
 import { chatter, report } from "../core/narrator";
+import { overGround } from "../core/overGround";
 import { carried, goTo, knownBlock } from "../core/primitives";
 import { describeFailure, wasStopped } from "../core/result";
 import { loadChests, type KnownChest } from "../core/session";
@@ -28,7 +29,8 @@ import { cellOf, DesignSchema, layerNow, MAX_SIDE, MIN_SIDE, type Design, type F
 import { billFor, countPieces, suppliesAfter } from "./materials";
 import { kindOf, type Piece } from "./pieces";
 import { bestSite, biggestPlot, homeCentre, liveGround, SITE_RANGE } from "./site";
-import { bring, everything, gatherAll, recipes, suppliesNow } from "./supply";
+import { bring, emptyIntoDepot, everything, gatherAll, haul, inDepot, recipes, suppliesNow, useDepot } from "./supply";
+import { depotStands, putUpDepot, takeDownDepot } from "./depot";
 import { fillHoles, holesToFill } from "./holes";
 import { darkRound, lightRound, torchesRound } from "./lights";
 import { goHome, moveInto, resetHome, toMoveInto } from "./home";
@@ -171,6 +173,9 @@ export function resetBuilding(lookAfter = LOOK_EVERY_MS): void {
   standsEmpty = false;
   saidFurnishing = false;
   tooMany = 0;
+  hauledFor = -1;
+  noDepotUntil = 0;
+  useDepot([]);
   resetHome();
   nextLookAt = nextLightAt = Date.now() + lookAfter;
   noTorchesUntil = 0;
@@ -573,7 +578,9 @@ function task(what: string, run: () => Promise<void>, goOn: () => boolean): Task
 // Its last shift got nothing done (something can't be had yet, or it can't get there)
 let stalled = false;
 let inShift = false;
-let gathering = false; // it gathered for all of a house this shift
+let gathering = false; // it gathered for a house, or filled its store, this shift
+let hauledFor = -1; // the layer it last filled its store for
+let noDepotUntil = 0; // with no store to be had, the next try
 let saidFurnishing = false;
 
 /**
@@ -609,6 +616,9 @@ const LOAD_PIECES = 512;
 const CRAFT_SLOTS = 4;
 // Blocks for scaffolding and filling up the ground
 const SCAFFOLD = 64;
+// With fewer slots free after emptying its bag into its store, the rest goes home
+const LEAST_SLOTS = 8;
+const NO_DEPOT_MS = 30 * 60_000;
 // So few spots of its ground that can't be got to don't hold up its first layer
 const FEW_SPOTS = 8;
 // The most it brings at a time to fill the ground
@@ -648,6 +658,7 @@ async function buildOn(): Promise<number> {
   const goOn = (): boolean => !isCommandCancelled() && Date.now() < until;
   const j = job();
   if (!j) return 0;
+  useDepot(j.depot?.chests ?? []);
   await (await import("../skills/mine")).upFromTheMine();
   if (!goOn()) return 0;
 
@@ -698,6 +709,45 @@ async function buildOn(): Promise<number> {
       if (!goOn() || !(await goToHouse(now.site, house))) break;
       continue;
     }
+    if (!stands(now)) {
+      // Its store by the house, and in it what the next layers take
+      const site = (): Promise<boolean> => goToHouse(now.site, house);
+      if (now.depot && !depotStands(now.depot)) {
+        console.log("Building: my store by the house is gone.");
+        await saveJob({ depot: undefined });
+        useDepot([]);
+        continue;
+      }
+      if (!now.depot && Date.now() >= noDepotUntil) {
+        if (!(await down(now.site, house))) break;
+        await bring(new Map([["chest", 2], ["crafting_table", 1]]), now.wood);
+        if (!goOn() || !(await site())) break;
+        const depot = carried("chest") >= 2 && carried("crafting_table") >= 1 ? await putUpDepot({ ...now.site, width: house.width, depth: house.depth, height: house.height }) : null;
+        if (!goOn()) break;
+        if (depot) {
+          await saveJob({ depot });
+          useDepot(depot.chests);
+          chatter("I put up a store by the house: chests and a crafting table.", "building");
+        } else noDepotUntil = Date.now() + NO_DEPOT_MS;
+        continue;
+      }
+      const missing = new Set(all);
+      const rest = layers
+        .slice(at.layer)
+        .map((cells) => countPieces(cells.filter((k) => missing.has(k)).map((k) => house.cells.get(k)!)))
+        .filter((layer) => layer.size > 0);
+      if (now.depot && at.layer !== hauledFor && rest[0] && !inDepot(rest[0], now.wood)) {
+        gathering = true;
+        if (!(await down(now.site, house))) break;
+        chatter("I'm bringing what the next layers take to my store by the house.", "building");
+        const brought = await overGround(() => haul(rest, new Map([["cobblestone", 2 * SCAFFOLD]]), now.wood, goOn, site));
+        if (!goOn()) break;
+        hauledFor = at.layer;
+        console.log(`Building: my store is filled for ${brought} of ${rest.length} layers; the next one's all there: ${inDepot(rest[0], now.wood)}.`);
+        if (!(await site())) break;
+        continue;
+      }
+    }
     if (at.layer !== on) {
       // Between two layers: its fields, if they're ripe (down from the house
       // first), then on with the next layer
@@ -728,8 +778,13 @@ async function buildOn(): Promise<number> {
       if (!(await down(now.site, house))) break;
       // Room for it
       if (bot.inventory.emptySlotCount() < LOAD_SLOTS) {
-        const { putAwayHaul } = await import("../skills/homeChores");
-        await putAwayHaul([...countPieces(next).keys()]);
+        const keep = [...countPieces(next).keys()];
+        if (now.depot) await emptyIntoDepot(keep);
+        if (!goOn()) break;
+        if (!now.depot || bot.inventory.emptySlotCount() < LEAST_SLOTS) {
+          const { putAwayHaul } = await import("../skills/homeChores");
+          await putAwayHaul(keep);
+        }
         if (!goOn()) break;
       }
       const had = new Map(missing.map((item) => [item, has(item)]));
@@ -910,6 +965,12 @@ async function finish(j: Job, house: House): Promise<void> {
   const rest = groundLeft(j.site, house);
   if (rest && rest.empty.length > 0) await makeGround(j.site, house, () => !isCommandCancelled());
   if (isCommandCancelled()) return;
+  if (j.depot) {
+    const gone = await takeDownDepot(j.depot, () => !isCommandCancelled(), () => goToHouse(j.site, house));
+    if (isCommandCancelled()) return;
+    if (!gone) report("I couldn't take away all of my store by the house: there's no room at home for what's in it, or no way to it.");
+    useDepot([]);
+  }
   const design = j.design as Design;
   await addPlace({
     kind: "house",
