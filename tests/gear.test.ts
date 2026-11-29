@@ -8,7 +8,6 @@ useFakeBot({ registry, inventory: { items: () => [], slots: [] } });
 const { spareGear } = await import(`${ROOT}/src/actions/storage.ts`);
 const { oldWoodenTool } = await import(`${ROOT}/src/actions/fuel.ts`);
 const M = await import(`${ROOT}/src/skills/milestones.ts`);
-const { diamondsDeeper, ARM_LENGTH } = await import(`${ROOT}/src/skills/mine.ts`);
 
 const it = (name: string, count = 1) => ({ name, count });
 const asMap = (w: Array<{ name: string; count: number }>) => Object.fromEntries(w.map((x) => [x.name, x.count]));
@@ -46,10 +45,3 @@ test("diamond gear in order: pickaxe, sword, chestplate, leggings, helmet, boots
   expect(M.diamondPieceCarried("diamond_chestplate", 8, [it("diamond", 7)])).toBe(false);
 });
 
-test("a diamond trip goes on down from a floor above y -40 once a tunnel there is done", () => {
-  const fresh = { dug: 0, blocked: false };
-  const done = { dug: ARM_LENGTH, blocked: false };
-  expect(diamondsDeeper({ forward: done, right: fresh, left: fresh, back: fresh }, -11)).toBe(true);
-  expect(diamondsDeeper({ forward: fresh, right: fresh, left: fresh, back: fresh }, -11)).toBe(false);
-  expect(diamondsDeeper({ forward: done, right: fresh, left: fresh, back: fresh }, -51)).toBe(false);
-});

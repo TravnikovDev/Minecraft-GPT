@@ -246,7 +246,7 @@ const stairsToFirstFloor = (): number => firstFloorAt + 1;
 // Stairs blocked (water, lava) this deep or deeper: the mine just ends there
 const SHALLOWEST_MINE = 3;
 
-export type MineRecord = { start: Pos; direction: DirectionType; stairs: number; branches: number; bottom: Vec3 | null; level: number; arms: Arms; deepest: boolean; turns: Turn[]; tried: Record<string, DirectionType[]>; seals: Pos[]; exhausted: boolean; sidesDone: number; roomsDone: number; sideFrom: number; cavePlugs: Pos[]; floorsDug: FloorsDug; repairs: Pos[]; blocksShort: number };
+export type MineRecord = { start: Pos; direction: DirectionType; stairs: number; branches: number; bottom: Vec3 | null; level: number; arms: Arms; deepest: boolean; turns: Turn[]; tried: Record<string, DirectionType[]>; seals: Pos[]; exhausted: boolean; sidesDone: number; roomsDone: number; sideFrom: number; cavePlugs: Pos[]; floorsDug: FloorsDug; floorArms: Record<string, Arms>; repairs: Pos[]; blocksShort: number };
 
 /** How far each sleeve of a floor was dug, by floor (its level). */
 export type FloorsDug = Record<string, Record<ArmName, number>>;
@@ -942,7 +942,7 @@ function mineRecord(): MineRecord | null {
     firstFloorAt = MINE_DEPTH;
     return null;
   }
-  const d = (mine.details ?? {}) as { direction?: DirectionType; stairs?: number; depth?: number; branches?: number; endsAt?: Pos; done?: boolean; level?: number; arms?: Arms; deepest?: boolean; turns?: Turn[]; tried?: Record<string, DirectionType[]>; seals?: Pos[]; cavePlugs?: Pos[]; exhausted?: boolean; sidesDone?: number; roomsDone?: number; sideFrom?: number; floorsDug?: FloorsDug; repairs?: Pos[]; blocksShort?: number };
+  const d = (mine.details ?? {}) as { direction?: DirectionType; stairs?: number; depth?: number; branches?: number; endsAt?: Pos; done?: boolean; level?: number; arms?: Arms; deepest?: boolean; turns?: Turn[]; tried?: Record<string, DirectionType[]>; seals?: Pos[]; cavePlugs?: Pos[]; exhausted?: boolean; sidesDone?: number; roomsDone?: number; sideFrom?: number; floorsDug?: FloorsDug; floorArms?: Record<string, Arms>; repairs?: Pos[]; blocksShort?: number };
   if (!d.direction) return null;
   // Its first floor where it was dug (10 before the owner's 20)
   firstFloorAt = d.depth ?? MINE_DEPTH;
@@ -969,6 +969,7 @@ function mineRecord(): MineRecord | null {
     seals: d.seals ?? [],
     cavePlugs: d.cavePlugs ?? [],
     floorsDug: d.floorsDug ?? {},
+    floorArms: d.floorArms ?? {},
     repairs: d.repairs ?? [],
     blocksShort: d.blocksShort ?? 0,
     exhausted: d.exhausted ?? false,
@@ -2437,6 +2438,8 @@ async function clearLeftovers(): Promise<number> {
 // A group of joined water sources this small is a lone spring to seal (a
 // lake, a river or an underground sea has many more)
 export const SPRING_MAX = 2;
+// Springs it found no way to (until it's restarted)
+const outOfReachSprings = new Set<string>();
 // How near it looks for springs while it works in its mine
 const SPRING_LOOK = 10;
 
@@ -2491,7 +2494,15 @@ async function sealSprings(): Promise<number> {
   for (const p of springs) {
     if (isCommandCancelled() || hurtInTheMine()) break;
     const c = new Vec3(p.x, p.y, p.z);
-    if (!withinReach(c) && !(await pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalNear(c.x, c.y, c.z, 3)))).ok) continue;
+    if (outOfReachSprings.has(c.toString())) continue;
+    if (!withinReach(c)) {
+      const there = await pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalNear(c.x, c.y, c.z, 3)));
+      if (!there.ok) {
+        // No way to it: not looked for again on every pass
+        if (there.reason === "unreachable" || there.reason === "timeout") outOfReachSprings.add(c.toString());
+        continue;
+      }
+    }
     if (await ensureBlock(c, () => false, CAVE_FILL)) sealed++;
   }
   if (sealed > 0) console.log(`Mine: sealed ${sealed} water spring${sealed === 1 ? "" : "s"} near my tunnels.`);
@@ -2960,13 +2971,36 @@ export async function patchMine(change: (now: MineRecord) => Partial<Omit<MineRe
   await saveMine(start, direction, stairs, branches, bottom, { ...rest, floorsDug: { ...floorsAfter(now, rest.level), ...diff.floorsDug } });
 }
 
-/** One sleeve's record changed, on the floor it's on (see patchMine). All its sleeves as they are then. */
-export async function patchArm(arm: ArmName, change: (a: Arm) => Arm): Promise<Arms> {
-  await patchMine((now) => ({ arms: { ...now.arms, [arm]: change(now.arms[arm]) } }));
-  return mineRecord()?.arms ?? freshArms();
+/** One sleeve's record changed (see patchMine), on its lowest floor or on `floor`. All that floor's sleeves as they are then. */
+export async function patchArm(arm: ArmName, change: (a: Arm) => Arm, floor?: number): Promise<Arms> {
+  const level = floor ?? mineRecord()?.level ?? 0;
+  await patchMine((now) => {
+    const arms = armsAt(now, level);
+    const next = { ...arms, [arm]: change(arms[arm]) };
+    if (level === now.level) return { arms: next };
+    return { floorArms: { ...now.floorArms, [String(level)]: next }, floorsDug: { [String(level)]: lengthsOf(next) } };
+  });
+  const rec = mineRecord();
+  return rec ? armsAt(rec, level) : freshArms();
 }
 
-async function saveMine(start: Pos, direction: DirectionType, stairs: number, branches: number, bottom: Vec3 | null, levels?: { level: number; arms: Arms; deepest: boolean; turns?: Turn[]; tried?: Record<string, DirectionType[]>; seals?: Pos[]; cavePlugs?: Pos[]; exhausted?: boolean; sidesDone?: number; roomsDone?: number; floorsDug?: FloorsDug; repairs?: Pos[]; blocksShort?: number }): Promise<void> {
+/**
+ * A floor's sleeves, the lowest floor's or one above it. A floor from before
+ * each kept its own: as long as they were dug, none of them known to be
+ * blocked (one cut short is tried again). Not known at all: left alone, as
+ * if all done. Pure.
+ */
+export function armsAt(rec: MineRecord, level: number): Arms {
+  if (level === rec.level && !armsOfATurn(rec.arms)) return rec.arms;
+  const kept = rec.floorArms[String(level)];
+  if (kept) return { ...freshArms(), ...kept };
+  const dug = sleevesKnown(rec, level);
+  if (!dug) return doneArms();
+  const arm = (n: number): Arm => ({ dug: n, blocked: false, pokedTo: n, pokesLeft: n });
+  return { forward: arm(dug.forward), right: arm(dug.right), left: arm(dug.left), back: arm(dug.back) };
+}
+
+async function saveMine(start: Pos, direction: DirectionType, stairs: number, branches: number, bottom: Vec3 | null, levels?: { level: number; arms: Arms; deepest: boolean; turns?: Turn[]; tried?: Record<string, DirectionType[]>; seals?: Pos[]; cavePlugs?: Pos[]; exhausted?: boolean; sidesDone?: number; roomsDone?: number; floorsDug?: FloorsDug; floorArms?: Record<string, Arms>; repairs?: Pos[]; blocksShort?: number }): Promise<void> {
   const endsAt = bottom ?? mineBottom(start, direction);
   const rec0 = mineRecord();
   const keep = {
@@ -2982,6 +3016,7 @@ async function saveMine(start: Pos, direction: DirectionType, stairs: number, br
     sideFrom: rec0?.sideFrom ?? 0,
     // What was dug on each floor, for good
     floorsDug: levels?.floorsDug ?? (rec0 ? floorsAfter(rec0, levels?.level ?? rec0.level) : {}),
+    floorArms: levels?.floorArms ?? rec0?.floorArms ?? {},
     repairs: levels?.repairs ?? rec0?.repairs ?? [],
     blocksShort: levels?.blocksShort ?? rec0?.blocksShort ?? 0,
   };
@@ -3444,22 +3479,13 @@ export async function withScaffoldingTakenDown(job: () => Promise<ActionResult>)
 export const IRON_TRIP_COAL = 32;
 
 /**
- * True when a floor is done enough to go on down: a sleeve finished (or
- * stopped) and still short of iron for its iron pickaxe and sword, or of
- * coal (owner). Pure.
+ * True when a floor is done enough to go on down before its other sleeves: a
+ * sleeve dug its whole length (one that was cut short never counts) and
+ * still short of iron for its iron pickaxe and sword, or of coal. Pure.
  */
 export function goDeeperEarly(arms: Arms, ironHave: number, ironNeed: number, coalHave: number): boolean {
-  const oneDone = ARMS.some((a) => sleeveFinished(arms[a]) && pokesTodo(arms[a]).length === 0);
+  const oneDone = ARMS.some((a) => arms[a].dug >= ARM_LENGTH && pokesTodo(arms[a]).length === 0);
   return oneDone && (ironHave < ironNeed || coalHave < IRON_TRIP_COAL);
-}
-
-// Diamonds are most common deep down (around y -58): a diamond trip on a
-// floor above this goes on down once a tunnel there is done
-export const DIAMOND_FLOOR_Y = -40;
-
-/** True when a diamond trip goes on down from this floor (hub at `hubY`): a tunnel done, and the floor above DIAMOND_FLOOR_Y. Pure. */
-export function diamondsDeeper(arms: Arms, hubY: number): boolean {
-  return hubY > DIAMOND_FLOOR_Y && ARMS.some((a) => sleeveFinished(arms[a]) && pokesTodo(arms[a]).length === 0);
 }
 
 /** Carried count of these items. */
@@ -3677,6 +3703,7 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
   if (stillOpen) return stillOpen;
   await lookAfterFloors(); // ways in from outside blocked, leftovers out, uncovered ore mined
   leftSaid = new Set(); // ore it can't mine yet: said again on this trip
+  let saidBack: number | null = null; // the floor above it said it's back on
   let refilled = false; // once a trip: stone from the walls when it has nothing to build with
   for (let chunk = 0; chunk < tripChunks && still().length > 0; chunk++) {
     if (isCommandCancelled()) return fail("aborted", "stopped");
@@ -3685,84 +3712,43 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
     if (hurtInTheMine()) return leaveHurt();
     const rec = mineRecord()!;
     const { start, direction: dir } = rec;
-    let { level, arms } = rec;
-    let arm = nextArm(arms);
-    // Owner (2026-11-27): one sleeve dug on this floor and still short of
-    // iron for a pickaxe and a sword (or 32 coal for torches): on down to the
-    // next floor (iron is scarce up high) rather than finishing every sleeve
-    if (arm && !rec.exhausted && !rec.deepest && level + 1 < MAX_LEVELS && stepAt(start, dir, hubStep(level + 1), rec.turns).y >= MIN_HUB_Y) {
+    const capWaits = Date.now() < stairsBlockedUntil;
+    let job = nextJob(rec, capWaits);
+    // Short of iron for a pickaxe and a sword (or of coal for torches) with
+    // one whole sleeve dug here: on down first (iron is scarce up high); this
+    // floor's other sleeves are dug when it comes back up to them
+    if (job?.do === "sleeve" && job.level === rec.level && wayDownLeft(rec, rec.level, capWaits)) {
       const { owned } = await import("./milestones");
       const ironNeed = (toolTier("pickaxe") < TIER.iron ? 3 : 0) + (toolTier("sword") < TIER.iron ? 2 : 0);
-      const hubY = stepAt(start, dir, hubStep(level), rec.turns).y;
-      if (goDeeperEarly(arms, owned(["raw_iron", "iron_ingot"]), ironNeed, owned(["coal", "charcoal"]))) {
+      if (goDeeperEarly(armsAt(rec, rec.level), owned(["raw_iron", "iron_ingot"]), ironNeed, owned(["coal", "charcoal"]))) {
         report(`A tunnel is done on this floor and I'm still short of iron for a pickaxe and a sword (or coal for torches): on down to the next floor.`);
-        arm = null;
-      } else if (wants.some((w) => w.item === "diamond") && diamondsDeeper(arms, hubY)) {
-        report(`A tunnel is done on this floor and diamonds lie deeper: on down to the next floor.`);
-        arm = null;
+        job = { do: "down", level: rec.level };
       }
     }
-    // All three tunnels at this hub done: 20 steps further down, a new hub
-    if (!arm) {
-      // As deep as it goes (just over bedrock, or every way down blocked):
-      // side tunnels off its lowest level's tunnels instead (owner: every 3
-      // blocks a side route of 10)
-      if (rec.exhausted || level + 1 >= MAX_LEVELS || stepAt(start, dir, hubStep(level + 1), rec.turns).y < MIN_HUB_Y) {
-        const side = await digSideRoute(rec, level);
-        if (side === "all_done") return fail("not_found", `my mine's lowest level is dug out with side tunnels (no way deeper), and I still have too little ${stillNames()}`);
-        if (side === "no_tool") return fail("no_tool", "my pickaxe wore out in the mine");
-        if (isCommandCancelled()) return fail("aborted", "stopped");
-        await mineOresInSight(wants);
-        continue;
-      }
-      // Its stairs were blocked going deeper: tried again after a while, not
-      // never (game test: gravel fell in, "no path" to the next block, and
-      // with one level of tunnels its mine was done for good: no iron, ever)
-      if (rec.deepest && Date.now() < stairsBlockedUntil) return fail("not_found", `my mine's stairs were blocked going deeper; I'll dig on later (still too little ${stillNames()})`);
-      // Blocked going down last time (a mine from before turns, or after a
-      // restart): turned at once, never down the same flooded way again
-      if (rec.deepest) {
-        const blockedWay = dirAt(dir, Math.max(rec.stairs, hubStep(level) + 1), rec.turns);
-        if (await turnStairs(rec, level, blockedWay, "water, lava or something built last time")) continue;
-        // Never back down the blocked way: every way tried (said for good), or the cap next trip
-        if (!planTurn(rec, level, blockedWay)) {
-          // Every way down blocked: side tunnels at this level from now on
-          report("Every way down from my mine's crossroads is blocked; I'll dig side tunnels off my lowest level instead.");
-          await patchMine(() => ({ deepest: true, exhausted: true }));
-          continue;
-        }
-        stairsBlockedUntil = Date.now() + STAIRS_RETRY_MS;
-        return fail("unreachable", `I couldn't cap my blocked mine stairs yet; I'll turn them next trip (still too little ${stillNames()})`);
-      }
-      level += 1;
-      arms = freshArms();
-      report(`My mine's tunnels here are done; digging the stairs ${LEVEL_STEP} steps deeper.`);
-      const deeper = await digStairsTo(rec, hubStep(level));
-      if (!deeper.ok) {
-        if (deeper.reason !== "refused") return deeper;
-        // Blocked (water, lava, the sea, something built): back to the
-        // crossroad it came down from and new stairs from there, to the
-        // right, then the left; both blocked, one crossroad higher (owner)
-        const now = mineRecord() ?? rec;
-        const turned = await turnStairs(now, level - 1, dirAt(dir, now.stairs, now.turns), deeper.detail);
-        if (turned) continue;
-        // Blocked every way from every crossroad (and remembered, review:
-        // it went back down to the flood every 15 minutes), or a cap it
-        // couldn't put in yet (tried again next trip)
-        stairsBlockedUntil = Date.now() + STAIRS_RETRY_MS;
-        const left = nextTurn(now.direction, now.turns, now.tried, level - 1, dirAt(dir, now.stairs, now.turns)) !== null;
-        await patchMine(() => ({ deepest: true, exhausted: !left }));
-        // Every way down blocked: side tunnels at the lowest level from now on (owner)
-        if (!left) {
-          report("Every way down from my mine's crossroads is blocked; I'll dig side tunnels off my lowest level instead.");
-          continue;
-        }
-        return fail("not_found", `I couldn't cap my blocked mine stairs yet (${deeper.detail}); I'll turn them next trip (still too little ${stillNames()})`);
-      }
-      const down = level;
-      await patchMine(() => ({ stairs: hubStep(down) + 1, level: down, arms: freshArms(), deepest: false }));
-      arm = nextArm(arms)!;
+    if (!job) {
+      // Every floor's sleeves done and every way down blocked: side tunnels
+      // off its lowest level's tunnels
+      const side = await digSideRoute(rec, rec.level);
+      if (side === "all_done") return fail("not_found", `my mine is dug out, with every way down blocked, and I still have too little ${stillNames()}`);
+      if (side === "no_tool") return fail("no_tool", "my pickaxe wore out in the mine");
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      await mineOresInSight(wants);
+      continue;
     }
+    const { level } = job;
+    const went = await toFloor(level);
+    if (!went.ok) return went;
+    if (job.do === "down") {
+      const stopped = await goDown(level);
+      if (stopped) return stopped;
+      continue;
+    }
+    if (level < rec.level && saidBack !== level) {
+      saidBack = level;
+      report(`Nothing more to dig further down: back on the ${floorName(level)} for its ${job.arm} tunnel.`);
+    }
+    const arm = job.arm;
+    let arms = armsAt(rec, level);
     // Down to where this tunnel ends now, then on a few blocks
     const hub = stepAt(start, dir, hubStep(level), rec.turns);
     const arrive = dirAt(dir, hubStep(level), rec.turns);
@@ -3805,7 +3791,7 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
         const r = await digPokesAt(base, way, k, arms[arm].dug);
         if (r === "no_tool") return fail("no_tool", "my pickaxe wore out in the mine");
         if (r === "stopped") return fail("aborted", "stopped");
-        arms = await patchArm(arm, (a) => armPokedAt(a, k));
+        arms = await patchArm(arm, (a) => armPokedAt(a, k), level);
         if (r === "hurt") return leaveHurt();
       }
       if (pokesTodo(arms[arm]).length === 0) chatter(`My ${arm} tunnel's pokeholes are dug; on with the next one.`, "mining");
@@ -3836,7 +3822,7 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
       }
       if (!atHub.ok) return there;
       console.log(`Mine: can't get to the end of my ${arm} tunnel (${there.detail}); it's done.`);
-      arms = await patchArm(arm, (a) => ({ ...a, blocked: true }));
+      arms = await patchArm(arm, (a) => ({ ...a, blocked: true }), level);
       continue;
     }
     const length = Math.min(CHUNK, ARM_LENGTH - arms[arm].dug);
@@ -3845,7 +3831,7 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
     // What it dug is written down however it ended (stopped, its pickaxe
     // worn out, water ahead): what's dug but not recorded looks like a cave
     const reached = arms[arm].dug + (dug ? length : tunnelColumns());
-    arms = await patchArm(arm, (a) => armDugTo(a, reached));
+    arms = await patchArm(arm, (a) => armDugTo(a, reached), level);
     if (stop === "no_tool") return fail("no_tool", "my pickaxe wore out in the mine");
     if (isCommandCancelled()) return fail("aborted", "stopped");
     // Nothing to build a floor or a plug with: more blocks fetched, then
@@ -3870,13 +3856,7 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
       stretchFails.delete(failed);
     }
     // Its pokeholes wait for the whole sleeve (owner, 2026-11-28)
-    if (!dug) arms = await patchArm(arm, (a) => armAfterStretch(a, a.dug, true));
-    // A tunnel stopped by water, lava or something built: new stairs never
-    // turn that way from this hub (owner: they'd dig into the same water)
-    if (!dug && stop === "blocked") {
-      const h = String(hubStep(level));
-      await patchMine((now) => ({ tried: { ...now.tried, [h]: [...new Set([...(now.tried[h] ?? []), way])] } }));
-    }
+    if (!dug) arms = await patchArm(arm, (a) => armAfterStretch(a, a.dug, true), level);
     const what = stop === "cave" ? "a big cave (its way in plugged)" : stop === "drop" ? "a drop I couldn't build a floor over" : stop === "no_filler" ? "a hole I had nothing to fill" : stop === "dig_failed" || stop === "unloaded" ? `something I couldn't get past in ${STRETCH_TRIES} tries` : "water, lava or something it mustn't dig";
     const then = pokesTodo(arms[arm]).length > 0 ? "now its pokeholes, from the far end back" : "on with the next one";
     if (!dug) chatter(`My ${arm} tunnel ${level ? `${level + 1} levels down ` : ""}hit ${what}; ${then}.`, "mining");
@@ -4163,105 +4143,311 @@ async function digSideRoute(rec: MineRecord, level: number): Promise<"dug" | "sk
   return "dug";
 }
 
+// Every tunnel at a hub counted done (a floor it knows nothing about)
+const doneArms = (): Arms => ({ forward: { dug: ARM_LENGTH, blocked: true }, right: { dug: ARM_LENGTH, blocked: true }, left: { dug: ARM_LENGTH, blocked: true }, back: { dug: ARM_LENGTH, blocked: true } });
+
+type Ways = Pick<MineRecord, "start" | "direction" | "turns" | "tried" | "stairs" | "level" | "deepest">;
+
+/** What it digs next: a floor's sleeve, or the stairs down from a floor. */
+export type MineJob = { do: "sleeve"; level: number; arm: ArmName } | { do: "down"; level: number };
+
 /**
- * The next way for blocked stairs (owner): from the crossroad they came down
- * from, to the right of the way the stairs came in, then the left; with both
- * tried, the same one crossroad higher, and so on up. `fromLevel` is the hub
- * the blocked stairs left; `blocked` the way they went. Null when every way
- * from every hub is tried. Pure.
+ * What to dig next: on its lowest floor, each of the four sleeves (one that
+ * ended early is done: on with the next); then a way down from it, until a
+ * floor below is dug (and it's that floor's turn). All four sleeves done and
+ * all four ways down blocked: the same on the floor above, and so on up.
+ * Null when every floor is done. `capWaits`: a blocked way that couldn't be
+ * closed off yet is left for now. Pure.
  */
-export function nextTurn(dir: DirectionType, turns: Turn[], tried: Record<string, DirectionType[]>, fromLevel: number, blocked: DirectionType): { level: number; dir: DirectionType; out: DirectionType } | null {
-  for (let L = fromLevel; L >= 0; L--) {
-    const h = hubStep(L);
-    const arrive = dirAt(dir, h, turns);
-    // The way it went down from this hub: blocked (the deepest), or the way to the blocked one
-    const out = L === fromLevel ? blocked : dirAt(dir, h + 1, turns);
-    const done = new Set([...(tried[String(h)] ?? []), out]);
-    const pick = [RIGHT[arrive], LEFT[arrive]].find((d) => !done.has(d));
-    if (pick) return { level: L, dir: pick, out };
+export function nextJob(rec: MineRecord, capWaits = false): MineJob | null {
+  for (let level = rec.level; level >= 0; level--) {
+    const arm = nextArm(armsAt(rec, level));
+    if (arm) return { do: "sleeve", level, arm };
+    if (wayDownLeft(rec, level, capWaits)) return { do: "down", level };
   }
   return null;
 }
 
-// Every tunnel at a hub counted done: the stairs go on down from it at once
-const doneArms = (): Arms => ({ forward: { dug: ARM_LENGTH, blocked: true }, right: { dug: ARM_LENGTH, blocked: true }, left: { dug: ARM_LENGTH, blocked: true }, back: { dug: ARM_LENGTH, blocked: true } });
-
-/** What a turn changes in the mine record. */
-export type TurnPlan = { level: number; dir: DirectionType; out: DirectionType; hubAt: number; stairs: number; turns: Turn[]; tried: Record<string, DirectionType[]> };
-
-/**
- * The record after turning blocked stairs (owner's rule, `nextTurn`): the
- * stairs end at that hub, the new way recorded from it, what was tried
- * there kept (and forgotten for hubs below it, which move). Null when every
- * way is tried. Pure.
- */
-export function planTurn(rec: { direction: DirectionType; turns: Turn[]; tried: Record<string, DirectionType[]> }, fromLevel: number, blocked: DirectionType): TurnPlan | null {
-  const next = nextTurn(rec.direction, rec.turns, rec.tried, fromLevel, blocked);
-  if (!next) return null;
-  const h = hubStep(next.level);
-  const tried: Record<string, DirectionType[]> = {};
-  for (const [k, v] of Object.entries(rec.tried)) if (Number(k) < h) tried[k] = v;
-  tried[String(h)] = [...new Set([...(rec.tried[String(h)] ?? []), next.out, next.dir])];
-  return { ...next, hubAt: h, stairs: h + 1, turns: rec.turns.filter((t) => t.at < h).concat({ at: h, dir: next.dir }), tried };
+/** The four ways down from a floor, in the order they're tried. Pure. */
+export function waysDown(rec: Ways, level: number): DirectionType[] {
+  const arrive = dirAt(rec.direction, hubStep(level), rec.turns);
+  return ARMS.map((a) => armDirection(a, arrive));
 }
 
 /**
- * Turns its blocked stairs (owner): the old way down from the hub capped,
- * the record moved to the new stairs. True when it turned; false when every
- * way is tried, or the cap couldn't go in yet (tried again next trip: a
- * turn with an open hole down to the flood is no turn).
+ * The turns of its stairs with the next flight going `way` from a floor. Back
+ * is under the stairs it came down by: two flat steps to the right first,
+ * then down beside them, a wall between. Pure.
  */
-async function turnStairs(rec: MineRecord, fromLevel: number, blocked: DirectionType, why: string): Promise<boolean> {
-  const plan = planTurn(rec, fromLevel, blocked);
-  if (!plan) return false;
-  const hub = stepAt(rec.start, rec.direction, plan.hubAt, rec.turns);
-  const capped = await capTunnelFloor(hub, plan.out);
-  if (!capped.ok) {
-    console.log(`Mine: couldn't cap my old stairs going ${plan.out} at ${hub} (${capped.why}); turning next trip.`);
-    return false;
+export function turnsFor(rec: Ways, level: number, way: DirectionType): Turn[] {
+  const h = hubStep(level);
+  const above = rec.turns.filter((t) => t.at < h);
+  const arrive = dirAt(rec.direction, h, above);
+  if (way === arrive) return above;
+  if (way === armDirection("back", arrive)) return [...above, { at: h, dir: RIGHT[arrive] }, { at: h + FLAT_STEPS, dir: way }];
+  return [...above, { at: h, dir: way }];
+}
+
+/** The way its stairs go down from a floor now (dug, or turned to and not dug yet); null when none is started. Pure. */
+export function wayTaken(rec: Ways, level: number): DirectionType | null {
+  const h = hubStep(level);
+  if (level === rec.level && rec.stairs <= h + 1 && !rec.turns.some((t) => t.at === h)) return null;
+  return dirAt(rec.direction, h + FLAT_STEPS + 1, rec.turns);
+}
+
+/** The ways down from a floor not taken and not found blocked. Pure. */
+export function waysLeft(rec: Ways, level: number): DirectionType[] {
+  const taken = wayTaken(rec, level);
+  const tried = rec.tried[String(hubStep(level))] ?? [];
+  return waysDown(rec, level).filter((w) => w !== taken && !tried.includes(w));
+}
+
+/** True with something to do about the way down from a floor: one to dig or go on with, or a blocked one to close off. Pure. */
+export function wayDownLeft(rec: Ways, level: number, capWaits = false): boolean {
+  if (level === rec.level && rec.deepest) return !capWaits;
+  if (level === rec.level && wayTaken(rec, level) !== null) return true;
+  return deepEnough(rec, level) ? false : waysLeft(rec, level).length > 0;
+}
+
+/** As deep as it goes: no floor under this one (just over bedrock). */
+const deepEnough = (rec: Ways, level: number): boolean => level + 1 >= MAX_LEVELS || stepAt(rec.start, rec.direction, hubStep(level), rec.turns).y - LEVEL_STEP < MIN_HUB_Y;
+
+/**
+ * Its record with the way down from a floor given up: the stairs end at that
+ * floor, which is the lowest again, with its own sleeves as they are; that
+ * way is never taken again, and what's under that floor isn't its mine any
+ * more. Pure.
+ */
+export function withoutWay(rec: MineRecord, level: number, way: DirectionType): Partial<MineRecord> {
+  const h = hubStep(level);
+  const floorY = stepAt(rec.start, rec.direction, h, rec.turns).y - 1;
+  const upTo = <T,>(all: Record<string, T>, last: number): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([k]) => Number(k) <= last));
+  return {
+    stairs: h + 1,
+    level,
+    arms: armsAt(rec, level),
+    deepest: false,
+    exhausted: false,
+    turns: rec.turns.filter((t) => t.at < h),
+    tried: { ...upTo(rec.tried, h), [String(h)]: [...new Set([...(rec.tried[String(h)] ?? []), way])] },
+    floorArms: upTo(rec.floorArms, level - 1),
+    roomsDone: Math.min(rec.roomsDone, level),
+    cavePlugs: rec.cavePlugs.filter((p) => p.y >= floorY),
+    repairs: rec.repairs.filter((p) => p.y >= floorY),
+  };
+}
+
+/** The cells a flight down from a floor and the room at its end would take, from step `from` on. Pure. */
+export function flightCells(rec: Ways, level: number, way: DirectionType, from = hubStep(level) + 1): Vec3[] {
+  const turns = turnsFor(rec, level, way);
+  const end = hubStep(level + 1);
+  const out: Vec3[] = [];
+  for (let i = Math.max(from, hubStep(level) + 1); i <= end; i++) {
+    const s = stepAt(rec.start, rec.direction, i, turns);
+    for (let dy = 0; dy <= stepHeadroom(i, s.y); dy++) out.push(s.offset(0, dy, 0));
   }
-  const side = plan.dir === RIGHT[dirAt(rec.direction, plan.hubAt, rec.turns)] ? "right" : "left";
-  report(`My mine's stairs hit ${why}; I capped them off and I'm starting new stairs to the ${side} from the crossroad ${plan.level + 1} level${plan.level === 0 ? "" : "s"} down.`);
-  await patchMine((now) => ({
-    stairs: plan.stairs, level: plan.level, arms: doneArms(), deepest: false, turns: plan.turns, tried: plan.tried, exhausted: false,
-    seals: [...now.seals, ...capped.cells.map((c) => ({ x: c.x, y: c.y, z: c.z }))],
-    roomsDone: Math.min(now.roomsDone, plan.level),
-  }));
-  return true;
+  return [...out, ...roomSpace(rec.start, rec.direction, end + 1, level + 1, turns)];
 }
 
 /**
- * Caps the floor of the tunnel at `hub` going `way` (review): the old stairs
- * down that way took out its floor for 4 blocks; a block in each, placed
- * from the hub and then standing on the last one, cuts them off from the
- * tunnel. Never from below (it would wall itself in next to the water).
+ * What a planned flight (`cells`) would run into: water, lava or a cave
+ * (SMALL_POCKET air blocks or more; a small pocket is nothing), in it or
+ * against it; null when it's clear. Its own mine (`own`) is neither. What
+ * isn't loaded isn't known to be anything. Pure over `nameAt`.
  */
-async function capTunnelFloor(hub: Vec3, way: DirectionType): Promise<{ ok: boolean; cells: Vec3[]; why: string }> {
-  const cells = [1, 2, 3, 4].map((k) => hub.plus(STEP[way].scaled(k)).offset(0, -1, 0));
-  const solid = (c: Vec3): boolean => bot.blockAt(c)?.boundingBox === "block";
-  const at = await goToStep(hub);
-  if (!at.ok) {
-    // What's there, to see why (game test: "no path" to the crossroad twice)
-    const name = (p: Vec3): string => bot.blockAt(p)?.name ?? "?";
-    console.log(`Mine: crossroad ${hub}: feet ${name(hub)}, head ${name(hub.offset(0, 1, 0))}, floor ${name(hub.offset(0, -1, 0))}; I'm at ${bot.entity.position.floored()}.`);
-    return { ok: false, cells, why: `can't get to the crossroad: ${describeFailure(at)}` };
+export function flightMeets(cells: Vec3[], own: Set<string>, nameAt: (p: Pos) => string | null): "water" | "lava" | "a cave" | null {
+  const look = new Map<string, Vec3>();
+  for (const c of cells) for (const p of [c, ...SIX.map((d) => c.offset(d.x, d.y, d.z))]) if (!own.has(p.toString())) look.set(p.toString(), p);
+  const air: Pos[] = [];
+  for (const p of look.values()) {
+    const name = nameAt(p);
+    if (name === "lava") return "lava";
+    if (name === "water" || name === "bubble_column") return "water";
+    if (name === "air" || name === "cave_air") air.push(p);
   }
-  if (bot.entity.position.y < hub.y - 0.5) return { ok: false, cells, why: "I'm below the crossroad" };
-  const { placeBlockResult } = await import("../actions/blockPlacing");
-  for (let k = 0; k < cells.length; k++) {
-    if (isCommandCancelled()) return { ok: false, cells, why: "stopped" };
-    const c = cells[k]!;
-    if (!solid(c)) {
-      const filler = ["cobblestone", "cobbled_deepslate", "stone", "dirt"].find((n) => carried([n]) > 0);
-      if (!filler) return { ok: false, cells, why: "nothing to cap it with" };
-      await plannedInMine(() => placeBlockResult(filler, c.x, c.y, c.z, "side"));
-      if (!solid(c)) return { ok: false, cells, why: `the block at ${c} didn't go in` };
+  return airPockets(air, own, (p) => nameAt(p) ?? "stone").some((p) => p.big) ? "a cave" : null;
+}
+
+/** The live look along a planned flight (from its floor, so it's all loaded). */
+function lookAlong(rec: MineRecord, level: number, way: DirectionType, from?: number): ReturnType<typeof flightMeets> {
+  return flightMeets(flightCells(rec, level, way, from), ownCellsForRooms(rec), (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null);
+}
+
+/** "forward", "right", "left" or "back" for a way from a floor, as its stairs came in. */
+const wayName = (rec: Ways, level: number, way: DirectionType): ArmName => ARMS[waysDown(rec, level).indexOf(way)] ?? "forward";
+
+/** The first way down from a floor (as `rec` has it) that looks clear; the ones that don't are written down. Null (and said) when none is. */
+async function clearWay(rec: MineRecord, level: number): Promise<DirectionType | null> {
+  const h = String(hubStep(level));
+  for (const w of waysLeft(rec, level)) {
+    const meets = lookAlong(rec, level, w);
+    if (!meets) return w;
+    report(`Stairs going ${wayName(rec, level, w)} from the ${floorName(level)} would lead to ${meets}; looking another way.`);
+    await patchMine((now) => ({ tried: { ...now.tried, [h]: [...new Set([...(now.tried[h] ?? []), w])] } }));
+  }
+  report(`Every way down from the ${floorName(level)} is blocked.`);
+  return null;
+}
+
+/**
+ * The stairs down from a floor: the first of its four ways that looks clear,
+ * looked along before it's dug; one that turns out blocked is closed off and
+ * the next is tried. From a floor with others under it (all done): those are
+ * closed off first. Null when there's a new floor, or no way is left (its
+ * floor above is next); else why the trip ends.
+ */
+async function goDown(level: number): Promise<ActionResult | null> {
+  // Closed off first when it's dug down at all, else just never taken again
+  const giveUp = (way: DirectionType): Promise<void> =>
+    patchMine((now) => (now.stairs >= hubStep(level) + FLAT_STEPS + 1 ? { deepest: true } : withoutWay(now, level, way)));
+  for (;;) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    let rec = mineRecord();
+    if (!rec) return fail("not_found", "no mine yet");
+    const h = hubStep(level);
+    const taken = wayTaken(rec, level);
+    const used = rec.level > level;
+    // Looked along from its floor, so it's all loaded
+    const atHub = await goToStep(stepAt(rec.start, rec.direction, h, rec.turns));
+    if (!atHub.ok) return atHub;
+    // What's dug under this floor is closed off only for a clear way instead
+    if (used && taken !== null && (await clearWay({ ...rec, ...withoutWay(rec, level, taken) }, level)) === null) return null;
+    if (taken !== null && (rec.deepest || used)) {
+      const closed = await closeWay(rec, level);
+      if (!closed.ok) {
+        if (wasStopped(closed)) return closed;
+        // Left for now: its other floors are worked on meanwhile
+        stairsBlockedUntil = Date.now() + STAIRS_RETRY_MS;
+        if (!used) return null;
+        return fail("not_ready", `I can't close off my old stairs yet (${closed.detail})`);
+      }
+      report(`I closed off my stairs going ${wayName(rec, level, taken)} from the ${floorName(level)} (${used ? "everything down there is done" : "they're blocked"}).`);
+      await patchMine((now) => ({ ...withoutWay(now, level, taken), seals: [...now.seals, ...closed.value] }));
+      continue;
     }
-    // On to it, for the next (best effort: the next may be in reach from here)
-    if (k < cells.length - 1) await goTo(new pf.goals.GoalBlock(c.x, c.y + 1, c.z));
+    if (rec.deepest) {
+      // Blocked before its first step: nothing to close off
+      await patchMine((now) => withoutWay(now, level, waysDown(now, level)[0]!));
+      continue;
+    }
+    let way = taken;
+    if (way !== null) {
+      // Cut off on the way down: what's left of it looked along first
+      const meets = lookAlong(rec, level, way, rec.stairs);
+      if (meets) {
+        console.log(`Mine: the rest of my stairs going ${wayName(rec, level, way)} from the ${floorName(level)} leads to ${meets}.`);
+        await giveUp(way);
+        continue;
+      }
+    } else {
+      if (deepEnough(rec, level)) return null;
+      way = await clearWay(rec, level);
+      if (way === null) return null;
+      const to = way;
+      report(`Digging my stairs ${LEVEL_STEP} steps deeper, going ${wayName(rec, level, to)} from the ${floorName(level)}.`);
+      await patchMine((now) => ({ turns: turnsFor(now, level, to) }));
+      rec = mineRecord()!;
+      await clearTheWay(rec, level);
+    }
+    const key = `stairs ${level} ${way}`;
+    const before = rec.stairs;
+    const dug = await digStairsTo(rec, hubStep(level + 1));
+    if (dug.ok) {
+      stretchFails.delete(key);
+      await patchMine((now) => ({ stairs: hubStep(level + 1) + 1, level: level + 1, arms: freshArms(), deepest: false, floorArms: { ...now.floorArms, [String(level)]: armsAt(now, level) } }));
+      return null;
+    }
+    if (dug.reason !== "refused") {
+      // A walk or a dig that failed: again next time, a few times in a row
+      if (dug.reason !== "unreachable") return dug;
+      if ((mineRecord()?.stairs ?? 0) > before) stretchFails.delete(key);
+      const times = (stretchFails.get(key) ?? 0) + 1;
+      stretchFails.set(key, times);
+      if (times < STRETCH_TRIES) return dug;
+      stretchFails.delete(key);
+    }
+    console.log(`Mine: my stairs going ${wayName(rec, level, way)} from the ${floorName(level)} are blocked (${dug.detail}).`);
+    await giveUp(way);
   }
-  console.log(`Mine: capped the tunnel floor over my old stairs going ${way} from ${hub}.`);
-  return { ok: true, cells, why: "" };
+}
+
+/**
+ * The way its stairs go down from a floor closed off, standing on the last
+ * flat step: the whole first step down, floor to roof. The cells it filled.
+ */
+async function closeWay(rec: MineRecord, level: number): Promise<ActionResult<Pos[]>> {
+  const first = hubStep(level) + FLAT_STEPS + 1;
+  // Never dug that far: nothing to close
+  if (rec.stairs < first) return ok([]);
+  const step = stepAt(rec.start, rec.direction, first, rec.turns);
+  const cells = Array.from({ length: STAIR_HEADROOM + 1 }, (_, dy) => step.offset(0, dy, 0));
+  const solid = (c: Vec3): boolean => bot.blockAt(c)?.boundingBox === "block";
+  const todo = cells.filter((c) => !solid(c));
+  if (todo.length > 0) {
+    await stockStairsFillers(todo.length + STEP_SUPPORTS);
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    const at = await goToStep(stepAt(rec.start, rec.direction, first - 1, rec.turns));
+    if (!at.ok) return at;
+    if (bot.entity.position.y < step.y + 0.5) return fail("unreachable", "I'm below them");
+    const { breakBlock } = await import("../core/primitives");
+    const { ensureBlock } = await import("../actions/digging");
+    for (const c of todo) {
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      if (/torch/.test(bot.blockAt(c)?.name ?? "")) await breakBlock(c);
+      await plannedInMine(() => ensureBlock(c, () => false, CAVE_FILL));
+    }
+    const open = cells.filter((c) => !solid(c));
+    if (open.length > 0) return fail("refused", `${open.length} of ${cells.length} blocks didn't go in`);
+  }
+  console.log(`Mine: closed off my stairs at ${step}.`);
+  return ok(cells.map((c) => ({ x: c.x, y: c.y, z: c.z })));
+}
+
+/**
+ * Its furnace out of the way of stairs that turn through its spot, and put
+ * in the room's forward middle instead (furnitureSpot).
+ */
+async function clearTheWay(rec: MineRecord, level: number): Promise<void> {
+  const h = hubStep(level);
+  const hub = stepAt(rec.start, rec.direction, h, rec.turns);
+  const arrive = dirAt(rec.direction, h, rec.turns);
+  const flat = Array.from({ length: FLAT_STEPS }, (_, k) => stepAt(rec.start, rec.direction, h + 1 + k, rec.turns));
+  const { breakBlock } = await import("../core/primitives");
+  const { pickupNearbyItems } = await import("../actions/pickup");
+  const { saveCraftingTableLocation, saveFurnaceLocation } = await import("../managers/persistenceManager");
+  for (const c of flat) {
+    const name = bot.blockAt(c)?.name;
+    if ((name !== "furnace" && name !== "crafting_table") || isCommandCancelled()) continue;
+    if (!withinReach(c)) await goToStep(hub);
+    if (!(await breakBlock(c)).ok) continue;
+    await pickupNearbyItems(bot, 4);
+    const to = roomCell(hub, arrive, MOVED_CELL);
+    if (flat.some((f) => f.equals(to)) || bot.blockAt(to)?.boundingBox !== "empty") continue;
+    const { placeBlockResult } = await import("../actions/blockPlacing");
+    if (!(await plannedInMine(() => placeBlockResult(name, to.x, to.y, to.z, "bottom"))).ok) continue;
+    await (name === "crafting_table" ? saveCraftingTableLocation(to, currentDimension()) : saveFurnaceLocation(to, currentDimension()));
+    console.log(`Mine: moved the ${floorName(level)}'s ${name.replace(/_/g, " ")} to ${to}, out of my stairs' way.`);
+  }
+}
+
+// Steps of its stairs it walks at a time between floors
+const STAIR_LEG = 8;
+
+/** To a floor of its mine along its stairs, a few steps at a time (from up top, down them as ever). */
+async function toFloor(level: number): Promise<ActionResult> {
+  const rec = mineRecord();
+  if (!rec || !bot.entity) return fail("not_found", "no mine yet");
+  const to = hubStep(level);
+  const here = floorAtHeight(rec, bot.entity.position.y);
+  if (upTop(rec) || here === level) return ok();
+  let i = here !== null ? hubStep(here) : nearestStairStep(bot.entity.position, rec.start, rec.direction, rec.stairs, rec.turns) ?? to;
+  for (;;) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    const there = await goToStep(stepAt(rec.start, rec.direction, i, rec.turns));
+    if (!there.ok) return there;
+    if (i === to) return ok();
+    i = i < to ? Math.min(to, i + STAIR_LEG) : Math.max(to, i - STAIR_LEG);
+  }
 }
 
 /**
