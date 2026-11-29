@@ -12,7 +12,7 @@ import { zodResponsesFunction } from "openai/helpers/zod";
 import { OPENAI_API_KEY } from "../config/env";
 import { overBudget, buildingPaced, recordCall } from "../planner/cost";
 import { buildOrder, DesignSchema, lookOver, MAX_HEIGHT, MIN_HEIGHT, MIN_SIDE, readDesign, type Design, type House } from "./design";
-import { billFor, cantHave, countPieces, type Bill, type RecipeOf, type Supplies } from "./materials";
+import { billFor, canGlaze, cantHave, countPieces, shortBy, type Bill, type RecipeOf, type Supplies } from "./materials";
 
 const MODEL = "gpt-6.1-terra";
 // A big house thought over takes minutes
@@ -79,6 +79,7 @@ export function briefText(b: Brief): string {
     `In stock (all the chests and the bag; what the bot needs for itself is left out already): ${list(b.supplies.stock)}.`,
     far.size > 0 ? `Of that, this much is deep in the mine, a long way to carry (use what's at home first): ${list(far)}.` : "",
     `More can be found near (about this many on top of the stock, each a trip: the fewer the better): ${list(b.supplies.finds)}. Nothing else can.`,
+    canGlaze(b.supplies) ? "" : "There's no glass, nor sand for it: no glass or glass_pane anywhere. Its windows are fences standing in the walls.",
     `Smelting: ${b.supplies.smelts} items in all at most (smooth_stone counts twice, glass and stone once each).`,
     `Wool of any colour does for the bed; "wool" in the lists is any colour.`,
     b.before.length > 0 ? `Already built, so make this one different: ${b.before.join("; ")}.` : "This is the bot's first house: its home until now is a small room dug into the ground.",
@@ -88,15 +89,29 @@ export function briefText(b: Brief): string {
     .join("\n\n");
 }
 
-/** Reads a design and checks all of it: the plan to build, or what's wrong with it. */
-export function checkDesign(design: Design, brief: Pick<Brief, "plot" | "supplies">, known: (block: string) => boolean, recipeOf: RecipeOf): { plan: Plan | null; problems: string[] } {
+// This few raw things short, a house is still built: what can't be had in
+// the end is changed or left out then
+const NEARLY = 16;
+
+/**
+ * Reads a design and checks all of it: the plan to build, or what's wrong
+ * with it; `nearly`, the plan when all that's wrong is a few things short.
+ */
+export function checkDesign(design: Design, brief: Pick<Brief, "plot" | "supplies">, known: (block: string) => boolean, recipeOf: RecipeOf): { plan: Plan | null; nearly?: Plan; problems: string[] } {
   const { house, problems } = readDesign(design, known);
   if (Math.max(design.width, design.depth) > brief.plot) problems.push(`it's ${design.width} by ${design.depth}; there's ground for ${brief.plot} by ${brief.plot} at most`);
   // Drawn wrong, anything else it's told would only confuse
   if (problems.length > 0) return { plan: null, problems };
   const bill = billFor(countPieces(house.cells.values()), recipeOf, brief.supplies.stock);
-  problems.push(...lookOver(house), ...cantHave(bill, brief.supplies));
-  return { plan: problems.length === 0 ? { design, house, order: buildOrder(house).order, bill } : null, problems };
+  const wrong = lookOver(house, canGlaze(brief.supplies));
+  const short = cantHave(bill, brief.supplies);
+  problems.push(...wrong, ...short);
+  if (wrong.length > 0) return { plan: null, problems };
+  const plan = { design, house, order: buildOrder(house).order, bill };
+  if (short.length === 0) return { plan, problems };
+  // (too much to smelt is never only a few things short)
+  const few = shortBy(bill, brief.supplies) <= NEARLY && [...bill.smelts.values()].reduce((a, b) => a + b, 0) <= brief.supplies.smelts;
+  return { plan: null, problems, ...(few ? { nearly: plan } : {}) };
 }
 
 const tool = zodResponsesFunction({ name: "submitHouse", description: "The whole house: its size, its key and its 3D matrix.", parameters: DesignSchema });
@@ -106,7 +121,8 @@ export const mayDesign = (): boolean => !overBudget() && !buildingPaced();
 
 /**
  * Asks for a house, and has what's wrong with it put right. Null when there's
- * none that can be built (what was wrong with the last one is logged).
+ * none that can be built, or nearly (what was wrong with the last one is
+ * logged).
  * `seen` is told each answer and what was found wrong with it.
  */
 export async function askForHouse(brief: Brief, known: (block: string) => boolean, recipeOf: RecipeOf, seen: (design: Design, problems: string[]) => void = () => {}): Promise<Plan | null> {
@@ -114,10 +130,11 @@ export async function askForHouse(brief: Brief, known: (block: string) => boolea
   let input: OpenAI.Responses.ResponseInput = [{ role: "user", content: briefText(brief) }];
   let previous: string | undefined;
   let first: Plan | null = null; // one that can be built, before the second look
+  let close: Plan | null = null; // the last one only a few things short
   for (let round = 1; round <= ROUNDS; round++) {
     if (!mayDesign()) {
       console.log("Architect: no money left for designs this month.");
-      return first;
+      return first ?? close;
     }
     const response = await openai.responses.create(
       {
@@ -135,14 +152,15 @@ export async function askForHouse(brief: Brief, known: (block: string) => boolea
     const call = response.output.find((o) => o.type === "function_call");
     if (!call || call.type !== "function_call") {
       console.log(`Architect: it answered without a house (${response.status ?? "?"}).`);
-      return first;
+      return first ?? close;
     }
     const parsed = DesignSchema.safeParse(JSON.parse(call.arguments));
     if (!parsed.success) {
       console.log(`Architect: the house didn't match the schema: ${parsed.error.message}`);
-      return first;
+      return first ?? close;
     }
-    const { plan, problems } = checkDesign(parsed.data, brief, known, recipeOf);
+    const { plan, nearly, problems } = checkDesign(parsed.data, brief, known, recipeOf);
+    close = nearly ?? close;
     seen(parsed.data, problems);
     if (plan && (first || round === ROUNDS)) return plan;
     previous = response.id;
@@ -154,5 +172,5 @@ export async function askForHouse(brief: Brief, known: (block: string) => boolea
     console.log(`Architect: round ${round}, "${parsed.data.name}" (${parsed.data.width} by ${parsed.data.depth}, ${parsed.data.height} high) has ${problems.length} thing(s) to put right:\n- ${problems.join("\n- ")}`);
     input = [{ type: "function_call_output", call_id: call.call_id, output: `It can't be built yet. Put these right and submit the whole house again (keep what's good about it):\n- ${problems.join("\n- ")}` }];
   }
-  return first;
+  return first ?? close;
 }

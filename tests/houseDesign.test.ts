@@ -189,3 +189,30 @@ test("the architect is told the size there's room for, the stock, what's far, wh
   for (const part of ["Biome: savanna", "plains (32 blocks off)", "7 to 14 each", "6000 cobbled_deepslate, 3000 cobblestone", "deep in the mine, a long way to carry (use what's at home first): 4500 cobbled_deepslate", "60 acacia_log, 5 poppy", "100 items", "Day 3: I dug.", "Old House: grey"]) expect(text).toContain(part);
   expect(A.ARCHITECT).toContain("BEAUTIFUL");
 });
+
+test("with no glass to be had, fences in the walls are its windows, and it's told so; with some, they aren't", () => {
+  const none = { stock: new Map([["cobblestone", 400], ["oak_log", 30], ["acacia_log", 30], ["coal", 5]]), finds: new Map([["wool", 3]]), smelts: 32 };
+  const sandy = { ...none, finds: new Map([["wool", 3], ["sand", 20]]) };
+  expect([M.canGlaze(none), M.canGlaze(sandy), M.canGlaze({ ...none, stock: new Map([["glass_pane", 8]]) }), M.canGlaze({ ...none, finds: new Map([["sand", 3]]) })]).toEqual([false, true, true, false]);
+  const fenced = hut(undefined, { key: [...KEY.filter((e) => e.symbol !== "g"), k("g", "oak_fence")] });
+  const check = (d: any, supplies: any): any => A.checkDesign(d, { plot: 10, supplies }, known, recipeOf);
+  expect(check(fenced, none).problems).toEqual([]);
+  expect(check(fenced, sandy).problems.join()).toContain("no windows");
+  const brief = (supplies: any): string => A.briefText({ biome: "savanna", nearBiomes: [], plot: 14, supplies, farStock: new Map(), history: [], before: [] });
+  expect(brief(none)).toContain("Its windows are fences");
+  expect(brief(sandy)).not.toContain("Its windows are fences");
+  // There's none at all: it's told to leave it out, not to use a few less
+  expect(check(hut(), none).problems.join()).toContain("there's none to be had at all: leave out everything made from it (glass, glass_pane)");
+});
+
+test("a house only a few things short can still be built, never one that's wrong, far short, or too much to smelt", () => {
+  const supplies = (cobblestone: number, over: object = {}): any => ({ stock: new Map([["cobblestone", cobblestone], ["oak_log", 30], ["acacia_log", 30], ["coal", 5]]), finds: new Map([["wool", 3], ["sand", 20]]), smelts: 32, ...over });
+  const check = (d: any, s: any): any => A.checkDesign(d, { plot: 10, supplies: s }, known, recipeOf);
+  const needs = check(hut(), supplies(0)).problems.join().match(/It takes (\d+) cobblestone/)![1];
+  const few = check(hut(), supplies(Number(needs) - 10));
+  expect([few.plan, few.nearly?.order.length > 100, few.problems.length]).toEqual([null, true, 1]);
+  expect(check(hut(), supplies(Number(needs) - 40)).nearly).toBeUndefined();
+  expect(check(hut(), supplies(Number(needs) - 10, { smelts: 0 })).nearly).toBeUndefined();
+  const dark = hut((l) => (l[1]![4] = "#.....#"));
+  expect(check(dark, supplies(Number(needs) - 10)).nearly).toBeUndefined();
+});

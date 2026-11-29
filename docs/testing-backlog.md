@@ -484,3 +484,6 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Finished: no scaffolding left in, on or round it; it can walk in by the door to the bed, the chests, the furnace and the table; its walks never dig into it; the next house waits 5 game days
 - [ ] A block someone put where a piece goes is never broken
 - [ ] House designs stop at 15% of the month's cap; plans and chat go on
+- [ ] "Building: ground for up to N by N; <biome>, near ..." names the biome it stands in and the ones round it; sand and clay up to 160 blocks off count, and it walks there for them ("going to the sand at ...")
+- [ ] With no glass and no sand to be had, the house has fences for windows; a last design only a few things short is built all the same
+- [ ] Ore in a stair step's floor: the hole is filled before it goes after what dropped. Standing in a hole in a step, it gets up on a block first, and its mining goes on

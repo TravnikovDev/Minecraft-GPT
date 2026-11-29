@@ -242,6 +242,31 @@ test("what can't be had is changed for the same shape in cobblestone or wood, or
   expect(out.cells.get("0,0,0").block).toBe("cobblestone");
 });
 
+test("its biome is told by its number when the block gives it no name; sand and clay are looked for further off than flowers", () => {
+  const was = [fake.blockAt, fake.findBlocks];
+  const id = registry.biomesByName.savanna.id;
+  const river = registry.biomesByName.river.id;
+  fake.blockAt = (p: any) => ({ ...was[0](p), biome: { name: "", id: p.x > 60 ? river : id } });
+  const at = (name: string, away: number): any => ({ id: registry.blocksByName[name].id, away });
+  const there = [...Array.from({ length: 40 }, () => at("sand", 134)), ...Array.from({ length: 6 }, () => at("poppy", 134))];
+  let asked: any[] = [];
+  fake.findBlocks = ({ matching, maxDistance }: any) => {
+    asked = typeof matching === "function" ? [] : there.filter((b) => [matching].flat().includes(b.id) && b.away <= maxDistance);
+    return asked.map((b, i) => new Vec3(1000 + i, b.id, 0));
+  };
+  fake.blockAt = (p: any) => (p.x >= 1000 ? { name: registry.blocks[p.y].name } : { ...was[0](p), biome: { name: "", id: p.x > 60 ? river : id } });
+  try {
+    const { biome, near } = B.biomesHere();
+    expect(biome).toBe("savanna");
+    expect(near.join()).toContain("river (");
+    const { finds } = real["building/supply"].suppliesNow().supplies;
+    expect(finds.get("sand")).toBe(24);
+    expect(finds.has("poppy")).toBe(false);
+  } finally {
+    [fake.blockAt, fake.findBlocks] = was as any;
+  }
+});
+
 // --- Building it ---
 
 test("from the ground to the finished house: load by load, then kept as its house, its walks keeping off it", async () => {

@@ -115,6 +115,18 @@ export function recipesOf(registry: Registry, wood: string): RecipeOf {
 /** What there is to build with: what it has (its own needs aside), what it can find, and how much it will smelt. */
 export type Supplies = { stock: Map<string, number>; finds: Map<string, number>; smelts: number };
 
+/** How many raw things a house's bill takes that can't be had. */
+export const shortBy = (bill: Bill, s: Supplies): number => [...bill.raw].reduce((sum, [item, n]) => sum + Math.max(0, n - (s.finds.get(item) ?? 0)), 0);
+
+// Sand for a few windows (6 glass are 16 panes)
+const SAND_FOR_WINDOWS = 6;
+
+/** True when there's glass for windows, or sand for it. */
+export function canGlaze(s: Supplies): boolean {
+  const all = (item: string): number => (s.stock.get(item) ?? 0) + (s.finds.get(item) ?? 0);
+  return all("glass") + all("sand") >= SAND_FOR_WINDOWS || all("glass_pane") >= SAND_FOR_WINDOWS;
+}
+
 /** What's wrong with a house's bill, in words: what can't be had, and too much for the furnace. */
 export function cantHave(bill: Bill, s: Supplies): string[] {
   const problems: string[] = [];
@@ -122,7 +134,11 @@ export function cantHave(bill: Bill, s: Supplies): string[] {
     const can = s.finds.get(item) ?? 0;
     if (n <= can) continue;
     const have = s.stock.get(item) ?? 0;
-    problems.push(`It takes ${have + n} ${item}: there are ${have}${can > 0 ? `, and about ${can} more can be found` : ", and none can be found near"}. Use ${n - can} less of it (and of what's made from it).`);
+    problems.push(
+      have + can === 0
+        ? `It takes ${n} ${item}, and there's none to be had at all: leave out everything made from it${item === "sand" ? " (glass, glass_pane)" : ""}.`
+        : `It takes ${have + n} ${item}: there are ${have}${can > 0 ? `, and about ${can} more can be found` : ", and none can be found near"}. Use ${n - can} less of it (and of what's made from it).`
+    );
   }
   const smelted = [...bill.smelts.values()].reduce((a, b) => a + b, 0);
   if (smelted > s.smelts) problems.push(`It takes ${smelted} smelts (${[...bill.smelts].map(([item, n]) => `${n} ${item}`).join(", ")}); ${s.smelts} at most.`);
