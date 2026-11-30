@@ -401,6 +401,8 @@ export async function searchForOre(s: OreSearch): Promise<number> {
     const kind = oreOf(name);
     return kind !== null && s.worth(kind) > 0 && catalog().bestToolFor(name!, pickaxe()) !== null;
   };
+  // (what its pickaxes can't mine isn't worth going back to yet)
+  const canMine = (kind: string): boolean => catalog().bestToolFor(`${kind}_ore`, pickaxe()) !== null;
   const note = (seen: Ore[]): Promise<void> => updateMemory({ oreSeen: rememberSpots(known(), seen, inView, (o) => left.has(key(o)), gameDay()) });
   // How far off it is, with what it's up counted too
   const awayFrom = (at: P3): number => flat(at, bot.entity.position) + UP_COST * Math.max(0, at.y - bot.entity.position.y - s.climb);
@@ -441,7 +443,7 @@ export async function searchForOre(s: OreSearch): Promise<number> {
       });
     const remembered: Choice[] = known()
       .filter((k) => !inView(k) && k.y <= s.highest && !leftAlone(k, day) && !been.has(key(k)))
-      .map((k) => ({ at: k, ores: null, away: awayFrom(k), value: Object.entries(k.ores).reduce((n, [kind, many]) => n + many * s.worth(kind), 0) }));
+      .map((k) => ({ at: k, ores: null, away: awayFrom(k), value: Object.entries(k.ores).reduce((n, [kind, many]) => n + (canMine(kind) ? many * s.worth(kind) : 0), 0) }));
     let choices = [...inSight, ...remembered].filter((c) => s.mayGo(c.at));
     let next = bestGoal(choices);
     // What's cut off from all the land round it (up on a cliff) is passed over
