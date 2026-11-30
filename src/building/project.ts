@@ -31,7 +31,7 @@ import { billFor, countPieces, suppliesAfter } from "./materials";
 import { kindOf, type Piece } from "./pieces";
 import { bestSite, biggestPlot, homeCentre, liveGround, SITE_RANGE } from "./site";
 import { bring, emptyIntoDepot, everything, gatherAll, haul, inDepot, recipes, suppliesNow, useDepot, worthHauling } from "./supply";
-import { depotStands, putUpDepot, takeDownDepot } from "./depot";
+import { COVER_BLOCKS, coverDepot, depotStands, putUpDepot, takeCoverDown, takeDownDepot } from "./depot";
 import { fillHoles, holesToFill } from "./holes";
 import { darkRound, lightRound, torchesRound } from "./lights";
 import { goHome, moveInto, resetHome, toMoveInto } from "./home";
@@ -799,6 +799,7 @@ async function buildOn(): Promise<number> {
   let placed = j.renewing ? await clearOld(j, houseNow(j).house, goOn) : 0;
   let on = -1;
   let inFurnace = false; // something it's short of is being smelted
+  let covered = false; // its store, this shift
   while (goOn()) {
     const now = job();
     if (!now) return ground.moved + placed;
@@ -851,6 +852,9 @@ async function buildOn(): Promise<number> {
       const site = (): Promise<boolean> => goToHouse(now.site, house);
       if (now.depot && !depotStands(now.depot)) {
         console.log("Building: my store by the house is gone.");
+        // (what's left of its cover too)
+        await takeCoverDown(now.depot, goOn);
+        if (!goOn()) break;
         await saveJob({ depot: undefined });
         useDepot([]);
         continue;
@@ -868,12 +872,22 @@ async function buildOn(): Promise<number> {
         } else noDepotUntil = Date.now() + NO_DEPOT_MS;
         continue;
       }
+      if (on < 0 && now.depot && !covered) {
+        // Cobblestone round it before anything goes in it, if it has enough on
+        // it (else once it's filled), and what's gone of it again
+        const depot = now.depot;
+        const did = await coverDepot(depot, goOn, (cover) => saveJob({ depot: { ...depot, cover } }));
+        covered = !did.short;
+        placed += did.put;
+        if (!goOn()) break;
+        if (did.put > 0) continue;
+      }
       const missing = new Set(all);
       const rest = layers
         .slice(at.layer)
         .map((cells) => countPieces(cells.filter((k) => missing.has(k)).map((k) => house.cells.get(k)!)))
         .filter((layer) => layer.size > 0);
-      const extra = new Map([["cobblestone", 2 * SCAFFOLD]]);
+      const extra = new Map([["cobblestone", 2 * SCAFFOLD + (covered ? 0 : COVER_BLOCKS)]]);
       if (now.depot && at.layer !== hauledFor && rest[0] && !inDepot(rest[0], now.wood) && worthHauling(rest, extra, now.wood)) {
         gathering = true;
         if (!(await down(now.site, house))) break;

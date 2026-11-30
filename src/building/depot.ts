@@ -1,6 +1,7 @@
 // Path: src/building/depot.ts
 // Its store by a house it builds: two chests and a crafting table, on the
-// ground beside it. What many layers are made of is brought there together,
+// ground beside it, with cobblestone behind it, at its sides and over it,
+// for creepers (its front stays open). What many layers are made of is brought there together,
 // so they're crafted and built one after another with no trips between. Once
 // the house is finished, what's left goes home and the store is taken away.
 
@@ -23,7 +24,8 @@ import { groundCellAt, groundSpot, type GroundCell } from "../skills/lighting";
 import type { Box } from "./lights";
 import type { P3 } from "./pieces";
 
-export type Depot = { table: P3; chests: P3[] };
+/** `front`: the way it opens (away from the house); `cover`: the blocks it put round it. */
+export type Depot = { table: P3; chests: P3[]; front?: { x: number; z: number }; cover?: P3[] };
 
 // How far from its walls (it builds from right beside them), and how much
 // higher or lower than the house it may stand
@@ -41,14 +43,44 @@ const look = (x: number, y: number, z: number): GroundCell => {
 
 type Place = { row: P3[]; front: P3 };
 
+// What's put round it, and how high. Its roof is a block over the chests:
+// they don't open with one right on them
+const COVER = "cobblestone";
+const ROOF = 2;
+/** How many blocks go round it. */
+export const COVER_BLOCKS = 24;
+// With its cover it stands this far from the house at least: it builds from the ground between them
+const COVERED_FROM = 4;
+
+/**
+ * The cells round a store (its `row` of chests and table) that are closed:
+ * behind it with the corners, both its sides, and over it. From the bottom
+ * up, its roof last; nothing in front, nor right over the chests. Pure.
+ */
+export function coverCells(row: P3[], front: { x: number; z: number }): P3[] {
+  const [first, last] = [row[0]!, row[row.length - 1]!];
+  const along = { x: Math.sign(last.x - first.x), z: Math.sign(last.z - first.z) };
+  const cells: P3[] = [];
+  for (let up = 0; up <= ROOF; up++) {
+    for (let i = -1; i <= row.length; i++) cells.push({ x: first.x + along.x * i - front.x, y: first.y + up, z: first.z + along.z * i - front.z });
+    cells.push({ x: first.x - along.x, y: first.y + up, z: first.z - along.z }, { x: last.x + along.x, y: last.y + up, z: last.z + along.z });
+  }
+  return [...cells, ...row.map((p) => ({ ...p, y: p.y + ROOF }))];
+}
+
+/** True with room for all of it: open, and on the ground. */
+const roomForCover = (row: P3[], front: { x: number; z: number }): boolean =>
+  coverCells(row, front).every((p) => look(p.x, p.y, p.z)?.open && !isProtected(p) && !forbiddenAt(vec(p)) && (p.y > row[0]!.y || look(p.x, p.y - 1, p.z)?.ground));
+
 /**
  * Where it goes: three cells in a row along a wall, on level open ground,
- * with the same ground in front of them (away from the house). The nearest
- * to `from`, close to the walls first. Null when there's no such place.
+ * with the same ground in front of them (away from the house), and room for
+ * its cover (`covered`). The nearest to `from`, close to the walls first.
+ * Null when there's no such place.
  */
-export function depotPlace(h: Box, from: P3): Place | null {
+export function depotPlace(h: Box, from: P3, covered = false): Place | null {
   const free = (p: P3): boolean => !forbiddenAt(vec(p)) && !isProtected(p) && !isProtected({ ...p, y: p.y - 1 });
-  for (const out of FROM_WALLS) {
+  for (const out of FROM_WALLS.filter((n) => !covered || n >= COVERED_FROM)) {
     const places: Place[] = [];
     const along = (n: number, cell: (i: number) => { x: number; z: number }, front: { x: number; z: number }): void => {
       for (let i = 0; i + 2 < n; i++) {
@@ -60,6 +92,7 @@ export function depotPlace(h: Box, from: P3): Place | null {
         if (y === undefined || row.some((p) => p === null || p.y !== y || !free(p))) continue;
         const before = row.map((p) => ({ x: p!.x + front.x, y, z: p!.z + front.z }));
         if (before.some((p) => !look(p.x, p.y, p.z)?.open || !look(p.x, p.y + 1, p.z)?.open || !look(p.x, p.y - 1, p.z)?.ground)) continue;
+        if (covered && !roomForCover(row as P3[], front)) continue;
         places.push({ row: row as P3[], front: { x: front.x, y: 0, z: front.z } });
       }
     };
@@ -76,7 +109,8 @@ export function depotPlace(h: Box, from: P3): Place | null {
 
 /** Puts it up, with the two chests and the table it carries. Null when it couldn't (what it did put down stays its own). */
 export async function putUpDepot(h: Box): Promise<Depot | null> {
-  const place = depotPlace(h, bot.entity.position);
+  // (with no room for all of its cover anywhere, as much of it as goes)
+  const place = depotPlace(h, bot.entity.position, true) ?? depotPlace(h, bot.entity.position);
   if (!place) {
     console.log("Building: no level ground by the house for a store.");
     return null;
@@ -104,7 +138,70 @@ export async function putUpDepot(h: Box): Promise<Depot | null> {
     if (name === "chest" && block) await noteChest(block, "placed");
     if (name === "crafting_table") await saveCraftingTableLocation(p, currentDimension());
   }
-  return { table, chests };
+  return { table, chests, front: { x: front.x, z: front.z } };
+}
+
+/** In front of the middle of it: all of its cover is in reach from there. */
+const inFront = (d: Depot, front: { x: number; z: number }): pf.goals.Goal => {
+  const middle = d.chests[1] ?? d.table;
+  return new pf.goals.GoalBlock(middle.x + front.x, middle.y, middle.z + front.z);
+};
+
+/**
+ * Puts what's missing of its cover up, out of what it carries and what's in
+ * it. Natural ground that's there already does. `save`: keeps the blocks it
+ * put there, each as it goes up. `short`: there weren't enough blocks.
+ */
+export async function coverDepot(d: Depot, goOn: () => boolean, save: (cover: P3[]) => Promise<void>): Promise<{ put: number; short: boolean }> {
+  const { front } = d;
+  if (!front) return { put: 0, short: false };
+  const open = (p: P3): boolean => {
+    const b = knownBlock(vec(p));
+    return b !== null && b.boundingBox === "empty" && !/^(water|lava|bubble_column)$/.test(b.name);
+  };
+  const todo = coverCells([...d.chests, d.table], front).filter(open);
+  if (todo.length === 0) return { put: 0, short: false };
+  if (carried(COVER) < todo.length) await fromDepot(d.chests, COVER, todo.length - carried(COVER));
+  if (carried(COVER) < todo.length || !goOn()) return { put: 0, short: true };
+  const there = await overGround(() => goTo(inFront(d, front)));
+  if (!there.ok) {
+    console.log(`Building: couldn't get to my store to cover it (${describeFailure(there)}).`);
+    return { put: 0, short: false };
+  }
+  const cover = [...(d.cover ?? [])];
+  let put = 0;
+  for (const p of todo) {
+    if (!goOn()) break;
+    // (a plant or a torch there)
+    const now = knownBlock(vec(p));
+    if (now && !/air$/.test(now.name)) await breakBlock(vec(p), { allowWithoutHarvest: true });
+    const done = await placeBlockAt(COVER, vec(p));
+    if (!done.ok) {
+      console.log(`Building: ${COVER} of my store's cover at ${vec(p)} isn't in: ${describeFailure(done)}.`);
+      continue;
+    }
+    put++;
+    if (!cover.some((c) => vec(c).equals(vec(p)))) cover.push(p);
+    await save([...cover]);
+  }
+  console.log(`Building: ${put} of ${todo.length} blocks of cobblestone up round my store.`);
+  return { put, short: false };
+}
+
+/** Takes its cover away, from the top: only the blocks it put there. True when all of them are gone. */
+export async function takeCoverDown(d: Depot, goOn: () => boolean): Promise<boolean> {
+  const up = (): P3[] => (d.cover ?? []).filter((p) => knownBlock(vec(p))?.name === COVER).sort((a, b) => b.y - a.y);
+  if (!d.front || up().length === 0) return true;
+  await overGround(() => goTo(inFront(d, d.front!)));
+  for (const p of up()) {
+    if (!goOn()) return false;
+    const done = await breakBlock(vec(p), { allowWithoutHarvest: true });
+    if (done.ok || !goOn()) continue;
+    // Out of reach from there
+    if ((await overGround(() => goTo(new pf.goals.GoalNear(p.x, d.table.y, p.z, 2)))).ok) await breakBlock(vec(p), { allowWithoutHarvest: true });
+  }
+  if (goOn()) await pickupNearbyItems(bot, 8);
+  return up().length === 0;
 }
 
 /** True when its chests still stand, as far as can be seen. */
@@ -162,5 +259,6 @@ export async function takeDownDepot(d: Depot, goOn: () => boolean, toSite: () =>
     if (there.ok) await breakBlock(vec(p), { allowWithoutHarvest: true });
   }
   await pickupNearbyItems(bot, 8);
-  return d.chests.every((p) => !chestAt(p)) && knownBlock(vec(d.table))?.name !== "crafting_table";
+  const uncovered = await takeCoverDown(d, goOn);
+  return uncovered && d.chests.every((p) => !chestAt(p)) && knownBlock(vec(d.table))?.name !== "crafting_table";
 }
