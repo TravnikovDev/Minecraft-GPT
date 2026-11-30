@@ -47,7 +47,7 @@ async function throwFrom(level: number, what: Array<{ name: string; count: numbe
   const rec = mineRecord();
   const at = rec && what.length > 0 ? throwSpot(rec, level) : null;
   if (at) await goToRoom(level, at.stand);
-  return throwAway(what, at?.toward);
+  return throwAway(what, { toward: at?.toward });
 }
 
 /** One floor: what it has too much of thrown away, its bag into the chests there, another one if there's a place for it. How many things it put in chests. */

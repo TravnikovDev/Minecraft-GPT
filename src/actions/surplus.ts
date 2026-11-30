@@ -27,8 +27,12 @@ export function surplusCarried(keep: string[] = []): Array<{ name: string; count
 const WAYS = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
 const THROW = 5; // how far a thrown item can get
 
-/** Turns to where there's the most open space, so what it throws doesn't land at its feet (and back in its bag). */
-async function faceOpenSpace(): Promise<void> {
+/**
+ * Turns to where there's the most open space, so what it throws doesn't land
+ * at its feet (and back in its bag); of those, the way that leads off `from`
+ * (where it goes next).
+ */
+async function faceOpenSpace(from?: Vec3): Promise<void> {
   const feet = bot.entity.position.floored();
   const openFor = (d: Vec3): number => {
     for (let i = 1; i <= THROW; i++) {
@@ -37,16 +41,17 @@ async function faceOpenSpace(): Promise<void> {
     }
     return THROW;
   };
-  const best = [...WAYS].sort((a, b) => openFor(b) - openFor(a))[0]!;
+  const leadsOff = (d: Vec3): number => (from ? feet.minus(from).dot(d) : 0);
+  const best = [...WAYS].sort((a, b) => openFor(b) - openFor(a) || leadsOff(b) - leadsOff(a))[0]!;
   await lookAt(bot.entity.position.plus(best.scaled(THROW)).offset(0, 1.6, 0));
 }
 
-/** Throws these away, away from itself (or `toward` somewhere it won't come by). What really went. */
-export async function throwAway(what: Wanted[], toward?: Vec3): Promise<Array<{ name: string; count: number }>> {
+/** Throws these away, away from itself (`toward` somewhere it won't come by, or off `from`, where it goes next). What really went. */
+export async function throwAway(what: Wanted[], { toward, from }: { toward?: Vec3 | undefined; from?: Vec3 } = {}): Promise<Array<{ name: string; count: number }>> {
   const carried = (name: string): number => bot.inventory.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
   if (what.length === 0) return [];
   if (toward) await lookAt(toward);
-  else await faceOpenSpace();
+  else await faceOpenSpace(from);
   const thrown: Array<{ name: string; count: number }> = [];
   for (const { name, count } of what) {
     if (isCommandCancelled()) break;

@@ -21,6 +21,7 @@ import { workingTime } from "../core/daylight";
 import { isCommonTool, plainOnes } from "../core/commonTools";
 import { oddAndEnd, stockLimit, trimmed } from "../core/stockLimits";
 import { loadChests, type KnownChest } from "../core/session";
+import { getPlaces } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { inMyHouse } from "../building/myHouse";
 import { depositAt, homeChests, lookInChest, ownChest, slotsOf, slotsUsed, stackSize, storeItems, storedPlain, toStoreNow, withChest } from "../actions/storage";
@@ -210,12 +211,42 @@ async function putIn(id: string, name: string, count: number): Promise<number> {
   return (await depositAt(spotOf(id), (n) => n === name, { [name]: Math.max(0, carried(name) - count) })).stored;
 }
 
-// How far from its shelter's entrance it throws things away, and how far from its fields
-const AWAY = [10, 14];
+// How far from its shelter's entrance it throws things away, how far from
+// its fields, how far off its ways is far enough, and in how many
+// directions it looks
+const AWAY = [10, 14, 18];
 const FROM_FIELDS = 6;
+const OFF_THE_WAY = 10;
+const DIRECTIONS = 16;
 
-/** A spot out in the open, off to the side of its shelter and away from its fields, to throw things away at. */
-async function tossSpot(): Promise<Vec3 | null> {
+type Flat = { x: number; z: number };
+
+/** How far a spot is from the closest straight way from `from` to one of these. Pure. */
+export function offTheWays(spot: Flat, from: Flat, to: Flat[]): number {
+  return Math.min(
+    ...to.map((t) => {
+      const [dx, dz] = [t.x - from.x, t.z - from.z];
+      const along = Math.min(1, Math.max(0, ((spot.x - from.x) * dx + (spot.z - from.z) * dz) / (dx * dx + dz * dz || 1)));
+      return Math.hypot(spot.x - from.x - along * dx, spot.z - from.z - along * dz);
+    }),
+  );
+}
+
+/** Where it often walks from its shelter: its houses, its fields and its chests that are off home. */
+const goesTo = (fields: Flat[]): Flat[] => [
+  ...getPlaces("house")
+    .filter((h) => h.dimension === currentDimension())
+    .map((h) => ({ x: h.x + Number(h.details?.["width"] ?? 0) / 2, z: h.z + Number(h.details?.["depth"] ?? 0) / 2 })),
+  ...fields,
+  ...loadChests().filter((c) => c.dimension === currentDimension() && ownChest(c)),
+];
+
+/**
+ * A spot out in the open by its shelter (never over it) to throw things away
+ * at, and where its shelter's entrance is: away from its fields, and off the
+ * ways it walks, where it would pick it all up again as it goes by.
+ */
+async function tossSpot(): Promise<{ spot: Vec3; entrance: Vec3 } | null> {
   const { shelterEntrance } = await import("../actions/building");
   const { myFarms } = await import("./farm");
   const top = shelterEntrance();
@@ -232,25 +263,33 @@ async function tossSpot(): Promise<Vec3 | null> {
     }
     return null;
   };
-  // To either side of where its stairs start, then behind it (never over the shelter itself)
+  const ways = goesTo(fields);
+  let best: { spot: Vec3; off: number } | null = null;
   for (const away of AWAY)
-    for (const way of [top.away.offset(top.away.z, 0, top.away.x), top.away.offset(-top.away.z, 0, -top.away.x), top.away]) {
-      const spot = ground(top.x + way.x * away, top.z + way.z * away);
-      if (spot && !nearField(spot) && !forbiddenAt(spot)) return spot;
+    for (let i = 0; i < DIRECTIONS; i++) {
+      const angle = (i * 2 * Math.PI) / DIRECTIONS;
+      const [dx, dz] = [Math.round(Math.cos(angle) * away), Math.round(Math.sin(angle) * away)];
+      if (dx * top.away.x + dz * top.away.z < 0) continue; // over the shelter
+      const off = Math.min(OFF_THE_WAY, offTheWays({ x: top.x + dx, z: top.z + dz }, top, ways));
+      if (best && off <= best.off) continue;
+      const spot = ground(top.x + dx, top.z + dz);
+      if (spot && !nearField(spot) && !forbiddenAt(spot)) best = { spot, off };
     }
-  return null;
+  return best && { spot: best.spot, entrance: new Vec3(top.x, top.y, top.z) };
 }
 
 /** Takes these outside, throws them away and comes back in. What really went. */
 async function throwOutside(what: Array<{ name: string; count: number }>): Promise<Array<{ name: string; count: number }>> {
-  const spot = await tossSpot();
-  if (!spot) {
+  const at = await tossSpot();
+  if (!at) {
     console.log("Chests: no good spot outside to throw things away at.");
     return [];
   }
-  const there = await goTo(new pf.goals.GoalNear(spot.x, spot.y, spot.z, 1));
+  const there = await goTo(new pf.goals.GoalNear(at.spot.x, at.spot.y, at.spot.z, 1));
   if (!there.ok) return [];
-  const thrown = await throwAway(what);
+  console.log(`Chests: throwing things away at ${at.spot}.`);
+  // (it goes back by the entrance)
+  const thrown = await throwAway(what, { from: at.entrance });
   if (isCommandCancelled()) return thrown;
   const { enterShelter } = await import("../actions/building");
   await enterShelter();
