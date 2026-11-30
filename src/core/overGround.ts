@@ -15,10 +15,11 @@
 
 import { Vec3 } from "vec3";
 import { bot } from "./body";
+import { on } from "./events";
 import { diggingOnly, diggingWalks, inMinePassage, inOwnPassage, onlyHeldBy, protectedBy, setGroundRule, setStepRule } from "./movements";
 import { wasStopped, type ActionResult } from "./result";
 import { isOwnScaffold } from "./scaffold";
-import { cutOff, inACave, inAHole, placeBeyond, shutUnderground, underRock, type Look } from "./underRock";
+import { cutOff, DARK, inACave, inAHole, placeBeyond, shutUnderground, underRock, type Look } from "./underRock";
 
 // Broken in passing, as a player would
 const SOFT = /^([a-z_]+_leaves|short_grass|grass|tall_grass|fern|large_fern|dead_bush|vine)$/;
@@ -54,12 +55,45 @@ export function inACaveNow(): boolean {
   return inside.cave;
 }
 
+// Places opened up since their light was sent (ore it mined out of a
+// hillside): the server doesn't send it again for each block, so they stay
+// as dark as the rock that was there, and its drops in them were never got
+const MOST_OPENED = 5_000;
+const AIR = /^(cave_|void_)?air$/;
+const opened = new Set<string>();
+const cellKey = (p: P): string => `${p.x},${p.y},${p.z}`;
+on("block:changed", ({ position, from, to }) => {
+  if (!AIR.test(to) || AIR.test(from)) return;
+  if (opened.size >= MOST_OPENED) opened.clear();
+  opened.add(cellKey(position));
+});
+
+// A search asks about every place many times over: kept this long
+const CAVES_MS = 3_000;
+const caves = new Map<string, boolean>();
+let cavesFrom = 0;
+function caveAt(p: P, light: number | undefined): boolean {
+  if (light !== undefined && light >= DARK) return false;
+  if (Date.now() - cavesFrom > CAVES_MS) {
+    caves.clear();
+    cavesFrom = Date.now();
+  }
+  const k = cellKey(p);
+  let cave = caves.get(k);
+  if (cave === undefined) caves.set(k, (cave = inACave(p, undefined, light)));
+  return cave;
+}
+
 /**
  * Its walks keep out of caves from now on (`on` false: no longer), but for
- * what `but` lets in. In one already, it may go any way: that's how it gets out.
+ * what `but` lets in. In one already, it may go any way: that's how it gets
+ * out. (Solid blocks have no light of their own: what walks dig is for the
+ * rules above.)
  */
 export function keepOutside(name: string, on: boolean, but: (p: P) => boolean = () => false): void {
-  setStepRule(name, on && /overworld$/.test(String(bot.game?.dimension ?? "")) ? (b) => !inACave(b.position, undefined, b.skyLight) || but(b.position) || inACaveNow() : null);
+  const may = (b: { position: P; skyLight?: number; boundingBox?: string }): boolean =>
+    b.boundingBox === "block" || !caveAt(b.position, b.skyLight) || opened.has(cellKey(b.position)) || but(b.position) || inACaveNow();
+  setStepRule(name, on && /overworld$/.test(String(bot.game?.dimension ?? "")) ? may : null);
 }
 
 /** Runs `fn` with its walks digging no ground (walled in, its own way out still opens). What it breaks itself isn't a walk's. */

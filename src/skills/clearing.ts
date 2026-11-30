@@ -8,6 +8,7 @@
 
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
+import { rareNear, statesOf } from "../core/chunks";
 import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
@@ -58,8 +59,7 @@ export function treesNearHome(skip: Set<string> = new Set()): Vec3[] {
   const at = (p: Vec3) => bot.blockAt(p);
   const standing = new Set<string>();
   const checked = new Set<string>();
-  const logs = bot
-    .findBlocks({ point: centre, matching: (b) => catalog().isTreeLog(b.name), maxDistance: CLEAR_RADIUS, count: 400 })
+  const logs = rareNear(centre, CLEAR_RADIUS, statesOf(bot.registry.blocksArray.map((b) => b.name).filter((n) => catalog().isTreeLog(n))))
     .filter((p) => !skip.has(p.toString()) && !forbiddenAt(p));
   for (const p of logs) {
     if (checked.has(p.toString())) continue;

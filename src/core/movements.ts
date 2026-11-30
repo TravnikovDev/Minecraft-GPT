@@ -178,7 +178,7 @@ export async function placingOnly<T>(may: (p: { x: number; y: number; z: number 
 }
 
 // Where walks may go now, by who says so (none: as ever)
-type StepRule = (block: { position: { x: number; y: number; z: number }; skyLight?: number }) => boolean;
+type StepRule = (block: { position: { x: number; y: number; z: number }; skyLight?: number; boundingBox?: string }) => boolean;
 const stepRules = new Map<string, StepRule>();
 
 /** Its walks only go where `rule` allows from now on; null: no longer. */

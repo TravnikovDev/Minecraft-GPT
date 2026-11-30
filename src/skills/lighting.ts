@@ -10,6 +10,7 @@
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
+import { rareNear, statesOf } from "../core/chunks";
 import { goTo, knownBlock } from "../core/primitives";
 import { fail, ok, type ActionResult } from "../core/result";
 import { isCommandCancelled } from "../core/commandContext";
@@ -97,8 +98,8 @@ export function groundCellAt(x: number, y: number, z: number): GroundCell {
 
 /** Torches it can see around `center` (both kinds). */
 export function torchesAround(center: Vec3, range: number): P3[] {
-  const ids = ["torch", "wall_torch"].map((n) => bot.registry.blocksByName[n]?.id).filter((id): id is number => id !== undefined);
-  return bot.findBlocks({ matching: ids, point: center, maxDistance: range, count: 256 }).map((p) => ({ x: p.x, y: p.y, z: p.z }));
+  // (its chores ask this often: searching all the blocks there froze it for seconds)
+  return rareNear(center, range, statesOf(["torch", "wall_torch"])).map((p) => ({ x: p.x, y: p.y, z: p.z }));
 }
 
 type LightPlan = { inside: Array<{ cell: P3; side: string }>; outside: P3[]; unknown: number };

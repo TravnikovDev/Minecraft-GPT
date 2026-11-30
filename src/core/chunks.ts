@@ -50,6 +50,19 @@ export function statesIn(column: Column, cx: number, cz: number, states: Set<num
   return found;
 }
 
+/** The blocks of these states within `range` of `center`, nearest first, in one go: only for ones that are rare there. */
+export function rareNear(center: Cell, range: number, states: Set<number>): Vec3[] {
+  const from = new Vec3(center.x, center.y, center.z);
+  const found: Vec3[] = [];
+  for (let cx = Math.floor(center.x - range) >> 4; cx <= Math.floor(center.x + range) >> 4; cx++) {
+    for (let cz = Math.floor(center.z - range) >> 4; cz <= Math.floor(center.z + range) >> 4; cz++) {
+      const column = columnAt(cx, cz);
+      if (column) for (const { at } of statesIn(column, cx, cz, states, Math.floor(center.y - range), Math.ceil(center.y + range))) if (at.distanceTo(from) <= range) found.push(at);
+    }
+  }
+  return found.sort((a, b) => a.distanceTo(from) - b.distanceTo(from));
+}
+
 /** The blocks of these states in the loaded chunks within `chunks` of `around`; null once `goOn` says stop. */
 export async function findStates(around: Cell, chunks: number, states: Set<number>, goOn: () => boolean, from = -Infinity, to = Infinity): Promise<{ at: Vec3; state: number }[] | null> {
   const found: { at: Vec3; state: number }[] = [];

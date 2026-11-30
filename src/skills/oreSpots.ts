@@ -70,6 +70,8 @@ const SPOT_COST = 24;
 const UP_COST = 2;
 // This long at a spot with nothing to show for it, and it's left
 const SPOT_MS = 45_000;
+// A short walk there takes no longer than this, or there's no good way
+const SPOT_WALK_MS = 15_000;
 // Walks that fail: on the way to one spot, at it, and between the stops
 const WAY_FAILS = 2;
 const SPOT_FAILS = 3;
@@ -288,7 +290,7 @@ async function takeSpot(spot: Ore[], left: Set<string>, wants: (p: Vec3) => bool
         return block !== null && may(p) && !under(p) && reachableFromHere(block);
       });
     if (!here()) {
-      const there = await placingOnly((p) => p.y < top, () => goTo(new pf.goals.GoalNear(next.x, next.y, next.z, 2)));
+      const there = await placingOnly((p) => p.y < top, () => goTo(new pf.goals.GoalNear(next.x, next.y, next.z, 2), { timeoutMs: SPOT_WALK_MS }));
       if (wasStopped(there)) return;
       if (!here()) {
         drop(next);
