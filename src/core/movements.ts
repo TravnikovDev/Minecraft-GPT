@@ -389,6 +389,15 @@ export function safeMovements(bot: Bot): pf.Movements {
       return super.safeToBreak(...args);
     }
 
+    // Swimming, nothing is dug: the pathfinder only starts a dig while it
+    // stands on the ground, so it would swim against that block until it
+    // gave up (core/primitives cuts a ledge at the water's edge instead)
+    getNeighbors(...args: Parameters<pf.Movements["getNeighbors"]>): ReturnType<pf.Movements["getNeighbors"]> {
+      const moves = super.getNeighbors(...args);
+      const at = (dy: number) => this.getBlock(args[0] as never, 0, dy, 0) as unknown as { liquid?: boolean; physical?: boolean };
+      return at(0).liquid && !at(-1).physical ? moves.filter((m) => m.toBreak.length === 0) : moves;
+    }
+
     // Never through a doorway at a slant: the frame or the open door's leaf is
     // in the way, and it stood against it until it gave up. Straight in and out
     getMoveDiagonal(...args: Parameters<pf.Movements["getMoveDiagonal"]>): void {
