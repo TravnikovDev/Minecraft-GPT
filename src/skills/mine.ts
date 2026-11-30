@@ -3909,6 +3909,10 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
   }
   // The best tools it can have first, before it goes down (never from under ground)
   if ((minePlace(bot.entity.position)?.where ?? "out") === "out") {
+    // Too hurt to go down: known here, not after a walk to its shelter for it
+    // (food is looked at later: it takes meals along on the way)
+    const hurt = fitForTheMine(bot.health, MIN_FOOD_TO_GO_DOWN);
+    if (!hurt.ok) return hurt;
     await (await import("./gearUp")).toolsForTheMine();
     if (!isCommandCancelled()) await (await import("./homeChores")).lightForTheMine(wants.flatMap((w) => [w.item, ...w.counts]));
     if (isCommandCancelled()) return fail("aborted", "stopped");

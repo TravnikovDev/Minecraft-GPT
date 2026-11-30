@@ -168,11 +168,13 @@ export async function travelToResult(
       const side = failures === 0 ? 0 : (failures % 2 ? 1 : -1) * 0.5 * Math.ceil(failures / 2);
       const angle = Math.atan2(target.z - pos.z, target.x - pos.x) + side;
       const step = failures > 0 ? LEG_BLOCKS / 2 : LEG_BLOCKS;
+      const from = { x: pos.x, z: pos.z };
       const legX = Math.round(pos.x + Math.cos(angle) * step);
       const legZ = Math.round(pos.z + Math.sin(angle) * step);
       last = await goTo(new pf.goals.GoalNearXZ(legX, legZ, 3));
       if (last.ok) {
-        failures = 0;
+        // A leg that got it nowhere is no progress, or this could go on for good
+        failures = distXZ(bot.entity.position, from) < 1 ? failures + 1 : 0;
         continue;
       }
       if (wasStopped(last)) return last;
