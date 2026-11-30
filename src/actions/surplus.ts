@@ -2,13 +2,17 @@
 // Throwing away what it carries over its limits (core/stockLimits), where
 // it stands, instead of carrying it to a chest.
 
+import type { Item } from "prismarine-item";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
-import { knownBlock, lookAt } from "../core/primitives";
+import { catalog } from "../core/catalog";
+import { lootWorth } from "../core/lootWorth";
+import { knownBlock, lookAt, tossStack } from "../core/primitives";
 import { carriedSurplus } from "../core/stockLimits";
 import { isCommandCancelled } from "../core/commandContext";
 import { discard } from "./inventory";
-import { storedOwn, tally, type Wanted } from "./storage";
+import { tossing } from "./pickup";
+import { isKept, itemValue, storedOwn, tally, type Wanted } from "./storage";
 
 /** What it carries over its limits now, `keep` (what its job needs) aside. */
 export function surplusCarried(keep: string[] = []): Array<{ name: string; count: number }> {
@@ -50,6 +54,40 @@ export async function throwAway(what: Wanted[], toward?: Vec3): Promise<Array<{ 
     if (carried(name) < before) thrown.push({ name, count: before - carried(name) });
   }
   return thrown;
+}
+
+// Blocks to get about with: some always stay
+const TO_WALK_WITH = /^(cobblestone|cobbled_deepslate|dirt)$/;
+const WALK_BLOCKS = 32;
+
+/**
+ * The stack it can best do without, or null: never anything worth going back
+ * for, food, gear (but a tool it has a better one of), or its last blocks.
+ * The cheapest kind first, the smallest stack of it. Pure over the catalog.
+ */
+export function leastNeeded<T extends { name: string; count: number }>(items: T[]): T | null {
+  const c = catalog();
+  const blocks = items.filter((i) => TO_WALK_WITH.test(i.name)).reduce((n, i) => n + i.count, 0);
+  const outdone = (i: T): boolean => {
+    const kind = c.toolKind(i.name);
+    return kind !== null && items.some((o) => c.toolKind(o.name) === kind && c.toolTier(o.name) > c.toolTier(i.name));
+  };
+  const spare = (i: T): boolean =>
+    lootWorth({ [i.name]: 1 }) === 0 && itemValue(i.name) < 3 && (!isKept(i.name) || outdone(i)) && !(TO_WALK_WITH.test(i.name) && blocks - i.count < WALK_BLOCKS);
+  return items.filter(spare).sort((a, b) => itemValue(a.name) - itemValue(b.name) || a.count - b.count)[0] ?? null;
+}
+
+/** Throws away the stack it can best do without, away from `from` (what it's about to pick up). True when it went. */
+export async function throwLeastNeeded(from: Vec3): Promise<boolean> {
+  const stack = leastNeeded<Item>(bot.inventory.items());
+  if (!stack) return false;
+  const me = bot.entity.position;
+  const far = Math.hypot(me.x - from.x, me.z - from.z);
+  if (far < 0.5) await faceOpenSpace();
+  else await lookAt(me.offset(((me.x - from.x) / far) * THROW, 1.6, ((me.z - from.z) / far) * THROW));
+  const thrown = await tossing(() => tossStack(stack, stack.count));
+  if (thrown.ok) console.log(`Threw away ${stack.count} ${stack.name.replace(/_/g, " ")} to make room.`);
+  return thrown.ok;
 }
 
 /**
