@@ -23,7 +23,10 @@ import { downOrWet, edgeToward, isSwimming, wayAwayFrom } from "./edges";
 
 const CHECK_MS = 150;
 const DAY_RADIUS = 9;
-const NIGHT_RADIUS = 16;
+// (under SAFE_DISTANCE and a bit, where one it's dealing with stops counting)
+const NIGHT_RADIUS = 12;
+// Too hurt to fight one, it runs from further off
+const NIGHT_RADIUS_HURT = 16;
 const HIT_RANGE = 3.1;
 const SAFE_DISTANCE = 9;
 const HIT_COOLDOWN_MS = 650;
@@ -203,7 +206,7 @@ async function tick(): Promise<void> {
     finish("stepping aside for another reflex");
     return;
   }
-  const radius = isNight() ? NIGHT_RADIUS : DAY_RADIUS;
+  const radius = !isNight() ? DAY_RADIUS : (bot.health ?? 20) < RUN_WHEN_HEALTH_UNDER ? NIGHT_RADIUS_HURT : NIGHT_RADIUS;
   // Only a creeper it can see (or one right by it): through ground it can't
   // reach the bot, and going for it digs the bot out of its shelter
   const eyes = bot.entity.position.offset(0, 1.62, 0);
