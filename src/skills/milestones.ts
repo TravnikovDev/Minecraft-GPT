@@ -97,6 +97,10 @@ const FAR_HUNT = 150; // owner: animals scanned for 150 blocks round
 // to 80 blocks off while it starved for an hour at home; at 14 it never
 // went, as starving kept its health down). Starving, it goes whatever its health.
 const WALK_HEALTH = 8;
+// With nothing left to eat, a single animal is worth a walk this long
+const LONE_HUNT = 64;
+// Its health only comes back from this much food up
+const FOOD_TO_HEAL = 18;
 // Food points kept in its chests at home on top of what it carries (owner:
 // a reserve in the storages)
 export const STORE_RESERVE = 30;
@@ -264,12 +268,14 @@ export function huntCount(need: number): number {
  * Whether to walk out to the animals it knows of: by day, the nearest within
  * FAR_HUNT, two or more animals together there (`herd`) unless it's
  * starving (owner: not 100 blocks after one chicken), and fit enough for the walk (starving it goes anyway: hunger
- * takes its health down too). Pure.
+ * takes its health down too). With nothing to eat (`noFood`) one animal
+ * within LONE_HUNT will do; when it can't heal without a meal either
+ * (`cantHeal`), waiting for its health would be waiting for good. Pure.
  */
-export function walkToHerd(nearest: number | null, herd: number, health: number, starving: boolean): boolean {
+export function walkToHerd(nearest: number | null, herd: number, health: number, starving: boolean, noFood: boolean, cantHeal: boolean): boolean {
   if (nearest === null || nearest > FAR_HUNT) return false;
-  if (nearest > NEAR_HUNT && herd < 2 && !starving) return false;
-  return starving || health >= WALK_HEALTH;
+  if (nearest > (noFood ? LONE_HUNT : NEAR_HUNT) && herd < 2 && !starving) return false;
+  return starving || cantHeal || health >= WALK_HEALTH;
 }
 
 /** Out to the herd it knows of, hunting enough for its stock and reserve (leaving a pair of each kind). */
@@ -283,14 +289,16 @@ async function huntTheHerd(emergency: boolean, hunt: (args: Record<string, unkno
   const there = at ? game.filter((p) => bot.entities[p.id]?.position && bot.entities[p.id]!.position.distanceTo(at) <= 32) : [];
   const herd = there.length;
   const starving = emergency || (bot.food ?? 20) <= STARVING_FOOD;
+  const noFood = foodPoints() === 0 && !hasRawFood();
+  const cantHeal = noFood && (bot.food ?? 20) < FOOD_TO_HEAL;
   // None within 150 blocks (owner): a walk of up to 75 in one direction over
   // dry land to look, then the hunt there
-  if (!first && (starving || (bot.health ?? 20) >= WALK_HEALTH)) {
+  if (!first && (starving || cantHeal || (bot.health ?? 20) >= WALK_HEALTH)) {
     const { exploreFor, animalsInSight, ANIMAL_WALK } = await import("./explore");
     if (!(await exploreFor("animals", animalsInSight, 3, ANIMAL_WALK / 3))) return;
     return huntTheHerd(emergency, hunt);
   }
-  if (!walkToHerd(first?.distance ?? null, herd, bot.health ?? 20, starving)) {
+  if (!walkToHerd(first?.distance ?? null, herd, bot.health ?? 20, starving, noFood, cantHeal)) {
     if (first) console.log(`Food: not walking to the ${first.name} ${Math.round(first.distance)} blocks off (${herd} there, health ${Math.round(bot.health ?? 0)}).`);
     return;
   }

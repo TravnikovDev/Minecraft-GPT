@@ -31,6 +31,7 @@ import { foodPoints, hasBed, shelter, TIER, toolTier } from "./capabilities";
 import { Vec3 } from "vec3";
 import { fitForTheMine } from "./mine";
 import { HEALING, healingDue, healTask } from "./heal";
+import { keepNear } from "../actions/goToKnown";
 import { buildShelter, enterShelter, leaveShelter, shelterIntact } from "../actions/building";
 import { clearDemotions } from "./acquire";
 import { BUILD_PREFIX, buildingFirst, buildingTask, resetBuilding } from "../building/project";
@@ -282,6 +283,11 @@ async function cookAtNight(): Promise<void> {
   }
 }
 
+// Shut in for the night, its work there uses only the chests within this of
+// it: what's in one elsewhere is no reason to go out again before morning
+const ROOM_CHESTS = 16;
+const indoors = <T>(work: () => Promise<T>): Promise<T> => keepNear(ROOM_CHESTS, work);
+
 function nightTask(): TaskSpec {
   return {
     name: NIGHT_NAME,
@@ -364,7 +370,7 @@ function nightTask(): TaskSpec {
           const { storeItems } = await import("../actions/storage");
           const { toolTier, TIER } = await import("./capabilities");
           const { SEED_NAMES } = await import("./farm");
-          const stored = await storeItems("half", [], [...SEED_NAMES, ...(toolTier("pickaxe") < TIER.iron ? ["raw_iron"] : [])]);
+          const stored = await indoors(() => storeItems("half", [], [...SEED_NAMES, ...(toolTier("pickaxe") < TIER.iron ? ["raw_iron"] : [])]));
           const n = stored ? [...stored.stored.values()].reduce((a, b) => a + b, 0) : 0;
           if (n > 0) console.log(`Night: put ${n} things away in my chests.`);
         } catch (error) {
@@ -372,24 +378,24 @@ function nightTask(): TaskSpec {
         }
         // Food from its chests first (cooked, or raw to cook now), review
         try {
-          await (await import("./milestones")).foodFromChests();
+          await indoors((await import("./milestones")).foodFromChests);
         } catch (error) {
           console.log(`Night: food from my chests failed: ${(error as Error).message}`);
         }
-        await cookAtNight();
+        await indoors(cookAtNight);
         // Leather from the day's hunts: armour for the slots it has nothing in
         // (best effort: the night goes on whatever happens)
         try {
-          await (await import("./leatherArmor")).makeLeatherArmor();
+          await indoors((await import("./leatherArmor")).makeLeatherArmor);
         } catch (error) {
           console.log(`Night: leather armour failed: ${(error as Error).message}`);
         }
         // Indoor work: raw iron smelted in the furnace and made into an iron
         // pickaxe (owner: it stood at home all night doing nothing)
-        await smeltAtNight();
+        await indoors(smeltAtNight);
         // The workshop: its furnace loaded with the ores in its chests (owner)
         try {
-          await (await import("./workshop")).workshop();
+          await indoors((await import("./workshop")).workshop);
         } catch (error) {
           console.log(`Night: workshop failed: ${(error as Error).message}`);
         }
