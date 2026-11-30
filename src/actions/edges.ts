@@ -6,6 +6,7 @@
 import type { Entity } from "prismarine-entity";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
+import { inACave } from "../core/underRock";
 
 // A mob this close is fought wherever it stands
 const RIGHT_HERE = 3.5;
@@ -17,11 +18,11 @@ const MOST_STEP = 2;
 const LIQUID = /^(water|bubble_column|lava)$/;
 const isLiquidAt = (p: { x: number; y: number; z: number }): boolean => LIQUID.test(bot.blockAt(new Vec3(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)))?.name ?? "");
 
-/** True for a mob it doesn't go after: well below it, or in the water while it's on land (one right here is fought all the same). */
+/** True for a mob it doesn't go after: well below it, in the water while it's on land, or back in a cave while it's outside (one right here is fought all the same). */
 export function downOrWet(e: Entity): boolean {
   const me = bot.entity.position;
   if (typeof bot.blockAt !== "function" || e.position.distanceTo(me) <= RIGHT_HERE) return false;
-  return me.y - e.position.y > MOST_DOWN || (isLiquidAt(e.position) && !isLiquidAt(me));
+  return me.y - e.position.y > MOST_DOWN || (isLiquidAt(e.position) && !isLiquidAt(me)) || (inACave(e.position) && !inACave(me));
 }
 
 /** True when its next step towards `to` would take it over an edge, or into water or lava (swimming already, there's none). */

@@ -1,10 +1,11 @@
 // Path: src/skills/oreSpots.ts
 // Ore that shows outside, for its trips (coalTrip, oreTrip): hillsides,
 // cliffs and ravines show a lot of it, and it only has to be walked to. At
-// every stop it looks over all the land in view; the spot worth the most for
-// the walk comes first, and all of a spot that can be got at is taken. Only
-// ore is dug: its walks go over the ground (core/overGround), and dark caves
-// are left alone. What it sees and doesn't take is kept in its world's memory
+// every stop it looks over all the land in view. What's near comes first, the
+// nearest of it first, and all of a spot that can be got at is taken; then
+// the spot worth the most for the walk. On a long way it looks again every
+// so often, so it passes nothing by. Only ore is dug: its walks go over the
+// ground and keep out of dark caves (core/overGround). What it sees and doesn't take is kept in its world's memory
 // (`oreSeen`) and gone to later, at any distance a trip goes; what it
 // couldn't get at is left alone for a few days. It only ever knows of ore it
 // has seen.
@@ -17,12 +18,15 @@ import { breathe, columnAt, findStates, statesOf } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
 import { isProtected, liquidBehind, placingOnly } from "../core/movements";
+import { inACaveNow, keepOutside } from "../core/overGround";
 import { goTo } from "../core/primitives";
-import { wasStopped } from "../core/result";
+import { wasStopped, type ActionResult } from "../core/result";
+import { inACave } from "../core/underRock";
 import { travelToResult } from "../actions/movement";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { gameDay } from "../planner/diary";
 import type { MemoryType } from "../schemas/types";
+import { shelter } from "./capabilities";
 import { groundAt } from "./explore";
 import { openToSky } from "./surfaceOres";
 
@@ -55,6 +59,11 @@ const ONE_SPOT = 8;
 // A spot worth less than this isn't worth a walk (three blocks of coal), unless it's this near
 const WORTH_A_WALK = 3;
 const BESIDE = 32;
+// Everything this near comes before anything further off, so it's not passed
+// by now and come back for later
+const NEAR_FIRST = 64;
+// On its way further off, it looks round again each time it has come this far
+const LOOK_EVERY = 48;
 // Every spot costs some time, however near it is
 const SPOT_COST = 24;
 // Every block it's up, past what it climbs, costs as much as this many on the level
@@ -94,10 +103,12 @@ export function oreSpots<T extends P3>(ores: T[]): T[][] {
 /** Somewhere to go for ore: how much it's worth, and how far off it is. */
 export type Goal = { value: number; away: number };
 
-/** The best of these for the walk to it, or null. Pure. */
+/** The next of these to go to, or null: the nearest of what's near, else the best for the walk to it. Pure. */
 export function bestGoal<T extends Goal>(goals: T[]): T | null {
   const worth = (g: T): number => g.value / (g.away + SPOT_COST);
-  return goals.filter((g) => g.value > 0 && (g.value >= WORTH_A_WALK || g.away <= BESIDE)).sort((a, b) => worth(b) - worth(a))[0] ?? null;
+  const good = goals.filter((g) => g.value > 0 && (g.value >= WORTH_A_WALK || g.away <= BESIDE));
+  const near = good.filter((g) => g.away <= NEAR_FIRST).sort((a, b) => a.away - b.away);
+  return near[0] ?? good.sort((a, b) => worth(b) - worth(a))[0] ?? null;
 }
 
 /** How far over its home ore may be. */
@@ -305,6 +316,45 @@ async function takeSpot(spot: Ore[], left: Set<string>, wants: (p: Vec3) => bool
   if (goOn()) for (const k of todo.keys()) left.add(k);
 }
 
+// --- Out in the open --------------------------------------------------------------------
+
+// Round its home its own ways are no caves, whatever the light
+const ROUND_HOME = 32;
+
+/** Out of any cave, to the nearest place outside. */
+class Outside extends pf.goals.Goal {
+  override heuristic(): number {
+    return 0;
+  }
+  override isEnd(node: P3): boolean {
+    return !inACave(node);
+  }
+}
+
+/**
+ * Runs `fn` with its walks keeping out of dark caves, but for round its home:
+ * out of the one it's in first, if it's in one.
+ */
+export async function outside<T>(fn: () => Promise<T>): Promise<T> {
+  const home = shelter();
+  const atHome = (p: P3): boolean => home !== null && flat(p, home) <= ROUND_HOME;
+  keepOutside("outside", true, atHome);
+  try {
+    await outOfTheCave();
+    return await fn();
+  } finally {
+    keepOutside("outside", false);
+  }
+}
+
+/** In a cave away from home (a fight took it there, or a fall): out of it again, by the nearest way. */
+async function outOfTheCave(): Promise<void> {
+  const home = shelter();
+  if (!inACaveNow() || (home !== null && flat(bot.entity.position, home) <= ROUND_HOME)) return;
+  const out = await goTo(new Outside());
+  if (!wasStopped(out)) console.log(`Out in a cave at ${bot.entity.position.floored()}: ${out.ok ? "outside again" : "no way out found yet"}.`);
+}
+
 // --- A search -------------------------------------------------------------------------
 
 export type OreSearch = {
@@ -326,8 +376,9 @@ export type OreSearch = {
 };
 
 /**
- * Goes round for ore, the best spot first: one in view, one it remembers, or
- * on to the next stop. How many spots it went to. Run it in overGround.
+ * Goes round for ore: what's near first, then the best spot in view or
+ * remembered, else on to the next stop. How many spots it went to. Run it in
+ * overGround and outside.
  */
 export async function searchForOre(s: OreSearch): Promise<number> {
   const left = new Set<string>(); // taken, or not to be had this time
@@ -362,8 +413,17 @@ export async function searchForOre(s: OreSearch): Promise<number> {
     if (way !== "unknown") ways.set(key(o), way);
     return way === "no";
   };
+  // On its way to `to`, as far as it goes before it looks round again: "on"
+  // when it's not there yet, and nothing went wrong
+  const onTheWay = async (to: Flat, range: number): Promise<{ walked: ActionResult; on: boolean }> => {
+    const from = bot.entity.position.clone();
+    const far = (): boolean => flat(from, bot.entity.position) >= LOOK_EVERY;
+    const walked = await travelToResult(() => (s.goOn() && !far() ? { x: to.x, y: null, z: to.z } : null), { range, tries: WAY_FAILS });
+    return { walked, on: !walked.ok && !wasStopped(walked) && s.goOn() && far() };
+  };
   let spots = 0;
   for (let fails = 0; s.goOn() && !s.enough(); ) {
+    await outOfTheCave();
     const seen = await oreInView();
     if (!s.goOn()) break;
     await note(seen);
@@ -407,7 +467,8 @@ export async function searchForOre(s: OreSearch): Promise<number> {
       // Further off, seen or remembered: up to it first, then another look
       const { at: to, ores } = next;
       console.log(`${s.name}: to the ore I ${ores ? "can see" : "saw before"} at (${to.x}, ${to.y}, ${to.z}), ${Math.round(next.away)} blocks off.`);
-      const there = await travelToResult(() => (s.goOn() ? { x: to.x, y: null, z: to.z } : null), { range: IN_SIGHT, tries: WAY_FAILS });
+      const { walked: there, on } = await onTheWay(to, IN_SIGHT);
+      if (on) continue;
       if (wasStopped(there) || !s.goOn()) break;
       // (gone up to once: no going back and forth for it)
       const again = been.has(key(to));
@@ -424,7 +485,8 @@ export async function searchForOre(s: OreSearch): Promise<number> {
     }
     if (!stop || !s.mayGo(stop)) break;
     const to = stop;
-    const walked = await travelToResult(() => (s.goOn() ? { x: to.x, y: null, z: to.z } : null), { range: 8, tries: WAY_FAILS });
+    const { walked, on } = await onTheWay(to, 8);
+    if (on) continue;
     if (wasStopped(walked) || !s.goOn()) break;
     s.stopDone();
     if (!walked.ok && ++fails >= STOP_FAILS) break;

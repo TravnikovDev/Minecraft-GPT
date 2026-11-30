@@ -13,7 +13,7 @@ import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { gameDay } from "../planner/diary";
 import { shelter, TIER, toolTier } from "./capabilities";
 import { dimensionNow } from "./endgame/state";
-import { flat, OVER_HOME, searchForOre, stopsRound } from "./oreSpots";
+import { flat, OVER_HOME, outside, searchForOre, stopsRound } from "./oreSpots";
 
 // A trip brings at least this much when there's that much to be had
 const LEAST_COAL = 64;
@@ -66,7 +66,7 @@ export async function coalFromOutside(asked: number, byOwner = false): Promise<n
   const goOn = (): boolean => fit() && Date.now() < until;
   const stops = stopsRound(home, RING * (ring + 1), bot.entity.position);
   chatter("Off to look for coal outside.", "coal");
-  const spots = await overGround(() =>
+  const spots = await overGround(() => outside(() =>
     searchForOre({
       name: "Coal outside",
       worth: (kind) => (kind === "coal" ? 1 : 0),
@@ -78,7 +78,7 @@ export async function coalFromOutside(asked: number, byOwner = false): Promise<n
       climb: CLIMB,
       highest: home.y + OVER_HOME,
     })
-  );
+  ));
   console.log(`Coal outside: ${got()} coal from ${spots} spots (${asked} asked for, ring ${ring + 1}).`);
   // Cut short (stopped, hurt, night, a full bag) says nothing about the coal out there
   if (got() >= asked) await updateMemory({ coalOutside: { ring } });

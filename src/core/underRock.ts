@@ -25,6 +25,19 @@ export function underRock(p: Pos, at: (p: Vec3) => { name: string; boundingBox: 
   return rock >= ROCK_OVER;
 }
 
+// With less of the sky's light than this, mobs appear by day too
+const DARK = 8;
+
+/**
+ * True back in a cave: rock over `p` (its feet) and hardly any daylight. Its
+ * mouth, under an overhang or under trees is still outside. `light`: the
+ * sky's light there, if it's known already. Pure over `at`.
+ */
+export function inACave(p: Pos, at: (p: Vec3) => { name: string; boundingBox: string; skyLight?: number } | null = (c) => bot.blockAt(c), light?: number): boolean {
+  const sky = light ?? at(new Vec3(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)))?.skyLight;
+  return sky !== undefined && sky < DARK && underRock(p, at);
+}
+
 export type Look = { name: string; boundingBox: string } | null;
 const LIQUID = /^(water|lava|bubble_column)$/;
 const isOpen = (b: Look): boolean => b !== null && b.boundingBox === "empty" && !LIQUID.test(b.name);

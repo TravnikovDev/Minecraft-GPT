@@ -10,13 +10,15 @@
 //   ground beyond, and only that far; then it walks on as ever.
 // - Digging work says so (diggingWalks in core/movements).
 // - Its work up there runs in overGround: the same, with no way out of a hole.
+// - A walk far off, and running from a fight, keeps out of dark caves
+//   (keepOutside): a way through one is often shorter, and full of mobs.
 
 import { Vec3 } from "vec3";
 import { bot } from "./body";
-import { diggingOnly, diggingWalks, inMinePassage, inOwnPassage, onlyHeldBy, protectedBy, setGroundRule } from "./movements";
+import { diggingOnly, diggingWalks, inMinePassage, inOwnPassage, onlyHeldBy, protectedBy, setGroundRule, setStepRule } from "./movements";
 import { wasStopped, type ActionResult } from "./result";
 import { isOwnScaffold } from "./scaffold";
-import { cutOff, inAHole, placeBeyond, shutUnderground, underRock, type Look } from "./underRock";
+import { cutOff, inACave, inAHole, placeBeyond, shutUnderground, underRock, type Look } from "./underRock";
 
 // Broken in passing, as a player would
 const SOFT = /^([a-z_]+_leaves|short_grass|grass|tall_grass|fern|large_fern|dead_bush|vine)$/;
@@ -39,6 +41,26 @@ const soft = (p: P): boolean => {
   const at = new Vec3(p.x, p.y, p.z);
   return mayBreakOverGround(bot.blockAt(at)?.name ?? "", isOwnScaffold(at));
 };
+
+// Where it stands is looked at this often
+const CAVE_MS = 500;
+let inside: { when: number; cave: boolean } | null = null;
+/** True when it stands back in a cave itself. */
+export function inACaveNow(): boolean {
+  const p = bot.entity?.position;
+  if (!p || typeof bot.blockAt !== "function" || !/overworld$/.test(String(bot.game?.dimension ?? ""))) return false;
+  // (on a slab, a stair or a path its feet are inside that block)
+  if (!inside || Date.now() - inside.when > CAVE_MS) inside = { when: Date.now(), cave: inACave(p.offset(0, 0.5, 0)) };
+  return inside.cave;
+}
+
+/**
+ * Its walks keep out of caves from now on (`on` false: no longer), but for
+ * what `but` lets in. In one already, it may go any way: that's how it gets out.
+ */
+export function keepOutside(name: string, on: boolean, but: (p: P) => boolean = () => false): void {
+  setStepRule(name, on && /overworld$/.test(String(bot.game?.dimension ?? "")) ? (b) => !inACave(b.position, undefined, b.skyLight) || but(b.position) || inACaveNow() : null);
+}
 
 /** Runs `fn` with its walks digging no ground (walled in, its own way out still opens). What it breaks itself isn't a walk's. */
 export const overGround = <T>(fn: () => Promise<T>): Promise<T> => diggingOnly(soft, fn);
