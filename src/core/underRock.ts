@@ -26,7 +26,7 @@ export function underRock(p: Pos, at: (p: Vec3) => { name: string; boundingBox: 
 }
 
 // With less of the sky's light than this, mobs appear by day too
-const DARK = 8;
+export const DARK = 8;
 
 /**
  * True back in a cave: rock over `p` (its feet) and hardly any daylight. Its
