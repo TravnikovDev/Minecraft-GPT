@@ -21,6 +21,8 @@ import { pathing } from "../core/plugins";
 const MAX_FAILED_ATTEMPTS = 5;
 // Never a trip for a few logs: at least what 2 or 3 medium trees give
 const LEAST_LOGS = 15;
+// Told to look this far or more, it goes further when there's no tree
+const FAR_LOOK = 64;
 // Rounds of a tree's logs that are still up
 const ROUNDS = 3;
 // How far under a half-cut top the ground is looked for
@@ -69,6 +71,13 @@ export async function gatherWood(
     const wet = new Set<string>();
     let wetOk = false;
     const tree = treeCheck();
+    const wanted = (name: string): boolean => (only ? name === only : catalog().isTreeLog(name)); // nether stems too, never stripped logs in builds
+    // Not one it couldn't reach, nor one in an area it must keep out of
+    // Told to be a tree from here, before it walks to it
+    const mayCut = (block: Block): boolean =>
+      !unreachable.has(block.position.toString()) && (wetOk || !wet.has(block.position.toString())) && !forbiddenAt(block.position) && tree(block);
+    const { treeSearch } = await import("../skills/forest");
+    const further = treeSearch(Object.keys(bot.registry.blocksByName).filter(wanted), mayCut);
     console.log(`I currently have ${logsCount} logs.`);
 
     while (logsCount < targetLogs) {
@@ -94,10 +103,8 @@ export async function gatherWood(
       console.log(`Looking for wood blocks nearby... (${logsCount}/${targetLogs})`);
 
       const woodBlock = bot.findBlock({
-        matching: (block) => (only ? block.name === only : catalog().isTreeLog(block.name)), // nether stems too, never stripped logs in builds
-        // Not one it couldn't reach, nor one in an area it must keep out of
-        // Told to be a tree from here, before it walks to it
-        useExtraInfo: (block) => !unreachable.has(block.position.toString()) && (wetOk || !wet.has(block.position.toString())) && !forbiddenAt(block.position) && tree(block),
+        matching: (block) => wanted(block.name),
+        useExtraInfo: mayCut,
         maxDistance,
       });
 
@@ -109,7 +116,11 @@ export async function gatherWood(
       }
       if (!woodBlock) {
         console.log("No wood blocks found nearby.");
-        failedAttempts++;
+        const found = maxDistance >= FAR_LOOK ? await further() : null;
+        if (found === "there") continue;
+        // (nowhere left to look: wandering about won't find any either)
+        failedAttempts = found === "none" ? MAX_FAILED_ATTEMPTS : failedAttempts + 1;
+        if (found === "none") continue;
         await moveAway(50);
         continue;
       }
