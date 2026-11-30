@@ -52,6 +52,19 @@ function pickFrom(items: { name: string }[], foods: Record<string, { foodPoints?
   return options[0]?.name ?? null;
 }
 
+/** Eats what heals most of what it carries, now; false when there's none or it didn't. For a task that rests to heal. */
+export async function eatToHeal(): Promise<boolean> {
+  if (eating) return true;
+  const food = pickFood(bot.inventory.items(), (bot.registry.foodsByName ?? {}) as never, false, true);
+  if (!food) return false;
+  eating = true;
+  try {
+    return (await consumeItem(food)).ok;
+  } finally {
+    eating = false;
+  }
+}
+
 /** Called every couple of seconds: eats when hungry (or hurt), between the task's actions. */
 export async function eatWhenHungry(): Promise<void> {
   if (eating || !bot.entity || !(bot.health > 0) || bot.food >= 20) return;

@@ -10,6 +10,7 @@
 //   up again in the morning.
 // The owner's "stop" pauses all of it (the same quiet minute as the chores).
 
+import { note } from "../planner/diary";
 import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planner/diaryHooks";
 import { failureKey, goesOn, heldForMine, isWait, noteDone, noteFailure, noteProgress } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
@@ -19,6 +20,7 @@ import { bot, isOnline } from "../core/body";
 import { Bucket, cancelRunning, type TaskSpec, currentTask, dropPending, isGivenUp, onTaskEnd, onTaskStart, pendingTasks, propose } from "../core/arbiter";
 import { areChoresMuted } from "../core/chores";
 import { isCommandCancelled } from "../core/commandContext";
+import { on } from "../core/events";
 import { chatter, report } from "../core/narrator";
 import { setSheltered } from "../core/sheltered";
 import { describeFailure, fail } from "../core/result";
@@ -27,6 +29,7 @@ import { MILESTONES, milestoneHere, nextMilestone, noteReached, smeltIronAndMake
 import { foodPoints, hasBed, shelter, TIER, toolTier } from "./capabilities";
 import { Vec3 } from "vec3";
 import { fitForTheMine } from "./mine";
+import { healingDue, healTask } from "./heal";
 import { buildShelter, enterShelter, leaveShelter, shelterIntact } from "../actions/building";
 import { clearDemotions } from "./acquire";
 import { BUILD_PREFIX, buildingFirst, buildingTask, resetBuilding } from "../building/project";
@@ -301,7 +304,11 @@ function nightTask(): TaskSpec {
           hurry(bot, "dusk", false);
         }
         if (isCommandCancelled()) return;
-        if (inMyHouse(bot.entity.position)) return stayTheNight(() => !isNight(), await keepOnMe());
+        if (inMyHouse(bot.entity.position)) {
+          await stayTheNight(() => !isNight(), await keepOnMe());
+          if (!isCommandCancelled()) await note("Spent the night in my house.");
+          return;
+        }
       }
       // No shelter: dig one. A hole or a missing door: mend it as well as it
       // can, then in anyway (a door it can't make in the dark must never
@@ -404,12 +411,14 @@ function nightTask(): TaskSpec {
         // (not after it came back from the mine for bed: it stays, review)
         if (mineWorkTonight() && bedTonight !== (bot.time?.day ?? 0)) {
           const next = nextNightMilestone();
-          chatter(next && !UNDERGROUND.has(next.id) ? `Night: ${next.title}, in my shelter.` : "Night: carrying on in my mine.", "night");
+          const inside = next && !UNDERGROUND.has(next.id);
+          chatter(inside ? `Night: ${next.title}, in my shelter.` : "Night: carrying on in my mine.", "night");
+          await note(inside ? "Went home for the night, and worked on in my shelter." : "Went home for the night, then worked on in my mine.");
           return;
         }
         // Wait for the morning in bed: at dusk the bed says "not yet", so it
         // tries again every few seconds until it sleeps
-        const { execute: sleepInBed, sleepAt } = await import("../commands/Sleep");
+        const { goToBed: sleepInBed, sleepAt } = await import("../commands/Sleep");
         const { findNearestBed } = await import("../actions/placement");
         let lastTry = 0;
         while (isNight() && !isCommandCancelled()) {
@@ -426,7 +435,9 @@ function nightTask(): TaskSpec {
       } finally {
         setSheltered(false);
       }
-      if (!isCommandCancelled()) await leaveShelter();
+      if (isCommandCancelled()) return;
+      await note("Spent the night in my shelter.");
+      await leaveShelter();
     },
   };
 }
@@ -457,6 +468,7 @@ export async function considerNextStep(): Promise<void> {
     propose(nightTask());
     return;
   }
+  if (healIfHurt()) return;
   await backToMyHouse();
   if (busyWith(Bucket.Self)) return;
   // Between tasks, by day: what's lying about picked up first (owner: it cut
@@ -508,6 +520,15 @@ export async function considerNextStep(): Promise<void> {
   const next = nextMilestone(MILESTONES, isBlocked);
   if (next) propose(milestoneTask(next));
 }
+
+/** Too hurt to go on building: home to heal first. True when it's off to. */
+function healIfHurt(): boolean {
+  if (!healingDue() || !autonomyOn() || areChoresMuted() || busyWith(Bucket.Upkeep)) return false;
+  propose(healTask());
+  return true;
+}
+// (at the hit that does it: the next one may be a second away)
+on("bot:damaged", () => void healIfHurt());
 
 // How far round it looks for drops between tasks, and how often at most
 const PICKUP_RADIUS = 16;

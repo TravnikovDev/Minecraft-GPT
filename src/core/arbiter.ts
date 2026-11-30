@@ -104,6 +104,16 @@ export function currentTask(): { name: string; bucket: number; startedAt: number
     : null;
 }
 
+/** The running task (call it from there) now gives way to any new or waiting one of its bucket: it only waits. */
+export function giveWay(): void {
+  if (!running || running.spec.yields) return;
+  running.spec = { ...running.spec, yields: true };
+  void schedule();
+}
+
+/** Whether a new order from the owner would have to wait for the running task. */
+export const orderWaits = (): boolean => running !== null && !cutsIn({ name: "order", bucket: Bucket.Owner, run: async () => {} }, running.spec);
+
 /** Tasks waiting to run, most urgent first. */
 export function pendingTasks(): { name: string; bucket: number }[] {
   return ordered().map((e) => ({ name: e.spec.name, bucket: e.spec.bucket }));

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { wayDownTo } from "../core/overGround";
 import { goToPositionResult, LONG_TRIP_BLOCKS, travelToResult } from "../actions/movement";
 import { describeFailure, wasStopped } from "../core/result";
 import { bot } from "../core/body";
@@ -33,7 +34,7 @@ export async function execute(args: any) {
 
   // Short trips: one path search. Long trips: legs with progress updates.
   if (distance <= LONG_TRIP_BLOCKS) {
-    const result = await goToPositionResult(x, y, z);
+    const result = await wayDownTo({ x, y, z }, () => goToPositionResult(x, y, z));
     if (!result.ok && !wasStopped(result)) tellOwner(`I couldn't get to ${x}, ${y}, ${z}: ${describeFailure(result)}.`);
     return;
   }

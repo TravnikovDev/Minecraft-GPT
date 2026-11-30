@@ -82,6 +82,14 @@ const provoked = new Map<number, number>();
 const PROVOKED_MS = 15_000;
 let watchingHurts = false;
 
+// What hurts it up close is no further off than this
+const HURT_FROM = 4.5;
+
+// Where an enderman's data says it's after someone (its mouth is open then)
+const ENDERMAN_ANGRY = 17;
+/** True for an enderman that's known not to be after anyone. */
+const isCalm = (e: Entity): boolean => e.name === "enderman" && (e.metadata as unknown[] | undefined)?.[ENDERMAN_ANGRY] === false;
+
 /** Remembers the neutral mobs right by the bot when it gets hurt: they're the ones attacking. */
 function watchHurts(): void {
   if (watchingHurts) return;
@@ -89,11 +97,15 @@ function watchHurts(): void {
   on("bot:damaged", () => {
     if (!bot.entity) return;
     const now = Date.now();
-    for (const e of Object.values(bot.entities)) {
+    const close = Object.values(bot.entities).filter((e) => e !== bot.entity && e.name && e.position.distanceTo(bot.entity.position) < HURT_FROM);
+    for (const e of close) {
       // Any mob that leaves it alone now, spiders by day too (game test: a
       // spider in a cave bit it from 18 health to 0 and the reflex never
       // fought back: by day a spider only counted if it was on this list)
-      if (e.name && isNeutralNow(e.name, false) && e.position.distanceTo(bot.entity.position) < 4.5) provoked.set(e.id, now + PROVOKED_MS);
+      if (!isNeutralNow(e.name!, false)) continue;
+      // A calm enderman just stands there while something else does the hitting
+      if (isCalm(e) && close.some((o) => o !== e && isHostile(o) && !isCalm(o))) continue;
+      provoked.set(e.id, now + PROVOKED_MS);
     }
   });
 }
@@ -103,23 +115,10 @@ function watchHurts(): void {
  * with, a zombified piglin it walks past, an enderman: never first; architect
  * review, the reflex started wars in the Nether). Pure over its inputs.
  */
-export function mayAttackFirst(name: string, night: boolean, provokedNow: boolean, strong = true, dark = false): boolean {
-  // An enderman (40 health, hits for 7) only when it's strong enough to win
-  // (game test: at 11 health with a stone sword it fought one and died)
-  if (name === "enderman" && !strong) return false;
+export function mayAttackFirst(name: string, night: boolean, provokedNow: boolean, dark = false): boolean {
+  // (however hurt it is: an enderman that's after it is faster, so leaving it
+  // alone only means being hit without hitting back)
   return provokedNow || !isNeutralNow(name, night, dark);
-}
-
-/** Strong enough for an enderman: most of its health and an iron sword or better (tier 3). Pure. */
-export function strongEnough(health: number, swordTier: number): boolean {
-  return health >= 16 && swordTier >= 3;
-}
-
-/** The live check. */
-function strongNow(): boolean {
-  const c = catalog();
-  const sword = Math.max(-1, ...bot.inventory.items().filter((i) => c.toolKind(i.name) === "sword").map((i) => c.toolTier(i.name)));
-  return strongEnough(bot.health ?? 0, sword);
 }
 
 // Get entities sorted by priority (threat level and distance)
@@ -138,7 +137,7 @@ export function getPriorityTargets(range = 16): Entity[] {
       // Behind the rock (its tunnel's wall, a plugged cave) it can't get at
       // it: not a target (owner: in its mine, never mind zombies behind the walls)
       mobCanReachMe(entity) &&
-      mayAttackFirst(entity.name ?? "", night, (provoked.get(entity.id) ?? 0) > now, strongNow(), dark)
+      mayAttackFirst(entity.name ?? "", night, (provoked.get(entity.id) ?? 0) > now, dark)
   );
 
   // Sort by threat level (high to low) and then by distance (close to far)

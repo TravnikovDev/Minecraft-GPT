@@ -508,3 +508,11 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] "Building: ground for up to N by N; <biome>, near ..." names the biome it stands in and the ones round it; sand and clay count only within 64 blocks, and looking for them never freezes it
 - [ ] A row drawn longer than its width: the ground is levelled for it too
 - [ ] Ore in a stair step's floor: the hole is filled before it goes after what dropped. Standing in a hole in a step, it gets up on a block first, and its mining goes on
+- [ ] An enderman that hits it is fought at any health, with any weapon; one that's out of sight or teleported is waited for 2.5 seconds before it works on. The end of a fight says why ("all clear (the enderman is gone)")
+- [ ] At night a hit from a phantom (or a slime, a ghast) sends it home like any other mob's
+- [ ] Under 10 health while it builds: "I'm stopping the building and going home to heal", at the hit itself; it eats up to 16 health and builds on
+- [ ] Eating ends once the food is gone; one that didn't work is tried again at once ("Eating bread: not eaten (try 1 of 2), ... in hand")
+- [ ] No walk up on the ground digs it (home, trees, sheep, milestones, "come"): only leaves, plants and its own scaffolding. In a pit, only blocks within 5 of it. Called to someone shut in under ground, it may dig down to them; collecting blocks digs as before
+- [ ] From down in its mine, a trip to somewhere up top goes by the stairs, at any distance; with no way up it doesn't set off. A drop on a ledge up top: no ground broken under it
+- [ ] "go sleep": up its mine's stairs, home by the door, and in bed until morning; with monsters near, or woken, it tries again every 10 seconds; a new order ends it at once. The reply to an order says "now" unless it really has to wait
+- [ ] The diary says where it spent the night: its house, its shelter, or at work in its shelter or mine

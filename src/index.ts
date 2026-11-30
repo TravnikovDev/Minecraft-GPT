@@ -207,7 +207,7 @@ on("bot:damaged", ({ amount, health }) => {
   console.log(line);
   // Hurt by a mob (or its arrow) at night: work's over for the night, off
   // to its shelter (owner, 2026-11-28; core/daylight)
-  const attacker = bot.nearestEntity((e) => e !== bot.entity && e.position.distanceTo(bot.entity.position) < 10 && (e.name === "arrow" || catalog().isHostile(e.name ?? "")));
+  const attacker = bot.nearestEntity((e) => e !== bot.entity && e.position.distanceTo(bot.entity.position) < 10 && (e.name === "arrow" || catalog().attacksPlayers(e.name ?? "")));
   if (attacker && !daylight() && !attackedTonight()) {
     noteAttacked();
     console.log(`Attacked at night (${attacker.name}): off to my shelter for the rest of the night.`);

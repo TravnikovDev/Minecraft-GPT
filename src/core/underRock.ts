@@ -5,7 +5,7 @@
 
 import { Vec3 } from "vec3";
 import { bot } from "./body";
-import { isNatural } from "./movements";
+import { isNatural, isWoodenDoor } from "./movements";
 
 type Pos = { x: number; y: number; z: number };
 
@@ -24,7 +24,7 @@ export function underRock(p: Pos, at: (p: Vec3) => { name: string; boundingBox: 
   return rock >= ROCK_OVER;
 }
 
-type Look = { name: string; boundingBox: string } | null;
+export type Look = { name: string; boundingBox: string } | null;
 const LIQUID = /^(water|lava|bubble_column)$/;
 const isOpen = (b: Look): boolean => b !== null && b.boundingBox === "empty" && !LIQUID.test(b.name);
 
@@ -77,6 +77,42 @@ export function wayToOpenSky(from: Pos, at: (p: Vec3) => Look = (c) => bot.block
     edge = next;
   }
   return false;
+}
+
+// Fewer cells than this to walk to: it's in a hole (a pit, a crater)
+const HOLE_CELLS = 60;
+
+/**
+ * True in a hole: hardly anywhere to walk to from `from` (its feet), along
+ * open floors, a block up or down. Up on a pillar or in a tree there are
+ * ways down, so that's none; nor is water it can swim off in, or a
+ * room with a door. Pure over `at`.
+ */
+export function inAHole(from: Pos, at: (p: Vec3) => Look = (c) => bot.blockAt(c)): boolean {
+  const start = new Vec3(Math.floor(from.x), Math.floor(from.y), Math.floor(from.z));
+  const open = (c: Vec3): boolean => {
+    const b = at(c);
+    return b !== null && b.name !== "lava" && (b.boundingBox === "empty" || isWoodenDoor(b.name));
+  };
+  const seen = new Set<string>([start.toString()]);
+  const todo = [start];
+  for (let c = todo.pop(); c && seen.size < HOLE_CELLS; c = todo.pop()) {
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const beside = c.offset(dx, 0, dz);
+      // Over an edge with no floor close under it: not a hole
+      if (open(beside) && open(beside.offset(0, 1, 0))) {
+        if (open(beside.offset(0, -1, 0)) && open(beside.offset(0, -2, 0))) return false;
+        const to = open(beside.offset(0, -1, 0)) ? beside.offset(0, -1, 0) : beside;
+        if (!seen.has(to.toString())) todo.push(to);
+        seen.add(to.toString());
+      } else if (open(beside.offset(0, 1, 0)) && open(beside.offset(0, 2, 0)) && open(c.offset(0, 2, 0))) {
+        const to = beside.offset(0, 1, 0);
+        if (!seen.has(to.toString())) todo.push(to);
+        seen.add(to.toString());
+      }
+    }
+  }
+  return seen.size < HOLE_CELLS;
 }
 
 /** True for a place under ground with no way to just walk out from it. */

@@ -80,6 +80,15 @@ export async function execute(args: any): Promise<void> {
   const count = parsed.data.count ?? null;
   const what = mobType ? mobType.replace(/_/g, " ") : "animals"; // owner: never "game"
 
+  // The animals are up on the ground: up there by its mine's stairs first
+  const { downInMyMine, upFromTheMine } = await import("../skills/mine");
+  await upFromTheMine();
+  if (isCommandCancelled()) return;
+  if (downInMyMine(bot.entity.position)) {
+    tellOwner("I can't get up out of my mine to hunt.");
+    return;
+  }
+
   // 1. Look around and say what's there. None to take in sight, but the
   // server says some are about (up to 200 blocks): walk there until they are
   let found = lookForAnimals().filter((p) => p.distance <= maxDistance);

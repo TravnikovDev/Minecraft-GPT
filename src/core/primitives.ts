@@ -39,6 +39,10 @@ const DIG_SLACK_MS = 3_000; // on top of the dig's own time (bot.digTime), which
 const PLACE_TIMEOUT_MS = 5_000;
 const EQUIP_TIMEOUT_MS = 5_000;
 const CONSUME_TIMEOUT_MS = 5_000;
+// A meal takes 1.6 s; not over after this long, it's begun again, so often
+const EAT_MS = 2_500;
+const BITES = 2;
+const EATEN_WHEN_FULL = new Set(["potion", "milk_bucket", "enchanted_golden_apple", "golden_apple", "chorus_fruit", "honey_bottle", "suspicious_stew"]);
 const TOSS_TIMEOUT_MS = 3_000;
 // mineflayer gives up waiting for a crafting table's window after 20 s; waiting
 // longer than that lets its own timeout fire first, so no stale wait is left
@@ -818,15 +822,28 @@ export function carried(itemName: string): number {
 async function consumeItemNow(itemName: string): Promise<ActionResult> {
   const before = carried(itemName);
   if (before === 0) return fail("missing_items", `no ${itemName}`);
-  const equipped = await equipItem(itemName, "hand");
-  if (!equipped.ok) return equipped;
-  const done = await guarded(`eating ${itemName}`, () => bot.consume(), {
-    timeoutMs: CONSUME_TIMEOUT_MS,
-    onStop: () => bot.deactivateItem(),
-  });
-  if (!done.ok) return done;
-  if (!(await until(() => carried(itemName) < before, CONFIRM_MS))) return fail("refused", `still have the ${itemName}`);
-  return ok();
+  if (bot.food >= 20 && bot.game.gameMode !== "creative" && !EATEN_WHEN_FULL.has(itemName)) return fail("refused", "I'm not hungry");
+  // Not bot.consume(): it takes any update of the held slot (the server
+  // confirms it right after the food is taken in hand) for the end of the
+  // meal. A meal is over once the food is gone, and takes 1.6 seconds
+  const eaten = (): boolean => carried(itemName) < before;
+  for (let bite = 1; bite <= BITES; bite++) {
+    const equipped = await equipItem(itemName, "hand");
+    if (!equipped.ok) return equipped;
+    const done = await guarded(
+      `eating ${itemName}`,
+      async () => {
+        bot.activateItem();
+        await until(() => eaten() || bot.heldItem?.name !== itemName, EAT_MS);
+      },
+      { timeoutMs: CONSUME_TIMEOUT_MS, onStop: () => bot.deactivateItem() }
+    );
+    if (!done.ok) return done;
+    if (eaten() || (bot.heldItem?.name !== itemName && (await until(eaten, CONFIRM_MS)))) return ok();
+    console.log(`Eating ${itemName}: not eaten (try ${bite} of ${BITES}), ${bot.heldItem?.name ?? "nothing"} in hand.`);
+    bot.deactivateItem();
+  }
+  return fail("refused", `still have the ${itemName}`);
 }
 
 /** Throws `count` of the exact item stack `item` on the ground in front, and checks they left. */

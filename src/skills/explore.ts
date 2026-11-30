@@ -84,6 +84,9 @@ export function groundAt(x: number, z: number): Ground {
  */
 export async function exploreFor(what: string, found: () => boolean, legs = 3, leg = LEG): Promise<boolean> {
   if (found()) return true;
+  const { downInMyMine, upFromTheMine } = await import("./mine");
+  await upFromTheMine();
+  if (isCommandCancelled() || downInMyMine(bot.entity.position)) return false;
   const now = Date.now();
   const [name, dx, dz] = dryDirection(bot.entity.position, legs * leg, groundAt, (n) => tried.get(n) ?? 0);
   tried.set(name, now);

@@ -12,6 +12,7 @@ import { lessons } from "../planner/lessons";
 import { currentRole, describeRole } from "../roles/role";
 import { executeTool, tools } from "./toolManager";
 import { getCurrentCommandName, queueCommand, stopEverything } from "./actionManager";
+import { orderWaits } from "../core/arbiter";
 import { normalizeMinecraftName } from "../utils/utility";
 import { directionFromOwner, ownerDistance } from "./ownerDialog";
 import { recentConversation } from "../core/session";
@@ -277,7 +278,7 @@ export async function initiateActionFromAI(
         const busyWith = getCurrentCommandName();
         const interrupts = INTERRUPTING_COMMANDS.has(toolAction.action);
         if (busyWith && !interrupts && !response) {
-          reply(`Okay, I\'ll do that after I finish ${busyWith}.`);
+          reply(orderWaits() ? `Okay, I\'ll do that after I finish ${busyWith}.` : "Okay, I'll do that now.");
         }
         // Log for debugging
         console.log(

@@ -22,7 +22,8 @@ export function taskLine(task: { name: string; bucket: number }, outcome: "done"
   const what = words(task.name);
   const owners = task.bucket === Bucket.Owner;
   if (outcome === "done") {
-    if (task.name.startsWith("night")) return "Spent the night in my shelter.";
+    // (the night routine writes down itself where it spent the night)
+    if (task.name.startsWith("night")) return null;
     // A milestone's success is written when it's reached (curriculum), its
     // failure there too; a plan step's by the plan runner, a chore's turn and
     // a shift on its house by themselves
