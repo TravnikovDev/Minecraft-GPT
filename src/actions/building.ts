@@ -16,7 +16,7 @@ import { underRock } from "../core/underRock";
 import { forbiddenAt } from "../core/forbidden";
 import { forgetDoor, markDoor } from "../core/scaffold";
 import { currentDimension } from "./perception";
-import { collectBlock } from "./collectBlock";
+import { collectBlock, noPitAt } from "./collectBlock";
 import {
   addPlace,
   forgetPlaces,
@@ -472,7 +472,7 @@ export async function buildShelter(roomSize: RoomSize = DEFAULT_ROOM, tunnelDept
   // Short of filler for the gaps: dirt it can see first
   const gaps = plan.shell.filter((p) => knownBlock(p) && (knownBlock(p)!.boundingBox !== "block" || isTreeBlock(knownBlock(p)!.name))).length;
   const filler = bot.inventory.items().filter((i) => PATCH_FILLERS.includes(i.name) || catalog().isPlanks(i.name)).reduce((c, i) => c + i.count, 0);
-  if (gaps > filler) await collectBlock("dirt", gaps - filler + 4, 16, { seenOnly: true });
+  if (gaps > filler) await collectBlock("dirt", gaps - filler + 4, 16, { seenOnly: true, only: noPitAt });
   const patched = await patchShell(plan.shell);
   if (!patched.ok) {
     // Twice and still gaps: this site won't do; the next try picks another
@@ -649,7 +649,7 @@ async function repairShelter(): Promise<ActionResult> {
   const gaps = plan.shell.filter(shellHole).length;
   if (gaps > 0) {
     const filler = bot.inventory.items().filter((i) => PATCH_FILLERS.includes(i.name) || catalog().isPlanks(i.name)).reduce((c, i) => c + i.count, 0);
-    if (gaps > filler) await collectBlock("dirt", gaps - filler + 4, 16, { seenOnly: true });
+    if (gaps > filler) await collectBlock("dirt", gaps - filler + 4, 16, { seenOnly: true, only: noPitAt });
     const patched = await patchShell(plan.shell);
     if (!patched.ok) return patched;
   }

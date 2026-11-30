@@ -126,16 +126,16 @@ export function protectHouses(): void {
 // This far round a house (and over it) it builds from
 const ROUND_HOUSE = 2;
 
-/** True in or right by one of its houses, built or being built (their lights are in their designs). */
-export function byMyHouse(p: { x: number; y: number; z: number }): boolean {
+/** True in or right by one of its houses (`round`: this near), built or being built (their lights are in their designs). */
+export function byMyHouse(p: { x: number; y: number; z: number }, round = ROUND_HOUSE): boolean {
   const j = job();
   const houses: Array<Site & { width: number; depth: number; height: number }> = [];
   if (j) houses.push({ ...j.site, ...sizeOf(j.design) });
   for (const h of getPlaces("house")) if (h.dimension === currentDimension()) houses.push({ x: h.x, y: h.y, z: h.z, ...sizeOf(h.details?.["design"]) });
   return houses.some(
     (h) =>
-      p.x >= h.x - ROUND_HOUSE && p.x < h.x + h.width + ROUND_HOUSE &&
-      p.z >= h.z - ROUND_HOUSE && p.z < h.z + h.depth + ROUND_HOUSE &&
+      p.x >= h.x - round && p.x < h.x + h.width + round &&
+      p.z >= h.z - round && p.z < h.z + h.depth + round &&
       p.y >= h.y && p.y <= h.y + h.height + ROUND_HOUSE
   );
 }

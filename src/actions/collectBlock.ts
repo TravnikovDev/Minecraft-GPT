@@ -78,7 +78,24 @@ export function withinLeash(from: P, p: P): boolean {
 }
 
 /**
- * `byOwner`: an order given in chat, with no limit on how far it goes (it
+ * True when the ground block at `p` can be taken without making a pit:
+ * nothing on it, solid ground under it, and no side left more than a block
+ * high. Taking only such blocks, every spot stays a step from the next. Pure.
+ */
+export function leavesNoPit(p: P, solid: (p: P) => boolean): boolean {
+  if (!solid({ ...p, y: p.y - 1 })) return false;
+  return [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dz]) => !solid({ x: p.x + dx!, y: p.y + 1, z: p.z + dz! }));
+}
+
+/** The same, in the world (what it can't see counts as solid). */
+export const noPitAt = (p: P): boolean =>
+  leavesNoPit(p, (q) => {
+    const b = bot.blockAt(new Vec3(q.x, q.y, q.z));
+    return b === null || (b.boundingBox === "block" && !b.name.endsWith("_leaves"));
+  });
+
+/**
+ * `only`: the blocks it may take at all. `byOwner`: an order given in chat, with no limit on how far it goes (it
  * still stops badly hurt). Otherwise, down in its mine, it keeps to MINE_LEASH
  * from where it starts (`from` and `until`: where the whole job did, and
  * when it must be over), takes only ore out of the mine's walls, tunnels
@@ -88,7 +105,7 @@ export async function collectBlock(
   blockType: string,
   num = 1,
   range = 16,
-  options: { seenOnly?: boolean; byOwner?: boolean; from?: P; until?: number } = {}
+  options: { seenOnly?: boolean; only?: (p: P) => boolean; byOwner?: boolean; from?: P; until?: number } = {}
 ): Promise<number> {
   if (num < 1) {
     console.log(`Invalid number of blocks to collect: ${num}.`);
@@ -150,7 +167,7 @@ export async function collectBlock(
     // shelter's (a hole there and the shelter isn't whole: a repair, review)
     // (and never a block with water or lava behind it: that's refused every
     // time, game test: the same coal tried again and again)
-    let blocks = world.getNearestBlocks(blockTypes, range).filter((b) => !badTargets.has(b.position.toString()) && !tooFar(b.position) && !mineWall(b) && !liquidBehind(b.position, (x, y, z) => bot.blockAt(new Vec3(x, y, z))?.name ?? null) && !forbiddenAt(b.position) && (!isProtected(b.position) || (c.isOre(b.name) && protectedBy(b.position) === "mine")));
+    let blocks = world.getNearestBlocks(blockTypes, range).filter((b) => !badTargets.has(b.position.toString()) && options.only?.(b.position) !== false && !tooFar(b.position) && !mineWall(b) && !liquidBehind(b.position, (x, y, z) => bot.blockAt(new Vec3(x, y, z))?.name ?? null) && !forbiddenAt(b.position) && (!isProtected(b.position) || (c.isOre(b.name) && protectedBy(b.position) === "mine")));
     for (const b of blocks.slice(0, 8)) recordSighting(b.name, b.position); // hints for later
 
     if (blocks.length === 0) {
@@ -189,7 +206,7 @@ export async function collectBlock(
       // seenOnly: an ore's vein is fine (it uncovers as it goes), but plain
       // stone would follow into the hillside, carving a hole (architect review)
       const isOre = c.isOre(block.name);
-      const veinBlocks = (options.seenOnly && !isOre ? [block] : findVeinBlocks(block, num, range, 1)).filter((b) => !tooFar(b.position) && !mineWall(b));
+      const veinBlocks = (options.seenOnly && !isOre ? [block] : findVeinBlocks(block, num, range, 1)).filter((b) => options.only?.(b.position) !== false && !tooFar(b.position) && !mineWall(b));
       let leftToEmptyBag = false;
 
       for (const veinBlock of veinBlocks) {

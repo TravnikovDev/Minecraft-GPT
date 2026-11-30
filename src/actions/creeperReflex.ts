@@ -207,7 +207,8 @@ async function tick(): Promise<void> {
   // Only a creeper it can see (or one right by it): through ground it can't
   // reach the bot, and going for it digs the bot out of its shelter
   const eyes = bot.entity.position.offset(0, 1.62, 0);
-  const range = active ? safeDistance(bot.health ?? 20) + 4 : radius;
+  // (never less once it's on, or one further off switches it on and off)
+  const range = active ? Math.max(radius, safeDistance(bot.health ?? 20) + 4) : radius;
   const now = Date.now();
   // Shut in: the night routine says so, or it stands in its whole shelter's room
   const shutIn = isSheltered() || inShelterRoom(bot.entity.position);
@@ -291,7 +292,7 @@ async function tick(): Promise<void> {
       // Run (or swim) until safe, round walls, edges and water
       await faceTo(way);
       setOnly({ forward: true, sprint: true, jump: swimming || way.stepUp || distance < 3 });
-      if (distance > safeDistance(bot.health ?? 20)) finish();
+      if (distance > (mustRun ? Math.max(radius, safeDistance(bot.health ?? 20)) : safeDistance(bot.health ?? 20))) finish();
       return;
     }
     if (mustRun || swimming) {
