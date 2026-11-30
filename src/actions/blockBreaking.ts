@@ -34,7 +34,7 @@ export async function replaceBrokenTool(block: Block): Promise<boolean> {
     const hadStone = Boolean(getMemory().milestones?.["stone_tools"]);
     const best = ["netherite", "diamond", "iron", "stone", ...(hadStone ? [] : ["wooden"])]
       .map((tier) => `${tier}_${kind}`)
-      .find((item) => bot.registry.itemsByName[item] && planCraft(item, 1).missing.length === 0);
+      .find((item) => bot.registry.itemsByName[item] && catalog().canHarvest(block.name, item) && planCraft(item, 1).missing.length === 0);
     if (!best) return false;
     console.log(`No ${kind} that can break ${block.name}: making a ${best.replace(/_/g, " ")}.`);
     // A stone pickaxe for the mine: a few at once when it can (owner: in bulk,

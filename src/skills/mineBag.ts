@@ -42,12 +42,23 @@ function toThrow(keep: string[]): Array<{ name: string; count: number }> {
   return [...out].map(([name, count]) => ({ name, count }));
 }
 
-/** Throws things away from a floor's room, into a finished sleeve. */
+/**
+ * Throws things away from a floor's room, into a sleeve it doesn't come by.
+ * With none there yet (a new floor only has the one it works in), from the
+ * next floor up that has one, and back.
+ */
 async function throwFrom(level: number, what: Array<{ name: string; count: number }>): Promise<Array<{ name: string; count: number }>> {
   const rec = mineRecord();
-  const at = rec && what.length > 0 ? throwSpot(rec, level) : null;
-  if (at) await goToRoom(level, at.stand);
-  return throwAway(what, { toward: at?.toward });
+  if (!rec || what.length === 0) return [];
+  for (let from = level; from >= 0; from--) {
+    const at = throwSpot(rec, from);
+    if (!at) continue;
+    const there = await goToRoom(from, at.stand);
+    const thrown = there.ok ? await throwAway(what, { toward: at.toward }) : [];
+    if (from !== level && !isCommandCancelled()) await goToRoom(level);
+    return thrown;
+  }
+  return throwAway(what);
 }
 
 /** One floor: what it has too much of thrown away, its bag into the chests there, another one if there's a place for it. How many things it put in chests. */

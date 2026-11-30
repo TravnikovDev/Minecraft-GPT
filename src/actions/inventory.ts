@@ -7,7 +7,7 @@ import { bot } from "../core/body";
 import { reply } from "../core/narrator";
 import { tossing } from "./pickup";
 import { catalog } from "../core/catalog";
-import { consumeItem, equipItem, lookAt, tossStack } from "../core/primitives";
+import { consumeItem, equipItem, tossStack, turnTo } from "../core/primitives";
 import { describeFailure } from "../core/result";
 import type { InventoryItemType } from "../schemas/types.js";
 
@@ -92,7 +92,7 @@ export async function giveToPlayer(itemType: string, username: string, num = 1):
     return 0;
   }
   if (!(await goToPlayer(username))) return 0;
-  await lookAt(player.position.offset(0, 1.6, 0));
+  await turnTo(player.position.offset(0, 1.6, 0));
   // Exact name only: "plate" must never toss the iron chestplate
   let given = 0;
   while (given < num) {
