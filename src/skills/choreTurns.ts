@@ -330,15 +330,21 @@ export function basicsFine(): boolean {
 
 /** The chore whose turn it is now, as a task; null when there's none. `between`: no plan step is left to do. */
 export function choreTurn(between: boolean, goOn: () => boolean): TaskSpec | null {
+  for (const [id, until] of furnacesUntil) if (Date.now() > until + FURNACES_FORGET_MS) furnacesUntil.delete(id);
   if (!mayHaveTurn()) return null;
   const waiting = CHORES.flatMap((c) => {
     const wait = getMemory().choreWaits?.[c.id];
+    if ((furnacesUntil.get(c.id) ?? 0) > Date.now()) return []; // what it takes is in its furnaces
     return wait && levelOf(wait.waited) !== "low" ? [{ id: c.id, wait, missing: (c.missing?.() ?? null) !== null }] : [];
   });
   const id = whoseTurn(waiting, gameDay(), between);
   const chore = CHORES.find((c) => c.id === id);
   return chore ? turnTask(chore, goOn) : null;
 }
+
+// Chores whose things are in its furnaces, and until when
+const furnacesUntil = new Map<string, number>();
+const FURNACES_FORGET_MS = 30 * 60_000;
 
 function turnTask(c: Chore, goOn: () => boolean): TaskSpec {
   return {
@@ -358,7 +364,7 @@ async function takeTurn(c: Chore): Promise<void> {
   await updateMemory({ choreTurn: { day } });
   await change(c.id, { tried: day, failed: true });
   // (cut off and on with it now: said already)
-  if (tried !== day) report(`${capital(c.title)}: waited ${waited} days, so that's next.`);
+  if (tried !== day && !furnacesUntil.has(c.id)) report(`${capital(c.title)}: waited ${waited} days, so that's next.`);
   const done = async (): Promise<void> => {
     report(`Done for now: ${c.title}. It's low priority again.`);
     await note(`Did a chore that had waited ${waited} days: ${c.title}.`);
@@ -370,6 +376,7 @@ async function takeTurn(c: Chore): Promise<void> {
     const got = await c.get();
     if (isCommandCancelled()) return;
     if (await look(c)) return done();
+    if (await inFurnaces(c, got, tried)) return;
     const still = c.missing?.() ?? null;
     if (still !== null) return failed(c, `still missing: ${still}${got.ok ? "" : ` (${describeFailure(got)})`}`);
   }
@@ -386,7 +393,17 @@ async function takeTurn(c: Chore): Promise<void> {
   const result = await c.run();
   if (isCommandCancelled()) return;
   if (await look(c)) return done();
+  if (await inFurnaces(c, result, tried)) return;
   await failed(c, result.ok ? "not enough of it got done" : describeFailure(result));
+}
+
+/** True when what a chore takes is still in its furnaces: that was no turn (`tried`: its last one), it has it once that's done. */
+async function inFurnaces(c: Chore, result: ActionResult, tried: number | undefined): Promise<boolean> {
+  if (result.ok || result.reason !== "smelting") return false;
+  furnacesUntil.set(c.id, result.until ?? Date.now() + 60_000);
+  await change(c.id, { tried, failed: undefined });
+  await updateMemory({ choreTurn: undefined });
+  return true;
 }
 
 /** Its turn came to nothing: it keeps its level and goes again another day. */

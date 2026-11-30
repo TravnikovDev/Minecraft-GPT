@@ -207,7 +207,7 @@ export async function homeChores(): Promise<ActionResult> {
 
   // The best tools it can have
   const tools = await (await import("./gearUp")).bestTools();
-  if (!tools.ok) problems.push(`not all of my best tools yet (${describeFailure(tools)})`);
+  if (!tools.ok && tools.reason !== "smelting") problems.push(`not all of my best tools yet (${describeFailure(tools)})`);
   if (isCommandCancelled()) return fail("aborted", "stopped");
   // Raw iron becomes an iron pickaxe; otherwise at least stone ones
   const { acquire } = await import("../skills/acquire");
@@ -216,7 +216,7 @@ export async function homeChores(): Promise<ActionResult> {
   if (rawIron > 0 && toolTier("pickaxe") < TIER.iron) {
     const { smeltIronAndMakePickaxe } = await import("../skills/milestones");
     const made = await smeltIronAndMakePickaxe();
-    if (!made.ok) problems.push(`no iron pickaxe yet (${describeFailure(made)})`);
+    if (!made.ok && made.reason !== "smelting") problems.push(`no iron pickaxe yet (${describeFailure(made)})`);
   }
   for (const [kind, item] of [["pickaxe", "stone_pickaxe"], ["sword", "stone_sword"]] as const) {
     if (isCommandCancelled()) return fail("aborted", "stopped");

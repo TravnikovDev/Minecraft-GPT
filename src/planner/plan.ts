@@ -161,9 +161,9 @@ export async function savePlan(plan: StoredPlan): Promise<void> {
 }
 
 /** The next step to do, with its index ("running" is never next: one is running already). */
-export function nextStep(plan: StoredPlan | null = currentPlan()): { planId: number; index: number; step: PlanStep } | null {
+export function nextStep(plan: StoredPlan | null = currentPlan(), held: (step: PlanStep) => boolean = () => false): { planId: number; index: number; step: PlanStep } | null {
   if (!plan) return null;
-  const index = plan.steps.findIndex((s) => s.status === "pending");
+  const index = plan.steps.findIndex((s) => s.status === "pending" && !held(s));
   return index >= 0 ? { planId: planIdOf(plan), index, step: plan.steps[index]! } : null;
 }
 

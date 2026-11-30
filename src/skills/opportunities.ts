@@ -244,7 +244,8 @@ function toolsTask(): TaskSpec {
     run: async () => {
       const made = await bestTools();
       if (!made.ok && made.reason !== "aborted" && !isCommandCancelled()) {
-        gearTriedAt = Date.now();
+        // (its iron is in its furnaces: again as soon as that's done)
+        gearTriedAt = made.reason === "smelting" && made.until !== undefined ? made.until - GEAR_RETRY_MS : Date.now();
         console.log(`Tools: not all of the best ones yet (${made.detail ?? made.reason}).`);
       }
     },

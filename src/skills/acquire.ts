@@ -31,6 +31,12 @@ export type Source = {
   gets: (material: string) => boolean;
   /** What it needs first for `count` of `material` (a pickaxe to mine stone, a furnace and logs for charcoal): items to acquire. */
   needs?: (material: string, count: number) => { item: string; count: number }[];
+  /**
+   * What's under way already, looked at before its `needs` (or they'd be got
+   * a second time): ok when it got some, a failure to wait with, null when
+   * there's nothing.
+   */
+  underway?: (material: string, count: number) => Promise<ActionResult<unknown> | null>;
   /** Gets about `count` of it; ok when it got any. */
   run: (material: string, count: number) => Promise<ActionResult>;
   /** It collects from the world (trees, stone, ores, animals): those get the margin; making things (smelting) doesn't. */
@@ -142,6 +148,10 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
     for (const m of raw) {
       const source = world.sources.find((s) => !s.last && s.gets(m.name) && !demoted(s, m.name)) ?? lastResort(m.name);
       if (!source) return orElse(lastFailure ?? fail("missing_items", `I don't know how to get ${m.name.replace(/_/g, " ")}`));
+      const underway = (await source.underway?.(m.name, m.count)) ?? null;
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      if (underway?.ok) break; // planned again with what that brought
+      if (underway) return underway;
       for (const need of source.needs?.(m.name, m.count) ?? []) {
         if (world.have(need.item) >= need.count) continue;
         const got = await acquire(need.item, need.count, world, depth + 1);
@@ -150,6 +160,8 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
       // The margin only for collecting raw resources, never for making things
       const result = await source.run(m.name, source.collects ? withMargin(m.count) : m.count);
       if (isCommandCancelled()) return fail("aborted", "stopped");
+      // Left in its furnaces: the whole job goes on once that's done
+      if (!result.ok && result.reason === "smelting") return result;
       const key = `${source.name}:${m.name}`;
       if (result.ok) {
         failsInARow.delete(key);
@@ -177,8 +189,8 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
   return orElse(fail("missing_items", `couldn't get ${count} ${item.replace(/_/g, " ")}`, short ?? item));
 }
 
-/** A failure that's only a wait (night, hurt, its mine not ready): no reason for a long trip. */
-const isWaiting = (result: ActionResult): boolean => !result.ok && (isMineTrouble(result) || result.reason === "refused");
+/** A failure that's only a wait (night, hurt, its mine not ready, its furnaces at work): no reason for a long trip. */
+const isWaiting = (result: ActionResult): boolean => !result.ok && (isMineTrouble(result) || result.reason === "refused" || result.reason === "smelting");
 
 /** Set aside for this material only: no coal ore around says nothing about iron. */
 function demoted(source: Source, material: string): boolean {

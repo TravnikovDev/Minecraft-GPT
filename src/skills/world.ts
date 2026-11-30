@@ -186,6 +186,7 @@ export const SOURCES: Source[] = [
     // coal outside (with logs at hand, or trees to go to)
     name: "smelting",
     gets: (m) => smeltedFrom(m) !== null || (STANDS_IN_FOR["charcoal"] === m && (workingTime() || carried("logs") + storedInReach("logs") >= LOGS_FOR_CHARCOAL)),
+    underway: async (m, count) => (await import("../actions/furnaces")).fromFurnaces(smeltedFrom(m) ? m : "charcoal", count),
     needs: (m, count) => {
       const out = smeltedFrom(m) ? m : "charcoal";
       const input = smeltedFrom(out)!;
@@ -210,7 +211,7 @@ export const SOURCES: Source[] = [
       }
       const { smelt } = await import("../actions/cooking");
       const made = await smelt(input, count);
-      if (made === null) return fail("missing_items", "no furnace or no fuel");
+      if (!made.ok) return made;
       return got(before, carried(out), out.replace(/_/g, " "));
     },
   },

@@ -116,7 +116,7 @@ export async function considerFood(): Promise<void> {
   if (Date.now() < nextTryAt || onIt()) return;
   const { autonomyOn } = await import("./curriculum");
   // Food it left cooking in a furnace counts for a restock (not when starving)
-  const { cookingFoodPoints } = await import("../actions/cooking");
+  const { cookingFoodPoints } = await import("../actions/furnaces");
   const points = foodPoints();
   const need = foodNeed(bot.food ?? 20, points, workingTime(), autonomyOn());
   if (need === "restock" && foodNeed(bot.food ?? 20, points + cookingFoodPoints(), true, true) === null) return;

@@ -460,7 +460,8 @@ export async function bring(wanted: Map<string, number>, wood: string): Promise<
         const coal = Math.ceil(step.count / 8);
         if (carried("coal") < coal) await fromChests("coal", coal - carried("coal"), HOME_CHESTS);
         const got = await acquire(item, carried(item) + step.count, liveWorld);
-        if (!got.ok) missed.set(step.item, describeFailure(got));
+        if (!got.ok && got.reason === "smelting") load.waiting.add(step.item);
+        else if (!got.ok) missed.set(step.item, describeFailure(got));
       }
     } else if (load.waiting.size > 0 && billFor(new Map([[step.item, step.count]]), recipeOf).steps.some((s) => s.item !== step.item && load.waiting.has(s.item))) {
       // What it's made of is still in the furnace: it waits too, nothing went wrong

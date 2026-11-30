@@ -255,6 +255,22 @@ export const MemorySchema = z.object({
     .optional(),
   // Trees it planted near its home that still grow or stand (skills/grove)
   planted: z.array(z.object({ x: z.number(), y: z.number(), z: z.number(), dimension: z.string() })).optional(),
+  // Furnaces and smokers it loaded and left (actions/furnaces): what's still in each, and when it's done
+  ovens: z
+    .array(
+      z.object({
+        x: z.number(),
+        y: z.number(),
+        z: z.number(),
+        dimension: z.string(),
+        oven: z.string(),
+        input: z.string(),
+        count: z.number(),
+        readyAt: z.number(),
+        tries: z.number(),
+      })
+    )
+    .optional(),
   daySummaries: z.array(z.object({ day: z.number(), text: z.string(), at: z.number().optional() })).optional(),
   // What it has learned, written again by the model once a game week (planner/lessons)
   lessons: z.object({ day: z.number(), items: z.array(z.string()), v: z.number().optional() }).optional(),

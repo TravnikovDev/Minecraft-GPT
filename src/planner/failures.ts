@@ -58,6 +58,11 @@ export const MINE_WAIT_MS = 2 * 60_000;
 export const MAX_MINE_WAITS = 3;
 // Stops in a row for its mine, per job, and until when the job waits
 const mineWaits = new Map<string, { runs: number; until: number }>();
+// A job left its furnaces to it this often in a row, with nothing finished
+// in between, has failed after all (64 smooth stone in one furnace takes a few)
+export const MAX_FURNACE_WAITS = 20;
+// The same for what's in its furnaces, per job
+const furnaceWaits = new Map<string, { runs: number; until: number }>();
 
 /** What an item comes from in the end: an ingot is its raw ore ("iron_ingot" is "raw_iron"). Pure. */
 export function needOf(item: string): string {
@@ -78,11 +83,11 @@ export function failureKey(goal: string, args: Record<string, unknown>): string 
 
 /**
  * True when a stop was a wait, not a failure of the job: it was hurt or too
- * hungry for it, or the job was refused because it isn't working time (night
- * after an attack). The same test the curriculum's set-aside uses. Pure.
+ * hungry for it, what it takes is still in its furnaces, or the job was
+ * refused because it isn't working time (night after an attack). The same test the curriculum's set-aside uses. Pure.
  */
 export function isWait(f: { reason: string; unfit: boolean; workingTime: boolean }): boolean {
-  return f.unfit || (f.reason === "refused" && !f.workingTime);
+  return f.unfit || f.reason === "smelting" || (f.reason === "refused" && !f.workingTime);
 }
 
 /** The list with one more stop of the job `f.key` (counted, the newest reason kept, newest last). Pure. */
@@ -117,6 +122,7 @@ function today(): FailureNote[] {
     partials.clear();
     needs.clear();
     mineWaits.clear();
+    furnaceWaits.clear();
   }
   return notes;
 }
@@ -159,10 +165,11 @@ export function goesOn(key: string, result: ActionResult<unknown> | null): boole
   return runs <= MAX_PARTIAL_RUNS;
 }
 
-/** The job `key` finished: its partial runs and its waits for the mine are forgotten. */
+/** The job `key` finished: its partial runs and its waits are forgotten. */
 export function noteDone(key: string): void {
   partials.delete(key);
   mineWaits.delete(key);
+  furnaceWaits.delete(key);
 }
 
 /**
@@ -181,6 +188,24 @@ export function waitsForMine(key: string, result: ActionResult<unknown> | null, 
 
 /** True while the job `key` waits for its mine: not started again yet (the plan waits behind it). */
 export const heldForMine = (key: string, now = Date.now()): boolean => (today(), (mineWaits.get(key)?.until ?? 0) > now);
+
+/**
+ * True when what the job `key` takes is in its furnaces ("smelting"), and it
+ * hasn't ended that way more than MAX_FURNACE_WAITS times in a row: it stays,
+ * and goes on when that's done (heldForFurnace). The rest of its plan and of
+ * its life goes on meanwhile. Counts the stop.
+ */
+export function waitsForFurnace(key: string, result: ActionResult<unknown> | null, now = Date.now()): boolean {
+  if (!result || result.ok || result.reason !== "smelting") return false;
+  today();
+  const runs = (furnaceWaits.get(key)?.runs ?? 0) + 1;
+  const goes = runs <= MAX_FURNACE_WAITS;
+  furnaceWaits.set(key, { runs, until: goes ? Math.max(now, result.until ?? now + 60_000) : 0 });
+  return goes;
+}
+
+/** True while the job `key` waits for its furnaces: what comes after it goes first. */
+export const heldForFurnace = (key: string, now = Date.now()): boolean => (today(), (furnaceWaits.get(key)?.until ?? 0) > now);
 
 /** How often getting `item` (or what it's smelted from) really failed today, and why the last time. */
 export function needFailedToday(item: string): { times: number; reason: string } {

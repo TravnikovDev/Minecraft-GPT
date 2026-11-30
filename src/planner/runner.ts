@@ -13,7 +13,7 @@ import { currentSignal, isCommandCancelled } from "../core/commandContext";
 import { on } from "../core/events";
 import { describeFailure, isMineTrouble, type ActionResult } from "../core/result";
 import { note } from "./diary";
-import { failureKey, goesOn, isWait, noteDone, noteFailure, noteProgress, waitsForMine } from "./failures";
+import { failureKey, goesOn, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace, waitsForMine } from "./failures";
 import { goalNamed, policy, worksInTheMine } from "./goals";
 import { PLAN_PREFIX, stepAllowedNow } from "./names";
 import { currentPlan, currentPlanId, markDoneIfNext, markStep, stepStatusAfter } from "./plan";
@@ -95,7 +95,10 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
       // minutes for the mine. Marked failed, every mining step behind it
       // stopped the same way in the same seconds and the day's plan was gone
       const forMine = !threw && !cancelled && waitsForMine(key, result);
-      const status = stepStatusAfter({ threw, cancelled, reason, ok: result?.ok ?? false, partial, forMine });
+      // What it takes is in its furnaces: the step stays, the plan goes on
+      // with what comes after it, and it's on again when that's done
+      const forFurnace = !threw && !cancelled && waitsForFurnace(key, result);
+      const status = stepStatusAfter({ threw, cancelled, reason, ok: result?.ok ?? false, partial: partial || forFurnace, forMine });
       // The exact reason, for the diary and for the model: the typed reason
       // with its detail, or where it got stuck
       const why = threw ? "something went wrong (an error in my code, see the log)" : cancelled ? (reason === "stuck" ? await stuckReason() : reason) : result && !result.ok ? describeFailure(result) : "";
@@ -107,6 +110,10 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
       if (partial && result && !result.ok) {
         noteProgress();
         await note(`Part done of ${what}: ${result.detail}; on with it.`);
+      }
+      if (forFurnace && result && !result.ok) {
+        noteProgress();
+        console.log(`Plan: ${what} waits for my furnaces (${result.detail}); on with the rest meanwhile.`);
       }
       if (forMine) {
         // Written down for the next plan (a wait, not counted against the

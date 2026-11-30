@@ -172,7 +172,7 @@ export async function stockFood(options: { emergency?: boolean } = {}): Promise<
   const { pickBerries } = await import("../commands/StarterKit");
   const { execute: hunt } = await import("../commands/Hunting");
   const { cookFood } = await import("../actions/cooking");
-  const { collectFromOvens, cookingFoodPoints } = await import("../actions/cooking");
+  const { collectFromOvens, cookingFoodPoints } = await import("../actions/furnaces");
   // Food it left cooking counts, unless it's hungry now (then it's taken out first)
   const short = (): boolean => foodPoints() + (hungryNow() ? 0 : cookingFoodPoints()) < FOOD_STOCK && !isCommandCancelled();
   const byDay = daylight;
@@ -1171,6 +1171,12 @@ export async function makeFromIron(things: Array<[string, number]>, mine = true)
   // Iron in its own chests first (put away at home), then the mine (review)
   for (const name of ["iron_ingot", "raw_iron"]) await takeFromAll(name, ingots - have());
   if (isCommandCancelled()) return fail("aborted", "stopped");
+  // ... and what its furnaces are making of it: taken out, or waited for
+  if (have() < ingots) {
+    const { fromFurnaces } = await import("../actions/furnaces");
+    const made = await fromFurnaces("iron_ingot", ingots - have());
+    if (made && !made.ok) return made;
+  }
   // ... and in its home furnace (the workshop may be smelting it, review)
   if (have() < ingots) {
     const { takeFromHomeFurnace } = await import("./workshop");
@@ -1211,13 +1217,17 @@ async function smeltAndCraft(things: Array<[string, number]>, raw: string, make:
   }
   if (carriedOf([raw]) > 0) {
     const { smelt } = await import("../actions/cooking");
-    let made = await smelt(raw, carriedOf([raw]));
-    if (made === null && !home) {
+    // (as many as the job takes are enough to go on with, the rest is left)
+    const short = Math.max(0, things.reduce((n, [, cost]) => n + cost, 0) - carriedOf(["iron_ingot"]));
+    const smeltIt = (): Promise<ActionResult<number>> => smelt(raw, carriedOf([raw]), Math.min(short, carriedOf([raw])));
+    let made = short > 0 ? await smeltIt() : ok(0);
+    if (!made.ok && made.reason === "missing_items" && !home) {
       await goHome();
-      made = await smelt(raw, carriedOf([raw]));
+      made = await smeltIt();
     }
-    if (made === null) console.log("No furnace or fuel to smelt my iron.");
-    else if (made > 0) report(`Smelted ${made} iron ingots.`);
+    if (!made.ok && made.reason === "missing_items") console.log("No furnace or fuel to smelt my iron.");
+    else if (!made.ok) return made;
+    else if (made.value > 0) report(`Smelted ${made.value} iron ingots.`);
   }
   return make();
 }
