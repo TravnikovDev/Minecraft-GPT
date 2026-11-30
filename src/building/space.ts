@@ -12,7 +12,7 @@ import { isNatural, isProtected } from "../core/movements";
 import { overGround } from "../core/overGround";
 import { breakBlock, carried, knownBlock, placeBlockAt } from "../core/primitives";
 import { isOwnScaffold } from "../core/scaffold";
-import { wasStopped } from "../core/result";
+import { describeFailure, wasStopped } from "../core/result";
 import { findTrunk, isNaturalTree } from "../actions/forestry";
 import { fellTree, leftStanding } from "../actions/gatherWood";
 import { goToPosition } from "../actions/movement";
@@ -180,12 +180,18 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
     const item = (p.y === h.y ? ["dirt"] : [...STONE, "dirt"]).find((name) => carried(name) > 0);
     if (!item) continue;
     const target = new Vec3(p.x, p.y, p.z);
-    const there = await within(h.y, target, target, [target]);
+    // (it's placed against the block under it, farther from the eyes)
+    const there = await within(h.y, target, target.offset(0, -1, 0), [target]);
     if (wasStopped(there)) return { moved, left: 1 };
-    if (!there.ok) continue;
+    if (!there.ok) {
+      console.log(`Space: no way to ${target}: ${describeFailure(there)}.`);
+      continue;
+    }
     const now = knownBlock(target);
     if (now && now.name !== "air" && now.boundingBox === "empty") await breakBlock(target, { allowWithoutHarvest: true });
-    if ((await placeBlockAt(item, target)).ok) moved++;
+    const put = await placeBlockAt(item, target);
+    if (put.ok) moved++;
+    else console.log(`Space: ${item} not placed at ${target}: ${describeFailure(put)}.`);
   }
   await takeDownScaffolding(true, () => goOn() && !isCommandCancelled());
   const end = spaceWork(h, seenAt);
