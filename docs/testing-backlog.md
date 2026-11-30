@@ -559,3 +559,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] What a house takes is all smelted before its first layer ("things to smelt first"): the rest of its life goes on while the furnace works (45 minutes at most), then it builds without a break. A layer short of something smelted: the same, with a whole batch in the furnace, and what's done is taken out first
 - [ ] A trip to fill its store by the house only for something the next layer takes, or 64 things or more; none when its chests have nothing for it
 - [ ] Torches go up round a house it builds, and its store, before it builds on (those still missing again once its walls and roof stand)
+- [ ] Building a house with a lot of seeds in its bag: those over its limits are thrown away by its store, the rest goes in it, and there's room in its bag to craft (no "No room in my inventory to craft")
