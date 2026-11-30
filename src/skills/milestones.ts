@@ -78,6 +78,8 @@ export type Milestone = {
    * ahead of the rest of its tier either.
    */
   idle?: boolean;
+  /** Why it waits for something else of its own (the portal for its obsidian trip), or null: no failure, and it isn't picked meanwhile. */
+  waits?: () => string | null;
 };
 
 /** True when a milestone can be checked and worked on in the dimension it's in now. */
@@ -1253,7 +1255,7 @@ export function nextMilestone(list: Milestone[], blocked: (id: string) => boolea
       // low-priority (idle) ones wait for the end
       const open = list.filter((m) => m.tier === tier && !m.idle && here(m) && !m.done());
       if (open.length === 0) continue;
-      const now = open.find((m) => !blocked(m.id) && ready(m));
+      const now = open.find((m) => !blocked(m.id) && ready(m) && !m.waits?.());
       if (now) return now;
       // A tier isn't skipped while any of it is left (a blocked one waits its
       // turn), unless all that's left of it is optional: lighting further out

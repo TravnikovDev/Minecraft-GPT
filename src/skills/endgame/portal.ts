@@ -1,8 +1,8 @@
 // Path: src/skills/endgame/portal.ts
 // The Nether portal (Phase 9): 10 obsidian in a frame, lit with flint and
-// steel. Obsidian is mined with a diamond pickaxe: obsidian it can see (a
-// ruined portal, a cave where lava met water), or made first from a lava
-// pool, the way a player does it: water poured on the shore beside the
+// steel. Its obsidian comes from ruined portals (./obsidianTrip). With none
+// left to go to, it's mined with a diamond pickaxe: obsidian it can see (a
+// cave where lava met water), or made first from a lava pool, the way a player does it: water poured on the shore beside the
 // lava flows over it and turns its surface to obsidian; the water is taken
 // back up. (Casting each frame block from lava buckets is left out: done
 // wrong it floods the base with lava.)
@@ -17,9 +17,9 @@ import { describeFailure, fail, ok, type ActionResult } from "../../core/result"
 import { report } from "../../core/narrator";
 import { portalFrame, type Axis, type P3 } from "./geometry";
 import { skyAbove } from "../../actions/hunting";
+import { fromMyChests, OBSIDIAN, portalWaits } from "./obsidianTrip";
 import { count, endgame, noteEndgame } from "./state";
 
-const OBSIDIAN = 10;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const v = (p: P3): Vec3 => new Vec3(p.x, p.y, p.z);
 const isAirish = (b: Block | null): boolean => b !== null && (b.boundingBox === "empty" && b.name !== "water" && b.name !== "lava");
@@ -62,7 +62,7 @@ export async function fillWater(openSky = false): Promise<ActionResult> {
  * shore block beside a lava source flows over the lava; then the water is
  * taken back. True when obsidian appeared.
  */
-async function obsidianFromLava(): Promise<boolean> {
+export async function obsidianFromLava(): Promise<boolean> {
   const lavaId = bot.registry.blocksByName["lava"]?.id;
   if (lavaId === undefined) return false;
   const sources = bot
@@ -114,8 +114,17 @@ async function mineSafeObsidian(n: number): Promise<void> {
   }
 }
 
-/** Gets 10 obsidian: mined where it sees some, else made from a lava pool first. */
+/**
+ * Gets 10 obsidian: what its chests have, then from its trip to the ruined
+ * portals (./obsidianTrip); with nowhere left to go on one, mined where it
+ * sees some, else made from a lava pool first.
+ */
 async function getObsidian(): Promise<ActionResult> {
+  if (count("obsidian") < OBSIDIAN) await fromMyChests("obsidian", OBSIDIAN - count("obsidian"));
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  if (count("obsidian") >= OBSIDIAN) return ok();
+  const waits = portalWaits();
+  if (waits) return fail("refused", `my portal waits: ${waits}`);
   const { toolTier, TIER } = await import("../capabilities");
   if (toolTier("pickaxe") < TIER.diamond) return fail("no_tool", "obsidian needs a diamond pickaxe");
   for (let tries = 0; tries < 6 && count("obsidian") < OBSIDIAN; tries++) {
@@ -168,6 +177,8 @@ function findSite(): { inner: Vec3; axis: Axis } | null {
 /** Builds the frame (cobblestone corners hold it up while it's built) and lights it. */
 export async function buildNetherPortal(): Promise<ActionResult> {
   if (portalStands()) return ok();
+  const waits = portalWaits();
+  if (waits) return fail("refused", `my portal waits: ${waits}`);
   const { acquire } = await import("../acquire");
   const { liveWorld } = await import("../world");
   for (const item of ["flint_and_steel", "cobblestone"]) {

@@ -142,11 +142,21 @@ const TRY_EVERY_MS = 10_000;
  * or woken, it tries again every few seconds. Any new order ends it.
  */
 async function stayInBed(bed: Block): Promise<void> {
+  giveWay();
+  await inBedTillMorning(bed);
+}
+
+/** For its own early nights: to its bed, and in it until morning. */
+export async function sleepTillMorning(): Promise<void> {
+  const bed = await goToBed({ newBed: false });
+  if (bed && !isCommandCancelled()) await inBedTillMorning(bed);
+}
+
+async function inBedTillMorning(bed: Block): Promise<void> {
   const { inMyHouse } = await import("../building/myHouse");
   const { areaOf } = await import("../actions/goToKnown");
   const inside = inMyHouse(bed.position) || (await areaOf(bed.position)) === "shelter";
   if (isCommandCancelled()) return;
-  giveWay();
   // Shut in: the reflexes leave what's outside alone
   if (inside) setSheltered(true);
   try {

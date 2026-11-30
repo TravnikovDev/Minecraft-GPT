@@ -70,7 +70,7 @@ export function openMilestones(): string[] {
   const done = new Set(here.filter((m) => m.done()).map((m) => m.id));
   const doneAnywhere = (id: string): boolean => done.has(id) || (MILESTONES.find((m) => m.id === id)?.dimension === "any" ? false : !here.some((m) => m.id === id));
   // ... and its tier open: the safety order holds for the plan too (review)
-  return here.filter((m) => !done.has(m.id) && (m.requires ?? []).every(doneAnywhere) && heldBy(m).length === 0).map((m) => m.id);
+  return here.filter((m) => !done.has(m.id) && (m.requires ?? []).every(doneAnywhere) && heldBy(m).length === 0 && !m.waits?.()).map((m) => m.id);
 }
 
 /**
@@ -190,7 +190,9 @@ export const GOALS: Goal[] = [
       // The safety order: an earlier tier's milestones first (a shield, a
       // bucket and armour before diamonds or the Nether, review)
       const held = heldBy(m);
-      return held.length ? no(`${m.title} waits for ${held.map(words).join(", ")} first`) : yes;
+      if (held.length) return no(`${m.title} waits for ${held.map(words).join(", ")} first`);
+      const waits = m.waits?.();
+      return waits ? no(`${m.title}: ${waits}`) : yes;
     },
     menu: () => `open milestones now: ${openMilestones().join(", ") || "none (all done)"}`,
     run: async (a) => {
