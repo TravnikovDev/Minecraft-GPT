@@ -156,6 +156,8 @@ export const MemorySchema = z.object({
   swims: z.array(z.object({ x: z.number(), y: z.number(), z: z.number(), at: z.number() })).optional(),
   // Trips out for coal (skills/coalTrip): the ring round its home to go round next, and the game day one came back short
   coalOutside: z.object({ ring: z.number(), shortOn: z.number().optional() }).optional(),
+  // Where it last found trees a long way off (skills/forest)
+  forest: z.object({ x: z.number(), z: z.number() }).optional(),
   // Phase 7. The diary code writes, one entry per game day (raw lines until
   // the planner summarises the day), and the day summaries that replace them
   diary: z

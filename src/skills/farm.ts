@@ -796,7 +796,8 @@ async function waterField(middle: P3): Promise<boolean> {
   if (knownBlock(mid)?.boundingBox === "block" && !(await breakBlock(mid, { allowWithoutHarvest: true })).ok) return false;
   // From in the hole, straight down: from beside it the crops are in the
   // way, and the water lands on top of them
-  if (!(await fieldWalk(new pf.goals.GoalBlock(mid.x, mid.y, mid.z))).ok) return false;
+  // (never over blocks it puts down for that: they'd go on the crops)
+  if (!(await overGround(() => pathing.withRules(AS_IT_STANDS, () => goTo(new pf.goals.GoalBlock(mid.x, mid.y, mid.z))))).ok) return false;
   if (!bot.entity.position.floored().equals(mid) || !(await equipItem("water_bucket")).ok) return false;
   await useHeldItemToward({ x: bot.entity.position.x, y: mid.y, z: bot.entity.position.z });
   await new Promise((r) => setTimeout(r, 500));
