@@ -260,6 +260,16 @@ async function takeSpot(spot: Ore[], left: Set<string>, wants: (p: Vec3) => bool
   const { reachableFromHere } = await import("../actions/collectBlock");
   const { breakBlockAtResult } = await import("../actions/blockBreaking");
   const { pickupNearbyItems } = await import("../actions/pickup");
+  const { couldFetchFrom } = await import("../actions/dropWay");
+  // Never what it couldn't get the drop of from where it stands (worked out
+  // once there, until a block goes)
+  const fetchable = new Map<string, boolean>();
+  const canFetch = (p: Vec3): boolean => {
+    const k = `${key(p)} ${key(bot.entity.position.floored())}`;
+    const known = fetchable.get(k) ?? couldFetchFrom(p);
+    fetchable.set(k, known);
+    return known;
+  };
   const todo = new Map(spot.map((p) => [key(p), new Vec3(p.x, p.y, p.z)]));
   const may = (p: Vec3): boolean => wants(p) && mayTake(p);
   const drop = (p: Vec3): void => {
@@ -288,7 +298,7 @@ async function takeSpot(spot: Ore[], left: Set<string>, wants: (p: Vec3) => bool
     const here = (): Vec3 | undefined =>
       nearest().find((p) => {
         const block = bot.blockAt(p);
-        return block !== null && may(p) && !under(p) && reachableFromHere(block);
+        return block !== null && may(p) && !under(p) && reachableFromHere(block) && canFetch(p);
       });
     if (!here()) {
       const there = await placingOnly((p) => p.y < top, () => goTo(new pf.goals.GoalNear(next.x, next.y, next.z, 2), { timeoutMs: SPOT_WALK_MS }));
@@ -308,6 +318,7 @@ async function takeSpot(spot: Ore[], left: Set<string>, wants: (p: Vec3) => bool
       }
       fails = 0;
       gotAt = Date.now();
+      fetchable.clear();
       for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
         const beside = p.offset(dx, dy, dz);
         if (!left.has(key(beside)) && oreOf(bot.blockAt(beside)?.name) !== null && wants(beside)) todo.set(key(beside), beside);

@@ -583,6 +583,13 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A geode it closed off before is opened on its next trip down its mine ("Opening up the geode by my 3rd floor"), and its way in is never plugged again by later trips or after a restart. No mobs appear in there
 - [ ] Ore in its tunnels' walls and floor, a block or two lower too: what it drops is picked up within seconds, also out of holes only 1 block high ("Broke ...", a step or two down, then "Filled the hole at ..." where it dug), and it's back on its tunnel's floor after. A hole in the floor is filled only once its drops are picked up
 - [ ] A drop in its mine there's no way to: "No way to the ... at ...; leaving it" at once, with no long search. Ore whose drop it couldn't get to is left where it is ("... stays; I couldn't get to what it drops")
+- [ ] Ore outside, under an overhang or going down into a hillside: what it drops is fetched the same way, also from a block or two down, and where it dug is filled in again (dirt where it was the ground). Ore whose drop it couldn't get to stays. No long searches ("thinking longer") at a spot
+- [ ] In a pit it dug itself on an ore trip, in under rock too, it digs its way out at once and the trip goes on ("No path" never ends it there)
+- [ ] With a shield: right after a fight the first try at eating works (no "not eaten after 6.0 s"); its shield is up on its way to a skeleton, a stray or a pillager
+- [ ] A patrol comes by: its captain (a banner on its head) isn't attacked unless it hits the bot; the others are fought as ever
+- [ ] With Bad Omen, by day and between jobs: with a bucket and a cow within 64 blocks it milks it and drinks the milk ("my Bad Omen is gone"); with no cow near it makes no trip for one
+- [ ] Infested stone and deepslate are dug through and the silverfish killed, never "something built"; sleeves that ended at them are gone on with, once, and pokeholes are left
+- [ ] In the mine, after each stretch of digging, no freeze of its own ("Frozen for ... at work" under a second)
 - [ ] With gear left at home for a trip, no diamond tool or armour is made until that gear is back
 - [ ] A geode that gets joined to a cave, or with water or lava running in, is closed off from its tunnels; one it can't light all over (no torches left) is closed off too, and tried again another day
 - [ ] As long as a geode has more to get, the chore "amethyst and calcite for my houses" gets it and takes it home. Neither is ever thrown away: not out of its bag or its chests, and not to make room for something else

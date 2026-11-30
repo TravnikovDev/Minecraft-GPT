@@ -215,6 +215,8 @@ async function waitGone(item: Entity, ms: number): Promise<boolean> {
 
 // This near its mine's passages (in a small cave beside one too), drops are fetched without tunnels
 const BY_PASSAGE = 6;
+// Outside its mine, what ore gives is fetched by a way of its own this close
+const ORE_DROP_NEAR = 8;
 // How close a drop is to be fetched with ordinary walking (a block dug if need be)
 const NEAR_DROP = 3;
 
@@ -265,14 +267,16 @@ export async function collectDrops(
     // and the walk searched for its full time. A low ledge in reach: the block
     // under it broken so the drop falls down to it; anything higher is left
     const up = p.y - Math.floor(bot.entity.position.y);
-    // Down in its mine, by a way worked out first (actions/dropWay): what ore
-    // gives and what's valuable may be dug out of the hole it's in, and what
-    // there's no way to is left at once
-    if (downInMyMine(bot.entity.position)) {
+    // Down in its mine, and for what ore gives close by anywhere else, by a
+    // way worked out first (actions/dropWay): what ore gives and what's
+    // valuable may be dug out of the hole it's in, and what there's no way to
+    // is left at once
+    const oreDrop = fromOre(dropped(item)?.name ?? "");
+    const down = downInMyMine(bot.entity.position);
+    if (down || (oreDrop && item.position.distanceTo(bot.entity.position) <= ORE_DROP_NEAR)) {
       const drop = { x: item.position.x, y: Math.max(p.y, Math.min(item.position.y, p.y + 1)), z: item.position.z };
       const first = (skip.get(item.id) ?? 0) === 0 ? wayFromHere(drop, { sure: false, dig: false }) : null;
-      const name = dropped(item)?.name;
-      const way = first ?? wayFromHere(drop, { sure: true, dig: worthOf(item) > 0 || (name !== undefined && fromOre(name)) });
+      const way = first ?? wayFromHere(drop, { sure: true, dig: oreDrop || worthOf(item) > 0 });
       if (way !== null && way !== "unknown" && canFillIn(way)) {
         const got = await goByWay(item, way, () => waitGone(item, PICKUP_WAIT_MS), () => isCommandCancelled() || !keepGoing());
         if (!bot.entities[item.id]) collected++;
