@@ -14,7 +14,7 @@ import { overGround } from "../core/overGround";
 import { breakBlock } from "../core/primitives";
 import { isCommandCancelled } from "../core/commandContext";
 import { holdPosition } from "../managers/stuckWatch";
-import { collectDrops } from "./pickup";
+import { collectDrops, saplingsWanted } from "./pickup";
 import { placeBlock } from "./blockPlacing";
 import { getMemory } from "../managers/persistenceManager";
 
@@ -113,14 +113,16 @@ const LEAVES_FALL_MS = 60_000;
 const SAPLINGS_WITHIN = 32;
 
 /**
- * Picks up the saplings round the trees it just cut. `lastCutAt`: when the
- * last one was; `wait`: until its leaves have fallen too.
+ * Picks up the saplings round the trees it just cut, as many as it has a use
+ * for (core/stockLimits). `lastCutAt`: when the last one was; `wait`: until
+ * its leaves have fallen too.
  */
 export async function pickUpSaplings(lastCutAt: number, wait: boolean): Promise<void> {
   const other = (e: Entity): boolean => !/_sapling$|_propagule$/.test((e as Entity & { getDroppedItem?: () => { name: string } | null }).getDroppedItem?.()?.name ?? "");
   const pickUp = (): Promise<number> => overGround(() => collectDrops(SAPLINGS_WITHIN, { leave: other, makeSpace: false }));
+  if (saplingsWanted() === 0) return;
   let got = await pickUp();
-  if (wait) {
+  if (wait && saplingsWanted() > 0) {
     while (!isCommandCancelled() && Date.now() - lastCutAt < LEAVES_FALL_MS) {
       holdPosition();
       await new Promise((r) => setTimeout(r, 1000));

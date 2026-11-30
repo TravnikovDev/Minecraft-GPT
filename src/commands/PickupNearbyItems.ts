@@ -1,8 +1,7 @@
 // Path: src/actions/PickupNearbyItems.ts
 
 import { z } from "zod";
-import { bot } from "../core/body";
-import { pickupNearbyItems } from "../actions/pickup";
+import { collectDrops } from "../actions/pickup";
 
 export const description = `When user asks the bot to pick up nearby items, the bot will search for items on the ground
 within a specified radius and pick them up. Example: "Pick up nearby items", "Collect items nearby".`;
@@ -14,5 +13,5 @@ export const parameters = z.object({});
 export async function execute() {
   console.log(`Collecting items nearby`);
 
-  await pickupNearbyItems(bot);
+  await collectDrops(8, { allSaplings: true });
 }

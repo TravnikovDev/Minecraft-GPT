@@ -23,7 +23,8 @@ import { isCommandCancelled, getCurrentCommandName, markOwnWork } from "../core/
 import { isAnyReflexActive } from "../core/reflexes";
 import { areChoresMuted, inChore, isChoreRunning, runChore } from "../core/chores";
 import { canSeePoint, type SightWorld } from "./sight";
-import { carriedSurplus, stockLimit } from "../core/stockLimits";
+import { carriedSurplus, isSapling, MOST_SAPLINGS, stockLimit } from "../core/stockLimits";
+import { storedOwnWhere } from "./storage";
 import { ownerEntity } from "../managers/ownerDialog";
 
 const PICKUP_WAIT_MS = 1500; // after arriving: the half-second pickup delay, plus slack
@@ -167,12 +168,28 @@ function tooFarDown(e: Entity): boolean {
   return !dropped || lootWorth({ [dropped.name]: dropped.count }) === 0;
 }
 
-function looseItems(radius: number, skip: Map<number, number>, onlyVisible: boolean, leave: (e: Entity) => boolean = () => false): Entity[] {
+/** How many more saplings it collects, all kinds together, on it and in its chests (core/stockLimits). */
+export function saplingsWanted(): number {
+  const carried = bot.inventory.items().filter((i) => isSapling(i.name)).reduce((n, i) => n + i.count, 0);
+  return Math.max(0, MOST_SAPLINGS - carried - storedOwnWhere(isSapling));
+}
+
+/** Tells the saplings it has no more use for (looked up once, and only when there's one). */
+function tooManySaplings(): (e: Entity) => boolean {
+  let wanted: number | null = null;
+  return (e) => {
+    const d = dropped(e);
+    return d !== null && isSapling(d.name) && d.count > (wanted ??= saplingsWanted());
+  };
+}
+
+function looseItems(radius: number, skip: Map<number, number>, onlyVisible: boolean, leave: (e: Entity) => boolean = () => false, allSaplings = false): Entity[] {
+  const tooMany = allSaplings ? () => false : tooManySaplings();
   const eyes = bot.entity.position.offset(0, 1.62, 0);
   const world = bot.world as unknown as SightWorld;
   return Object.values(bot.entities)
     .filter((e) => isDroppedItem(e) && !tossedByMe.has(e) && !leave(e) && !tooFarDown(e) && (skip.get(e.id) ?? 0) < MAX_TRIES_PER_ITEM)
-    .filter((e) => (unreachableUntil.get(e) ?? 0) < Date.now() && hasRoomFor(e) && !onLeaves(e))
+    .filter((e) => (unreachableUntil.get(e) ?? 0) < Date.now() && hasRoomFor(e) && !onLeaves(e) && !tooMany(e))
     .map((e) => ({ e, d: e.position.distanceTo(bot.entity.position) }))
     .filter(({ e, d }) => d <= radius && (!onlyVisible || d <= 3 || canSeePoint(world, eyes, e.position.offset(0, 0.25, 0), radius)))
     .sort((a, b) => a.d - b.d)
@@ -204,7 +221,8 @@ const NEAR_DROP = 3;
  * Picks up the items lying within `radius`, nearest first, each one confirmed
  * by the game before moving on. Returns how many item stacks it picked up.
  * `keepGoing` lets a background caller stop as soon as real work starts;
- * `makeSpace`: with its bag full, it makes room and goes on.
+ * `makeSpace`: with its bag full, it makes room and goes on. `allSaplings`:
+ * also those over what it collects (an order).
  */
 export async function collectDrops(
   radius = 8,
@@ -213,16 +231,17 @@ export async function collectDrops(
     keepGoing = () => true,
     leave = () => false,
     makeSpace = true,
-  }: { onlyVisible?: boolean; keepGoing?: () => boolean; leave?: (e: Entity) => boolean; makeSpace?: boolean } = {}
+    allSaplings = false,
+  }: { onlyVisible?: boolean; keepGoing?: () => boolean; leave?: (e: Entity) => boolean; makeSpace?: boolean; allSaplings?: boolean } = {}
 ): Promise<number> {
   const skip = new Map<number, number>();
   let collected = 0;
   // Drops from what just happened may still be in the air
-  if (looseItems(radius, skip, onlyVisible, leave).some((e) => !e.onGround)) await sleep(SETTLE_MS);
+  if (looseItems(radius, skip, onlyVisible, leave, allSaplings).some((e) => !e.onGround)) await sleep(SETTLE_MS);
 
   for (let i = 0; i < MAX_ITEMS; i++) {
     if (isCommandCancelled() || !keepGoing()) break;
-    const item = looseItems(radius, skip, onlyVisible, leave)[0];
+    const item = looseItems(radius, skip, onlyVisible, leave, allSaplings)[0];
     if (!item) break; // nothing left it has room for
     // Where one stands to reach it: the ground under it (an item still in the
     // air, tossed or falling, is no place to walk to; a walk there searched
@@ -293,19 +312,20 @@ export async function collectDrops(
   }
   if (collected > 0) console.log(`Picked up ${collected} item stack(s).`);
   // Full: make room (store in a chest, or make one) and go back for the rest, once
-  const left = leftForLackOfRoom(radius, leave);
+  const tooMany = allSaplings ? () => false : tooManySaplings();
+  const left = leftForLackOfRoom(radius, (e) => leave(e) || tooMany(e));
   if (left.length > 0 && makeSpace && keepGoing() && !isCommandCancelled()) {
     console.log(`Inventory is full; ${left.length} item(s) still on the ground.`);
     // First the clutter from mining (owner: it killed a sheep and left the
     // wool and the meat, its pockets full of andesite and the like): dropped
     // here, like a player, then the drops picked up
     if (await dropClutter()) {
-      collected += await collectDrops(radius, { onlyVisible, keepGoing, leave });
+      collected += await collectDrops(radius, { onlyVisible, keepGoing, leave, allSaplings });
       if (leftForLackOfRoom(radius, leave).length === 0) return collected;
     }
     const { makeRoom } = await import("./overflow");
     // A chore leaves it there: making room (a chest, tossing junk) is for real tasks
-    if (!inChore() && (await makeRoom("pick up what's on the ground"))) collected += await collectDrops(radius, { onlyVisible, keepGoing, leave });
+    if (!inChore() && (await makeRoom("pick up what's on the ground"))) collected += await collectDrops(radius, { onlyVisible, keepGoing, leave, allSaplings });
   }
   return collected;
 }

@@ -15,11 +15,17 @@ type Limit = {
 const STONES = /^(andesite|diorite|granite|gravel|tuff)$/;
 const SAPLING = /^([a-z_]+_sapling|mangrove_propagule)$/;
 
+/** True for a sapling of any kind (a mangrove's too). */
+export const isSapling = (name: string): boolean => SAPLING.test(name);
+
+/** It collects no more saplings with this many, all kinds together, on it and in its chests. */
+export const MOST_SAPLINGS = 64;
+
 function limitFor(name: string): Limit | null {
   if (name === "wheat_seeds") return { chests: 128, carried: 64 };
   if (name === "dirt") return { chests: 128, carried: 16 };
   if (STONES.test(name)) return { chests: 128, carried: 0 };
-  if (SAPLING.test(name)) return { chests: 64, carried: 8 };
+  if (isSapling(name)) return { chests: 64, carried: 8 };
   return null;
 }
 
