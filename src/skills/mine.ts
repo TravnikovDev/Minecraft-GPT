@@ -66,8 +66,9 @@ export const ARMS = ["forward", "right", "left", "back"] as const;
 export type ArmName = (typeof ARMS)[number];
 // pokedTo: its pokeholes are dug off every column up to here (an arm from
 // before pokeholes waited for the whole sleeve: up to `dug`); pokesLeft: the
-// columns past pokedTo up to here still want theirs (dug from the far end back)
-export type Arm = { dug: number; blocked: boolean; pokedTo?: number; pokesLeft?: number };
+// columns past pokedTo up to here still want theirs (dug from the far end back);
+// again: what stopped it is dug through now, so it's gone back to, once (armToDoAgain)
+export type Arm = { dug: number; blocked: boolean; pokedTo?: number; pokesLeft?: number; again?: boolean };
 export type Arms = Record<ArmName, Arm>;
 const freshArms = (): Arms => ({ forward: { dug: 0, blocked: false }, right: { dug: 0, blocked: false }, left: { dug: 0, blocked: false }, back: { dug: 0, blocked: false } });
 
@@ -93,7 +94,44 @@ export function pokesTodo(a: Arm): number[] {
 
 /** The arm after a stretch of its sleeve (to `dug`): the new columns' pokeholes wait. Pure. */
 export function armAfterStretch(a: Arm, dug: number, blocked: boolean): Arm {
-  return { dug, blocked, pokedTo: a.pokedTo ?? a.dug, pokesLeft: dug };
+  return { ...a, dug, blocked, pokedTo: a.pokedTo ?? a.dug, pokesLeft: dug };
+}
+
+// What its tunnels took for something built, and stopped at: a geode's blocks
+const TAKEN_FOR_BUILT = /^(smooth_basalt|amethyst_block)$/;
+// Open columns past a sleeve's end (dug since) it looks on over
+const OPEN_PAST_END = 3;
+
+/**
+ * A sleeve to go back to, as it's to be dug now: it, or pokeholes of it,
+ * ended at a geode's blocks, which its tunnels took for something built.
+ * Once for each sleeve; null with nothing to do again. `poke`: how long each
+ * pokehole was dug. Pure over `nameAt`.
+ */
+export function armToDoAgain(a: Arm, base: Vec3, way: DirectionType, poke: (k: number, sd: 1 | -1) => number | null, nameAt: (p: Vec3) => string | null): Arm | null {
+  if (a.again) return null;
+  const column = (c: Vec3, height: number): string[] => Array.from({ length: height }, (_, y) => nameAt(c.offset(0, y, 0)) ?? "");
+  const meets = (names: string[]): boolean => names.some((n) => TAKEN_FOR_BUILT.test(n));
+  const isOpen = (names: string[]): boolean => names.every((n) => /^(cave_)?air$|torch/.test(n));
+  let on = false;
+  if (a.blocked && a.dug < ARM_LENGTH) {
+    let k = a.dug + 1;
+    const at = (): string[] => column(base.plus(STEP[way].scaled(k)), SLEEVE_HEIGHT);
+    while (k <= a.dug + OPEN_PAST_END && isOpen(at())) k++;
+    on = meets(at());
+  }
+  // Its first pokehole that ended at one: from there on they're all gone over
+  // (those dug already cost next to nothing)
+  let first: number | null = null;
+  for (let k = POKE_EVERY; k <= Math.min(a.dug, a.pokedTo ?? a.dug) && first === null; k += POKE_EVERY) {
+    for (const sd of POKE_SIDES) {
+      const n = poke(k, sd);
+      const across = STEP[sd === 1 ? RIGHT[way] : LEFT[way]];
+      if (n !== null && n < POKE_LENGTH && meets(column(base.plus(STEP[way].scaled(k)).plus(across.scaled(n + 1)), POKE_HEIGHT))) first = k;
+    }
+  }
+  if (!on && first === null) return null;
+  return { ...a, again: true, blocked: a.blocked && !on, ...(first !== null ? { pokedTo: first - 1, pokesLeft: a.dug } : {}) };
 }
 
 /** The arm with its sleeve dug as far as `reached`, however the digging ended; never back from further. Pure. */
@@ -1907,7 +1945,7 @@ let sealIdleUntil = 0;
  * all of them near it, or those of the cells `only` picks (then at once,
  * however long ago the last pass was). How many openings it plugged.
  */
-async function sealTunnelCaves(only?: (c: Vec3) => boolean): Promise<number> {
+export async function sealTunnelCaves(only?: (c: Vec3) => boolean): Promise<number> {
   if (!only && Date.now() < sealIdleUntil) return 0;
   await learnPokes();
   const rec = mineRecord();
@@ -1954,7 +1992,7 @@ const pokeColumn = (cell: Vec3, across: Vec3, from: number, to: number): Vec3[] 
 const CLOSE_TRIES = 2;
 
 /** To a cell of its tunnels; out in a cave, back into its mine first. */
-async function backTo(cell: Vec3): Promise<ActionResult> {
+export async function backTo(cell: Vec3): Promise<ActionResult> {
   const there = await goToStep(cell);
   if (there.ok || isCommandCancelled() || minePlace(bot.entity.position)?.where === "in") return there;
   const back = await backToMyStairs();
@@ -3222,6 +3260,22 @@ export async function patchMine(change: (now: MineRecord) => Partial<Omit<MineRe
   await saveMine(start, direction, stairs, branches, bottom, { ...rest, floorsDug: { ...floorsAfter(now, rest.level), ...diff.floorsDug } });
 }
 
+/** Its sleeves that ended at a geode's blocks, to be gone back to (see armToDoAgain). */
+async function lookForWorkAgain(): Promise<void> {
+  const rec = mineRecord();
+  if (!rec || !bot.entity) return;
+  for (let level = 0; level <= rec.level && hubStep(level) < rec.stairs; level++) {
+    const hub = stepAt(rec.start, rec.direction, hubStep(level), rec.turns);
+    const arrive = dirAt(rec.direction, hubStep(level), rec.turns);
+    for (const arm of ARMS) {
+      const again = armToDoAgain(armsAt(rec, level)[arm], sleeveBase(hub, arrive, arm), armDirection(arm, arrive), (k, sd) => pokeDug(rec, level, arm, k, sd), (p) => bot.blockAt(p)?.name ?? null);
+      if (!again) continue;
+      console.log(`Mine: the ${floorName(level)}'s ${arm} tunnel (${again.dug} blocks) ended at a geode; going back to it.`);
+      await patchArm(arm, () => again, level);
+    }
+  }
+}
+
 /** One sleeve's record changed (see patchMine), on its lowest floor or on `floor`. All that floor's sleeves as they are then. */
 export async function patchArm(arm: ArmName, change: (a: Arm) => Arm, floor?: number): Promise<Arms> {
   const level = floor ?? mineRecord()?.level ?? 0;
@@ -3369,6 +3423,45 @@ export function stepAt(start: Pos, dir: DirectionType, i: number, turns: Turn[] 
  * once it's paved (a stair block fills the cell: walks aimed inside it got
  * "0 moves" after the hubs were paved, game test).
  */
+/**
+ * To a geode by a floor of its mine, for what it's short of, and home with
+ * it (skills/geode). A trip like any other.
+ */
+export async function tripToGeode(level: number): Promise<ActionResult> {
+  return asTrip((mine) => withScaffoldingTakenDown(async () => {
+    const hurt = fitForTheMine(bot.health, MIN_FOOD_TO_GO_DOWN);
+    if (!hurt.ok) return hurt;
+    const cant = await startOfTrip(mine);
+    if (cant) return cant;
+    mine.on = false; // not while it gets ready
+    if ((minePlace(bot.entity.position)?.where ?? "out") === "out") {
+      await (await import("./gearUp")).toolsForTheMine();
+      if (!isCommandCancelled()) await (await import("./homeChores")).lightForTheMine([]);
+    }
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    const fit = fitForTheMine(bot.health, foodPoints());
+    if (!fit.ok) return fit;
+    mine.beenIn = minePlace(bot.entity.position)?.where === "in";
+    mine.on = true;
+    const noSpace = await roomInBag([]);
+    if (noSpace) return noSpace;
+    const unloaded = await loadUp();
+    if (unloaded) return unloaded;
+    if ((await lookAfterStairs()) > 0) return isCommandCancelled() ? fail("aborted", "stopped") : fail("not_ready", "my mine's stairs aren't whole yet");
+    const open = await roomsClosed();
+    if (open) return open;
+    const went = await toFloor(level);
+    if (!went.ok) return went;
+    const visit = await (await import("./geode")).visitGeode(level);
+    if (!visit) return fail("not_found", "there's nothing for me to get from the geode now");
+    if (!visit.ok || isCommandCancelled()) return visit.ok ? fail("aborted", "stopped") : visit;
+    mine.on = false; // home on purpose
+    const { putAwayHaul } = await import("./homeChores");
+    await putAwayHaul([], { fromMine: true });
+    return ok();
+  }));
+}
+
 function standAt(cell: Vec3): Vec3 {
   return bot.blockAt(cell)?.name.endsWith("_stairs") ? cell.offset(0, 1, 0) : cell;
 }
@@ -3987,6 +4080,9 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
   await (await import("./mineBag")).seeToFloorChests();
   if (isCommandCancelled()) return fail("aborted", "stopped");
   await lookAfterFloors(); // ways in from outside blocked, leftovers out, uncovered ore mined
+  await lookForWorkAgain();
+  const geode = await import("./geode");
+  await geode.lookForGeodes();
   leftSaid = new Set(); // ore it can't mine yet: said again on this trip
   let saidBack: number | null = null; // the floor above it said it's back on
   let refilled = false; // once a trip: stone from the walls when it has nothing to build with
@@ -4025,6 +4121,13 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
     const { level } = job;
     const went = await toFloor(level);
     if (!went.ok) return went;
+    // A geode by this floor: what its houses can use of it, while it's here
+    const visit = await geode.visitGeode(level);
+    if (visit) {
+      if (!visit.ok) return visit;
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      continue;
+    }
     if (job.do === "down") {
       const stopped = await goDown(level);
       if (stopped && !bagNearlyFull()) return stopped;
@@ -4032,7 +4135,9 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
     }
     if (level < rec.level && saidBack !== level) {
       saidBack = level;
-      report(`Nothing more to dig further down: back on the ${floorName(level)} for its ${job.arm} tunnel.`);
+      report(armsAt(rec, level)[job.arm].again
+        ? `Back on the ${floorName(level)} to finish its ${job.arm} tunnel: I can dig what stopped it.`
+        : `Nothing more to dig further down: back on the ${floorName(level)} for its ${job.arm} tunnel.`);
     }
     const arm = job.arm;
     let arms = armsAt(rec, level);
@@ -4471,7 +4576,8 @@ type Ways = Pick<MineRecord, "start" | "direction" | "turns" | "tried" | "stairs
 export type MineJob = { do: "sleeve"; level: number; arm: ArmName } | { do: "down"; level: number };
 
 /**
- * What to dig next: on its lowest floor, each of the four sleeves (one that
+ * What to dig next: a sleeve it goes back to (what stopped it is dug through
+ * now), else on its lowest floor, each of the four sleeves (one that
  * ended early is done: on with the next); then a way down from it, until a
  * floor below is dug (and it's that floor's turn). All four sleeves done and
  * all four ways down blocked: the same on the floor above, and so on up.
@@ -4479,6 +4585,12 @@ export type MineJob = { do: "sleeve"; level: number; arm: ArmName } | { do: "dow
  * closed off yet is left for now. Pure.
  */
 export function nextJob(rec: MineRecord, capWaits = false): MineJob | null {
+  // First what it goes back to (armToDoAgain)
+  for (let level = rec.level; level >= 0; level--) {
+    const arms = armsAt(rec, level);
+    const arm = ARMS.find((a) => arms[a].again && (!sleeveFinished(arms[a]) || pokesTodo(arms[a]).length > 0));
+    if (arm) return { do: "sleeve", level, arm };
+  }
   for (let level = rec.level; level >= 0; level--) {
     const arm = nextArm(armsAt(rec, level));
     if (arm) return { do: "sleeve", level, arm };

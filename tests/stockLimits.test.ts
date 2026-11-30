@@ -9,11 +9,12 @@ const { withinLimits } = await import(`${ROOT}/src/actions/storage.ts`);
 const { clutterToDrop } = await import(`${ROOT}/src/actions/pickup.ts`);
 
 // Building material, and things worth having: never thrown away for being too much
-const KEPT = ["cobblestone", "cobbled_deepslate", "stone", "deepslate", "smooth_stone", "sand", "oak_log", "oak_planks", "coal", "raw_copper", "copper_ingot", "lapis_lazuli", "bread", "wheat", "carrot", "beetroot_seeds", "flint", "calcite", "bone", "wither_rose"];
+const KEPT = ["cobblestone", "cobbled_deepslate", "stone", "deepslate", "smooth_stone", "sand", "oak_log", "oak_planks", "coal", "raw_copper", "copper_ingot", "lapis_lazuli", "bread", "wheat", "carrot", "beetroot_seeds", "flint", "bone", "wither_rose"];
 
-test("the limits: 128 seeds, dirt and each kind of stone it digs through, 64 of each sapling; nothing else has one", () => {
+test("the limits: 128 seeds, dirt and each kind of stone it digs through, 64 of each sapling, 256 amethyst and calcite, 128 smooth basalt; nothing else has one", () => {
   for (const n of ["wheat_seeds", "dirt", "andesite", "diorite", "granite", "gravel", "tuff"]) expect(stockLimit(n)).toBe(128);
   for (const n of ["oak_sapling", "dark_oak_sapling", "mangrove_propagule"]) expect(stockLimit(n)).toBe(64);
+  expect(["amethyst_block", "calcite", "smooth_basalt"].map(stockLimit)).toEqual([256, 256, 128]);
   for (const n of KEPT) {
     expect([n, stockLimit(n), carriedSurplus(n, 5000, 5000), oddAndEnd(n, 5000, false), trimmed(n, 5001, 64)]).toEqual([n, null, 0, false, 0]);
   }
@@ -49,6 +50,6 @@ test("putting away stops at the limit, over several stacks; no limit, no stop", 
 });
 
 test("with full pockets, of the stones it keeps some of only what's over the limit is dropped; the other clutter all goes", () => {
-  const bag = new Map([["andesite", 70], ["tuff", 30], ["calcite", 20], ["cobblestone", 640], ["dirt", 300]]);
-  expect(clutterToDrop(bag, (n: string) => ({ andesite: 100, tuff: 20 })[n] ?? 0)).toEqual([{ name: "andesite", count: 42 }, { name: "calcite", count: 20 }]);
+  const bag = new Map([["andesite", 70], ["tuff", 30], ["calcite", 20], ["dripstone_block", 5], ["cobblestone", 640], ["dirt", 300]]);
+  expect(clutterToDrop(bag, (n: string) => ({ andesite: 100, tuff: 20 })[n] ?? 0)).toEqual([{ name: "andesite", count: 42 }, { name: "dripstone_block", count: 5 }]);
 });

@@ -76,7 +76,7 @@ ${DRAWN}
 - Walls, floors, roofs and gable ends have no gaps but the doors, the windows' fences and the openings over the steps.
 - Every block touches another by a face, all the way down to the ground. Doors have a full block under them.
 
-Use only these, as block ids. Full blocks: planks of any wood, cobblestone, cobbled_deepslate, stone, smooth_stone, stone_bricks, chiseled_stone_bricks, andesite, diorite, granite and their polished_ forms, tuff, polished_deepslate, deepslate_bricks, deepslate_tiles, chiseled_deepslate, bricks, sandstone and its forms; logs (not stripped); and of those materials that have them in the game: stairs, slabs, walls (*_wall). Wood: fences, fence gates, doors, trapdoors. Also ladder.
+Use only these, as block ids. Full blocks: planks of any wood, cobblestone, cobbled_deepslate, stone, smooth_stone, stone_bricks, chiseled_stone_bricks, andesite, diorite, granite and their polished_ forms, tuff, calcite (white), smooth_basalt (dark) and amethyst_block (purple), only as far as the stock goes and only as full blocks, polished_deepslate, deepslate_bricks, deepslate_tiles, chiseled_deepslate, bricks, sandstone and its forms; logs (not stripped); and of those materials that have them in the game: stairs, slabs, walls (*_wall). Wood: fences, fence gates, doors, trapdoors. Also ladder.
 
 Use no more than the stock and what can be found near make. ${MADE}`;
 

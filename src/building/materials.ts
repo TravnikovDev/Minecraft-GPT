@@ -13,7 +13,7 @@ export type RecipeOf = (item: string) => Recipe | null;
 
 // Dug, cut, hunted or picked: never made from something else
 const RAW =
-  /^([a-z_]+_(log|wool)|wool|cobblestone|cobbled_deepslate|andesite|diorite|granite|tuff|sand|coal|clay_ball|iron_ingot|dirt|dandelion|poppy|blue_orchid|allium|azure_bluet|(red|orange|white|pink)_tulip|oxeye_daisy|cornflower|lily_of_the_valley|[a-z_]+_sapling|fern|dead_bush|cactus)$/;
+  /^([a-z_]+_(log|wool)|wool|cobblestone|cobbled_deepslate|andesite|diorite|granite|tuff|calcite|smooth_basalt|amethyst_block|sand|coal|clay_ball|iron_ingot|dirt|dandelion|poppy|blue_orchid|allium|azure_bluet|(red|orange|white|pink)_tulip|oxeye_daisy|cornflower|lily_of_the_valley|[a-z_]+_sapling|fern|dead_bush|cactus)$/;
 
 /** Made with any wood there is: counted in planks of any kind, like a player would. */
 const ANY_WOOD: Record<string, Recipe> = {
