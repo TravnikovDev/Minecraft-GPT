@@ -73,7 +73,7 @@ const EVENING = 12_000;
 // It covers this much ground in a second on the way (measured on a trip), and
 // allows this much for what gets in its way home
 const BLOCKS_A_SECOND = 2.8;
-const SPARE_SECONDS = 60;
+const SPARE_SECONDS = 90;
 const TICKS = 20;
 const OUT_MS = 12 * 60_000; // whatever the time of day says
 const ENOUGH_HEALTH = 10; // under this it goes home
@@ -185,11 +185,10 @@ function tripTask(on: () => boolean): TaskSpec {
         report(`I'm off to look for ore outside (short of ${short.join(" and ")}); back by the evening.`);
         await note(`Set out for ore outside (short of ${short.join(" and ")}).`);
       }
-      const started = carriedItems();
       const ring = (trip().ring ?? 0) % RINGS.length;
       const seenAll = await look(ring);
       if (isCommandCancelled()) return;
-      await comeBack(started, seenAll, ring);
+      await comeBack(seenAll, ring);
     },
   };
 }
@@ -292,10 +291,10 @@ async function look(ring: number): Promise<boolean> {
 // --- Home ---------------------------------------------------------------------------------
 
 /** Home over the ground, what it brought in its chests, its gear back, and the furnaces loaded. */
-async function comeBack(started: Map<string, number>, seenAll: boolean, ring: number): Promise<void> {
+async function comeBack(seenAll: boolean, ring: number): Promise<void> {
   const home = shelter();
   const minutes = Math.round((Date.now() - (trip().out ?? Date.now())) / 60_000);
-  console.log(`Ore trip: going home with ${gained(started)} (health ${Math.round(bot.health)}, food ${bot.food}, time ${timeOfDay()}, out ${minutes} min).`);
+  console.log(`Ore trip: going home with ${gained(new Map())} (health ${Math.round(bot.health)}, food ${bot.food}, time ${timeOfDay()}, out ${minutes} min).`);
   if (home && flat(home, here()) > LEG) await overGround(() => travelToResult(() => ({ x: home.x, y: home.y, z: home.z }), { range: 6 }));
   if (isCommandCancelled()) return;
   const { enterShelter } = await import("../actions/building");

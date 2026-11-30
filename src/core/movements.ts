@@ -163,6 +163,20 @@ export async function diggingOnly<T>(may: (p: { x: number; y: number; z: number 
   }
 }
 
+// The only places walks may put blocks now (null: as ever)
+let placeOnly: ((p: { x: number; y: number; z: number }) => boolean) | null = null;
+
+/** Runs `fn` with its walks building only where `may` allows (how high it climbs for something). */
+export async function placingOnly<T>(may: (p: { x: number; y: number; z: number }) => boolean, fn: () => Promise<T>): Promise<T> {
+  const before = placeOnly;
+  placeOnly = may;
+  try {
+    return await fn();
+  } finally {
+    placeOnly = before;
+  }
+}
+
 // Walks of work that is digging its way (collecting blocks, to someone under ground)
 let digging = 0;
 
@@ -473,7 +487,8 @@ export function safeMovements(bot: Bot): pf.Movements {
   // walk out of it put dirt in a furniture spot, fresh-world test)
   const ownSpace = (block: { position?: { x: number; y: number; z: number } }): number =>
     block.position && (isOwnPassage(`${block.position.x},${block.position.y},${block.position.z}`) || isKeptOpen(block.position)) ? 10_000 : 0;
-  const placeRules = (block: { position?: { x: number; y: number; z: number } }): number => keepOut(block) + ownSpace(block);
+  const placeRules = (block: { position?: { x: number; y: number; z: number } }): number =>
+    keepOut(block) + ownSpace(block) + (block.position && placeOnly !== null && !walledIn() && !placeOnly(block.position) ? 10_000 : 0);
   moves.exclusionAreasPlace = [placeRules] as typeof moves.exclusionAreasPlace;
   moves.canOpenDoors = true; // fence gates
   // Everything else is mineflayer-pathfinder's own defaults (drops, digging,
