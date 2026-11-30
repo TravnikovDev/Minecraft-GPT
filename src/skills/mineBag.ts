@@ -22,6 +22,9 @@ import { putAwayAt, putAwayHaul } from "./homeChores";
 
 // Emptied enough once it uses no more slots than this: room to work on for a while
 export const EMPTIED = 28;
+// What its floors' chests took is enough with this few in use, rather than a
+// climb all the way home for the last few
+const NOT_HOME = 30;
 // A chest of its mine this near (by its floors' rooms) is gone to before the ones at home
 const NEAR_FLOOR = 40;
 // All along a floor's sleeves
@@ -101,27 +104,28 @@ export async function emptyBag(keep: string[], enough = EMPTIED, { home = true }
 async function empty(keep: string[], enough: number, home: boolean): Promise<void> {
   const before = slotsInUse();
   const rec = mineRecord();
-  const inMine = rec !== null && minePlace(bot.entity.position)?.where === "in";
+  const where = minePlace(bot.entity.position)?.where;
+  const inMine = rec !== null && where === "in";
   if (inMine) {
     const here = floorAtHeight(rec, bot.entity.position.y);
     const from = here === null ? bot.entity.position : roomAt(rec, here);
     const away = (l: number): number => roomAt(rec, l).distanceTo(from);
-    let put = 0;
     for (const level of dugRooms(rec).filter((l) => away(l) <= NEAR_FLOOR).sort((a, b) => away(a) - away(b))) {
       if (isCommandCancelled()) return;
       const chests = floorChests(rec, level);
       const thrownHere = level === here && toThrow(keep).length > 0;
       if (!thrownHere && chestsMissing(rec, level) === 0 && !chests.some(hasRoom) && !(await needCare(chests))) continue;
       console.log(`Mine: my bag is nearly full (${slotsInUse()} slots); emptying it on the ${floorName(level)}.`);
-      put += await emptyAt(level, keep, enough);
-      // (what's put away is worth the stop: not home as well for the last few)
-      if (slotsInUse() <= (put > 0 ? Math.max(enough, EMPTIED) : enough)) return done(before);
+      const had = slotsInUse();
+      await emptyAt(level, keep, enough);
+      // (what it got rid of is worth the stop: not home as well for the last few)
+      if (slotsInUse() <= (slotsInUse() < had ? Math.max(enough, NOT_HOME) : enough)) return done(before);
     }
   }
   if (!home || isCommandCancelled()) return done(before);
   console.log(`Mine: my bag is nearly full (${slotsInUse()} slots); emptying it at home.`);
   await upFromTheMine();
-  if (!isCommandCancelled()) await putAwayHaul(keep, { fromMine: inMine });
+  if (!isCommandCancelled()) await putAwayHaul(keep, { fromMine: inMine || where === "under" }); // (a few blocks off it, too)
   done(before);
 }
 

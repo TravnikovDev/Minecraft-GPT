@@ -1285,6 +1285,18 @@ export async function goToRoom(level: number, cell?: Vec3): Promise<ActionResult
   return there.ok ? goToStep(cell ?? roomAt(rec, level)) : there;
 }
 
+/** To the nearest floor of its mine with a furnace, by its stairs. False when there's none, or no way to it. */
+export async function toFloorFurnace(): Promise<boolean> {
+  if (!bot.entity) return false;
+  const y = bot.entity.position.y;
+  const floors = floorsHere().filter((f) => f.furnace !== undefined).sort((a, b) => Math.abs(a.furnace!.y - y) - Math.abs(b.furnace!.y - y));
+  for (const f of floors.slice(0, 2)) {
+    if (!(await goToRoom(f.floor - 1)).ok) return false;
+    if (bot.blockAt(new Vec3(f.furnace!.x, f.furnace!.y, f.furnace!.z))?.name === "furnace") return true;
+  }
+  return false;
+}
+
 /** A floor's floor mended round it (see mendFloor). */
 export async function mendFloorOf(level: number): Promise<void> {
   const rec = mineRecord();
@@ -3898,6 +3910,7 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
   // The best tools it can have first, before it goes down (never from under ground)
   if ((minePlace(bot.entity.position)?.where ?? "out") === "out") {
     await (await import("./gearUp")).toolsForTheMine();
+    if (!isCommandCancelled()) await (await import("./homeChores")).lightForTheMine(wants.flatMap((w) => [w.item, ...w.counts]));
     if (isCommandCancelled()) return fail("aborted", "stopped");
   }
   // Spares for the trip (owner: craft them in bulk, 3 in the bag; one stone

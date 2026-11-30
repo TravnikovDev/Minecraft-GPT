@@ -87,9 +87,10 @@ async function outByTheFront(target: { x: number; y: number | null; z: number },
 
 export async function travelToResult(
   getTarget: () => { x: number; y: number | null; z: number } | null,
-  options: { range?: number; onProgress?: (percent: number) => void } = {}
+  options: { range?: number; onProgress?: (percent: number) => void; tries?: number } = {}
 ): Promise<ActionResult> {
   const range = options.range ?? 2;
+  const tries = options.tries ?? MAX_LEG_FAILURES;
   const first = getTarget();
   if (!first) return fail("not_found", "no target to travel to");
   const total = Math.max(1, distXZ(bot.entity.position, first));
@@ -119,7 +120,7 @@ export async function travelToResult(
   await outByTheFront(first, total);
 
   try {
-    while (failures < MAX_LEG_FAILURES) {
+    while (failures < tries) {
       if (isCommandCancelled()) return fail("aborted", "stopped");
       await waitForReflexes(isCommandCancelled); // creepers, mobs and running out of air come first
       const target = getTarget();

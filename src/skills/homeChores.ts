@@ -49,6 +49,60 @@ async function whatStays(alsoKeep: string[], seeds = true): Promise<string[]> {
   return [...(seeds ? SEED_NAMES : []), ...(toolTier("pickaxe") < TIER.iron ? ["raw_iron"] : []), ...alsoKeep];
 }
 
+// It sets out for its mine with no more slots in use than this, if it can
+const LIGHT = 18;
+// Only its shelter's own chests and furnace, on its way down
+const AT_HAND = 16;
+// Meals it goes down with; with them, other food stays up
+const MEALS_DOWN = 16;
+
+/**
+ * What it carries that's no use down its mine: seeds and saplings, a stone or
+ * wooden tool it has an iron or better one of (of its pickaxes, two), and
+ * with enough meals, any other food. Pure over the catalog.
+ */
+export function noUseDownThere(items: Array<{ name: string; count: number }>, meals: readonly string[], seeds: readonly string[]): Array<{ name: string; count: number }> {
+  const c = catalog();
+  const good = (kind: string): number => items.filter((i) => c.toolKind(i.name) === kind && c.toolTier(i.name) >= c.toolTier("iron_pickaxe")).length;
+  const enough = items.reduce((n, i) => n + (meals.includes(i.name) ? i.count : 0), 0) >= MEALS_DOWN / 2;
+  return items.filter((i) => {
+    const kind = c.toolKind(i.name);
+    if (kind !== null) return /^(wooden|stone)_/.test(i.name) && good(kind) >= (kind === "pickaxe" ? 2 : 1);
+    if (seeds.includes(i.name) || i.name.endsWith("_sapling")) return true;
+    return enough && c.isFood(i.name) && !meals.includes(i.name) && !/golden/.test(i.name);
+  });
+}
+
+/**
+ * On its way down its mine, in its shelter: everything it has no use for down
+ * there put in the chests there, so its bag isn't nearly full again a few
+ * minutes later (and it climbs all the way home with a few things). Enough
+ * meals come along, and the furnace there gets its next batch. `keep`: what
+ * the job needs.
+ */
+export async function lightForTheMine(keep: string[]): Promise<void> {
+  const { slotsInUse } = await import("../core/bag");
+  if (slotsInUse() <= LIGHT) return;
+  const { enterShelter } = await import("../actions/building");
+  const { keepNear } = await import("../actions/goToKnown");
+  const { SEED_NAMES } = await import("./farm");
+  const { MEALS } = await import("./tripGear");
+  if (!(await enterShelter()).ok || isCommandCancelled()) return;
+  const before = slotsInUse();
+  await keepNear(AT_HAND, async () => {
+    const { storedNear, storeItems, takeItems } = await import("../actions/storage");
+    const meals = (): number => bot.inventory.items().filter((i) => MEALS.includes(i.name)).reduce((n, i) => n + i.count, 0);
+    for (const name of MEALS) if (meals() < MEALS_DOWN && storedNear(name, AT_HAND) > 0) await takeItems([{ name, count: MEALS_DOWN - meals() }], true, undefined, AT_HAND);
+    if (isCommandCancelled()) return;
+    await putAwayIn(await whatStays(keep, false));
+    const rest = new Map<string, number>();
+    for (const i of noUseDownThere(bot.inventory.items(), MEALS, SEED_NAMES)) if (!keep.includes(i.name)) rest.set(i.name, (rest.get(i.name) ?? 0) + i.count);
+    if (rest.size > 0 && !isCommandCancelled()) await storeItems("items", [...rest].map(([name, count]) => ({ name, count })));
+    if (!isCommandCancelled()) await (await import("./workshop")).tendFurnace();
+  });
+  console.log(`Mine: light for the way down, ${before} to ${slotsInUse()} slots.`);
+}
+
 /** Its bag emptied into the chests at `into` (a floor of its mine), as putAwayHaul. How many things. */
 export async function putAwayAt(into: Vec3[], alsoKeep: string[] = [], seeds = true): Promise<number> {
   return putAwayIn(await whatStays(alsoKeep, seeds), into);

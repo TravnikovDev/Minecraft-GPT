@@ -1207,8 +1207,11 @@ async function smeltAndCraft(things: Array<[string, number]>, raw: string, make:
     if (!there.ok) console.log(`Couldn't get home to smelt (${describeFailure(there)}); smelting where I am.`);
     if (!carried()) await takeForIronJob(things);
   };
-  if (!carried() || !(await toNearestFurnace())) await goHome();
-  else console.log(`Everything for ${things.map(([t]) => t).join(", ")} is in my bag: smelting and crafting at the nearest furnace and table.`);
+  const all = carried();
+  if (!all || !(await toNearestFurnace())) {
+    console.log(`Smelting at home: ${all ? "no furnace to be had from here" : `something for ${things.map(([t]) => t).join(", ")} isn't on me`} (${["iron_ingot", raw, "coal", "charcoal", "stick"].map((n) => `${carriedOf([n])} ${n}`).join(", ")}).`);
+    await goHome();
+  } else console.log(`Everything for ${things.map(([t]) => t).join(", ")} is in my bag: smelting and crafting at the nearest furnace and table.`);
   // Room in the bag for the ingots and what's crafted: with it full, the
   // furnace's output can't be taken and it waited there for ever
   if (bot.inventory.emptySlotCount() === 0) {
@@ -1273,6 +1276,9 @@ async function takeForIronJob(things: Array<[string, number]>): Promise<void> {
  * never the home one through the rock). False when there's none.
  */
 async function toNearestFurnace(): Promise<boolean> {
+  // (down in its mine, by its record and its stairs, however far along a sleeve it is)
+  const { downInMyMine, toFloorFurnace } = await import("./mine");
+  if (bot.entity && downInMyMine(bot.entity.position)) return toFloorFurnace();
   const id = bot.registry.blocksByName["furnace"]?.id;
   if (id === undefined || !bot.entity) return false;
   const me = bot.entity.position;

@@ -392,7 +392,17 @@ export async function topUpTorches(): Promise<void> {
   if ((await acquire("torch", carried("torch") + make, liveWorld)).ok) console.log(`Workshop: made torches (${carried("torch")} carried).`);
 }
 /** The workshop round: the furnace tended, torches topped up. Says what it did. */
+// Only what's in the building it's in: ore and coal carried over from another
+// one took minutes for a few ingots (its shelter's furnace gets its batch on
+// the way down its mine, homeChores)
+const SAME_BUILDING = 24;
+
 export async function workshop(): Promise<void> {
+  const { keepNear } = await import("../actions/goToKnown");
+  await keepNear(SAME_BUILDING, theRound);
+}
+
+async function theRound(): Promise<void> {
   const furnace = await tendFurnace();
   if (furnace.ok && furnace.value && !DULL.includes(furnace.value)) chatter(`Workshop: ${furnace.value}.`, "workshop");
   else if (!furnace.ok) console.log(`Workshop: ${furnace.ok ? "" : furnace.detail}.`);
