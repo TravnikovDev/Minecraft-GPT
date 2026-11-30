@@ -51,7 +51,8 @@ export function placeLines(): string[] {
   out.push(...floorNotes().map(floorLine));
   for (const p of getPlaces().filter((p) => BUILT[p.kind] && p !== lives)) {
     const crop = p.kind === "farm" && p.details?.["seed"] ? ` (${words(String(p.details["seed"]))})` : "";
-    out.push(`${p.name && p.name !== BUILT[p.kind] ? `${p.name}, a ${BUILT[p.kind]}` : `my ${BUILT[p.kind]}`}${crop} at ${at(p)}${elsewhere(p.dimension)}`);
+    const built = p.kind === "house" && lives ? "guest house" : BUILT[p.kind];
+    out.push(`${p.name && p.name !== BUILT[p.kind] ? `${p.name}, a ${built}` : `my ${built}`}${crop} at ${at(p)}${elsewhere(p.dimension)}`);
   }
   const e = getMemory().endgame ?? {};
   const big: Array<[string, Pos | undefined, string]> = [

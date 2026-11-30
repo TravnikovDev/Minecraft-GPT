@@ -1,7 +1,8 @@
 // Path: src/building/home.ts
-// Living in the house it built: it moves into each one it finishes (its bed
-// there is its spawn point), spends its nights there, and goes there to rest
-// and put things away. Down its mine or in its shelter when the night
+// Living in the biggest house it built, by the floor inside: it moves there
+// when that's finished (its bed there is its spawn point), spends its nights
+// there, and goes there to rest and put things away. The others are its
+// guest houses. Down its mine or in its shelter when the night
 // begins, it sleeps in its shelter: that's shut off from outside, and the
 // house is a walk away in the dark.
 
@@ -15,13 +16,13 @@ import { describeFailure, fail, wasStopped, type ActionResult } from "../core/re
 import { loadBed } from "../core/session";
 import { setHouseCheck, setSheltered } from "../core/sheltered";
 import { currentDimension } from "../actions/perception";
-import { addPlace, getPlaces, type Place } from "../managers/persistenceManager";
+import { getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
 import { gameDay, note } from "../planner/diary";
 import { goInside, worldOf } from "./construct";
-import { cellOf, type House } from "./design";
+import { cellOf, DesignSchema, floorSpace, readDesign, type House } from "./design";
 import { inMyHouse, myHouse } from "./myHouse";
 import { kindOf } from "./pieces";
-import { wholeOf } from "./whole";
+import { knownToGame, wholeOf } from "./whole";
 
 setHouseCheck(inMyHouse);
 
@@ -57,6 +58,21 @@ export async function goHome(): Promise<ActionResult> {
 
 // --- Moving in ---------------------------------------------------------------------------
 
+const spaces = new Map<string, number>();
+
+/** The floor inside a house, as it was drawn; worked out once. */
+function spaceIn(p: Place): number {
+  const k = `${p.name},${p.dimension},${p.x},${p.y},${p.z}`;
+  let space = spaces.get(k);
+  if (space === undefined) {
+    const design = DesignSchema.safeParse(p.details?.["design"]);
+    spaces.set(k, (space = design.success ? floorSpace(readDesign(design.data, knownToGame).house) : 0));
+  }
+  return space;
+}
+
+const sameSpot = (a: Place, b: Place): boolean => a.dimension === b.dimension && a.x === b.x && a.y === b.y && a.z === b.z;
+
 const triedOn = new Map<string, number>(); // by place: the game day
 let sleptElsewhere = false;
 
@@ -69,11 +85,21 @@ export function resetHome(): void {
 /** It slept in its shelter: its spawn point is there until it's back at its own bed. */
 export const noteSleptInShelter = (): void => void (sleptElsewhere = myHouse() !== null);
 
-/** The house to move into (the last one it finished), or back to the bed of; null when there's none. A try a day. */
+/**
+ * The house to move into (the biggest inside; of two as big, the newer one),
+ * or back to the bed of; null when there's none. A try a day for each: one
+ * it can't live in leaves it the next one down, never one smaller than its own.
+ */
 export function toMoveInto(): Place | null {
-  const last = getPlaces("house").filter((p) => p.dimension === currentDimension()).at(-1);
-  if (!last || (last.details?.["home"] === true && !sleptElsewhere) || triedOn.get(`${last.x},${last.y},${last.z}`) === gameDay()) return null;
-  return knownBlock(new Vec3(last.x, last.y, last.z)) && (readHouse(last)?.beds ?? []).some(isBed) ? last : null;
+  const live = myHouse();
+  const ready = (p: Place): boolean =>
+    triedOn.get(`${p.x},${p.y},${p.z}`) !== gameDay() && knownBlock(new Vec3(p.x, p.y, p.z)) !== null && (readHouse(p)?.beds ?? []).some(isBed);
+  const biggest = getPlaces("house").filter((p) => p.dimension === currentDimension()).reverse().sort((a, b) => spaceIn(b) - spaceIn(a));
+  for (const p of biggest) {
+    if (live && sameSpot(p, live)) return sleptElsewhere && ready(p) ? p : null;
+    if (ready(p)) return p;
+  }
+  return null;
 }
 
 /** Moves into a house: in by its door, its bed its own from now on. Without both, it isn't its home yet. */
@@ -90,10 +116,13 @@ export async function moveInto(p: Place): Promise<void> {
   const own = loadBed();
   if (!own || new Vec3(own.x, own.y, own.z).distanceTo(bed) > 1.5) return console.log(`Home: the bed in "${p.name}" isn't my spawn point; I'll try again tomorrow.`);
   sleptElsewhere = false;
-  if (p.details?.["home"] === true) return;
-  // (kept as the last one: it's the one it lives in)
-  await addPlace({ ...p, details: { ...p.details, home: true } });
-  report(`I've moved into "${p.name}": it's my main home now. My old shelter stays my way down to the mine, with my workshop.`);
+  const before = myHouse();
+  if (before && sameSpot(before, p)) return;
+  // The only one it lives in
+  await updateMemory({
+    places: getPlaces().map((q) => (q.kind === "house" && q.dimension === p.dimension ? { ...q, details: { ...q.details, home: sameSpot(q, p) } } : q)),
+  });
+  report(`I've moved into "${p.name}", with ${spaceIn(p)} square metres inside: it's my main home now. ${before ? `"${before.name}" is a guest house now. ` : ""}My old shelter stays my way down to the mine, with my workshop.`);
   await note(`Moved into my house, "${p.name}": my main home now.`);
 }
 

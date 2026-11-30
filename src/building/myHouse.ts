@@ -1,5 +1,6 @@
 // Path: src/building/myHouse.ts
-// Which house is its main home: the last one it built, once it has moved in.
+// Which house is its main home: the one with the most room inside, once it
+// has moved in (building/home). The others are its guest houses.
 // Its shelter stays its way down to its mine, with its workshop and its
 // stores. From its memory only.
 
