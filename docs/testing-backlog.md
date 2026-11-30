@@ -570,6 +570,12 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Emptying its bag in its mine: what it throws away lands in the finished sleeve it looks along, and the next time its bag is emptied it isn't thrown away again. On a new floor with only the sleeve it works in, it goes up to a floor with another one, throws it away there and comes back to its floor's chests
 - [ ] Something it gives you flies towards you, also right after it has walked up to you
 - [ ] With only stone pickaxes, next to gold, redstone or diamond ore: it makes no more stone pickaxes for it
+- [ ] Collecting 64 smooth stone near two or three furnaces: the cobblestone is shared between them ("Furnaces: 64 cobblestone in 3 furnaces" in the log), and it goes off to do something else at once (the plan's next step, a chore). When that's done it takes the stone out, shares it out again to make smooth stone, and goes off again; no cobblestone is gathered twice, and nothing is counted as a failure
+- [ ] Only something done within 30 seconds (3 raw iron) keeps it standing by its furnaces; an order from its owner waits for them too
+- [ ] Restarted with its furnaces loaded: it still knows them, and what's done is taken out; with a full bag it stays in the furnace and is taken out later
+- [ ] A furnace of its owner's with something in it is never touched; its own one that's busy with something else keeps that batch
+- [ ] Raw meat with two furnaces near: a lot is shared between them and left; hungry, it waits only for the first 8
+- [ ] Resting in a house with two furnaces: both are tended, and the second one isn't filled with cobblestone just because there's a lot of it
 - [ ] As soon as it owns the iron or the diamonds for a better tool (bag and chests), it stops its own work and makes it ("Tools: I can have better ones" in the log), in this order: pickaxe, shovel, axe, sword, hoe; then it goes on. Down in its mine only for a pickaxe or with diamonds; while it's building a house, after the shift
 - [ ] Its iron or diamonds lying in several chests, a few in each: making a better tool takes them out of one chest after another. It never goes to its mine or after wood for it; short of something, it goes on with its work and tries again 5 minutes later
 - [ ] With new iron, all its tools are iron before it makes a shield, a bucket or armour; with diamonds, all five tools are diamond before any diamond armour

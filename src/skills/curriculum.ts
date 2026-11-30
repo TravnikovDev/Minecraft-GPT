@@ -12,7 +12,7 @@
 
 import { note } from "../planner/diary";
 import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planner/diaryHooks";
-import { failureKey, goesOn, heldForMine, isWait, noteDone, noteFailure, noteProgress } from "../planner/failures";
+import { failureKey, goesOn, heldForFurnace, heldForMine, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
 import { ENDGAME_NIGHT_OK } from "./endgame/milestones";
 import { isTripTask, obsidianTripTask } from "./endgame/obsidianTrip";
@@ -209,6 +209,14 @@ function milestoneTask(m: Milestone): TaskSpec {
         if (!result.ok) noteMilestonePart(m.title, result.detail);
         return;
       }
+      // What it takes is in its furnaces: no failure either, it's on again
+      // when that's done
+      if (!result.ok && !isCommandCancelled() && waitsForFurnace(job, result)) {
+        noteProgress();
+        blockedUntil.set(m.id, result.until ?? Date.now() + 60_000);
+        console.log(`Milestone ${m.title}: waits for my furnaces (${result.detail}); on with the rest meanwhile.`);
+        return;
+      }
       if (!result.ok && !isCommandCancelled()) {
         const ms = setAside(m.id, result.reason === "unreachable" && /no path/i.test(result.detail ?? ""));
         const why = describeFailure(result);
@@ -276,7 +284,7 @@ async function cookAtNight(): Promise<void> {
   const { cookFood, rawFoodInInventory } = await import("../actions/cooking");
   if (rawFoodInInventory().length === 0) return;
   try {
-    const cooked = await cookFood();
+    const cooked = await cookFood(null, 64, true); // (taken out in the morning)
     if (cooked === null) console.log("Night: raw meat to cook, but no furnace or fuel at hand.");
     else if (cooked > 0) chatter(`Cooked ${cooked} food in my furnace for tomorrow.`, "night");
   } catch (error) {
@@ -502,7 +510,7 @@ export async function considerNextStep(): Promise<void> {
   // A furnace it loaded and left is done: emptied now, its task over (owner:
   // "load the furnace, go do another action, and after it is finished check
   // the furnace")
-  if (!isNight() && (await import("../actions/cooking")).ovenToCheck()) {
+  if (!isNight() && (await import("../actions/furnaces")).ovenToCheck()) {
     propose(ovenTask());
     return;
   }
@@ -586,7 +594,7 @@ function ovenTask(): TaskSpec {
     name: "checking the furnace I left cooking",
     bucket: Bucket.Self,
     run: async () => {
-      await (await import("../actions/cooking")).collectFromOvens();
+      await (await import("../actions/furnaces")).collectFromOvens();
     },
   };
 }
@@ -659,12 +667,16 @@ function buildingProposed(): boolean {
   return task !== null;
 }
 
+/** True for a plan step that waits for what's in its furnaces. */
+const inFurnaces = (step: { goal: string; args: Record<string, unknown> }): boolean => heldForFurnace(failureKey(step.goal, step.args));
+
 /** Proposes the chore whose turn it is. True when one was (or something else got in first). */
 async function choreProposed(): Promise<boolean> {
   const { nextStep } = await import("../planner/plan");
   const { thinkingItOver } = await import("../planner/planner");
   if (busyWith(Bucket.Self)) return true;
-  const task = choreTurn(nextStep() === null && !thinkingItOver(), autonomyOn);
+  // (steps waiting for its furnaces don't keep a chore waiting)
+  const task = choreTurn(nextStep(undefined, inFurnaces) === null && !thinkingItOver(), autonomyOn);
   if (task) propose(task);
   return task !== null;
 }
@@ -684,7 +696,10 @@ async function planStepProposed(): Promise<boolean> {
   if (thinkingItOver()) return true;
   const { nextStep } = await import("../planner/plan");
   const { planStepTask } = await import("../planner/runner");
-  const next = nextStep();
+  // What waits for its furnaces is passed over: the plan goes on with the
+  // steps after it, and with none, the rest of its life goes on
+  const next = nextStep(undefined, inFurnaces);
+  if (!next && nextStep()) return false;
   if (!next) {
     void planDay("idle");
     // The call started just now (planDay sets it before its first wait):

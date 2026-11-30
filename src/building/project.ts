@@ -167,10 +167,11 @@ function sizeOf(design: unknown): { width: number; depth: number; height: number
 }
 
 /**
- * What the house it's building still has to have smelted, for its home
- * furnace: the last step that can be done with what there is (`have`).
+ * What the house it's building still has to have smelted, for its furnaces:
+ * the last step that can be done with what there is (`have`), less what
+ * they're making already (`making`).
  */
-export function smeltForHouse(have: (item: string) => number): { input: string; output: string; count: number } | null {
+export function smeltForHouse(have: (item: string) => number, making: (item: string) => number = () => 0): { input: string; output: string; count: number } | null {
   const j = job();
   if (!j) return null;
   const { house, order } = houseNow(j);
@@ -178,7 +179,8 @@ export function smeltForHouse(have: (item: string) => number): { input: string; 
   const { smelts } = billFor(countPieces(left.map((k) => house.cells.get(k)!)), recipes(j.wood), everything().all);
   for (const [output, count] of [...smelts].reverse()) {
     const input = SMELTING[output];
-    if (input && have(input) > 0) return { input, output, count: Math.min(64, count, have(input)) };
+    const n = count - making(output);
+    if (input && n > 0 && have(input) > 0) return { input, output, count: Math.min(64, n, have(input)) };
   }
   return null;
 }
@@ -702,8 +704,11 @@ async function waitForFurnace(): Promise<boolean> {
   const left = smeltForHouse(() => Infinity)?.count ?? 0;
   if (left === 0) return false;
   // Till the batch in it is done (how long, if it doesn't know, by what's still to smelt)
-  const { ovensLeft } = await import("../actions/cooking");
-  const ready = ovensLeft().filter((o) => o.oven === "furnace" && o.readyAt > Date.now()).map((o) => o.readyAt);
+  const { ovensLeft, OVEN_VISIT_RANGE } = await import("../actions/furnaces");
+  const here = bot.entity.position;
+  const ready = ovensLeft()
+    .filter((o) => o.oven === "furnace" && o.readyAt > Date.now() && here.distanceTo(new Vec3(o.x, o.y, o.z)) <= OVEN_VISIT_RANGE)
+    .map((o) => o.readyAt);
   smeltingUntil = ready.length > 0 ? Math.max(...ready) : Date.now() + left * SMELT_MS;
   return true;
 }

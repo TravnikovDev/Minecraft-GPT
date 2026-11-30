@@ -25,14 +25,16 @@ export type FailReason =
   | "missing_items" // not enough materials
   | "not_ready" // its mine isn't fit to work in yet (a room open to a cave, its stairs not whole, no blocks to build with): nothing to do with what it went for
   | "partial" // it brought part of what it went for: the same job again goes on with the rest
+  | "smelting" // it's in its furnaces (`until`: when it's done): the same job goes on with it then, and something else is done meanwhile
   | "error"; // anything else (logged)
 
 export type Ok<T> = { ok: true; value: T };
 /**
  * `item`: what it came short of, when the failure is about getting
  * something. `cause`: why it ended, when it ended early with part of it.
+ * `until`: when what it waits for is done (a time, with "smelting").
  */
-export type Failed = { ok: false; reason: FailReason; detail: string; item?: string; cause?: FailReason };
+export type Failed = { ok: false; reason: FailReason; detail: string; item?: string; cause?: FailReason; until?: number };
 export type ActionResult<T = void> = Ok<T> | Failed;
 
 export function ok(): Ok<void>;
@@ -72,6 +74,7 @@ const SAY: Record<FailReason, string> = {
   missing_items: "I don't have what I need",
   not_ready: "my mine isn't ready",
   partial: "I got part of it",
+  smelting: "it's still in my furnaces",
   error: "something went wrong",
 };
 

@@ -1,6 +1,7 @@
 // Path: src/skills/workshop.ts
-// Keeping its home furnace busy, like a player (owner: check the chests now
-// and then and smelt the ores; craft better blocks or things once a resource
+// Keeping its furnaces at home busy (its shelter's and its houses'), like a
+// player: the ores in its chests are smelted, and what there's a lot of is
+// made into something better (stone, glass; only past a pile, when it
 // piles up). A furnace smelts on its own, so it's loaded and left: each
 // visit takes out what's done, puts in the next batch from its chests (raw
 // ores first; sand into glass and cobblestone into stone once they pile up)
@@ -185,6 +186,8 @@ export async function takeFromHomeFurnace(names: string[]): Promise<number> {
     if (out && names.includes(out.name) && (await windowStep("taking out what's done", () => window.takeOutput())).ok) took += out.count;
     const input = window.inputItem();
     if (input && names.includes(input.name) && (await windowStep("taking out what's waiting", () => window.takeInput())).ok) took += input.count;
+    const left = window.inputItem();
+    if (!window.outputItem()) (await import("../actions/furnaces")).noteOvenLeft(furnace, left?.name ?? "", left?.count ?? 0);
   } finally {
     closeWindow(window);
   }
@@ -195,7 +198,8 @@ export async function takeFromHomeFurnace(names: string[]): Promise<number> {
 async function lightOwned(): Promise<number> {
   const { storedInReach } = await import("../actions/storage");
   // (looking for coal in its chests finds charcoal too)
-  return carried("torch") + storedInReach("torch") + 4 * (carried("coal") + carried("charcoal") + storedInReach("coal"));
+  const { beingMade } = await import("../actions/furnaces");
+  return carried("torch") + storedInReach("torch") + 4 * (carried("coal") + carried("charcoal") + storedInReach("coal") + beingMade("charcoal"));
 }
 
 /** Charcoal from spare logs while its light is short (see charcoalBatch), or null. */
@@ -206,14 +210,43 @@ async function charcoalJob(): Promise<{ input: string; output: string; count: nu
   return count > 0 ? { input: "logs", output: "charcoal", count } : null;
 }
 
+// Its own furnaces this near it are tended together
+const TEND_RANGE = 32;
+const DULL = ["nothing to smelt", "the furnace is still busy", "nothing more is wanted"];
+
 /**
- * One visit to its home furnace: what's done taken out, the next batch and
- * fuel (from its chests, and what it carries beyond its own stock) put in,
- * left smelting. What it did, or why not.
+ * A visit to its furnaces near it, MOST_FURNACES at most (its shelter's one
+ * with none near): see tendOne. The first takes any batch, the others only
+ * what's wanted now. What it did, or why not.
  */
 export async function tendFurnace(): Promise<ActionResult<string>> {
-  const furnace = await homeFurnace();
-  if (!furnace) return fail("not_found", "no furnace at home");
+  const { MOST_FURNACES, ownOvensNear } = await import("../actions/furnaces");
+  const home = await homeFurnace();
+  const near = ownOvensNear(TEND_RANGE).slice(0, MOST_FURNACES);
+  const furnaces = near.length > 0 ? near : home ? [home] : [];
+  if (furnaces.length === 0) return fail("not_found", "no furnace at home");
+  const said: string[] = [];
+  let failed: ActionResult<string> | null = null;
+  for (const [i, furnace] of furnaces.entries()) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    const did = await tendOne(furnace, i > 0);
+    if (did.ok) said.push(did.value);
+    else failed ??= did;
+  }
+  if (said.length === 0 && failed) return failed;
+  const news = said.filter((t) => t && !DULL.includes(t));
+  return ok(news.length > 0 ? news.join("; ") : (said[0] ?? ""));
+}
+
+/**
+ * One furnace: what's done taken out, the next batch and fuel (from its
+ * chests, and what it carries beyond its own stock) put in, left smelting.
+ * `wanted`: only what something takes now (its house, its shelter's walls,
+ * ingots, light), never more of what it has piles of: that would only burn
+ * its coal faster. What's in its other furnaces already counts.
+ */
+async function tendOne(furnace: Block, wanted: boolean): Promise<ActionResult<string>> {
+  const { beingMade, noteOvenLeft } = await import("../actions/furnaces");
   const { closeWindow, windowStep } = await import("../core/containers");
   const done: string[] = [];
   // First a look: what's done comes out; a furnace still busy is left to it
@@ -237,6 +270,8 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
         busy = false;
       }
     }
+    // As it is now (one it hadn't written down, too)
+    if (!window.outputItem()) noteOvenLeft(furnace, left?.name ?? "", busy && left ? left.count : 0);
   } finally {
     closeWindow(window);
   }
@@ -246,7 +281,7 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
   const ironOpen = MILESTONES.some((m) => IRON_MILESTONES.includes(m.id) && !m.done());
   // Smooth stone its shelter still needs (only with coal to spare): stone
   // smelted into it, and cobblestone into stone past no pile instead of 256
-  const smooth = await smoothStoneWanted();
+  const smooth = Math.max(0, (await smoothStoneWanted()) - beingMade("smooth_stone"));
   const stoneTurn = smooth > 0 && stoneNext;
   const have = (name: string): number => {
     if (name === "raw_iron" && ironOpen) return 0;
@@ -254,11 +289,14 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
     return name === "stone" ? Math.min(n, smooth) : n;
   };
   // What the house it's building takes comes first: it waits for it
-  const forHouse = (await import("../building/project")).smeltForHouse((name) => spare(name) + storedInReach(name));
-  let job = forHouse ?? pickSmeltJob(have, (j) => (j.input === "cobblestone" && smooth > 0 ? 0 : j.above), stoneTurn);
+  const forHouse = (await import("../building/project")).smeltForHouse((name) => spare(name) + storedInReach(name), beingMade);
+  // (stone for its walls, past no pile, only as long as too little is on its way)
+  const stoneShort = smooth > beingMade("stone") + have("stone");
+  const pileOf = (j: (typeof SMELT_JOBS)[number]): number => (j.input === "cobblestone" && stoneShort ? 0 : wanted && j.above > 0 ? Infinity : j.above);
+  let job = forHouse ?? pickSmeltJob(have, pileOf, stoneTurn);
   // Raw ores first; then charcoal from spare logs while its light is short
   if (!job || !(forHouse || job.input.startsWith("raw_") || (stoneTurn && isStoneJob(job)))) job = (await charcoalJob()) ?? job;
-  if (!job) return ok(done.concat("nothing to smelt").join("; "));
+  if (!job) return ok(done.concat(wanted ? "nothing more is wanted" : "nothing to smelt").join("; "));
   // The batch from the chests (what it carries beyond its stock counts too)
   if (job.input === "logs") {
     // Logs of any kind from its chests (its own 20 kept), then the kind it has most of
@@ -309,9 +347,9 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
     if (!loaded.ok) return loaded;
     stoneNext = !forHouse && !isStoneJob(job);
     done.push(`left ${n} ${job.input.replace(/_/g, " ")} smelting into ${job.output.replace(/_/g, " ")}`);
-    // Checked between its tasks once it should be done (cooking's furnaces left cooking)
+    // Checked between its tasks once it should be done (actions/furnaces)
     const inIt = window.inputItem();
-    if (inIt) (await import("../actions/cooking")).noteOvenLeft(furnace, inIt.name, inIt.count);
+    if (inIt) noteOvenLeft(furnace, inIt.name, inIt.count);
   } finally {
     closeWindow(window);
   }
@@ -348,7 +386,7 @@ export async function topUpTorches(): Promise<void> {
 /** The workshop round: the furnace tended, torches topped up. Says what it did. */
 export async function workshop(): Promise<void> {
   const furnace = await tendFurnace();
-  if (furnace.ok && furnace.value && !/^(nothing to smelt|the furnace is still busy)$/.test(furnace.value)) chatter(`Workshop: ${furnace.value}.`, "workshop");
+  if (furnace.ok && furnace.value && !DULL.includes(furnace.value)) chatter(`Workshop: ${furnace.value}.`, "workshop");
   else if (!furnace.ok) console.log(`Workshop: ${furnace.ok ? "" : furnace.detail}.`);
   if (!isCommandCancelled()) await topUpTorches();
 }
