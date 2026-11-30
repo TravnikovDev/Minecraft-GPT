@@ -471,7 +471,7 @@ export async function withChest<T>(block: Block, use: (open: OpenContainer) => P
   const away = bot.entity.position.distanceTo(p);
   expectOk(await goToKnown(p, byOwner));
   const there = await goTo(new pf.goals.GoalGetToBlock(p.x, p.y, p.z));
-  if (!there.ok && there.reason === "unreachable" && away > FAR_OFF) noteCouldNot(p, describeFailure(there));
+  if (!there.ok && there.reason === "unreachable" && away > FAR_OFF) await noteCouldNot(p, describeFailure(there));
   expectOk(there);
   const open = expectOk(await openStorage(block));
   try {

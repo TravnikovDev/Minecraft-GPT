@@ -523,10 +523,15 @@ async function levelPlot(middle: P3, reserve: number): Promise<number> {
   }
   if (count("dirt") < need) {
     // Dug from the ground it can see round the field (its fields and home
-    // are kept; never a tunnel from its shelter: it broke the roof that way)
+    // are kept; never a tunnel from its shelter: it broke the roof that way),
+    // off the clear space round its fields and houses, and never down into a pit
     if (!(await fieldWalk(new pf.goals.GoalNear(middle.x, middle.y + 1, middle.z, 3))).ok) return 0;
-    const { collectBlock } = await import("../actions/collectBlock");
-    for (const ground of ["dirt", "grass_block"]) if (count("dirt") < need) await overGround(() => collectBlock(ground, need - count("dirt"), 20, { seenOnly: true }));
+    const { collectBlock, noPitAt } = await import("../actions/collectBlock");
+    const { byMyHouse } = await import("../building/project");
+    const keep = [{ ...middle, reserve }, ...myFarms()].map((f) => ({ x: f.x, z: f.z, far: f.reserve + 1 + SPACE + 1 }));
+    const free = (p: P3): boolean => !keep.some((f) => Math.max(Math.abs(p.x - f.x), Math.abs(p.z - f.z)) <= f.far) && !byMyHouse(p, SPACE + 1);
+    for (const ground of ["dirt", "grass_block"])
+      if (count("dirt") < need) await overGround(() => collectBlock(ground, need - count("dirt"), 20, { seenOnly: true, only: (p) => free(p) && noPitAt(p) }));
     if (count("dirt") < need) console.log(`Farm: only ${count("dirt")} dirt of the ${need} the field at ${middle.x}, ${middle.z} needs; the rest next time.`);
   }
   const { breakBlock } = await import("../core/primitives");

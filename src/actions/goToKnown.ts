@@ -74,8 +74,18 @@ const LEFT_ALONE_MS = 20 * 60_000;
 const couldNot = new Map<string, { until: number; why: string }>();
 const key = (p: Pos): string => `${currentDimension()} ${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`;
 
-/** It couldn't get to what's at `at`: left alone for a while (what it knows of it is kept). */
-export function noteCouldNot(at: Pos, why: string): void {
+// With no way to even this far off from where it stands, it's the bot that's
+// shut in (a pit, a tree's leaves), not what it was going to
+const SHUT_IN = 12;
+
+/** It couldn't get to what's at `at`: left alone for a while (what it knows of it is kept), unless it can't get anywhere. */
+export async function noteCouldNot(at: Pos, why: string): Promise<void> {
+  const me = bot.entity.position;
+  if (await pathing.noWayTo(new pf.goals.GoalInvert(new pf.goals.GoalNear(me.x, me.y, me.z, SHUT_IN)))) {
+    console.log(`Couldn't get to ${at.x}, ${at.y}, ${at.z}: there's no way anywhere from ${me.floored()}.`);
+    return;
+  }
+  console.log(`Couldn't get to ${at.x}, ${at.y}, ${at.z}: ${why}; leaving it for a while.`);
   couldNot.set(key(at), { until: Date.now() + LEFT_ALONE_MS, why });
 }
 
@@ -151,8 +161,7 @@ export async function goToKnown(at: Vec3, byOwner = false): Promise<ActionResult
     if (went.ok && seen()) return ok();
     const why = went.ok ? "I couldn't get there" : went.detail;
     if (!went.ok && wasStopped(went)) return went;
-    console.log(`Couldn't get to ${at.x}, ${at.y}, ${at.z}: ${why}; leaving it for a while.`);
-    noteCouldNot(at, why);
+    await noteCouldNot(at, why);
     return went.ok ? fail("unreachable", why) : went;
   } finally {
     underway.delete(signal);

@@ -150,6 +150,17 @@ export const pathing = {
       Object.assign(rules, saved);
     }
   },
+  /** True when there's no way from here to `goal` by the rules it walks by now. Not for while it walks; `ms`: looked at this long at most. */
+  async noWayTo(goal: Goal, ms = 1_000): Promise<boolean> {
+    const rules = bot.pathfinder?.movements;
+    if (!rules) return false;
+    // (its types have their own Vec3, and not the "partial" of a search that goes on)
+    for (const { result } of bot.pathfinder.getPathFromTo(rules, bot.entity.position as never, goal, { timeout: ms })) {
+      if ((result.status as string) !== "partial") return result.status === "noPath";
+      await new Promise((r) => setImmediate(r));
+    }
+    return false;
+  },
   getPathTo(movements: Movements, goal: Goal, timeout?: number) {
     return bot.pathfinder.getPathTo(movements, goal, timeout);
   },
