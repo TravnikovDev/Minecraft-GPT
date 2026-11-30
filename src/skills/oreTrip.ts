@@ -1,9 +1,12 @@
 // Path: src/skills/oreTrip.ts
-// Its trips for ore outside: coal, iron, and whatever else shows (emeralds,
-// gold, diamonds), all on one trip (skills/oreSpots).
-// - It sets out in the morning, with all its iron tools, its iron armour and
-//   a shield, when it's short of iron or coal: once a game day at most, and
+// Its trips to find out what ore there is outside: coal, iron, emeralds,
+// gold, whatever shows, all on one trip (skills/oreSpots).
+// - They're for its first days in a world, while it has little: it sets out
+//   in the morning, with all its iron tools, its iron armour and a shield,
+//   when it has under two stacks of iron or coal. Once a game day at most, and
 //   never with a house begun or around a trip to the ruined portals.
+// - They don't cut in on its own work: one waits for what it's doing, and
+//   only goes before its plan's next step (skills/curriculum).
 // - It goes light (skills/tripGear): its best pickaxes and sword, iron armour,
 //   food, blocks to climb with, a boat and a water bucket if it has them.
 // - It's back by the evening: the further off it is, the sooner it turns
@@ -42,23 +45,23 @@ import { liveWorld, SOURCES } from "./world";
 
 // What a block of each is worth to it: the best come first
 const WORTH: Record<string, number> = { diamond: 40, emerald: 15, gold: 8, iron: 5, lapis: 2, redstone: 2, copper: 1, coal: 1 };
-// What each is owned as, and how much of it is enough (none said: no limit;
-// coal shows all along the way, so it's taken however much there is)
+// What each is owned as, and how much of it is enough (none said: no limit
+// but skills/oreCaps)
 const OWNED_AS: Record<string, string[]> = {
   iron: ["raw_iron", "iron_ingot"],
   coal: ["coal", "charcoal"],
   lapis: ["lapis_lazuli"],
   redstone: ["redstone"],
 };
-export const ENOUGH: Record<string, number> = { iron: 256, lapis: 64, redstone: 64 };
-// Under this much of either, it sets out
-const SHORT_OF: Record<string, number> = { iron: 64, coal: 128 };
-// Short of iron, a trip that brings less than this was a poor one: some
-// days' rest, and further out. Each more in a row, twice as long: there's
-// little left out there
-const POOR_IRON = 16;
+export const ENOUGH: Record<string, number> = { lapis: 64, redstone: 64 };
+// Under this much of either (two stacks), it sets out
+const SHORT_OF: Record<string, number> = { iron: 128, coal: 128 };
+// A trip that brings less than this of each was a poor one: some days' rest,
+// and further out. Each more in a row, twice as long: there's little left
+// out there
+const POOR: Record<string, number> = { iron: 16, coal: 32 };
 const REST_DAYS = 3;
-const MOST_REST_DAYS = 96;
+const MOST_REST_DAYS = 12;
 
 // What goes along
 const MEALS_ALONG = 16;
@@ -82,7 +85,7 @@ const BLOCKS_A_SECOND = 2.8;
 const SPARE_SECONDS = 90;
 const TICKS = 20;
 const OUT_MS = 12 * 60_000; // whatever the time of day says
-const ENOUGH_HEALTH = 10; // under this it goes home
+const ENOUGH_HEALTH = 12; // under this it goes home
 const FIT_HEALTH = 16; // to set out with
 const HUNGRY = 6;
 const LEG = 48;
@@ -122,7 +125,7 @@ export function afterStop(ring: number, stop: number, stops: number): { ring: nu
 
 /** How much it has of an ore: carried, and in its own chests. */
 const owned = (kind: string): number => (OWNED_AS[kind] ?? []).reduce((n, item) => n + count(item) + storedOwn(item), 0);
-const worth = (kind: string): number => (kind === "copper" && oreCapped("copper_ore") ? 0 : worthOf(kind, owned(kind)));
+const worth = (kind: string): number => (oreCapped(`${kind}_ore`) ? 0 : worthOf(kind, owned(kind)));
 const shortOf = (): string[] => Object.entries(SHORT_OF).flatMap(([kind, n]) => (owned(kind) < n ? [kind] : []));
 const timeOfDay = (): number => bot.time?.timeOfDay ?? 0;
 const morning = (): boolean => daylight() && sinceDawn(timeOfDay()) < MORNING;
@@ -190,9 +193,9 @@ function tripTask(on: () => boolean): TaskSpec {
           if (gearIsLeft()) await takeGearBack();
           return;
         }
-        await noteTrip({ out: Date.now(), givenUp: undefined, had: { iron: owned("iron") } });
-        report(`I'm off to look for ore outside (short of ${short.join(" and ")}); back by the evening.`);
-        await note(`Set out for ore outside (short of ${short.join(" and ")}).`);
+        await noteTrip({ out: Date.now(), givenUp: undefined, had: Object.fromEntries(Object.keys(POOR).map((kind) => [kind, owned(kind)])) });
+        report(`I'm off to find out what ore there is outside: coal, iron, emeralds, gold, whatever shows (I'm low on ${short.join(" and ")}). Back by the evening.`);
+        await note(`Set out to find ore outside (low on ${short.join(" and ")}).`);
       }
       const ring = (trip().ring ?? 0) % RINGS.length;
       const seenAll = await look(ring);
@@ -318,15 +321,14 @@ async function comeBack(seenAll: boolean, ring: number): Promise<void> {
   const inside = await enterShelter();
   if (isCommandCancelled()) return;
   // The trip is over here, home or not: from now on it's ordinary work, and its gear still comes back
-  const had = trip().had?.["iron"] ?? owned("iron");
-  const iron = Math.max(0, owned("iron") - had);
-  const poor = (seenAll || Date.now() - (trip().out ?? Date.now()) >= OUT_MS) && had < SHORT_OF["iron"]! && iron < POOR_IRON;
-  const inARow = poor ? (trip().poor ?? 0) + 1 : iron >= POOR_IRON ? 0 : (trip().poor ?? 0);
+  const brought = Object.entries(POOR).some(([kind, n]) => owned(kind) - (trip().had?.[kind] ?? owned(kind)) >= n);
+  const poor = (seenAll || Date.now() - (trip().out ?? Date.now()) >= OUT_MS) && !brought;
+  const inARow = poor ? (trip().poor ?? 0) + 1 : brought ? 0 : (trip().poor ?? 0);
   const rest = restDays(inARow);
   await noteTrip({ out: undefined, givenUp: undefined, had: undefined, poor: inARow, ...(poor ? { notBefore: gameDay() + rest, ring: (ring + 1) % RINGS.length, stop: 0 } : {}) });
   const got = [...carriedItems()].map(([name, n]) => `${n} ${name.replace(/_/g, " ")}`).join(", ") || "nothing";
   report(inside.ok ? `I'm back from my ore trip with ${got}.` : `My ore trip is over, with ${got}, but I couldn't get home (${describeFailure(inside)}).`);
-  await note(`Back from my ore trip with ${got}${poor ? ` (not much iron: next one in ${rest} days, further out)` : ""}.`);
+  await note(`Back from my ore trip with ${got}${poor ? ` (not much out there: next one in ${rest} days at the soonest, further out)` : ""}.`);
   if (!inside.ok) return;
   const loot = [...carriedItems().keys()];
   if (loot.length > 0) await putInMine(loot.map((name) => ({ name, count: null })));

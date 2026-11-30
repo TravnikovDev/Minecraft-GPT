@@ -16,7 +16,7 @@ import { dimensionNow } from "./endgame/state";
 import { flat, OVER_HOME, outside, searchForOre, stopsRound } from "./oreSpots";
 
 // A trip brings at least this much when there's that much to be had
-const LEAST_COAL = 64;
+const LEAST_COAL = 128;
 // The ring it walks round its home, and the one further out for when there's
 // nothing left to find from the first; coal it remembers is gone to this far
 // past the one it's on

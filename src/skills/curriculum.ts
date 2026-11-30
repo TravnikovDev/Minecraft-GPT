@@ -487,14 +487,10 @@ export async function considerNextStep(): Promise<void> {
   }
   if (healIfHurt()) return;
   // Its trips: to the ruined portals (with the early night before it), and
-  // for ore outside, never both. These, and its gear back after them, cut in
-  // on its own work; a new trip for ore waits while it has a house begun
+  // the one for ore outside it's on, never both. These, and its gear back
+  // after them, cut in on its own work (a new one for ore doesn't: below)
   if (!busyWith(Bucket.Upkeep)) {
-    const portal = portalNext();
-    const trip =
-      oreTripOn(autonomyOn) ??
-      obsidianTripTask(portal, !busyWith(Bucket.Self), autonomyOn) ??
-      (portalTripFirst(portal) || houseBegun() ? null : newOreTrip(autonomyOn));
+    const trip = oreTripOn(autonomyOn) ?? obsidianTripTask(portalNext(), !busyWith(Bucket.Self), autonomyOn);
     if (trip) {
       propose(trip);
       return;
@@ -538,6 +534,14 @@ export async function considerNextStep(): Promise<void> {
   if (!isNight() && (await choreProposed())) return;
   // A house to start, or one that waits for something (building/project)
   if (!isNight() && buildingProposed()) return;
+  // To find ore outside, in the morning, while it has little: after all of
+  // that, with no house begun. (After its plan's steps it would never go:
+  // there's always a next one.)
+  const oreTrip = isNight() || busyWith(Bucket.Upkeep) || portalTripFirst(portalNext()) || houseBegun() ? null : newOreTrip(autonomyOn);
+  if (oreTrip) {
+    propose(oreTrip);
+    return;
+  }
   // Past its first day the day plan decides what's next (Phase 7); with no
   // plan step to do (not made yet, the model unavailable, the money spent)
   // the next milestone below is the fallback

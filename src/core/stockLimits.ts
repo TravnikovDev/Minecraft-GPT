@@ -15,6 +15,9 @@ type Limit = {
 };
 
 const STONES = /^(andesite|diorite|granite|gravel|tuff)$/;
+// (its houses are built of all of these but gravel)
+const STONE_KEPT = 256;
+const GRAVEL_KEPT = 64;
 // A geode's blocks, for its houses (skills/geode gets no more than this)
 const GEODE: Record<string, number> = { amethyst_block: 256, calcite: 256, smooth_basalt: 128 };
 const SAPLING = /^([a-z_]+_sapling|mangrove_propagule)$/;
@@ -28,7 +31,7 @@ export const MOST_SAPLINGS = 64;
 function limitFor(name: string): Limit | null {
   if (name === "wheat_seeds") return { chests: 128, carried: 64 };
   if (name === "dirt") return { chests: 128, carried: 16 };
-  if (STONES.test(name)) return { chests: 128, carried: 0 };
+  if (STONES.test(name)) return { chests: name === "gravel" ? GRAVEL_KEPT : STONE_KEPT, carried: 0 };
   if (name in GEODE) return { chests: GEODE[name]!, carried: 0 };
   if (isSapling(name)) return { chests: 64, carried: 8 };
   // (3 pickaxes go down its mine with it)

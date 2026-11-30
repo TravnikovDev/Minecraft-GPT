@@ -6,8 +6,8 @@
 //   once its houses have used what it had.
 // - Only into one that's closed and dry all round: no cave, water or lava
 //   joined to its inside. Any other is left alone (its mine closes off caves).
-// - By the shortest straight way from one of its own tunnels, lit as it goes,
-//   and closed off again behind it.
+// - By the shortest straight way from one of its own tunnels, with one torch
+//   put up (it's closed, so that's enough), and closed off again behind it.
 // - It takes nothing that would open it to anything outside. The budding
 //   blocks stay (they drop nothing, and crystals grow on them again), and so
 //   does its shell, but for what's in the way in.
@@ -26,6 +26,7 @@ import { fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { stockLimit } from "../core/stockLimits";
 import { breakBlockAtResult } from "../actions/blockBreaking";
 import { reachableFromHere } from "../actions/collectBlock";
+import { setClosedOff } from "../actions/caveLighting";
 import { ensureBlock, placeWallTorch } from "../actions/digging";
 import { pickupNearbyItems } from "../actions/pickup";
 import { takeDownScaffolding } from "../actions/scaffolding";
@@ -63,9 +64,8 @@ const DROP_IN = 2;
 const SAME = 12;
 // How many chunks round it are looked over for geodes
 const LOOK_CHUNKS = 6;
-// Torches it goes in with, and the most between two of them in there
-const TORCHES = 4;
-const TORCH_GAP = 7;
+// Torches it goes in with: one is enough, as it's closed all round
+const TORCHES = 1;
 // One visit takes this long at most; this many walks to nothing in a row, and
 // that's all it can get (each takes a moment: see inThere)
 const VISIT_MS = 6 * 60_000;
@@ -287,7 +287,12 @@ export async function visitGeode(level: number): Promise<ActionResult | null> {
     return null;
   }
   report(`Into the geode by my ${floorName(level)} for ${TAKES.filter((t) => wanted(t) > 0).map((t) => t.replace("_block", "")).join(" and ")}, for my houses.`);
-  return onErrand(() => visit(geode, g, g.inside!, way, own));
+  setClosedOff(true);
+  try {
+    return await onErrand(() => visit(geode, g, g.inside!, way, own));
+  } finally {
+    setClosedOff(false);
+  }
 }
 
 async function visit(geode: Known, g: Geode, inside: Set<string>, way: WayIn, own: Set<string>): Promise<ActionResult> {
@@ -355,10 +360,10 @@ async function openWay(way: WayIn, cells: Vec3[]): Promise<boolean> {
   return (await diggingOnly(() => false, () => goTo(new pf.goals.GoalBlock(way.to.x, way.to.y, way.to.z), { timeoutMs: WALK_MS }))).ok;
 }
 
-/** A torch on a wall beside it, if there's none near. */
-async function lightHere(): Promise<void> {
-  const feet = bot.entity.position.floored();
-  if (carried("torch") > 0 && rareNear(feet, TORCH_GAP, statesOf(["torch", "wall_torch"])).length === 0) await placeWallTorch(feet);
+/** The geode's one torch, on a wall beside it, if there's none in there yet. */
+async function lightHere(g: Geode, inside: Set<string>): Promise<void> {
+  if (carried("torch") === 0 || rareNear(g.middle, ACROSS, statesOf(["torch", "wall_torch"])).some((p) => inside.has(p.toString()))) return;
+  await placeWallTorch(bot.entity.position.floored());
 }
 
 /** Takes what it wants that it can get at. True when there's no more to get now; false when something else ended it. */
@@ -377,7 +382,7 @@ async function take(g: Geode, inside: Set<string>, own: Set<string>, way: WayIn)
       const block = withinReach(p) ? bot.blockAt(p) : null;
       return block !== null && !under(p) && wants(p) && reachableFromHere(block);
     });
-  await lightHere();
+  await lightHere(g, inside);
   let fails = 0;
   let since = 0;
   while (goOn() && wantedInAll() > 0) {
@@ -392,7 +397,7 @@ async function take(g: Geode, inside: Set<string>, own: Set<string>, way: WayIn)
         if (++since >= PICK_UP_EVERY) {
           since = 0;
           await inThere(inside, way, () => pickupNearbyItems(bot, 5));
-          await lightHere();
+          await lightHere(g, inside);
         }
       }
       continue;

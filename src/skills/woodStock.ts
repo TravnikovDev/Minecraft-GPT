@@ -6,8 +6,8 @@ import { catalog } from "../core/catalog";
 import { loadChests } from "../core/session";
 import { ownChest } from "../actions/storage";
 
-export const LOGS_STORED = 128;
-export const PLANKS_STORED = 192;
+export const LOGS_STORED = 256;
+export const PLANKS_STORED = 128;
 
 /** What its stock is short of: logs, planks, and the logs to cut for both (what's over of its logs makes planks). Pure. */
 export function woodShort(logs: number, planks: number): { logs: number; planks: number; cut: number } {

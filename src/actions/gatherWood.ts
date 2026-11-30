@@ -20,8 +20,8 @@ import { pathing } from "../core/plugins";
 
 // Give up after this many failed attempts in a row to find or reach a tree
 const MAX_FAILED_ATTEMPTS = 5;
-// Never a trip for a few logs: at least what 2 or 3 medium trees give
-const LEAST_LOGS = 15;
+// Never a trip for a few logs: at least what 3 or 4 medium trees give
+const LEAST_LOGS = 24;
 // Told to look this far or more, it goes further when there's no tree; told
 // to look less far, there's none to be had
 const FAR_LOOK = 64;

@@ -136,7 +136,7 @@ export function isKept(name: string): boolean {
 export const CARRIED_LOGS = 20;
 
 const WORKING_SUPPLY: Array<[(name: string) => boolean, number]> = [
-  [(n) => n === "coal" || n === "charcoal", 16],
+  [(n) => n === "coal" || n === "charcoal", 64],
   [(n) => n === "stick", 16],
   [(n) => catalog().isLog(n), 8],
 ];

@@ -251,18 +251,19 @@ export const GOALS: Goal[] = [
   {
     name: "mineFor",
     about: "get raw iron, diamonds or cobblestone from its mine, or coal (found in the open round its home, else charcoal from logs, its mine last), until it carries `count` of it (what it carries already counts)",
-    args: z.object({ item: z.enum(MINEABLE), count: z.number().int().min(1).max(64) }),
+    args: z.object({ item: z.enum(MINEABLE), count: z.number().int().min(1).max(128) }),
     defaults: { count: 10 },
     feasible: (a) => {
       const item = String(a["item"]);
       const need = PICKAXE_FOR[item] ?? TIER.stone;
       if (toolTier("pickaxe") < need) return no(`${words(item)} needs a ${need >= TIER.iron ? "iron" : need >= TIER.stone ? "stone" : "wooden"} pickaxe`);
+      if (oreCapped(item)) return no(`it has its fill of ${words(item)}`);
       const held = heldFor(item);
       return held.length ? no(`${words(item)} waits for ${held.map(words).join(", ")} first`) : yes;
     },
     menu: () => {
       const tier = toolTier("pickaxe");
-      const can = MINEABLE.filter((i) => tier >= (PICKAXE_FOR[i] ?? TIER.stone) && heldFor(i).length === 0);
+      const can = MINEABLE.filter((i) => tier >= (PICKAXE_FOR[i] ?? TIER.stone) && heldFor(i).length === 0 && !oreCapped(i));
       if (can.length === 0) return "not yet: no pickaxe";
       // A diamond gear milestone mines exactly what its piece takes: better
       // than a guessed count here

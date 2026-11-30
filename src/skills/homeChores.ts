@@ -17,7 +17,7 @@ import type { StoreResult } from "../actions/storage";
 /**
  * What it carries put away in its chests at home (owner: keep things in the
  * shelter, not on it): all but its working kit (tools and armour, its food,
- * torches, 32 cobblestone, 16 dirt, 16 coal, sticks, a few logs) and
+ * torches, 32 cobblestone, 16 dirt, 64 coal, sticks, a few logs) and
  * precious things. Raw iron stays while it has no iron pickaxe (it's for
  * that). Home first (the house it lives in, else its shelter); `fromMine`:
  * its shelter, right over its mine, if it can get in.

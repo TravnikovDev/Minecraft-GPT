@@ -200,13 +200,14 @@ export const CHEST_CELLS: ReadonlyArray<readonly [number, number]> = [[-2, 2], [
 /** Where a floor's chests stand, the first one first. Pure. */
 export const floorChestSpots = (hub: Vec3, arrive: DirectionType): Vec3[] => CHEST_CELLS.map((c) => roomCell(hub, arrive, c));
 
-// From this floor on (after the 6th), or under this height, every floor has
-// chests, two of them: it's a long way up to the next one
-const DEEP_FLOOR = 6;
+// Every floor from the 2nd on has a chest, and from the 4th on (or under
+// this height) two: it's a long way up to its home's
+const ONE_CHEST_FROM = 1;
+const TWO_CHESTS_FROM = 3;
 const DEEP_Y = 10;
 
-/** How many chests a floor at height `y` gets: two deep down, else one on every second floor (the 2nd, the 4th...). Pure. */
-export const floorChestsWanted = (level: number, y: number): number => (level >= DEEP_FLOOR || y < DEEP_Y ? 2 : floorHasFurnace(level) ? 1 : 0);
+/** How many chests a floor at height `y` gets (`level`: 0 is the 1st floor). Pure. */
+export const floorChestsWanted = (level: number, y: number): number => (level >= TWO_CHESTS_FROM || y < DEEP_Y ? 2 : level >= ONE_CHEST_FROM ? 1 : 0);
 
 /** A floor's chests' places in this mine (none on a floor that gets none). Pure. */
 function chestSpots(rec: Ways, level: number): Vec3[] {
@@ -1873,7 +1874,7 @@ function bigCaveOpenings(holes: Pos[], own: Set<string>): Pos[] {
 const outOfReachOre = new Set<string>();
 
 // Ore blocks taken out of one pocket's walls at most (the vein behind them included)
-const POCKET_ORE_MAX = 24;
+const POCKET_ORE_MAX = 48;
 
 // A pocket can wind off through gaps it doesn't fit through: after this many
 // walks that found no way, the ore this close to them is left alone too
@@ -2389,7 +2390,7 @@ export function caveHooks(kind: "poke" | "sleeve", way: DirectionType, height: n
 // own holes, never cave openings to seal (architect review)
 const minedOre = new Set<string>();
 // Ore blocks of one vein it follows from a tunnel, at most
-export const VEIN_MAX = 8;
+export const VEIN_MAX = 32;
 
 /**
  * The ore a tunnel's cells uncovered: ore face-adjacent to them, and the
@@ -3849,7 +3850,7 @@ const carried = (names: string[]): number => bot.inventory.items().filter((i) =>
 
 /** What a mining trip is after: the item an ore drops, and how many of it are enough. */
 export type OreWant = { item: string; enough: number; counts: string[] };
-export const COAL: OreWant = { item: "coal", enough: 16, counts: ["coal", "charcoal"] };
+export const COAL: OreWant = { item: "coal", enough: 32, counts: ["coal", "charcoal"] };
 // Owner: with 10 or more it takes them home to smelt
 export const IRON: OreWant = { item: "raw_iron", enough: 10, counts: ["raw_iron", "iron_ingot"] };
 
@@ -3863,7 +3864,7 @@ async function leaveHurt(): Promise<ActionResult> {
   await upFromTheMine();
   return fail("refused", `I'm hurt (health ${Math.round(bot.health ?? 0)} of 20); healing before I go down the mine`);
 }
-const MIN_FOOD_TO_GO_DOWN = 6;
+const MIN_FOOD_TO_GO_DOWN = 8;
 
 /**
  * Whether it's fit for a mining trip: health and the food points it carries.
@@ -4994,7 +4995,7 @@ async function mineOresInSight(wants: OreWant[]): Promise<void> {
     for (const item of STRIP_ORES) {
       if (isCommandCancelled() || bagNearlyFull()) return;
       if (oreCapped(item)) continue; // plenty of it (owner: copper past 32)
-      await collectBlock(item, 16, ORE_REACH, { seenOnly: true, ...job });
+      await collectBlock(item, VEIN_MAX, ORE_REACH, { seenOnly: true, ...job });
     }
   });
   for (const w of wants) {
