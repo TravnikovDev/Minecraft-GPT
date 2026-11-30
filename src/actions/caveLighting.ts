@@ -10,7 +10,7 @@ import { Vec3 } from "vec3";
 import type { Block } from "prismarine-block";
 import { bot } from "../core/body";
 import { borrow, type Holder } from "../core/leases";
-import { underRoof } from "./placement";
+import { underRock } from "../core/underRock";
 import { bodyAtRest } from "../core/plugins";
 import { currentDimension } from "./perception";
 
@@ -50,7 +50,8 @@ export async function lightTheWay(): Promise<void> {
   const { byMyHouse } = await import("../building/project");
   if (byMyHouse(feet)) return;
   const blockAt = (p: Vec3): Block | null => bot.blockAt(p);
-  if (!underRoof(feet, blockAt)) return;
+  // (rock: cutting a tree from inside, with a log over it, is no cave)
+  if (!underRock(feet, blockAt)) return;
   const open = (x: number, y: number, z: number): boolean => {
     const b = bot.blockAt(new Vec3(x, y, z));
     return b !== null && (b.name === "air" || b.name === "cave_air");

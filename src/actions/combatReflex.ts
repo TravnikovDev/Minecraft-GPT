@@ -146,16 +146,14 @@ function pickTarget(range: number): Entity | null {
 
 /** A swing at a flying mob within reach, without chasing it or stopping the task's walk. */
 function swatFlyer(): void {
-  if (Date.now() - lastSwatAt < SWAT_COOLDOWN_MS) return;
-  const flyer = bot.nearestEntity((e) => FLYING.has(e.name ?? "") && isAlive(e) && distanceTo(e) <= SWAT_RANGE);
+  if (Date.now() - lastSwatAt < SWAT_COOLDOWN_MS || bot.isSleeping) return;
+  // (what may be attacked: never a calm bee, its whole hive would come)
+  const flyer = getPriorityTargets(SWAT_RANGE).find((e) => FLYING.has(e.name ?? "") && isAlive(e));
   if (!flyer) return;
   lastSwatAt = Date.now();
-  // Face it and swing (the swing counts even if turning was cut short)
-  void lookAt(flyer.position.offset(0, (flyer.height ?? 0.5) / 2, 0))
-    .catch(() => {})
-    .finally(() => {
-      if (isAlive(flyer) && distanceTo(flyer) <= SWAT_RANGE) hitEntity(flyer);
-    });
+  // The swing counts whichever way it faces, and it's gone in a moment
+  hitEntity(flyer);
+  void lookAt(flyer.position.offset(0, (flyer.height ?? 0.5) / 2, 0)).catch(() => {});
 }
 
 /** Takes out the best sword or axe (a pickaxe or shovel if that's all there is). */
@@ -342,7 +340,16 @@ function tick(): void {
   if (areReflexesMuted()) return; // the owner said stop: leave nearby mobs alone
   const mob = pickTarget(isNight() ? NIGHT_RANGE : MELEE_RANGE);
   if (mob) engage(mob);
-  else swatFlyer();
+}
+
+/**
+ * Every game tick: one swooping past is in reach for a few of them, so a look
+ * as often as the rest of this (CHECK_MS) mostly misses it.
+ */
+function watchFlyers(): void {
+  if (!bot.entity || !(bot.health > 0) || bot.vehicle || target || fleeing || areReflexesMuted()) return;
+  if (isCreeperReflexActive() || isDrowningReflexActive() || isLavaReflexActive()) return;
+  swatFlyer();
 }
 
 /** Starts the reflex for the current bot instance. */
@@ -353,6 +360,7 @@ export function registerCombatReflex(): void {
   // Its moves run as the combat reflex: they never wait for the task it paused
   const timer = setInterval(() => asReflex("combat", tick), CHECK_MS);
   onConnectionEnd(bot, () => clearInterval(timer));
+  bot.on("physicsTick", () => asReflex("combat", watchFlyers));
   fleeing = null;
   standUntil = 0;
   // (mineflayer-pvp's event, not in mineflayer's event types)

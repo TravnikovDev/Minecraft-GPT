@@ -387,7 +387,7 @@ export async function placeWallTorch(spot: Vec3, sides: string[] = Object.keys(S
     if (here.name !== "air" && here.name !== "cave_air") continue;
     for (const side of sides) {
       const wall = bot.blockAt(cell.plus(SIDE_DIRS[side]!));
-      if (wall?.boundingBox !== "block") continue;
+      if (wall?.boundingBox !== "block" || wall.name.endsWith("_leaves")) continue;
       if (await placeBlock("torch", cell.x, cell.y, cell.z, side)) {
         console.log(`Placed a torch at ${cell} on the ${side} wall.`);
         return true;
