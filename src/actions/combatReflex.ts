@@ -29,6 +29,9 @@ const MELEE_RANGE = 3.5; // a mob this close is about to hit
 const HIT_BACK_RANGE = 6; // after taking damage, fight what's this close
 const NIGHT_RANGE = 8; // at night, deal with mobs before they reach the bot
 const GIVE_UP_RANGE = 14; // stop chasing a mob that runs this far
+// Lost from sight (round a corner, an enderman that teleported), a mob is
+// waited for this long: going straight back to work turns its back on it
+const LOST_MS = 2_500;
 const MAX_FIGHT_MS = 30_000; // a mob the bot can't reach (on a wall, behind a fence)
 
 const IGNORE_MS = 60_000; // after giving up on a mob, leave it alone this long
@@ -54,7 +57,7 @@ const CREEPER_TOO_CLOSE = 5;
 // Mobs faster than it: running from one only gets it bitten in the back
 // (game test: backing off from a spider in a cave, a cave spider bit it from
 // 4 health to 0 and it never hit back), so one this close is fought
-export const FAST = new Set(["spider", "cave_spider", "silverfish", "endermite"]);
+export const FAST = new Set(["spider", "cave_spider", "silverfish", "endermite", "enderman"]);
 const FAST_CHARGE = 4;
 
 /** True for an archer (or a fast mob) close enough to fight rather than run from (not one it gave up on reaching). */
@@ -79,6 +82,7 @@ let target: Entity | null = null;
 // Mobs the bot gave up on (id -> until when), so it doesn't re-engage forever
 const ignored = new Map<number, number>();
 let startedAt = 0;
+let lostAt: number | null = null; // since when the mob it fights is out of sight or too far off
 let unsubscribe: (() => void) | null = null;
 
 /** True while the bot is fighting off a mob (other code should wait). */
@@ -146,6 +150,7 @@ function engage(mob: Entity): void {
   if (target?.id === mob.id) return;
   const first = target === null;
   target = mob;
+  lostAt = null;
   startedAt = Date.now(); // each mob gets its own time limit
   if (first) {
     setReflexActive("combat", true);
@@ -162,6 +167,7 @@ function engage(mob: Entity): void {
 function finish(reason: string): void {
   if (!target) return;
   target = null;
+  lostAt = null;
   fighting.stop();
   setReflexActive("combat", false);
   pathing.resumeAfterReflex();
@@ -276,13 +282,14 @@ function tick(): void {
   }
   if (target) {
     // Gone behind a wall or ground (or it's shut in and the mob is outside): let it be
-    const over = !isAlive(target) || distanceTo(target) > GIVE_UP_RANGE || !canFight(target);
+    const over = !isAlive(target) ? "gone" : distanceTo(target) > GIVE_UP_RANGE ? "far off" : !canFight(target) ? "out of sight" : null;
     if (Date.now() - startedAt > MAX_FIGHT_MS) {
       ignored.set(target.id, Date.now() + IGNORE_MS);
       finish(`gave up on ${target.name} (couldn't finish it)`);
       return;
     }
     if (!over) {
+      lostAt = null;
       // Re-assert every tick: if something else cleared pvp's target, attack
       // again instead of standing "in combat" doing nothing
       if (fighting.target()?.id !== target.id) void fighting.attack(target);
@@ -290,8 +297,19 @@ function tick(): void {
     }
     // Next mob, if another one is close
     const next = pickTarget(isNight() ? NIGHT_RANGE : HIT_BACK_RANGE);
-    if (next) engage(next);
-    else finish("all clear");
+    if (next) {
+      engage(next);
+      return;
+    }
+    // It may be back in a moment: ready where it stands, not after it
+    if (over !== "gone" && !isSheltered()) {
+      lostAt ??= Date.now();
+      if (Date.now() - lostAt < LOST_MS) {
+        if (fighting.target()) fighting.stop();
+        return;
+      }
+    }
+    finish(`all clear (the ${target.name} is ${over})`);
     return;
   }
 

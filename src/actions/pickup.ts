@@ -221,8 +221,8 @@ export async function collectDrops(
     if (up >= 2) {
       const under = p.offset(0, -1, 0);
       const b = bot.blockAt(under);
-      const { isNatural, isProtected } = await import("../core/movements");
-      if (up <= 3 && b && b.boundingBox === "block" && isNatural(b.name) && !isProtected(under) && bot.entity.position.offset(0, 1.62, 0).distanceTo(under.offset(0.5, 0.5, 0.5)) <= 4.5) {
+      const { isNatural, isProtected, walksMayDig } = await import("../core/movements");
+      if (up <= 3 && b && b.boundingBox === "block" && isNatural(b.name) && !isProtected(under) && walksMayDig(under) && bot.entity.position.offset(0, 1.62, 0).distanceTo(under.offset(0.5, 0.5, 0.5)) <= 4.5) {
         const { breakBlock } = await import("../core/primitives");
         await breakBlock(under);
         await sleep(SETTLE_MS);

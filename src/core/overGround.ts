@@ -1,12 +1,19 @@
 // Path: src/core/overGround.ts
-// Work up on the ground (its fields, its trees): its walks go over the
-// ground and round what's in the way, never through the ground. Otherwise a
-// way dug under a fence can be shorter than the way round to its opening.
+// Up on the ground its walks go over the ground and round what's in the way,
+// never through it, whatever they're for. Otherwise a way dug under a fence
+// or through a hill is shorter, and leaves holes all over.
+// - The rule for every walk goes by where the bot is (ruleFrom): up on the
+//   ground it breaks only leaves, plants and its own scaffolding. Down in its
+//   mine or shut in a cave the mine's own rules hold. In a hole it can't step
+//   out of, the blocks right round it may go.
+// - Digging work says so (diggingWalks in core/movements).
+// - Its work up there runs in overGround: the same, with no way out of a hole.
 
 import { Vec3 } from "vec3";
 import { bot } from "./body";
-import { diggingOnly } from "./movements";
+import { diggingOnly, diggingWalks, inMinePassage, inOwnPassage, protectedBy, setGroundRule } from "./movements";
 import { isOwnScaffold } from "./scaffold";
+import { inAHole, shutUnderground, underRock, type Look } from "./underRock";
 
 // Broken in passing, as a player would
 const SOFT = /^([a-z_]+_leaves|short_grass|grass|tall_grass|fern|large_fern|dead_bush|vine)$/;
@@ -14,9 +21,45 @@ const SOFT = /^([a-z_]+_leaves|short_grass|grass|tall_grass|fern|large_fern|dead
 /** True for what a walk over the ground may break: leaves and plants, and its own scaffolding. Pure. */
 export const mayBreakOverGround = (name: string, ownScaffold: boolean): boolean => ownScaffold || SOFT.test(name);
 
+type P = { x: number; y: number; z: number };
+const soft = (p: P): boolean => {
+  const at = new Vec3(p.x, p.y, p.z);
+  return mayBreakOverGround(bot.blockAt(at)?.name ?? "", isOwnScaffold(at));
+};
+
 /** Runs `fn` with its walks digging no ground (walled in, its own way out still opens). What it breaks itself isn't a walk's. */
-export const overGround = <T>(fn: () => Promise<T>): Promise<T> =>
-  diggingOnly((p) => {
-    const at = new Vec3(p.x, p.y, p.z);
-    return mayBreakOverGround(bot.blockAt(at)?.name ?? "", isOwnScaffold(at));
-  }, fn);
+export const overGround = <T>(fn: () => Promise<T>): Promise<T> => diggingOnly(soft, fn);
+
+// How far round it the blocks may go when it's in a hole
+const OUT_OF_A_HOLE = 5;
+// The roofs of what it built aren't rock over it
+const builtOver = (c: Vec3): Look => (protectedBy(c) !== null && protectedBy(c) !== "mine" ? null : bot.blockAt(c));
+
+/** True when it's up on the ground at `p`: not in its mine, not shut in under rock. */
+export const isUpTop = (p: P): boolean => !inMinePassage(p) && (!underRock(p, builtOver) || !shutUnderground(p));
+
+/** What walks from `from` may dig, or null for no rule of this kind. */
+function ruleFrom(from: Vec3): ((p: P) => boolean) | null {
+  if (!isUpTop(from)) return null;
+  if (inOwnPassage(from) || !inAHole(from)) return soft;
+  return (p) => soft(p) || Math.max(Math.abs(p.x - from.x), Math.abs(p.y - from.y), Math.abs(p.z - from.z)) <= OUT_OF_A_HOLE;
+}
+
+// Worked out once for where it stands (a search asks for every block it looks at)
+const KEPT_MS = 1_000;
+let known: { at: string; when: number; rule: ((p: P) => boolean) | null } | null = null;
+setGroundRule(() => {
+  const p = bot?.entity?.position;
+  if (!p || typeof bot.blockAt !== "function" || !/overworld$/.test(String(bot.game?.dimension ?? ""))) return null;
+  // (on a slab, a stair or a path its feet are inside that block)
+  const feet = p.offset(0, 0.5, 0).floored();
+  const at = `${feet.x},${feet.y},${feet.z}`;
+  if (!known || known.at !== at || Date.now() - known.when > KEPT_MS) known = { at, when: Date.now(), rule: ruleFrom(feet) };
+  return known.rule;
+});
+
+/** Runs `fn`, the way to `to`: to a place shut in under ground its walks may dig, as an order may call it down there. */
+export const wayDownTo = <T>(to: P | null | undefined, fn: () => Promise<T>): Promise<T> => {
+  const at = to ? new Vec3(Math.floor(to.x), Math.floor(to.y), Math.floor(to.z)) : null;
+  return at && bot.blockAt(at) && shutUnderground(at) ? diggingWalks(fn) : fn();
+};

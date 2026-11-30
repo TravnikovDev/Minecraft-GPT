@@ -6,15 +6,21 @@ import type { Block } from "prismarine-block";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { reportOnce } from "../core/narrator";
-import { lookAt, sleepIn, useBlock } from "../core/primitives";
+import { giveWay } from "../core/arbiter";
+import { daylight } from "../core/daylight";
+import { lookAt, sleepIn, useBlock, withinReach } from "../core/primitives";
+import { setSheltered } from "../core/sheltered";
+import { holdPosition } from "../managers/stuckWatch";
 import { describeFailure, wasStopped } from "../core/result";
-import { goToPosition, travelTo } from "../actions/movement";
+import { goToKnown } from "../actions/goToKnown";
+import { goToPosition } from "../actions/movement";
 import { findNearestBed, placeItemNear } from "../actions/placement";
 import { loadBed, saveBed } from "../core/session";
 import { isCommandCancelled } from "../core/commandContext";
 import { tellOwner } from "../managers/ownerDialog";
 
 export const description = `Goes to bed and sleeps (sleeping skips the night and sets the bot's spawn point).
+It stays in bed until morning, or until it's told to do something else.
 The bot remembers its own bed and goes back to it; with no bed of its own it uses the nearest one, or places one
 from its inventory. Use this for anything about beds and sleeping. Example: "Go to sleep", "Go to your bed",
 "Sleep in your bed", "Place your bed and sleep", "Set your spawn point", "This is your bed now".`;
@@ -89,33 +95,81 @@ const isBed = (block: Block | null): block is Block => Boolean(block && catalog(
 
 /**
  * The bot's own bed: walks back to it if it's far. Returns the bed, null when
- * it has none, or "gone" when the bed is no longer there (forgotten).
+ * it has none, "gone" when the bed is no longer there (forgotten), or
+ * "unreachable" when it couldn't get there (it has said so).
  */
-async function ownBed(): Promise<Block | null | "gone"> {
+async function ownBed(): Promise<Block | null | "gone" | "unreachable"> {
   const saved = loadBed();
   if (!saved || saved.dimension !== bot.game.dimension) return null;
-  const spot = { x: saved.x, y: saved.y, z: saved.z };
   const here = bot.blockAt(new Vec3(saved.x, saved.y, saved.z));
   if (here && !isBed(here)) {
     await saveBed(null);
     return "gone";
   }
-  if (!here || bot.entity.position.distanceTo(new Vec3(saved.x, saved.y, saved.z)) > 24) {
+  const at = new Vec3(saved.x, saved.y, saved.z);
+  const under = (await import("../skills/mine")).downInMyMine(bot.entity.position);
+  if (!here || under || bot.entity.position.distanceTo(at) > 24) {
     tellOwner(`Heading to my bed at ${saved.x}, ${saved.y}, ${saved.z}.`);
-    await travelTo(() => spot, { range: 3 });
+    // Up its mine's stairs, over the ground and in by the door
+    const { goHome } = await import("../building/home");
+    const { inMyHouse } = await import("../building/myHouse");
+    const went = inMyHouse(at) ? await goHome() : await goToKnown(at, true);
     if (isCommandCancelled()) return null;
+    if (!went.ok && !bot.blockAt(at)) {
+      tellOwner(`I can't get to my bed: ${describeFailure(went)}.`);
+      return "unreachable";
+    }
   }
-  const bed = bot.blockAt(new Vec3(saved.x, saved.y, saved.z));
+  const bed = bot.blockAt(at);
   if (isBed(bed)) return bed;
+  // (not loaded isn't gone)
+  if (!bed) return "unreachable";
   await saveBed(null);
   return "gone";
 }
 
+/** The order: to bed, and in it until morning. */
 export async function execute(args: any = {}): Promise<void> {
-  if (bot.isSleeping) {
-    bot.chat("I'm already in bed.");
-    return;
+  if (bot.isSleeping) bot.chat("I'm already in bed.");
+  const bed = bot.isSleeping ? findNearestBed(3) : await goToBed(args);
+  if (bed && !isCommandCancelled()) await stayInBed(bed);
+}
+
+const TRY_EVERY_MS = 10_000;
+
+/**
+ * In bed until morning. Not asleep yet (it's too early, monsters are near)
+ * or woken, it tries again every few seconds. Any new order ends it.
+ */
+async function stayInBed(bed: Block): Promise<void> {
+  const { inMyHouse } = await import("../building/myHouse");
+  const { areaOf } = await import("../actions/goToKnown");
+  const inside = inMyHouse(bed.position) || (await areaOf(bed.position)) === "shelter";
+  if (isCommandCancelled()) return;
+  giveWay();
+  // Shut in: the reflexes leave what's outside alone
+  if (inside) setSheltered(true);
+  try {
+    let tried = Date.now();
+    while ((bot.isSleeping || !daylight()) && !isCommandCancelled()) {
+      holdPosition();
+      if (!bot.isSleeping && Date.now() - tried >= TRY_EVERY_MS) {
+        tried = Date.now();
+        if (!isBed(bot.blockAt(bed.position))) return;
+        const there = withinReach(bed.position) || (await goToPosition(bed.position.x, bed.position.y, bed.position.z, 2));
+        if (there && !isCommandCancelled() && (await sleepIn(bed)).ok) console.log("Sleep: in bed.");
+        tried = Date.now();
+      }
+      await new Promise((r) => setTimeout(r, 1_000));
+    }
+  } finally {
+    if (inside) setSheltered(false);
   }
+}
+
+/** Goes to its bed (or puts one down) and lies down in it; the bed, or null when there's none or it couldn't get there. */
+export async function goToBed(args: any = {}): Promise<Block | null> {
+  if (bot.isSleeping) return findNearestBed(3);
   const parsed = parameters.safeParse(args);
   const newBed = parsed.success && parsed.data.newBed === true;
 
@@ -123,7 +177,7 @@ export async function execute(args: any = {}): Promise<void> {
   let bed: Block | null = null;
   if (!newBed) {
     const own = await ownBed();
-    if (isCommandCancelled()) return;
+    if (isCommandCancelled() || own === "unreachable") return null;
     if (own === "gone") tellOwner("My bed is gone, so I'll find another one.");
     else bed = own;
   }
@@ -132,17 +186,18 @@ export async function execute(args: any = {}): Promise<void> {
     const bedItem = bot.inventory.items().find((i) => catalog().isBed(i.name));
     if (!bedItem) {
       bot.chat("I don't have a bed. Say \"make me a bed\" and I'll craft one.");
-      return;
+      return null;
     }
     tellOwner("Putting my bed down.");
     bed = await placeItemNear(bedItem.name);
     if (!bed) {
       bot.chat("I couldn't find a flat, free spot for my bed.");
-      return;
+      return null;
     }
   }
-  if (isCommandCancelled()) return;
+  if (isCommandCancelled()) return null;
   await sleepAt(bed);
+  return bed;
 }
 
 /** Goes to this bed and sleeps in it (by day: makes it its spawn point), and remembers it as its own. */

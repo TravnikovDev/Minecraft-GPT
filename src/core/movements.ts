@@ -163,8 +163,37 @@ export async function diggingOnly<T>(may: (p: { x: number; y: number; z: number 
   }
 }
 
-/** True when a walk may dig the block at `p` now, as far as diggingOnly goes. */
-export const walksMayDig = (p: { x: number; y: number; z: number }): boolean => digOnly === null || walledIn() || digOnly(p);
+// Walks of work that is digging its way (collecting blocks, to someone under ground)
+let digging = 0;
+
+/** Runs `fn` with its walks digging up on the ground too (see core/overGround). */
+export async function diggingWalks<T>(fn: () => Promise<T>): Promise<T> {
+  digging++;
+  try {
+    return await fn();
+  } finally {
+    digging--;
+  }
+}
+
+// Up on the ground: what walks may dig from where it stands (null: anything
+// they may elsewhere). Set by core/overGround
+let upTop: () => ((p: { x: number; y: number; z: number }) => boolean) | null = () => null;
+
+/** Sets what walks may dig from where the bot is. */
+export function setGroundRule(rule: typeof upTop): void {
+  upTop = rule;
+}
+
+/** True when a walk may dig the block at `p` now: what diggingOnly allows, else by the rule for where it is. */
+export function walksMayDig(p: { x: number; y: number; z: number }): boolean {
+  if (walledIn()) return true;
+  if (digOnly !== null) return digOnly(p);
+  return digging > 0 || (upTop()?.(p) ?? true);
+}
+
+/** True for a cell of its mine's own passages. */
+export const inMinePassage = (p: { x: number; y: number; z: number }): boolean => ownPassages.get("mine")?.has(`${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`) ?? false;
 
 /** True in its own passages, or within `r` of one. */
 export function byOwnPassage(p: { x: number; y: number; z: number }, r: number): boolean {

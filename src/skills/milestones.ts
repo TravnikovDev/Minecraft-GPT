@@ -513,7 +513,7 @@ async function getBed(): Promise<ActionResult> {
     }
     if (!placed.ok) return placed;
   }
-  const { execute: sleep } = await import("../commands/Sleep");
+  const { goToBed: sleep } = await import("../commands/Sleep");
   await sleep({ newBed: false }); // its new bed is the nearest: uses it (by day too), so the spawn point is set
   // Lying in it to set the spawn point in the evening: back up while it's
   // working time (owner: it works at night until it's attacked)

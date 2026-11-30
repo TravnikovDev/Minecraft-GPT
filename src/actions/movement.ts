@@ -1,7 +1,8 @@
 // src/actions/movement.ts
 
 import { inOwnPassage } from "../core/movements";
-import { underRock } from "../core/underRock";
+import { wayDownTo } from "../core/overGround";
+import { shutUnderground, underRock } from "../core/underRock";
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import * as world from "./world.js";
@@ -56,6 +57,24 @@ export function startsOutByTheFront(me: { x: number; y: number; z: number }, top
   return nearHome && belowHome && toSurface;
 }
 
+/**
+ * From down in its mine to somewhere off it: up its stairs first, at any
+ * depth and however far off they are. Still down there, it doesn't set off:
+ * no way out is dug. Not for a place shut in under ground (the owner in a
+ * cave), nor for a few steps.
+ */
+async function outOfTheMine(target: { x: number; y: number | null; z: number }, distance: number): Promise<ActionResult> {
+  const { downInMyMine, minePlace, upFromTheMine } = await import("../skills/mine");
+  if (distance < AWAY_BLOCKS || !downInMyMine(bot.entity.position)) return ok();
+  if (target.y !== null) {
+    const to = new Vec3(target.x, target.y, target.z);
+    if (minePlace(to)?.where === "in" || (bot.blockAt(to) && shutUnderground(to))) return ok();
+  }
+  await upFromTheMine();
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  return downInMyMine(bot.entity.position) ? fail("unreachable", "I can't get up out of my mine") : ok();
+}
+
 /** Up its stairs to the top (out the front door) when the trip calls for it. */
 async function outByTheFront(target: { x: number; y: number | null; z: number }, distance: number): Promise<void> {
   const { shelterLayout } = await import("./building");
@@ -95,6 +114,8 @@ export async function travelToResult(
   // down in its shelter or its mine, goes up its stairs and over the land,
   // not through its mine and on through the rock (game test: off to a
   // chicken in a field it went down its mine and dug along at y 5)
+  const out = await outOfTheMine(first, total);
+  if (!out.ok) return out;
   await outByTheFront(first, total);
 
   try {
@@ -203,10 +224,10 @@ export async function goToPlayer(username: string, distance = 3): Promise<boolea
   // GoalFollow throws its path away whenever the player moves a couple of
   // blocks, so with the owner walking about it kept planning and never set
   // off (20 s of standing still, then "stuck")
-  const result = await travelToResult(() => {
+  const result = await wayDownTo(playerEntity.position, () => travelToResult(() => {
     const p = bot.players[username]?.entity?.position;
     return p ? { x: p.x, y: p.y, z: p.z } : null;
-  }, { range: distance });
+  }, { range: distance }));
   if (!result.ok) {
     console.log(`Couldn't get to ${username}: ${describeFailure(result)}`);
     return false;

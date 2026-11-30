@@ -21,7 +21,7 @@ export type Registry = {
   blocksByName: Record<string, { id: number; name: string; displayName: string; harvestTools?: Record<string, boolean>; drops?: unknown[]; material?: string }>;
   blocksArray: Array<{ id: number; name: string; drops?: unknown[] }>;
   blocks: Record<number, { name: string }>;
-  entitiesByName: Record<string, { name: string; type?: string; displayName?: string }>;
+  entitiesByName: Record<string, { name: string; type?: string; category?: string; displayName?: string }>;
   foodsByName?: Record<string, { foodPoints: number; saturation: number }>;
 };
 
@@ -97,6 +97,8 @@ export interface Catalog {
   foodPoints(name: string): number;
 
   isHostile(entity: string): boolean;
+  /** Any mob that attacks players: the hostile ones, and those the game lists as something else (phantoms, slimes, ghasts...). */
+  attacksPlayers(entity: string): boolean;
   /** Animals the bot may hunt for food or materials. */
   isHuntable(entity: string): boolean;
 
@@ -291,6 +293,7 @@ export function createCatalog(registry: Registry): Catalog {
     isFood: (name) => Boolean(registry.foodsByName?.[name]),
     foodPoints: (name) => registry.foodsByName?.[name]?.foodPoints ?? 0,
     isHostile: (entity) => entities[entity]?.type === "hostile",
+    attacksPlayers: (entity) => entities[entity]?.type === "hostile" || (entities[entity]?.category === "Hostile mobs" && !entity.endsWith("_horse")),
     isHuntable: (entity) => entities[entity]?.type === "animal",
     dropsOf,
     oresFor: (item) => Object.keys(blocks).filter((b) => isOre(b) && dropsOf(b).includes(item)),

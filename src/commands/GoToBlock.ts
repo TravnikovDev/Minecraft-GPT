@@ -2,6 +2,7 @@ import type { Bot } from "mineflayer";
 import { z } from "zod";
 import { bot } from "../core/body";
 import { goToPositionResult } from "../actions/movement";
+import { wayDownTo } from "../core/overGround";
 import { describeFailure, wasStopped } from "../core/result";
 
 export const description = `When user asks the bot to go to a block, the bot will search for the nearest block of the 
@@ -66,6 +67,6 @@ export async function execute(args: any) {
   }
 
   console.log(`Found ${blockType} at ${block.position}.`);
-  const result = await goToPositionResult(block.position.x, block.position.y, block.position.z, minDistance);
+  const result = await wayDownTo(block.position, () => goToPositionResult(block.position.x, block.position.y, block.position.z, minDistance));
   if (!result.ok && !wasStopped(result)) bot.chat(`I can't get to the ${blockType.replace(/_/g, " ")}: ${describeFailure(result)}.`);
 }

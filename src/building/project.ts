@@ -950,6 +950,12 @@ async function groundReady(j: Job, goOn: () => boolean): Promise<{ ready: boolea
   return { ready: true, moved };
 }
 
+/** Down from the house it's building, if it's on one. */
+export async function offTheHouse(): Promise<void> {
+  const j = job();
+  if (j) await comeDown(j.site, houseNow(j).house);
+}
+
 /** Down from its house. Stuck up there, nothing can be had or reached, and none of it is wrong with the house. */
 async function down(site: Site, house: House): Promise<boolean> {
   if (await comeDown(site, house)) return true;

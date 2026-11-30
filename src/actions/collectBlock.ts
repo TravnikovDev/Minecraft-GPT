@@ -14,7 +14,7 @@ import { ActionError, expectOk, wasStopped, type ActionResult } from "../core/re
 import { canSee, openFaces, type SightWorld } from "./sight";
 import { isCommandCancelled, reportProgress } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
-import { inOwnPassage, isNatural, isProtected, liquidBehind, protectedBy, wallsMine } from "../core/movements";
+import { diggingWalks, inOwnPassage, isNatural, isProtected, liquidBehind, protectedBy, wallsMine } from "../core/movements";
 import { recordSighting } from "./perception";
 import { tunnelTo } from "./digging";
 import { makeRoom } from "./overflow";
@@ -208,7 +208,7 @@ export async function collectBlock(
         // (owner; game test: on a paved stair, 2 blocks from a copper ore,
         // the walk to it found no move and it gave up after 5 tries)
         if (!reachableFromHere(veinBlock)) {
-          expectOk(options.seenOnly ? await goTo(goal) : await pathing.withRules({ digCost: MINING_DIG_COST }, () => goTo(goal)));
+          expectOk(options.seenOnly ? await goTo(goal) : await diggingWalks(() => pathing.withRules({ digCost: MINING_DIG_COST }, () => goTo(goal))));
         }
 
         // Break the block and collect drops; only a block really broken counts
