@@ -115,5 +115,51 @@ export function inAHole(from: Pos, at: (p: Vec3) => Look = (c) => bot.blockAt(c)
   return seen.size < HOLE_CELLS;
 }
 
+// A walk drops this far at most
+const MOST_DROP = 4;
+// A place with fewer cells than this to walk to is one it can't leave
+const CUT_OFF_CELLS = 1500;
+
+/**
+ * True when it can't walk away from `from` (its feet): a ledge, a mountain
+ * top, the bottom of a ravine, with only drops too deep for a walk and walls
+ * too high for it all round. Along open floors, a block up, MOST_DROP down,
+ * any drop into water, and through doors. What isn't loaded is a way out.
+ * Worked out only when a walk found no way: it looks at a lot. Pure over `at`.
+ */
+export function cutOff(from: Pos, at: (p: Vec3) => Look = (c) => bot.blockAt(c)): boolean {
+  const start = new Vec3(Math.floor(from.x), Math.floor(from.y), Math.floor(from.z));
+  const seen = new Set<string>([start.toString()]);
+  const todo = [start];
+  const free = (b: NonNullable<Look>): boolean => b.name !== "lava" && (b.boundingBox === "empty" || isWoodenDoor(b.name));
+  for (let c = todo.pop(); c; c = todo.pop()) {
+    if (seen.size >= CUT_OFF_CELLS) return false;
+    const over = at(c.offset(0, 2, 0));
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const feet = at(c.offset(dx, 0, dz));
+      const head = at(c.offset(dx, 1, dz));
+      if (!feet || !head) return false;
+      let to: Vec3 | null = null;
+      if (free(feet) && free(head)) {
+        for (let drop = 0; ; drop++) {
+          const floor = at(c.offset(dx, -drop - 1, dz));
+          if (!floor) return false;
+          if (floor.name === "lava") break;
+          if (floor.name === "water" || (floor.boundingBox === "block" && drop <= MOST_DROP)) to = c.offset(dx, -drop, dz);
+          if (to || floor.boundingBox === "block") break;
+        }
+      } else if (free(head) && over && free(over)) {
+        const top = at(c.offset(dx, 2, dz));
+        if (top && free(top)) to = c.offset(dx, 1, dz);
+      }
+      if (to && !seen.has(to.toString())) {
+        seen.add(to.toString());
+        todo.push(to);
+      }
+    }
+  }
+  return true;
+}
+
 /** True for a place under ground with no way to just walk out from it. */
 export const shutUnderground = (p: Pos, at: (p: Vec3) => Look = (c) => bot.blockAt(c)): boolean => underRock(p, at) && !wayToOpenSky(p, at);

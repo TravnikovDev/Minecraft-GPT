@@ -5,7 +5,8 @@
 // - The rule for every walk goes by where the bot is (ruleFrom): up on the
 //   ground it breaks only leaves, plants and its own scaffolding. Down in its
 //   mine or shut in a cave the mine's own rules hold. In a hole it can't step
-//   out of, the blocks right round it may go.
+//   out of, the blocks right round it may go. Cut off (only drops too deep
+//   and walls too high all round), a walk that found no way digs one.
 // - Digging work says so (diggingWalks in core/movements).
 // - Its work up there runs in overGround: the same, with no way out of a hole.
 
@@ -13,7 +14,7 @@ import { Vec3 } from "vec3";
 import { bot } from "./body";
 import { diggingOnly, diggingWalks, inMinePassage, inOwnPassage, protectedBy, setGroundRule } from "./movements";
 import { isOwnScaffold } from "./scaffold";
-import { inAHole, shutUnderground, underRock, type Look } from "./underRock";
+import { cutOff, inAHole, shutUnderground, underRock, type Look } from "./underRock";
 
 // Broken in passing, as a player would
 const SOFT = /^([a-z_]+_leaves|short_grass|grass|tall_grass|fern|large_fern|dead_bush|vine)$/;
@@ -22,7 +23,15 @@ const SOFT = /^([a-z_]+_leaves|short_grass|grass|tall_grass|fern|large_fern|dead
 export const mayBreakOverGround = (name: string, ownScaffold: boolean): boolean => ownScaffold || SOFT.test(name);
 
 type P = { x: number; y: number; z: number };
+
+// Cut off where it stands (a ledge, a mountain top), with no way for a walk:
+// that walk may dig its way off, this far round there
+const OFF_A_LEDGE = 32;
+const near = (p: P, from: P, r: number): boolean => Math.max(Math.abs(p.x - from.x), Math.abs(p.y - from.y), Math.abs(p.z - from.z)) <= r;
+let ledge: Vec3 | null = null;
+
 const soft = (p: P): boolean => {
+  if (ledge && near(p, ledge, OFF_A_LEDGE)) return true;
   const at = new Vec3(p.x, p.y, p.z);
   return mayBreakOverGround(bot.blockAt(at)?.name ?? "", isOwnScaffold(at));
 };
@@ -42,7 +51,23 @@ export const isUpTop = (p: P): boolean => !inMinePassage(p) && (!underRock(p, bu
 function ruleFrom(from: Vec3): ((p: P) => boolean) | null {
   if (!isUpTop(from)) return null;
   if (inOwnPassage(from) || !inAHole(from)) return soft;
-  return (p) => soft(p) || Math.max(Math.abs(p.x - from.x), Math.abs(p.y - from.y), Math.abs(p.z - from.z)) <= OUT_OF_A_HOLE;
+  return (p) => soft(p) || near(p, from, OUT_OF_A_HOLE);
+}
+
+/** True when its walks are held to the ground here, and there's no walking away from it. */
+export function isCutOff(): boolean {
+  const feet = bot.entity?.position.offset(0, 0.5, 0).floored();
+  return !!feet && ledge === null && typeof bot.blockAt === "function" && /overworld$/.test(String(bot.game?.dimension ?? "")) && isUpTop(feet) && cutOff(feet);
+}
+
+/** Runs `fn`, a walk from where it's cut off: it may dig its way off there. */
+export async function offTheLedge<T>(fn: () => Promise<T>): Promise<T> {
+  ledge = bot.entity.position.floored();
+  try {
+    return await fn();
+  } finally {
+    ledge = null;
+  }
 }
 
 // Worked out once for where it stands (a search asks for every block it looks at)
