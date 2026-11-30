@@ -80,7 +80,7 @@ async function fieldWalk(goal: pf.goals.Goal): Promise<ActionResult> {
 }
 
 /** Its fields (each plot's middle), first made first. */
-export type Field = P3 & { name: string; seed: string; half: number; reserve: number; space?: "wanted" | "made" };
+export type Field = P3 & { name: string; seed: string; half: number; reserve: number; space?: "wanted" | "made"; spaceTries?: number };
 
 /** Its fields: each plot's middle, how far it's planted (`half`) and the ground kept for it (`reserve`). */
 export function myFarms(): Field[] {
@@ -92,11 +92,11 @@ export function myFarms(): Field[] {
     .filter((p) => p.dimension === currentDimension() && (p.name ?? "").startsWith("my farm") && nearHome(p))
     .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))
     .map((p) => {
-      const d = (p.details ?? {}) as { half?: number; reserve?: number; seed?: string; space?: "wanted" | "made" };
+      const d = (p.details ?? {}) as { half?: number; reserve?: number; seed?: string; space?: "wanted" | "made"; spaceTries?: number };
       // The whole ground inside its fence is sown (owner: crops over the
       // whole territory, 9 by 9; fields started 5 by 5 are sown out now)
       const reserve = Number(d.reserve ?? d.half ?? FARM_HALF);
-      return { x: p.x, y: p.y, z: p.z, name: p.name ?? "my farm", seed: d.seed ?? "wheat_seeds", half: reserve, reserve, ...(d.space ? { space: d.space } : {}) };
+      return { x: p.x, y: p.y, z: p.z, name: p.name ?? "my farm", seed: d.seed ?? "wheat_seeds", half: reserve, reserve, ...(d.space ? { space: d.space } : {}), ...(d.spaceTries ? { spaceTries: d.spaceTries } : {}) };
     });
 }
 
@@ -468,7 +468,8 @@ async function findPlot(home: P3): Promise<{ middle: P3; half: number } | null> 
     }
     // (of the best few, the one with the least to clear round it too)
     fits.sort((a, b) => b.wet - a.wet || a.cost - b.cost);
-    const few = fits.slice(0, MOST_WEIGHED).filter((f) => f.wet === fits[0]!.wet).map((f) => ({ ...f, cost: f.cost + spaceCost(f.middle, half) }));
+    const free = fits.filter((f) => !overMineWay(f.middle, half, mineWay));
+    const few = free.slice(0, MOST_WEIGHED).filter((f) => f.wet === free[0]!.wet).map((f) => ({ ...f, cost: f.cost + spaceCost(f.middle, half) }));
     const best = few.sort((a, b) => a.cost - b.cost)[0];
     if (best) {
       if (best.wet > 0) console.log(`Farm: a spot by water at ${best.middle.x}, ${best.middle.z}: ${best.wet} of its ${(2 * half + 1) ** 2 - 1} cells kept moist by it.`);
@@ -676,12 +677,23 @@ export async function makeFarm(): Promise<ActionResult> {
 // How long it clears round a field: when it's made, and each time it's tended
 const FIRST_CLEAR_MS = 5 * 60_000;
 const CLEAR_MS = 2 * 60_000;
+const CLEAR_TRIES = 2;
 const ENOUGH_HEALTH = 12;
 
 /** A field with its fence, as what's round it goes. */
 const boxOf = (middle: P3, reserve: number): { x: number; y: number; z: number; width: number; depth: number; height: number } => {
   const out = reserve + 1;
   return { x: middle.x - out, y: middle.y, z: middle.z - out, width: 2 * out + 1, depth: 2 * out + 1, height: 2 };
+};
+
+/** True for a place in a field (it never stands there to clear round it: that tramples it). */
+const inBox = (b: ReturnType<typeof boxOf>, p: P3): boolean => p.x >= b.x && p.x < b.x + b.width && p.z >= b.z && p.z < b.z + b.depth;
+
+/** True when the clear space round a field here would go over where its mine's stairs are to be. */
+const overMineWay = (middle: P3, half: number, way: ReturnType<typeof shelterExitWay>): boolean => {
+  const out = half + 1 + SPACE;
+  for (let dx = -out; dx <= out; dx++) for (let dz = -out; dz <= out; dz++) if (onMineWay({ x: middle.x + dx, z: middle.z + dz }, way)) return true;
+  return false;
 };
 
 /** How many blocks there are to move for the clear space round a field here (a tree counts for several). */
@@ -709,12 +721,17 @@ async function clearRoundField(field: Field, ms: number): Promise<void> {
   if (!goOn()) return;
   const box = boxOf(field, field.reserve);
   const beside = new pf.goals.GoalNear(field.x, field.y + 1, field.z, field.reserve + 3);
-  const did = await makeSpace(box, goOn, async () => (await fieldWalk(beside)).ok, "field", 0);
+  const did = await makeSpace(box, goOn, async () => (await fieldWalk(beside)).ok, "field", 0, (p) => inBox(box, p));
   // Done, or as far as it can be: the rest doesn't go
   if (!did || isCommandCancelled() || (did.left > 0 && did.moved > 0)) return;
-  // (short of blocks to fill with: those may come)
-  if (did.left > 0 && (did.short || !goOn())) return;
-  await addPlace({ kind: "farm", name: field.name, x: field.x, y: field.y, z: field.z, details: { seed: field.seed, half: field.half, reserve: field.reserve, space: "made" } });
+  // (short of blocks to fill with: those may come; hurt, or attacked at night: another time)
+  if (did.left > 0 && (did.short || !workingTime() || (bot.health ?? 0) < ENOUGH_HEALTH)) return;
+  const details = { seed: field.seed, half: field.half, reserve: field.reserve };
+  const place = { kind: "farm" as const, name: field.name, x: field.x, y: field.y, z: field.z };
+  // All its time, and nothing moved: a few times, then it's as far as it goes
+  const tries = (field.spaceTries ?? 0) + 1;
+  if (did.left > 0 && Date.now() >= until && tries < CLEAR_TRIES) return void (await addPlace({ ...place, details: { ...details, space: "wanted", spaceTries: tries } }));
+  await addPlace({ ...place, details: { ...details, space: "made" } });
   protectFields();
   console.log(`Farm: ${SPACE} clear blocks round ${field.name}${did.left > 0 ? ` (${did.left} wouldn't go)` : ""}.`);
 }
@@ -964,7 +981,8 @@ export async function tendFarm(hungry = false): Promise<number> {
     await fenceField(farm, farm.reserve);
     // Its water, once it has a bucket of it (owner)
     await waterField(farm);
-    if ((bot.food ?? 20) > 6) await clearRoundField(farm, CLEAR_MS);
+    // (hungry, what it harvested is baked first)
+    if (!hungry && (bot.food ?? 20) > 6) await clearRoundField(farm, CLEAR_MS);
   }
   // Wheat into bread (3 each), as much as it's short of
   const wheat = Math.min(count("wheat"), hungry ? Infinity : 3 * breadShort(breadOwned()));

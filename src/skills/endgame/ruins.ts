@@ -76,9 +76,12 @@ export function nextToSearch(from: XZ, home: XZ, searched: Set<string>, found: X
 /** The ruined portals it knows. */
 export const ruins = (): Ruin[] => endgame().ruins ?? [];
 
-/** The one to go to: the nearest that's open, not used up, and not too far from home. */
-export const ruinToGoTo = (from: XZ, home: XZ): Ruin | null =>
-  ruins().filter((r) => r.open && !r.done && away(r, home) <= FAR).sort((a, b) => away(a, from) - away(b, from))[0] ?? null;
+/** A portal in a set of things to leave out. */
+export const ruinKey = (r: XZ): string => `ruin ${r.x},${r.z}`;
+
+/** The one to go to: the nearest that's open, not used up, not too far from home, and not in `except`. */
+export const ruinToGoTo = (from: XZ, home: XZ, except: Set<string> = new Set()): Ruin | null =>
+  ruins().filter((r) => r.open && !r.done && away(r, home) <= FAR && !except.has(ruinKey(r))).sort((a, b) => away(a, from) - away(b, from))[0] ?? null;
 
 /** Where to look next, by what it knows. */
 export const whereToLook = (from: XZ, home: XZ, square: string | null, except: Set<string> = new Set()): { key: string; at: XZ } | null =>

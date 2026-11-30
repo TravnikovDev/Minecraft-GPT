@@ -508,7 +508,7 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] "Building: ground for up to N by N; <biome>, near ..." names the biome it stands in and the ones round it; sand and clay count only within 64 blocks, and looking for them never freezes it
 - [ ] A row drawn longer than its width: the ground is levelled for it too
 - [ ] Ore in a stair step's floor: the hole is filled before it goes after what dropped. Standing in a hole in a step, it gets up on a block first, and its mining goes on
-- [ ] An enderman that hits it is fought at any health, with any weapon; one that's out of sight or teleported is waited for 2.5 seconds before it works on. The end of a fight says why ("all clear (the enderman is gone)")
+- [ ] An enderman that's after it (its data says so, or it's hurt twice with nothing else near) is fought at any health, with any weapon; a calm one near another mob, or a fall, is left alone; one that's out of sight or teleported is waited for 2.5 seconds before it works on. The end of a fight says why ("all clear (the enderman is gone)")
 - [ ] At night a hit from a phantom (or a slime, a ghast) sends it home like any other mob's
 - [ ] Under 10 health while it builds: "I'm stopping the building and going home to heal", at the hit itself; it eats up to 16 health and builds on
 - [ ] Eating ends once the food is gone (6 seconds at most); one that didn't work is tried again after its real inventory has come from the server ("Eating bread: not eaten after 6.0 s (try 1 of 2), ... in hand")
@@ -525,3 +525,8 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A cheap drop more than 4 blocks below it stays there (its bridge's dirt in a ravine); valuable ones, and anything on an order or after a death, are still fetched
 - [ ] Choosing the spot for its first shelter: no pause in the log over a few seconds, and never dropped by the server meanwhile
 - [ ] A new field gets 3 clear, level blocks on every side of its fence ("Space: round the field at ...", "Farm: 3 clear blocks round my farm"): right after it's fenced (5 minutes at most), the rest when it's tended (2 minutes each time). Fields from before stay as they are; a new one keeps that much from the next one's fence
+- [ ] The trip's gear only goes in its own chests, and those are written down first (`endgame.obsidianTrip.chests`); each piece stays on the list until it's back, or all of those chests have been opened and don't have it. What it can't get yet is tried again between its own work, after 2 minutes, then 4, 8 and so on up to 30
+- [ ] The trip: too few meals, no early night and no trip; one early night a day; given up twice (stuck, too long), it's over; "stay with me" ends it, and the healing too. A portal it couldn't walk to is only left out of that trip
+- [ ] Cut off: no more than one look a minute from the same place after a failed try, none in its shelter or mine, and other things go on meanwhile
+- [ ] A torch is never put on the block above it (cutting a tree from inside the trunk's place: no "protected area" there any more)
+- [ ] Clearing round a field: not while it's harvesting because it's hungry, never from inside the field, never over where its mine's stairs go; twice all its time with nothing moved and it's done

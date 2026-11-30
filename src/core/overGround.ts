@@ -14,6 +14,7 @@
 import { Vec3 } from "vec3";
 import { bot } from "./body";
 import { diggingOnly, diggingWalks, inMinePassage, inOwnPassage, onlyHeldBy, protectedBy, setGroundRule } from "./movements";
+import { wasStopped, type ActionResult } from "./result";
 import { isOwnScaffold } from "./scaffold";
 import { cutOff, inAHole, placeBeyond, shutUnderground, underRock, type Look } from "./underRock";
 
@@ -64,12 +65,32 @@ function ruleFrom(from: Vec3): ((p: P) => boolean) | null {
  */
 export function isCutOff(): boolean {
   const feet = bot.entity?.position.offset(0, 0.5, 0).floored();
+  // Its shelter and its mine have ways out of their own (a doorway closed
+  // with blocks for the night is one, and opening it lets mobs in)
+  if (!feet || inOwnPassage(feet) || Date.now() < restUntil && restAt !== null && near(feet, restAt, REST_NEAR)) return false;
   const digs = (bot.pathfinder?.movements?.digCost ?? 1) < NO_DIGGING && onlyHeldBy(soft);
-  return !!feet && digs && ledge === null && typeof bot.blockAt === "function" && /overworld$/.test(String(bot.game?.dimension ?? "")) && isUpTop(feet) && cutOff(feet);
+  const cut = digs && ledge === null && typeof bot.blockAt === "function" && /overworld$/.test(String(bot.game?.dimension ?? "")) && isUpTop(feet) && cutOff(feet);
+  if (!cut) rest(feet, REST_FREE_MS);
+  return cut;
 }
 
+// It looks at a lot: not again for a while from about the same place, once it
+// wasn't cut off there, or couldn't get away
+const REST_NEAR = 4;
+const REST_FREE_MS = 15_000;
+const REST_STUCK_MS = 60_000;
+let restAt: Vec3 | null = null;
+let restUntil = 0;
+function rest(at: Vec3, ms: number): void {
+  restAt = at;
+  restUntil = Date.now() + ms;
+}
+
+/** It couldn't get away from where it's cut off: not tried again there for a while. */
+export const couldNotGetOff = (): void => rest(bot.entity.position.floored(), REST_STUCK_MS);
+
 /** The open ground to get to from where it's cut off (see placeBeyond), or null. */
-export const wayOffTo = (): Vec3 | null => placeBeyond(bot.entity.position.offset(0, 0.5, 0).floored());
+export const wayOffTo = (): Promise<Vec3 | null> => placeBeyond(bot.entity.position.offset(0, 0.5, 0).floored());
 
 /** Runs `fn`, the walk to there: it may dig its way off. */
 export async function offTheLedge<T>(fn: () => Promise<T>): Promise<T> {
@@ -94,8 +115,17 @@ setGroundRule(() => {
   return known.rule;
 });
 
-/** Runs `fn`, the way to `to`: to a place shut in under ground its walks may dig, as an order may call it down there. */
-export const wayDownTo = <T>(to: P | null | undefined, fn: () => Promise<T>): Promise<T> => {
-  const at = to ? new Vec3(Math.floor(to.x), Math.floor(to.y), Math.floor(to.z)) : null;
-  return at && bot.blockAt(at) && shutUnderground(at) ? diggingWalks(fn) : fn();
-};
+/**
+ * The way to `to` (`fn`), as any other walk first. Only when there's none, to
+ * a place shut in under ground close by, its walks may dig: an order may call
+ * it down there.
+ */
+export async function wayDownTo(to: P | null | undefined, fn: () => Promise<ActionResult>): Promise<ActionResult> {
+  const first = await fn();
+  if (first.ok || wasStopped(first) || !to || !bot.entity) return first;
+  const at = new Vec3(Math.floor(to.x), Math.floor(to.y), Math.floor(to.z));
+  const close = Math.hypot(at.x - bot.entity.position.x, at.z - bot.entity.position.z) <= DIG_DOWN_FROM;
+  return close && bot.blockAt(at) && shutUnderground(at) ? diggingWalks(fn) : first;
+}
+// (the rest of the way there goes over the ground)
+const DIG_DOWN_FROM = 32;

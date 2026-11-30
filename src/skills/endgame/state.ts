@@ -32,10 +32,11 @@ export type Endgame = {
   ruinsSearched?: string[];
   /**
    * Its trip to them (skills/endgame/obsidianTrip): since when it's out on
-   * one, what of its gear it left in its chests for it, and the first game
-   * day for the next one.
+   * one, how often that was given up, what of its gear it left for it and in
+   * which chests, the first game day for the next one, and the day it last
+   * went to bed early for it.
    */
-  obsidianTrip?: { out?: number; left?: Record<string, number>; notBefore?: number };
+  obsidianTrip?: { out?: number; givenUp?: number; left?: Record<string, number>; chests?: { x: number; y: number; z: number }[]; notBefore?: number; bedOn?: number };
   /** End portal frame blocks that already have an eye. */
   framesFilled?: number;
 };
