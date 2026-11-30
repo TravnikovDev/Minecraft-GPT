@@ -511,7 +511,7 @@ export async function considerNextStep(): Promise<void> {
     return;
   }
   // Its saplings, planted near its home
-  const planting = !isNight() && basicsFine() ? plantingTask() : null;
+  const planting = !isNight() && basicsFine() ? plantingTask(autonomyOn) : null;
   if (planting) {
     propose(planting);
     return;

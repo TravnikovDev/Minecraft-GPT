@@ -11,6 +11,7 @@ import { bot } from "../core/body";
 import { Bucket, type TaskSpec } from "../core/arbiter";
 import { breathe } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
+import { workingTime } from "../core/daylight";
 import { forbiddenAt } from "../core/forbidden";
 import { isNatural, isProtected } from "../core/movements";
 import { report } from "../core/narrator";
@@ -206,17 +207,23 @@ export function resetGrove(): void {
   nextAt = 0;
 }
 
-/** Planting what saplings it has, between its other jobs; null when there's nothing to plant, or it did lately. */
-export function plantingTask(): TaskSpec | null {
+/** Planting what saplings it has, between its other jobs; null when there's nothing to plant, or it did lately. `goOn`: it's still its own life. */
+export function plantingTask(goOn: () => boolean): TaskSpec | null {
   if (Date.now() < nextAt || currentDimension() !== "overworld" || !shelter()) return null;
   if (!worthPlanting()) {
     nextAt = Date.now() + 60_000;
     return null;
   }
+  return planting(goOn);
+}
+
+function planting(goOn: () => boolean): TaskSpec {
   return {
     name: "planting trees near home",
     bucket: Bucket.Self,
     maxMs: MAX_MS,
+    // Cut off by something more urgent (its harvest): on with the rest afterwards
+    resume: () => (goOn() && workingTime() && worthPlanting(1) ? planting(goOn) : null),
     run: async () => {
       nextAt = Date.now() + AGAIN_MS;
       const { result, planted } = await plantNearHome();
