@@ -26,7 +26,7 @@ import { currentSignal } from "./commandContext";
 import { blocksMyMine } from "./keptOpen";
 import { isOwnBlock, placingOnPurpose } from "./scaffold";
 import { markSelfAction } from "./events";
-import { describeFailure, fail, ok, type ActionResult } from "./result";
+import { describeFailure, fail, ok, wasStopped, type ActionResult } from "./result";
 import pf from "mineflayer-pathfinder";
 
 type Goal = goals.Goal;
@@ -458,9 +458,87 @@ export async function goTo(goal: Goal, options: { timeoutMs?: number; climbedDow
   // No way, and cut off where it stands: a way dug off from there
   if (!result.ok && result.reason === "unreachable" && !options.offLedge && /no path/i.test(result.detail ?? "") && isCutOff()) {
     console.log(`Cut off at ${bot.entity.position.floored()}: I can't walk away from here, so this walk may dig its way off.`);
+    if (swimmingOn() !== null) await cutLedge();
     return offTheLedge(() => goTo(goal, { ...options, offLedge: true }));
   }
   return result;
+}
+
+const isWaterAt = (p: Vec3): boolean => /^(water|bubble_column)$/.test(bot.blockAt(p)?.name ?? "");
+
+/** The top cell of the water it swims in (nothing solid right under it), or null. */
+function swimmingOn(): Vec3 | null {
+  let top = bot.entity.position.floored();
+  if (!isWaterAt(top)) top = top.offset(0, -1, 0);
+  if (!isWaterAt(top) || bot.entity.onGround) return null;
+  while (isWaterAt(top.offset(0, 1, 0))) top = top.offset(0, 1, 0);
+  return top;
+}
+
+// How much of the water's surface it looks along for a place to get out
+const SURFACE_CELLS = 600;
+const SIDES = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
+const CLIMB_OUT_MS = 5_000;
+const LOOSE = /^(sand|red_sand|gravel|suspicious_sand|suspicious_gravel)$|_concrete_powder$/;
+
+/**
+ * Out of water with walls all round: the two blocks over the water's level
+ * dug out of a wall, and up onto that ledge. True once it stands there.
+ */
+async function cutLedge(): Promise<boolean> {
+  const top = swimmingOn();
+  if (!top) return false;
+  const open = (p: Vec3): boolean => bot.blockAt(p)?.boundingBox === "empty" && !isWaterAt(p) && bot.blockAt(p)?.name !== "lava";
+  const name = (p: Vec3): string => bot.blockAt(p)?.name ?? "";
+  const mayDig = (p: Vec3): boolean =>
+    isNatural(name(p)) && !LOOSE.test(name(p)) && !isProtected(p) && !forbiddenAt(p) && !liquidBehind(p, (x, y, z) => bot.blockAt(new Vec3(x, y, z))?.name ?? null);
+  // Along the surface, the nearest first
+  const seen = new Set([top.toString()]);
+  const todo = [top];
+  const spots: { water: Vec3; ledge: Vec3 }[] = [];
+  for (let c = todo.shift(); c && seen.size < SURFACE_CELLS && spots.length < 6; c = todo.shift()) {
+    const room = open(c.offset(0, 1, 0)) && open(c.offset(0, 2, 0));
+    for (const side of SIDES) {
+      const next = c.plus(side);
+      if (isWaterAt(next)) {
+        if (!seen.has(next.toString()) && open(next.offset(0, 1, 0))) todo.push(next);
+        seen.add(next.toString());
+        continue;
+      }
+      const [feet, head] = [next.offset(0, 1, 0), next.offset(0, 2, 0)];
+      if (room && bot.blockAt(next)?.boundingBox === "block" && !LOOSE.test(name(next.offset(0, 3, 0))) && [feet, head].every((p) => open(p) || mayDig(p))) spots.push({ water: c, ledge: feet });
+    }
+  }
+  for (const { water, ledge } of spots) {
+    if (currentSignal()?.aborted) return false;
+    if (bot.entity.position.distanceTo(water.offset(0.5, 0.5, 0.5)) > 1.5) {
+      const there = await walkTo(new pf.goals.GoalNear(water.x, water.y, water.z, 1));
+      if (wasStopped(there)) return false;
+    }
+    try {
+      for (const p of [ledge.offset(0, 1, 0), ledge]) {
+        bot.setControlState("jump", true); // keeps it at the top of the water
+        if (!open(p)) await breakBlock(p, { allowWithoutHarvest: true });
+      }
+      if (!open(ledge) || !open(ledge.offset(0, 1, 0))) continue;
+      for (const end = Date.now() + CLIMB_OUT_MS; Date.now() < end && !currentSignal()?.aborted; ) {
+        await bot.lookAt(ledge.offset(0.5, 1.2, 0.5), true);
+        bot.setControlState("jump", true);
+        bot.setControlState("forward", true);
+        await sleep(100);
+        if (bot.entity.onGround && bot.entity.position.y >= ledge.y - 0.1) {
+          console.log(`Cut a ledge out of the water at ${ledge}, and got up on it.`);
+          return true;
+        }
+      }
+    } finally {
+      bot.setControlState("jump", false);
+      bot.setControlState("forward", false);
+    }
+    console.log(`Couldn't get up out of the water at ${ledge}.`);
+  }
+  if (spots.length === 0) console.log(`No place to cut a ledge out of the water round ${top}.`);
+  return false;
 }
 
 async function walkTo(goal: Goal, options: { timeoutMs?: number } = {}): Promise<ActionResult> {

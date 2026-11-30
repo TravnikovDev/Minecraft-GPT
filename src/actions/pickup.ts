@@ -14,6 +14,8 @@ import type { Bot } from "mineflayer";
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
+import { Bucket, currentTask } from "../core/arbiter";
+import { lootWorth } from "../core/lootWorth";
 import { pathing } from "../core/plugins";
 import { goTo } from "../core/primitives";
 import { describeFailure, wasStopped, type ActionResult } from "../core/result";
@@ -154,11 +156,22 @@ function longWayRound(e: Entity): boolean {
   return walkSteps(bot.entity.position.floored(), cell, open, directSteps(e.position.distanceTo(bot.entity.position))) === null;
 }
 
+// Further down than this, it isn't gone after: over an edge there may be no
+// way back up (a ravine with water in it)
+const MOST_DOWN = 4;
+
+/** True for a drop too far down to go after, but on an order (its own things after a death too) or when it's worth something. */
+function tooFarDown(e: Entity): boolean {
+  if (bot.entity.position.y - e.position.y <= MOST_DOWN || (currentTask()?.bucket ?? Bucket.Idle) <= Bucket.Owner) return false;
+  const dropped = (e as Entity & { getDroppedItem?: () => { name: string; count: number } | null }).getDroppedItem?.();
+  return !dropped || lootWorth({ [dropped.name]: dropped.count }) === 0;
+}
+
 function looseItems(radius: number, skip: Map<number, number>, onlyVisible: boolean, leave: (e: Entity) => boolean = () => false): Entity[] {
   const eyes = bot.entity.position.offset(0, 1.62, 0);
   const world = bot.world as unknown as SightWorld;
   return Object.values(bot.entities)
-    .filter((e) => isDroppedItem(e) && !tossedByMe.has(e) && !leave(e) && (skip.get(e.id) ?? 0) < MAX_TRIES_PER_ITEM)
+    .filter((e) => isDroppedItem(e) && !tossedByMe.has(e) && !leave(e) && !tooFarDown(e) && (skip.get(e.id) ?? 0) < MAX_TRIES_PER_ITEM)
     .filter((e) => (unreachableUntil.get(e) ?? 0) < Date.now() && hasRoomFor(e) && !onLeaves(e))
     .map((e) => ({ e, d: e.position.distanceTo(bot.entity.position) }))
     .filter(({ e, d }) => d <= radius && (!onlyVisible || d <= 3 || canSeePoint(world, eyes, e.position.offset(0, 0.25, 0), radius)))
