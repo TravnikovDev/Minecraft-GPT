@@ -17,7 +17,7 @@ import { guarded } from "./guard";
 import { paceClicks } from "./pace";
 import { pathing, tools } from "./plugins";
 import { couldNotGetOff, isCutOff, offTheLedge, wayOffTo } from "./overGround";
-import { avoidStep, byOwnPassage, isNatural, isProtected, liquidBehind, setWalledIn, walledIn } from "./movements";
+import { avoidStep, byOwnPassage, isNatural, isProtected, liquidBehind, setWalledIn, walksMayDig, walledIn } from "./movements";
 import { isAnyReflexActive } from "./reflexes";
 import { placeKey, recentFailure } from "./failures";
 import { forbiddenAt, noteRevert } from "./forbidden";
@@ -337,7 +337,7 @@ async function resyncStep(step: Vec3): Promise<void> {
  * Stuck climbing a step in a tunnel (a 3-high diagonal stair: it hung at the
  * riser twice, fresh-world tests): a player digs out the block over their
  * head and jumps again. Breaks the block above its head here and above the
- * next step's head, when they're natural and solid.
+ * next step's head, when they're natural and solid, and its walks may dig them.
  */
 async function headroomForStep(next: Vec3): Promise<void> {
   if (!bot.entity || !bot.blockAt) return;
@@ -345,7 +345,7 @@ async function headroomForStep(next: Vec3): Promise<void> {
   if (next.y <= feet.y) return; // not a climb
   for (const cell of [feet.offset(0, 3, 0), next.offset(0, 2, 0)]) {
     const b = bot.blockAt(cell);
-    if (!b || b.boundingBox !== "block" || !isNatural(b.name) || isProtected(cell)) continue;
+    if (!b || b.boundingBox !== "block" || !isNatural(b.name) || isProtected(cell) || !walksMayDig(cell)) continue;
     const broken = await breakBlock(cell);
     console.log(broken.ok ? `Dug out the ${b.name} over my head at ${cell} to get up the step.` : `Couldn't dig the ${b.name} over my head at ${cell}: ${describeFailure(broken)}.`);
   }

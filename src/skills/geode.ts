@@ -19,7 +19,7 @@ import { bagNearlyFull } from "../core/bag";
 import { breathe, findStates, rareNear, statesOf } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
-import { diggingOnly, isNatural, placingOnly, protectedBy } from "../core/movements";
+import { diggingOnly, isNatural, placingOnly, protectedBy, setStepRule } from "../core/movements";
 import { chatter, report } from "../core/narrator";
 import { goTo, withinReach } from "../core/primitives";
 import { fail, ok, wasStopped, type ActionResult } from "../core/result";
@@ -66,10 +66,11 @@ const LOOK_CHUNKS = 6;
 // Torches it goes in with, and the most between two of them in there
 const TORCHES = 4;
 const TORCH_GAP = 7;
-// One visit takes this long at most; this many walks to nothing, and that's all it can get
+// One visit takes this long at most; this many walks to nothing in a row, and
+// that's all it can get (each takes a moment: see inThere)
 const VISIT_MS = 6 * 60_000;
 const WALK_MS = 15_000;
-const MOST_FAILS = 6;
+const MOST_FAILS = 20;
 // Under this health it comes out; and to go in it has this much
 const LEAVE_UNDER = 10;
 const FIT = 14;
@@ -303,7 +304,7 @@ async function visit(geode: Known, g: Geode, inside: Set<string>, way: WayIn, ow
     all = await take(g, inside, own, way);
     if (!isCommandCancelled()) {
       await takeDownScaffolding(false);
-      await pickupNearbyItems(bot, 6);
+      await inThere(inside, way, () => pickupNearbyItems(bot, 6));
     }
   } else if (!isCommandCancelled()) await note(geode, { off: gameDay() });
   if (isCommandCancelled()) return fail("aborted", "stopped");
@@ -321,9 +322,22 @@ async function visit(geode: Known, g: Geode, inside: Set<string>, way: WayIn, ow
   return ok();
 }
 
-/** Only along the way in and inside the geode: nothing dug, and built only a little way up. */
-const inThere = <T>(inside: Set<string>, way: WayIn, fn: () => Promise<T>): Promise<T> =>
-  diggingOnly(() => false, () => placingOnly((p) => p.y <= way.from.y + CLIMB && inside.has(at(p).toString()), fn));
+/**
+ * Runs `fn` with its walks only through the geode's open inside, built only
+ * a little way up: nothing else is even looked at, so its shell is safe
+ * (picking up allows digging by what it's after), and what there's no way to
+ * is known at once. With its way in open, a search would go on through its
+ * whole mine.
+ */
+async function inThere<T>(inside: Set<string>, way: WayIn, fn: () => Promise<T>): Promise<T> {
+  const open = (p: Pos): boolean => inside.has(at(p).toString());
+  setStepRule("geode", (b) => open(b.position));
+  try {
+    return await diggingOnly(() => false, () => placingOnly((p) => p.y <= way.from.y + CLIMB && open(p), fn));
+  } finally {
+    setStepRule("geode", null);
+  }
+}
 
 /** The way in dug, and in by it. */
 async function openWay(way: WayIn, cells: Vec3[]): Promise<boolean> {
