@@ -570,9 +570,12 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Emptying its bag in its mine: what it throws away lands in the finished sleeve it looks along, and the next time its bag is emptied it isn't thrown away again. On a new floor with only the sleeve it works in, it goes up to a floor with another one, throws it away there and comes back to its floor's chests
 - [ ] Something it gives you flies towards you, also right after it has walked up to you
 - [ ] With only stone pickaxes, next to gold, redstone or diamond ore: it makes no more stone pickaxes for it
-- [ ] Before a trip to its mine from up at home, with iron to spare (what its other iron gear still takes left alone): it gets up to 3 iron or better pickaxes, those in its chests first. When one wears out down there it goes on with the next one; back home they stay on it
-- [ ] With diamonds: after the pickaxe it makes a diamond shovel, then the sword, the axe and the armour (the "diamond tools" milestone mines what the shovel and the axe take), and digs gravel and dirt with the shovel and cuts logs with the axe
-- [ ] A diamond sword and an iron axe that wore out: the iron tools milestone makes only the axe again
+- [ ] As soon as it owns the iron or the diamonds for a better tool (bag and chests), it stops its own work and makes it ("Tools: I can have better ones" in the log), in this order: pickaxe, shovel, axe, sword, hoe; then it goes on. Down in its mine only for a pickaxe or with diamonds; while it's building a house, after the shift
+- [ ] With new iron, all its tools are iron before it makes a shield, a bucket or armour; with diamonds, all five tools are diamond before any diamond armour
+- [ ] A tool that wears out is made again from the best it has; a better one in its chests is taken out instead. Stone only with no iron or diamonds for it
+- [ ] Before a trip to its mine from outside: its best tools, and about 750 blocks' worth of iron or better pickaxes (3 new iron ones, or one good diamond one). They stay on it back home
+- [ ] A new hoe, and its spare pickaxe after a death: the best it can have, not always stone
+- [ ] On its trip to the ruined portals, and away from the overworld, it doesn't stop to make the tools it left at home
 - [ ] Getting ready for its mine near its chests: stone pickaxes it put away are taken first, and only what's still short of 3 is made
 - [ ] The wait for its next house: 10 game days from its first day for the first one, then 20, 40, 80... from the day the last was finished or brought up to date (chests half full as before)
 - [ ] The store by a house it builds gets cobblestone behind it, at both sides and over it (24 blocks, 3 high, its roof a block over the chests), before anything goes in if it carries enough, else once it's filled: its front is open, no door, and the chests and the table open as before. What's gone of it goes up again at the next shift. It stands at least 4 blocks from the house, where there's room for all of it if there's such a place

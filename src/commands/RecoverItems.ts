@@ -129,8 +129,6 @@ const SPARE_STONE = 12;
 async function spareKit(): Promise<void> {
   const { takeItems } = await import("../actions/storage");
   const { carried } = await import("../skills/capabilities");
-  const { acquire } = await import("../skills/acquire");
-  const { liveWorld, SOURCES } = await import("../skills/world");
   const { catalog } = await import("../core/catalog");
   const pickaxes = (): number => bot.inventory.items().filter((i) => catalog().toolKind(i.name) === "pickaxe").length;
   await keepNear(32, async () => {
@@ -142,7 +140,7 @@ async function spareKit(): Promise<void> {
     if (stone > 0) await takeItems([{ name: "cobblestone", count: stone }], true);
     await wood();
     if (pickaxes() < SPARE_PICKAXES) {
-      await acquire("stone_pickaxe", carried("stone_pickaxe") + SPARE_PICKAXES - pickaxes(), { ...liveWorld, sources: SOURCES.filter((s) => s.name === "taking from my chests") });
+      await (await import("../skills/gearUp")).sparePickaxes(SPARE_PICKAXES);
       await wood(); // what that used
     }
   });

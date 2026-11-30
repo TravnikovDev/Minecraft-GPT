@@ -205,7 +205,11 @@ export async function homeChores(): Promise<ActionResult> {
   if (!leather.ok) problems.push(`no leather armour (${describeFailure(leather)})`);
   if (isCommandCancelled()) return fail("aborted", "stopped");
 
-  // Tools: raw iron becomes an iron pickaxe; otherwise at least stone ones
+  // The best tools it can have
+  const tools = await (await import("./gearUp")).bestTools();
+  if (!tools.ok) problems.push(`not all of my best tools yet (${describeFailure(tools)})`);
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  // Raw iron becomes an iron pickaxe; otherwise at least stone ones
   const { acquire } = await import("../skills/acquire");
   const { liveWorld } = await import("../skills/world");
   const rawIron = bot.inventory.items().filter((i) => i.name === "raw_iron").reduce((n, i) => n + i.count, 0);

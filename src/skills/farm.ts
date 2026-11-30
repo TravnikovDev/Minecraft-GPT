@@ -135,13 +135,10 @@ async function seedsOwned(seed: string): Promise<number> {
   return count(seed) + storedInReach(seed);
 }
 
-/** A hoe: stone if it can, wooden otherwise (game test: after a death it had none, and four hours went by with 3 seeds sown). */
+/** A hoe, the best it can have (game test: after a death it had none, and four hours went by with 3 seeds sown). */
 async function ensureHoe(): Promise<ActionResult> {
   if (bot.inventory.items().some((i) => i.name.endsWith("_hoe"))) return ok();
-  const { acquire } = await import("./acquire");
-  const { liveWorld } = await import("./world");
-  let hoe = await acquire("stone_hoe", 1, liveWorld);
-  if (!hoe.ok) hoe = await acquire("wooden_hoe", 1, liveWorld);
+  const hoe = await (await import("./gearUp")).getBest("hoe");
   return hoe.ok ? ok() : fail(hoe.reason, `no hoe (${describeFailure(hoe)})`);
 }
 
