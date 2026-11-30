@@ -59,8 +59,6 @@ const BESIDE = 32;
 const SPOT_COST = 24;
 // Every block it's up, past what it climbs, costs as much as this many on the level
 const UP_COST = 2;
-// It walks up one block for each on the level, and a bit more than that on its way round
-const STEEPER = 8;
 // This long at a spot with nothing to show for it, and it's left
 const SPOT_MS = 45_000;
 // Walks that fail: at one spot, and between the stops
@@ -115,35 +113,64 @@ export function stopsRound(home: P3, radius: number, from: Flat): Flat[] {
 // It reaches ore this far over the floor it stands on, and this far to the side
 const REACH_UP = 3;
 const REACH_SIDE = 3;
-const DEEPEST = 24;
-
-/** True for ore so far up (`up` blocks over it, `off` away on the level) that there's hardly a way to walk up to it. Pure. */
-export const tooSteep = (up: number, off: number, climb: number): boolean => up - climb - REACH_UP > off + STEEPER;
+// It's a way off when it leads this far from the ore; this many places are looked at for it
+const WAY_OFF = 24;
+const MOST_PLACES = 1500;
+// Up a block at a time, down this many at most
+const DROP = 3;
 
 /**
- * How many blocks it would have to climb on its own blocks to reach `ore`:
- * from the highest floor beside it with nothing in the way up. Infinity when
- * there's no such floor. It says nothing about a way to that floor: how high
- * it really builds is held to by its walks (takeSpot). Pure over `open` (it fits there) and `floor` (it can
- * stand on it).
+ * Whether there's a way on foot to somewhere it reaches `ore` from, by the
+ * land round it: from each floor beside it (`climb` blocks up on its own
+ * blocks at most), back over the ground. "no": all of them are cut off (a
+ * ledge on a cliff). "unknown": it isn't all in view. Pure over `open` (it
+ * fits there) and `floor` (it can stand on it), null for what it can't see; `turn`: a turn for everything else.
  */
-export function climbTo(ore: P3, open: (x: number, y: number, z: number) => boolean, floor: (x: number, y: number, z: number) => boolean): number {
-  let least = Infinity;
+export async function wayTo(
+  ore: P3,
+  open: (x: number, y: number, z: number) => boolean | null,
+  floor: (x: number, y: number, z: number) => boolean | null,
+  climb: number,
+  turn: () => Promise<void> = async () => {}
+): Promise<"yes" | "no" | "unknown"> {
+  let unseen = false;
+  const is = (v: boolean | null): boolean => {
+    if (v === null) unseen = true;
+    return v === true;
+  };
+  const stands = (x: number, y: number, z: number): boolean => is(open(x, y, z)) && is(open(x, y + 1, z)) && is(floor(x, y - 1, z));
+  const seen = new Set<string>();
+  // By how far off they are: straight out first
+  const next: P3[][] = Array.from({ length: WAY_OFF + 1 }, () => []);
+  const add = (x: number, y: number, z: number): boolean => {
+    const k = `${x},${y},${z}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    const off = Math.floor(Math.hypot(x - ore.x, z - ore.z));
+    if (off >= WAY_OFF) return true;
+    next[off]!.push({ x, y, z });
+    return false;
+  };
   for (let dx = -REACH_SIDE; dx <= REACH_SIDE; dx++) {
     for (let dz = -REACH_SIDE; dz <= REACH_SIDE; dz++) {
       if (Math.hypot(dx, dz) > REACH_SIDE + 0.5) continue;
       const [x, z] = [ore.x + dx, ore.z + dz];
-      const stands = (y: number): boolean => open(x, y, z) && open(x, y + 1, z) && floor(x, y - 1, z);
-      for (let y = ore.y + 2; y >= ore.y - REACH_UP; y--) if (stands(y)) return 0;
+      for (let y = ore.y + 2; y >= ore.y - REACH_UP; y--) if (stands(x, y, z)) add(x, y, z);
       const top = ore.y - REACH_UP;
-      for (let y = top; y >= top - DEEPEST && open(x, y, z) && open(x, y + 1, z); y--) {
-        if (!floor(x, y - 1, z)) continue;
-        least = Math.min(least, top - y);
-        break;
-      }
+      for (let y = top; y >= top - climb && is(open(x, y, z)) && is(open(x, y + 1, z)); y--) if (stands(x, y, z)) add(x, y, z);
     }
   }
-  return least;
+  for (let n = 1; n <= MOST_PLACES; n++) {
+    if (n % 50 === 0) await turn();
+    const at = next.findLast((l) => l.length > 0)?.pop();
+    if (!at) return unseen ? "unknown" : "no";
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const [x, z] = [at.x + dx, at.z + dz];
+      // From a block lower (a jump up), as high, or up to DROP higher (a drop down)
+      for (let y = at.y - 1; y <= at.y + DROP; y++) if (stands(x, y, z) && add(x, y, z)) return "yes";
+    }
+  }
+  return "yes"; // a lot of ground there
 }
 
 // --- What it remembers ------------------------------------------------------------
@@ -300,11 +327,15 @@ export async function searchForOre(s: OreSearch): Promise<number> {
   const left = new Set<string>(); // taken, or not to be had this time
   const been = new Set<string>(); // spots far off it went up to
   const look = (x: number, y: number, z: number): ReturnType<typeof bot.blockAt> => bot.blockAt(new Vec3(x, y, z));
-  const open = (x: number, y: number, z: number): boolean => {
+  const open = (x: number, y: number, z: number): boolean | null => {
     const b = look(x, y, z);
-    return b !== null && b.boundingBox === "empty" && !/water|lava|fire/.test(b.name);
+    return b && b.boundingBox === "empty" && !/water|lava|fire/.test(b.name);
   };
-  const floor = (x: number, y: number, z: number): boolean => look(x, y, z)?.boundingBox === "block";
+  // (a tree's leaves are no way to anywhere)
+  const floor = (x: number, y: number, z: number): boolean | null => {
+    const b = look(x, y, z);
+    return b && b.boundingBox === "block" && !b.name.endsWith("_leaves");
+  };
   const pickaxe = (): string[] => bot.inventory.items().filter((i) => catalog().toolKind(i.name) === "pickaxe").map((i) => i.name);
   const wants = (p: Vec3): boolean => {
     const name = bot.blockAt(p)?.name;
@@ -315,8 +346,16 @@ export async function searchForOre(s: OreSearch): Promise<number> {
   // How far off it is, with what it's up counted too
   const awayFrom = (at: P3): number => flat(at, bot.entity.position) + UP_COST * Math.max(0, at.y - bot.entity.position.y - s.climb);
   const near = (c: { at: P3 }): boolean => flat(c.at, bot.entity.position) <= 2 * IN_SIGHT;
-  const unreachable = (o: Ore): boolean =>
-    climbTo(o, open, floor) > s.climb || (flat(o, bot.entity.position) <= IN_SIGHT && tooSteep(o.y - bot.entity.position.y, flat(o, bot.entity.position), s.climb));
+  // Told from the land round it, wherever it looks from (each once). What
+  // isn't all in view yet is told once it's there
+  const ways = new Map<string, "yes" | "no">();
+  const cutOff = async (o: Ore): Promise<boolean> => {
+    const known = ways.get(key(o));
+    if (known) return known === "no";
+    const way = await wayTo(o, open, floor, s.climb, breathe);
+    if (way !== "unknown") ways.set(key(o), way);
+    return way === "no";
+  };
   let spots = 0;
   for (let fails = 0; s.goOn() && !s.enough(); ) {
     const seen = await oreInView();
@@ -337,9 +376,9 @@ export async function searchForOre(s: OreSearch): Promise<number> {
       .map((k) => ({ at: k, ores: null, away: awayFrom(k), value: Object.entries(k.ores).reduce((n, [kind, many]) => n + many * s.worth(kind), 0) }));
     let choices = [...inSight, ...remembered].filter((c) => s.mayGo(c.at));
     let next = bestGoal(choices);
-    // What's too high up to get at is passed over
-    while (next?.ores && near(next)) {
-      for (const o of next.ores) if (unreachable(o)) left.add(key(o));
+    // What's cut off from all the land round it (up on a cliff) is passed over
+    while (next?.ores && s.goOn()) {
+      for (const o of next.ores) if (await cutOff(o)) left.add(key(o));
       next.ores = next.ores.filter((o) => !left.has(key(o)));
       if (next.ores.length > 0) break;
       const gone: Choice = next;
@@ -352,8 +391,7 @@ export async function searchForOre(s: OreSearch): Promise<number> {
       for (const o of next.ores) kinds.set(o.kind, (kinds.get(o.kind) ?? 0) + 1);
       const had = carriedItems();
       console.log(`${s.name}: ${[...kinds].map(([kind, n]) => `${n} ${kind}`).join(", ")} showing at (${next.at.x}, ${next.at.y}, ${next.at.z}), ${Math.round(next.away)} blocks off.`);
-      const climbable = (p: Vec3): boolean => wants(p) && climbTo(p, open, floor) <= s.climb;
-      await takeSpot(next.ores, left, climbable, s.climb, s.goOn);
+      await takeSpot(next.ores, left, wants, s.climb, s.goOn);
       console.log(`${s.name}: ${gained(had)} from there.`);
       // (one that gave nothing isn't come back to)
       if (s.goOn()) for (const o of next.ores) left.add(key(o));
