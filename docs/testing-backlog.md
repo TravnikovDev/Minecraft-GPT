@@ -570,6 +570,14 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Emptying its bag in its mine: what it throws away lands in the finished sleeve it looks along, and the next time its bag is emptied it isn't thrown away again. On a new floor with only the sleeve it works in, it goes up to a floor with another one, throws it away there and comes back to its floor's chests
 - [ ] Something it gives you flies towards you, also right after it has walked up to you
 - [ ] With only stone pickaxes, next to gold, redstone or diamond ore: it makes no more stone pickaxes for it
+- [ ] In the morning, with all its iron tools, iron body and leg armour, a shield and 16 health, and under 64 iron or 128 coal: it says it's off to look for ore outside. It packs its 2 best pickaxes, its best sword, the shield, its iron armour, 16 meals, up to 128 blocks, a boat and a water bucket if it has them; all the rest goes in its chests ("Ore trip: packed ..." in the log)
+- [ ] On the trip it goes to the spot worth the most for the walk (diamonds, emeralds, gold, iron, then coal), takes only ore, not copper, lapis or coal it has enough of, and nothing in caves or next to water or lava; it climbs at most 8 blocks on its own blocks and takes them down again
+- [ ] It's home before dark, also from far off; under 10 health, hungry, hit at night or with its bag nearly full, it goes home at once
+- [ ] Home again: the ore is in its chests, it has all the gear back that it left, its raw iron is in its furnaces, and then it makes the tools it can
+- [ ] Ore it saw and didn't take is kept in its world's memory (`oreSeen`), and the next trip goes there first; what it couldn't reach is left alone for 5 game days
+- [ ] Short of iron and back with under 16 of it: the next trip is 3 game days later, one ring further out (96, 192, then 272 blocks)
+- [ ] No ore trip with a house begun, on the day of a trip to the ruined portals, or twice in one game day; a death ends it, and its gear at home still comes back; restarted in the middle of one, it goes on or comes home
+- [ ] A coal trip still brings 64 or more coal, with its new search; the trip to the ruined portals still packs, comes home and takes its gear back as before
 - [ ] Collecting 64 smooth stone near two or three furnaces: the cobblestone is shared between them ("Furnaces: 64 cobblestone in 3 furnaces" in the log), and it goes off to do something else at once (the plan's next step, a chore). When that's done it takes the stone out, shares it out again to make smooth stone, and goes off again; no cobblestone is gathered twice, and nothing is counted as a failure
 - [ ] Only something done within 30 seconds (3 raw iron) keeps it standing by its furnaces; an order from its owner waits for them too
 - [ ] Restarted with its furnaces loaded: it still knows them, and what's done is taken out; with a full bag it stays in the furnace and is taken out later

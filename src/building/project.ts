@@ -714,6 +714,9 @@ async function waitForFurnace(): Promise<boolean> {
   return true;
 }
 
+/** True with a house it has begun (or is mending or bringing up to date). */
+export const houseBegun = (): boolean => job() !== null;
+
 /**
  * True during a shift on its house, also one cut off that waits to go on
  * (its owner called it): its harvest waits until the layer it's on is done.

@@ -158,6 +158,25 @@ export const MemorySchema = z.object({
   swims: z.array(z.object({ x: z.number(), y: z.number(), z: z.number(), at: z.number() })).optional(),
   // Trips out for coal (skills/coalTrip): the ring round its home to go round next, and the game day one came back short
   coalOutside: z.object({ ring: z.number(), shortOn: z.number().optional() }).optional(),
+  // Ore it has seen showing outside and not taken (skills/oreSpots): a spot, how
+  // much of each ore shows there, and the game day it couldn't get at it
+  oreSeen: z
+    .array(z.object({ x: z.number(), y: z.number(), z: z.number(), ores: z.record(z.string(), z.number()), missed: z.number().optional() }))
+    .optional(),
+  // Its trips for ore outside (skills/oreTrip): since when it's out on one, how
+  // often that was given up, the game day of the last one, the first one for
+  // the next, how far round it looks next (ring, stop), and what it had
+  oreTrip: z
+    .object({
+      out: z.number().optional(),
+      givenUp: z.number().optional(),
+      day: z.number().optional(),
+      notBefore: z.number().optional(),
+      ring: z.number().optional(),
+      stop: z.number().optional(),
+      had: z.record(z.string(), z.number()).optional(),
+    })
+    .optional(),
   // Where it last found trees a long way off (skills/forest)
   forest: z.object({ x: z.number(), z: z.number() }).optional(),
   // Phase 7. The diary code writes, one entry per game day (raw lines until

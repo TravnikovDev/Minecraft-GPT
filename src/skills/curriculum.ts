@@ -15,7 +15,8 @@ import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planne
 import { failureKey, goesOn, heldForFurnace, heldForMine, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
 import { ENDGAME_NIGHT_OK } from "./endgame/milestones";
-import { isTripTask, obsidianTripTask } from "./endgame/obsidianTrip";
+import { isTripTask, obsidianTripTask, portalTripFirst } from "./endgame/obsidianTrip";
+import { isOreTrip, newOreTrip, oreTripOn } from "./oreTrip";
 import { needsDaylight, PLAN_PREFIX, setMilestoneAside, setStepGate, stepAllowedNow, worksInTheMine } from "../planner/names";
 import { bot, isOnline } from "../core/body";
 import { Bucket, cancelRunning, type TaskSpec, currentTask, dropPending, isGivenUp, onTaskEnd, onTaskStart, pendingTasks, propose } from "../core/arbiter";
@@ -34,7 +35,7 @@ import { HEALING, healingDue, healTask } from "./heal";
 import { keepNear } from "../actions/goToKnown";
 import { buildShelter, enterShelter, leaveShelter, shelterIntact } from "../actions/building";
 import { clearDemotions } from "./acquire";
-import { BUILD_PREFIX, buildingFirst, buildingTask, resetBuilding } from "../building/project";
+import { BUILD_PREFIX, buildingFirst, buildingTask, houseBegun, resetBuilding } from "../building/project";
 import { basicsFine, CHORE_PREFIX, choreTurn, lookAtChores, resetChoreLooks } from "./choreTurns";
 import { plantingTask, resetGrove } from "./grove";
 import { attackedTonight, daylight, workingTime } from "../core/daylight";
@@ -49,7 +50,7 @@ const NIGHT_MAX_MS = 12 * 60_000;
 const MILESTONE_PREFIX = "milestone: ";
 const NIGHT_NAME = "night: going to my shelter";
 const isOwnLife = (task: { name: string; bucket: number }): boolean =>
-  (task.bucket === Bucket.Self && [MILESTONE_PREFIX, PLAN_PREFIX, CHORE_PREFIX, BUILD_PREFIX].some((p) => task.name.startsWith(p))) || task.name === NIGHT_NAME || task.name === HEALING || isTripTask(task.name);
+  (task.bucket === Bucket.Self && [MILESTONE_PREFIX, PLAN_PREFIX, CHORE_PREFIX, BUILD_PREFIX].some((p) => task.name.startsWith(p))) || task.name === NIGHT_NAME || task.name === HEALING || isTripTask(task.name) || isOreTrip(task.name);
 const blockedUntil = new Map<string, number>();
 // Failures in a row per milestone: each one sets it aside twice as long, up
 // to half an hour (review: one it could never do came back every 2 minutes
@@ -485,10 +486,15 @@ export async function considerNextStep(): Promise<void> {
     return;
   }
   if (healIfHurt()) return;
-  // Its trip to the ruined portals, the early night before it, and its gear
-  // back after it: these cut in on its own work
+  // Its trips: to the ruined portals (with the early night before it), and
+  // for ore outside, never both. These, and its gear back after them, cut in
+  // on its own work; a new trip for ore waits while it has a house begun
   if (!busyWith(Bucket.Upkeep)) {
-    const trip = obsidianTripTask(portalNext(), !busyWith(Bucket.Self), autonomyOn);
+    const portal = portalNext();
+    const trip =
+      oreTripOn(autonomyOn) ??
+      obsidianTripTask(portal, !busyWith(Bucket.Self), autonomyOn) ??
+      (portalTripFirst(portal) || houseBegun() ? null : newOreTrip(autonomyOn));
     if (trip) {
       propose(trip);
       return;

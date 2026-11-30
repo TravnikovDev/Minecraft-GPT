@@ -1,0 +1,391 @@
+// Path: src/skills/oreSpots.ts
+// Ore that shows outside, for its trips (coalTrip, oreTrip): hillsides,
+// cliffs and ravines show a lot of it, and it only has to be walked to. At
+// every stop it looks over all the land in view; the spot worth the most for
+// the walk comes first, and all of a spot that can be got at is taken. Only
+// ore is dug: its walks go over the ground (core/overGround), and dark caves
+// are left alone. What it sees and doesn't take is kept in its world's memory
+// (`oreSeen`) and gone to later, at any distance a trip goes; what it
+// couldn't get at is left alone for a few days. It only ever knows of ore it
+// has seen.
+
+import { Vec3 } from "vec3";
+import pf from "mineflayer-pathfinder";
+import { bot } from "../core/body";
+import { catalog } from "../core/catalog";
+import { breathe, columnAt, findStates, statesOf } from "../core/chunks";
+import { isCommandCancelled } from "../core/commandContext";
+import { forbiddenAt } from "../core/forbidden";
+import { isProtected, liquidBehind } from "../core/movements";
+import { goTo } from "../core/primitives";
+import { wasStopped } from "../core/result";
+import { travelToResult } from "../actions/movement";
+import { getMemory, updateMemory } from "../managers/persistenceManager";
+import { gameDay } from "../planner/diary";
+import type { MemoryType } from "../schemas/types";
+import { groundAt } from "./explore";
+import { openToSky } from "./surfaceOres";
+
+type P3 = { x: number; y: number; z: number };
+type Flat = { x: number; z: number };
+
+/** The ores there are in the overworld. */
+export const ORES = ["diamond", "emerald", "gold", "iron", "lapis", "redstone", "copper", "coal"];
+
+/** The ore a block is ("deepslate_iron_ore" is "iron"), or null. Pure. */
+export function oreOf(name: string | undefined): string | null {
+  const kind = /^(?:deepslate_)?([a-z]+)_ore$/.exec(name ?? "")?.[1];
+  return kind !== undefined && ORES.includes(kind) ? kind : null;
+}
+
+/** What one block of an ore is worth now: 0, and it's left where it is. */
+export type Worth = (kind: string) => number;
+export type Ore = P3 & { kind: string };
+
+// Blocks it looks at between two turns for everything else
+const A_TURN = 100;
+// How far it looks from a stop (chunks: as far as they're loaded), and from what height up
+const SEE_CHUNKS = 6;
+const LOWEST = 48;
+const SEE_UP = 96;
+// Daylight on it: out in the open, not back in a cave
+const OUTSIDE_LIGHT = 8;
+// Ore this near to more of it is one spot
+const ONE_SPOT = 8;
+// A spot worth less than this isn't worth a walk (three blocks of coal), unless it's this near
+const WORTH_A_WALK = 3;
+const BESIDE = 32;
+// Every spot costs some time, however near it is
+const SPOT_COST = 24;
+// Walks that fail: at one spot, and between the stops
+const SPOT_FAILS = 3;
+const STOP_FAILS = 3;
+// How high up ore is, and what's there of what it remembers, is told from this near
+const IN_SIGHT = 32;
+// What it couldn't get at is left alone for this many game days
+const MISSED_DAYS = 5;
+const STOPS = 8;
+
+const key = (p: P3): string => `${p.x},${p.y},${p.z}`;
+export const flat = (a: Flat, b: Flat): number => Math.hypot(a.x - b.x, a.z - b.z);
+const apart = (a: P3, b: P3): number => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.z - b.z));
+
+// --- Spots (pure) ---------------------------------------------------------------
+
+/** Ore that's close together, as spots. Pure. */
+export function oreSpots<T extends P3>(ores: T[]): T[][] {
+  const left = [...ores];
+  const spots: T[][] = [];
+  while (left.length > 0) {
+    const spot = [left.pop()!];
+    for (let i = 0; i < spot.length; i++) {
+      for (let j = left.length - 1; j >= 0; j--) if (apart(spot[i]!, left[j]!) <= ONE_SPOT) spot.push(...left.splice(j, 1));
+    }
+    spots.push(spot);
+  }
+  return spots;
+}
+
+/** Somewhere to go for ore: how much it's worth, and how far off it is. */
+export type Goal = { value: number; away: number };
+
+/** The best of these for the walk to it, or null. Pure. */
+export function bestGoal<T extends Goal>(goals: T[]): T | null {
+  const worth = (g: T): number => g.value / (g.away + SPOT_COST);
+  return goals.filter((g) => g.value > 0 && (g.value >= WORTH_A_WALK || g.away <= BESIDE)).sort((a, b) => worth(b) - worth(a))[0] ?? null;
+}
+
+/** Where it stops on its way round `home`, from the one nearest to `from` on. Pure. */
+export function stopsRound(home: P3, radius: number, from: Flat): Flat[] {
+  const stops = Array.from({ length: STOPS }, (_, i) => {
+    const angle = (i / STOPS) * 2 * Math.PI;
+    return { x: Math.round(home.x + radius * Math.cos(angle)), z: Math.round(home.z + radius * Math.sin(angle)) };
+  });
+  const away = stops.map((s) => flat(s, from));
+  const first = away.indexOf(Math.min(...away));
+  return [...stops.slice(first), ...stops.slice(0, first)];
+}
+
+// It reaches ore this far over the floor it stands on, and this far to the side
+const REACH_UP = 3;
+const REACH_SIDE = 3;
+const DEEPEST = 24;
+
+/**
+ * How many blocks it would have to climb on its own blocks to reach `ore`:
+ * from the highest floor beside it with nothing in the way up. Infinity when
+ * there's no such floor. Pure over `open` (it fits there) and `floor` (it can
+ * stand on it).
+ */
+export function climbTo(ore: P3, open: (x: number, y: number, z: number) => boolean, floor: (x: number, y: number, z: number) => boolean): number {
+  let least = Infinity;
+  for (let dx = -REACH_SIDE; dx <= REACH_SIDE; dx++) {
+    for (let dz = -REACH_SIDE; dz <= REACH_SIDE; dz++) {
+      if (Math.hypot(dx, dz) > REACH_SIDE + 0.5) continue;
+      const [x, z] = [ore.x + dx, ore.z + dz];
+      const stands = (y: number): boolean => open(x, y, z) && open(x, y + 1, z) && floor(x, y - 1, z);
+      for (let y = ore.y + 2; y >= ore.y - REACH_UP; y--) if (stands(y)) return 0;
+      const top = ore.y - REACH_UP;
+      for (let y = top; y >= top - DEEPEST && open(x, y, z) && open(x, y + 1, z); y--) {
+        if (!floor(x, y - 1, z)) continue;
+        least = Math.min(least, top - y);
+        break;
+      }
+    }
+  }
+  return least;
+}
+
+// --- What it remembers ------------------------------------------------------------
+
+/** A spot it has seen: the ore there, and the game day it couldn't get at it. */
+export type SeenSpot = NonNullable<MemoryType["oreSeen"]>[number];
+
+/**
+ * What's remembered after another look: of what's in view (`inView`) only
+ * what's there now (`seen`), of the rest what it knew. `missed`: that ore
+ * couldn't be got at now. Pure.
+ */
+export function rememberSpots(known: SeenSpot[], seen: Ore[], inView: (p: P3) => boolean, missed: (o: Ore) => boolean, day: number): SeenSpot[] {
+  const now = oreSpots(seen).map((spot): SeenSpot => {
+    const ores: Record<string, number> = {};
+    for (const o of spot) ores[o.kind] = (ores[o.kind] ?? 0) + 1;
+    const before = known.find((k) => k.missed !== undefined && day - k.missed < MISSED_DAYS && spot.some((o) => apart(o, k) <= ONE_SPOT));
+    const day0 = spot.every(missed) ? day : before?.missed;
+    const { x, y, z } = spot[0]!;
+    return { x, y, z, ores, ...(day0 !== undefined ? { missed: day0 } : {}) };
+  });
+  return [...known.filter((k) => !inView(k)), ...now];
+}
+
+/** True for a spot it couldn't get at lately. Pure. */
+export const leftAlone = (spot: SeenSpot, day: number): boolean => spot.missed !== undefined && day - spot.missed < MISSED_DAYS;
+
+const known = (): SeenSpot[] => getMemory().oreSeen ?? [];
+
+/** Everything showing in daylight in the land round it that it may take. */
+async function oreInView(): Promise<Ore[]> {
+  const me = bot.entity.position.floored();
+  const kinds = new Map<number, string>();
+  for (const kind of ORES) for (const state of statesOf([`${kind}_ore`, `deepslate_${kind}_ore`])) kinds.set(state, kind);
+  // Read a chunk at a time, letting everything else go on in between: it's a
+  // lot of blocks for one go (most of them buried, thousands in all)
+  const found = await findStates(me, SEE_CHUNKS, new Set(kinds.keys()), () => !isCommandCancelled(), LOWEST, me.y + SEE_UP);
+  const look = (p: P3): ReturnType<typeof bot.blockAt> => bot.blockAt(new Vec3(p.x, p.y, p.z));
+  const out: Ore[] = [];
+  for (const [i, { at, state }] of (found ?? []).entries()) {
+    if (i % A_TURN === 0) await breathe();
+    if (!bot.entity || isCommandCancelled()) break;
+    if (openToSky(at, look, OUTSIDE_LIGHT) && mayTake(at)) out.push({ x: at.x, y: at.y, z: at.z, kind: kinds.get(state)! });
+  }
+  return out;
+}
+
+/** Ore it may dig: not in anything it keeps, or must keep out of, and with no water or lava behind it. */
+const mayTake = (p: Vec3): boolean =>
+  oreOf(bot.blockAt(p)?.name) !== null && !isProtected(p) && !forbiddenAt(p) && !liquidBehind(p, (x, y, z) => bot.blockAt(new Vec3(x, y, z))?.name ?? null);
+
+/** In the part of the world a look from here reads. */
+function inView(p: P3): boolean {
+  const me = bot.entity.position.floored();
+  const [cx, cz] = [Math.floor(p.x) >> 4, Math.floor(p.z) >> 4];
+  return Math.abs(cx - (me.x >> 4)) <= SEE_CHUNKS && Math.abs(cz - (me.z >> 4)) <= SEE_CHUNKS && p.y <= me.y + SEE_UP && columnAt(cx, cz) !== null;
+}
+
+// --- Taking it ----------------------------------------------------------------------
+
+/**
+ * Takes what it can get at of a spot: what it can reach from where it stands,
+ * then on to the next of it, and the wanted ore behind what it took. All of
+ * it ends up in `left`: gone, or not to be had.
+ */
+async function takeSpot(spot: Ore[], left: Set<string>, wants: (p: Vec3) => boolean, goOn: () => boolean): Promise<void> {
+  const { reachableFromHere } = await import("../actions/collectBlock");
+  const { breakBlockAtResult } = await import("../actions/blockBreaking");
+  const { pickupNearbyItems } = await import("../actions/pickup");
+  const todo = new Map(spot.map((p) => [key(p), new Vec3(p.x, p.y, p.z)]));
+  const may = (p: Vec3): boolean => wants(p) && mayTake(p);
+  const drop = (p: Vec3): void => {
+    left.add(key(p));
+    todo.delete(key(p));
+  };
+  const nearest = (): Vec3[] => [...todo.values()].sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position));
+  // Not the block it stands on
+  const under = (p: Vec3): boolean => p.y < Math.floor(bot.entity.position.y) && flat(p.offset(0.5, 0, 0.5), bot.entity.position) < 0.8;
+  const [first] = nearest();
+  if (first && first.distanceTo(bot.entity.position) > BESIDE) {
+    const there = await travelToResult(() => first, { range: 4 });
+    if (wasStopped(there)) return;
+    // (no way there: none of it is to be had)
+    if (!there.ok && first.distanceTo(bot.entity.position) > BESIDE) {
+      for (const k of todo.keys()) left.add(k);
+      return;
+    }
+  }
+  for (let fails = 0; goOn() && fails < SPOT_FAILS; ) {
+    for (const p of todo.values()) if (!may(p)) drop(p);
+    const [next] = nearest();
+    if (!next) break;
+    const here = (): Vec3 | undefined =>
+      nearest().find((p) => {
+        const block = bot.blockAt(p);
+        return block !== null && may(p) && !under(p) && reachableFromHere(block);
+      });
+    if (!here()) {
+      const there = await goTo(new pf.goals.GoalNear(next.x, next.y, next.z, 2));
+      if (wasStopped(there)) return;
+      if (!here()) {
+        drop(next);
+        fails++;
+        continue;
+      }
+    }
+    for (let p = here(); p && goOn(); p = here()) {
+      const broken = await breakBlockAtResult(p.x, p.y, p.z);
+      drop(p);
+      if (!broken.ok) {
+        if (wasStopped(broken)) return;
+        continue;
+      }
+      fails = 0;
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+        const beside = p.offset(dx, dy, dz);
+        if (!left.has(key(beside)) && oreOf(bot.blockAt(beside)?.name) !== null && wants(beside)) todo.set(key(beside), beside);
+      }
+    }
+    await pickupNearbyItems(bot, 6);
+  }
+  // (cut short, what's still there can be had another time)
+  if (goOn()) for (const k of todo.keys()) left.add(k);
+}
+
+// --- A search -------------------------------------------------------------------------
+
+export type OreSearch = {
+  /** What it's called in the log. */
+  name: string;
+  worth: Worth;
+  goOn: () => boolean;
+  /** It has what it came for. */
+  enough: () => boolean;
+  /** The next place to look round from (null: none left), and that one seen to. */
+  nextStop: () => Flat | null;
+  stopDone: () => void;
+  /** True for a place it may go to now (how far, and still home in time). */
+  mayGo: (p: Flat) => boolean;
+  /** How high it climbs for ore, on blocks it takes down again. */
+  climb: number;
+};
+
+/**
+ * Goes round for ore, the best spot first: one in view, one it remembers, or
+ * on to the next stop. How many spots it went to. Run it in overGround.
+ */
+export async function searchForOre(s: OreSearch): Promise<number> {
+  const left = new Set<string>(); // taken, or not to be had this time
+  const been = new Set<string>(); // spots far off it went up to
+  const look = (x: number, y: number, z: number): ReturnType<typeof bot.blockAt> => bot.blockAt(new Vec3(x, y, z));
+  const open = (x: number, y: number, z: number): boolean => {
+    const b = look(x, y, z);
+    return b !== null && b.boundingBox === "empty" && !/water|lava|fire/.test(b.name);
+  };
+  const floor = (x: number, y: number, z: number): boolean => look(x, y, z)?.boundingBox === "block";
+  const pickaxe = (): string[] => bot.inventory.items().filter((i) => catalog().toolKind(i.name) === "pickaxe").map((i) => i.name);
+  const wants = (p: Vec3): boolean => {
+    const name = bot.blockAt(p)?.name;
+    const kind = oreOf(name);
+    return kind !== null && s.worth(kind) > 0 && catalog().bestToolFor(name!, pickaxe()) !== null;
+  };
+  const note = (seen: Ore[]): Promise<void> => updateMemory({ oreSeen: rememberSpots(known(), seen, inView, (o) => left.has(key(o)), gameDay()) });
+  const near = (c: Goal): boolean => c.away <= 2 * IN_SIGHT;
+  let spots = 0;
+  for (let fails = 0; s.goOn() && !s.enough(); ) {
+    const seen = await oreInView();
+    if (!s.goOn()) break;
+    await note(seen);
+    const me = bot.entity.position;
+    const day = gameDay();
+    const alone = known().filter((k) => leftAlone(k, day));
+    type Choice = Goal & { at: P3; ores: Ore[] | null };
+    const inSight: Choice[] = oreSpots(seen.filter((o) => !left.has(key(o)) && s.worth(o.kind) > 0 && wants(new Vec3(o.x, o.y, o.z))))
+      .filter((ores) => !alone.some((k) => ores.some((o) => apart(o, k) <= ONE_SPOT)))
+      .map((ores) => {
+        const at = [...ores].sort((a, b) => flat(a, me) - flat(b, me))[0]!;
+        return { at, ores, away: flat(at, me), value: ores.reduce((n, o) => n + s.worth(o.kind), 0) };
+      });
+    const remembered: Choice[] = known()
+      .filter((k) => !inView(k) && !leftAlone(k, day) && !been.has(key(k)))
+      .map((k) => ({ at: k, ores: null, away: flat(k, me), value: Object.entries(k.ores).reduce((n, [kind, many]) => n + many * s.worth(kind), 0) }));
+    let choices = [...inSight, ...remembered].filter((c) => s.mayGo(c.at));
+    let next = bestGoal(choices);
+    // What's too high up to get at is passed over
+    while (next?.ores && near(next)) {
+      for (const o of next.ores) if (climbTo(o, open, floor) > s.climb) left.add(key(o));
+      next.ores = next.ores.filter((o) => !left.has(key(o)));
+      if (next.ores.length > 0) break;
+      const gone: Choice = next;
+      choices = choices.filter((c) => c !== gone);
+      next = bestGoal(choices);
+    }
+    if (next?.ores && near(next)) {
+      spots++;
+      const kinds = new Map<string, number>();
+      for (const o of next.ores) kinds.set(o.kind, (kinds.get(o.kind) ?? 0) + 1);
+      const had = carriedItems();
+      console.log(`${s.name}: ${[...kinds].map(([kind, n]) => `${n} ${kind}`).join(", ")} showing at (${next.at.x}, ${next.at.y}, ${next.at.z}), ${Math.round(next.away)} blocks off.`);
+      const climbable = (p: Vec3): boolean => wants(p) && climbTo(p, open, floor) <= s.climb;
+      await takeSpot(next.ores, left, climbable, s.goOn);
+      console.log(`${s.name}: ${gained(had)} from there.`);
+      // (one that gave nothing isn't come back to)
+      if (s.goOn()) for (const o of next.ores) left.add(key(o));
+      continue;
+    }
+    if (next) {
+      // Further off, seen or remembered: up to it first, then another look
+      const { at: to, ores } = next;
+      console.log(`${s.name}: to the ore I ${ores ? "can see" : "saw before"} at (${to.x}, ${to.y}, ${to.z}), ${Math.round(next.away)} blocks off.`);
+      const there = await travelToResult(() => ({ x: to.x, y: null, z: to.z }), { range: IN_SIGHT });
+      if (wasStopped(there)) break;
+      // (gone up to once: no going back and forth for it)
+      const again = been.has(key(to));
+      been.add(key(to));
+      if (there.ok && !again) continue;
+      for (const o of ores ?? []) left.add(key(o));
+      if (!there.ok && !ores) await updateMemory({ oreSeen: known().map((k) => (key(k) === key(to) ? { ...k, missed: day } : k)) });
+      continue;
+    }
+    let stop = s.nextStop();
+    for (let n = 0; n < STOPS && stop && groundAt(stop.x, stop.z) === "water"; n++) {
+      s.stopDone();
+      stop = s.nextStop();
+    }
+    if (!stop || !s.mayGo(stop)) break;
+    const to = stop;
+    const walked = await travelToResult(() => ({ x: to.x, y: null, z: to.z }), { range: 8 });
+    if (wasStopped(walked)) break;
+    s.stopDone();
+    if (!walked.ok && ++fails >= STOP_FAILS) break;
+  }
+  if (bot.entity && !isCommandCancelled()) {
+    // What's left here, as it is now
+    const seen = await oreInView();
+    if (!isCommandCancelled()) await note(seen);
+    const { takeDownScaffolding } = await import("../actions/scaffolding");
+    if (!isCommandCancelled()) await takeDownScaffolding(true);
+  }
+  return spots;
+}
+
+/** What ore gives, of what it carries. */
+const FROM_ORE = /^(coal|raw_(iron|gold|copper)|emerald|diamond|lapis_lazuli|redstone)$/;
+export const carriedItems = (): Map<string, number> => {
+  const out = new Map<string, number>();
+  for (const i of bot.inventory.items()) if (FROM_ORE.test(i.name)) out.set(i.name, (out.get(i.name) ?? 0) + i.count);
+  return out;
+};
+
+/** What it carries more of than it `had`, in words. */
+export function gained(had: Map<string, number>): string {
+  const more = [...carriedItems()].map(([name, n]): [string, number] => [name, n - (had.get(name) ?? 0)]).filter(([, n]) => n > 0);
+  return more.map(([name, n]) => `${n} ${name.replace(/_/g, " ")}`).join(", ") || "nothing";
+}
