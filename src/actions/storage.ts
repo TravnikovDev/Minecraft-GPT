@@ -14,6 +14,7 @@ import type { Item } from "prismarine-item";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
+import { specialTools } from "../core/commonTools";
 import { closeStorage, depositInto, openStorage, STORAGE_BLOCKS, withdrawFrom, type OpenContainer } from "../core/containers";
 import { goTo } from "../core/primitives";
 import { ago } from "./perception";
@@ -343,11 +344,11 @@ export function otherHalf(block: { name: string; position: { x: number; y: numbe
 /**
  * A chest as its block is now (`block`): which half it goes with is told
  * from the block alone, never guessed from what's in it. `seen`: what's in
- * it, just looked into; "placed": it has just put it down; null: only its
+ * it, just looked into (`special`: see core/commonTools); "placed": it has just put it down; null: only its
  * block was seen. A half it was taken to have and hasn't is a chest of its
  * own, and what's in either isn't known.
  */
-export async function noteChest(block: Block, seen: Record<string, number> | "placed" | null): Promise<void> {
+export async function noteChest(block: Block, seen: Record<string, number> | "placed" | null, special: Record<string, number> = {}): Promise<void> {
   const dim = dimension();
   const here = { x: block.position.x, y: block.position.y, z: block.position.z };
   const half = otherHalf(block);
@@ -363,9 +364,9 @@ export async function noteChest(block: Block, seen: Record<string, number> | "pl
   const last = (full.length > 0 ? full : known).sort((a, b) => b.seenAt - a.seenAt)[0];
   const opened = seen !== null && seen !== "placed";
   const inside = opened
-    ? { contents: seen, seenAt: Date.now() }
+    ? { contents: seen, seenAt: Date.now(), ...(Object.keys(special).length > 0 ? { special } : {}) }
     : last
-      ? { contents: last.contents, seenAt: last.seenAt }
+      ? { contents: last.contents, seenAt: last.seenAt, ...(last.special ? { special: last.special } : {}) }
       : // Put down now: empty, unless it joined one it doesn't know
         { contents: seen === "placed" && !half && apart.length === 0 ? {} : null, seenAt: seen === "placed" ? Date.now() : Math.max(0, ...before.map((c) => c.seenAt)) };
   const own = seen === "placed" || before.some((c) => c.own);
@@ -478,8 +479,9 @@ export async function withChest<T>(block: Block, use: (open: OpenContainer) => P
     return await use(open);
   } finally {
     const contents = Object.fromEntries(tally(open.containerItems()));
+    const special = specialTools(open.containerItems());
     await closeStorage(open);
-    await noteChest(bot.blockAt(p) ?? block, contents);
+    await noteChest(bot.blockAt(p) ?? block, contents, special);
   }
 }
 
@@ -720,7 +722,10 @@ export function storedNear(itemName: string, range = Infinity, which: (c: KnownC
 /** How many of exactly this item all its own chests hold, as last seen, wherever they are. */
 export const storedOwn = (name: string): number => storedOwnWhere((n) => n === name);
 
-/** The same, of every item `which` picks. */
+/** The same, without those that are enchanted or named (core/commonTools). */
+export const storedPlain = (name: string): number => storedOwn(name) - loadChests().filter(ownChest).reduce((n, c) => n + (c.contents === null ? 0 : (c.special?.[name] ?? 0)), 0);
+
+/** The same as storedOwn, of every item `which` picks. */
 export function storedOwnWhere(which: (name: string) => boolean): number {
   return loadChests()
     .filter(ownChest)

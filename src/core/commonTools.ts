@@ -1,0 +1,29 @@
+// Path: src/core/commonTools.ts
+// Wooden and stone tools: cheap and made again and again, so only so many
+// are kept (core/stockLimits). One that's enchanted or has a name is never
+// one of those: it isn't counted and never thrown away.
+
+import type { Item } from "prismarine-item";
+
+/** True for a wooden or stone tool (a sword is one too). */
+export const isCommonTool = (name: string): boolean => /^(wooden|stone)_(pickaxe|axe|shovel|hoe|sword)$/.test(name);
+
+/** True with no enchantment and no name of its own (when that can't be told: false). */
+export function isPlain(item: Pick<Item, "enchants" | "customName">): boolean {
+  try {
+    return (item.enchants ?? []).length === 0 && !item.customName;
+  } catch {
+    return false;
+  }
+}
+
+/** The plain ones of a tool, the most worn first. */
+export const plainOnes = (items: Item[], name: string): Item[] =>
+  items.filter((i) => i.name === name && isPlain(i)).sort((a, b) => (b.durabilityUsed ?? 0) - (a.durabilityUsed ?? 0));
+
+/** How many of each common tool are enchanted or named. */
+export function specialTools(items: Item[]): Record<string, number> {
+  const special: Record<string, number> = {};
+  for (const i of items) if (isCommonTool(i.name) && !isPlain(i)) special[i.name] = (special[i.name] ?? 0) + i.count;
+  return special;
+}

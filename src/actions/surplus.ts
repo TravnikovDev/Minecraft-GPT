@@ -6,19 +6,21 @@ import type { Item } from "prismarine-item";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
+import { isCommonTool, plainOnes, specialTools } from "../core/commonTools";
 import { lootWorth } from "../core/lootWorth";
 import { knownBlock, lookAt, tossStack } from "../core/primitives";
 import { carriedSurplus } from "../core/stockLimits";
 import { isCommandCancelled } from "../core/commandContext";
 import { discard } from "./inventory";
 import { tossing } from "./pickup";
-import { isKept, itemValue, storedOwn, tally, type Wanted } from "./storage";
+import { isKept, itemValue, storedPlain, tally, type Wanted } from "./storage";
 
 /** What it carries over its limits now, `keep` (what its job needs) aside. */
 export function surplusCarried(keep: string[] = []): Array<{ name: string; count: number }> {
+  const special = specialTools(bot.inventory.items());
   return [...tally(bot.inventory.items())]
     .filter(([name]) => !keep.includes(name))
-    .map(([name, n]) => ({ name, count: carriedSurplus(name, n, storedOwn(name)) }))
+    .map(([name, n]) => ({ name, count: carriedSurplus(name, n - (special[name] ?? 0), storedPlain(name)) }))
     .filter((s) => s.count > 0);
 }
 
@@ -50,7 +52,9 @@ export async function throwAway(what: Wanted[], toward?: Vec3): Promise<Array<{ 
     if (isCommandCancelled()) break;
     const before = carried(name);
     const n = Math.min(count ?? before, before);
-    if (n > 0) await discard(name, n);
+    // Of its cheap tools the most worn go, and never one that's enchanted or named
+    if (isCommonTool(name)) for (const tool of plainOnes(bot.inventory.items(), name).slice(0, n)) await tossing(() => tossStack(tool, tool.count));
+    else if (n > 0) await discard(name, n);
     if (carried(name) < before) thrown.push({ name, count: before - carried(name) });
   }
   return thrown;
