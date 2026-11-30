@@ -2,13 +2,15 @@
 // Its trips to find out what ore there is outside: coal, iron, emeralds,
 // gold, whatever shows, all on one trip (skills/oreSpots).
 // - They're for its first days in a world, while it has little: it sets out
-//   in the morning, with all its iron tools, its iron armour and a shield,
-//   when it has under two stacks of iron or coal. Once a game day at most, and
-//   never with a house begun or around a trip to the ruined portals.
+//   in the morning, once its first day's work is done, with a stone pickaxe
+//   and sword or better and its meals, when it has under two stacks of iron or
+//   coal. Once a game day at most, and never with a house begun or around a
+//   trip to the ruined portals.
 // - They don't cut in on its own work: one waits for what it's doing, and
 //   only goes before its plan's next step (skills/curriculum).
-// - It goes light (skills/tripGear): its best pickaxes and sword, iron armour,
-//   food, blocks to climb with, a boat and a water bucket if it has them.
+// - It goes light (skills/tripGear): its best pickaxes and sword, food, blocks
+//   to climb with, and iron armour, a shield, a boat and a water bucket if it
+//   has them. What its pickaxe can't mine is kept in mind for later.
 // - It's back by the evening: the further off it is, the sooner it turns
 //   back. Hurt, short of food, attacked at night or with its bag nearly full,
 //   it goes home too.
@@ -37,7 +39,7 @@ import { gameDay, note } from "../planner/diary";
 import { acquire } from "./acquire";
 import { shelter, TIER, toolTier } from "./capabilities";
 import { count, dimensionNow } from "./endgame/state";
-import { TOOLS } from "./gearUp";
+import { reachedAt } from "./milestones";
 import { oreCapped } from "./oreCaps";
 import { carriedItems, flat, gained, OVER_HOME, outside, searchForOre, stopsRound } from "./oreSpots";
 import { boatAlong, CLIMB, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, MEALS, myChestsHere, putInMine, takeGearBack, wearIron } from "./tripGear";
@@ -64,10 +66,13 @@ const REST_DAYS = 3;
 const MOST_REST_DAYS = 12;
 
 // What goes along
+const TOOLS_ALONG = ["pickaxe", "sword"] as const;
 const MEALS_ALONG = 16;
 const BLOCKS = 128;
 const PICKAXES = 2;
-const NEEDED = ["iron_chestplate", "iron_leggings"];
+// Not without these in iron, if it wears them as good or better now (its
+// diamond armour stays home)
+const BODY = ["iron_chestplate", "iron_leggings"];
 
 // How far round its home it looks, trip after trip, and never further off than this
 const RINGS = [96, 192, 272];
@@ -131,15 +136,19 @@ const timeOfDay = (): number => bot.time?.timeOfDay ?? 0;
 const morning = (): boolean => daylight() && sinceDawn(timeOfDay()) < MORNING;
 const hasShield = (): boolean => bot.inventory.slots[45]?.name === "shield" || count("shield") > 0;
 
-/** True with what such a trip takes: all its tools of iron or better, body and leg armour as good, and a shield. */
-function equipped(): boolean {
+/** Body and leg armour it wears iron or better of now. */
+function bodyArmour(): string[] {
   const c = catalog();
-  const asGood = (piece: string): boolean => wornArmor().some((w) => c.armorSlot(w) === c.armorSlot(piece) && c.armorTier(w) >= c.armorTier(piece));
-  return TOOLS.every(([tool]) => toolTier(tool) >= TIER.iron) && NEEDED.every(asGood) && hasShield();
+  return BODY.filter((piece) => wornArmor().some((w) => c.armorSlot(w) === c.armorSlot(piece) && c.armorTier(w) >= c.armorTier(piece)));
 }
 
+/** True with what such a trip takes: a stone pickaxe and sword or better. */
+const equipped = (): boolean => TOOLS_ALONG.every((kind) => toolTier(kind) >= TIER.stone);
+/** Meals it has, on it and in its chests: enough for a trip is known before it goes home to pack. */
+const mealsOwned = (): number => MEALS.reduce((n, name) => n + count(name) + storedOwn(name), 0);
+
 const wanted = (): boolean =>
-  !bot.isSleeping && morning() && trip().day !== gameDay() && gameDay() >= (trip().notBefore ?? 0) && !gearIsLeft() && workingTime() && !longTripsWait() && bot.health >= FIT_HEALTH && equipped() && shortOf().length > 0;
+  !bot.isSleeping && morning() && trip().day !== gameDay() && gameDay() >= (trip().notBefore ?? 0) && !gearIsLeft() && workingTime() && !longTripsWait() && bot.health >= FIT_HEALTH && reachedAt()["tier1"] !== undefined && equipped() && mealsOwned() >= MEALS_ALONG && shortOf().length > 0;
 
 /** A death ends its trip: its things come first (actions/recovery). Called for each new connection. */
 export function watchOreTrips(): void {
@@ -222,10 +231,11 @@ async function pack(): Promise<ActionResult> {
   await storeItems("unload", [], [], myChestsHere());
   if (isCommandCancelled()) return fail("aborted", "stopped");
 
-  // Iron armour: what it has of it, and at least its body and legs
+  // Iron armour: what it has of it, and in place of any better on its body and legs
+  const needed = bodyArmour();
   const has = (piece: string): boolean => count(piece) > 0 || wornArmor().includes(piece);
   for (const [piece] of IRON) {
-    if (has(piece) || (await fromMyChests(piece, 1)) > 0 || !NEEDED.includes(piece)) continue;
+    if (has(piece) || (await fromMyChests(piece, 1)) > 0 || !needed.includes(piece)) continue;
     const made = await acquire(piece, 1, { ...liveWorld, sources: SOURCES.filter((s) => s.name === "taking from my chests") });
     if (!made.ok) return made;
   }
@@ -258,12 +268,12 @@ async function pack(): Promise<ActionResult> {
   if (!put.ok) return put;
   const precious = bot.inventory.items().find((i) => /^(diamond|netherite)/.test(i.name) && !keep.has(i.name));
   if (precious) return fail("full", `there's no room in my chests for my ${precious.name.replace(/_/g, " ")}`);
-  const bare = NEEDED.find((piece) => !wornArmor().includes(piece));
+  const bare = needed.find((piece) => !wornArmor().includes(piece));
   if (bare) return fail("missing_items", `I'm not wearing my ${bare.replace(/_/g, " ")}`);
-  if (toolTier("pickaxe") < TIER.iron || toolTier("sword") < TIER.iron) return fail("no_tool", "I don't have my pickaxe and sword on me");
+  if (!equipped()) return fail("no_tool", "I don't have my pickaxe and sword on me");
   if (bagNearlyFull()) return fail("full", "there's no room in my chests for what I carry");
   if (!homeInTime(timeOfDay(), 2 * RINGS[0]!)) return fail("refused", "it's too late in the day by now");
-  console.log(`Ore trip: packed ${bot.inventory.items().map((i) => `${i.count} ${i.name}`).join(", ")}; wearing ${wornArmor().join(", ")}.`);
+  console.log(`Ore trip: packed ${bot.inventory.items().map((i) => `${i.count} ${i.name}`).join(", ")}; wearing ${wornArmor().join(", ") || "no armour"}.`);
   return ok();
 }
 
@@ -274,7 +284,7 @@ async function look(ring: number): Promise<boolean> {
   const home = shelter();
   if (!home) return false;
   const out = trip().out ?? Date.now();
-  const fit = (): boolean => !isCommandCancelled() && bot.entity !== undefined && bot.health >= ENOUGH_HEALTH && bot.food > HUNGRY && workingTime() && !bagNearlyFull();
+  const fit = (): boolean => !isCommandCancelled() && bot.entity !== undefined && bot.health >= ENOUGH_HEALTH && bot.food > HUNGRY && workingTime() && !bagNearlyFull() && toolTier("pickaxe") >= TIER.stone;
   const inTime = (): boolean => daylight() && Date.now() - out < OUT_MS && homeInTime(timeOfDay(), flat(here(), home));
   const stops = stopsRound(home, RINGS[ring]!, { x: home.x + RINGS[ring]!, z: home.z });
   let at = (trip().stop ?? 0) % stops.length;
