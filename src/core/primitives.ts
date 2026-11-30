@@ -722,6 +722,8 @@ async function noteUndone(at: Vec3): Promise<void> {
 
 const FACES = [new Vec3(0, -1, 0), new Vec3(0, 0, -1), new Vec3(0, 0, 1), new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 1, 0)];
 
+const TORCH = /torch$/;
+
 // Clicked on, these open or turn and nothing is placed
 const CLICKED = /_door$|_trapdoor$|_fence_gate$|chest$|barrel$|shulker_box$|furnace$|smoker$|_table$|_bed$|anvil$|grindstone$|stonecutter$|loom$|brewing_stand$|hopper$|dispenser$|dropper$|lectern$|note_block$|jukebox$/;
 
@@ -732,13 +734,14 @@ const CLICKED = /_door$|_trapdoor$|_fence_gate$|chest$|barrel$|shulker_box$|furn
  */
 function supportFor(at: Vec3, prefer?: Vec3, itemName = ""): { reference: Block; face: Vec3 } | null {
   const sides = prefer ? [prefer, ...FACES.filter((f) => !f.equals(prefer))] : FACES;
-  // A torch never hangs: with only a block over it, the server refuses it
-  // every time, and the spot would look protected
-  const order = /torch$/.test(itemName) ? sides.filter((f) => f.y <= 0) : sides;
+  // A torch never hangs, and leaves don't hold one: the server refuses it
+  // there every time
+  const torch = TORCH.test(itemName);
+  const order = torch ? sides.filter((f) => f.y <= 0) : sides;
   let last: { reference: Block; face: Vec3 } | null = null;
   for (const d of order) {
     const reference = knownBlock(at.plus(d));
-    if (!reference || reference.boundingBox !== "block") continue;
+    if (!reference || reference.boundingBox !== "block" || (torch && reference.name.endsWith("_leaves"))) continue;
     const support = { reference, face: d.scaled(-1) };
     if (d === prefer || !CLICKED.test(reference.name)) return support;
     last ??= support;
@@ -812,7 +815,9 @@ async function placeBlockAtNow(itemName: string, pos: Pos, options: PlaceOptions
   const there = knownBlock(at);
   if (there && !isReplaceable(there)) return ok({ name: there.name }); // it went in after all
   const again = await placeOnce(itemName, pos, options);
-  if (!again.ok && again.reason === "reverted") await noteUndone(at);
+  // (a refused torch says nothing about the place: most shapes don't hold one,
+  // and taken for protected, where it stands could leave it no way out)
+  if (!again.ok && again.reason === "reverted" && !TORCH.test(itemName)) await noteUndone(at);
   return again;
 }
 
