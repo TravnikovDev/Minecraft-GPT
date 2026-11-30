@@ -50,8 +50,28 @@ export function openSky(p: Pos, at: (p: Vec3) => Look = (c) => bot.blockAt(c)): 
   }
   return true;
 }
-// Above everything a world's ground reaches
+// Above everything a world's ground reaches, and its lowest block
 const SKY_TOP = 200;
+const WORLD_BOTTOM = -64;
+
+/**
+ * openSky for a lot of places at one time: every column is looked down only
+ * once, however many of its places are asked about. Pure over `at`.
+ */
+export function openSkyOnce(at: (p: Vec3) => Look = (c) => bot.blockAt(c)): (p: Pos) => boolean {
+  const tops = new Map<string, number>(); // the highest solid block (but leaves) of each
+  return (p) => {
+    const [x, z] = [Math.floor(p.x), Math.floor(p.z)];
+    const k = `${x},${z}`;
+    let top = tops.get(k);
+    if (top === undefined) {
+      const covers = (b: Look): boolean => b !== null && b.boundingBox === "block" && !b.name.endsWith("_leaves");
+      for (top = SKY_TOP - 1; top >= WORLD_BOTTOM && !covers(at(new Vec3(x, top, z))); ) top--;
+      tops.set(k, top);
+    }
+    return top <= Math.floor(p.y);
+  };
+}
 
 // A way out is looked for this many steps, over this many cells at most
 export const WAY_OUT_STEPS = 24;

@@ -124,12 +124,22 @@ const plansOf = (details: Record<string, unknown> | undefined): { design: unknow
   skipped: (details?.["skipped"] as string[]) ?? [],
 });
 
+// Putting a house's plans together takes a while, and they're looked at
+// often: once for as long as they're the same (a change is a new `details`)
+const wholes = new WeakMap<object, Whole | null>();
+function wholeAt(p: Place): Whole | null {
+  if (!p.details) return wholeOf(plansOf(p.details));
+  let whole = wholes.get(p.details);
+  if (whole === undefined) wholes.set(p.details, (whole = wholeOf(plansOf(p.details))));
+  return whole;
+}
+
 /** Keeps its houses (built and being built) from its walks and digging; on joining, and when one changes. */
 export function protectHouses(): void {
   const j = job();
   if (j) keepHouse(j.site, houseNow(j).house, "house");
   for (const p of getPlaces("house")) {
-    const whole = p.dimension === currentDimension() ? wholeOf(plansOf(p.details)) : null;
+    const whole = p.dimension === currentDimension() ? wholeAt(p) : null;
     if (whole) keepHouse(p, whole.house, `house ${p.x},${p.z}`);
   }
 }
@@ -394,7 +404,7 @@ function houseToMend(): Job | null {
     if (p.dimension !== currentDimension() || notToday.get(atSite(site)) === gameDay()) continue;
     const plans = plansOf(p.details);
     const design = DesignSchema.safeParse(plans.design);
-    const whole = wholeOf(plans);
+    const whole = wholeAt(p);
     if (!design.success || !whole) continue;
     const { house, order } = whole;
     const gone = goneFrom(site, house, order);
