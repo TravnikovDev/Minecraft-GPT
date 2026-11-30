@@ -2,7 +2,7 @@
 // Entry point: loads data, registers the bot's behavior on the Body (the
 // connection owner in core/body.ts), connects, and runs the command loop.
 
-import { attackedTonight, daylight, noteAttacked } from "./core/daylight";
+import { attackedTonight, daylight, noteAttacked, recallAttacked } from "./core/daylight";
 import { catalog } from "./core/catalog";
 import mineflayer from "mineflayer";
 
@@ -28,7 +28,7 @@ import { bot, connect, everyWhileConnected, listen, onBotCreated, onChatSent, on
 import { syncRidingPosition, trackOwnerPosition } from "./managers/ownerDialog";
 import { saveBed } from "./core/session";
 import { on } from "./core/events";
-import { removeAllCommands, useWorld, worldIdFrom } from "./managers/persistenceManager";
+import { removeAllCommands, useWorld, worldIdFrom, getMemory, updateMemory } from "./managers/persistenceManager";
 import { existsSync } from "node:fs";
 import { queueCommand } from "./managers/actionManager";
 import { abortForDisconnect, handleBotRejoin } from "./managers/actionManager";
@@ -103,6 +103,7 @@ onConnectionReady((currentBot) => {
   // Pillars and bridges it built to get somewhere come down again
   everyWhileConnected(currentBot, 5_000, cleanUpScaffoldingWhenIdle);
 
+  recallAttacked(getMemory().attackedNight ?? null); // a night it was attacked in is over for work outside, after a restart too
   resetReflexes(); // a new connection starts with no reflex running
   pathing.resetPaused(); // a follow paused on the old connection points at a gone entity
   onConnectionEnd(currentBot, abortForDisconnect); // a running task must not drive the next connection
@@ -211,7 +212,8 @@ on("bot:damaged", ({ amount, health }) => {
   // to its shelter (owner, 2026-11-28; core/daylight)
   const attacker = bot.nearestEntity((e) => e !== bot.entity && e.position.distanceTo(bot.entity.position) < 10 && (e.name === "arrow" || catalog().attacksPlayers(e.name ?? "")));
   if (attacker && !daylight() && !attackedTonight()) {
-    noteAttacked();
+    const night = noteAttacked();
+    if (night !== null) void updateMemory({ attackedNight: night });
     console.log(`Attacked at night (${attacker.name}): off to my shelter for the rest of the night.`);
   }
   recentDamage.push(line);

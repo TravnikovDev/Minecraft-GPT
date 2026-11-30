@@ -150,6 +150,8 @@ export const MemorySchema = z.object({
   scaffolds: z.array(z.object({ x: z.number(), y: z.number(), z: z.number(), name: z.string().nullable() })).optional(),
   // Blocks its tunnels put into water or lava (dug through like stone, never taken down)
   plugs: z.array(z.object({ x: z.number(), y: z.number(), z: z.number() })).optional(),
+  // The night (the world's day) it was last attacked in: no more work outside that night
+  attackedNight: z.number().optional(),
   // Where it went into the water near its home (a bridge where it swims across often)
   swims: z.array(z.object({ x: z.number(), y: z.number(), z: z.number(), at: z.number() })).optional(),
   // Trips out for coal (skills/coalTrip): the ring round its home to go round next, and the game day one came back short

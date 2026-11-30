@@ -35,9 +35,16 @@ export function daylight(): boolean {
 // The night it was attacked (the world's day counter; a night is in one day)
 let attackedOn: number | null = null;
 
-/** A mob attacked it: if it's night, that night is over for work outside. */
-export function noteAttacked(): void {
-  if (!daylight()) attackedOn = bot.time?.day ?? 0;
+/** A mob attacked it: if it's night, that night is over for work outside. The night, to keep (a restart mustn't send it out again), or null. */
+export function noteAttacked(): number | null {
+  if (daylight()) return null;
+  attackedOn = bot.time?.day ?? 0;
+  return attackedOn;
+}
+
+/** The night it was attacked in, as kept in its world's memory (null: none, in another world too). */
+export function recallAttacked(night: number | null): void {
+  attackedOn = night;
 }
 
 /** True at night once a mob has attacked it tonight: time to be in its shelter. */
