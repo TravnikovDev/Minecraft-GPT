@@ -11,7 +11,7 @@ import { forbiddenAt } from "../core/forbidden";
 import { isNatural, isProtected } from "../core/movements";
 import { overGround } from "../core/overGround";
 import { breakBlock, carried, knownBlock, placeBlockAt } from "../core/primitives";
-import { isOwnScaffold } from "../core/scaffold";
+import { forgetScaffold, isOwnScaffold } from "../core/scaffold";
 import { describeFailure, wasStopped } from "../core/result";
 import { findTrunk, isNaturalTree } from "../actions/forestry";
 import { fellTree, leftStanding } from "../actions/gatherWood";
@@ -29,7 +29,7 @@ export const SPACE = 3;
 const SLOPE = 6;
 const TALL = 24;
 // The deepest it's filled up; a deeper drop stays
-const MOST_DEEP = 4;
+const MOST_DEEP = 5;
 
 /** A cell as this sees it (null: out of sight). "built": made or planted by someone, or kept. */
 export type Seen = "ground" | "tree" | "open" | "liquid" | "built" | null;
@@ -96,8 +96,10 @@ const seenFrom = (floor: number) => (p: P3): Seen => {
   if (/^(water|lava|bubble_column)$/.test(b.name)) return "liquid";
   if (isProtected(p) || forbiddenAt(at)) return "built";
   if (/_(log|leaves)$/.test(b.name)) return "tree";
+  // (its scaffolding in a low place is still to be filled, or kept as that)
+  if (isOwnScaffold(at)) return p.y <= floor ? "open" : "ground";
   if (p.y < floor && STONE.includes(b.name)) return "ground";
-  return isOwnScaffold(at) || (isNatural(b.name) && b.boundingBox === "block") ? "ground" : "built";
+  return isNatural(b.name) && b.boundingBox === "block" ? "ground" : "built";
 };
 
 /** Level by level, each on to its nearest. */
@@ -186,8 +188,20 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
     const item = (p.y === h.y ? ["dirt"] : [...STONE, "dirt"]).find((name) => carried(name) > 0);
     if (!item) continue;
     const target = new Vec3(p.x, p.y, p.z);
-    // (it's placed against the block under it, farther from the eyes)
-    const there = await within(h.y, target, target.offset(0, -1, 0), [target]);
+    const under = target.offset(0, -1, 0);
+    // Never over a hole that's still open
+    if (knownBlock(under)?.boundingBox !== "block") continue;
+    if (isOwnScaffold(target)) {
+      if (p.y < h.y || knownBlock(target)?.name === "dirt") {
+        forgetScaffold(target); // it's the ground now
+        moved++;
+        continue;
+      }
+      if (wasStopped(await clearAt(target, p.y))) return { moved, left: 1 };
+    }
+    // Down to its level (a deep place's bottom is out of reach from above), and
+    // near what it's placed against, the block under it
+    const there = await within(p.y, target, under, [target]);
     if (wasStopped(there)) return { moved, left: 1 };
     if (!there.ok) {
       console.log(`Space: no way to ${target}: ${describeFailure(there)}.`);
