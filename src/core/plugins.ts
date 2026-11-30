@@ -206,6 +206,8 @@ export function takeOverBody(): void {
 }
 
 /** Melee combat (mineflayer-pvp). */
+const STUCK_TICKS = -15;
+
 export const fighting = {
   attack(target: Entity): Promise<void> {
     // mineflayer-pvp swaps its own walking rules in on every attack (its
@@ -221,6 +223,18 @@ export const fighting = {
    */
   stop(): void {
     bot.pvp?.forceStop();
+  },
+  /**
+   * Gets pvp's attack timer going again if it's stuck. It counts down to a
+   * swing and is set again only after one that worked: one that failed part
+   * way (a look cut off) left it below zero, and that mob was never hit
+   * again. A swing takes a few ticks, so this far below zero it's stuck.
+   */
+  unstick(): boolean {
+    const pvp = bot.pvp as unknown as { target?: Entity; timeToNextAttack: number } | undefined;
+    if (!pvp?.target || pvp.timeToNextAttack >= STUCK_TICKS) return false;
+    pvp.timeToNextAttack = 0;
+    return true;
   },
   /** The mob pvp is attacking now, if any. */
   target(): Entity | null {

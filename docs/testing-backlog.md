@@ -530,3 +530,5 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Cut off: no more than one look a minute from the same place after a failed try, none in its shelter or mine, and other things go on meanwhile
 - [ ] A torch is never put on the block above it (cutting a tree from inside the trunk's place: no "protected area" there any more)
 - [ ] Clearing round a field: not while it's harvesting because it's hungry, never from inside the field, never over where its mine's stairs go; twice all its time with nothing moved and it's done
+- [ ] A baby zombie (husk, drowned...) is fought like a spider, never run from close by. Caught by any mob while it ran, it fights on for 6 seconds before it may run again
+- [ ] A fight's end and each retreat say how it went ("5 swings in 4 s, 1 gone"); "the attack timer was stuck" when mineflayer-pvp had stopped swinging, and it swings again

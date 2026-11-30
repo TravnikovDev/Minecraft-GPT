@@ -59,11 +59,21 @@ const CREEPER_TOO_CLOSE = 5;
 // 4 health to 0 and it never hit back), so one this close is fought
 export const FAST = new Set(["spider", "cave_spider", "silverfish", "endermite", "enderman"]);
 const FAST_CHARGE = 4;
+// A baby is faster than it too, and what its data says (the same place for each)
+const BABIES = new Set(["zombie", "zombie_villager", "husk", "drowned", "zombified_piglin"]);
+const BABY = 16;
+/** True for a mob it can't outrun. */
+const isFast = (e: Entity): boolean => FAST.has(e.name ?? "") || (BABIES.has(e.name ?? "") && (e.metadata as unknown[] | undefined)?.[BABY] === true);
+// Caught while it ran, it fights on this long before it may run again: it
+// was caught, so running on only gets it hit in the back
+const STAND_MS = 6_000;
+let standUntil = 0;
+let counted: number | null = null; // the mob last counted as gone
 
 /** True for an archer (or a fast mob) close enough to fight rather than run from (not one it gave up on reaching). */
 function chargeArcher(e: Entity | null): boolean {
   if (!e || (ignored.get(e.id) ?? 0) > Date.now()) return false;
-  if (FAST.has(e.name ?? "")) return distanceTo(e) <= FAST_CHARGE;
+  if (isFast(e)) return distanceTo(e) <= FAST_CHARGE;
   return ARCHERS.has(e.name ?? "") && distanceTo(e) <= ARCHER_CHARGE;
 }
 
@@ -82,6 +92,9 @@ let target: Entity | null = null;
 // Mobs the bot gave up on (id -> until when), so it doesn't re-engage forever
 const ignored = new Map<number, number>();
 let startedAt = 0;
+// This fight so far, for the log: how many swings, and mobs gone (killed, most likely)
+let fought = { since: 0, swings: 0, gone: 0 };
+const howItWent = (): string => `${fought.swings} swings in ${Math.round((Date.now() - fought.since) / 1000)} s, ${fought.gone} gone`;
 let lostAt: number | null = null; // since when the mob it fights is out of sight or too far off
 let unsubscribe: (() => void) | null = null;
 
@@ -153,6 +166,7 @@ function engage(mob: Entity): void {
   lostAt = null;
   startedAt = Date.now(); // each mob gets its own time limit
   if (first) {
+    fought = { since: Date.now(), swings: 0, gone: 0 };
     setReflexActive("combat", true);
     takeOverBody(); // pause the task's walking; it resumes when we're done
     console.log(`Combat reflex: fighting ${mob.name} ${distanceTo(mob).toFixed(1)} blocks away.`);
@@ -171,7 +185,7 @@ function finish(reason: string): void {
   fighting.stop();
   setReflexActive("combat", false);
   pathing.resumeAfterReflex();
-  console.log(`Combat reflex: ${reason}.`);
+  console.log(`Combat reflex: ${reason} (${howItWent()}).`);
 }
 
 /** Losing: stops fighting and runs from `threat` (the task stays paused). */
@@ -188,7 +202,7 @@ function retreat(threat: Entity): void {
   }
   if (!fleeing) {
     fleeStartedAt = Date.now();
-    console.log(`Combat reflex: health ${Math.round(bot.health)}, backing off from ${threat.name}.`);
+    console.log(`Combat reflex: health ${Math.round(bot.health)}, backing off from ${threat.name}${isFast(threat) ? " (a fast one)" : ""} (${howItWent()}).`);
     if (Date.now() - lastRetreatNotice > RETREAT_NOTICE_MS) {
       lastRetreatNotice = Date.now();
       report("I\'m badly hurt, backing off!");
@@ -250,12 +264,13 @@ function tick(): void {
     const onMe = rightOnMe() ?? (distanceTo(threat) <= CORNERED_RANGE ? threat : null);
     if (onMe) {
       stopRetreat(`cornered by ${onMe.name}`);
+      standUntil = Date.now() + STAND_MS;
       engage(onMe);
       return;
     }
     // A fast mob close by: no running from it
     const fast = nearestThreat(FAST_CHARGE);
-    if (fast && FAST.has(fast.name ?? "") && chargeArcher(fast)) {
+    if (fast && isFast(fast) && chargeArcher(fast)) {
       stopRetreat(`fighting the ${fast.name} (it's faster than me)`);
       engage(fast);
       return;
@@ -263,7 +278,7 @@ function tick(): void {
     retreat(threat); // the nearest one may have changed
     return;
   }
-  if (bot.health <= RETREAT_HEALTH) {
+  if (bot.health <= RETREAT_HEALTH && Date.now() >= standUntil) {
     const threat = nearestThreat(HIT_BACK_RANGE) ?? nearestArcher();
     if (threat && distanceTo(threat) > CORNERED_RANGE) {
       // Hurt, but an archer close by is charged: its arrows hit a back too
@@ -293,7 +308,12 @@ function tick(): void {
       // Re-assert every tick: if something else cleared pvp's target, attack
       // again instead of standing "in combat" doing nothing
       if (fighting.target()?.id !== target.id) void fighting.attack(target);
+      else if (fighting.unstick()) console.log(`Combat reflex: the attack timer was stuck; hitting the ${target.name} again (${howItWent()}).`);
       return;
+    }
+    if (over === "gone" && counted !== target.id) {
+      counted = target.id;
+      fought.gone++;
     }
     // Next mob, if another one is close
     const next = pickTarget(isNight() ? NIGHT_RANGE : HIT_BACK_RANGE);
@@ -328,6 +348,9 @@ export function registerCombatReflex(): void {
   const timer = setInterval(() => asReflex("combat", tick), CHECK_MS);
   onConnectionEnd(bot, () => clearInterval(timer));
   fleeing = null;
+  standUntil = 0;
+  // (mineflayer-pvp's event, not in mineflayer's event types)
+  bot.on("attackedTarget" as never, (() => void fought.swings++) as never);
   bot.on("death", () =>
     asReflex("combat", () => {
       finish("died");
