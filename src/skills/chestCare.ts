@@ -157,9 +157,15 @@ function plainApart(c: KnownChest): Record<string, number> {
 /** How many of a cheap tool are too many in chests that hold `here` of it, by what all its chests hold. */
 const toolsOver = (name: string, here: number): number => Math.min(here, Math.max(0, storedPlain(name) - stockLimit(name)!));
 
-/** True when these chests hold a cheap tool there are too many of. */
-const anyToolsOver = (chests: Stored[]): boolean =>
-  chests.some((c) => Object.keys(c.items).some((name) => isCommonTool(name) && toolsOver(name, c.items[name]!) > 0));
+// Fewer of them than this aren't worth a walk out to throw them away: they wait for more
+const WORTH_A_WALK = 5;
+
+/** True when these chests hold so many cheap tools too many that they're worth a walk out. */
+function anyToolsOver(chests: Stored[]): boolean {
+  const here = new Map<string, number>();
+  for (const c of chests) for (const [name, n] of Object.entries(c.items)) if (isCommonTool(name)) here.set(name, (here.get(name) ?? 0) + n);
+  return [...here].reduce((sum, [name, n]) => sum + toolsOver(name, n), 0) >= WORTH_A_WALK;
+}
 
 /**
  * Takes `count` of `name` out: whole stacks, and what's too many put back,
