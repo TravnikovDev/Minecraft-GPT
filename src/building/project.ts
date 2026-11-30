@@ -169,9 +169,10 @@ function sizeOf(design: unknown): { width: number; depth: number; height: number
 /**
  * What the house it's building still has to have smelted, for its furnaces:
  * the last step that can be done with what there is (`have`), less what
- * they're making already (`making`).
+ * they're making already (`making`). `count`: a furnace's batch of it,
+ * `total`: all of it.
  */
-export function smeltForHouse(have: (item: string) => number, making: (item: string) => number = () => 0): { input: string; output: string; count: number } | null {
+export function smeltForHouse(have: (item: string) => number, making: (item: string) => number = () => 0): { input: string; output: string; count: number; total: number } | null {
   const j = job();
   if (!j) return null;
   const { house, order } = houseNow(j);
@@ -180,7 +181,7 @@ export function smeltForHouse(have: (item: string) => number, making: (item: str
   for (const [output, count] of [...smelts].reverse()) {
     const input = SMELTING[output];
     const n = count - making(output);
-    if (input && n > 0 && have(input) > 0) return { input, output, count: Math.min(64, n, have(input)) };
+    if (input && n > 0 && have(input) > 0) return { input, output, count: Math.min(64, n, have(input)), total: Math.min(n, have(input)) };
   }
   return null;
 }
