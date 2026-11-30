@@ -49,6 +49,8 @@ const RETREAT_NOTICE_MS = 60_000;
 // off shot it for a minute while it stood still eating, and killed it
 export const ARCHERS = new Set(["skeleton", "stray", "pillager", "witch", "piglin"]);
 const ARCHER_RANGE = 16;
+// Their arrows are stopped by a shield (not a witch's potions)
+const SHOOTERS = new Set(["skeleton", "stray", "pillager"]);
 // An archer this close is charged even when hurt: running from it down a
 // tunnel only gets it shot in the back (game test: at 8 health it backed off
 // from a skeleton 4 blocks away, barely moved, took four arrows and died)
@@ -343,6 +345,7 @@ function tick(): void {
       lostAt = null;
       // Re-assert every tick: if something else cleared pvp's target, attack
       // again instead of standing "in combat" doing nothing
+      if (SHOOTERS.has(target.name ?? "") && distanceTo(target) > MELEE_RANGE) fighting.guard();
       if (fighting.target()?.id !== target.id) void fighting.attack(target);
       else if (fighting.unstick()) console.log(`Combat reflex: the attack timer was stuck; hitting the ${target.name} again (${howItWent()}).`);
       return;

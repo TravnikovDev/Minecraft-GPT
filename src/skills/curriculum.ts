@@ -37,6 +37,7 @@ import { buildShelter, enterShelter, leaveShelter, shelterIntact } from "../acti
 import { clearDemotions } from "./acquire";
 import { BUILD_PREFIX, buildingFirst, buildingTask, houseBegun, resetBuilding } from "../building/project";
 import { basicsFine, CHORE_PREFIX, choreTurn, lookAtChores, resetChoreLooks } from "./choreTurns";
+import { milkTask } from "./badOmen";
 import { plantingTask, resetGrove } from "./grove";
 import { attackedTonight, daylight, workingTime } from "../core/daylight";
 
@@ -521,6 +522,12 @@ export async function considerNextStep(): Promise<void> {
   if (Date.now() >= nextStoreAt && nearHome() && (await import("../actions/storage")).toStoreNow("half", await keepOnMe()) >= STORE_AT_LEAST) {
     nextStoreAt = Date.now() + STORE_GAP_MS;
     propose(storeTask());
+    return;
+  }
+  // Bad Omen, and a cow close by
+  const milk = !isNight() && basicsFine() ? milkTask() : null;
+  if (milk) {
+    propose(milk);
     return;
   }
   // Its saplings, planted near its home

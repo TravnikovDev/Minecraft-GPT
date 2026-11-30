@@ -20,7 +20,7 @@ import { goTo } from "../core/primitives";
 import { isAnyReflexActive, areReflexesMuted } from "../core/reflexes";
 import { ok, type ActionResult } from "../core/result";
 import { OWNER_USERNAME } from "../config/env";
-import { isNeutralNow } from "../actions/combat";
+import { isCaptain, isNeutralNow } from "../actions/combat";
 import { canSeePoint, type SightWorld } from "../actions/sight";
 import type { Role } from "./role";
 import { mobsOut } from "../core/daylight";
@@ -67,7 +67,7 @@ export function threatNear(centre: Vec3, exclude: Entity | null = null): Entity 
   for (const e of Object.values(bot.entities)) {
     if (e === bot.entity || e === exclude || e.type === "player") continue;
     if ((ignored.get(e.id) ?? 0) > now) continue;
-    if (!mayFight(e.name, (n) => catalog().isHostile(n), night)) continue;
+    if (!mayFight(e.name, (n) => catalog().isHostile(n), night) || isCaptain(e)) continue;
     const d = e.position.distanceTo(centre);
     if (d > THREAT_RANGE || e.position.distanceTo(me) > 24 || d >= bestD || !inSight(e)) continue;
     best = e;
