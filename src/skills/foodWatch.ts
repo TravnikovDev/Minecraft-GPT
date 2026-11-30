@@ -121,24 +121,21 @@ export async function considerFood(): Promise<void> {
   // Ripe fields by day: harvested, whatever food it carries; only while it's
   // up top (review: the harvest pulled it out of its mine every 20 minutes,
   // 2 minutes of climbing each; ripe wheat waits for the trip home)
-  // (building its house, between two layers only: its shift asks for it
-  // there. Cutting in on every layer cost it the walks there and back; short
-  // of food, the restock above still cuts in)
-  if ((await import("../building/project")).inAShift()) return;
-  if (await harvestDue()) goHarvest();
+  // (not while it builds a house: that's done in one go, with its store
+  // standing out in the open. Short of food, the restock above still cuts in)
+  const { buildingFirst, inAShift } = await import("../building/project");
+  if (buildingFirst() || inAShift()) return;
+  if (await harvestDue()) propose(harvestTask());
 }
 
 /** True when its fields are to be harvested now; looked at every few minutes at most. */
-export async function harvestDue(): Promise<boolean> {
+async function harvestDue(): Promise<boolean> {
   const { autonomyOn } = await import("./curriculum");
   if (!bot.entity || areChoresMuted() || onIt() || !autonomyOn() || !workingTime() || !upTop() || Date.now() < nextHarvestAt) return false;
   nextHarvestAt = Date.now() + HARVEST_EVERY_MS;
   const { farmRipe, RIPE_ENOUGH } = await import("./farm");
   return farmRipe() >= RIPE_ENOUGH;
 }
-
-/** Off to harvest its fields (it cuts in on its own work, which goes on afterwards). */
-export const goHarvest = (): void => void propose(harvestTask());
 
 /** A new connection: a fresh start. */
 export function resetFoodWatch(): void {
