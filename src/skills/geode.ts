@@ -385,12 +385,12 @@ async function visit(geode: Known, g: Geode, inside: Set<string>, way: WayIn, ow
     }
   } else if (!isCommandCancelled()) await note(geode, { off: gameDay() });
   if (isCommandCancelled()) return fail("aborted", "stopped");
-  const stays = lit && (await leaveOpen(geode, way, cells, own));
+  const stays = lit && (await leaveOpen(geode, inside, way, cells, own));
   if (!stays && geode.door) await note(geode, { door: undefined });
-  const closed = !stays && !isCommandCancelled() && (await closeWay(way, cells));
+  const closed = !stays && !isCommandCancelled() && (await closeWay(inside, way, cells));
   if (isCommandCancelled()) return fail("aborted", "stopped");
   const got = [...had].map(([name, n]) => `${carried(name) - n} ${name.replace(/_/g, " ")}`).join(", ");
-  console.log(`Geode at ${g.middle}: got ${got}; ${stays ? "its way in stays open" : closed ? "closed off again" : "NOT closed off"}${all ? ", and that's all I can get now" : ""}.`);
+  console.log(`Geode at ${g.middle}: got ${got}; ${stays ? "its way in stays open" : closed ? "closed off again" : "NOT closed off"}${all && wantedInAll() > 0 ? ", and that's all I can get now" : ""}.`);
   // (with all it wants, there may be more for later)
   if (all && wantedInAll() > 0) await note(geode, { done: true });
   // (closed off, it's tried again another day)
@@ -398,7 +398,8 @@ async function visit(geode: Known, g: Geode, inside: Set<string>, way: WayIn, ow
   if (!stays && !closed) {
     return fail("not_ready", "the way into the geode by my mine is still open, and I couldn't close it off yet");
   }
-  chatter(`Out of the geode with ${got}.`, "mining");
+  const some = [...had].some(([name, n]) => carried(name) > n);
+  chatter(some ? `Out of the geode with ${got}.` : `The geode by my ${floorName(geode.level)} is ${stays ? "open now" : "closed off"}.`, "mining");
   return ok();
 }
 
@@ -449,14 +450,20 @@ async function lightUp(inside: Set<string>, way: WayIn): Promise<boolean> {
   return darkFloor(inside, nameHere).length === 0;
 }
 
+/** Out by its way in, through the open inside only (a plain walk takes the shell for rock to dig). True when it's out. */
+async function walkOut(inside: Set<string>, way: WayIn): Promise<boolean> {
+  const to = new Set([...inside, way.from.toString(), way.from.offset(0, 1, 0).toString()]);
+  const out = await inThere(to, way, () => goTo(new pf.goals.GoalBlock(way.from.x, way.from.y, way.from.z)));
+  if (isCommandCancelled()) return false;
+  return out.ok || (await backTo(way.from)).ok;
+}
+
 /**
- * Out by its way in, which stays open from now on: nothing of it is a plug to
- * put back any more. False when the geode isn't closed and dry now.
+ * Out of it, and its way in stays open from now on: nothing of that is a plug
+ * to put back any more. False when the geode isn't closed and dry now.
  */
-async function leaveOpen(geode: Known, way: WayIn, cells: Vec3[], own: Set<string>): Promise<boolean> {
-  if (openSpace(cells, own, nameHere).end !== "closed") return false;
-  const out = await goTo(new pf.goals.GoalBlock(way.from.x, way.from.y, way.from.z));
-  if (isCommandCancelled() || (!out.ok && !(await backTo(way.from)).ok)) return false;
+async function leaveOpen(geode: Known, inside: Set<string>, way: WayIn, cells: Vec3[], own: Set<string>): Promise<boolean> {
+  if (openSpace(cells, own, nameHere).end !== "closed" || !(await walkOut(inside, way))) return false;
   const door = cells.map(({ x, y, z }) => ({ x, y, z }));
   const isDoor = (p: Pos): boolean => door.some((c) => c.x === p.x && c.y === p.y && c.z === p.z);
   await note(geode, { door });
@@ -538,12 +545,11 @@ async function take(g: Geode, inside: Set<string>, own: Set<string>, way: WayIn)
 }
 
 /** Back out by its way in, which is closed off from its tunnel (there's a dark place in there, or it isn't closed all round). True when it is. */
-async function closeWay(way: WayIn, cells: Vec3[]): Promise<boolean> {
+async function closeWay(inside: Set<string>, way: WayIn, cells: Vec3[]): Promise<boolean> {
   const door = cells.slice(0, 2);
   const shut = (): boolean => door.every((c) => !isOpen(nameHere(c) ?? "air"));
   for (let go = 0; go < CLOSE_TRIES && !isCommandCancelled() && !shut(); go++) {
-    const out = await goTo(new pf.goals.GoalBlock(way.from.x, way.from.y, way.from.z));
-    if (!out.ok && !(await backTo(way.from)).ok) continue;
+    if (!(await walkOut(inside, way))) continue;
     const rec = mineRecord();
     const own = rec ? ownCells(rec) : new Set<string>();
     const put: Pos[] = [];
