@@ -25,7 +25,8 @@ import { isKeptOpen } from "./keptOpen";
 // Natural blocks the bot may dig through when its path needs it
 const NATURAL = [
   /^(dirt|coarse_dirt|rooted_dirt|grass_block|podzol|mycelium|mud|muddy_mangrove_roots|clay|gravel|sand|red_sand)$/,
-  /^(stone|deepslate|andesite|diorite|granite|tuff|calcite|dripstone_block|pointed_dripstone|sandstone|red_sandstone)$/,
+  // (a geode: its shell and its amethyst, never the budding blocks its crystals grow on)
+  /^(stone|deepslate|andesite|diorite|granite|tuff|calcite|smooth_basalt|amethyst_block|dripstone_block|pointed_dripstone|sandstone|red_sandstone)$/,
   /^(netherrack|soul_sand|soul_soil|basalt|blackstone|end_stone|magma_block)$/,
   /^(snow|snow_block|moss_block|moss_carpet|terracotta|[a-z_]+_terracotta)$/,
   /_ore$/,

@@ -1,0 +1,418 @@
+// Path: src/skills/geode.ts
+// Geodes its mine meets, for its houses' blocks: amethyst and calcite, as much
+// as it keeps of them (core/stockLimits).
+// - It knows of one once a tunnel of its own lays its shell or its amethyst
+//   bare. It goes in when it's on that floor anyway, or as a chore (choreTurns)
+//   once its houses have used what it had.
+// - Only into one that's closed and dry all round: no cave, water or lava
+//   joined to its inside. Any other is left alone (its mine closes off caves).
+// - By the shortest straight way from one of its own tunnels, lit as it goes,
+//   and closed off again behind it.
+// - It takes nothing that would open it to anything outside. The budding
+//   blocks stay (they drop nothing, and crystals grow on them again), and so
+//   does its shell, but for what's in the way in.
+
+import { Vec3 } from "vec3";
+import pf from "mineflayer-pathfinder";
+import { bot } from "../core/body";
+import { bagNearlyFull } from "../core/bag";
+import { breathe, findStates, rareNear, statesOf } from "../core/chunks";
+import { isCommandCancelled } from "../core/commandContext";
+import { forbiddenAt } from "../core/forbidden";
+import { diggingOnly, isNatural, placingOnly, protectedBy } from "../core/movements";
+import { chatter, report } from "../core/narrator";
+import { goTo, withinReach } from "../core/primitives";
+import { fail, ok, wasStopped, type ActionResult } from "../core/result";
+import { stockLimit } from "../core/stockLimits";
+import { breakBlockAtResult } from "../actions/blockBreaking";
+import { reachableFromHere } from "../actions/collectBlock";
+import { ensureBlock, placeWallTorch } from "../actions/digging";
+import { pickupNearbyItems } from "../actions/pickup";
+import { takeDownScaffolding } from "../actions/scaffolding";
+import { storedOwn } from "../actions/storage";
+import { getMemory, updateMemory } from "../managers/persistenceManager";
+import { gameDay } from "../planner/diary";
+import type { MemoryType } from "../schemas/types";
+import { backTo, floorAtHeight, floorName, mineRecord, onErrand, ownCells, patchMine, sealTunnelCaves } from "./mine";
+
+type Pos = { x: number; y: number; z: number };
+type NameAt = (p: Pos) => string | null;
+type Known = NonNullable<MemoryType["geodes"]>[number];
+
+/** What it takes of a geode, for its houses. */
+export const TAKES = ["amethyst_block", "calcite"] as const;
+const SHELL_NAMES = ["smooth_basalt", "calcite", "amethyst_block", "budding_amethyst"];
+const PART = /^(smooth_basalt|calcite|amethyst_block|budding_amethyst)$/;
+const CRYSTAL = /^(amethyst_cluster|(small|medium|large)_amethyst_bud)$/;
+const AIR = /^(cave_)?air$/;
+const LIQUID = /^(water|lava|bubble_column)$/;
+const FALLS = /^(gravel|sand|red_sand|suspicious_gravel|suspicious_sand)$/;
+const isOpen = (name: string): boolean => AIR.test(name) || /torch$/.test(name) || CRYSTAL.test(name);
+
+// A geode is all this near to any block of it, and has this much amethyst
+const ACROSS = 20;
+const LEAST_AMETHYST = 16;
+const MOST_PARTS = 8_000;
+// More open space joined to its inside than this, and it's open to caves (the
+// biggest have about 1,000, and what it takes makes that more)
+const MOST_OPEN = 2_500;
+// The way in is this long at most; and where it comes out, a drop of this many at most
+const WAY_IN = 8;
+const DROP_IN = 2;
+// Found this near to one it knows, it's that one
+const SAME = 12;
+// How many chunks round it are looked over for geodes
+const LOOK_CHUNKS = 6;
+// Torches it goes in with, and the most between two of them in there
+const TORCHES = 4;
+const TORCH_GAP = 7;
+// One visit takes this long at most; this many walks to nothing, and that's all it can get
+const VISIT_MS = 6 * 60_000;
+const WALK_MS = 15_000;
+const MOST_FAILS = 6;
+// Under this health it comes out; and to go in it has this much
+const LEAVE_UNDER = 10;
+const FIT = 14;
+// How high over the way in it builds to get at something
+const CLIMB = 2;
+const PICK_UP_EVERY = 8;
+const CLOSE_TRIES = 2;
+
+const SIX = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
+const WAYS = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
+const beside = (p: Vec3): Vec3[] => SIX.map(([x, y, z]) => p.offset(x, y, z));
+const at = (p: Pos): Vec3 => new Vec3(p.x, p.y, p.z);
+
+// --- What it is (pure) ----------------------------------------------------------------
+
+/** A geode: its blocks, the middle of its amethyst, and its open inside (cells as Vec3 strings), or null when that isn't closed and dry. */
+export type Geode = { blocks: Vec3[]; middle: Vec3; inside: Set<string> | null };
+
+/**
+ * The geode a block of it (`seed`) belongs to, or null when it's none. `own`:
+ * its mine's cells, which are no part of it. `turn`: a turn for everything
+ * else. Pure over `nameAt` (null: not loaded).
+ */
+export async function geodeAt(seed: Pos, own: Set<string>, nameAt: NameAt, turn: () => Promise<void> = async () => {}): Promise<Geode | null> {
+  const start = at(seed);
+  if (!PART.test(nameAt(start) ?? "")) return null;
+  const seen = new Set<string>([start.toString()]);
+  const blocks = [start];
+  for (let i = 0; i < blocks.length && blocks.length < MOST_PARTS; i++) {
+    if (i % 200 === 0) await turn();
+    const p = blocks[i]!;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+      const q = p.offset(dx, dy, dz);
+      if (seen.has(q.toString()) || Math.max(Math.abs(q.x - start.x), Math.abs(q.y - start.y), Math.abs(q.z - start.z)) > ACROSS) continue;
+      seen.add(q.toString());
+      if (PART.test(nameAt(q) ?? "")) blocks.push(q);
+    }
+  }
+  const amethyst = blocks.filter((p) => /amethyst/.test(nameAt(p) ?? ""));
+  if (amethyst.length < LEAST_AMETHYST) return null;
+  const mean = (of: (p: Vec3) => number): number => Math.round(amethyst.reduce((n, p) => n + of(p), 0) / amethyst.length);
+  return { blocks, middle: new Vec3(mean((p) => p.x), mean((p) => p.y), mean((p) => p.z)), inside: await openInside(amethyst, own, nameAt, turn) };
+}
+
+/** All the open space joined to the amethyst; null when it isn't closed and dry. */
+async function openInside(amethyst: Vec3[], own: Set<string>, nameAt: NameAt, turn: () => Promise<void>): Promise<Set<string> | null> {
+  const inside = new Set<string>();
+  const todo: Vec3[] = [];
+  const look = (p: Vec3): boolean => {
+    const k = p.toString();
+    if (inside.has(k) || own.has(k)) return true;
+    const name = nameAt(p);
+    if (name === null || LIQUID.test(name)) return false;
+    if (isOpen(name)) {
+      inside.add(k);
+      todo.push(p);
+    }
+    return true;
+  };
+  for (const p of amethyst) if (!beside(p).every(look)) return null;
+  for (let i = 0; i < todo.length; i++) {
+    if (i % 200 === 0) await turn();
+    if (inside.size > MOST_OPEN || !beside(todo[i]!).every(look)) return null;
+  }
+  return inside.size > 0 ? inside : null;
+}
+
+/**
+ * The straight way into it: from a cell of its own tunnels (`from`), `length`
+ * blocks along `way`, to where it comes out inside (`to`).
+ */
+export type WayIn = { from: Vec3; way: Vec3; length: number; to: Vec3 };
+
+/** The cells of the way in, two high, from its tunnel on. */
+export const wayCells = (w: WayIn): Vec3[] => Array.from({ length: w.length }, (_, i) => w.from.plus(w.way.scaled(i + 1))).flatMap((c) => [c.offset(0, 1, 0), c]);
+
+/**
+ * The shortest way in from its own tunnels, or null: two high, over solid
+ * floor, through nothing but what `mayDig` allows, with no water or lava by
+ * it and nothing that would fall in. Pure over `nameAt`.
+ */
+export function wayInto(g: Geode, own: Set<string>, nameAt: NameAt, mayDig: (p: Vec3) => boolean): WayIn | null {
+  const { inside } = g;
+  if (!inside) return null;
+  const name = (p: Vec3): string => nameAt(p) ?? "";
+  const solid = (p: Vec3): boolean => nameAt(p) !== null && !isOpen(name(p)) && !LIQUID.test(name(p));
+  // Both cells of a column of the way: dug or open already, over solid floor
+  const passes = (c: Vec3): boolean =>
+    solid(c.offset(0, -1, 0)) && !own.has(c.offset(0, -1, 0).toString()) && !FALLS.test(name(c.offset(0, 2, 0))) &&
+    [c, c.offset(0, 1, 0)].every((p) => !own.has(p.toString()) && (inside.has(p.toString()) ? !CRYSTAL.test(name(p)) : mayDig(p)) && beside(p).every((q) => nameAt(q) !== null && !LIQUID.test(name(q))));
+  const standsIn = (c: Vec3): boolean => [c, c.offset(0, 1, 0)].every((p) => inside.has(p.toString()) && AIR.test(name(p)));
+  // (one column at least, to be closed off again)
+  const reach = (from: Vec3, way: Vec3): WayIn | null => {
+    for (let length = 1; length <= WAY_IN; length++) {
+      if (!passes(from.plus(way.scaled(length)))) return null;
+      const out = from.plus(way.scaled(length + 1));
+      if (!standsIn(out)) continue;
+      for (let drop = 0; drop <= DROP_IN; drop++) {
+        const to = out.offset(0, -drop, 0);
+        if (!standsIn(to)) return null;
+        if (solid(to.offset(0, -1, 0))) return { from, way, length, to };
+      }
+      return null;
+    }
+    return null;
+  };
+  let best: WayIn | null = null;
+  for (const b of nearGeode(g, own)) {
+    if (!own.has(b.offset(0, 1, 0).toString()) || !solid(b.offset(0, -1, 0)) || own.has(b.offset(0, -1, 0).toString())) continue;
+    for (const way of WAYS) {
+      const w = reach(b, way);
+      if (w && (!best || w.length < best.length)) best = w;
+    }
+  }
+  return best;
+}
+
+/** Its own cells near the geode. */
+function nearGeode(g: Geode, own: Set<string>): Vec3[] {
+  const out: Vec3[] = [];
+  const far = ACROSS / 2 + WAY_IN;
+  for (let x = -far; x <= far; x++) for (let y = -far; y <= far; y++) for (let z = -far; z <= far; z++) {
+    const c = g.middle.offset(x, y, z);
+    if (own.has(c.toString())) out.push(c);
+  }
+  return out;
+}
+
+/**
+ * True for a block it may take: nothing round it but the geode's inside
+ * (`inside`) and what's solid, no tunnel of its own behind it, no torch on it
+ * and nothing that would fall. Pure over `nameAt`.
+ */
+export function safeToTake(p: Vec3, inside: Set<string>, own: Set<string>, nameAt: NameAt): boolean {
+  if (FALLS.test(nameAt(p.offset(0, 1, 0)) ?? "")) return false;
+  return beside(p).every((q) => {
+    const name = nameAt(q);
+    if (name === null || own.has(q.toString()) || LIQUID.test(name) || /torch$/.test(name)) return false;
+    return !isOpen(name) || inside.has(q.toString());
+  });
+}
+
+// --- What it knows ---------------------------------------------------------------------
+
+const nameHere: NameAt = (p) => bot.blockAt(at(p))?.name ?? null;
+const known = (): Known[] => getMemory().geodes ?? [];
+const isIt = (k: Known, p: Pos): boolean => Math.max(Math.abs(k.x - p.x), Math.abs(k.y - p.y), Math.abs(k.z - p.z)) <= SAME;
+const note = (geode: Known, part: Partial<Known>): Promise<void> => updateMemory({ geodes: known().map((k) => (k.x === geode.x && k.y === geode.y && k.z === geode.z ? { ...k, ...part } : k)) });
+
+const carried = (name: string): number => bot.inventory.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
+/** How many more of a block it wants: up to what it keeps, all its chests and its bag counted. */
+const wanted = (name: string): number => (TAKES.some((t) => t === name) ? Math.max(0, (stockLimit(name) ?? 0) - storedOwn(name) - carried(name)) : 0);
+const wantedInAll = (): number => TAKES.reduce((n, name) => n + wanted(name), 0);
+
+/** How many blocks it's short of that a geode it knows may have (its chore). From memory: the same wherever it stands. */
+export const geodeBlocksLeft = (): number => (known().some((k) => !k.done) ? wantedInAll() : 0);
+
+/** The chore: to the first geode that may have some, and home with them. */
+export async function geodeChore(): Promise<ActionResult> {
+  const next = known().find((k) => !k.done && k.off !== gameDay());
+  if (!next) return fail("not_found", "there's no geode I can get into today");
+  return (await import("./mine")).tripToGeode(next.level);
+}
+
+/** The geodes its own tunnels have laid bare, written down. */
+export async function lookForGeodes(): Promise<void> {
+  const rec = mineRecord();
+  if (!rec || !bot.entity) return;
+  const own = ownCells(rec);
+  const found = await findStates(bot.entity.position, LOOK_CHUNKS, statesOf(["smooth_basalt", "amethyst_block"]), () => !isCommandCancelled(), -Infinity, rec.start.y);
+  for (const { at: p } of found ?? []) {
+    if (isCommandCancelled()) return;
+    if (known().some((k) => isIt(k, p)) || !beside(p).some((q) => own.has(q.toString()))) continue;
+    const g = await geodeAt(p, own, nameHere, breathe);
+    const level = floorAtHeight(rec, p.y);
+    if (!g || level === null || known().some((k) => isIt(k, g.middle))) continue;
+    await updateMemory({ geodes: [...known(), { x: g.middle.x, y: g.middle.y, z: g.middle.z, level }] });
+    report(`There's an amethyst geode by my mine's ${floorName(level)}, at ${g.middle.x}, ${g.middle.y}, ${g.middle.z}.`);
+  }
+}
+
+// --- A visit -----------------------------------------------------------------------------
+
+/**
+ * Into a geode by this floor for what it wants of it, and out again, closed
+ * off behind it. Null when there's none to go to now; a failure when it
+ * couldn't be closed off.
+ */
+export async function visitGeode(level: number): Promise<ActionResult | null> {
+  const geode = known().find((k) => k.level === level && !k.done && k.off !== gameDay());
+  const rec = mineRecord();
+  if (!geode || !rec || wantedInAll() === 0 || bagNearlyFull() || bot.health < FIT || carried("torch") < TORCHES) return null;
+  const own = ownCells(rec);
+  const seed = rareNear(geode, SAME, statesOf(SHELL_NAMES)).find((p) => /amethyst/.test(nameHere(p) ?? ""));
+  if (!seed) {
+    // (out of sight from here, or none of its amethyst is left)
+    if (nameHere(geode) !== null) await note(geode, { done: true });
+    return null;
+  }
+  const g = await geodeAt(seed, own, nameHere, breathe);
+  if (!g) {
+    await note(geode, { done: true });
+    return null;
+  }
+  const plugs = new Set([...rec.cavePlugs, ...rec.seals].map((p) => at(p).toString()));
+  const mayDig = (p: Vec3): boolean => {
+    const name = nameHere(p) ?? "";
+    return protectedBy(p) === null && !forbiddenAt(p) && name !== "budding_amethyst" && (isNatural(name) || (plugs.has(p.toString()) && /^(cobblestone|cobbled_deepslate|dirt)$/.test(name)));
+  };
+  const way = wayInto(g, own, nameHere, mayDig);
+  if (!g.inside || !way) {
+    console.log(`Geode at ${g.middle}: ${g.inside ? "no straight way into it from my tunnels" : "open to a cave, or water or lava by it"}; leaving it alone today.`);
+    await note(geode, { off: gameDay() });
+    return null;
+  }
+  report(`Into the geode by my ${floorName(level)} for ${TAKES.filter((t) => wanted(t) > 0).map((t) => t.replace("_block", "")).join(" and ")}, for my houses.`);
+  return onErrand(() => visit(geode, g, g.inside!, way, own));
+}
+
+async function visit(geode: Known, g: Geode, inside: Set<string>, way: WayIn, own: Set<string>): Promise<ActionResult> {
+  const had = new Map(TAKES.map((t) => [t as string, carried(t)]));
+  const there = await backTo(way.from);
+  if (!there.ok) {
+    if (!wasStopped(there)) await note(geode, { off: gameDay() });
+    return wasStopped(there) ? there : ok();
+  }
+  const cells = wayCells(way);
+  let all: boolean | null = null;
+  if (await openWay(way, cells)) {
+    for (const c of cells) inside.add(c.toString());
+    all = await take(g, inside, own, way);
+    if (!isCommandCancelled()) {
+      await takeDownScaffolding(false);
+      await pickupNearbyItems(bot, 6);
+    }
+  } else if (!isCommandCancelled()) await note(geode, { off: gameDay() });
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  const closed = await closeWay(way, cells);
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  const got = [...had].map(([name, n]) => `${carried(name) - n} ${name.replace(/_/g, " ")}`).join(", ");
+  console.log(`Geode at ${g.middle}: got ${got}; ${closed ? "closed off again" : "NOT closed off"}${all ? ", and that's all I can get now" : ""}.`);
+  // (with all it wants, there may be more for later)
+  if (all && wantedInAll() > 0) await note(geode, { done: true });
+  if (!closed) {
+    await note(geode, { off: gameDay() });
+    return fail("not_ready", "the way into the geode by my mine is still open, and I couldn't close it off yet");
+  }
+  chatter(`Out of the geode with ${got}.`, "mining");
+  return ok();
+}
+
+/** Only along the way in and inside the geode: nothing dug, and built only a little way up. */
+const inThere = <T>(inside: Set<string>, way: WayIn, fn: () => Promise<T>): Promise<T> =>
+  diggingOnly(() => false, () => placingOnly((p) => p.y <= way.from.y + CLIMB && inside.has(at(p).toString()), fn));
+
+/** The way in dug, and in by it. */
+async function openWay(way: WayIn, cells: Vec3[]): Promise<boolean> {
+  for (const c of cells) {
+    if (isCommandCancelled()) return false;
+    const name = nameHere(c);
+    if (name === null) return false;
+    if (isOpen(name)) continue;
+    if (!withinReach(c)) {
+      const near = c.minus(way.way.scaled(2));
+      if (!(await goTo(new pf.goals.GoalBlock(near.x, way.from.y, near.z), { timeoutMs: WALK_MS })).ok) return false;
+    }
+    if (!(await breakBlockAtResult(c.x, c.y, c.z)).ok) return false;
+  }
+  return (await diggingOnly(() => false, () => goTo(new pf.goals.GoalBlock(way.to.x, way.to.y, way.to.z), { timeoutMs: WALK_MS }))).ok;
+}
+
+/** A torch on a wall beside it, if there's none near. */
+async function lightHere(): Promise<void> {
+  const feet = bot.entity.position.floored();
+  if (carried("torch") > 0 && rareNear(feet, TORCH_GAP, statesOf(["torch", "wall_torch"])).length === 0) await placeWallTorch(feet);
+}
+
+/** Takes what it wants that it can get at. True when there's no more to get now; false when something else ended it. */
+async function take(g: Geode, inside: Set<string>, own: Set<string>, way: WayIn): Promise<boolean> {
+  const until = Date.now() + VISIT_MS;
+  const goOn = (): boolean => !isCommandCancelled() && bot.health >= LEAVE_UNDER && !bagNearlyFull() && Date.now() < until;
+  const left = new Set<string>(); // taken, or not to be had
+  const far = (p: Vec3): number => p.distanceTo(bot.entity.position);
+  const wants = (p: Vec3): boolean => !left.has(p.toString()) && wanted(nameHere(p) ?? "") > 0 && safeToTake(p, inside, own, nameHere);
+  // Never the block it stands on, nor the floor of its way out
+  const floor = new Set([way.to, ...wayCells(way)].map((c) => c.offset(0, -1, 0).toString()));
+  const under = (p: Vec3): boolean => floor.has(p.toString()) || (p.y < Math.floor(bot.entity.position.y) && Math.hypot(p.x + 0.5 - bot.entity.position.x, p.z + 0.5 - bot.entity.position.z) < 0.8);
+  const byNearest = (): Vec3[] => g.blocks.filter((p) => !left.has(p.toString())).sort((a, b) => far(a) - far(b));
+  const inReach = (): Vec3 | undefined =>
+    byNearest().find((p) => {
+      const block = withinReach(p) ? bot.blockAt(p) : null;
+      return block !== null && !under(p) && wants(p) && reachableFromHere(block);
+    });
+  await lightHere();
+  let fails = 0;
+  let since = 0;
+  while (goOn() && wantedInAll() > 0) {
+    const here = inReach();
+    if (here) {
+      const broken = await breakBlockAtResult(here.x, here.y, here.z);
+      if (wasStopped(broken)) return false;
+      left.add(here.toString());
+      if (broken.ok) {
+        inside.add(here.toString());
+        fails = 0;
+        if (++since >= PICK_UP_EVERY) {
+          since = 0;
+          await inThere(inside, way, () => pickupNearbyItems(bot, 5));
+          await lightHere();
+        }
+      }
+      continue;
+    }
+    const next = fails < MOST_FAILS ? byNearest().find((p) => !floor.has(p.toString()) && wants(p) && beside(p).some((q) => inside.has(q.toString()))) : undefined;
+    if (!next) return goOn();
+    const walked = await inThere(inside, way, () => goTo(new pf.goals.GoalNear(next.x, next.y, next.z, 2), { timeoutMs: WALK_MS }));
+    if (wasStopped(walked)) return false;
+    if (!inReach()) {
+      left.add(next.toString());
+      fails++;
+    }
+    await breathe();
+  }
+  return goOn();
+}
+
+/** Back out by the way in, and it's closed off from its tunnel. True when it is. */
+async function closeWay(way: WayIn, cells: Vec3[]): Promise<boolean> {
+  const door = cells.slice(0, 2);
+  const shut = (): boolean => door.every((c) => !isOpen(nameHere(c) ?? "air"));
+  for (let go = 0; go < CLOSE_TRIES && !isCommandCancelled() && !shut(); go++) {
+    const out = await goTo(new pf.goals.GoalBlock(way.from.x, way.from.y, way.from.z));
+    if (!out.ok && !(await backTo(way.from)).ok) continue;
+    const rec = mineRecord();
+    const own = rec ? ownCells(rec) : new Set<string>();
+    const put: Pos[] = [];
+    for (const c of [...door].reverse()) {
+      if (isCommandCancelled()) return false;
+      if (isOpen(nameHere(c) ?? "air") && (await ensureBlock(c, (p) => own.has(p.toString()), ["cobblestone", "cobbled_deepslate", "dirt"]))) put.push({ x: c.x, y: c.y, z: c.z });
+    }
+    if (put.length > 0) await patchMine((now) => ({ cavePlugs: [...now.cavePlugs.filter((p) => !put.some((q) => q.x === p.x && q.y === p.y && q.z === p.z)), ...put] }));
+  }
+  // And anything else of its tunnel open there (a hole over the way in)
+  if (shut() && !isCommandCancelled()) await sealTunnelCaves((c) => c.distanceTo(way.from) <= 3);
+  return shut();
+}

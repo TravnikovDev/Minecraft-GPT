@@ -38,7 +38,7 @@ export const key = (p: P3): string => `${p.x},${p.y},${p.z}`;
 
 // Full blocks it can make or dig (none that falls, burns down the rest or weathers)
 const CUBE =
-  /^([a-z_]+_planks|cobblestone|cobbled_deepslate|stone|smooth_stone|(chiseled_)?stone_bricks|(polished_)?(andesite|diorite|granite)|tuff|dirt|polished_deepslate|deepslate_(bricks|tiles)|chiseled_deepslate|bricks|glass|(cut_|smooth_|chiseled_)?sandstone|[a-z_]+_wool)$/;
+  /^([a-z_]+_planks|cobblestone|cobbled_deepslate|stone|smooth_stone|(chiseled_)?stone_bricks|(polished_)?(andesite|diorite|granite)|tuff|calcite|smooth_basalt|amethyst_block|dirt|polished_deepslate|deepslate_(bricks|tiles)|chiseled_deepslate|bricks|glass|(cut_|smooth_|chiseled_)?sandstone|[a-z_]+_wool)$/;
 const WOOD = "(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry)";
 const KINDS: Array<[RegExp, Kind]> = [
   [new RegExp(`^${WOOD}_log$`), "pillar"],

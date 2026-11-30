@@ -163,6 +163,12 @@ export const MemorySchema = z.object({
   oreSeen: z
     .array(z.object({ x: z.number(), y: z.number(), z: z.number(), ores: z.record(z.string(), z.number()), missed: z.number().optional() }))
     .optional(),
+  // Geodes it has met by its mine (skills/geode): the middle of each, the floor
+  // it's by, the game day it couldn't get in or had to leave it alone, and
+  // whether it has had what it can get of it
+  geodes: z
+    .array(z.object({ x: z.number(), y: z.number(), z: z.number(), level: z.number(), off: z.number().optional(), done: z.boolean().optional() }))
+    .optional(),
   // Its trips for ore outside (skills/oreTrip): since when it's out on one, how
   // often that was given up, the game day of the last one, the first one for
   // the next, the poor ones in a row, how far round it looks next (ring,
