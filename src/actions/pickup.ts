@@ -537,7 +537,9 @@ export async function pickupNearbyItems(_bot: Bot, distance = 8): Promise<boolea
  */
 export async function pickupInTunnel({ distance = 4, next = null }: { distance?: number; next?: Vec3 | null } = {}): Promise<void> {
   // (only those close enough to be picked up at all: the way to one far off isn't searched)
+  // (a drop still in the air counts by where it lands)
+  const landing = (e: Entity): Cell => ({ x: e.position.x, y: Math.min(e.position.y, groundUnder(e.position).y + 1), z: e.position.z });
   await collectDrops(distance, {
-    leave: (e) => (next !== null && handedOver(next, e.position)) || (e.position.distanceTo(bot.entity.position) <= distance && longWayRound(e)),
+    leave: (e) => (next !== null && handedOver(next, landing(e))) || (e.position.distanceTo(bot.entity.position) <= distance && longWayRound(e)),
   });
 }
