@@ -36,6 +36,7 @@ import { darkRound, lightRound, torchesRound } from "./lights";
 import { goHome, moveInto, resetHome, toMoveInto } from "./home";
 import { myHouse } from "./myHouse";
 import { litBy, renewed } from "./renew";
+import { makeSpace, SPACE } from "./space";
 import { knownToGame, wholeOf, type Whole } from "./whole";
 
 export { wholeOf, withSwaps } from "./whole";
@@ -175,6 +176,7 @@ export function resetBuilding(lookAfter = LOOK_EVERY_MS): void {
   tooMany = 0;
   hauledFor = -1;
   noDepotUntil = 0;
+  nextSpaceAt = 0;
   useDepot([]);
   resetHome();
   nextLookAt = nextLightAt = Date.now() + lookAfter;
@@ -445,6 +447,37 @@ async function lightHouse(p: Place): Promise<void> {
   nextLightAt = Math.max(nextLightAt, Date.now() + LOOK_EVERY_MS);
 }
 
+// --- Room round it -----------------------------------------------------------------------
+
+// Once it couldn't go on with one, the next try is this much later
+const NO_SPACE_MS = 10 * 60_000;
+let nextSpaceAt = 0;
+
+/** A finished house that hasn't been given its room yet (once each: what's put there later stays). */
+const houseToClear = (): Place | null =>
+  Date.now() < nextSpaceAt ? null : (getPlaces("house").find((p) => p.dimension === currentDimension() && p.details?.["spaced"] !== true) ?? null);
+
+async function clearRound(p: Place): Promise<void> {
+  const whole = wholeOf(plansOf(p.details));
+  if (!whole) return void (nextSpaceAt = Infinity);
+  const until = Date.now() + SHIFT_MS;
+  const goOn = (): boolean => !isCommandCancelled() && Date.now() < until;
+  const site = { x: p.x, y: p.y, z: p.z };
+  await (await import("../skills/mine")).upFromTheMine();
+  if (!goOn()) return;
+  const { width, depth, height } = whole.house;
+  const did = await makeSpace({ ...site, width, depth, height }, goOn, () => goToHouse(site, whole.house));
+  if (isCommandCancelled()) return;
+  if (!did) return void (nextSpaceAt = Date.now() + NO_SPACE_MS);
+  // (its torches stood on what was dug away)
+  nextLightAt = 0;
+  // Done, or as far as it can be: the rest doesn't go
+  if (did.left > 0 && did.moved > 0) return;
+  // (in its place among the others: the last house is the one it moves into)
+  await updateMemory({ places: getPlaces().map((q) => (q.kind === "house" && q.dimension === p.dimension && atSite(q) === atSite(site) ? { ...q, details: { ...q.details, spaced: true } } : q)) });
+  report(did.left === 0 ? `There are ${SPACE} clear blocks all round "${p.name ?? "my house"}" now.` : `I cleared round "${p.name ?? "my house"}" as far as I could; ${did.left} blocks wouldn't go.`);
+}
+
 // --- Bringing its home up to date ---------------------------------------------------------
 
 /** Its home, if it's from before houses were furnished by a plan of their own and it has one to go by, or may ask for it. */
@@ -556,6 +589,8 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
       }
       await shift();
     }, goOn);
+  const tight = houseToClear();
+  if (tight) return task(`clearing ${SPACE} blocks round ${tight.name ?? "my house"}`, () => clearRound(tight), goOn);
   const old = houseToRenew();
   if (old?.details?.["renewal"]) return task(`renewing ${old.name ?? "my house"}`, () => startRenewing(old), goOn);
   if (old) return task(`planning new furniture for ${old.name ?? "my house"}`, () => planRenewal(old), goOn);

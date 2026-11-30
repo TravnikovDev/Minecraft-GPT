@@ -266,7 +266,7 @@ function roomUnder(p: Vec3): number | null {
 }
 
 /** Walks to where it can reach `target` (and `near`, what it clicks on), standing no lower than `low` and not in `clear`. */
-async function within(low: number, target: Vec3, near: Vec3 = target, clear: Vec3[] = []): Promise<ActionResult> {
+export async function within(low: number, target: Vec3, near: Vec3 = target, clear: Vec3[] = []): Promise<ActionResult> {
   const goal = new WithinReach(target, near, clear, low);
   // (where it stands now may do; its body has some width)
   if (goal.isEnd(bot.entity.position.floored()) && !clear.some((c) => bodyIn(c))) return ok();
@@ -279,7 +279,7 @@ function bodyIn(c: Vec3): boolean {
 }
 
 /** Breaks the block at `p` from within reach, standing no lower than `low`; fine when it's gone already. */
-async function clearAt(p: Vec3, low: number): Promise<ActionResult> {
+export async function clearAt(p: Vec3, low: number): Promise<ActionResult> {
   const b = knownBlock(p);
   if (!b || isAir(b) || /^(water|lava)$/.test(b.name)) return ok();
   const there = await within(low, p);
