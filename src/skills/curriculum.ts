@@ -35,7 +35,8 @@ import { keepNear } from "../actions/goToKnown";
 import { buildShelter, enterShelter, leaveShelter, shelterIntact } from "../actions/building";
 import { clearDemotions } from "./acquire";
 import { BUILD_PREFIX, buildingFirst, buildingTask, resetBuilding } from "../building/project";
-import { CHORE_PREFIX, choreTurn, lookAtChores, resetChoreLooks } from "./choreTurns";
+import { basicsFine, CHORE_PREFIX, choreTurn, lookAtChores, resetChoreLooks } from "./choreTurns";
+import { plantingTask, resetGrove } from "./grove";
 import { attackedTonight, daylight, workingTime } from "../core/daylight";
 
 // A milestone that failed waits a little (10 minutes left it idle in a field)
@@ -509,6 +510,12 @@ export async function considerNextStep(): Promise<void> {
     propose(storeTask());
     return;
   }
+  // Its saplings, planted near its home
+  const planting = !isNight() && basicsFine() ? plantingTask() : null;
+  if (planting) {
+    propose(planting);
+    return;
+  }
   // A chore that has waited days for its turn goes before the plan's next
   // step, or between two plans (skills/choreTurns)
   if (!isNight() && (await choreProposed())) return;
@@ -771,6 +778,7 @@ export function progressReport(): string {
 /** A new connection: blocked milestones get another chance. */
 export function resetCurriculum(): void {
   resetChoreLooks();
+  resetGrove();
   resetBuilding();
   builtLast = false;
   nightWorkFrom = null;
