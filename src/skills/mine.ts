@@ -15,6 +15,7 @@ import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { byOwnPassage, diggingOnly, inOwnPassage, isNatural, protectCells, setNoDig, setOwnPassages, whileGathering } from "../core/movements";
 import { goTo, withinReach } from "../core/primitives";
+import { breathe } from "../core/chunks";
 import { plannedInMine, setKeptOpen } from "../core/keptOpen";
 import { pathing } from "../core/plugins";
 import { ActionError, describeFailure, explain, fail, isMineTrouble, ok, wasStopped, type ActionResult } from "../core/result";
@@ -97,14 +98,18 @@ export function armAfterStretch(a: Arm, dug: number, blocked: boolean): Arm {
   return { ...a, dug, blocked, pokedTo: a.pokedTo ?? a.dug, pokesLeft: dug };
 }
 
-// What its tunnels took for something built, and stopped at: a geode's blocks
+// What its tunnels took for something built, and stopped at: a geode's
+// blocks, and rock with a silverfish in it. A pokehole that ended at that has
+// only a few blocks to go: not worth going back for
 const TAKEN_FOR_BUILT = /^(smooth_basalt|amethyst_block)$/;
+const INFESTED = /^infested_(stone|deepslate)$/;
 // Open columns past a sleeve's end (dug since) it looks on over
 const OPEN_PAST_END = 3;
 
 /**
  * A sleeve to go back to, as it's to be dug now: it, or pokeholes of it,
- * ended at a geode's blocks, which its tunnels took for something built.
+ * ended at a geode's blocks, or it ended at infested rock, which its tunnels
+ * took for something built.
  * Once for each sleeve; null with nothing to do again. `poke`: how long each
  * pokehole was dug. Pure over `nameAt`.
  */
@@ -118,7 +123,7 @@ export function armToDoAgain(a: Arm, base: Vec3, way: DirectionType, poke: (k: n
     let k = a.dug + 1;
     const at = (): string[] => column(base.plus(STEP[way].scaled(k)), SLEEVE_HEIGHT);
     while (k <= a.dug + OPEN_PAST_END && isOpen(at())) k++;
-    on = meets(at());
+    on = meets(at()) || at().some((n) => INFESTED.test(n));
   }
   // Its first pokehole that ended at one: from there on they're all gone over
   // (those dug already cost next to nothing)
@@ -1172,8 +1177,17 @@ export function mineGroundBand(open: Array<{ x: number; y: number; z: number }>,
   return cells;
 }
 
-/** The stairs' protected cells (floors, roofs, side walls but the hubs') and walking cells (each step's open space). Pure. */
+// Asked for all the time, and it goes over all its tunnels: kept until the mine changes
+let stairCells: { of: string; cells: { keep: Vec3[]; walk: Vec3[] } } | null = null;
+
+/** The stairs' protected cells (floors, roofs, side walls but the hubs') and walking cells (each step's open space). */
 export function mineStairCells(start: Pos, dir: DirectionType, stairs: number, level: number, turns: Turn[] = [], sideFrom = 0): { keep: Vec3[]; walk: Vec3[] } {
+  const of = JSON.stringify([start.x, start.y, start.z, dir, stairs, level, turns, sideFrom, firstFloorAt]);
+  if (stairCells?.of !== of) stairCells = { of, cells: stairCellsOf(start, dir, stairs, level, turns, sideFrom) };
+  return { keep: [...stairCells.cells.keep], walk: [...stairCells.cells.walk] };
+}
+
+function stairCellsOf(start: Pos, dir: DirectionType, stairs: number, level: number, turns: Turn[], sideFrom: number): { keep: Vec3[]; walk: Vec3[] } {
   const keep: Vec3[] = [];
   const walk: Vec3[] = [];
   const tunnels = hubTunnelCells(start, dir, stairs, level, turns, sideFrom);
@@ -1477,7 +1491,9 @@ export async function sealMineFromOutside(): Promise<void> {
   // from, and nothing that may be a sleeve there is a way in)
   const unknown = unknownFloorCells(rec);
   const unknownKeys = new Set(unknown.map((c) => c.toString()));
+  await breathe();
   const near = open.filter((c) => openDryNear(c) && !unknownKeys.has(c.toString()));
+  await breathe();
   // A canyon or a hole to the sky is close by: a cave that reaches the
   // surface only far off is a cave, left open (owner: caverns stay open; the
   // wide search had it walking about caves and getting stuck sealing them)
@@ -2704,6 +2720,7 @@ async function mineExposedOresNow(): Promise<number> {
   for (let pass = 0; pass < 3 && !isCommandCancelled(); pass++) {
     const open = dugFloorCells();
     const openSet = new Set(open.map((c) => c.toString()));
+    await breathe();
     const ores = exposedOres(open, (p) => bot.blockAt(p)?.name ?? null).sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position));
     if (ores.length === 0) break;
     let got = 0;
@@ -2846,17 +2863,13 @@ export async function lookAfterFloors(): Promise<void> {
   }
   await doRepairs();
   if (isCommandCancelled()) return;
-  await recheckCavePlugs();
-  if (isCommandCancelled()) return;
-  await sealTunnelCaves();
-  if (isCommandCancelled()) return;
-  await sealMineFromOutside();
-  if (isCommandCancelled()) return;
-  await sealSprings();
-  if (isCommandCancelled()) return;
-  await clearLeftovers();
-  if (isCommandCancelled()) return;
-  await mineExposedOres();
+  // (each goes over all its tunnels: everything else gets a turn in between,
+  // or one after the other they held it all up for seconds)
+  for (const look of [recheckCavePlugs, sealTunnelCaves, sealMineFromOutside, sealSprings, clearLeftovers, mineExposedOres]) {
+    await breathe();
+    if (isCommandCancelled()) return;
+    await look();
+  }
 }
 
 /** Open sky straight over a cell (up to 40 blocks; leaves count as sky, a tree's). */
@@ -3304,7 +3317,7 @@ export async function patchMine(change: (now: MineRecord) => Partial<Omit<MineRe
   await saveMine(start, direction, stairs, branches, bottom, { ...rest, floorsDug: { ...floorsAfter(now, rest.level), ...diff.floorsDug } });
 }
 
-/** Its sleeves that ended at a geode's blocks, to be gone back to (see armToDoAgain). */
+/** Its sleeves that ended at what they can be dug through, to be gone back to (see armToDoAgain). */
 async function lookForWorkAgain(): Promise<void> {
   const rec = mineRecord();
   if (!rec || !bot.entity) return;
@@ -3314,7 +3327,7 @@ async function lookForWorkAgain(): Promise<void> {
     for (const arm of ARMS) {
       const again = armToDoAgain(armsAt(rec, level)[arm], sleeveBase(hub, arrive, arm), armDirection(arm, arrive), (k, sd) => pokeDug(rec, level, arm, k, sd), (p) => bot.blockAt(p)?.name ?? null);
       if (!again) continue;
-      console.log(`Mine: the ${floorName(level)}'s ${arm} tunnel (${again.dug} blocks) ended at a geode; going back to it.`);
+      console.log(`Mine: the ${floorName(level)}'s ${arm} tunnel (${again.dug} blocks) ended at blocks it can be dug through; going back to it.`);
       await patchArm(arm, () => again, level);
     }
   }
@@ -5045,6 +5058,7 @@ async function mineOresInSight(wants: OreWant[]): Promise<void> {
     for (const item of STRIP_ORES) {
       if (isCommandCancelled() || bagNearlyFull()) return;
       if (oreCapped(item)) continue; // plenty of it (owner: copper past 32)
+      await breathe();
       await collectBlock(item, VEIN_MAX, ORE_REACH, { seenOnly: true, ...job });
     }
   });
