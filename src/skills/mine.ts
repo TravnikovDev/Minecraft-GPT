@@ -3895,6 +3895,12 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
     const cant = await out();
     if (cant) return cant;
   }
+  // The best it can have first, before it goes down (never from under ground)
+  if ((minePlace(bot.entity.position)?.where ?? "out") === "out") {
+    const { bestPickaxesForTrip } = await import("./milestones");
+    await bestPickaxesForTrip(SPARE_PICKAXES);
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+  }
   // Spares for the trip (owner: craft them in bulk, 3 in the bag; one stone
   // pickaxe lasts about 3 minutes of tunnelling, and it walked to a table
   // for each new one)
