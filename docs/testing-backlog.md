@@ -546,3 +546,6 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Filling its bucket out in the open: from dry ground beside the water, never a field's water; for a field at most 8 blocks down (never down into a ravine)
 - [ ] In the water with a creeper on its way: it swims off once (about 5 seconds), then goes on past it; one within reach is hit, and one that hisses is swum away from. It never goes back and forth
 - [ ] No trees within 64 blocks of its home: cutting wood, it says "Trees: some at ..., N blocks off" or goes on round its home ("Trees: none in view; on to ..."), cuts there, and next time goes to where it found them first. With none anywhere it gives up at once instead of wandering about
+- [ ] Backing off from a skeleton (or any mob that follows): it keeps running as the mob comes after it, and never stands still within its shooting range. With several mobs it runs from the nearest, changing only for one at least 2 blocks nearer
+- [ ] At night, not badly hurt, it only goes after a creeper within 12 blocks; under 10 health it runs from one within 16
+- [ ] No tree within the distance asked for (a boat for a long trip: 32 blocks): it goes on without, no wandering about for wood

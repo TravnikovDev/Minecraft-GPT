@@ -10,6 +10,7 @@
 
 import type { Entity } from "prismarine-entity";
 import pf from "mineflayer-pathfinder";
+import type { Vec3 } from "vec3";
 import { bot, onConnectionEnd } from "../core/body";
 import { report } from "../core/narrator";
 import { equipItem, hitEntity, lookAt } from "../core/primitives";
@@ -88,6 +89,13 @@ function rightOnMe(): Entity | null {
 let fleeing: Entity | null = null; // the mob it's running from
 let fleeStartedAt = 0;
 let lastRetreatNotice = 0;
+// Where that mob was when its way was set, and when. The way ends far enough
+// from there, not from the mob: once at its end it stood still while a
+// skeleton came after it and shot it
+let ranFrom: { at: Vec3; when: number } | null = null;
+const RUN_ON_MS = 1_000;
+// Runs on from the same mob until another is this much nearer
+const NEARER = 2;
 
 let target: Entity | null = null;
 // Mobs the bot gave up on (id -> until when), so it doesn't re-engage forever
@@ -201,7 +209,9 @@ function retreat(threat: Entity): void {
     setReflexActive("combat", true);
     takeOverBody();
   }
-  if (fleeing?.id !== threat.id) {
+  const followed = ranFrom !== null && !pathing.isMoving() && Date.now() - ranFrom.when >= RUN_ON_MS && threat.position.distanceTo(ranFrom.at) >= 1;
+  if (fleeing?.id !== threat.id || followed) {
+    ranFrom = { at: threat.position.clone(), when: Date.now() };
     pathing.setReflexGoal(new pf.goals.GoalInvert(new pf.goals.GoalFollow(threat, FLEE_DISTANCE)), true);
   }
   if (!fleeing) {
@@ -229,11 +239,13 @@ function nearestArcher(): Entity | null {
   return getPriorityTargets(ARCHER_RANGE).find((e) => isAlive(e) && ARCHERS.has(e.name ?? "") && canGetAt(e)) ?? null;
 }
 
-/** The nearest hostile mob within `range` (ignored ones too: they still hurt). */
-function nearestThreat(range: number): Entity | null {
+/** The hostile mobs within `range` (ignored ones too: they still hurt), nearest first. */
+function threatsWithin(range: number): Entity[] {
   // Running from a flyer is no use: it follows; going on (inside) is
   // Shut in, there's nowhere better to be: no running out into the night
-  return getPriorityTargets(range).find((e) => isAlive(e) && !FLYING.has(e.name ?? "") && canGetAt(e)) ?? null;
+  return getPriorityTargets(range)
+    .filter((e) => isAlive(e) && !FLYING.has(e.name ?? "") && canGetAt(e))
+    .sort((a, b) => distanceTo(a) - distanceTo(b));
 }
 
 function tick(): void {
@@ -254,7 +266,9 @@ function tick(): void {
 
   // Running from a fight it was losing
   if (fleeing) {
-    const threat = nearestThreat(FLEE_DISTANCE);
+    const threats = threatsWithin(FLEE_DISTANCE);
+    const nearest = threats[0];
+    const threat = threats.find((e) => e.id === fleeing!.id && distanceTo(e) < distanceTo(nearest!) + NEARER) ?? nearest;
     if (!threat || bot.health >= SAFE_HEALTH) return stopRetreat(threat ? "healed, fighting again if needed" : "got away");
     // An archer close by: at it, not away from it
     const archer = nearestArcher();
@@ -273,8 +287,8 @@ function tick(): void {
       return;
     }
     // A fast mob close by: no running from it
-    const fast = nearestThreat(FAST_CHARGE);
-    if (fast && isFast(fast) && chargeArcher(fast)) {
+    const fast = threatsWithin(FAST_CHARGE).find((e) => isFast(e) && chargeArcher(e));
+    if (fast) {
       stopRetreat(`fighting the ${fast.name} (it's faster than me)`);
       engage(fast);
       return;
@@ -283,7 +297,7 @@ function tick(): void {
     return;
   }
   if (bot.health <= RETREAT_HEALTH && Date.now() >= standUntil) {
-    const threat = nearestThreat(HIT_BACK_RANGE) ?? nearestArcher();
+    const threat = threatsWithin(HIT_BACK_RANGE)[0] ?? nearestArcher();
     if (threat && distanceTo(threat) > CORNERED_RANGE) {
       // Hurt, but an archer close by is charged: its arrows hit a back too
       // (and the fight below goes on); anything else, it backs off from

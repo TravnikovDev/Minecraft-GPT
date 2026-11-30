@@ -21,7 +21,8 @@ import { pathing } from "../core/plugins";
 const MAX_FAILED_ATTEMPTS = 5;
 // Never a trip for a few logs: at least what 2 or 3 medium trees give
 const LEAST_LOGS = 15;
-// Told to look this far or more, it goes further when there's no tree
+// Told to look this far or more, it goes further when there's no tree; told
+// to look less far, there's none to be had
 const FAR_LOOK = 64;
 // Rounds of a tree's logs that are still up
 const ROUNDS = 3;
@@ -116,7 +117,7 @@ export async function gatherWood(
       }
       if (!woodBlock) {
         console.log("No wood blocks found nearby.");
-        const found = maxDistance >= FAR_LOOK ? await further() : null;
+        const found = maxDistance >= FAR_LOOK ? await further() : "none";
         if (found === "there") continue;
         // (nowhere left to look: wandering about won't find any either)
         failedAttempts = found === "none" ? MAX_FAILED_ATTEMPTS : failedAttempts + 1;
