@@ -16,7 +16,7 @@ import { bot } from "./body";
 import { guarded } from "./guard";
 import { paceClicks } from "./pace";
 import { pathing, tools } from "./plugins";
-import { isCutOff, offTheLedge } from "./overGround";
+import { isCutOff, offTheLedge, wayOffTo } from "./overGround";
 import { avoidStep, byOwnPassage, isNatural, isProtected, liquidBehind, setWalledIn, walledIn } from "./movements";
 import { isAnyReflexActive } from "./reflexes";
 import { placeKey, recentFailure } from "./failures";
@@ -455,11 +455,19 @@ export async function goTo(goal: Goal, options: { timeoutMs?: number; climbedDow
   if (!result.ok && result.reason === "unreachable" && !options.climbedDown && bot.entity && onTree() && (await climbDownTree())) {
     return goTo(goal, { ...options, climbedDown: true });
   }
-  // No way, and cut off where it stands: a way dug off from there
+  // No way, and cut off where it stands: first to the open ground beyond,
+  // which it may dig its way to, then on as ever
   if (!result.ok && result.reason === "unreachable" && !options.offLedge && /no path/i.test(result.detail ?? "") && isCutOff()) {
-    console.log(`Cut off at ${bot.entity.position.floored()}: I can't walk away from here, so this walk may dig its way off.`);
     if (swimmingOn() !== null) await cutLedge();
-    return offTheLedge(() => goTo(goal, { ...options, offLedge: true }));
+    const beyond = wayOffTo();
+    console.log(`Cut off at ${bot.entity.position.floored()}: I can't walk away from here${beyond ? `; digging my way to ${beyond}` : ", and I see no open ground to get to"}.`);
+    if (!beyond) return result;
+    const off = await offTheLedge(() => goTo(new pf.goals.GoalBlock(beyond.x, beyond.y, beyond.z), { offLedge: true }));
+    if (!off.ok) {
+      console.log(`Couldn't get to ${beyond}: ${describeFailure(off)}.`);
+      return off;
+    }
+    return goTo(goal, { ...options, offLedge: true });
   }
   return result;
 }
