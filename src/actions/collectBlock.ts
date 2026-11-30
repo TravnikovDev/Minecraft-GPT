@@ -55,7 +55,7 @@ function chooseTarget(blocks: Block[], blockType: string, seenOnly = false): { b
 }
 
 /** True when it can mine `block` from where it stands: within reach, a face open, its eyes on it. */
-function reachableFromHere(block: Block): boolean {
+export function reachableFromHere(block: Block): boolean {
   if (!withinReach(block.position)) return false;
   // @ts-ignore - eyeHeight exists at runtime (mineflayer sets it) but is not in the Entity type
   const eyes = bot.entity.position.offset(0, bot.entity.eyeHeight ?? 1.62, 0);

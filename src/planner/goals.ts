@@ -19,6 +19,7 @@ import { enoughWheat, farmRipe, myFarms } from "../skills/farm";
 import { isGame, knownAnimals } from "../actions/hunting";
 import { smeltedFrom } from "../skills/techTree";
 import { oreCapped } from "../skills/oreCaps";
+import { LOGS_STORED, PLANKS_STORED, woodEnough, woodStored } from "../skills/woodStock";
 import { storedNear } from "../actions/storage";
 import { daylight } from "../core/daylight";
 import { needsDaylight, worksInTheMine } from "./names";
@@ -229,11 +230,15 @@ export const GOALS: Goal[] = [
   },
   {
     name: "gatherWood",
-    about: "chop trees for logs",
+    about: `chop trees for logs, until its chests hold ${LOGS_STORED} logs and ${PLANKS_STORED} planks`,
     args: z.object({ count: z.number().int().min(4).max(64) }),
     defaults: { count: 16 },
-    feasible: () => yes,
-    menu: () => "always possible (15 to 64 logs: whole trees, never just a few logs)",
+    feasible: () => (woodEnough() ? no(`my chests have all the wood I keep (${LOGS_STORED} logs and ${PLANKS_STORED} planks)`) : yes),
+    menu: () => {
+      const { logs, planks } = woodStored();
+      const stock = `my chests have ${logs} of ${LOGS_STORED} logs and ${planks} of ${PLANKS_STORED} planks`;
+      return woodEnough() ? `not now: ${stock}` : `possible (15 to 64 logs: whole trees, never just a few logs); ${stock}`;
+    },
     run: async (a) => {
       const { gatherWood } = await import("../actions/gatherWood");
       return (await gatherWood(Number(a["count"]))) ? ok() : fail("missing_items", "couldn't get all the logs");
@@ -242,7 +247,7 @@ export const GOALS: Goal[] = [
   },
   {
     name: "mineFor",
-    about: "go down its mine for coal, raw iron, diamonds or cobblestone until it carries `count` of it (what it carries already counts)",
+    about: "get raw iron, diamonds or cobblestone from its mine, or coal (found in the open round its home, else charcoal from logs, its mine last), until it carries `count` of it (what it carries already counts)",
     args: z.object({ item: z.enum(MINEABLE), count: z.number().int().min(1).max(64) }),
     defaults: { count: 10 },
     feasible: (a) => {
@@ -269,24 +274,11 @@ export const GOALS: Goal[] = [
       const missing = Number(a["count"]) - carriedFor(item);
       if (missing <= 0) return ok();
       if (item !== "coal") return mineFor(item, missing);
-      // Coal: the same as the coal milestone (skills/coalDrought): charcoal
-      // when its mine has been dry of it and wood is plenty; otherwise a mine
-      // trip, counted dry or not (game test: the plan's coal step went
-      // straight down the mine, past the charcoal fallback)
-      const { makeCharcoalNow, makeCharcoal, coalTripStart, coalTripEnd } = await import("../skills/coalDrought");
-      if (makeCharcoalNow()) {
-        const made = await makeCharcoal(missing);
-        if (made.ok) return made;
-      }
-      const start = coalTripStart();
-      try {
-        return await mineFor(item, missing);
-      } finally {
-        await coalTripEnd(start);
-      }
+      const { getCoal } = await import("../skills/getCoal");
+      return getCoal(missing);
     },
     gets: (a) => String(a["item"]),
-    describe: (a) => `mining for ${String(a["count"])} ${words(String(a["item"]))}`,
+    describe: (a) => `${a["item"] === "coal" ? "getting" : "mining for"} ${String(a["count"])} ${words(String(a["item"]))}`,
   },
   {
     name: "craft",

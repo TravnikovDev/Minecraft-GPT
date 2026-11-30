@@ -376,11 +376,14 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A new field never on the way of its mine's stairs (34 ahead of the shelter's back door, 2 either side); walks never go over its bed
 - [ ] With 32 copper (raw, ingots, blocks; chests and bag): copper ore in sight and in its tunnels' walls is left
 - [ ] Taking down scaffolding: walks to it never place blocks; a pillar too tall to reach from the ground gets a column of its own beside it, then both come down on the way back (no loop)
-- [ ] Coal drought: two coal trips that dug 60+ blocks and no coal ore ("Coal: a dry trip … 2 in a row"); with plenty of wood (bag+chests or 40 tree logs by home) the next coal goes "made N charcoal from spare wood" (logs from chests first, its 20 kept); torches use it too; at night with no spare logs, a mine trip instead; coal ore dug ends it
+- [ ] Coal is needed (a plan's step, the milestone, torches, the shelter's stone, "go on a coal trip"): "Off to look for coal outside", round its home 96 blocks out, "Coal outside: N showing at ..." for each spot it goes to, all of a spot that can be reached is taken, and at least 64 if there's that much; its walks break no ground, dark caves are left alone
+- [ ] Too little coal outside: home, and "made N charcoal from logs" (32 at most in one go; logs from its chests first, its 20 kept); no second trip out that game day, and the next one goes round 192 blocks out; with no charcoal either, its mine; at night once attacked, no trip out
+- [ ] Charcoal counts towards the 64 coal for the shelter's stone
+- [ ] Wood: the chore fills its chests up to 128 logs, then 192 planks (made from what it cut, or from logs its chests have over 128); with both there, plans don't cut wood any more; a job short of wood still gets its own
 - [ ] Hurt and backing off: a mob right on it (any kind) is fought ("cornered by cave_spider"); spiders and cave spiders within 4 are fought, not run from
 - [ ] No way home up its broken stairs: "putting them back as planned, from step N up", each step cleared and closed in, up to the shelter; pokeholes open to a cave: "my pokeholes open into a cave … plugged" (tips and floors too)
 - [ ] A zombie on it while a creeper is 5+ blocks off: the fight goes on (no "stepping aside" every half second); cave openings plugged only standing in its own tunnel beside each ("plugged N of M from inside"), never while hurt or with mobs near
-- [ ] The day plan's coal step makes charcoal in a coal drought too; sealing cave openings stocks filler blocks first
+- [ ] Sealing cave openings stocks filler blocks first
 - [ ] Ore uncovered by a sleeve or pokehole column is mined at once ("Mine: mined N ore my tunnel uncovered"), the vein behind it too, floor holes filled; diamond/gold with only a stone pickaxe: "needs a better pickaxe … waits"
 - [ ] Restocking food (not hungry): "Cooking: left N beef cooking in the furnace; back for it after my next job", it walks off at once; after its next task "checking the furnace I left cooking" takes it out ("took N done items"); hungry, it still waits for the food
 - [ ] Its new bed in the evening: it lies down to set the spawn point and gets straight back up while it's working time; any walk while in bed: "In bed with somewhere to go: getting up first"

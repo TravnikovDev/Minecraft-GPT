@@ -686,26 +686,14 @@ export const MILESTONES: Milestone[] = [
     requires: ["mine"],
     // Torches and smelting use it up: once found, only below 4 does it go back for more
     done: () => carriedOf(COAL.counts) >= (reachedAt()["coal"] ? 4 : COAL.enough),
-    // Coal put away at home first, the mine only if that's not enough (review)
+    // Coal put away at home first, then as any coal is got (skills/getCoal)
     achieve: async () => {
       const short = (reachedAt()["coal"] ? 4 : COAL.enough) - carriedOf(COAL.counts);
       const { storedInReach, takeItems } = await import("../actions/storage");
       if (short > 0 && storedInReach("coal") > 0) await takeItems([{ name: "coal", count: Math.max(short, COAL.enough - carriedOf(COAL.counts)) }], true);
       if (carriedOf(COAL.counts) >= (reachedAt()["coal"] ? 4 : COAL.enough)) return ok();
-      // Its mine dry of coal for a while and plenty of wood: charcoal
-      // (owner); at night with no spare logs at hand, the mine after all
-      const { makeCharcoalNow, makeCharcoal, coalTripStart, coalTripEnd } = await import("./coalDrought");
-      if (makeCharcoalNow()) {
-        const made = await makeCharcoal(COAL.enough - carriedOf(COAL.counts));
-        if (made.ok) return carriedOf(COAL.counts) >= (reachedAt()["coal"] ? 4 : COAL.enough) ? ok() : made;
-        console.log(`Coal: no charcoal this time (${describeFailure(made)}); down my mine.`);
-      }
-      const start = coalTripStart();
-      try {
-        return await branchMine([COAL, IRON]);
-      } finally {
-        await coalTripEnd(start);
-      }
+      const { getCoal } = await import("./getCoal");
+      return getCoal(COAL.enough - carriedOf(COAL.counts));
     },
   },
   {
