@@ -571,6 +571,7 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Something it gives you flies towards you, also right after it has walked up to you
 - [ ] With only stone pickaxes, next to gold, redstone or diamond ore: it makes no more stone pickaxes for it
 - [ ] As soon as it owns the iron or the diamonds for a better tool (bag and chests), it stops its own work and makes it ("Tools: I can have better ones" in the log), in this order: pickaxe, shovel, axe, sword, hoe; then it goes on. Down in its mine only for a pickaxe or with diamonds; while it's building a house, after the shift
+- [ ] Its iron or diamonds lying in several chests, a few in each: making a better tool takes them out of one chest after another. It never goes to its mine or after wood for it; short of something, it goes on with its work and tries again 5 minutes later
 - [ ] With new iron, all its tools are iron before it makes a shield, a bucket or armour; with diamonds, all five tools are diamond before any diamond armour
 - [ ] A tool that wears out is made again from the best it has; a better one in its chests is taken out instead. Stone only with no iron or diamonds for it
 - [ ] Before a trip to its mine from outside: its best tools, and about 750 blocks' worth of iron or better pickaxes (3 new iron ones, or one good diamond one). They stay on it back home

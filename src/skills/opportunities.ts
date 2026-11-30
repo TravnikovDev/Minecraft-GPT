@@ -223,7 +223,7 @@ function gearTask(piece: string): TaskSpec {
     interrupts: true,
     run: async () => {
       const { makeDiamondGear } = await import("./milestones");
-      const made = await makeDiamondGear(piece);
+      const made = await makeDiamondGear(piece, false); // (it owns the diamonds: never off mining)
       if (!made.ok && made.reason !== "aborted" && !isCommandCancelled()) {
         gearTriedAt = Date.now();
         console.log(`Diamond gear: no ${what} yet (${made.detail ?? made.reason}).`);

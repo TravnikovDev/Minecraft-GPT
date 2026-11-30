@@ -87,8 +87,9 @@ async function getTool(tool: Tool, material: Material): Promise<ActionResult> {
     if (carried(item) > before) return ok();
   }
   const { makeFromIron, makeDiamondGear } = await import("./milestones");
-  if (material === "diamond") return makeDiamondGear(item);
-  if (material === "iron") return makeFromIron([[item, costOf(tool)]]);
+  // (from what it owns: never off to its mine for it)
+  if (material === "diamond") return makeDiamondGear(item, false);
+  if (material === "iron") return makeFromIron([[item, costOf(tool)]], false);
   // Stone: the cobblestone in its chests taken first (crafting only uses what it carries)
   if (material === "stone" && carried("cobblestone") + carried("cobbled_deepslate") + carried("blackstone") < costOf(tool)) await takeItems([{ name: "cobblestone", count: 8 }], true);
   const { acquire } = await import("./acquire");
