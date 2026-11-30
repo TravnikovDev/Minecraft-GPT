@@ -555,3 +555,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Some of its valuable things still lying there: the death is kept for those, and it goes back for them (as its rules allow, 3 tries in all)
 - [ ] After cutting wood for itself: it waits up to a minute for the last leaves to fall and picks up the saplings within 32 blocks (on an order it picks up what's there, without waiting; none on its first day)
 - [ ] "plant the saplings" plants in a good place near its home, from its chests too; "plant them here" round the owner
+- [ ] With 64 saplings, all kinds together, on it and in all its chests: it goes after no more of them and doesn't wait for leaves to fall (those it walks over still come along); told to pick up what's lying there, it takes them all the same. Once it has planted some, it collects again

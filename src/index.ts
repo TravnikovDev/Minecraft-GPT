@@ -96,8 +96,6 @@ onConnectionReady((currentBot) => {
   // While idle, pick up items it can see lying nearby (leftover drops, saplings)
   everyWhileConnected(currentBot, 3_000, tidyUpWhileIdle);
 
-  // A minute after cutting trees, go back for the saplings and replant them
-
   // Pillars and bridges it built to get somewhere come down again
   everyWhileConnected(currentBot, 5_000, cleanUpScaffoldingWhenIdle);
 

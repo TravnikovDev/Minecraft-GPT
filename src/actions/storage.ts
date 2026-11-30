@@ -718,10 +718,13 @@ export function storedNear(itemName: string, range = Infinity, which: (c: KnownC
 }
 
 /** How many of exactly this item all its own chests hold, as last seen, wherever they are. */
-export function storedOwn(name: string): number {
+export const storedOwn = (name: string): number => storedOwnWhere((n) => n === name);
+
+/** The same, of every item `which` picks. */
+export function storedOwnWhere(which: (name: string) => boolean): number {
   return loadChests()
     .filter(ownChest)
-    .reduce((n, c) => n + (c.contents?.[name] ?? 0), 0);
+    .reduce((n, c) => n + Object.entries(c.contents ?? {}).reduce((m, [name, k]) => m + (which(name) ? k : 0), 0), 0);
 }
 
 /** How many of it go in one slot. */
