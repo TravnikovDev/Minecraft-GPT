@@ -2,17 +2,15 @@
 // The wood it keeps in its chests, all kinds together. With all of it there
 // it cuts no more trees for itself; a job short of wood still gets its own.
 
+import { STOP_COLLECTING } from "../core/limits";
 import { catalog } from "../core/catalog";
 import { loadChests } from "../core/session";
 import { ownChest } from "../actions/storage";
 
-export const LOGS_STORED = 256;
-export const PLANKS_STORED = 128;
-
 /** What its stock is short of: logs, planks, and the logs to cut for both (what's over of its logs makes planks). Pure. */
 export function woodShort(logs: number, planks: number): { logs: number; planks: number; cut: number } {
-  const short = { logs: Math.max(0, LOGS_STORED - logs), planks: Math.max(0, PLANKS_STORED - planks) };
-  return { ...short, cut: Math.max(0, LOGS_STORED + Math.ceil(short.planks / 4) - logs) };
+  const short = { logs: Math.max(0, STOP_COLLECTING.logs - logs), planks: Math.max(0, STOP_COLLECTING.planks - planks) };
+  return { ...short, cut: Math.max(0, STOP_COLLECTING.logs + Math.ceil(short.planks / 4) - logs) };
 }
 
 /** The logs and planks in its own chests, wherever they are. */

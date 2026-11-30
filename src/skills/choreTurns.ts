@@ -10,6 +10,7 @@
 // attacked in always come first (see mayHaveTurn and the curriculum).
 
 import { Vec3 } from "vec3";
+import { STOP_COLLECTING } from "../core/limits";
 import { bot } from "../core/body";
 import { Bucket, type TaskSpec } from "../core/arbiter";
 import { isCommandCancelled } from "../core/commandContext";
@@ -32,7 +33,7 @@ import { darkSpots, lightUpHome } from "./lighting";
 import { fitForTheMine } from "./mine";
 import { owned, reachedAt, REINFORCE_COAL, STARVING_FOOD, tier1Reached } from "./milestones";
 import { reinforceShelter, shelterSeen, shelterWeakCells } from "./reinforce";
-import { LOGS_STORED, PLANKS_STORED, woodShortNow, woodStored } from "./woodStock";
+import { woodShortNow, woodStored } from "./woodStock";
 import { liveWorld } from "./world";
 
 // --- The rules (pure) -------------------------------------------------------------
@@ -166,7 +167,7 @@ async function stockWood(): Promise<ActionResult> {
   if (isCommandCancelled()) return fail("aborted", "stopped");
   // Planks: from the rest of what it cut, else from logs its chests have too many of
   const { logs: stored } = woodStored();
-  const over = Math.min(stored - LOGS_STORED, Math.ceil(woodShortNow().planks / 4) - extra());
+  const over = Math.min(stored - STOP_COLLECTING.logs, Math.ceil(woodShortNow().planks / 4) - extra());
   if (over > 0) await takeItems([{ name: "logs", count: over }], true);
   if (isCommandCancelled()) return fail("aborted", "stopped");
   const made = woodShortNow().planks > 0 ? await makePlanks(woodShortNow().planks, extra()) : 0;
@@ -255,7 +256,7 @@ export const CHORES: Chore[] = [
   // The first grade is its first day's: what's dark of it again goes first
   lighting("lit_home_2", "the lights twice as far round my home", [0, 1]),
   lighting("lit_home_3", "the lights three times as far round my home", [2]),
-  { id: "logs", title: `the stock of ${LOGS_STORED} logs and ${PLANKS_STORED} planks in my chests`, batch: LOGS, left: woodLeft, run: stockWood },
+  { id: "logs", title: `the stock of ${STOP_COLLECTING.logs} logs and ${STOP_COLLECTING.planks} planks in my chests`, batch: LOGS, left: woodLeft, run: stockWood },
   { id: "bridge", title: "the bridge by my home", batch: 1, left: bridgeLeft, run: buildBridge },
   // (in its mine, the one that isn't up top; when it's on that floor anyway, it goes in without its turn)
   { id: "geode", title: "amethyst and calcite for my houses", batch: 64, left: geodeBlocksLeft, run: geodeChore },

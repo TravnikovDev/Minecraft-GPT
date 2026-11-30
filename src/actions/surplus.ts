@@ -9,20 +9,30 @@ import { catalog } from "../core/catalog";
 import { isCommonTool, plainOnes, specialTools } from "../core/commonTools";
 import { lootWorth } from "../core/lootWorth";
 import { knownBlock, tossStack, turnTo } from "../core/primitives";
-import { carriedSurplus, neverThrown } from "../core/stockLimits";
+import { KEEP } from "../core/limits";
+import { carriedSurplus, limitKey, neverThrown } from "../core/stockLimits";
 import { describeFailure } from "../core/result";
 import { isCommandCancelled } from "../core/commandContext";
 import { discard } from "./inventory";
 import { tossing } from "./pickup";
-import { isKept, itemValue, storedPlain, tally, type Wanted } from "./storage";
+import { isKept, itemValue, storedLike, storedPlain, tally, type Wanted } from "./storage";
 
 /** What it carries over its limits now, `keep` (what its job needs) aside. */
 export function surplusCarried(keep: string[] = []): Array<{ name: string; count: number }> {
   const special = specialTools(bot.inventory.items());
-  return [...tally(bot.inventory.items())]
-    .filter(([name]) => !keep.includes(name))
-    .map(([name, n]) => ({ name, count: carriedSurplus(name, n - (special[name] ?? 0), storedPlain(name)) }))
-    .filter((s) => s.count > 0);
+  // What it keeps of what shares a limit (saplings of all kinds) counts for the rest of them
+  const kept = new Map<string, number>();
+  const out: Array<{ name: string; count: number }> = [];
+  const all = [...tally(bot.inventory.items())];
+  for (const [name, n] of [...all.filter(([k]) => keep.includes(k)), ...all.filter(([k]) => !keep.includes(k))]) {
+    const key = limitKey(name);
+    const before = kept.get(key) ?? 0;
+    const has = n - (special[name] ?? 0);
+    const count = keep.includes(name) ? 0 : carriedSurplus(name, has, (key === name ? storedPlain(name) : storedLike(name)) + before);
+    kept.set(key, before + has - count);
+    if (count > 0) out.push({ name, count });
+  }
+  return out;
 }
 
 const WAYS = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
@@ -77,7 +87,6 @@ export async function throwAway(what: Wanted[], { toward, from }: { toward?: Vec
 
 // Blocks to get about with: some always stay
 const TO_WALK_WITH = /^(cobblestone|cobbled_deepslate|dirt)$/;
-const WALK_BLOCKS = 32;
 
 /**
  * The stack it can best do without, or null: never anything worth going back
@@ -93,7 +102,7 @@ export function leastNeeded<T extends { name: string; count: number }>(items: T[
     return kind !== null && items.some((o) => c.toolKind(o.name) === kind && c.toolTier(o.name) > c.toolTier(i.name));
   };
   const spare = (i: T): boolean =>
-    !neverThrown(i.name) && lootWorth({ [i.name]: 1 }) === 0 && itemValue(i.name) < 3 && (!isKept(i.name) || outdone(i)) && !(TO_WALK_WITH.test(i.name) && blocks - i.count < WALK_BLOCKS);
+    !neverThrown(i.name) && lootWorth({ [i.name]: 1 }) === 0 && itemValue(i.name) < 3 && (!isKept(i.name) || outdone(i)) && !(TO_WALK_WITH.test(i.name) && blocks - i.count < KEEP.blocksToWalkWith);
   return items.filter(spare).sort((a, b) => itemValue(a.name) - itemValue(b.name) || a.count - b.count)[0] ?? null;
 }
 

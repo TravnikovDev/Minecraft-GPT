@@ -23,7 +23,8 @@ import { isCommandCancelled, getCurrentCommandName, markOwnWork } from "../core/
 import { isAnyReflexActive } from "../core/reflexes";
 import { areChoresMuted, inChore, isChoreRunning, runChore } from "../core/chores";
 import { canSeePoint, type SightWorld } from "./sight";
-import { carriedSurplus, isSapling, MOST_SAPLINGS, stockLimit } from "../core/stockLimits";
+import { KEEP, STOP_COLLECTING } from "../core/limits";
+import { carriedSurplus, isSapling, isStone, stockLimit } from "../core/stockLimits";
 import { storedOwnWhere } from "./storage";
 import { canFillIn, goByWay, wayFromHere } from "./dropWay";
 import { ownerEntity } from "../managers/ownerDialog";
@@ -172,7 +173,7 @@ function tooFarDown(e: Entity): boolean {
 /** How many more saplings it collects, all kinds together, on it and in its chests (core/stockLimits). */
 export function saplingsWanted(): number {
   const carried = bot.inventory.items().filter((i) => isSapling(i.name)).reduce((n, i) => n + i.count, 0);
-  return Math.max(0, MOST_SAPLINGS - carried - storedOwnWhere(isSapling));
+  return Math.max(0, STOP_COLLECTING.saplings - carried - storedOwnWhere(isSapling));
 }
 
 /** Tells the saplings it has no more use for (looked up once, and only when there's one). */
@@ -419,7 +420,7 @@ export async function collectValuables(at: Vec3, radius: number, which: Which): 
 // Stone it digs through and never uses (and the junk mobs drop): what a
 // player throws out first when their pockets are full. Not rotten flesh: it's
 // food when there's nothing else (owner)
-export const CLUTTER = /^(andesite|diorite|granite|tuff|dripstone_block|pointed_dripstone|gravel|poisonous_potato|dead_bush|spider_eye)$/;
+const isClutter = (name: string): boolean => isStone(name) || [...KEEP.noUse, ...KEEP.junk].some((n) => n === name);
 
 /**
  * How much of its clutter to drop: of the stones it keeps some of
@@ -428,7 +429,7 @@ export const CLUTTER = /^(andesite|diorite|granite|tuff|dripstone_block|pointed_
  */
 export function clutterToDrop(carried: Map<string, number>, stored: (name: string) => number): Array<{ name: string; count: number }> {
   return [...carried]
-    .filter(([name]) => CLUTTER.test(name))
+    .filter(([name]) => isClutter(name))
     .map(([name, n]) => ({ name, count: stockLimit(name) === null ? n : carriedSurplus(name, n, stored(name)) }))
     .filter((c) => c.count > 0);
 }

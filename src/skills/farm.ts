@@ -9,6 +9,7 @@
 
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
+import { STOP_COLLECTING } from "../core/limits";
 import { bot } from "../core/body";
 import { breathe } from "../core/chunks";
 import { goTo, knownBlock } from "../core/primitives";
@@ -963,15 +964,13 @@ function bareCells(f: Field, seen = false): number {
   }).length;
 }
 
-// It keeps two stacks of bread and three of wheat, on it and in all its
-// chests. With the wheat it takes no more of it; with both it stops farming.
-export const BREAD_ENOUGH = 128;
-export const WHEAT_ENOUGH = 192;
+// With enough wheat, on it and in all its chests (core/limits), it takes no
+// more of it; with enough bread too it stops farming.
 // Fewer loaves than this, it doesn't go and bake for them alone (nor farm on)
 export const BAKE_AT_LEAST = 16;
 
 /** How many loaves it's short of that. Pure. */
-export const breadShort = (bread: number): number => Math.max(0, BREAD_ENOUGH - bread);
+export const breadShort = (bread: number): number => Math.max(0, STOP_COLLECTING.bread - bread);
 
 /** Its bread, on it and in all its chests. */
 const breadOwned = (): number => count("bread") + storedOwn("bread");
@@ -980,10 +979,10 @@ const breadOwned = (): number => count("bread") + storedOwn("bread");
 const wheatOwned = (): number => count("wheat") + storedOwn("wheat");
 
 /** True when it takes no more wheat (short of bread, it bakes it from what it has first). */
-export const enoughWheat = (): boolean => wheatOwned() >= WHEAT_ENOUGH;
+export const enoughWheat = (): boolean => wheatOwned() >= STOP_COLLECTING.wheat;
 
 /** True with its bread and its wheat full: it stops farming. Pure. */
-export const stopsFarming = (bread: number, wheat: number): boolean => wheat >= WHEAT_ENOUGH && breadShort(bread) < BAKE_AT_LEAST;
+export const stopsFarming = (bread: number, wheat: number): boolean => wheat >= STOP_COLLECTING.wheat && breadShort(bread) < BAKE_AT_LEAST;
 
 /** The same, for what it has now. */
 export const farmedEnough = (): boolean => stopsFarming(breadOwned(), wheatOwned());

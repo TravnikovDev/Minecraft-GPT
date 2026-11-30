@@ -23,7 +23,8 @@ import { goToKnown, longTripsWait, NEAR_TRIP, noteCouldNot, reachNow, tripHeldBa
 import { forgetChest, isChestAt, loadChests, rememberChest, type KnownChest } from "../core/session";
 import { isCommandCancelled } from "../core/commandContext";
 import { shelter } from "../skills/capabilities";
-import { roomUnderLimit } from "../core/stockLimits";
+import { KEEP } from "../core/limits";
+import { limitKey, roomUnderLimit } from "../core/stockLimits";
 import { itemMatcher } from "./inventory";
 import { countList } from "./hunting";
 
@@ -42,7 +43,7 @@ const OTHER_GEAR = new Set(["bow", "crossbow", "shield", "trident", "fishing_rod
 const SUPPLIES = new Set(["torch", "crafting_table", "arrow", "spectral_arrow", "tipped_arrow"]);
 /** Things nobody needs to carry around (some count as food, but nobody eats them by choice). */
 // (not rotten flesh: food when there's nothing else, owner)
-const JUNK = new Set(["poisonous_potato", "dead_bush", "spider_eye"]);
+const JUNK = new Set<string>(KEEP.junk);
 
 /** Tools, weapons and armor: one of each kind is what the bot works with. */
 export function gearKind(name: string): string | null {
@@ -284,15 +285,16 @@ export function chooseToStore(stacks: Stack[], mode: StoreMode, wanted: Wanted[]
 
 /**
  * What of these goes in its chests without going over its limits, with
- * `stored` of each there now. Pure.
+ * `stored` of each (and what shares its limit) there now. Pure.
  */
 export function withinLimits(deposits: Deposit[], stored: (name: string) => number): Deposit[] {
   const room = new Map<string, number>();
   const out: Deposit[] = [];
   for (const d of deposits) {
-    const left = room.get(d.stack.name) ?? roomUnderLimit(d.stack.name, stored(d.stack.name));
+    const key = limitKey(d.stack.name);
+    const left = room.get(key) ?? roomUnderLimit(d.stack.name, stored(d.stack.name));
     const count = Math.min(d.count, left);
-    room.set(d.stack.name, left - count);
+    room.set(key, left - count);
     if (count > 0) out.push({ stack: d.stack, count });
   }
   return out;
@@ -305,7 +307,7 @@ const BY_ITSELF = new Set<StoreMode>(["half", "unload", "room"]);
 function depositsNow(mode: StoreMode, wanted: Wanted[], keep: string[]): Deposit[] {
   const stacks: Stack[] = bot.inventory.items().map((i: Item) => ({ name: i.name, count: i.count, type: i.type, nbt: i.nbt }));
   const chosen = chooseToStore(stacks, mode, wanted, keep);
-  return BY_ITSELF.has(mode) ? withinLimits(chosen, storedOwn) : chosen;
+  return BY_ITSELF.has(mode) ? withinLimits(chosen, storedLike) : chosen;
 }
 
 /** Item counts by name ("cobblestone" -> 128). */
@@ -723,6 +725,9 @@ export function storedNear(itemName: string, range = Infinity, which: (c: KnownC
 
 /** How many of exactly this item all its own chests hold, as last seen, wherever they are. */
 export const storedOwn = (name: string): number => storedOwnWhere((n) => n === name);
+
+/** The same, with everything that shares its limit (saplings of all kinds). */
+export const storedLike = (name: string): number => storedOwnWhere((n) => limitKey(n) === limitKey(name));
 
 /** The same, without those that are enchanted or named (core/commonTools). */
 export const storedPlain = (name: string): number => storedOwn(name) - loadChests().filter(ownChest).reduce((n, c) => n + (c.contents === null ? 0 : (c.special?.[name] ?? 0)), 0);

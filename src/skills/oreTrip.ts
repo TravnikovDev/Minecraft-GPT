@@ -18,6 +18,7 @@
 //   further out. Cut off by anything, it goes on from where it is.
 
 import { Vec3 } from "vec3";
+import { STOP_COLLECTING } from "../core/limits";
 import { bot } from "../core/body";
 import { Bucket, isGivenUp, type TaskSpec } from "../core/arbiter";
 import { bagNearlyFull } from "../core/bag";
@@ -55,7 +56,6 @@ const OWNED_AS: Record<string, string[]> = {
   lapis: ["lapis_lazuli"],
   redstone: ["redstone"],
 };
-export const ENOUGH: Record<string, number> = { lapis: 64, redstone: 64 };
 // Under this much of either (two stacks), it sets out
 const SHORT_OF: Record<string, number> = { iron: 128, coal: 128 };
 // A trip that brings less than this of each was a poor one: some days' rest,
@@ -107,7 +107,7 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 
 /** How much one block of an ore is worth now, with `owned` of it: nothing once there's enough. Pure. */
 export function worthOf(kind: string, owned: number): number {
-  return owned >= (ENOUGH[kind] ?? Infinity) ? 0 : (WORTH[kind] ?? 0);
+  return owned >= (STOP_COLLECTING.oreTrips[kind] ?? Infinity) ? 0 : (WORTH[kind] ?? 0);
 }
 
 /** The time of day counted on from dawn (just before 0). Pure. */

@@ -7,6 +7,7 @@
 // the diary.
 
 import { z } from "zod";
+import { STOP_COLLECTING } from "../core/limits";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
@@ -20,7 +21,7 @@ import { plantNearHome, worthPlanting } from "../skills/grove";
 import { isGame, knownAnimals } from "../actions/hunting";
 import { smeltedFrom } from "../skills/techTree";
 import { oreCapped } from "../skills/oreCaps";
-import { LOGS_STORED, PLANKS_STORED, woodEnough, woodStored } from "../skills/woodStock";
+import { woodEnough, woodStored } from "../skills/woodStock";
 import { storedNear } from "../actions/storage";
 import { daylight } from "../core/daylight";
 import { needsDaylight, worksInTheMine } from "./names";
@@ -233,13 +234,13 @@ export const GOALS: Goal[] = [
   },
   {
     name: "gatherWood",
-    about: `chop trees for logs, until its chests hold ${LOGS_STORED} logs and ${PLANKS_STORED} planks`,
+    about: `chop trees for logs, until its chests hold ${STOP_COLLECTING.logs} logs and ${STOP_COLLECTING.planks} planks`,
     args: z.object({ count: z.number().int().min(4).max(64) }),
     defaults: { count: 16 },
-    feasible: () => (woodEnough() ? no(`my chests have all the wood I keep (${LOGS_STORED} logs and ${PLANKS_STORED} planks)`) : yes),
+    feasible: () => (woodEnough() ? no(`my chests have all the wood I keep (${STOP_COLLECTING.logs} logs and ${STOP_COLLECTING.planks} planks)`) : yes),
     menu: () => {
       const { logs, planks } = woodStored();
-      const stock = `my chests have ${logs} of ${LOGS_STORED} logs and ${planks} of ${PLANKS_STORED} planks`;
+      const stock = `my chests have ${logs} of ${STOP_COLLECTING.logs} logs and ${planks} of ${STOP_COLLECTING.planks} planks`;
       return woodEnough() ? `not now: ${stock}` : `possible (15 to 64 logs: whole trees, never just a few logs); ${stock}`;
     },
     run: async (a) => {
