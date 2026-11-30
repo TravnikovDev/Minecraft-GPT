@@ -9,6 +9,7 @@
 
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
+import type { Item } from "prismarine-item";
 import { bot } from "../core/body";
 import { depositInto, STORAGE_BLOCKS, withdrawFrom, type OpenContainer } from "../core/containers";
 import { goTo, knownBlock } from "../core/primitives";
@@ -17,11 +18,12 @@ import { forbiddenAt } from "../core/forbidden";
 import { isCommandCancelled } from "../core/commandContext";
 import { chatter, report } from "../core/narrator";
 import { workingTime } from "../core/daylight";
+import { isCommonTool, plainOnes } from "../core/commonTools";
 import { oddAndEnd, stockLimit, trimmed } from "../core/stockLimits";
 import { loadChests, type KnownChest } from "../core/session";
 import { currentDimension } from "../actions/perception";
 import { inMyHouse } from "../building/myHouse";
-import { depositAt, homeChests, lookInChest, ownChest, slotsOf, slotsUsed, stackSize, storeItems, storedOwn, toStoreNow, withChest } from "../actions/storage";
+import { depositAt, homeChests, lookInChest, ownChest, slotsOf, slotsUsed, stackSize, storeItems, storedPlain, toStoreNow, withChest } from "../actions/storage";
 import { surplusCarried, throwAway } from "../actions/surplus";
 
 // --- What to do (pure) ---------------------------------------------------------
@@ -134,7 +136,29 @@ const idOf = (c: { x: number; y: number; z: number }): string => `${c.x},${c.y},
 const spotOf = (id: string): Vec3 => new Vec3(...(id.split(",").map(Number) as [number, number, number]));
 const carried = (name: string): number => bot.inventory.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
 const listed = (what: Array<{ name: string; count: number }>): string => what.map((w) => `${w.count} ${w.name.replace(/_/g, " ")}`).join(", ");
-const seen = (chests: KnownChest[]): Stored[] => chests.filter((c) => c.contents !== null).map((c) => ({ id: idOf(c), slots: slotsOf(c), items: { ...(c.contents as Record<string, number>) } }));
+const seen = (chests: KnownChest[]): Stored[] => chests.filter((c) => c.contents !== null).map((c) => ({ id: idOf(c), slots: slotsOf(c), items: plainApart(c) }));
+
+// What's enchanted or named goes by another name here: it takes up its slots,
+// but there are never too many of it
+const SPECIAL = "special ";
+const stackOf = (name: string): number => (name.startsWith(SPECIAL) ? 1 : stackSize(name));
+function plainApart(c: KnownChest): Record<string, number> {
+  const items = { ...(c.contents as Record<string, number>) };
+  for (const [name, n] of Object.entries(c.special ?? {})) {
+    const plain = (items[name] ?? 0) - n;
+    if (plain > 0) items[name] = plain;
+    else delete items[name];
+    items[SPECIAL + name] = n;
+  }
+  return items;
+}
+
+/** How many of a cheap tool are too many in chests that hold `here` of it, by what all its chests hold. */
+const toolsOver = (name: string, here: number): number => Math.min(here, Math.max(0, storedPlain(name) - stockLimit(name)!));
+
+/** True when these chests hold a cheap tool there are too many of. */
+const anyToolsOver = (chests: Stored[]): boolean =>
+  chests.some((c) => Object.keys(c.items).some((name) => isCommonTool(name) && toolsOver(name, c.items[name]!) > 0));
 
 /**
  * Takes `count` of `name` out: whole stacks, and what's too many put back,
@@ -143,8 +167,16 @@ const seen = (chests: KnownChest[]): Stored[] => chests.filter((c) => c.contents
  */
 async function takeOut(open: OpenContainer, name: string, count: number): Promise<number> {
   let took = 0;
+  const next = (): Item | undefined => {
+    const inIt = open.containerItems().filter((i) => i.name === name);
+    if (!isCommonTool(name)) return inIt[0];
+    // The most worn plain one. (one with no data of its own can't be told
+    // from an enchanted one when it's taken out: left, with one of those there)
+    const plain = plainOnes(inIt, name);
+    return plain.length === inIt.length ? plain[0] : plain.find((i) => i.nbt);
+  };
   while (took < count && !isCommandCancelled()) {
-    const item = open.containerItems().find((i) => i.name === name);
+    const item = next();
     const moved = item ? await withdrawFrom(open, item, item.count) : null;
     if (!moved?.ok) break;
     took += moved.value;
@@ -260,8 +292,8 @@ export function resetCare(): void {
 }
 
 /**
- * Sees to its chests at home, once a game day while they're filling up (it
- * stands in its shelter): too many and odds and ends out and thrown away
+ * Sees to its chests at home, once a game day while they're filling up, or
+ * with too many cheap tools (then only for those) (it stands in its shelter): too many and odds and ends out and thrown away
  * outside (not once a mob has attacked it tonight), part stacks put
  * together. What it can't throw away or put in goes back. Its bag is often
  * nearly full just then (nothing more fits in its chests): it takes out what
@@ -270,22 +302,27 @@ export function resetCare(): void {
  */
 export async function careForChests(now = false): Promise<void> {
   const day = bot.time?.day ?? 0;
-  if ((caredOn === day && !now) || !fillingUp(seen(homeChests()), stackSize)) return;
+  const due = (chests: Stored[]): boolean => fillingUp(chests, stackOf) || anyToolsOver(chests);
+  if ((caredOn === day && !now) || !due(seen(homeChests()))) return;
+  let full = false;
   let left = MOST_STACKS;
   for (let round = 0; round < ROUNDS && left > 0 && !isCommandCancelled(); round++) {
     if (round > 0 && toStoreNow("half") > 0) await storeItems("half");
     // As they really are now
     if (!(await lookInHomeChests())) return;
     const chests = seen(homeChests());
-    if (round === 0 && !fillingUp(chests, stackSize)) return;
+    if (round === 0 && !due(chests)) return;
+    if (round === 0) full = fillingUp(chests, stackOf);
     // (whole stacks come out: one more than it takes away)
     const budget = Math.min(left, bot.inventory.emptySlotCount() - 1);
     if (budget <= 0) return console.log("Chests: no room in my bag to clean them out; later.");
     const { PAVING } = await import("./mine");
-    const plan = planCare(chests, stackSize, budget, { mayThrow: workingTime(), paving: PAVING });
-    if (plan.toss.length === 0 && plan.moves.length === 0) return;
+    const tooMany = (name: string, all: number): number => (isCommonTool(name) ? toolsOver(name, all) : full ? tooManyOf(name, all, stackOf(name), PAVING) : 0);
+    const plan = planCare(chests, stackOf, budget, { mayThrow: workingTime(), paving: PAVING, tooMany });
+    const moves = full ? plan.moves : [];
+    if (plan.toss.length === 0 && moves.length === 0) return;
     caredOn = day;
-    const done = await careRound(chests, plan.toss, plan.moves, throwOutside);
+    const done = await careRound(chests, plan.toss, moves, throwOutside);
     if (done === 0) return;
     left -= done;
   }
@@ -349,14 +386,14 @@ const MINE_ROUNDS = 12;
 
 /** How many of `name` are too many in a floor's chests that hold `here` of it, with the rest of its chests as remembered. */
 function mineTooManyNow(name: string, here: number, paving: boolean): number {
-  const atHome = homeChests().reduce((sum, c) => sum + ((c.contents as Record<string, number> | null)?.[name] ?? 0), 0);
-  return mineTooMany(name, here, storedOwn(name), atHome, stackSize(name), paving);
+  const atHome = seen(homeChests()).reduce((sum, c) => sum + (c.items[name] ?? 0), 0);
+  return mineTooMany(name, here, storedPlain(name), atHome, stackOf(name), paving);
 }
 
 /** True when, as remembered, these chests of a floor have something to throw away or put together. */
 export async function needCare(chests: KnownChest[]): Promise<boolean> {
   const { PAVING } = await import("./mine");
-  const plan = planCare(seen(chests), stackSize, MOST_STACKS, { tooMany: (name, here) => mineTooManyNow(name, here, PAVING) });
+  const plan = planCare(seen(chests), stackOf, MOST_STACKS, { tooMany: (name, here) => mineTooManyNow(name, here, PAVING) });
   return plan.toss.length > 0 || plan.moves.length > 0;
 }
 
@@ -372,7 +409,7 @@ export async function careForMineChests(which: () => KnownChest[], throwIt: (wha
     const budget = Math.min(MOST_STACKS, bot.inventory.emptySlotCount() - 1);
     if (budget <= 0) return;
     const chests = seen(which());
-    const plan = planCare(chests, stackSize, budget, { tooMany: (name, here) => mineTooManyNow(name, here, PAVING) });
+    const plan = planCare(chests, stackOf, budget, { tooMany: (name, here) => mineTooManyNow(name, here, PAVING) });
     if (plan.toss.length === 0 && plan.moves.length === 0) return;
     if ((await careRound(chests, plan.toss, plan.moves, throwIt)) === 0) return;
   }

@@ -564,3 +564,6 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Something a layer takes is made of what's still in the furnace: it waits for it, it never counts as a try that failed (nothing changed for another block or left out for that)
 - [ ] A whole batch in its home furnace, and something else needs one of the same (1 stone, with cobblestone in it): it takes what's done and leaves the rest in
 - [ ] While the furnace works for the house the rest of its life goes on; once the batch is done, building comes first again
+- [ ] More than 4 of a wooden or stone tool (each kind by itself: stone pickaxes, stone shovels...) in all its chests: once a game day, at home or on its mine's floors, the most worn of those over 4 are thrown away; one that's enchanted or named is never thrown away nor counted. Iron, golden, diamond and netherite tools have no limit
+- [ ] Getting ready for its mine near its chests: stone pickaxes it put away are taken first, and only what's still short of 3 is made
+- [ ] The wait for its next house: 10 game days from its first day for the first one, then 20, 40, 80... from the day the last was finished or brought up to date (chests half full as before)

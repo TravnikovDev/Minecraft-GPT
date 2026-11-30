@@ -51,8 +51,9 @@ const SHIFT_MS = 12 * 60_000;
 
 /** How full its chests have to be: those at home, or all of them together. */
 export const FULL_ENOUGH = 0.5;
-// Game days between finishing a house and starting on another
-const REST_DAYS = 10;
+// Game days before its first house (from its first day in this world), and
+// twice as many again after each one it finishes (10, 20, 40, 80...)
+const FIRST_WAIT_DAYS = 10;
 
 /**
  * How full its own chests are: those at home together, or all of them when
@@ -68,9 +69,22 @@ export function chestsFull(): number {
   return Math.max(full(seen(homeChests())), full(seen(loadChests())));
 }
 
-/** True when it's time for a new house: full chests, one try a game day, and a rest after the last one. Pure. */
-export function timeToBuild(full: number, day: number, days: { asked?: number; done?: number }): boolean {
-  return full >= FULL_ENOUGH && days.asked !== day && (days.done === undefined || day - days.done >= REST_DAYS);
+/** How many game days it waits for its next house, with `built` finished. Pure. */
+export const waitDays = (built: number): number => FIRST_WAIT_DAYS * 2 ** built;
+
+/**
+ * True when it's time for a new house: full chests, one try a game day, and
+ * the wait over. The wait starts when the last one was finished (or brought
+ * up to date), for the first one on its first day here (`first`). Pure.
+ */
+export function timeToBuild(full: number, day: number, days: { asked?: number; done?: number }, built: number, first: number): boolean {
+  return full >= FULL_ENOUGH && days.asked !== day && day - (days.done ?? first) >= waitDays(built);
+}
+
+/** Its first day in this world, as far as its diary goes back. */
+function firstDay(): number {
+  const m = getMemory();
+  return Math.min(gameDay(), ...(m.diary ?? []).map((d) => d.day), ...(m.daySummaries ?? []).map((d) => d.day));
 }
 
 // --- The house it's on ----------------------------------------------------------------
@@ -645,7 +659,7 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
       if (top) await goTo(new pf.goals.GoalNear(top.x, top.y, top.z, 2));
       if (!isCommandCancelled()) await begin();
     }, goOn);
-  if (!timeToBuild(chestsFull(), gameDay(), getMemory().houseDays ?? {}) || !mayDesign()) return null;
+  if (!timeToBuild(chestsFull(), gameDay(), getMemory().houseDays ?? {}, getPlaces("house").length, firstDay()) || !mayDesign()) return null;
   return task("looking for a place for a house", askForOne, goOn);
 }
 

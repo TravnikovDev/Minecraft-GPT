@@ -1,9 +1,11 @@
 // Path: src/core/stockLimits.ts
-// How much of the cheap things it keeps in all its chests. Seeds, dirt and
-// the stones it digs through pile up faster than they're used and would fill
+// How much of the cheap things it keeps in all its chests. Seeds, dirt,
+// wooden and stone tools (core/commonTools: plain ones only) and the stones it digs through pile up faster than they're used and would fill
 // every chest; what's over the limit is thrown away. Cobblestone and cobbled
 // deepslate have no limit (they're building material), and nothing that
 // isn't named here is ever thrown away for being too much.
+
+import { isCommonTool } from "./commonTools";
 
 type Limit = {
   /** The most it keeps in its chests. */
@@ -26,6 +28,8 @@ function limitFor(name: string): Limit | null {
   if (name === "dirt") return { chests: 128, carried: 16 };
   if (STONES.test(name)) return { chests: 128, carried: 0 };
   if (isSapling(name)) return { chests: 64, carried: 8 };
+  // (3 pickaxes go down its mine with it)
+  if (isCommonTool(name)) return { chests: 4, carried: name.endsWith("_pickaxe") ? 3 : 1 };
   return null;
 }
 
