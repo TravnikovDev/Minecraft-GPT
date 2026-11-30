@@ -93,6 +93,7 @@ let lastRetreatNotice = 0;
 // from there, not from the mob: once at its end it stood still while a
 // skeleton came after it and shot it
 let ranFrom: { at: Vec3; when: number } | null = null;
+let ranSince: Vec3 | null = null; // where it started running
 const RUN_ON_MS = 1_000;
 // Runs on from the same mob until another is this much nearer
 const NEARER = 2;
@@ -216,6 +217,7 @@ function retreat(threat: Entity): void {
   }
   if (!fleeing) {
     fleeStartedAt = Date.now();
+    ranSince = bot.entity.position.clone();
     console.log(`Combat reflex: health ${Math.round(bot.health)}, backing off from ${threat.name}${isFast(threat) ? " (a fast one)" : ""} (${howItWent()}).`);
     if (Date.now() - lastRetreatNotice > RETREAT_NOTICE_MS) {
       lastRetreatNotice = Date.now();
@@ -231,7 +233,8 @@ function stopRetreat(reason: string): void {
   pathing.setReflexGoal(null);
   setReflexActive("combat", false);
   pathing.resumeAfterReflex();
-  console.log(`Combat reflex: ${reason}.`);
+  const far = ranSince ? Math.round(ranSince.distanceTo(bot.entity.position)) : 0;
+  console.log(`Combat reflex: ${reason} (${far} blocks from where it began to back off).`);
 }
 
 /** An archer within ARCHER_RANGE that can see it (so it's the one shooting), ignored ones too. */

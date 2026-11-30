@@ -19,11 +19,13 @@ import type { StoreResult } from "../actions/storage";
  * shelter, not on it): all but its working kit (tools and armour, its food,
  * torches, 32 cobblestone, 16 dirt, 16 coal, sticks, a few logs) and
  * precious things. Raw iron stays while it has no iron pickaxe (it's for
- * that). Home first (the house it lives in, else its shelter).
+ * that). Home first (the house it lives in, else its shelter); `fromMine`:
+ * its shelter, right over its mine, if it can get in.
  */
-export async function putAwayHaul(alsoKeep: string[] = []): Promise<void> {
+export async function putAwayHaul(alsoKeep: string[] = [], { fromMine = false } = {}): Promise<void> {
   const { goHome } = await import("../building/home");
-  const home = await goHome();
+  const inShelter = fromMine ? await (await import("../actions/building")).enterShelter() : null;
+  const home = inShelter?.ok ? inShelter : await goHome();
   if (!home.ok || isCommandCancelled()) return;
   await putSpareGearAway();
   const { bagNearlyFull } = await import("../core/bag");

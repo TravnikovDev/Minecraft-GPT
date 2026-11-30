@@ -110,7 +110,7 @@ async function empty(keep: string[], enough: number, home: boolean): Promise<voi
   if (!home || isCommandCancelled()) return done(before);
   console.log(`Mine: my bag is nearly full (${slotsInUse()} slots); emptying it at home.`);
   await upFromTheMine();
-  if (!isCommandCancelled()) await putAwayHaul(keep);
+  if (!isCommandCancelled()) await putAwayHaul(keep, { fromMine: inMine });
   done(before);
 }
 
