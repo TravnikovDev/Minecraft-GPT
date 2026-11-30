@@ -117,6 +117,9 @@ function later(o: LeftOven, wait = false): void {
 /** The furnaces it left working (a copy). */
 export const ovensLeft = (): LeftOven[] => all().map((o) => ({ ...o }));
 
+/** True for one it left that's still at it. */
+export const busyNow = (oven: Block): boolean => (noted(oven.position)?.readyAt ?? 0) > Date.now();
+
 /** How many of `output` its furnaces are still making. */
 export const beingMade = (output: string): number => all().filter((o) => madeOf(o.input) === output).reduce((n, o) => n + o.count, 0);
 

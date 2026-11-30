@@ -220,7 +220,7 @@ const DULL = ["nothing to smelt", "the furnace is still busy", "nothing more is 
  * what's wanted now. What it did, or why not.
  */
 export async function tendFurnace(): Promise<ActionResult<string>> {
-  const { MOST_FURNACES, ownOvensNear } = await import("../actions/furnaces");
+  const { busyNow, MOST_FURNACES, ownOvensNear } = await import("../actions/furnaces");
   const home = await homeFurnace();
   const near = ownOvensNear(TEND_RANGE).slice(0, MOST_FURNACES);
   const furnaces = near.length > 0 ? near : home ? [home] : [];
@@ -229,7 +229,9 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
   let failed: ActionResult<string> | null = null;
   for (const [i, furnace] of furnaces.entries()) {
     if (isCommandCancelled()) return fail("aborted", "stopped");
-    const did = await tendOne(furnace, i > 0);
+    // (the free ones still to come share what there is with it)
+    const open = 1 + furnaces.slice(i + 1).filter((f) => !busyNow(f)).length;
+    const did = await tendOne(furnace, i > 0, open);
     if (did.ok) said.push(did.value);
     else failed ??= did;
   }
@@ -243,10 +245,11 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
  * chests, and what it carries beyond its own stock) put in, left smelting.
  * `wanted`: only what something takes now (its house, its shelter's walls,
  * ingots, light), never more of what it has piles of: that would only burn
- * its coal faster. What's in its other furnaces already counts.
+ * its coal faster. What's in its other furnaces already counts. `open`: how
+ * many furnaces, with this one, there are to share what's wanted between.
  */
-async function tendOne(furnace: Block, wanted: boolean): Promise<ActionResult<string>> {
-  const { beingMade, noteOvenLeft } = await import("../actions/furnaces");
+async function tendOne(furnace: Block, wanted: boolean, open: number): Promise<ActionResult<string>> {
+  const { beingMade, noteOvenLeft, shareOf } = await import("../actions/furnaces");
   const { closeWindow, windowStep } = await import("../core/containers");
   const done: string[] = [];
   // First a look: what's done comes out; a furnace still busy is left to it
@@ -297,6 +300,11 @@ async function tendOne(furnace: Block, wanted: boolean): Promise<ActionResult<st
   // Raw ores first; then charcoal from spare logs while its light is short
   if (!job || !(forHouse || job.input.startsWith("raw_") || (stoneTurn && isStoneJob(job)))) job = (await charcoalJob()) ?? job;
   if (!job) return ok(done.concat(wanted ? "nothing more is wanted" : "nothing to smelt").join("; "));
+  // Its even share of what's wanted (what there's only a pile of goes in one)
+  const listed = SMELT_JOBS.find((j) => j.input === job!.input && j.output === job!.output);
+  if (job === forHouse) job = { ...job, count: shareOf(forHouse.total, open) };
+  else if (job.output === "charcoal") job = { ...job, count: shareOf(job.count, open) };
+  else if (listed && pileOf(listed) === 0) job = { ...job, count: shareOf(have(job.input), open) };
   // The batch from the chests (what it carries beyond its stock counts too)
   if (job.input === "logs") {
     // Logs of any kind from its chests (its own 20 kept), then the kind it has most of
