@@ -25,6 +25,7 @@ import { collectBlock } from "../actions/collectBlock";
 import { isCommandCancelled } from "../core/commandContext";
 import { downInMyMine, fitForTheMine } from "./mine";
 import { bestTools, enoughPickaxe, toolsDueNow } from "./gearUp";
+import { gearIsLeft } from "./tripGear";
 import { keepNear } from "../actions/goToKnown";
 import { foodPoints, shelter } from "./capabilities";
 import { endgame } from "./endgame/state";
@@ -234,7 +235,7 @@ function gearTask(piece: string): TaskSpec {
         console.log(`Diamond gear: no ${what} yet (${made.detail ?? made.reason}).`);
       }
     },
-    resume: () => (diamondPieceDue()?.[0] === piece ? gearTask(piece) : null),
+    resume: () => (!gearIsLeft() && diamondPieceDue()?.[0] === piece ? gearTask(piece) : null),
   };
 }
 
@@ -284,11 +285,12 @@ async function toolsNow(): Promise<boolean> {
  * Owning the diamonds (bag and chests) for its next diamond piece (the
  * pickaxe, the sword, then the armour): making it cuts in ahead of whatever
  * it's doing (that carries on afterwards), at the nearest crafting table, or
- * at home when the diamonds or the wood are in its chests. True when it
- * proposed it.
+ * at home when the diamonds or the wood are in its chests. Never while what it
+ * left for a trip is still to come back: that may be the very piece. True
+ * when it proposed it.
  */
 function diamondGearNow(): boolean {
-  if (Date.now() - gearTriedAt < GEAR_RETRY_MS) return false;
+  if (Date.now() - gearTriedAt < GEAR_RETRY_MS || gearIsLeft()) return false;
   const due = diamondPieceDue();
   if (!due) return false;
   const [piece] = due;
