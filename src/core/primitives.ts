@@ -15,7 +15,7 @@ import { Vec3 } from "vec3";
 import { bot } from "./body";
 import { guarded } from "./guard";
 import { paceClicks } from "./pace";
-import { pathing, tools } from "./plugins";
+import { pathing, shieldInHand, tools } from "./plugins";
 import { couldNotGetOff, isCutOff, offTheLedge, wayOffTo } from "./overGround";
 import { avoidStep, byOwnPassage, isNatural, isProtected, liquidBehind, setWalledIn, walksMayDig, walledIn } from "./movements";
 import { isAnyReflexActive } from "./reflexes";
@@ -950,6 +950,8 @@ async function consumeItemNow(itemName: string): Promise<ActionResult> {
     const equipped = await equipItem(itemName, "hand");
     if (!equipped.ok) return equipped;
     const started = Date.now();
+    // A shield still up from a fight: nothing else can be used until it's down
+    if (shieldInHand()) bot.deactivateItem();
     const done = await guarded(
       `eating ${itemName}`,
       async () => {

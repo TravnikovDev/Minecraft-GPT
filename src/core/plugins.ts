@@ -216,6 +216,12 @@ export function takeOverBody(): void {
   }
 }
 
+/** True with a shield in its other hand. */
+export const shieldInHand = (): boolean => bot.inventory?.slots[bot.getEquipmentDestSlot("off-hand")]?.name === "shield";
+
+const GUARD_EVERY_MS = 1_000;
+let guardedAt = 0;
+
 /** Melee combat (mineflayer-pvp). */
 const STUCK_TICKS = -15;
 
@@ -233,7 +239,17 @@ export const fighting = {
    * listener. forceStop() just clears pvp's target and the goal.
    */
   stop(): void {
+    const fought = (bot.pvp?.target ?? null) !== null;
     bot.pvp?.forceStop();
+    // pvp raises the shield after each swing and lowers it before the next:
+    // after the last one it stays up, and nothing else can be used meanwhile
+    if (fought && shieldInHand()) bot.deactivateItem();
+  },
+  /** The shield up on the way to a mob that shoots (pvp lowers it for its swings, and raises it after each). */
+  guard(): void {
+    if (!shieldInHand() || Date.now() - guardedAt < GUARD_EVERY_MS) return;
+    guardedAt = Date.now();
+    bot.activateItem(true);
   },
   /**
    * Gets pvp's attack timer going again if it's stuck. It counts down to a
