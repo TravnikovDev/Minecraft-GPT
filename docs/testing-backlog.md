@@ -562,3 +562,5 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Building a house with a lot of seeds in its bag: those over its limits are thrown away by its store, the rest goes in it, and there's room in its bag to craft (no "No room in my inventory to craft")
 - [ ] Its home furnace with something left in it and no fuel: that's taken out ("took back ... its fuel didn't do") and the next batch goes in with fuel; one still burning is left to it
 - [ ] Something a layer takes is made of what's still in the furnace: it waits for it, it never counts as a try that failed (nothing changed for another block or left out for that)
+- [ ] A whole batch in its home furnace, and something else needs one of the same (1 stone, with cobblestone in it): it takes what's done and leaves the rest in
+- [ ] While the furnace works for the house the rest of its life goes on; once the batch is done, building comes first again

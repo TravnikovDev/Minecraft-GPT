@@ -692,8 +692,8 @@ async function waitForFurnace(): Promise<boolean> {
   if (left === 0) return false;
   // Till the batch in it is done (how long, if it doesn't know, by what's still to smelt)
   const { ovensLeft } = await import("../actions/cooking");
-  const ready = ovensLeft().filter((o) => o.oven === "furnace").map((o) => o.readyAt);
-  smeltingUntil = ready.length > 0 ? Math.max(Date.now() + SMELT_MS, ...ready) : Date.now() + left * SMELT_MS;
+  const ready = ovensLeft().filter((o) => o.oven === "furnace" && o.readyAt > Date.now()).map((o) => o.readyAt);
+  smeltingUntil = ready.length > 0 ? Math.max(...ready) : Date.now() + left * SMELT_MS;
   return true;
 }
 
@@ -709,7 +709,8 @@ async function shift(): Promise<void> {
   gathering = false;
   try {
     const did = await buildOn();
-    if (!isCommandCancelled()) stalled = did === 0 && !gathering;
+    // (waiting for its furnace isn't getting nothing done: it's first again after that)
+    if (!isCommandCancelled()) stalled = did === 0 && !gathering && !smelting();
     else if (did > 0) stalled = false;
   } finally {
     inShift = false;
