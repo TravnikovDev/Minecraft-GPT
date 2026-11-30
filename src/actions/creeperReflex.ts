@@ -1,11 +1,11 @@
 // Path: src/actions/creeperReflex.ts
 // Survival reflex: creepers are handled the moment they get close, whatever the
-// bot is doing. With a weapon it closes in, hits and steps back (knockback
-// resets the fuse); without one, or when the creeper is about to blow, it runs.
-// At night it engages from farther away.
+// bot is doing. With a weapon it closes in, hits and steps back; without one,
+// in the water, or once it hisses, it runs: a lit fuse only goes out with more
+// than 7 blocks between them. At night it engages from farther away.
 
 import type { Entity } from "prismarine-entity";
-import { bestMeleeWeapon } from "./combat";
+import { bestMeleeWeapon, getPriorityTargets } from "./combat";
 import { catalog } from "../core/catalog";
 import { canSeePoint, type SightWorld } from "./sight";
 import { isSheltered } from "../core/sheltered";
@@ -19,7 +19,7 @@ import { isDrowningReflexActive } from "./drowningReflex";
 import { isLavaReflexActive } from "./lavaReflex";
 import { mobsOut } from "../core/daylight";
 import { mobCanReachMe } from "./airReach";
-import { downOrWet, edgeToward } from "./edges";
+import { downOrWet, edgeToward, isSwimming, wayAwayFrom } from "./edges";
 
 const CHECK_MS = 150;
 const DAY_RADIUS = 9;
@@ -43,6 +43,11 @@ const KEEP_SEEN_MS = 2_000;
 // home
 const STALL_MS = 20_000;
 const IGNORE_STALLED_MS = 60_000;
+// In the water it can't step back, and a creeper there hardly moves: it swims
+// away from one this close, for this long at most, and from any other its
+// walk just goes on (out of the water)
+const SWIM_FROM_WITHIN = 4.5;
+const SWIM_STALL_MS = 5_000;
 // A creeper left be is never left be once it's this close or hissing (it
 // came round the wall after all)
 // (6: the fuse starts at 3, so noticing at 3 was too late: review)
@@ -89,10 +94,16 @@ function setOnly(states: Partial<Record<"forward" | "back" | "sprint" | "jump", 
   }
 }
 
-async function faceAwayFrom(creeper: Entity): Promise<void> {
-  const dx = bot.entity.position.x - creeper.position.x;
-  const dz = bot.entity.position.z - creeper.position.z;
+async function faceTo(to: { x: number; z: number }): Promise<void> {
+  const dx = to.x - bot.entity.position.x;
+  const dz = to.z - bot.entity.position.z;
   await lookToward(Math.atan2(-dx, -dz), 0);
+}
+
+/** A point behind it, when it faces `from`: where stepping back takes it. */
+function behindMe(from: Entity): { x: number; z: number } {
+  const me = bot.entity.position;
+  return { x: 2 * me.x - from.position.x, z: 2 * me.z - from.position.z };
 }
 
 /**
@@ -130,13 +141,16 @@ const FUSE_RANGE = 3;
 // creeper 9 blocks off, and it went off). Run this far before it's safe.
 const RUN_WHEN_HEALTH_UNDER = 10;
 const HURT_SAFE_DISTANCE = 16;
+// Lit, its fuse burns on until there are more than 7 blocks between them:
+// turning back sooner, it stood by it when it went off
+const FUSE_OUT_AT = 8;
 
 /**
  * Whether to run from the creeper rather than fight it: no weapon, a hissing
  * one close by, or itself too hurt to take a blast. Pure.
  */
 export function runFromCreeper(hasWeapon: boolean, fusing: boolean, distance: number, health: number): boolean {
-  return !hasWeapon || (fusing && distance < 4) || health < RUN_WHEN_HEALTH_UNDER;
+  return !hasWeapon || (fusing && distance < FUSE_OUT_AT) || health < RUN_WHEN_HEALTH_UNDER;
 }
 
 /** How far from the creeper it runs before it's safe. Pure. */
@@ -197,6 +211,7 @@ async function tick(): Promise<void> {
   const now = Date.now();
   // Shut in: the night routine says so, or it stands in its whole shelter's room
   const shutIn = isSheltered() || inShelterRoom(bot.entity.position);
+  const swimming = isSwimming();
   const seen = bot.nearestEntity((e) => {
     if (e.name !== "creeper") return false;
     const d = e.position.distanceTo(bot.entity.position);
@@ -205,6 +220,7 @@ async function tick(): Promise<void> {
     if (!isFusing(e) && !mobCanReachMe(e)) return false;
     // Down in a ravine, or in the water: it never goes down there to it
     if (!isFusing(e) && downOrWet(e)) return false;
+    if (!isFusing(e) && swimming && !active && d > SWIM_FROM_WITHIN) return false;
     const visible = canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, 0.85, 0), d + 1);
     // Left be: unless it's hissing, or in sight and either near or nearer
     // than when it was left (it came round the wall). Behind a wall, however
@@ -256,10 +272,12 @@ async function tick(): Promise<void> {
     }
     const weapon = bestWeapon();
     const mustRun = runFromCreeper(weapon !== null && weapon !== undefined, isFusing(creeper), distance, bot.health ?? 20);
+    const way = mustRun || swimming ? wayAwayFrom(creeper.position) : null;
+    const running = mustRun && way !== null;
     // (a hissing one isn't left: it's about to go off; one close by but out
     // of reach, behind a wall, is. Running from it isn't stalling: the
     // distance grows on purpose, and one still chasing it isn't left: review)
-    if (!mustRun && !isFusing(creeper) && engagementStalled(progressAt, Date.now())) {
+    if (!running && !isFusing(creeper) && engagementStalled(progressAt, Date.now(), swimming ? SWIM_STALL_MS : STALL_MS)) {
       const times = (stalledTimes.get(creeper.id) ?? 0) + 1;
       stalledTimes.set(creeper.id, times);
       const forMs = IGNORE_STALLED_MS * 2 ** Math.min(times - 1, 4);
@@ -268,16 +286,39 @@ async function tick(): Promise<void> {
       finish(`can't get at the creeper ${distance.toFixed(1)} blocks away; leaving it be for ${Math.round(forMs / 60_000)} min`);
       return;
     }
-    if (mustRun) progressAt = Date.now();
-    if (mustRun) {
-      // Run straight away until safe
-      await faceAwayFrom(creeper);
-      setOnly({ forward: true, sprint: true, jump: distance < 3 });
+    if (running) progressAt = Date.now();
+    if (way) {
+      // Run (or swim) until safe, round walls, edges and water
+      await faceTo(way);
+      setOnly({ forward: true, sprint: true, jump: swimming || way.stepUp || distance < 3 });
       if (distance > safeDistance(bot.health ?? 20)) finish();
+      return;
+    }
+    if (mustRun || swimming) {
+      // Cornered: it hits the creeper once it's in reach, which pushes it back
+      if (weapon && bot.heldItem?.name !== weapon.name) await equipItem(weapon.name, "hand");
+      await lookAt(creeper.position.offset(0, 1.2, 0));
+      if (distance <= HIT_RANGE && Date.now() - lastHitAt >= HIT_COOLDOWN_MS) {
+        lastHitAt = Date.now();
+        progressAt = Date.now();
+        hitEntity(creeper);
+      }
+      setOnly({ jump: swimming });
       return;
     }
 
     if (bot.heldItem?.name !== weapon!.name) await equipItem(weapon!.name, "hand");
+    // Out of reach for now, with another mob on it: that one is hit meanwhile
+    const other = distance > HIT_RANGE ? getPriorityTargets(HIT_RANGE)[0] : undefined;
+    if (other) {
+      await lookAt(other.position.offset(0, (other.height ?? 1.8) * 0.7, 0));
+      if (Date.now() - lastHitAt >= HIT_COOLDOWN_MS) {
+        lastHitAt = Date.now();
+        hitEntity(other);
+      }
+      setOnly({});
+      return;
+    }
     await lookAt(creeper.position.offset(0, 1.2, 0));
 
     if (distance <= HIT_RANGE) {
@@ -286,7 +327,7 @@ async function tick(): Promise<void> {
         progressAt = Date.now();
         hitEntity(creeper);
       }
-      setOnly({ back: true }); // step back after the hit, out of blast range
+      setOnly({ back: !edgeToward(behindMe(creeper)) }); // step back after the hit, never over an edge
     } else if (distance < HIT_RANGE + 1.5) {
       setOnly({}); // let it come into reach
     } else {
