@@ -15,7 +15,7 @@ import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planne
 import { failureKey, goesOn, heldForMine, isWait, noteDone, noteFailure, noteProgress } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
 import { ENDGAME_NIGHT_OK } from "./endgame/milestones";
-import { obsidianTripTask } from "./endgame/obsidianTrip";
+import { isTripTask, obsidianTripTask } from "./endgame/obsidianTrip";
 import { needsDaylight, PLAN_PREFIX, setMilestoneAside, setStepGate, stepAllowedNow, worksInTheMine } from "../planner/names";
 import { bot, isOnline } from "../core/body";
 import { Bucket, cancelRunning, type TaskSpec, currentTask, dropPending, isGivenUp, onTaskEnd, onTaskStart, pendingTasks, propose } from "../core/arbiter";
@@ -30,7 +30,7 @@ import { heldBy, MILESTONES, milestoneHere, nextMilestone, noteReached, smeltIro
 import { foodPoints, hasBed, shelter, TIER, toolTier } from "./capabilities";
 import { Vec3 } from "vec3";
 import { fitForTheMine } from "./mine";
-import { healingDue, healTask } from "./heal";
+import { HEALING, healingDue, healTask } from "./heal";
 import { buildShelter, enterShelter, leaveShelter, shelterIntact } from "../actions/building";
 import { clearDemotions } from "./acquire";
 import { BUILD_PREFIX, buildingFirst, buildingTask, resetBuilding } from "../building/project";
@@ -47,7 +47,7 @@ const NIGHT_MAX_MS = 12 * 60_000;
 const MILESTONE_PREFIX = "milestone: ";
 const NIGHT_NAME = "night: going to my shelter";
 const isOwnLife = (task: { name: string; bucket: number }): boolean =>
-  (task.bucket === Bucket.Self && [MILESTONE_PREFIX, PLAN_PREFIX, CHORE_PREFIX, BUILD_PREFIX].some((p) => task.name.startsWith(p))) || task.name === NIGHT_NAME;
+  (task.bucket === Bucket.Self && [MILESTONE_PREFIX, PLAN_PREFIX, CHORE_PREFIX, BUILD_PREFIX].some((p) => task.name.startsWith(p))) || task.name === NIGHT_NAME || task.name === HEALING || isTripTask(task.name);
 const blockedUntil = new Map<string, number>();
 // Failures in a row per milestone: each one sets it aside twice as long, up
 // to half an hour (review: one it could never do came back every 2 minutes
@@ -473,7 +473,7 @@ export async function considerNextStep(): Promise<void> {
   // Its trip to the ruined portals, the early night before it, and its gear
   // back after it: these cut in on its own work
   if (!busyWith(Bucket.Upkeep)) {
-    const trip = obsidianTripTask(portalNext());
+    const trip = obsidianTripTask(portalNext(), !busyWith(Bucket.Self), autonomyOn);
     if (trip) {
       propose(trip);
       return;

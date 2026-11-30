@@ -23,6 +23,8 @@ const IN_SHELTER = 10;
 
 let notBefore = 0;
 
+export const HEALING = "healing";
+
 /** True when it's building, and too hurt to go on. */
 export function healingDue(): boolean {
   return bot.health > 0 && bot.health < TOO_HURT && Date.now() >= notBefore && (currentTask()?.name.startsWith(BUILD_PREFIX) ?? false);
@@ -31,7 +33,7 @@ export function healingDue(): boolean {
 /** Off the house, home, and eating until it's healed. It cuts in on the building, which goes on after it. */
 export function healTask(): TaskSpec {
   return {
-    name: "healing",
+    name: HEALING,
     bucket: Bucket.Upkeep,
     watchProgress: false,
     run: async () => {

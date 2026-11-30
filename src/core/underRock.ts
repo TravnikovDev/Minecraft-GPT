@@ -5,6 +5,7 @@
 
 import { Vec3 } from "vec3";
 import { bot } from "./body";
+import { breathe } from "./chunks";
 import { isNatural, isWoodenDoor } from "./movements";
 
 type Pos = { x: number; y: number; z: number };
@@ -179,14 +180,15 @@ const OFF_CHECKS = 12;
  * Where to get to from a place it's cut off in: the nearest open ground it
  * can't walk to from there, and can walk on from (a ravine's rim, the foot
  * of a cliff). A block up or down counts as two across. Null when there's
- * none. Pure over `at`.
+ * none. With turns for everything else in between. Pure over `at`.
  */
-export function placeBeyond(from: Pos, at: (p: Vec3) => Look = (c) => bot.blockAt(c)): Vec3 | null {
+export async function placeBeyond(from: Pos, at: (p: Vec3) => Look = (c) => bot.blockAt(c)): Promise<Vec3 | null> {
   const own = reachable(from, at);
   if (!own) return null;
   const start = new Vec3(Math.floor(from.x), Math.floor(from.y), Math.floor(from.z));
   const found: { p: Vec3; cost: number }[] = [];
   for (let dx = -OFF_RANGE; dx <= OFF_RANGE; dx++) {
+    if (dx % 4 === 0) await breathe();
     for (let dz = -OFF_RANGE; dz <= OFF_RANGE; dz++) {
       // The top of the ground there, under the open sky (and any leaves)
       for (let y = start.y + OFF_UP; y >= start.y - OFF_DOWN; y--) {
@@ -206,6 +208,7 @@ export function placeBeyond(from: Pos, at: (p: Vec3) => Look = (c) => bot.blockA
   for (const { p } of found) {
     if (bad.some((q) => q.distanceTo(p) <= 2)) continue;
     if (++checks > OFF_CHECKS) return null;
+    await breathe();
     if (!cutOff(p, at)) return p;
     bad.push(p);
   }

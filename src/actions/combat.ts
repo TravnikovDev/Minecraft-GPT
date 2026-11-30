@@ -85,10 +85,14 @@ let watchingHurts = false;
 // What hurts it up close is no further off than this
 const HURT_FROM = 4.5;
 
-// Where an enderman's data says it's after someone (its mouth is open then)
+// Where an enderman's data says it's after someone (its mouth is open then):
+// a calm one's may never have been sent
 const ENDERMAN_ANGRY = 17;
-/** True for an enderman that's known not to be after anyone. */
-const isCalm = (e: Entity): boolean => e.name === "enderman" && (e.metadata as unknown[] | undefined)?.[ENDERMAN_ANGRY] === false;
+const isAngry = (e: Entity): boolean => (e.metadata as unknown[] | undefined)?.[ENDERMAN_ANGRY] === true;
+// In case that isn't told: hurt twice this close together with one right
+// there, and nothing else about that could have done it
+const TWICE_MS = 4_000;
+const hurtBy = new Map<number, number>();
 
 /** Remembers the neutral mobs right by the bot when it gets hurt: they're the ones attacking. */
 function watchHurts(): void {
@@ -103,8 +107,14 @@ function watchHurts(): void {
       // spider in a cave bit it from 18 health to 0 and the reflex never
       // fought back: by day a spider only counted if it was on this list)
       if (!isNeutralNow(e.name!, false)) continue;
-      // A calm enderman just stands there while something else does the hitting
-      if (isCalm(e) && close.some((o) => o !== e && isHostile(o) && !isCalm(o))) continue;
+      // A calm enderman just stands there while something else (a zombie, a
+      // fall) does the hurting; hitting it would start a fight it mostly loses
+      if (e.name === "enderman" && !isAngry(e)) {
+        const again = now - (hurtBy.get(e.id) ?? 0) < TWICE_MS && !close.some((o) => o !== e && isHostile(o) && o.name !== "enderman");
+        hurtBy.set(e.id, now);
+        if (!again) continue;
+        console.log("Combat: hurt twice by what can only be this enderman, though its data doesn't say it's angry.");
+      }
       provoked.set(e.id, now + PROVOKED_MS);
     }
   });

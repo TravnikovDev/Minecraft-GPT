@@ -149,8 +149,9 @@ async function fellTrees(trees: P3[], goOn: () => boolean): Promise<void> {
  * for the grass). `moved`: how many blocks; `left`: how many are still to
  * do. Null when it couldn't get there, or can't see all of it. `what`: what
  * it's round, for the log. `short`: it had nothing left to fill some with.
+ * `notIn`: where it never stands to do it.
  */
-export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promise<boolean>, what = "house", slope = SLOPE): Promise<{ moved: number; left: number; short?: boolean } | null> {
+export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promise<boolean>, what = "house", slope = SLOPE, notIn?: (p: P3) => boolean): Promise<{ moved: number; left: number; short?: boolean } | null> {
   if (bot.inventory.emptySlotCount() < ROOMY) {
     await (await import("../skills/homeChores")).putAwayHaul();
     if (!goOn()) return null;
@@ -179,7 +180,7 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
   const dig = work();
   for (const [i, p] of inOrder(dig.empty).entries()) {
     if (!goOn()) return { moved, left: 1 };
-    const cleared = await clearAt(new Vec3(p.x, p.y, p.z), h.y);
+    const cleared = await clearAt(new Vec3(p.x, p.y, p.z), h.y, notIn);
     if (wasStopped(cleared)) return { moved, left: 1 };
     if (cleared.ok) moved++;
     if (i % PICK_UP_EVERY === PICK_UP_EVERY - 1) await overGround(() => pickupNearbyItems(bot, 8));
@@ -204,11 +205,11 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
         moved++;
         continue;
       }
-      if (wasStopped(await clearAt(target, p.y))) return { moved, left: 1 };
+      if (wasStopped(await clearAt(target, p.y, notIn))) return { moved, left: 1 };
     }
     // Down to its level (a deep place's bottom is out of reach from above), and
     // near what it's placed against, the block under it
-    const there = await within(p.y, target, under, [target]);
+    const there = await within(p.y, target, under, [target], notIn);
     if (wasStopped(there)) return { moved, left: 1 };
     if (!there.ok) {
       console.log(`Space: no way to ${target}: ${describeFailure(there)}.`);

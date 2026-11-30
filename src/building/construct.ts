@@ -146,14 +146,14 @@ const REACH = 4;
 
 /** Somewhere to stand, no lower than `low`, with `near` (what's clicked) and `target` in reach, and none of `clear` (what's about to fill) in its way. */
 export class WithinReach extends pf.goals.Goal {
-  constructor(private readonly target: Vec3, private readonly near: Vec3, private readonly clear: Vec3[], private readonly low: number) {
+  constructor(private readonly target: Vec3, private readonly near: Vec3, private readonly clear: Vec3[], private readonly low: number, private readonly notIn?: (p: P3) => boolean) {
     super();
   }
   override heuristic(node: P3): number {
     return Math.max(0, Math.hypot(node.x - this.target.x, node.z - this.target.z) + Math.abs(node.y + 1 - this.target.y) - REACH);
   }
   override isEnd(node: P3): boolean {
-    if (node.y < this.low) return false;
+    if (node.y < this.low || this.notIn?.(node)) return false;
     if (this.clear.some((c) => c.x === node.x && c.z === node.z && (c.y === node.y || c.y === node.y + 1))) return false;
     const eye = new Vec3(node.x + 0.5, node.y + 1.62, node.z + 0.5);
     return [this.target, this.near].every((p) => eye.distanceTo(p.offset(0.5, 0.5, 0.5)) <= REACH);
@@ -265,9 +265,9 @@ function roomUnder(p: Vec3): number | null {
   return null;
 }
 
-/** Walks to where it can reach `target` (and `near`, what it clicks on), standing no lower than `low` and not in `clear`. */
-export async function within(low: number, target: Vec3, near: Vec3 = target, clear: Vec3[] = []): Promise<ActionResult> {
-  const goal = new WithinReach(target, near, clear, low);
+/** Walks to where it can reach `target` (and `near`, what it clicks on), standing no lower than `low`, not in `clear` and not where `notIn` says. */
+export async function within(low: number, target: Vec3, near: Vec3 = target, clear: Vec3[] = [], notIn?: (p: P3) => boolean): Promise<ActionResult> {
+  const goal = new WithinReach(target, near, clear, low, notIn);
   // (where it stands now may do; its body has some width)
   if (goal.isEnd(bot.entity.position.floored()) && !clear.some((c) => bodyIn(c))) return ok();
   return walk(goal, CLIMBING);
@@ -278,11 +278,11 @@ function bodyIn(c: Vec3): boolean {
   return p.x + 0.31 > c.x && p.x - 0.31 < c.x + 1 && p.z + 0.31 > c.z && p.z - 0.31 < c.z + 1 && p.y + 1.8 > c.y && p.y < c.y + 1;
 }
 
-/** Breaks the block at `p` from within reach, standing no lower than `low`; fine when it's gone already. */
-export async function clearAt(p: Vec3, low: number): Promise<ActionResult> {
+/** Breaks the block at `p` from within reach, standing no lower than `low` (nor where `notIn` says); fine when it's gone already. */
+export async function clearAt(p: Vec3, low: number, notIn?: (p: P3) => boolean): Promise<ActionResult> {
   const b = knownBlock(p);
   if (!b || isAir(b) || /^(water|lava)$/.test(b.name)) return ok();
-  const there = await within(low, p);
+  const there = await within(low, p, p, [], notIn);
   if (!there.ok) return there;
   const broken = await breakBlock(p, { allowWithoutHarvest: true });
   return broken.ok ? ok() : broken;

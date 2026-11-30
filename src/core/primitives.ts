@@ -16,7 +16,7 @@ import { bot } from "./body";
 import { guarded } from "./guard";
 import { paceClicks } from "./pace";
 import { pathing, tools } from "./plugins";
-import { isCutOff, offTheLedge, wayOffTo } from "./overGround";
+import { couldNotGetOff, isCutOff, offTheLedge, wayOffTo } from "./overGround";
 import { avoidStep, byOwnPassage, isNatural, isProtected, liquidBehind, setWalledIn, walledIn } from "./movements";
 import { isAnyReflexActive } from "./reflexes";
 import { placeKey, recentFailure } from "./failures";
@@ -458,13 +458,20 @@ export async function goTo(goal: Goal, options: { timeoutMs?: number; climbedDow
   // No way, and cut off where it stands: first to the open ground beyond,
   // which it may dig its way to, then on as ever
   if (!result.ok && result.reason === "unreachable" && !options.offLedge && /no path/i.test(result.detail ?? "") && isCutOff()) {
-    if (swimmingOn() !== null) await cutLedge();
-    const beyond = wayOffTo();
+    if (swimmingOn() !== null) {
+      const up = await using(["movement"], cutLedge);
+      if (!up.ok && wasStopped(up)) return result;
+    }
+    const beyond = await wayOffTo();
     console.log(`Cut off at ${bot.entity.position.floored()}: I can't walk away from here${beyond ? `; digging my way to ${beyond}` : ", and I see no open ground to get to"}.`);
-    if (!beyond) return result;
+    if (!beyond || currentSignal()?.aborted) {
+      couldNotGetOff();
+      return result;
+    }
     const off = await offTheLedge(() => goTo(new pf.goals.GoalBlock(beyond.x, beyond.y, beyond.z), { offLedge: true }));
     if (!off.ok) {
       console.log(`Couldn't get to ${beyond}: ${describeFailure(off)}.`);
+      couldNotGetOff();
       return off;
     }
     return goTo(goal, { ...options, offLedge: true });
@@ -491,11 +498,15 @@ const LOOSE = /^(sand|red_sand|gravel|suspicious_sand|suspicious_gravel)$|_concr
 
 /**
  * Out of water with walls all round: the two blocks over the water's level
- * dug out of a wall, and up onto that ledge. True once it stands there.
+ * dug out of a wall, and up onto that ledge. A reflex that needs the body
+ * ends it (and its keys are then left alone).
  */
-async function cutLedge(): Promise<boolean> {
+async function cutLedge(): Promise<ActionResult> {
   const top = swimmingOn();
-  if (!top) return false;
+  if (!top) return ok();
+  const before = takeoverCount("movement");
+  const me = bot.entity;
+  const mine = (): boolean => takeoverCount("movement") === before && bot.entity === me && !currentSignal()?.aborted;
   const open = (p: Vec3): boolean => bot.blockAt(p)?.boundingBox === "empty" && !isWaterAt(p) && bot.blockAt(p)?.name !== "lava";
   const name = (p: Vec3): string => bot.blockAt(p)?.name ?? "";
   const mayDig = (p: Vec3): boolean =>
@@ -518,35 +529,39 @@ async function cutLedge(): Promise<boolean> {
     }
   }
   for (const { water, ledge } of spots) {
-    if (currentSignal()?.aborted) return false;
+    if (!mine()) return fail("interrupted", "something else needed the body");
     if (bot.entity.position.distanceTo(water.offset(0.5, 0.5, 0.5)) > 1.5) {
       const there = await walkTo(new pf.goals.GoalNear(water.x, water.y, water.z, 1));
-      if (wasStopped(there)) return false;
+      if (!mine()) return wasStopped(there) ? there : fail("interrupted", "something else needed the body");
     }
     try {
       for (const p of [ledge.offset(0, 1, 0), ledge]) {
+        if (!mine()) return fail("interrupted", "something else needed the body");
         bot.setControlState("jump", true); // keeps it at the top of the water
         if (!open(p)) await breakBlock(p, { allowWithoutHarvest: true });
       }
       if (!open(ledge) || !open(ledge.offset(0, 1, 0))) continue;
-      for (const end = Date.now() + CLIMB_OUT_MS; Date.now() < end && !currentSignal()?.aborted; ) {
+      for (const end = Date.now() + CLIMB_OUT_MS; Date.now() < end && mine(); ) {
         await bot.lookAt(ledge.offset(0.5, 1.2, 0.5), true);
+        if (!mine()) break;
         bot.setControlState("jump", true);
         bot.setControlState("forward", true);
         await sleep(100);
-        if (bot.entity.onGround && bot.entity.position.y >= ledge.y - 0.1) {
+        if (mine() && bot.entity.onGround && bot.entity.position.y >= ledge.y - 0.1) {
           console.log(`Cut a ledge out of the water at ${ledge}, and got up on it.`);
-          return true;
+          return ok();
         }
       }
     } finally {
-      bot.setControlState("jump", false);
-      bot.setControlState("forward", false);
+      if (takeoverCount("movement") === before && bot.entity === me) {
+        bot.setControlState("jump", false);
+        bot.setControlState("forward", false);
+      }
     }
     console.log(`Couldn't get up out of the water at ${ledge}.`);
   }
   if (spots.length === 0) console.log(`No place to cut a ledge out of the water round ${top}.`);
-  return false;
+  return fail("unreachable", "no way up out of the water");
 }
 
 async function walkTo(goal: Goal, options: { timeoutMs?: number } = {}): Promise<ActionResult> {
@@ -713,8 +728,11 @@ const CLICKED = /_door$|_trapdoor$|_fence_gate$|chest$|barrel$|shulker_box$|furn
  * bottom first. What does something when it's clicked (a door under a cell
  * opens, and the block isn't placed) only where there's nothing else.
  */
-function supportFor(at: Vec3, prefer?: Vec3): { reference: Block; face: Vec3 } | null {
-  const order = prefer ? [prefer, ...FACES.filter((f) => !f.equals(prefer))] : FACES;
+function supportFor(at: Vec3, prefer?: Vec3, itemName = ""): { reference: Block; face: Vec3 } | null {
+  const sides = prefer ? [prefer, ...FACES.filter((f) => !f.equals(prefer))] : FACES;
+  // A torch never hangs: with only a block over it, the server refuses it
+  // every time, and the spot would look protected
+  const order = /torch$/.test(itemName) ? sides.filter((f) => f.y <= 0) : sides;
   let last: { reference: Block; face: Vec3 } | null = null;
   for (const d of order) {
     const reference = knownBlock(at.plus(d));
@@ -810,7 +828,7 @@ async function placeOnce(itemName: string, pos: Pos, options: PlaceOptions): Pro
   if (inMine) return fail("refused", inMine);
   if (!isReplaceable(target)) return fail("occupied", `${target.name} at ${at}`);
   const exact = options.exactly && options.against ? knownBlock(at.plus(options.against)) : undefined;
-  const support = exact === undefined ? supportFor(at, options.against) : exact && !isReplaceable(exact) ? { reference: exact, face: options.against!.scaled(-1) } : null;
+  const support = exact === undefined ? supportFor(at, options.against, itemName) : exact && !isReplaceable(exact) ? { reference: exact, face: options.against!.scaled(-1) } : null;
   if (!support) return fail("no_support", `nothing solid next to ${at}`);
   if (!withinReach(support.reference.position)) return fail("out_of_reach", `${at}`);
   // A solid block can't go where the bot stands; torches, rails, seeds and the
