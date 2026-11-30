@@ -39,9 +39,11 @@ const FALLING = new Set(["sand", "red_sand", "gravel", "suspicious_sand", "suspi
 const DIG_SLACK_MS = 3_000; // on top of the dig's own time (bot.digTime), which already counts water and air
 const PLACE_TIMEOUT_MS = 5_000;
 const EQUIP_TIMEOUT_MS = 5_000;
-const CONSUME_TIMEOUT_MS = 5_000;
-// A meal takes 1.6 s; not over after this long, it's begun again, so often
-const EAT_MS = 2_500;
+const CONSUME_TIMEOUT_MS = 8_000;
+// A meal takes 32 of the server's ticks: 1.6 s, and longer when it's slow
+// (letting go before that starts it over). Not over after this long, it's
+// begun again, so often
+const EAT_MS = 6_000;
 const BITES = 2;
 const EATEN_WHEN_FULL = new Set(["potion", "milk_bucket", "enchanted_golden_apple", "golden_apple", "chorus_fruit", "honey_bottle", "suspicious_stew"]);
 const TOSS_TIMEOUT_MS = 3_000;
@@ -831,11 +833,12 @@ async function consumeItemNow(itemName: string): Promise<ActionResult> {
   if (bot.food >= 20 && bot.game.gameMode !== "creative" && !EATEN_WHEN_FULL.has(itemName)) return fail("refused", "I'm not hungry");
   // Not bot.consume(): it takes any update of the held slot (the server
   // confirms it right after the food is taken in hand) for the end of the
-  // meal. A meal is over once the food is gone, and takes 1.6 seconds
+  // meal. A meal is over once the food is gone
   const eaten = (): boolean => carried(itemName) < before;
   for (let bite = 1; bite <= BITES; bite++) {
     const equipped = await equipItem(itemName, "hand");
     if (!equipped.ok) return equipped;
+    const started = Date.now();
     const done = await guarded(
       `eating ${itemName}`,
       async () => {
@@ -846,8 +849,14 @@ async function consumeItemNow(itemName: string): Promise<ActionResult> {
     );
     if (!done.ok) return done;
     if (eaten() || (bot.heldItem?.name !== itemName && (await until(eaten, CONFIRM_MS)))) return ok();
-    console.log(`Eating ${itemName}: not eaten (try ${bite} of ${BITES}), ${bot.heldItem?.name ?? "nothing"} in hand.`);
+    console.log(`Eating ${itemName}: not eaten after ${((Date.now() - started) / 1000).toFixed(1)} s (try ${bite} of ${BITES}), ${bot.heldItem?.name ?? "nothing"} in hand, food ${bot.food}.`);
     bot.deactivateItem();
+    // The server may have something else in its hand: what it really has, and
+    // the slot it holds, again
+    await syncInventory();
+    if (eaten()) return ok();
+    bot.setQuickBarSlot((bot.quickBarSlot + 1) % 9);
+    bot.setQuickBarSlot((bot.quickBarSlot + 8) % 9);
   }
   return fail("refused", `still have the ${itemName}`);
 }
