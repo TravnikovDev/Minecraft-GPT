@@ -147,6 +147,11 @@ const MOST_PICKAXES = 3;
 export async function toolsForTheMine(): Promise<void> {
   const best = await bestTools();
   if (!best.ok) console.log(`Tools: not all of the best ones yet (${describeFailure(best)}).`);
+  await enoughPickaxe();
+}
+
+/** As much iron or better pickaxe as a trip takes: out of its chests in reach, then the best it can make. */
+export async function enoughPickaxe(): Promise<void> {
   const { storedInReach, takeItems } = await import("../actions/storage");
   const { acquire } = await import("./acquire");
   const { liveWorld, SOURCES } = await import("./world");

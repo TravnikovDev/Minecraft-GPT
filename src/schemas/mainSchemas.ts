@@ -165,13 +165,15 @@ export const MemorySchema = z.object({
     .optional(),
   // Its trips for ore outside (skills/oreTrip): since when it's out on one, how
   // often that was given up, the game day of the last one, the first one for
-  // the next, how far round it looks next (ring, stop), and what it had
+  // the next, the poor ones in a row, how far round it looks next (ring,
+  // stop), and what it had
   oreTrip: z
     .object({
       out: z.number().optional(),
       givenUp: z.number().optional(),
       day: z.number().optional(),
       notBefore: z.number().optional(),
+      poor: z.number().optional(),
       ring: z.number().optional(),
       stop: z.number().optional(),
       had: z.record(z.string(), z.number()).optional(),

@@ -13,7 +13,7 @@ import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { gameDay } from "../planner/diary";
 import { shelter, TIER, toolTier } from "./capabilities";
 import { dimensionNow } from "./endgame/state";
-import { flat, searchForOre, stopsRound } from "./oreSpots";
+import { flat, OVER_HOME, searchForOre, stopsRound } from "./oreSpots";
 
 // A trip brings at least this much when there's that much to be had
 const LEAST_COAL = 64;
@@ -76,6 +76,7 @@ export async function coalFromOutside(asked: number, byOwner = false): Promise<n
       stopDone: () => void stops.shift(),
       mayGo: (p) => flat(p, home) <= RING * (ring + 1) + PAST_RING,
       climb: CLIMB,
+      highest: home.y + OVER_HOME,
     })
   );
   console.log(`Coal outside: ${got()} coal from ${spots} spots (${asked} asked for, ring ${ring + 1}).`);

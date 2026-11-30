@@ -21,6 +21,7 @@ import { currentSignal, isCommandCancelled } from "../core/commandContext";
 import { daylight, workingTime } from "../core/daylight";
 import { report } from "../core/narrator";
 import { overGround } from "../core/overGround";
+import { isAnyReflexActive } from "../core/reflexes";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { holdAutoArmor, wornArmor } from "../actions/armor";
 import { longTripsWait } from "../actions/goToKnown";
@@ -28,13 +29,14 @@ import { travelToResult } from "../actions/movement";
 import { storedOwn, storeItems } from "../actions/storage";
 import { eatToHeal } from "../actions/upkeep";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
+import { holdPosition } from "../managers/stuckWatch";
 import { gameDay, note } from "../planner/diary";
 import { acquire } from "./acquire";
 import { shelter, TIER, toolTier } from "./capabilities";
 import { count, dimensionNow } from "./endgame/state";
 import { TOOLS } from "./gearUp";
 import { oreCapped } from "./oreCaps";
-import { carriedItems, flat, gained, searchForOre, stopsRound } from "./oreSpots";
+import { carriedItems, flat, gained, OVER_HOME, searchForOre, stopsRound } from "./oreSpots";
 import { boatAlong, CLIMB, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, MEALS, myChestsHere, putInMine, takeGearBack, wearIron } from "./tripGear";
 import { liveWorld, SOURCES } from "./world";
 
@@ -50,9 +52,12 @@ const OWNED_AS: Record<string, string[]> = {
 export const ENOUGH: Record<string, number> = { iron: 256, coal: 256, lapis: 64, redstone: 64 };
 // Under this much of either, it sets out
 const SHORT_OF: Record<string, number> = { iron: 64, coal: 128 };
-// Short of iron, a trip that brings less than this was a poor one: some days' rest, and further out
+// Short of iron, a trip that brings less than this was a poor one: some
+// days' rest, and further out. Each more in a row, twice as long: there's
+// little left out there
 const POOR_IRON = 16;
 const REST_DAYS = 3;
+const MOST_REST_DAYS = 96;
 
 // What goes along
 const MEALS_ALONG = 16;
@@ -103,6 +108,9 @@ export const sinceDawn = (timeOfDay: number): number => (timeOfDay >= DAWN ? tim
 export function homeInTime(timeOfDay: number, blocks: number): boolean {
   return sinceDawn(timeOfDay) + TICKS * (blocks / BLOCKS_A_SECOND + SPARE_SECONDS) < EVENING;
 }
+
+/** How many game days it rests after this many poor trips in a row. Pure. */
+export const restDays = (poor: number): number => Math.min(MOST_REST_DAYS, REST_DAYS * 2 ** Math.max(0, poor - 1));
 
 /** Where its next trip goes on round its home from, after this stop: round the next ring once it's been all round. Pure. */
 export function afterStop(ring: number, stop: number, stops: number): { ring: number; stop: number } {
@@ -283,6 +291,7 @@ async function look(ring: number): Promise<boolean> {
       // There, and home from there, by the evening
       mayGo: (p) => flat(p, home) <= FURTHEST && homeInTime(timeOfDay(), flat(here(), p) + flat(p, home)),
       climb: CLIMB_UP,
+      highest: home.y + OVER_HOME,
     })
   );
   return fit();
@@ -295,6 +304,13 @@ async function comeBack(seenAll: boolean, ring: number): Promise<void> {
   const home = shelter();
   const minutes = Math.round((Date.now() - (trip().out ?? Date.now())) / 60_000);
   console.log(`Ore trip: going home with ${gained(new Map())} (health ${Math.round(bot.health)}, food ${bot.food}, time ${timeOfDay()}, out ${minutes} min).`);
+  // Badly hurt, with nothing after it: something to eat first, and a moment for it to help
+  for (let i = 0; i < 30 && bot.health < ENOUGH_HEALTH && !isAnyReflexActive() && !isCommandCancelled(); i++) {
+    if (bot.food < 20) await eatToHeal();
+    holdPosition(5_000); // on purpose: not stuck
+    await sleep(2_000);
+  }
+  if (isCommandCancelled()) return;
   if (home && flat(home, here()) > LEG) await overGround(() => travelToResult(() => ({ x: home.x, y: home.y, z: home.z }), { range: 6 }));
   if (isCommandCancelled()) return;
   const { enterShelter } = await import("../actions/building");
@@ -303,11 +319,13 @@ async function comeBack(seenAll: boolean, ring: number): Promise<void> {
   // The trip is over here, home or not: from now on it's ordinary work, and its gear still comes back
   const had = trip().had?.["iron"] ?? owned("iron");
   const iron = Math.max(0, owned("iron") - had);
-  const poor = seenAll && had < SHORT_OF["iron"]! && iron < POOR_IRON;
-  await noteTrip({ out: undefined, givenUp: undefined, had: undefined, ...(poor ? { notBefore: gameDay() + REST_DAYS, ring: (ring + 1) % RINGS.length, stop: 0 } : {}) });
+  const poor = (seenAll || Date.now() - (trip().out ?? Date.now()) >= OUT_MS) && had < SHORT_OF["iron"]! && iron < POOR_IRON;
+  const inARow = poor ? (trip().poor ?? 0) + 1 : iron >= POOR_IRON ? 0 : (trip().poor ?? 0);
+  const rest = restDays(inARow);
+  await noteTrip({ out: undefined, givenUp: undefined, had: undefined, poor: inARow, ...(poor ? { notBefore: gameDay() + rest, ring: (ring + 1) % RINGS.length, stop: 0 } : {}) });
   const got = [...carriedItems()].map(([name, n]) => `${n} ${name.replace(/_/g, " ")}`).join(", ") || "nothing";
   report(inside.ok ? `I'm back from my ore trip with ${got}.` : `My ore trip is over, with ${got}, but I couldn't get home (${describeFailure(inside)}).`);
-  await note(`Back from my ore trip with ${got}${poor ? ` (not much iron: next one in ${REST_DAYS} days, further out)` : ""}.`);
+  await note(`Back from my ore trip with ${got}${poor ? ` (not much iron: next one in ${rest} days, further out)` : ""}.`);
   if (!inside.ok) return;
   const loot = [...carriedItems().keys()];
   if (loot.length > 0) await putInMine(loot.map((name) => ({ name, count: null })));

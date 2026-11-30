@@ -24,7 +24,8 @@ import { mayWanderTo } from "../actions/pickup";
 import { collectBlock } from "../actions/collectBlock";
 import { isCommandCancelled } from "../core/commandContext";
 import { downInMyMine, fitForTheMine } from "./mine";
-import { bestTools, toolsDueNow } from "./gearUp";
+import { bestTools, enoughPickaxe, toolsDueNow } from "./gearUp";
+import { keepNear } from "../actions/goToKnown";
 import { foodPoints, shelter } from "./capabilities";
 import { endgame } from "./endgame/state";
 import { getMemory } from "../managers/persistenceManager";
@@ -238,6 +239,8 @@ function gearTask(piece: string): TaskSpec {
 }
 
 const TOOLS_TASK = "making better tools";
+// Chests this near are used for spare pickaxes down in its mine
+const SPARES_NEAR = 24;
 
 /** The task getting every better tool it can have now; a try that failed waits GEAR_RETRY_MS before the next. */
 function toolsTask(): TaskSpec {
@@ -247,6 +250,9 @@ function toolsTask(): TaskSpec {
     interrupts: true,
     run: async () => {
       const made = await bestTools();
+      // Down in its mine, spares too while it's at a table, of what it has
+      // there: one at a time meant coming back for each
+      if (made.ok && !isCommandCancelled() && downInMyMine(bot.entity.position)) await keepNear(SPARES_NEAR, enoughPickaxe);
       if (!made.ok && made.reason !== "aborted" && !isCommandCancelled()) {
         // (its iron is in its furnaces: again as soon as that's done)
         gearTriedAt = made.reason === "smelting" && made.until !== undefined ? made.until - GEAR_RETRY_MS : Date.now();

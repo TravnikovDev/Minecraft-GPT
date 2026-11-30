@@ -61,7 +61,8 @@ const SPOT_COST = 24;
 const UP_COST = 2;
 // This long at a spot with nothing to show for it, and it's left
 const SPOT_MS = 45_000;
-// Walks that fail: at one spot, and between the stops
+// Walks that fail: on the way to one spot, at it, and between the stops
+const WAY_FAILS = 2;
 const SPOT_FAILS = 3;
 const STOP_FAILS = 3;
 // How high up ore is, and what's there of what it remembers, is told from this near
@@ -98,6 +99,9 @@ export function bestGoal<T extends Goal>(goals: T[]): T | null {
   const worth = (g: T): number => g.value / (g.away + SPOT_COST);
   return goals.filter((g) => g.value > 0 && (g.value >= WORTH_A_WALK || g.away <= BESIDE)).sort((a, b) => worth(b) - worth(a))[0] ?? null;
 }
+
+/** How far over its home ore may be. */
+export const OVER_HOME = 30;
 
 /** Where it stops on its way round `home`, from the one nearest to `from` on. Pure. */
 export function stopsRound(home: P3, radius: number, from: Flat): Flat[] {
@@ -253,7 +257,7 @@ async function takeSpot(spot: Ore[], left: Set<string>, wants: (p: Vec3) => bool
   const under = (p: Vec3): boolean => p.y < Math.floor(bot.entity.position.y) && flat(p.offset(0.5, 0, 0.5), bot.entity.position) < 0.8;
   const [first] = nearest();
   if (first && first.distanceTo(bot.entity.position) > BESIDE) {
-    const there = await travelToResult(() => first, { range: 4 });
+    const there = await travelToResult(() => (goOn() ? first : null), { range: 4, tries: WAY_FAILS });
     if (wasStopped(there)) return;
     // (no way there: none of it is to be had)
     if (!there.ok && first.distanceTo(bot.entity.position) > BESIDE) {
@@ -317,6 +321,8 @@ export type OreSearch = {
   mayGo: (p: Flat) => boolean;
   /** How high it climbs for ore, on blocks it takes down again. */
   climb: number;
+  /** Ore higher up than this is left: that's up on a mountain, and the way up it costs more than the ore is worth. */
+  highest: number;
 };
 
 /**
@@ -365,14 +371,14 @@ export async function searchForOre(s: OreSearch): Promise<number> {
     const day = gameDay();
     const alone = known().filter((k) => leftAlone(k, day));
     type Choice = Goal & { at: P3; ores: Ore[] | null };
-    const inSight: Choice[] = oreSpots(seen.filter((o) => !left.has(key(o)) && s.worth(o.kind) > 0 && wants(new Vec3(o.x, o.y, o.z))))
+    const inSight: Choice[] = oreSpots(seen.filter((o) => !left.has(key(o)) && o.y <= s.highest && s.worth(o.kind) > 0 && wants(new Vec3(o.x, o.y, o.z))))
       .filter((ores) => !alone.some((k) => ores.some((o) => apart(o, k) <= ONE_SPOT)))
       .map((ores) => {
         const at = [...ores].sort((a, b) => flat(a, me) - flat(b, me))[0]!;
         return { at, ores, away: awayFrom(at), value: ores.reduce((n, o) => n + s.worth(o.kind), 0) };
       });
     const remembered: Choice[] = known()
-      .filter((k) => !inView(k) && !leftAlone(k, day) && !been.has(key(k)))
+      .filter((k) => !inView(k) && k.y <= s.highest && !leftAlone(k, day) && !been.has(key(k)))
       .map((k) => ({ at: k, ores: null, away: awayFrom(k), value: Object.entries(k.ores).reduce((n, [kind, many]) => n + many * s.worth(kind), 0) }));
     let choices = [...inSight, ...remembered].filter((c) => s.mayGo(c.at));
     let next = bestGoal(choices);
@@ -401,8 +407,8 @@ export async function searchForOre(s: OreSearch): Promise<number> {
       // Further off, seen or remembered: up to it first, then another look
       const { at: to, ores } = next;
       console.log(`${s.name}: to the ore I ${ores ? "can see" : "saw before"} at (${to.x}, ${to.y}, ${to.z}), ${Math.round(next.away)} blocks off.`);
-      const there = await travelToResult(() => ({ x: to.x, y: null, z: to.z }), { range: IN_SIGHT });
-      if (wasStopped(there)) break;
+      const there = await travelToResult(() => (s.goOn() ? { x: to.x, y: null, z: to.z } : null), { range: IN_SIGHT, tries: WAY_FAILS });
+      if (wasStopped(there) || !s.goOn()) break;
       // (gone up to once: no going back and forth for it)
       const again = been.has(key(to));
       been.add(key(to));
@@ -418,8 +424,8 @@ export async function searchForOre(s: OreSearch): Promise<number> {
     }
     if (!stop || !s.mayGo(stop)) break;
     const to = stop;
-    const walked = await travelToResult(() => ({ x: to.x, y: null, z: to.z }), { range: 8 });
-    if (wasStopped(walked)) break;
+    const walked = await travelToResult(() => (s.goOn() ? { x: to.x, y: null, z: to.z } : null), { range: 8, tries: WAY_FAILS });
+    if (wasStopped(walked) || !s.goOn()) break;
     s.stopDone();
     if (!walked.ok && ++fails >= STOP_FAILS) break;
   }

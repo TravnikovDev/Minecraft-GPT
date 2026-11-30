@@ -458,13 +458,15 @@ let houseCaredOn = -1;
 
 /**
  * The same for the chests in the house it lives in, while it's in there, once
- * a game day. By themselves: nothing is carried between them and its shelter's.
+ * a game day while they're filling up or with too many cheap tools. By themselves: nothing is carried between them and its shelter's.
  */
 export async function careForHouseChests(): Promise<void> {
   const day = bot.time?.day ?? 0;
   if (houseCaredOn === day || !inMyHouse(bot.entity.position)) return;
   const which = (): KnownChest[] => loadChests().filter((c) => c.dimension === currentDimension() && ownChest(c) && inMyHouse(c));
-  if (which().length === 0 || !(await needCare(which()))) return;
+  // Like its shelter's: only once they're filling up, or hold too many cheap tools
+  const chests = seen(which());
+  if (chests.length === 0 || !(fillingUp(chests, stackOf) || anyToolsOver(chests)) || !(await needCare(which()))) return;
   houseCaredOn = day;
   await careForMineChests(which, throwOutside);
 }
