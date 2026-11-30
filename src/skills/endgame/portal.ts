@@ -13,7 +13,8 @@ import type { Block } from "prismarine-block";
 import { bot } from "../../core/body";
 import { isCommandCancelled } from "../../core/commandContext";
 import { equipItem, goTo, useBlock, useHeldItemToward } from "../../core/primitives";
-import { describeFailure, fail, ok, type ActionResult } from "../../core/result";
+import { isProtected } from "../../core/movements";
+import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
 import { report } from "../../core/narrator";
 import { portalFrame, type Axis, type P3 } from "./geometry";
 import { skyAbove } from "../../actions/hunting";
@@ -37,19 +38,27 @@ export function portalStands(): boolean {
  * Fills its empty bucket from a water source in sight; `openSky`: only one
  * out under the open sky (a river, a pond), never water under ground (game
  * test: the bucket milestone walked to water 8 blocks under its shelter and
- * dug a shaft down to it from the grass by its door).
+ * dug a shaft down to it from the grass by its door). There it stands on
+ * dry ground by it, at most `down` blocks below where it is. Never a
+ * field's water.
  */
-export async function fillWater(openSky = false): Promise<ActionResult> {
+export async function fillWater(openSky = false, down = Infinity): Promise<ActionResult> {
   if (count("water_bucket") > 0) return ok();
   if (count("bucket") === 0) return fail("missing_items", "I have no bucket");
   const id = bot.registry.blocksByName["water"]?.id;
-  const spots = id === undefined ? [] : bot.findBlocks({ matching: id, maxDistance: 48, count: 64 });
+  const spots = id === undefined ? [] : bot.findBlocks({ matching: id, maxDistance: 48, count: openSky ? 1024 : 64 });
   const look = (x: number, y: number, z: number): Block | null => bot.blockAt(new Vec3(x, y, z));
+  const lowest = bot.entity.position.y - down;
+  const shoreOf = (p: Vec3): Vec3 | undefined =>
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => p.offset(dx!, 1, dz!)).find((c) => isSolid(bot.blockAt(c.offset(0, -1, 0))) && isAirish(bot.blockAt(c)) && isAirish(bot.blockAt(c.offset(0, 1, 0))));
   const source = spots
+    .filter((p) => !isProtected(p))
     .map((p) => bot.blockAt(p))
-    .find((b) => b && Number(b.getProperties()["level"] ?? 0) === 0 && (!openSky || skyAbove(b.position, look, 64)));
+    .find((b) => b && Number(b.getProperties()["level"] ?? 0) === 0 && (!openSky || (b.position.y >= lowest && shoreOf(b.position) && skyAbove(b.position, look, 64))));
   if (!source) return fail("not_found", openSky ? "I see no water out in the open to fill my bucket with" : "I see no water to fill my bucket with");
-  await goTo(new pf.goals.GoalNear(source.position.x, source.position.y, source.position.z, 2));
+  const shore = openSky ? shoreOf(source.position) : undefined;
+  const there = await goTo(shore ? new pf.goals.GoalBlock(shore.x, shore.y, shore.z) : new pf.goals.GoalNear(source.position.x, source.position.y, source.position.z, 2));
+  if (!there.ok && (wasStopped(there) || shore)) return there;
   const held = await equipItem("bucket");
   if (!held.ok) return held;
   await useHeldItemToward(source.position.offset(0.5, 0.9, 0.5));
