@@ -10,6 +10,7 @@
 
 import { Vec3 } from "vec3";
 import { bot } from "../../core/body";
+import { breathe, columnAt, statesIn, statesOf } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
 import { openToSky } from "../surfaceOres";
 import { endgame, noteEndgame } from "./state";
@@ -72,8 +73,6 @@ export function nextToSearch(from: XZ, home: XZ, searched: Set<string>, found: X
 
 // --- Looking round ------------------------------------------------------------------------
 
-type Column = { sections?: ({ palette?: number[] } | null)[]; getBlockStateId: (p: { x: number; y: number; z: number }) => number };
-
 /** The ruined portals it knows. */
 export const ruins = (): Ruin[] => endgame().ruins ?? [];
 
@@ -90,28 +89,13 @@ export async function usedUp(ruin: Ruin): Promise<void> {
   await noteEndgame({ ruins: ruins().map((r) => (away(r, ruin) < 1 ? { ...r, done: true } : r)) });
 }
 
-/** The netherrack in a loaded chunk. Only parts whose own list of blocks has it are read: nearly all are skipped at once. */
-function netherrackIn(column: Column, cx: number, cz: number, state: number): Vec3[] {
-  const found: Vec3[] = [];
-  const minY = Number((bot.game as { minY?: number }).minY ?? -64);
-  (column.sections ?? []).forEach((section, i) => {
-    if (!section?.palette?.includes(state)) return;
-    for (let y = minY + i * 16; y < minY + (i + 1) * 16; y++) {
-      for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) if (column.getBlockStateId({ x, y, z }) === state) found.push(new Vec3(cx * 16 + x, y, cz * 16 + z));
-    }
-  });
-  return found;
-}
-
 /**
  * Looks over all the loaded land round it but what's in `seen` (chunks it has
  * looked at since it set out; added to), a chunk at a time so everything else
  * goes on. Portals it finds, and tiles it has now seen all of, are kept.
  */
 export async function lookForRuins(seen: Set<string>): Promise<void> {
-  const state = bot.registry.blocksByName["netherrack"]?.minStateId;
-  if (state === undefined) return;
-  const world = bot.world as unknown as { getColumn: (x: number, z: number) => Column | null | undefined };
+  const netherrack = statesOf(["netherrack"]);
   const me = bot.entity.position.floored();
   const [mx, mz] = [me.x >> 4, me.z >> 4];
   const known = ruins().map((r) => ({ ...r }));
@@ -120,11 +104,11 @@ export async function lookForRuins(seen: Set<string>): Promise<void> {
   for (let cx = mx - SEE_CHUNKS; cx <= mx + SEE_CHUNKS; cx++) {
     for (let cz = mz - SEE_CHUNKS; cz <= mz + SEE_CHUNKS; cz++) {
       if (isCommandCancelled() || !bot.entity) return;
-      const column = seen.has(`${cx},${cz}`) ? null : world.getColumn(cx, cz);
+      const column = seen.has(`${cx},${cz}`) ? null : columnAt(cx, cz);
       if (!column) continue;
       seen.add(`${cx},${cz}`);
       touched.add(tileKey(Math.floor(cx / TILE), Math.floor(cz / TILE)));
-      const cells = netherrackIn(column, cx, cz, state);
+      const cells = statesIn(column, cx, cz, netherrack).map((f) => f.at);
       if (cells.length > 0) {
         const look = (p: { x: number; y: number; z: number }): ReturnType<typeof bot.blockAt> => bot.blockAt(new Vec3(p.x, p.y, p.z));
         const open = cells.find((c) => openToSky(c, look, DAYLIGHT));
@@ -133,7 +117,7 @@ export async function lookForRuins(seen: Set<string>): Promise<void> {
         if (!same) known.push({ x: at.x, y: at.y, z: at.z, open: open !== undefined });
         else if (open && !same.open) Object.assign(same, { x: at.x, y: at.y, z: at.z, open: true });
       }
-      await new Promise<void>((go) => setImmediate(go));
+      await breathe();
     }
   }
   const searched = new Set(endgame().ruinsSearched ?? []);

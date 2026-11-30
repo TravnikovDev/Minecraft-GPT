@@ -176,6 +176,9 @@ export async function diggingWalks<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+/** True when nothing but `rule` (if anything) says what walks may dig now. */
+export const onlyHeldBy = (rule: (p: { x: number; y: number; z: number }) => boolean): boolean => digOnly === null || digOnly === rule;
+
 // Up on the ground: what walks may dig from where it stands (null: anything
 // they may elsewhere). Set by core/overGround
 let upTop: () => ((p: { x: number; y: number; z: number }) => boolean) | null = () => null;

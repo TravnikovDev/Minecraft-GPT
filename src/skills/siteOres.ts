@@ -15,6 +15,8 @@
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
+import { findStates, statesOf } from "../core/chunks";
+import { isCommandCancelled } from "../core/commandContext";
 import type { DirectionType } from "../actions/digging";
 import { floorCells, hubStep, stepAt, dirAt, STAIR_HEADROOM } from "./mine";
 
@@ -23,7 +25,6 @@ import { floorCells, hubStep, stepAt, dirAt, STAIR_HEADROOM } from "./mine";
 export const SITE_LEVELS = 12;
 // How far round the site it looks for ore
 const ORE_LOOK = 160;
-const ORE_MAX = 40_000;
 
 /** What an ore block is worth to it (diamonds most; copper least: it has a cap). Pure. */
 export function oreWorth(name: string): number {
@@ -90,14 +91,13 @@ export function oreValue(exit: { x: number; y: number; z: number }, dir: Directi
   return { worth, count };
 }
 
-/** The ore blocks known round `center` (the loaded chunks), with their worth. */
-export function oresAround(center: Vec3): OreAt[] {
-  const ids = Object.values(bot.registry.blocksByName)
-    .filter((b) => catalog().isOre(b.name) && oreWorth(b.name) > 0)
-    .map((b) => b.id);
-  const worthOf = new Map(Object.values(bot.registry.blocksByName).map((b) => [b.id, oreWorth(b.name)]));
-  return bot.findBlocks({ point: center, matching: ids, maxDistance: ORE_LOOK, count: ORE_MAX }).map((p) => {
-    const b = bot.blockAt(p);
-    return { x: p.x, y: p.y, z: p.z, worth: b ? (worthOf.get(b.type) ?? 0) : 0 };
-  });
+/** The ore blocks known round `center` (the loaded chunks), with their worth, read a chunk at a time; null when it was stopped. */
+export async function oresAround(center: Vec3): Promise<OreAt[] | null> {
+  const worthOf = new Map<number, number>();
+  for (const b of Object.values(bot.registry.blocksByName)) {
+    if (!catalog().isOre(b.name) || oreWorth(b.name) === 0) continue;
+    for (const state of statesOf([b.name])) worthOf.set(state, oreWorth(b.name));
+  }
+  const found = await findStates(center, Math.ceil(ORE_LOOK / 16), new Set(worthOf.keys()), () => !isCommandCancelled());
+  return found && found.filter(({ at }) => at.distanceTo(center) <= ORE_LOOK).map(({ at, state }) => ({ x: at.x, y: at.y, z: at.z, worth: worthOf.get(state) ?? 0 }));
 }

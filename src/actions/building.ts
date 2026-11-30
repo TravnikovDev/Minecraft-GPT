@@ -1,6 +1,7 @@
 // Only include imports that are actually used in this file
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
+import { breathe } from "../core/chunks";
 import pf from "mineflayer-pathfinder";
 import { breakBlockAt, breakBlockAtResult } from "./blockBreaking";
 import { placeBlock, placeBlockResult } from "./blockPlacing";
@@ -245,8 +246,7 @@ function underRoof(p: Vec3): boolean {
 }
 
 /** The first spot and direction where the whole shelter can be dug (natural ground, no water or lava). */
-export function chooseSite(around: Vec3, room: RoomSize, depth: number, accept: (exit: Vec3, dir: DirectionType) => boolean = () => true, value?: (exit: Vec3, dir: DirectionType) => number): { start: Vec3; dir: DirectionType } | null {
-  if (value) return chooseFirstHome(around, room, depth, accept, value);
+export function chooseSite(around: Vec3, room: RoomSize, depth: number, accept: (exit: Vec3, dir: DirectionType) => boolean = () => true): { start: Vec3; dir: DirectionType } | null {
   const spots = [around];
   for (const r of [6, 10, 16]) for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r], [r, -r], [-r, r]]) spots.push(around.offset(dx!, 0, dz!));
   // Any spot it can dig (no water, lava or buildings) will do: missing walls,
@@ -295,10 +295,13 @@ export const BURIED_GAPS = 3;
  * round (BURIED_GAPS or fewer blocks to build; with none, the best buried
  * there is); among those, the one whose mine's plan reaches the most ore,
  * and passes the checks (diggable, no water, lava or caves on the way down).
+ * With a turn for everything else in between: all of it is a lot of work.
  */
-function chooseFirstHome(around: Vec3, room: RoomSize, depth: number, accept: (exit: Vec3, dir: DirectionType) => boolean, value: (exit: Vec3, dir: DirectionType) => number): { start: Vec3; dir: DirectionType } | null {
+async function chooseFirstHome(around: Vec3, room: RoomSize, depth: number, accept: (exit: Vec3, dir: DirectionType) => boolean, value: (exit: Vec3, dir: DirectionType) => number): Promise<{ start: Vec3; dir: DirectionType } | null> {
   const candidates: Array<{ start: Vec3; dir: DirectionType; plan: ReturnType<typeof shelterPlan>; gaps: number; worth: number }> = [];
   for (let dx = -SITE_REACH; dx <= SITE_REACH; dx += SITE_GRID) {
+    await breathe();
+    if (isCommandCancelled()) return null;
     for (let dz = -SITE_REACH; dz <= SITE_REACH; dz += SITE_GRID) {
       const start = standSpot(around.offset(dx, 0, dz));
       if (!start) continue;
@@ -312,8 +315,14 @@ function chooseFirstHome(around: Vec3, room: RoomSize, depth: number, accept: (e
   const cut = Math.max(BURIED_GAPS, Math.min(...candidates.map((c) => c.gaps)));
   const buried = candidates.filter((c) => c.gaps <= cut);
   // The ore only for the buried ones (the expensive part)
-  for (const c of buried) c.worth = value(c.plan.exit, c.dir);
+  for (const c of buried) {
+    c.worth = value(c.plan.exit, c.dir);
+    await breathe();
+    if (isCommandCancelled()) return null;
+  }
   for (const c of pickOrder(buried, candidates.filter((c) => c.gaps > cut))) {
+    await breathe();
+    if (isCommandCancelled()) return null;
     if (!c.plan.cells.every((cell) => tunnelBlocked(cell) === null)) continue;
     if (!accept(c.plan.exit, c.dir)) continue;
     console.log(`Shelter site at ${c.start} going ${c.dir}: ${c.gaps} blocks to build, its mine's plan reaches ore worth ${c.worth} (best of ${buried.length} buried spots and ways, ${candidates.length} weighed).`);
@@ -416,8 +425,10 @@ export async function buildShelter(roomSize: RoomSize = DEFAULT_ROOM, tunnelDept
       if (isCommandCancelled()) return fail("aborted", "stopped");
       // The spot whose mine reaches the most ore (owner: "it must be the result of deep analysis")
       const { oresAround, oreValue } = await import("../skills/siteOres");
-      const ores = oresAround(bot.entity.position.floored());
-      site = chooseSite(bot.entity.position.floored(), roomSize, tunnelDepth, dry, (exit, d) => oreValue(exit, d, ores).worth);
+      const ores = await oresAround(bot.entity.position.floored());
+      if (!ores || isCommandCancelled()) return fail("aborted", "stopped");
+      site = await chooseFirstHome(bot.entity.position.floored(), roomSize, tunnelDepth, dry, (exit, d) => oreValue(exit, d, ores).worth);
+      if (isCommandCancelled()) return fail("aborted", "stopped");
       if (site) {
         const plan = shelterPlan(site.start, site.dir, roomSize, tunnelDepth);
         const got = oreValue(plan.exit, site.dir, ores);
