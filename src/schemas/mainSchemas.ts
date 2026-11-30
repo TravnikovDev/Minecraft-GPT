@@ -232,6 +232,9 @@ export const MemorySchema = z.object({
         .object({
           table: z.object({ x: z.number(), y: z.number(), z: z.number() }),
           chests: z.array(z.object({ x: z.number(), y: z.number(), z: z.number() })),
+          // The way it opens, and the blocks it put round it
+          front: z.object({ x: z.number(), z: z.number() }).optional(),
+          cover: z.array(z.object({ x: z.number(), y: z.number(), z: z.number() })).optional(),
         })
         .optional(),
       // A finished house being mended: how many of its blocks were gone
