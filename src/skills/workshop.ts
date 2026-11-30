@@ -146,7 +146,7 @@ async function fetchSpare(name: string, want: number): Promise<void> {
  */
 async function smoothStoneWanted(): Promise<number> {
   const { owned, REINFORCE_COAL } = await import("./milestones");
-  if (owned(["coal"]) < REINFORCE_COAL) return 0;
+  if (owned(["coal", "charcoal"]) < REINFORCE_COAL) return 0;
   const { shelterWeakCells } = await import("./reinforce");
   return Math.max(0, shelterWeakCells().length - owned(["smooth_stone"]));
 }

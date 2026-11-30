@@ -66,7 +66,7 @@ export function dryDirection(from: { x: number; z: number }, reach: number, grou
 }
 
 /** The ground at the top of a column near its own height (water, land, or not loaded). */
-function groundAt(x: number, z: number): Ground {
+export function groundAt(x: number, z: number): Ground {
   const y0 = Math.floor(bot.entity.position.y);
   for (let y = y0 + 16; y >= y0 - 16; y--) {
     const b = bot.blockAt(new Vec3(x, y, z));

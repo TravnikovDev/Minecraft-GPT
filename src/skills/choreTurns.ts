@@ -18,9 +18,8 @@ import { report } from "../core/narrator";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { enterShelter } from "../actions/building";
-import { ownChest, storeItems } from "../actions/storage";
+import { storeItems, takeItems } from "../actions/storage";
 import { catalog } from "../core/catalog";
-import { loadChests } from "../core/session";
 import { replantWaiting, treesWaiting } from "../actions/forestry";
 import { gameDay, note } from "../planner/diary";
 import { acquire } from "./acquire";
@@ -33,6 +32,7 @@ import { darkSpots, lightUpHome } from "./lighting";
 import { fitForTheMine } from "./mine";
 import { owned, reachedAt, REINFORCE_COAL, STARVING_FOOD, tier1Reached } from "./milestones";
 import { reinforceShelter, shelterSeen, shelterWeakCells } from "./reinforce";
+import { LOGS_STORED, PLANKS_STORED, woodShortNow, woodStored } from "./woodStock";
 import { liveWorld } from "./world";
 
 // --- The rules (pure) -------------------------------------------------------------
@@ -102,35 +102,77 @@ type Chore = {
 
 const WALLS = 8; // blocks of its shelter
 const LIGHTS = 4; // torches round its home
-/** Logs kept in its chests, all kinds together. */
-export const LOGS_STORED = 128;
-const LOGS = 64; // a useful part of them
+const COAL_OR_CHARCOAL = ["coal", "charcoal"]; // its furnace burns either
+const LOGS = 64; // logs: a useful part of its stock of wood
 const NEAR_HOME = 24;
 const carried = (names: string[]): number => bot.inventory.items().filter((i) => names.includes(i.name)).reduce((n, i) => n + i.count, 0);
 const left = (id: string): number => getMemory().choreWaits?.[id]?.left ?? 0;
 
-/** Logs of any kind in its own chests, wherever they are. */
-const logsStored = (): number =>
-  loadChests()
-    .filter((c) => ownChest(c) && c.dimension === "overworld")
-    .reduce((n, c) => n + Object.entries(c.contents ?? {}).reduce((m, [name, k]) => m + (catalog().isLog(name) ? k : 0), 0), 0);
+const planksCarried = (): number => bot.inventory.items().filter((i) => catalog().isPlanks(i.name)).reduce((n, i) => n + i.count, 0);
 const logsCarried = (): number => bot.inventory.items().filter((i) => catalog().isLog(i.name)).reduce((n, i) => n + i.count, 0);
 
-/** Fells trees for what its chests are short of, and puts that in them; what it carries for itself stays on it. */
-async function stockLogs(): Promise<ActionResult> {
+/** What's left to do for its stock of wood, in logs. */
+const woodLeft = (): number => {
+  const short = woodShortNow();
+  return short.logs + Math.ceil(short.planks / 4);
+};
+
+/** Puts this much of "logs" or "planks" in its chests; how much went in. */
+async function putAway(what: "logs" | "planks", count: number): Promise<{ stored: number; problem?: string }> {
+  if (count <= 0) return { stored: 0 };
+  const put = await storeItems("items", [{ name: what, count }]);
+  return { stored: [...(put?.stored.values() ?? [])].reduce((n, k) => n + k, 0), ...(put?.problem ? { problem: put.problem } : {}) };
+}
+
+/** Makes `n` planks (or a few more) out of at most `logs` of its logs, the kinds it has most of first; how many it made. */
+async function makePlanks(n: number, logs: number): Promise<number> {
+  const had = planksCarried();
+  const { craftNow } = await import("../actions/craftPlanner");
+  for (let left = logs; left > 0 && planksCarried() - had < n && !isCommandCancelled(); ) {
+    const kinds = new Map<string, number>();
+    for (const i of bot.inventory.items()) if (catalog().isLog(i.name)) kinds.set(i.name, (kinds.get(i.name) ?? 0) + i.count);
+    const [kind, count] = [...kinds].sort((a, b) => b[1] - a[1])[0] ?? [];
+    const planks = kind ? catalog().planksFor(kind) : null;
+    if (!planks || !count) break;
+    const use = Math.min(left, count, Math.ceil((n - (planksCarried() - had)) / 4));
+    const before = planksCarried();
+    await craftNow(planks, 4 * use);
+    if (planksCarried() <= before) break;
+    left -= Math.ceil((planksCarried() - before) / 4);
+  }
+  return planksCarried() - had;
+}
+
+/**
+ * Fills its stock of wood: cuts what it's short of for the logs and the
+ * planks, puts the logs in, then makes the rest into planks. What it carries
+ * for itself stays on it.
+ */
+async function stockWood(): Promise<ActionResult> {
   const had = logsCarried();
-  const { gatherWood } = await import("../actions/gatherWood");
-  await gatherWood(LOGS_STORED - logsStored());
-  if (isCommandCancelled()) return fail("aborted", "stopped");
-  // (what it got goes in, if not all of it was to be had)
-  const got = logsCarried() - had;
-  if (got <= 0) return fail("not_found", "I couldn't get to any trees");
+  const { cut } = woodShortNow();
+  if (cut > 0) {
+    const { gatherWood } = await import("../actions/gatherWood");
+    await gatherWood(cut);
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    // (what it got goes in, if not all of it was to be had)
+    if (logsCarried() <= had) return fail("not_found", "I couldn't get to any trees");
+  }
   const { goHome } = await import("../building/home");
   const home = await goHome();
   if (!home.ok || isCommandCancelled()) return home;
-  const put = await storeItems("items", [{ name: "logs", count: got }]);
-  const stored = [...(put?.stored.values() ?? [])].reduce((n, k) => n + k, 0);
-  return stored > 0 ? ok() : fail("full", put?.problem ?? "there's no room for logs in my chests");
+  const extra = (): number => Math.max(0, logsCarried() - had);
+  const logs = await putAway("logs", Math.min(extra(), woodShortNow().logs));
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  // Planks: from the rest of what it cut, else from logs its chests have too many of
+  const { logs: stored } = woodStored();
+  const over = Math.min(stored - LOGS_STORED, Math.ceil(woodShortNow().planks / 4) - extra());
+  if (over > 0) await takeItems([{ name: "logs", count: over }], true);
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  const made = woodShortNow().planks > 0 ? await makePlanks(woodShortNow().planks, extra()) : 0;
+  const planks = await putAway("planks", made);
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  return logs.stored + planks.stored > 0 ? ok() : fail("full", logs.problem ?? planks.problem ?? "there's no room for wood in my chests");
 }
 
 /** Torches it has, and can make from its coal. */
@@ -197,15 +239,12 @@ export const CHORES: Chore[] = [
     left: () => (shelterSeen() ? shelterWeakCells().length : null),
     missing: () => {
       if (owned(["smooth_stone"]) > 0) return null;
-      const coal = owned(["coal"]);
+      const coal = owned(COAL_OR_CHARCOAL);
       return coal < REINFORCE_COAL ? `${coal} of ${REINFORCE_COAL} coal` : "smooth stone (my furnace makes it first)";
     },
     get: async () => {
-      const short = REINFORCE_COAL - owned(["coal"]);
-      if (short > 0) {
-        const { branchMine, COAL } = await import("./mine");
-        return branchMine([{ ...COAL, enough: carried(COAL.counts) + short }]);
-      }
+      const short = REINFORCE_COAL - owned(COAL_OR_CHARCOAL);
+      if (short > 0) return (await import("./getCoal")).getCoal(short);
       const home = await enterShelter();
       if (!home.ok) return home;
       await (await import("./workshop")).workshop();
@@ -216,7 +255,7 @@ export const CHORES: Chore[] = [
   // The first grade is its first day's: what's dark of it again goes first
   lighting("lit_home_2", "the lights twice as far round my home", [0, 1]),
   lighting("lit_home_3", "the lights three times as far round my home", [2]),
-  { id: "logs", title: `the stock of ${LOGS_STORED} logs in my chests`, batch: LOGS, left: () => Math.max(0, LOGS_STORED - logsStored()), run: stockLogs },
+  { id: "logs", title: `the stock of ${LOGS_STORED} logs and ${PLANKS_STORED} planks in my chests`, batch: LOGS, left: woodLeft, run: stockWood },
   { id: "bridge", title: "the bridge by my home", batch: 1, left: bridgeLeft, run: buildBridge },
   { id: "clearing", title: "clearing the trees round my home", batch: 4, left: treeLogsLeft, run: clearAroundHome },
   {

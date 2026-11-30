@@ -3,14 +3,14 @@
 // planner, crafting, and the sources of raw materials (trees, stone, sheep,
 // coal). Kept apart so the planner itself can be tested with a fake world.
 
-import { makeCharcoalNow } from "./coalDrought";
+import { coalFromOutside, mayGoOutForCoal } from "./coalTrip";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { fail, ok, type ActionResult } from "../core/result";
 import { craftNow, planCraft } from "../actions/craftPlanner";
 import { gatherWood } from "../actions/gatherWood";
 import type { AcquireWorld, Source } from "./acquire";
-import { carried, hasTableAccess, TIER, toolTier } from "./capabilities";
+import { carried, hasTableAccess, shelter, TIER, toolTier } from "./capabilities";
 import { longTripsWait, NEAR_TRIP } from "../actions/goToKnown";
 import { storedInReach, storedNear } from "../actions/storage";
 import { pickaxeFor, smeltedFrom, STANDS_IN_FOR } from "./techTree";
@@ -28,6 +28,22 @@ const got = (before: number, after: number, what: string): ActionResult => (afte
 
 /** As `got`, but with none gained the real failure comes through (its mine not ready, say), not "found none". */
 const gotOr = (result: ActionResult, before: number, after: number, what: string): ActionResult => (after > before || result.ok ? got(before, after, what) : result);
+
+/** The pickaxe an ore takes, when it has none that good. */
+const pickaxeNeeded = (m: string): { item: string; count: number }[] => {
+  const pickaxe = pickaxeFor(m, catalog());
+  return pickaxe && toolTier("pickaxe") < catalog().toolTier(pickaxe) ? [{ item: pickaxe, count: 1 }] : [];
+};
+
+/** In sight, or down its mine with a stone pickaxe (skills/mine mineFor). */
+const mineOre = async (m: string, count: number): Promise<ActionResult> => {
+  const before = carried(m);
+  const { mineFor } = await import("./mine");
+  return gotOr(await mineFor(m, count), before, carried(m), m.replace(/_/g, " "));
+};
+
+// Logs at hand that are enough to make charcoal on a night with no trips to the trees
+const LOGS_FOR_CHARCOAL = 16;
 
 /** Where raw materials come from, in the order they're tried. */
 export const SOURCES: Source[] = [
@@ -149,27 +165,27 @@ export const SOURCES: Source[] = [
     },
   },
   {
+    // Coal shows on hillsides and cliffs: walked to first (skills/getCoal has
+    // the same order: outside, charcoal, its mine)
+    name: "coal from outside",
+    collects: true,
+    gets: (m) => m === "coal" && mayGoOutForCoal(),
+    run: async (_m, count) => ((await coalFromOutside(count)) > 0 ? ok() : fail("not_found", "found no coal outside")),
+  },
+  {
     // Any ore, with the pickaxe the game requires for it (iron: stone, diamond: iron)
     name: "mining ores",
     collects: true,
-    // (coal: not while its mine is dry of it and wood is plenty: charcoal then, skills/coalDrought)
-    gets: (m) => m !== "cobblestone" && catalog().oresFor(m).length > 0 && !(m === "coal" && makeCharcoalNow()),
-    needs: (m) => {
-      const pickaxe = pickaxeFor(m, catalog());
-      return pickaxe && toolTier("pickaxe") < catalog().toolTier(pickaxe) ? [{ item: pickaxe, count: 1 }] : [];
-    },
-    run: async (m, count) => {
-      const before = carried(m);
-      // In sight, or down its mine with a stone pickaxe (skills/mine mineFor)
-      const { mineFor } = await import("./mine");
-      return gotOr(await mineFor(m, count), before, carried(m), m.replace(/_/g, " "));
-    },
+    // (coal: only after charcoal, below; with no home yet, what's in sight)
+    gets: (m) => m !== "cobblestone" && (m !== "coal" || shelter() === null) && catalog().oresFor(m).length > 0,
+    needs: pickaxeNeeded,
+    run: mineOre,
   },
   {
     // A furnace: ingots, glass, stone; and charcoal from logs when there's no
-    // coal to mine (tried after mining, so coal ore nearby still wins)
+    // coal outside (with logs at hand, or trees to go to)
     name: "smelting",
-    gets: (m) => smeltedFrom(m) !== null || STANDS_IN_FOR["charcoal"] === m,
+    gets: (m) => smeltedFrom(m) !== null || (STANDS_IN_FOR["charcoal"] === m && (workingTime() || carried("logs") + storedInReach("logs") >= LOGS_FOR_CHARCOAL)),
     needs: (m, count) => {
       const out = smeltedFrom(m) ? m : "charcoal";
       const input = smeltedFrom(out)!;
@@ -197,6 +213,14 @@ export const SOURCES: Source[] = [
       if (made === null) return fail("missing_items", "no furnace or no fuel");
       return got(before, carried(out), out.replace(/_/g, " "));
     },
+  },
+  {
+    // Neither outside nor charcoal: down its mine for it
+    name: "mining coal",
+    collects: true,
+    gets: (m) => m === "coal",
+    needs: pickaxeNeeded,
+    run: mineOre,
   },
   {
     // Its chests further off than that: still written down, so once nothing

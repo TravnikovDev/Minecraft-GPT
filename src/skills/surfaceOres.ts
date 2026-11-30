@@ -44,11 +44,12 @@ export function surfaceTargets(home: P3, ores: Array<P3 & { open: boolean }>, ra
  * for coal "in the open" 20 blocks down in a cave, a walk dug its own way
  * there from the surface, through a pond where it nearly drowned twice, and
  * on into the cave where it died; ore underground comes from its mine).
+ * `leastLight`: how much daylight that face needs (15 is right under the sky).
  */
-export function openToSky(at: P3, look: (p: P3) => { name: string; skyLight?: number } | null): boolean {
+export function openToSky(at: P3, look: (p: P3) => { name: string; skyLight?: number } | null, leastLight = 1): boolean {
   for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
     const n = look({ x: at.x + dx, y: at.y + dy, z: at.z + dz });
-    if (n && (n.name === "air" || n.name === "cave_air") && (n.skyLight ?? 0) > 0) return true;
+    if (n && (n.name === "air" || n.name === "cave_air") && (n.skyLight ?? 0) >= leastLight) return true;
   }
   return false;
 }
