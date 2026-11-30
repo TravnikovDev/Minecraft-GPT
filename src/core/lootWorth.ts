@@ -13,6 +13,11 @@ const WORTH: ReadonlyArray<readonly [RegExp, number]> = [
 // Worth this much: always gone back for
 export const VALUABLE = 20;
 
+const FROM_ORE = /^(coal|raw_(iron|gold|copper)|emerald|diamond|lapis_lazuli|redstone)$/;
+
+/** True for what ore gives. */
+export const fromOre = (name: string): boolean => FROM_ORE.test(name);
+
 /** What a death's things are worth together (what it had isn't known: as much as anything). Pure. */
 export function lootWorth(items: Record<string, number> | undefined): number {
   if (!items) return Infinity;

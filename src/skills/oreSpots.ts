@@ -18,6 +18,7 @@ import { breathe, columnAt, findStates, statesOf } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
 import { isProtected, liquidBehind, placingOnly } from "../core/movements";
+import { fromOre } from "../core/lootWorth";
 import { inACaveNow, keepOutside } from "../core/overGround";
 import { goTo } from "../core/primitives";
 import { wasStopped, type ActionResult } from "../core/result";
@@ -506,10 +507,9 @@ export async function searchForOre(s: OreSearch): Promise<number> {
 }
 
 /** What ore gives, of what it carries. */
-const FROM_ORE = /^(coal|raw_(iron|gold|copper)|emerald|diamond|lapis_lazuli|redstone)$/;
 export const carriedItems = (): Map<string, number> => {
   const out = new Map<string, number>();
-  for (const i of bot.inventory.items()) if (FROM_ORE.test(i.name)) out.set(i.name, (out.get(i.name) ?? 0) + i.count);
+  for (const i of bot.inventory.items()) if (fromOre(i.name)) out.set(i.name, (out.get(i.name) ?? 0) + i.count);
   return out;
 };
 
