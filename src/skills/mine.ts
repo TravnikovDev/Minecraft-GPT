@@ -603,6 +603,8 @@ export async function onErrand<T>(fn: () => Promise<T>): Promise<T> {
     return await fn();
   } finally {
     if (mine) mine.errands--;
+    // Out of its mine for that: the way back isn't being lost, as the way there wasn't
+    if (mine && bot.entity && minePlace(bot.entity.position)?.where === "out") mine.beenIn = false;
   }
 }
 

@@ -549,3 +549,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Backing off from a skeleton (or any mob that follows): it keeps running as the mob comes after it, and never stands still within its shooting range. With several mobs it runs from the nearest, changing only for one at least 2 blocks nearer
 - [ ] At night, not badly hurt, it only goes after a creeper within 12 blocks; under 10 health it runs from one within 16
 - [ ] No tree within the distance asked for (a boat for a long trip: 32 blocks): it goes on without, no wandering about for wood
+- [ ] With a house of its own away from its mine: its bag full in the mine, its floors' chests full, it empties it in its shelter (its house only when it can't get in there), and walking back down never ends the trip as "away from my mine"
