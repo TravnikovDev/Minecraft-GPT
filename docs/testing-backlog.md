@@ -523,3 +523,5 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] With 10 obsidian in all, the portal goes up by its home (what its chests have first)
 - [ ] In deep water with walls all round (a flooded ravine): "Cut off at ...", "Cut a ledge out of the water at ...", and up and out from there; no walk plans to dig while it swims
 - [ ] A cheap drop more than 4 blocks below it stays there (its bridge's dirt in a ravine); valuable ones, and anything on an order or after a death, are still fetched
+- [ ] Choosing the spot for its first shelter: no pause in the log over a few seconds, and never dropped by the server meanwhile
+- [ ] A new field gets 3 clear, level blocks on every side of its fence ("Space: round the field at ...", "Farm: 3 clear blocks round my farm"): right after it's fenced (5 minutes at most), the rest when it's tended (2 minutes each time). Fields from before stay as they are; a new one keeps that much from the next one's fence

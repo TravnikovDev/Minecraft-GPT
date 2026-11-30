@@ -10,9 +10,11 @@
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
+import { breathe } from "../core/chunks";
 import { goTo, knownBlock } from "../core/primitives";
 import { fail, ok, describeFailure, wasStopped, type ActionResult } from "../core/result";
 import { isCommandCancelled } from "../core/commandContext";
+import { workingTime } from "../core/daylight";
 import { chatter, report } from "../core/narrator";
 import { isProtected, nearOwnPassage, protectCells, protectedBy } from "../core/movements";
 import { overGround } from "../core/overGround";
@@ -24,6 +26,7 @@ import { findRipeCrops } from "../actions/farming";
 import { storedOwn } from "../actions/storage";
 import { shelter } from "./capabilities";
 import { shelterSlots } from "../actions/building";
+import { makeSpace, SPACE, spaceWork, type Seen } from "../building/space";
 
 type P3 = { x: number; y: number; z: number };
 
@@ -77,7 +80,7 @@ async function fieldWalk(goal: pf.goals.Goal): Promise<ActionResult> {
 }
 
 /** Its fields (each plot's middle), first made first. */
-export type Field = P3 & { name: string; seed: string; half: number; reserve: number };
+export type Field = P3 & { name: string; seed: string; half: number; reserve: number; space?: "wanted" | "made" };
 
 /** Its fields: each plot's middle, how far it's planted (`half`) and the ground kept for it (`reserve`). */
 export function myFarms(): Field[] {
@@ -89,11 +92,11 @@ export function myFarms(): Field[] {
     .filter((p) => p.dimension === currentDimension() && (p.name ?? "").startsWith("my farm") && nearHome(p))
     .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))
     .map((p) => {
-      const d = (p.details ?? {}) as { half?: number; reserve?: number; seed?: string };
+      const d = (p.details ?? {}) as { half?: number; reserve?: number; seed?: string; space?: "wanted" | "made" };
       // The whole ground inside its fence is sown (owner: crops over the
       // whole territory, 9 by 9; fields started 5 by 5 are sown out now)
       const reserve = Number(d.reserve ?? d.half ?? FARM_HALF);
-      return { x: p.x, y: p.y, z: p.z, name: p.name ?? "my farm", seed: d.seed ?? "wheat_seeds", half: reserve, reserve };
+      return { x: p.x, y: p.y, z: p.z, name: p.name ?? "my farm", seed: d.seed ?? "wheat_seeds", half: reserve, reserve, ...(d.space ? { space: d.space } : {}) };
     });
 }
 
@@ -411,12 +414,15 @@ export function hydratedCells(middle: P3, half: number, isWater: (x: number, y: 
   return n;
 }
 
+// How many of the best spots it works out the space round them for
+const MOST_WEIGHED = 12;
+
 /**
  * A plot by its home (owner: a field by the shelter, levelled with dirt,
  * not a flat one far off): the biggest size whose levelling fits its
  * budget, the least work of that size, nearest on a tie.
  */
-function findPlot(home: P3): { middle: P3; half: number } | null {
+async function findPlot(home: P3): Promise<{ middle: P3; half: number } | null> {
   // Water blocks it can see (looked up once each)
   const wetSeen = new Map<string, boolean>();
   const isWater = (x: number, y: number, z: number): boolean => {
@@ -434,10 +440,10 @@ function findPlot(home: P3): { middle: P3; half: number } | null {
   let checked = 0;
   let cheapest: number | null = null;
   for (const half of FIELD_HALVES) {
-    // (both fences and a path between them)
-    const onField = (p: P3): boolean => fields.some((f) => Math.max(Math.abs(p.x - f.x), Math.abs(p.z - f.z)) <= f.reserve + half + 3);
+    // (both fences and the clear space between them)
+    const onField = (p: P3): boolean => fields.some((f) => Math.max(Math.abs(p.x - f.x), Math.abs(p.z - f.z)) <= f.reserve + half + 2 + SPACE);
     const kept = (p: P3): boolean => isProtected(p) || nearOwnPassage(p) || forbiddenAt(new Vec3(p.x, p.y, p.z)) !== null || onMineWay(p, mineWay);
-    let best: { middle: P3; cost: number; r: number; wet: number } | null = null;
+    const fits: { middle: P3; cost: number; wet: number }[] = [];
     for (let r = half + 3; r <= NEAR_HOME; r++) {
       for (let dx = -r; dx <= r; dx++) {
         for (let dz = -r; dz <= r; dz++) {
@@ -455,11 +461,15 @@ function findPlot(home: P3): { middle: P3; half: number } | null {
           if (cost > LEVEL_BUDGET[half]!) continue;
           // By water first (owner: the field by the river grew faster: its
           // farmland stays moist without a bucket), then the least work
-          const wet = hydratedCells(middle, half, isWater);
-          if (!best || wet > best.wet || (wet === best.wet && cost < best.cost)) best = { middle, cost, r, wet };
+          fits.push({ middle, cost, wet: hydratedCells(middle, half, isWater) });
         }
       }
+      await breathe();
     }
+    // (of the best few, the one with the least to clear round it too)
+    fits.sort((a, b) => b.wet - a.wet || a.cost - b.cost);
+    const few = fits.slice(0, MOST_WEIGHED).filter((f) => f.wet === fits[0]!.wet).map((f) => ({ ...f, cost: f.cost + spaceCost(f.middle, half) }));
+    const best = few.sort((a, b) => a.cost - b.cost)[0];
     if (best) {
       if (best.wet > 0) console.log(`Farm: a spot by water at ${best.middle.x}, ${best.middle.z}: ${best.wet} of its ${(2 * half + 1) ** 2 - 1} cells kept moist by it.`);
       return { middle: best.middle, half };
@@ -621,7 +631,6 @@ export async function makeFarm(): Promise<ActionResult> {
   const { shelterLayout } = await import("../actions/building");
   const home = shelterLayout()?.start;
   if (!home) return fail("not_found", "no shelter to farm next to yet");
-  const { workingTime } = await import("../core/daylight");
   if (!workingTime()) return fail("refused", "a mob attacked me tonight; fields wait for the morning");
   // The next field only once the ones it has are sown all over, and with the
   // seeds for a whole new one (owner: one field full, then the next from
@@ -639,7 +648,7 @@ export async function makeFarm(): Promise<ActionResult> {
     if (!seed) return fail("missing_items", `not enough seeds for a new field yet (${Math.max(...(await Promise.all(SEEDS.map(seedsOwned))))} of ${want}; the harvests bring more)`);
   }
   if (!seed) return fail("missing_items", "no seeds: no carrots, potatoes or beetroot, and the grass round here gave none");
-  const plot = findPlot(home);
+  const plot = await findPlot(home);
   if (!plot) return fail("not_found", "no open ground by my shelter I can level for a field, not even 5 by 5");
   const { middle } = plot;
   const reserve = plot.half;
@@ -653,13 +662,61 @@ export async function makeFarm(): Promise<ActionResult> {
   // A flat surface first, the whole ground kept for it and its fence's ring
   // (owner: flat with dirt, then the field on it, the fence on it too)
   await levelPlot(middle, reserve);
-  await addPlace({ kind: "farm", name: n === 1 ? "my farm" : `my farm ${n}`, x: middle.x, y: middle.y, z: middle.z, details: { seed, half, reserve } });
+  await addPlace({ kind: "farm", name: n === 1 ? "my farm" : `my farm ${n}`, x: middle.x, y: middle.y, z: middle.z, details: { seed, half, reserve, space: "wanted" } });
   protectFields();
   await seedsOnHand(seed, (2 * half + 1) ** 2 - 1);
   const sown = await sowPlot(middle, seed, half);
   await fenceField(middle, reserve);
+  const made = myFarms().find((f) => f.x === middle.x && f.z === middle.z);
+  if (made) await clearRoundField(made, FIRST_CLEAR_MS);
   report(`Field ${n} is planted: ${sown} blocks of ${seed.replace(/_/g, " ")}${sown < (2 * half + 1) ** 2 - 1 ? "; it grows as the harvests give more seeds" : ""}.`);
   return sown > 0 ? (myFarms().length >= FIELDS_WANTED ? ok() : fail("not_found", `${FIELDS_WANTED - myFarms().length} more field to make`)) : fail("refused", "I couldn't till or sow the field");
+}
+
+// How long it clears round a field: when it's made, and each time it's tended
+const FIRST_CLEAR_MS = 5 * 60_000;
+const CLEAR_MS = 2 * 60_000;
+const ENOUGH_HEALTH = 12;
+
+/** A field with its fence, as what's round it goes. */
+const boxOf = (middle: P3, reserve: number): { x: number; y: number; z: number; width: number; depth: number; height: number } => {
+  const out = reserve + 1;
+  return { x: middle.x - out, y: middle.y, z: middle.z - out, width: 2 * out + 1, depth: 2 * out + 1, height: 2 };
+};
+
+/** How many blocks there are to move for the clear space round a field here (a tree counts for several). */
+function spaceCost(middle: P3, half: number): number {
+  const seen = (p: P3): Seen => {
+    const c = levelCellAt(p.x, p.y, p.z);
+    if (!c) return null;
+    if (/_(log|leaves)$/.test(c.name)) return "tree";
+    if (/^(water|lava)$/.test(c.name)) return "liquid";
+    return c.solid ? "ground" : "open";
+  };
+  const work = spaceWork(boxOf(middle, half), seen, 0);
+  return work.empty.length + work.fill.length + work.trees.length;
+}
+
+/**
+ * The clear space round a field made with one (the fields from before keep
+ * what they have): as a house's, but with no steps cut past it. For `ms` at
+ * most; the rest waits for the next time it's tended.
+ */
+async function clearRoundField(field: Field, ms: number): Promise<void> {
+  if (field.space !== "wanted" || isCommandCancelled()) return;
+  const until = Date.now() + ms;
+  const goOn = (): boolean => !isCommandCancelled() && Date.now() < until && workingTime() && (bot.health ?? 0) >= ENOUGH_HEALTH;
+  if (!goOn()) return;
+  const box = boxOf(field, field.reserve);
+  const beside = new pf.goals.GoalNear(field.x, field.y + 1, field.z, field.reserve + 3);
+  const did = await makeSpace(box, goOn, async () => (await fieldWalk(beside)).ok, "field", 0);
+  // Done, or as far as it can be: the rest doesn't go
+  if (!did || isCommandCancelled() || (did.left > 0 && did.moved > 0)) return;
+  // (short of blocks to fill with: those may come)
+  if (did.left > 0 && (did.short || !goOn())) return;
+  await addPlace({ kind: "farm", name: field.name, x: field.x, y: field.y, z: field.z, details: { seed: field.seed, half: field.half, reserve: field.reserve, space: "made" } });
+  protectFields();
+  console.log(`Farm: ${SPACE} clear blocks round ${field.name}${did.left > 0 ? ` (${did.left} wouldn't go)` : ""}.`);
 }
 
 /** The field's middle dug out and its water poured in (from a water bucket it carries). True when there's water. */
@@ -899,7 +956,7 @@ export async function tendFarm(hungry = false): Promise<number> {
     // Every cell of it sown and seeds over: a ring wider (owner: 5x5, then 7x7, then 9x9)
     const grown = nextHalf(farm.half, farm.reserve, bareCells(farm));
     if (grown > farm.half && SEEDS.some((s2) => count(s2) > 0)) {
-      await addPlace({ kind: "farm", name: farm.name, x: farm.x, y: farm.y, z: farm.z, details: { seed: farm.seed, half: grown, reserve: farm.reserve } });
+      await addPlace({ kind: "farm", name: farm.name, x: farm.x, y: farm.y, z: farm.z, details: { seed: farm.seed, half: grown, reserve: farm.reserve, ...(farm.space ? { space: farm.space } : {}) } });
       console.log(`Farm: ${farm.name} grows to ${2 * grown + 1} by ${2 * grown + 1}.`);
       const more = SEEDS.find((s2) => count(s2) > 0);
       if (more) await sowPlot(farm, more, grown);
@@ -907,6 +964,7 @@ export async function tendFarm(hungry = false): Promise<number> {
     await fenceField(farm, farm.reserve);
     // Its water, once it has a bucket of it (owner)
     await waterField(farm);
+    if ((bot.food ?? 20) > 6) await clearRoundField(farm, CLEAR_MS);
   }
   // Wheat into bread (3 each), as much as it's short of
   const wheat = Math.min(count("wheat"), hungry ? Infinity : 3 * breadShort(breadOwned()));
