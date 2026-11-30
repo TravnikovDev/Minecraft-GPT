@@ -550,3 +550,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] At night, not badly hurt, it only goes after a creeper within 12 blocks; under 10 health it runs from one within 16
 - [ ] No tree within the distance asked for (a boat for a long trip: 32 blocks): it goes on without, no wandering about for wood
 - [ ] With a house of its own away from its mine: its bag full in the mine, its floors' chests full, it empties it in its shelter (its house only when it can't get in there), and walking back down never ends the trip as "away from my mine"
+- [ ] A design with characters that can't be seen in a row: read without them (no gap by the door, nothing placed outside the walls)
