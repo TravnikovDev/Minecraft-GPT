@@ -1,12 +1,13 @@
 // Path: src/actions/FollowPlayer.ts
 
 import { z } from "zod";
-import { followPlayer } from "../actions/movement";
+import { followPlayer, goToPlayer } from "../actions/movement";
 import { getNearbyPlayerNames } from "../actions/world";
 import { bot } from "../core/body";
 import { ridingWithOwner } from "../managers/ownerDialog";
 import { isCommandCancelled } from "../core/commandContext";
 import { isAnyReflexActive } from "../core/reflexes";
+import { isCutOff } from "../core/overGround";
 import { pathing } from "../core/plugins";
 
 export const description = `When user asks the bot to follow a player, the bot will follow the player at a specified distance.
@@ -20,6 +21,9 @@ export const parameters = z.object({
     .nullable()
     .describe("The distance to keep from the player."),
 });
+
+// This long in one place while they're further off, it checks if it's cut off
+const STANDING_S = 5;
 
 // Implement the FollowPlayer action
 export async function execute(args: any) {
@@ -59,9 +63,25 @@ export async function execute(args: any) {
   // Following is a task that lasts: it ends when the owner says stop or
   // something else needs the bot (the arbiter cancels it, and it carries on
   // after). If the follow goal is lost (the player left and came back), set it again.
+  let still = 0; // seconds it has stood in one place, away from them
+  let was = bot.entity.position.clone();
   while (!isCommandCancelled()) {
     await new Promise((r) => setTimeout(r, 1_000));
     if (isCommandCancelled()) break;
+    // Cut off from them (on a ledge): following finds no way, a walk to them
+    // may dig its way off
+    const them = bot.players[userToFollow]?.entity;
+    const here = bot.entity.position;
+    still = them && here.distanceTo(them.position) > distance + 3 && here.distanceTo(was) < 1 && !isAnyReflexActive() ? still + 1 : 0;
+    was = here.clone();
+    if (still >= STANDING_S) {
+      still = 0;
+      if (isCutOff()) {
+        await goToPlayer(userToFollow, distance);
+        if (isCommandCancelled()) break;
+        await followPlayer(userToFollow, distance);
+      }
+    }
     if (!pathing.hasGoal() && !isAnyReflexActive() && bot.players[userToFollow]?.entity) await followPlayer(userToFollow, distance);
   }
 }

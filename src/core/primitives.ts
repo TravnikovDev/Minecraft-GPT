@@ -16,6 +16,7 @@ import { bot } from "./body";
 import { guarded } from "./guard";
 import { paceClicks } from "./pace";
 import { pathing, tools } from "./plugins";
+import { isCutOff, offTheLedge } from "./overGround";
 import { avoidStep, byOwnPassage, isNatural, isProtected, liquidBehind, setWalledIn, walledIn } from "./movements";
 import { isAnyReflexActive } from "./reflexes";
 import { placeKey, recentFailure } from "./failures";
@@ -427,7 +428,7 @@ function noteWalk(result: ActionResult): boolean {
   return true;
 }
 
-export async function goTo(goal: Goal, options: { timeoutMs?: number; climbedDown?: boolean; thoughtLonger?: boolean } = {}): Promise<ActionResult> {
+export async function goTo(goal: Goal, options: { timeoutMs?: number; climbedDown?: boolean; thoughtLonger?: boolean; offLedge?: boolean } = {}): Promise<ActionResult> {
   // In bed with somewhere to go: up first (game test: its new bed's
   // milestone put it to sleep in the evening, and the next task walked 60 s
   // on the spot, the server pulling it back into the bed 147 times)
@@ -451,6 +452,11 @@ export async function goTo(goal: Goal, options: { timeoutMs?: number; climbedDow
   // No way from up a tree: down the trunk, then once more
   if (!result.ok && result.reason === "unreachable" && !options.climbedDown && bot.entity && onTree() && (await climbDownTree())) {
     return goTo(goal, { ...options, climbedDown: true });
+  }
+  // No way, and cut off where it stands: a way dug off from there
+  if (!result.ok && result.reason === "unreachable" && !options.offLedge && /no path/i.test(result.detail ?? "") && isCutOff()) {
+    console.log(`Cut off at ${bot.entity.position.floored()}: I can't walk away from here, so this walk may dig its way off.`);
+    return offTheLedge(() => goTo(goal, { ...options, offLedge: true }));
   }
   return result;
 }
