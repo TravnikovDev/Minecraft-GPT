@@ -16,7 +16,7 @@ import { catalog } from "../core/catalog";
 import { breathe, columnAt, findStates, statesOf } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
-import { isProtected, liquidBehind } from "../core/movements";
+import { isProtected, liquidBehind, placingOnly } from "../core/movements";
 import { goTo } from "../core/primitives";
 import { wasStopped } from "../core/result";
 import { travelToResult } from "../actions/movement";
@@ -57,6 +57,12 @@ const WORTH_A_WALK = 3;
 const BESIDE = 32;
 // Every spot costs some time, however near it is
 const SPOT_COST = 24;
+// Every block it's up, past what it climbs, costs as much as this many on the level
+const UP_COST = 2;
+// It walks up one block for each on the level, and a bit more than that on its way round
+const STEEPER = 8;
+// This long at a spot with nothing to show for it, and it's left
+const SPOT_MS = 45_000;
 // Walks that fail: at one spot, and between the stops
 const SPOT_FAILS = 3;
 const STOP_FAILS = 3;
@@ -111,10 +117,14 @@ const REACH_UP = 3;
 const REACH_SIDE = 3;
 const DEEPEST = 24;
 
+/** True for ore so far up (`up` blocks over it, `off` away on the level) that there's hardly a way to walk up to it. Pure. */
+export const tooSteep = (up: number, off: number, climb: number): boolean => up - climb - REACH_UP > off + STEEPER;
+
 /**
  * How many blocks it would have to climb on its own blocks to reach `ore`:
  * from the highest floor beside it with nothing in the way up. Infinity when
- * there's no such floor. Pure over `open` (it fits there) and `floor` (it can
+ * there's no such floor. It says nothing about a way to that floor: how high
+ * it really builds is held to by its walks (takeSpot). Pure over `open` (it fits there) and `floor` (it can
  * stand on it).
  */
 export function climbTo(ore: P3, open: (x: number, y: number, z: number) => boolean, floor: (x: number, y: number, z: number) => boolean): number {
@@ -151,7 +161,8 @@ export function rememberSpots(known: SeenSpot[], seen: Ore[], inView: (p: P3) =>
     const ores: Record<string, number> = {};
     for (const o of spot) ores[o.kind] = (ores[o.kind] ?? 0) + 1;
     const before = known.find((k) => k.missed !== undefined && day - k.missed < MISSED_DAYS && spot.some((o) => apart(o, k) <= ONE_SPOT));
-    const day0 = spot.every(missed) ? day : before?.missed;
+    // (what it took of it is gone: what's left of it that it tried for can't be had)
+    const day0 = spot.some(missed) ? day : before?.missed;
     const { x, y, z } = spot[0]!;
     return { x, y, z, ores, ...(day0 !== undefined ? { missed: day0 } : {}) };
   });
@@ -196,10 +207,11 @@ function inView(p: P3): boolean {
 
 /**
  * Takes what it can get at of a spot: what it can reach from where it stands,
- * then on to the next of it, and the wanted ore behind what it took. All of
+ * then on to the next of it, and the wanted ore behind what it took. Its
+ * walks there build no higher than `climb` over where it got to it. All of
  * it ends up in `left`: gone, or not to be had.
  */
-async function takeSpot(spot: Ore[], left: Set<string>, wants: (p: Vec3) => boolean, goOn: () => boolean): Promise<void> {
+async function takeSpot(spot: Ore[], left: Set<string>, wants: (p: Vec3) => boolean, climb: number, goOn: () => boolean): Promise<void> {
   const { reachableFromHere } = await import("../actions/collectBlock");
   const { breakBlockAtResult } = await import("../actions/blockBreaking");
   const { pickupNearbyItems } = await import("../actions/pickup");
@@ -222,7 +234,9 @@ async function takeSpot(spot: Ore[], left: Set<string>, wants: (p: Vec3) => bool
       return;
     }
   }
-  for (let fails = 0; goOn() && fails < SPOT_FAILS; ) {
+  const top = Math.floor(bot.entity.position.y) + climb;
+  let gotAt = Date.now();
+  for (let fails = 0; goOn() && fails < SPOT_FAILS && Date.now() - gotAt < SPOT_MS; ) {
     for (const p of todo.values()) if (!may(p)) drop(p);
     const [next] = nearest();
     if (!next) break;
@@ -232,7 +246,7 @@ async function takeSpot(spot: Ore[], left: Set<string>, wants: (p: Vec3) => bool
         return block !== null && may(p) && !under(p) && reachableFromHere(block);
       });
     if (!here()) {
-      const there = await goTo(new pf.goals.GoalNear(next.x, next.y, next.z, 2));
+      const there = await placingOnly((p) => p.y < top, () => goTo(new pf.goals.GoalNear(next.x, next.y, next.z, 2)));
       if (wasStopped(there)) return;
       if (!here()) {
         drop(next);
@@ -248,6 +262,7 @@ async function takeSpot(spot: Ore[], left: Set<string>, wants: (p: Vec3) => bool
         continue;
       }
       fails = 0;
+      gotAt = Date.now();
       for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
         const beside = p.offset(dx, dy, dz);
         if (!left.has(key(beside)) && oreOf(bot.blockAt(beside)?.name) !== null && wants(beside)) todo.set(key(beside), beside);
@@ -297,7 +312,11 @@ export async function searchForOre(s: OreSearch): Promise<number> {
     return kind !== null && s.worth(kind) > 0 && catalog().bestToolFor(name!, pickaxe()) !== null;
   };
   const note = (seen: Ore[]): Promise<void> => updateMemory({ oreSeen: rememberSpots(known(), seen, inView, (o) => left.has(key(o)), gameDay()) });
-  const near = (c: Goal): boolean => c.away <= 2 * IN_SIGHT;
+  // How far off it is, with what it's up counted too
+  const awayFrom = (at: P3): number => flat(at, bot.entity.position) + UP_COST * Math.max(0, at.y - bot.entity.position.y - s.climb);
+  const near = (c: { at: P3 }): boolean => flat(c.at, bot.entity.position) <= 2 * IN_SIGHT;
+  const unreachable = (o: Ore): boolean =>
+    climbTo(o, open, floor) > s.climb || (flat(o, bot.entity.position) <= IN_SIGHT && tooSteep(o.y - bot.entity.position.y, flat(o, bot.entity.position), s.climb));
   let spots = 0;
   for (let fails = 0; s.goOn() && !s.enough(); ) {
     const seen = await oreInView();
@@ -311,16 +330,16 @@ export async function searchForOre(s: OreSearch): Promise<number> {
       .filter((ores) => !alone.some((k) => ores.some((o) => apart(o, k) <= ONE_SPOT)))
       .map((ores) => {
         const at = [...ores].sort((a, b) => flat(a, me) - flat(b, me))[0]!;
-        return { at, ores, away: flat(at, me), value: ores.reduce((n, o) => n + s.worth(o.kind), 0) };
+        return { at, ores, away: awayFrom(at), value: ores.reduce((n, o) => n + s.worth(o.kind), 0) };
       });
     const remembered: Choice[] = known()
       .filter((k) => !inView(k) && !leftAlone(k, day) && !been.has(key(k)))
-      .map((k) => ({ at: k, ores: null, away: flat(k, me), value: Object.entries(k.ores).reduce((n, [kind, many]) => n + many * s.worth(kind), 0) }));
+      .map((k) => ({ at: k, ores: null, away: awayFrom(k), value: Object.entries(k.ores).reduce((n, [kind, many]) => n + many * s.worth(kind), 0) }));
     let choices = [...inSight, ...remembered].filter((c) => s.mayGo(c.at));
     let next = bestGoal(choices);
     // What's too high up to get at is passed over
     while (next?.ores && near(next)) {
-      for (const o of next.ores) if (climbTo(o, open, floor) > s.climb) left.add(key(o));
+      for (const o of next.ores) if (unreachable(o)) left.add(key(o));
       next.ores = next.ores.filter((o) => !left.has(key(o)));
       if (next.ores.length > 0) break;
       const gone: Choice = next;
@@ -334,7 +353,7 @@ export async function searchForOre(s: OreSearch): Promise<number> {
       const had = carriedItems();
       console.log(`${s.name}: ${[...kinds].map(([kind, n]) => `${n} ${kind}`).join(", ")} showing at (${next.at.x}, ${next.at.y}, ${next.at.z}), ${Math.round(next.away)} blocks off.`);
       const climbable = (p: Vec3): boolean => wants(p) && climbTo(p, open, floor) <= s.climb;
-      await takeSpot(next.ores, left, climbable, s.goOn);
+      await takeSpot(next.ores, left, climbable, s.climb, s.goOn);
       console.log(`${s.name}: ${gained(had)} from there.`);
       // (one that gave nothing isn't come back to)
       if (s.goOn()) for (const o of next.ores) left.add(key(o));

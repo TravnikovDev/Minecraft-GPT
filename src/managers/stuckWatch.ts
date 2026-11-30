@@ -9,6 +9,7 @@
 import { isDrowningReflexActive } from "../actions/drowningReflex";
 import { bot } from "../core/body";
 import { cancelRunning, currentTask, onTaskStart, STUCK } from "../core/arbiter";
+import { holderOf, isInUse, isTakenUrgently } from "../core/leases";
 import { isAnyReflexActive } from "../core/reflexes";
 import { pathing } from "../core/plugins";
 import { lastWalkGoal } from "../core/primitives";
@@ -106,7 +107,14 @@ export async function checkProgress(): Promise<void> {
   try {
     lastProgressAt = Date.now(); // each step gets its own while
     if (level === 0) {
-      console.log(`No progress on ${task.name} for ${NO_PROGRESS_MS / 1000}s: nudging.`);
+      // (with what has its body and what it's doing, so it can be explained from the log)
+      const has = (["movement", "hands"] as const).map((r) => `${r}: ${holderOf(r)?.name ?? "free"}${isInUse(r) ? ", in use" : ""}${isTakenUrgently(r) ? ", taken" : ""}`).join("; ");
+      const walk = bot.pathfinder as { goal?: object | null; isMoving?: () => boolean; isMining?: () => boolean; isBuilding?: () => boolean } | undefined;
+      console.log(
+        `No progress on ${task.name} for ${NO_PROGRESS_MS / 1000}s: nudging. At ${bot.entity.position.floored()}, health ${Math.round(bot.health)}, food ${bot.food}; ${has}; ` +
+          `goal ${walk?.goal?.constructor.name ?? "none"}, moving ${walk?.isMoving?.() ?? "?"}, mining ${walk?.isMining?.() ?? "?"}, building ${walk?.isBuilding?.() ?? "?"}; ` +
+          `holding ${bot.heldItem?.name ?? "nothing"}, window ${bot.currentWindow?.type ?? "none"}.`
+      );
       level = 1;
       await nudge();
     } else if (level === 1) {

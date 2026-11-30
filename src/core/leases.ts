@@ -146,6 +146,9 @@ export async function waitTurn(
   return cancelled() ? refuseStopped(stop) : true;
 }
 
+/** True while something is using it right now. */
+export const isInUse = (resource: Resource): boolean => (inUse.get(resource) ?? 0) > 0;
+
 /** Marks a use of the resource in progress (a primitive running); returns the end marker. */
 export function beginUse(resource: Resource): () => void {
   inUse.set(resource, (inUse.get(resource) ?? 0) + 1);
