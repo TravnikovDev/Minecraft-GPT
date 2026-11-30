@@ -18,13 +18,14 @@ import { describeFailure, wasStopped } from "../core/result";
 import { loadChests, type KnownChest } from "../core/session";
 import { addPlace, getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
+import { pickupNearbyItems } from "../actions/pickup";
 import { homeChests, noteChest, ownChest, slotsOf, slotsUsed } from "../actions/storage";
 import { gameDay, note, renderDay, rawDays, summaries } from "../planner/diary";
 import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, mayDesign, type Brief, type FurnishingBrief } from "./architect";
-import { clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, stillToPlace, takeOut, worldOf, type Site } from "./construct";
+import { clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, stillToPlace, takeOut, toLevel, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_SIDE, MIN_SIDE, type Design, type Furnishing, type House } from "./design";
 import { billFor, countPieces, suppliesAfter } from "./materials";
 import { kindOf, type Piece } from "./pieces";
@@ -533,15 +534,42 @@ async function startRenewing(home: Place): Promise<void> {
   await shift();
 }
 
-/** All of the new is in: the old lights go where there's a new one near, and the house is kept as it is now. */
-async function isRenewed(j: Job, house: House): Promise<void> {
+const isLight = (block: string): boolean => ["lantern", "torch", "wall_torch"].includes(kindOf(block)!);
+/** True when its windows are changed too, not only what's in it. */
+const newWindows = (j: Job): boolean => Object.values(j.was ?? {}).some((block) => kindOf(block) === "wall");
+
+/** What may be taken out of it that has no place in its new plan, and still stands. */
+function leftOver(j: Job, house: House): Array<[string, string]> {
   // (a window whose fence couldn't be had keeps what's in it)
   const planned = wholeOf({ ...j, skipped: [] })?.house.cells ?? house.cells;
-  const lights = [...house.cells].filter(([k, piece]) => ["lantern", "torch", "wall_torch"].includes(kindOf(piece.block)!) && isInPlace(j.site, house, k)).map(([k]) => cellOf(k));
+  return Object.entries(j.was ?? {}).filter(([k, block]) => !planned.has(k) && knownBlock(worldOf(j.site, cellOf(k)))?.name === block);
+}
+
+/** Furniture with no place in the new plan goes first: it may stand in the way. How much of it is out. */
+async function clearOld(j: Job, house: House, goOn: () => boolean): Promise<number> {
+  let out = 0;
+  for (const [k, block] of leftOver(j, house)) {
+    if (isLight(block)) continue;
+    if (!goOn()) return out;
+    await toLevel(j.site, house, worldOf(j.site, cellOf(k)));
+    const gone = await takeOut(j.site, k, block);
+    if (wasStopped(gone)) return out;
+    if (gone.ok) out++;
+    else console.log(`Building: the old ${block} at ${worldOf(j.site, cellOf(k))} isn't out: ${describeFailure(gone)}.`);
+  }
+  if (out > 0) {
+    await pickupNearbyItems(bot, 6);
+    console.log(`Building: ${out} old pieces are out of "${String(j.design["name"])}".`);
+  }
+  return out;
+}
+
+/** All of the new is in: the old lights go where there's a new one near, and the house is kept as it is now. */
+async function isRenewed(j: Job, house: House): Promise<void> {
+  const lights = [...house.cells].filter(([k, piece]) => isLight(piece.block) && isInPlace(j.site, house, k)).map(([k]) => cellOf(k));
   let kept = 0;
-  for (const [k, block] of Object.entries(j.was ?? {})) {
-    if (planned.has(k)) continue;
-    if (!litBy(cellOf(k), lights)) kept++;
+  for (const [k, block] of leftOver(j, house)) {
+    if (isLight(block) && !litBy(cellOf(k), lights)) kept++;
     else await takeOut(j.site, k, block);
     if (isCommandCancelled()) return;
   }
@@ -560,8 +588,9 @@ async function isRenewed(j: Job, house: House): Promise<void> {
   await updateMemory({ building: undefined, houseDays: { ...getMemory().houseDays, done: gameDay() } });
   protectHouses();
   failedIn.clear();
-  report(`"${String(j.design["name"])}" is up to date: new windows, furniture and lights. Come and see it!`);
-  await note(`Brought my house "${String(j.design["name"])}" up to date: new windows, furniture and lights.`);
+  const what = newWindows(j) ? "new windows, furniture and lights" : "its furniture is out of the way and where it belongs";
+  report(`"${String(j.design["name"])}" is up to date: ${what}. Come and see it!`);
+  await note(`Brought my house "${String(j.design["name"])}" up to date: ${what}.`);
 }
 
 /** The next thing to do about a house, as a task; null when there's none. */
@@ -703,7 +732,7 @@ async function buildOn(): Promise<number> {
   // Layer by layer: all its blocks are crafted, then all of them placed, and
   // only then comes the next one
   const without = new Set<string>(); // can't be had this shift
-  let placed = 0;
+  let placed = j.renewing ? await clearOld(j, houseNow(j).house, goOn) : 0;
   let on = -1;
   while (goOn()) {
     const now = job();
@@ -798,7 +827,7 @@ async function buildOn(): Promise<number> {
       const inside = on >= walls;
       if (inside && now.mending === undefined && !saidFurnishing) {
         saidFurnishing = true;
-        report(now.renewing ? `The new windows of "${String(now.design["name"])}" are in. Now its furniture.` : `The walls and the roof of "${String(now.design["name"])}" stand. Now I'm furnishing it.`);
+        report(now.renewing ? `${newWindows(now) ? `The new windows of "${String(now.design["name"])}" are in. Now its furniture.` : `I'm putting the furniture of "${String(now.design["name"])}" where it belongs.`}` : `The walls and the roof of "${String(now.design["name"])}" stand. Now I'm furnishing it.`);
       }
       chatter(`${inside ? `Furnishing, layer ${on - walls + 1} of ${layers.length - walls}: ${at.cells.length} things` : `Layer ${on + 1} of ${walls}: ${at.cells.length} blocks`} to craft and place.`, "building");
     }
