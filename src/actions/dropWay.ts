@@ -136,8 +136,6 @@ const BAD = /^(fire|soul_fire|cobweb|powder_snow|sweet_berry_bush|magma_block|ca
 const FILL = ["cobblestone", "cobbled_deepslate", "dirt"];
 const GROUND_FILL = ["dirt", "cobblestone", "cobbled_deepslate"];
 const GROUND = /^(dirt|coarse_dirt|rooted_dirt|grass_block|podzol|mycelium|mud|clay)$/;
-// (a silverfish is in there)
-const INFESTED = /^infested_/;
 const ROUND = [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]] as const;
 
 /** What's at `c` now, for wayToDrop. */
@@ -146,7 +144,7 @@ function seen(c: Cell): Seen {
   const b = bot.blockAt(at);
   if (!b || LIQUID.test(b.name) || BAD.test(b.name) || b.getProperties?.()["waterlogged"] === true) return "no";
   if (b.boundingBox === "empty") return "open";
-  if (!isNatural(b.name) || INFESTED.test(b.name) || FALLING.test(b.name) || isProtected(at) || noDig(at) || forbiddenAt(at)) return "solid";
+  if (!isNatural(b.name) || FALLING.test(b.name) || isProtected(at) || noDig(at) || forbiddenAt(at)) return "solid";
   for (const [x, y, z] of ROUND) {
     const n = bot.blockAt(at.offset(x, y, z))?.name;
     if (n === undefined || LIQUID.test(n) || HELD.test(n) || (y === 1 && FALLING.test(n))) return "solid";
