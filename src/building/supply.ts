@@ -462,6 +462,9 @@ export async function bring(wanted: Map<string, number>, wood: string): Promise<
         const got = await acquire(item, carried(item) + step.count, liveWorld);
         if (!got.ok) missed.set(step.item, describeFailure(got));
       }
+    } else if (load.waiting.size > 0 && billFor(new Map([[step.item, step.count]]), recipeOf).steps.some((s) => s.item !== step.item && load.waiting.has(s.item))) {
+      // What it's made of is still in the furnace: it waits too, nothing went wrong
+      load.waiting.add(step.item);
     } else if (!(await craftMore(item, step.count))) {
       missed.set(step.item, "I couldn't craft it");
       uncrafted.add(step.item);

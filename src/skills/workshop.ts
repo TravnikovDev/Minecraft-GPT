@@ -225,8 +225,18 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
   try {
     const out = window.outputItem();
     if (out && (await windowStep("taking out what's done", () => window!.takeOutput())).ok) done.push(`took out ${out.count} ${out.name.replace(/_/g, " ")}`);
-    busy = window.inputItem() !== null;
+    const left = window.inputItem();
     fueled = window.fuelItem() !== null;
+    busy = left !== null;
+    // Its fuel ran out with some still in it: that never gets done, and taken
+    // for a busy furnace it was never loaded again. Out, and a new batch in
+    if (left && !fueled) {
+      await bot.waitForTicks(5); // (how far its fire has burned comes a moment later)
+      if (!((window.fuel ?? 0) > 0) && (await windowStep("taking out what its fuel didn't do", () => window!.takeInput())).ok) {
+        done.push(`took back ${left.count} ${left.name.replace(/_/g, " ")} its fuel didn't do`);
+        busy = false;
+      }
+    }
   } finally {
     closeWindow(window);
   }

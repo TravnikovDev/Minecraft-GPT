@@ -689,8 +689,12 @@ async function waitForFurnace(): Promise<boolean> {
   console.log(`Building: ${n} or more things to smelt first (${did.ok ? did.value || "nothing done" : describeFailure(did)}); the rest of my life goes on meanwhile.`);
   // (what came out just now may be the last of it)
   const left = smeltForHouse(() => Infinity)?.count ?? 0;
-  if (left > 0) smeltingUntil = Date.now() + left * SMELT_MS;
-  return left > 0;
+  if (left === 0) return false;
+  // Till the batch in it is done (how long, if it doesn't know, by what's still to smelt)
+  const { ovensLeft } = await import("../actions/cooking");
+  const ready = ovensLeft().filter((o) => o.oven === "furnace").map((o) => o.readyAt);
+  smeltingUntil = ready.length > 0 ? Math.max(Date.now() + SMELT_MS, ...ready) : Date.now() + left * SMELT_MS;
+  return true;
 }
 
 /**
