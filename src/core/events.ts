@@ -13,6 +13,8 @@ export interface BotEvents {
   "bot:died": { position: Vec3 | null };
   /** Health dropped. */
   "bot:damaged": { amount: number; health: number };
+  /** The server says this entity hurt it (whoever shot the arrow, not the arrow). */
+  "bot:hurtBy": { id: number };
   /** A block changed; selfCaused when it was the bot's own dig/place. */
   "block:changed": { position: Vec3; from: string; to: string; selfCaused: boolean };
   /** The bot picked up an item (from the ground or a gift). */

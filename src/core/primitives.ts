@@ -464,14 +464,16 @@ export async function goTo(goal: Goal, options: { timeoutMs?: number; climbedDow
     }
     const beyond = await wayOffTo();
     console.log(`Cut off at ${bot.entity.position.floored()}: I can't walk away from here${beyond ? `; digging my way to ${beyond}` : ", and I see no open ground to get to"}.`);
-    if (!beyond || currentSignal()?.aborted) {
+    // (stopped, or cut in on by a reflex, it may well try again at once)
+    if (currentSignal()?.aborted) return result;
+    if (!beyond) {
       couldNotGetOff();
       return result;
     }
     const off = await offTheLedge(() => goTo(new pf.goals.GoalBlock(beyond.x, beyond.y, beyond.z), { offLedge: true }));
     if (!off.ok) {
       console.log(`Couldn't get to ${beyond}: ${describeFailure(off)}.`);
-      couldNotGetOff();
+      if (!wasStopped(off) && off.reason !== "interrupted") couldNotGetOff();
       return off;
     }
     return goTo(goal, { ...options, offLedge: true });
