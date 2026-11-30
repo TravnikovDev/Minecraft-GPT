@@ -10,6 +10,7 @@ import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { bagNearlyFull } from "../core/bag";
 import { catalog } from "../core/catalog";
+import { findStates, statesOf } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
 import { workingTime } from "../core/daylight";
 import { forbiddenAt } from "../core/forbidden";
@@ -102,27 +103,10 @@ export function stopsRound(home: P3, radius: number, from: P3): Array<{ x: numbe
  * it's a lot of blocks for one go.
  */
 async function coalInView(left: Set<string>): Promise<Vec3[]> {
-  const states = new Set<number>();
-  for (const name of catalog().oresFor("coal")) {
-    const block = bot.registry.blocksByName[name];
-    for (let s = block?.minStateId ?? 0; block && s <= (block.maxStateId ?? -1); s++) states.add(s);
-  }
-  const world = bot.world as unknown as { getColumn: (x: number, z: number) => { getBlockStateId: (p: P3) => number } | null | undefined };
   const me = bot.entity.position.floored();
-  const found: Vec3[] = [];
-  for (let cx = (me.x >> 4) - SEE_CHUNKS; cx <= (me.x >> 4) + SEE_CHUNKS; cx++) {
-    for (let cz = (me.z >> 4) - SEE_CHUNKS; cz <= (me.z >> 4) + SEE_CHUNKS; cz++) {
-      if (isCommandCancelled() || !bot.entity) return [];
-      const column = world.getColumn(cx, cz);
-      if (!column) continue;
-      for (let y = LOWEST; y <= me.y + SEE_UP; y++) {
-        for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) if (states.has(column.getBlockStateId({ x, y, z }))) found.push(new Vec3(cx * 16 + x, y, cz * 16 + z));
-      }
-      await new Promise<void>((go) => setImmediate(go));
-    }
-  }
+  const found = await findStates(me, SEE_CHUNKS, statesOf(catalog().oresFor("coal")), () => !isCommandCancelled(), LOWEST, me.y + SEE_UP);
   const look = (p: P3): ReturnType<typeof bot.blockAt> => bot.blockAt(new Vec3(p.x, p.y, p.z));
-  return found.filter((p) => !left.has(key(p)) && mayTake(p) && openToSky(p, look, OUTSIDE_LIGHT));
+  return (found ?? []).map((f) => f.at).filter((p) => !left.has(key(p)) && mayTake(p) && openToSky(p, look, OUTSIDE_LIGHT));
 }
 
 /** Coal it may dig: not in anything it keeps, or must keep out of, and with no water or lava behind it. */

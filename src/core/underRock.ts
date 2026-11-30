@@ -92,7 +92,7 @@ export function inAHole(from: Pos, at: (p: Vec3) => Look = (c) => bot.blockAt(c)
   const start = new Vec3(Math.floor(from.x), Math.floor(from.y), Math.floor(from.z));
   const open = (c: Vec3): boolean => {
     const b = at(c);
-    return b !== null && b.name !== "lava" && (b.boundingBox === "empty" || isWoodenDoor(b.name));
+    return b !== null && b.name !== "lava" && (b.boundingBox === "empty" || isWoodenDoor(b.name) || b.name.endsWith("_leaves"));
   };
   const seen = new Set<string>([start.toString()]);
   const todo = [start];
@@ -123,14 +123,14 @@ const CUT_OFF_CELLS = 1500;
 /**
  * All the places it can walk to from `from` (its feet), or null when there
  * are more than it could be cut off in: along open floors, a block up,
- * MOST_DROP down, any drop into water, and through doors. What isn't loaded
- * is a way out (null). Pure over `at`.
+ * MOST_DROP down, any drop into water, and through doors and leaves. What isn't
+ * loaded is a way out (null). Pure over `at`.
  */
 function reachable(from: Pos, at: (p: Vec3) => Look): Set<string> | null {
   const start = new Vec3(Math.floor(from.x), Math.floor(from.y), Math.floor(from.z));
   const seen = new Set<string>([start.toString()]);
   const todo = [start];
-  const free = (b: NonNullable<Look>): boolean => b.name !== "lava" && (b.boundingBox === "empty" || isWoodenDoor(b.name));
+  const free = (b: NonNullable<Look>): boolean => b.name !== "lava" && (b.boundingBox === "empty" || isWoodenDoor(b.name) || b.name.endsWith("_leaves"));
   for (let c = todo.pop(); c; c = todo.pop()) {
     if (seen.size >= CUT_OFF_CELLS) return null;
     const over = at(c.offset(0, 2, 0));

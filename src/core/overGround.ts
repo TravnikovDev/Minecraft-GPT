@@ -13,7 +13,7 @@
 
 import { Vec3 } from "vec3";
 import { bot } from "./body";
-import { diggingOnly, diggingWalks, inMinePassage, inOwnPassage, protectedBy, setGroundRule } from "./movements";
+import { diggingOnly, diggingWalks, inMinePassage, inOwnPassage, onlyHeldBy, protectedBy, setGroundRule } from "./movements";
 import { isOwnScaffold } from "./scaffold";
 import { cutOff, inAHole, placeBeyond, shutUnderground, underRock, type Look } from "./underRock";
 
@@ -30,6 +30,8 @@ type P = { x: number; y: number; z: number };
 const OFF_A_LEDGE = 32;
 const near = (p: P, from: P, r: number): boolean => Math.max(Math.abs(p.x - from.x), Math.abs(p.y - from.y), Math.abs(p.z - from.z)) <= r;
 let ledge: Vec3 | null = null;
+// A walk whose digging costs this much plans none
+const NO_DIGGING = 100;
 
 const soft = (p: P): boolean => {
   if (ledge && near(p, ledge, OFF_A_LEDGE)) return true;
@@ -55,10 +57,15 @@ function ruleFrom(from: Vec3): ((p: P) => boolean) | null {
   return (p) => soft(p) || near(p, from, OUT_OF_A_HOLE);
 }
 
-/** True when its walks are held to the ground here, and there's no walking away from it. */
+/**
+ * True when its walks are held to the ground here, and there's no walking
+ * away from it. Not for walks with a rule of their own (round a house it
+ * builds), or that dig nothing at all: it could dig no way off with those.
+ */
 export function isCutOff(): boolean {
   const feet = bot.entity?.position.offset(0, 0.5, 0).floored();
-  return !!feet && ledge === null && typeof bot.blockAt === "function" && /overworld$/.test(String(bot.game?.dimension ?? "")) && isUpTop(feet) && cutOff(feet);
+  const digs = (bot.pathfinder?.movements?.digCost ?? 1) < NO_DIGGING && onlyHeldBy(soft);
+  return !!feet && digs && ledge === null && typeof bot.blockAt === "function" && /overworld$/.test(String(bot.game?.dimension ?? "")) && isUpTop(feet) && cutOff(feet);
 }
 
 /** The open ground to get to from where it's cut off (see placeBeyond), or null. */
