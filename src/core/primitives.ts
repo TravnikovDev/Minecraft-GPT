@@ -976,7 +976,11 @@ async function consumeItemNow(itemName: string): Promise<ActionResult> {
 async function tossStackNow(item: Item, count: number): Promise<ActionResult<number>> {
   const before = carried(item.name);
   const n = Math.min(count, item.count);
-  const done = await guarded(`throwing ${item.name}`, () => bot.toss(item.type, null, n), { timeoutMs: TOSS_TIMEOUT_MS });
+  // (mineflayer's toss takes any item of that kind: a tool is thrown from its
+  // own slot, as another one of them may be enchanted)
+  const fromItsSlot = item.stackSize === 1 && !bot.currentWindow;
+  if (fromItsSlot && bot.inventory.slots[item.slot]?.type !== item.type) return fail("not_found", `the ${item.name} isn't where it was`);
+  const done = await guarded(`throwing ${item.name}`, () => (fromItsSlot ? bot.tossStack(item) : bot.toss(item.type, null, n)), { timeoutMs: TOSS_TIMEOUT_MS });
   if (!done.ok) return done;
   // A toss is window clicks mineflayer applies to its own copy right away;
   // ask the server for the real inventory before counting
@@ -1011,6 +1015,15 @@ export async function giveCreativeItem(slot: number, item: Item): Promise<Action
 /** Looks at a point (turns the head). */
 export async function lookAt(point: Pos): Promise<ActionResult> {
   return guarded("looking", () => bot.lookAt(new Vec3(point.x, point.y, point.z), true), { timeoutMs: 2_000 });
+}
+
+/**
+ * Looks at a point and waits until the server knows: it's told on the next
+ * ticks, and what's thrown before that goes the way it looked until then.
+ */
+export async function turnTo(point: Pos): Promise<void> {
+  await lookAt(point);
+  await bot.waitForTicks(2);
 }
 
 /** Right-clicks a block within reach (a lever, a door, a bed, a farmland with seeds in hand). */

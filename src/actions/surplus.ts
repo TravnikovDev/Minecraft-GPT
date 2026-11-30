@@ -8,8 +8,9 @@ import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { isCommonTool, plainOnes, specialTools } from "../core/commonTools";
 import { lootWorth } from "../core/lootWorth";
-import { knownBlock, lookAt, tossStack } from "../core/primitives";
+import { knownBlock, tossStack, turnTo } from "../core/primitives";
 import { carriedSurplus } from "../core/stockLimits";
+import { describeFailure } from "../core/result";
 import { isCommandCancelled } from "../core/commandContext";
 import { discard } from "./inventory";
 import { tossing } from "./pickup";
@@ -43,14 +44,14 @@ async function faceOpenSpace(from?: Vec3): Promise<void> {
   };
   const leadsOff = (d: Vec3): number => (from ? feet.minus(from).dot(d) : 0);
   const best = [...WAYS].sort((a, b) => openFor(b) - openFor(a) || leadsOff(b) - leadsOff(a))[0]!;
-  await lookAt(bot.entity.position.plus(best.scaled(THROW)).offset(0, 1.6, 0));
+  await turnTo(bot.entity.position.plus(best.scaled(THROW)).offset(0, 1.6, 0));
 }
 
 /** Throws these away, away from itself (`toward` somewhere it won't come by, or off `from`, where it goes next). What really went. */
 export async function throwAway(what: Wanted[], { toward, from }: { toward?: Vec3 | undefined; from?: Vec3 } = {}): Promise<Array<{ name: string; count: number }>> {
   const carried = (name: string): number => bot.inventory.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
   if (what.length === 0) return [];
-  if (toward) await lookAt(toward);
+  if (toward) await turnTo(toward);
   else await faceOpenSpace(from);
   const thrown: Array<{ name: string; count: number }> = [];
   for (const { name, count } of what) {
@@ -58,8 +59,17 @@ export async function throwAway(what: Wanted[], { toward, from }: { toward?: Vec
     const before = carried(name);
     const n = Math.min(count ?? before, before);
     // Of its cheap tools the most worn go, and never one that's enchanted or named
-    if (isCommonTool(name)) for (const tool of plainOnes(bot.inventory.items(), name).slice(0, n)) await tossing(() => tossStack(tool, tool.count));
-    else if (n > 0) await discard(name, n);
+    if (isCommonTool(name)) {
+      for (let i = 0; i < n; i++) {
+        const tool = plainOnes(bot.inventory.items(), name)[0];
+        if (!tool) break;
+        const tossed = await tossing(() => tossStack(tool, tool.count));
+        if (!tossed.ok) {
+          console.log(`Couldn't throw away ${name}: ${describeFailure(tossed)}`);
+          break;
+        }
+      }
+    } else if (n > 0) await discard(name, n);
     if (carried(name) < before) thrown.push({ name, count: before - carried(name) });
   }
   return thrown;
@@ -93,7 +103,7 @@ export async function throwLeastNeeded(from: Vec3): Promise<boolean> {
   const me = bot.entity.position;
   const far = Math.hypot(me.x - from.x, me.z - from.z);
   if (far < 0.5) await faceOpenSpace();
-  else await lookAt(me.offset(((me.x - from.x) / far) * THROW, 1.6, ((me.z - from.z) / far) * THROW));
+  else await turnTo(me.offset(((me.x - from.x) / far) * THROW, 1.6, ((me.z - from.z) / far) * THROW));
   const thrown = await tossing(() => tossStack(stack, stack.count));
   if (thrown.ok) console.log(`Threw away ${stack.count} ${stack.name.replace(/_/g, " ")} to make room.`);
   return thrown.ok;
