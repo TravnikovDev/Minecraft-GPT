@@ -16,6 +16,12 @@ import { describeFailure } from "../core/result";
 const HUNGRY_AT = 14; // food points (of 20), like auto-eat's default
 const STARVING_AT = 6;
 const HURT_AT = 10; // health: eat to heal, even if not very hungry
+// Under this much health it eats as soon as its food is too low for any of it
+// to come back (Minecraft heals only from 18 food up). Else, a bit hurt and a
+// bit hungry, it would neither eat nor heal, and what needs its health (its
+// mine, its trips) would wait for good
+const NOT_WHOLE = 16;
+const FOOD_TO_HEAL = 18;
 // Health this low with food on it: eaten now, no waiting for a gap between
 // actions (game test: starving at half a heart, it killed a pig, held the
 // porkchops for 6 seconds and starved to death; the bite came after)
@@ -65,12 +71,16 @@ export async function eatToHeal(): Promise<boolean> {
   }
 }
 
+/** Whether it eats now, from its health and food: hungry, hurt, or with too little food to heal. Pure. */
+export const wantsFood = (health: number, food: number): boolean =>
+  food < 20 && (food <= HUNGRY_AT || health <= HURT_AT || (health < NOT_WHOLE && food < FOOD_TO_HEAL));
+
 /** Called every couple of seconds: eats when hungry (or hurt), between the task's actions. */
 export async function eatWhenHungry(): Promise<void> {
   if (eating || !bot.entity || !(bot.health > 0) || bot.food >= 20) return;
   const starving = bot.food <= STARVING_AT;
   const hurt = bot.health <= HURT_AT;
-  if (bot.food > HUNGRY_AT && !hurt) return;
+  if (!wantsFood(bot.health, bot.food)) return;
   const food = pickFood(bot.inventory.items(), (bot.registry.foodsByName ?? {}) as never, starving, hurt);
   if (!food || !catalog().isFood(food)) return;
 

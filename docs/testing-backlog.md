@@ -570,6 +570,7 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Emptying its bag in its mine: what it throws away lands in the finished sleeve it looks along, and the next time its bag is emptied it isn't thrown away again. On a new floor with only the sleeve it works in, it goes up to a floor with another one, throws it away there and comes back to its floor's chests
 - [ ] Something it gives you flies towards you, also right after it has walked up to you
 - [ ] With only stone pickaxes, next to gold, redstone or diamond ore: it makes no more stone pickaxes for it
+- [ ] With under 12 health, it doesn't walk to its shelter for a mining trip it's too hurt for; under 16 health with less than 18 food it eats, heals, and then goes
 - [ ] Setting out for its mine with more than 18 slots in use: in its shelter, on the way, it puts away its seeds, its stone tools (with iron ones), odd food and what it mined, takes 16 meals along, and gives its furnace there a batch ("Mine: light for the way down, 30 to 17 slots" in the log)
 - [ ] Its bag nearly full in its mine: with room made in a floor's chest (30 slots or fewer in use) it goes on mining; when it does climb home, also from a few blocks off its mine, it goes to its shelter, not to its house further off
 - [ ] Its pickaxe worn out in its mine with raw iron, coal and wood on it: it smelts it at the nearest floor with a furnace, makes as many pickaxes as a trip takes, and goes on from there; "Smelting at home: ..." says why when it goes home
