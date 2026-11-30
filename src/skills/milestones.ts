@@ -12,7 +12,7 @@ import { report } from "../core/narrator";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { acquire } from "./acquire";
 import { TOOLS } from "./gearUp";
-import { liveWorld } from "./world";
+import { liveWorld, SOURCES } from "./world";
 import { clearAroundHome, homeCleared } from "./clearing";
 import { bridgeBuilt, bridgeDone, buildBridge } from "./bridge";
 import { isCommandCancelled } from "../core/commandContext";
@@ -111,16 +111,19 @@ export const STARVING_FOOD = 6;
 const foodTarget = (): number => (reachedAt()["food"] ? FOOD_STOCK / 2 : FOOD_STOCK);
 
 /** Gets each item in turn with the planner ("2 stone_pickaxe" for two); stops at the first it can't get. */
-async function getAll(items: string[]): Promise<ActionResult> {
+async function getAll(items: string[], world = liveWorld): Promise<ActionResult> {
   for (const entry of items) {
     const [n, item] = /^\d+ /.test(entry) ? [Number(entry.split(" ")[0]), entry.split(" ")[1]!] : [1, entry];
     const have = bot.inventory.items().filter((i) => i.name === item).reduce((c, i) => c + i.count, 0);
     if (have >= n) continue;
-    const result = await acquire(item, n, liveWorld);
+    const result = await acquire(item, n, world);
     if (!result.ok) return result;
   }
   return ok();
 }
+
+/** What it can get things with from its bag and its chests alone: nothing is mined, cut or hunted. */
+const fromItsChests = (): typeof liveWorld => ({ ...liveWorld, sources: SOURCES.filter((s) => s.name === "taking from my chests") });
 
 /** Pickaxes it carries of at least `tier` (a spare for mining: one wears out). */
 const pickaxesOfTier = (tier: number): number =>
@@ -1049,12 +1052,14 @@ async function mineDiamonds(total: number): Promise<ActionResult> {
  * A diamond piece: the diamonds mined first if it owns too few (bag and
  * chests); made at the nearest crafting table when it carries everything
  * for it (a floor of its mine has one), else at home, where its chests have
- * the diamonds and the wood; armour is put on at once.
+ * the diamonds and the wood; armour is put on at once. Nothing is mined
+ * with `mine` off.
  */
-export async function makeDiamondGear(piece: string): Promise<ActionResult> {
+export async function makeDiamondGear(piece: string, mine = true): Promise<ActionResult> {
   const cost = DIAMOND_GEAR.find(([p]) => p === piece)?.[1];
   if (cost === undefined) return fail("not_found", `no diamond piece called ${piece}`);
   if (owns(piece)) return ok();
+  if (owned(["diamond"]) < cost && !mine) return fail("missing_items", `${cost - owned(["diamond"])} diamonds short`);
   if (owned(["diamond"]) < cost) {
     const mined = await mineDiamonds(cost);
     if (!mined.ok && owned(["diamond"]) < cost) return mined;
@@ -1064,13 +1069,10 @@ export async function makeDiamondGear(piece: string): Promise<ActionResult> {
     console.log(`Diamond gear: everything for a ${what} is in my bag; at the nearest crafting table.`);
   } else {
     await enterShelter(); // its table, and its chests with the diamonds and wood
-    const short = cost - carriedOf(["diamond"]);
-    if (short > 0) {
-      const { takeItems } = await import("../actions/storage");
-      await takeItems([{ name: "diamond", count: short }], true);
-    }
+    await takeFromAll("diamond", cost - carriedOf(["diamond"]));
+    if (carriedOf(["diamond"]) < cost && !mine) return fail("missing_items", `${cost - carriedOf(["diamond"])} diamonds I couldn't take out`);
   }
-  const made = await acquire(piece, 1, liveWorld);
+  const made = await acquire(piece, 1, mine ? liveWorld : fromItsChests());
   if (!made.ok) return made;
   const slot = DIAMOND_SLOTS[piece];
   if (slot) {
@@ -1143,34 +1145,43 @@ function ownsArmor(piece: string): boolean {
   return bot.inventory.slots.some((i) => i && c.armorSlot(i.name) === c.armorSlot(piece) && c.armorTier(i.name) >= c.armorTier(piece));
 }
 
+/** Takes up to `n` of an item out of its chests, from one after another: it may lie in several. */
+async function takeFromAll(name: string, n: number): Promise<void> {
+  const { storedInReach, takeItems } = await import("../actions/storage");
+  for (let left = n; left > 0 && storedInReach(name) > 0 && !isCommandCancelled(); ) {
+    const before = carriedOf([name]);
+    await takeItems([{ name, count: left }], true);
+    const got = carriedOf([name]) - before;
+    if (got <= 0) return;
+    left -= got;
+  }
+}
+
 /**
  * Makes these iron things (each with the ingots it takes) it doesn't have
- * yet: mines the raw iron missing (its mine), smelts it at home and crafts
- * them at the shelter's table.
+ * yet: mines the raw iron missing (its mine; not with `mine` off: then only
+ * from what it owns), smelts it at home and crafts them at the shelter's
+ * table.
  */
-export async function makeFromIron(things: Array<[string, number]>): Promise<ActionResult> {
+export async function makeFromIron(things: Array<[string, number]>, mine = true): Promise<ActionResult> {
   const missing = things.filter(([item]) => !owns(item));
   const ingots = missing.reduce((n, [, cost]) => n + cost, 0);
   if (ingots === 0) return ok();
   const have = (): number => carriedOf(["iron_ingot"]) + carriedOf(["raw_iron"]);
   // Iron in its own chests first (put away at home), then the mine (review)
-  if (have() < ingots) {
-    const { storedInReach, takeItems } = await import("../actions/storage");
-    for (const name of ["iron_ingot", "raw_iron"]) {
-      const short = ingots - have();
-      if (short > 0 && storedInReach(name) > 0) await takeItems([{ name, count: short }], true);
-    }
-  }
+  for (const name of ["iron_ingot", "raw_iron"]) await takeFromAll(name, ingots - have());
+  if (isCommandCancelled()) return fail("aborted", "stopped");
   // ... and in its home furnace (the workshop may be smelting it, review)
   if (have() < ingots) {
     const { takeFromHomeFurnace } = await import("./workshop");
     await takeFromHomeFurnace(["iron_ingot", "raw_iron"]);
   }
+  if (have() < ingots && !mine) return fail("missing_items", `${ingots - have()} iron short`);
   if (have() < ingots) {
     const mined = await branchMine([{ item: "raw_iron", enough: ingots - carriedOf(["iron_ingot"]), counts: ["raw_iron"] }], 20);
     if (!mined.ok && have() < ingots) return mined;
   }
-  return smeltAndCraft(missing, "raw_iron", () => getAll(missing.map(([item]) => item)));
+  return smeltAndCraft(missing, "raw_iron", () => getAll(missing.map(([item]) => item), mine ? liveWorld : fromItsChests()));
 }
 
 /**
