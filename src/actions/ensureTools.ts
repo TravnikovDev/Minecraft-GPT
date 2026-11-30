@@ -2,8 +2,9 @@
 // "Make sure I have a pickaxe/axe/..." for the code that calls it. A tool of
 // that kind counts if it's stone or better when `minTier` asks for it (a
 // wooden pickaxe never stops it from making a stone one when stone is
-// wanted). Made with the planner (skills/acquire): stone when it has the
-// cobblestone (or is asked for stone), else wood.
+// wanted). With none of the kind, the best it can have (skills/gearUp). More
+// of one, or a better one: stone when it has the cobblestone (or is asked for
+// stone), else wood.
 
 import { catalog } from "../core/catalog";
 import { bot } from "../core/body";
@@ -23,6 +24,7 @@ function toolsOf(kind: ToolType, minTier: number): number {
 
 /** Has `quantity` tools of the kind (at `minTier` or better), making the rest. */
 export async function ensureTool(kind: ToolType, quantity = 1, minTier: number = TIER.wooden): Promise<boolean> {
+  if (toolsOf(kind, TIER.wooden) === 0) await (await import("../skills/gearUp")).getBest(kind);
   while (toolsOf(kind, minTier) < quantity) {
     const stone = minTier >= TIER.stone || carried("cobblestone") >= materialsForTool(kind);
     const item = `${stone ? "stone" : "wooden"}_${kind}`;

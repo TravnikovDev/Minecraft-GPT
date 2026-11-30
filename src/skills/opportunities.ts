@@ -23,7 +23,8 @@ import { tunnelBlocked } from "../actions/digging";
 import { mayWanderTo } from "../actions/pickup";
 import { collectBlock } from "../actions/collectBlock";
 import { isCommandCancelled } from "../core/commandContext";
-import { fitForTheMine } from "./mine";
+import { downInMyMine, fitForTheMine } from "./mine";
+import { bestTools, toolsDueNow } from "./gearUp";
 import { foodPoints, shelter } from "./capabilities";
 import { diamondPieceDue } from "./milestones";
 import { inOwnPassage, whileGathering } from "../core/movements";
@@ -147,10 +148,15 @@ export async function considerOpportunities(): Promise<void> {
   if (!running || running.bucket > Bucket.Owner) {
     if (await recoveryAgain()) return;
   }
-  // Diamonds enough for its next diamond piece: made at once, before anything
-  // but the owner's orders and threats (the walk to the shelter at night too)
+  // What a better tool takes, or the diamonds for its next piece of armour:
+  // made at once, before anything but the owner's orders and threats (the
+  // walk to the shelter at night too), tools before armour. Not in the
+  // middle of a shift on its house: then it's made after it
   if (running && running.bucket < Bucket.Upkeep) return;
-  if (diamondGearNow()) return;
+  if (!(await import("../building/project")).inAShift()) {
+    if (await toolsNow()) return;
+    if (diamondGearNow()) return;
+  }
   if (running && running.bucket < Bucket.Self) return; // upkeep, the night routine: not now
   // Not off after ore hurt or without food, like a mining trip (game test: at
   // 0 food it followed iron and diamonds down to y -44, burned in lava with
@@ -225,6 +231,42 @@ function gearTask(piece: string): TaskSpec {
     },
     resume: () => (diamondPieceDue()?.[0] === piece ? gearTask(piece) : null),
   };
+}
+
+const TOOLS_TASK = "making better tools";
+
+/** The task getting every better tool it can have now; a try that failed waits GEAR_RETRY_MS before the next. */
+function toolsTask(): TaskSpec {
+  return {
+    name: TOOLS_TASK,
+    bucket: Bucket.Upkeep,
+    interrupts: true,
+    run: async () => {
+      const made = await bestTools();
+      if (!made.ok && made.reason !== "aborted" && !isCommandCancelled()) {
+        gearTriedAt = Date.now();
+        console.log(`Tools: not all of the best ones yet (${made.detail ?? made.reason}).`);
+      }
+    },
+    resume: () => toolsTask(), // (with nothing left to make it's done at once)
+  };
+}
+
+/**
+ * With what a better tool takes (bag and chests), it's made now, whatever
+ * it's doing (that carries on afterwards). Down in its mine only a pickaxe
+ * or what it has the diamonds for is worth it: the rest is made back up at
+ * home. True when it's on it.
+ */
+async function toolsNow(): Promise<boolean> {
+  const onIt = (name: string): boolean => name === TOOLS_TASK || name.startsWith(GEAR_TASK_PREFIX);
+  if ((currentTask() && onIt(currentTask()!.name)) || pendingTasks().some((t) => onIt(t.name))) return true;
+  if (Date.now() - gearTriedAt < GEAR_RETRY_MS) return false;
+  const due = await toolsDueNow();
+  if (due.length === 0 || (downInMyMine(bot.entity.position) && !due.some((d) => d.tool === "pickaxe" || d.material === "diamond"))) return false;
+  console.log(`Tools: I can have better ones (${due.map((d) => `${d.material} ${d.tool}`).join(", ")}); getting them now, then back to what I was doing.`);
+  propose(toolsTask(), { front: true });
+  return true;
 }
 
 /**

@@ -11,6 +11,7 @@ import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { report } from "../core/narrator";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { acquire } from "./acquire";
+import { TOOLS } from "./gearUp";
 import { liveWorld } from "./world";
 import { clearAroundHome, homeCleared } from "./clearing";
 import { bridgeBuilt, bridgeDone, buildBridge } from "./bridge";
@@ -594,7 +595,12 @@ export const MILESTONES: Milestone[] = [
         const table = await placeShelterTable();
         if (!table.ok) return table;
       }
-      return getAll(["2 stone_pickaxe", "stone_axe", "stone_shovel", "stone_sword"]);
+      // The best it can have, and stone ones only for what's still missing
+      const best = await (await import("./gearUp")).bestTools();
+      if (!best.ok) console.log(`Tools: stone ones for now (${describeFailure(best)}).`);
+      const picks = 2 - pickaxesOfTier(TIER.stone);
+      const missing = (["axe", "shovel", "sword"] as const).filter((k) => toolTier(k) < TIER.stone).map((k) => `stone_${k}`);
+      return getAll([...(picks > 0 ? [`${carriedOf(["stone_pickaxe"]) + picks} stone_pickaxe`] : []), ...missing]);
     },
   },
   {
@@ -801,13 +807,18 @@ export const MILESTONES: Milestone[] = [
   },
 
   // --- Tier 3: iron and diamonds (a player's next steps) ----------------------
-  // First iron goes to safety, the way a player spends it: a shield (one
-  // ingot: arrows and creeper blasts), a water bucket (lava, fire, falls; the
-  // portal's obsidian later), armour; then the other tools. Game test: it
-  // went down to y=-53 in a leather chestplate with stone tools and died in
-  // lava and to a zombie.
-  // An iron sword first of all (two ingots: it fights what it meets on the
-  // way to the rest with it, review)
+  // Tools first, the best it can make (skills/gearUp): they make everything
+  // after them faster. Then safety: a shield (arrows and creeper blasts), a
+  // water bucket (lava, fire, falls; the portal's obsidian later) and armour,
+  // all before it goes deep
+  {
+    id: "iron_tools",
+    title: "iron tools",
+    tier: 3,
+    requires: ["iron_pickaxe"],
+    done: () => ironToolsMissing().length === 0,
+    achieve: () => makeFromIron(ironToolsMissing()),
+  },
   {
     id: "iron_sword",
     title: "an iron sword",
@@ -821,7 +832,7 @@ export const MILESTONES: Milestone[] = [
     title: "a shield",
     tier: 3,
     dimension: "any",
-    requires: ["iron_pickaxe"],
+    requires: ["iron_tools"],
     done: () => owns("shield"),
     achieve: async () => {
       const made = await makeFromIron([["shield", 1]]);
@@ -837,7 +848,7 @@ export const MILESTONES: Milestone[] = [
     tier: 3,
     supply: true,
     dimension: "any",
-    requires: ["iron_pickaxe"],
+    requires: ["iron_tools"],
     // Any bucket counts (it pours the water out for obsidian and takes it back)
     done: () => owns("bucket") || owns("water_bucket") || owns("lava_bucket"),
     achieve: async () => {
@@ -856,7 +867,7 @@ export const MILESTONES: Milestone[] = [
     id: "iron_armor",
     title: "iron armor",
     tier: 3,
-    requires: ["iron_pickaxe"],
+    requires: ["iron_tools"],
     // A better piece is as good: counting only iron ones, it made another each
     // time and took the diamond one off for it
     done: () => IRON_ARMOR.every(([piece]) => ownsArmor(piece)),
@@ -891,14 +902,6 @@ export const MILESTONES: Milestone[] = [
     reached: () => shelter() !== null && homeLitSeen(1),
   },
   {
-    id: "iron_tools",
-    title: "iron tools",
-    tier: 3,
-    requires: ["iron_pickaxe"],
-    done: () => ironToolsMissing().length === 0,
-    achieve: () => makeFromIron(ironToolsMissing()),
-  },
-  {
     id: "lit_home_3",
     title: "my home lit three times as far",
     tier: 3,
@@ -929,26 +932,17 @@ export const MILESTONES: Milestone[] = [
     done: () => toolTier("pickaxe") >= TIER.diamond,
     achieve: () => makeDiamondGear("diamond_pickaxe"),
   },
-  // The diamond gear after the pickaxe, in the order a player makes it: the
-  // sword, then the armour, the chestplate first (it stops the most damage).
-  // The Nether waits for the sword and the chestplate, the End for the rest
-  {
-    id: "diamond_sword",
-    title: "a diamond sword",
-    tier: 3,
-    requires: ["diamond_pickaxe"],
-    done: () => toolTier("sword") >= TIER.diamond,
-    achieve: () => makeDiamondGear("diamond_sword"),
-  },
-  // Gravel, dirt and logs go faster with diamond tools too
+  // All its diamond tools, then the armour, the chestplate first (it stops
+  // the most damage). The Nether waits for the sword and the chestplate, the
+  // End for the rest
   {
     id: "diamond_tools",
     title: "diamond tools",
     tier: 3,
-    requires: ["diamond_sword"],
-    done: () => DIAMOND_TOOLS.every((piece) => owns(piece)),
+    requires: ["diamond_pickaxe"],
+    done: () => DIAMOND_TOOLS.every(([piece]) => owns(piece)),
     achieve: async () => {
-      for (const piece of DIAMOND_TOOLS) {
+      for (const [piece] of DIAMOND_TOOLS) {
         if (owns(piece)) continue;
         const made = await makeDiamondGear(piece);
         if (!made.ok) return made;
@@ -957,10 +951,18 @@ export const MILESTONES: Milestone[] = [
     },
   },
   {
+    id: "diamond_sword",
+    title: "a diamond sword",
+    tier: 3,
+    requires: ["diamond_pickaxe"],
+    done: () => toolTier("sword") >= TIER.diamond,
+    achieve: () => makeDiamondGear("diamond_sword"),
+  },
+  {
     id: "diamond_chestplate",
     title: "a diamond chestplate",
     tier: 3,
-    requires: ["diamond_sword"],
+    requires: ["diamond_tools"],
     done: () => owns("diamond_chestplate"),
     achieve: () => makeDiamondGear("diamond_chestplate"),
   },
@@ -985,22 +987,20 @@ export const MILESTONES: Milestone[] = [
 
 const DIAMONDS = 3;
 
+const DIAMOND_TOOLS: Array<[string, number]> = TOOLS.map(([tool, cost]) => [`diamond_${tool}`, cost]);
+
 /**
- * Its diamond gear in the order it's made, with what each takes: the pickaxe
- * (obsidian for the Nether portal), the shovel (one diamond), the sword, the
- * axe, then the armour, the chestplate first. 33 diamonds in all.
+ * Its diamond gear in the order it's made, with what each takes: all its
+ * tools, the pickaxe first, then the armour, the chestplate first. 35
+ * diamonds in all.
  */
 export const DIAMOND_GEAR: Array<[string, number]> = [
-  ["diamond_pickaxe", 3],
-  ["diamond_shovel", 1],
-  ["diamond_sword", 2],
-  ["diamond_axe", 3],
+  ...DIAMOND_TOOLS,
   ["diamond_chestplate", 8],
   ["diamond_leggings", 7],
   ["diamond_helmet", 5],
   ["diamond_boots", 4],
 ];
-const DIAMOND_TOOLS = ["diamond_shovel", "diamond_axe"];
 const DIAMOND_SLOTS: Record<string, "head" | "torso" | "legs" | "feet"> = {
   diamond_chestplate: "torso",
   diamond_leggings: "legs",
@@ -1129,41 +1129,8 @@ export function armorPiecesNow(iron: number, owned: (item: string) => boolean): 
   return out;
 }
 
-const IRON_TOOLS = [["sword", 2], ["axe", 3], ["shovel", 1]] as const;
-
 /** The iron tools of the kinds it has no iron or better one of, with what each takes. */
-const ironToolsMissing = (): Array<[string, number]> => IRON_TOOLS.filter(([kind]) => toolTier(kind) < TIER.iron).map(([kind, cost]) => [`iron_${kind}`, cost]);
-
-/** The iron its other gear still takes: its tools, its armour, a shield and a bucket. */
-function ironStillWanted(): number {
-  const things = [...ironToolsMissing(), ...IRON_ARMOR.filter(([piece]) => !ownsArmor(piece))].reduce((n, [, cost]) => n + cost, 0);
-  const bucket = ["bucket", "water_bucket", "lava_bucket"].some(owns);
-  return things + (owns("shield") ? 0 : 1) + (bucket ? 0 : 3);
-}
-
-/**
- * Good pickaxes for a trip to its mine, so it doesn't go on with a stone one
- * once its best has worn out: until it carries `n` iron or better ones, those
- * in its chests and the best it can make from what it owns, less what its
- * other gear still takes.
- */
-export async function bestPickaxesForTrip(n: number): Promise<void> {
-  const c = catalog();
-  const good = (): number => bot.inventory.items().filter((i) => c.toolKind(i.name) === "pickaxe" && c.toolTier(i.name) >= TIER.iron).length;
-  const { storedInReach } = await import("../actions/storage");
-  const { SOURCES } = await import("./world");
-  const fromChests = { ...liveWorld, sources: SOURCES.filter((s) => s.name === "taking from my chests") };
-  const spare = (name: string, wanted: number): number => Math.floor(Math.max(0, carriedOf([name]) + storedInReach(name) - wanted) / 3);
-  for (const [pickaxe, stored, affords] of [
-    ["diamond_pickaxe", storedInReach("diamond_pickaxe"), spare("diamond", diamondsStillWanted(owns))],
-    ["iron_pickaxe", storedInReach("iron_pickaxe"), spare("iron_ingot", ironStillWanted())],
-  ] as const) {
-    const short = Math.min(n - good(), stored + affords);
-    if (short <= 0 || isCommandCancelled()) continue;
-    const got = await acquire(pickaxe, carriedOf([pickaxe]) + short, fromChests);
-    if (!got.ok) console.log(`Mine: no more ${pickaxe.replace(/_/g, " ")}s for the trip (${describeFailure(got)}).`);
-  }
-}
+const ironToolsMissing = (): Array<[string, number]> => TOOLS.filter(([tool]) => toolTier(tool) < TIER.iron).map(([tool, cost]) => [`iron_${tool}`, cost]);
 
 /** Carried, worn or in the off-hand. */
 function owns(item: string): boolean {
