@@ -55,6 +55,7 @@ import { BotCommands } from "./commands/types";
 import { autonomyOn, considerNextStep, greetOwner, resetCurriculum } from "./skills/curriculum";
 import { watchItsSleep } from "./skills/endgame/obsidianTrip";
 import { watchOreTrips } from "./skills/oreTrip";
+import { watchForFreezes } from "./managers/freezeWatch";
 import { protectShelter, rememberShelterDoor } from "./actions/building";
 import { registerFaceFix } from "./core/faces";
 import { registerCreditsSkip } from "./core/primitives";
@@ -139,6 +140,7 @@ onConnectionReady((currentBot) => {
   everyWhileConnected(currentBot, 30_000, rememberShelterDoor); // after a restart, the sealed stairs are its door again
   resetOpportunities();
   resetFoodWatch();
+  watchForFreezes(); // what stopped everything is said in the log
   watchOreTrips(); // a death ends its trip for ore outside (skills/oreTrip)
   watchItsSleep(); // its trips start in the morning, after a night in bed (skills/endgame/obsidianTrip)
   registerDiary(); // the diary code writes for the day planner (Phase 7)
