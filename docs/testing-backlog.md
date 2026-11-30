@@ -490,7 +490,7 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Stairs, slabs, doors, beds, chests, furnaces, trapdoors, ladders and torches face as drawn; two chests side by side join; the roof is closed
 - [ ] A restart, a death or an order in the middle: it goes on from what stands there. Attacked at night: it waits for the morning
 - [ ] Something that can't be had three times: changed for the same shape in cobblestone or wood, or left out, and it says so; the house gets finished
-- [ ] Finished: no scaffolding left in, on or round it; it can walk in by the door to the bed, the chests, the furnace and the table; its walks never dig into it; the next house waits 10 game days
+- [ ] Finished: no scaffolding left in, on or round it; it can walk in by the door to the bed, the chests, the furnace and the table; its walks never dig into it; the next house waits (20 game days after the first, 40 after the second...)
 - [ ] A block someone put where a piece goes is never broken
 - [ ] First the building alone, then ("The walls and the roof of ... stand. Now I'm furnishing it.") what goes in it, layer by layer ("Furnishing, layer 2 of 8: ..."), walking in by its door and up its steps. Furniture it can't get or can't reach is left out; nothing in the building changes for it
 - [ ] Windows are wooden fences, never wall blocks or glass. Armor stands stand where they're drawn, flowers grow on the ground or on soil put there, and none of it is put there twice after a restart
