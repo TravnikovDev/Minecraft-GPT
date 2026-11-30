@@ -664,6 +664,8 @@ export type BreakOptions = {
   allowWithoutHarvest?: boolean;
   /** Break it even with water or lava behind it (the drowning reflex digging up for air). */
   intoLiquid?: boolean;
+  /** Don't wait for the server to put it back: the caller checks several together (cameBack). */
+  checkLater?: boolean;
 };
 
 /**
@@ -700,14 +702,21 @@ async function breakBlockNow(pos: Pos, options: BreakOptions = {}): Promise<Acti
   // mineflayer writes air into its own world copy the moment the dig ends;
   // the server's answer comes a round trip later, and a protected area puts
   // the block back then. Only the state after that counts.
-  await sleep(settleMs());
-  if (knownBlock(at)?.stateId === before) {
-    // Sand or gravel from above falls into the gap: that's not the server
-    if (FALLING.has(block.name) || block.name.endsWith("_concrete_powder")) return ok({ name: block.name, alreadyGone: false });
-    await noteUndone(at);
-    return fail("reverted", `${block.name} at ${at} came back`);
-  }
+  if (!options.checkLater && (await cameBack([{ at, name: block.name, stateId: before }]))) return fail("reverted", `${block.name} at ${at} came back`);
   return ok({ name: block.name, alreadyGone: false });
+}
+
+/** A block as it was before it was broken. */
+export type Broken = { at: Vec3; name: string; stateId: number };
+
+/** The first of these blocks, broken just now, that the server put back, or null: one wait for all of them. */
+export async function cameBack(broken: Broken[]): Promise<Broken | null> {
+  if (broken.length === 0) return null;
+  await sleep(settleMs());
+  // Sand or gravel from above falls into the gap: that's not the server
+  const back = broken.find((b) => knownBlock(b.at)?.stateId === b.stateId && !FALLING.has(b.name) && !b.name.endsWith("_concrete_powder"));
+  if (back) await noteUndone(back.at);
+  return back ?? null;
 }
 
 // This near its own passages the server lets it build: it dug them

@@ -50,6 +50,10 @@ const DETOUR = 6;
 const keyOf = (c: Cell): string => `${c.x},${c.y},${c.z}`;
 const up = (c: Cell, by: number): Cell => ({ x: c.x, y: c.y + by, z: c.z });
 
+/** True when a drop at `drop` is handed over for certain to someone standing in `c`. Pure. */
+export const handedOver = (c: Cell, drop: Cell, reach = SURE_REACH): boolean =>
+  Math.abs(c.x + 0.5 - drop.x) <= reach && Math.abs(c.z + 0.5 - drop.z) <= reach && drop.y >= c.y - REACH_DOWN && drop.y <= c.y + REACH_UP;
+
 /**
  * The way from `from` to where the drop at `drop` is picked up, or null:
  * every step is level, or a block up or down, with room for it both ways.
@@ -64,8 +68,7 @@ export function wayToDrop(from: Cell, drop: Cell, lookAt: (c: Cell) => Seen, { r
     looked.set(k, known);
     return known;
   };
-  const inReach = (c: Cell): boolean =>
-    Math.abs(c.x + 0.5 - drop.x) <= reach && Math.abs(c.z + 0.5 - drop.z) <= reach && drop.y >= c.y - REACH_DOWN && drop.y <= c.y + REACH_UP;
+  const inReach = (c: Cell): boolean => handedOver(c, drop, reach);
   const under = { x: Math.floor(drop.x), y: Math.floor(drop.y) - 1, z: Math.floor(drop.z) };
   const near = (c: Cell): boolean => Math.max(Math.abs(c.x + 0.5 - drop.x), Math.abs(c.y - drop.y), Math.abs(c.z + 0.5 - drop.z)) <= DIG_NEAR;
   const stands = (c: Cell): boolean => {
