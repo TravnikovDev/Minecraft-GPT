@@ -62,6 +62,11 @@ const SLOT_FOR: Record<string, "head" | "torso" | "legs" | "feet"> = {
 // After taking armor off to give it away, don't put armor back on for a bit
 let noAutoWearUntil = 0;
 
+/** Puts no armor on by itself for `ms` from now (it's changing into something else); 0: as usual again. */
+export function holdAutoArmor(ms: number): void {
+  noAutoWearUntil = Date.now() + ms;
+}
+
 /** Takes off a worn armor piece into the inventory (e.g. to give it away). */
 export async function takeOffArmor(name: string): Promise<boolean> {
   const slot = SLOT_FOR[name.slice(name.lastIndexOf("_") + 1)];

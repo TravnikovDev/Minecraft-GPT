@@ -15,6 +15,7 @@ import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planne
 import { failureKey, goesOn, heldForMine, isWait, noteDone, noteFailure, noteProgress } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
 import { ENDGAME_NIGHT_OK } from "./endgame/milestones";
+import { obsidianTripTask } from "./endgame/obsidianTrip";
 import { needsDaylight, PLAN_PREFIX, setMilestoneAside, setStepGate, stepAllowedNow, worksInTheMine } from "../planner/names";
 import { bot, isOnline } from "../core/body";
 import { Bucket, cancelRunning, type TaskSpec, currentTask, dropPending, isGivenUp, onTaskEnd, onTaskStart, pendingTasks, propose } from "../core/arbiter";
@@ -25,7 +26,7 @@ import { chatter, report } from "../core/narrator";
 import { setSheltered } from "../core/sheltered";
 import { describeFailure, fail } from "../core/result";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
-import { MILESTONES, milestoneHere, nextMilestone, noteReached, smeltIronAndMakePickaxe, STARVING_FOOD, stoneToolsFromBag, tier1Reached, type Milestone } from "./milestones";
+import { heldBy, MILESTONES, milestoneHere, nextMilestone, noteReached, smeltIronAndMakePickaxe, STARVING_FOOD, stoneToolsFromBag, tier1Reached, type Milestone } from "./milestones";
 import { foodPoints, hasBed, shelter, TIER, toolTier } from "./capabilities";
 import { Vec3 } from "vec3";
 import { fitForTheMine } from "./mine";
@@ -469,6 +470,15 @@ export async function considerNextStep(): Promise<void> {
     return;
   }
   if (healIfHurt()) return;
+  // Its trip to the ruined portals, the early night before it, and its gear
+  // back after it: these cut in on its own work
+  if (!busyWith(Bucket.Upkeep)) {
+    const trip = obsidianTripTask(portalNext());
+    if (trip) {
+      propose(trip);
+      return;
+    }
+  }
   await backToMyHouse();
   if (busyWith(Bucket.Self)) return;
   // Between tasks, by day: what's lying about picked up first (owner: it cut
@@ -519,6 +529,13 @@ export async function considerNextStep(): Promise<void> {
   }
   const next = nextMilestone(MILESTONES, isBlocked);
   if (next) propose(milestoneTask(next));
+}
+
+/** True when its Nether portal is what comes next, and there's no house to finish first. */
+function portalNext(): boolean {
+  const portal = MILESTONES.find((m) => m.id === "nether_portal");
+  if (!portal || buildingFirst() || portal.done()) return false;
+  return (portal.requires ?? []).every((id) => MILESTONES.find((m) => m.id === id)?.done()) && heldBy(portal).length === 0;
 }
 
 /** Too hurt to go on building: home to heal first. True when it's off to. */

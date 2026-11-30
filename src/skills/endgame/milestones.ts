@@ -10,6 +10,7 @@ import type { Milestone } from "../milestones";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { bot } from "../../core/body";
 import { eyesNeeded } from "./geometry";
+import { portalWaits } from "./obsidianTrip";
 import { count, dimensionNow, endgame, goToDimension, type Endgame } from "./state";
 
 /**
@@ -98,6 +99,7 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     dimension: "any",
     requires: ["diamond_pickaxe", "bucket", "flint_and_steel"],
     done: () => Boolean(endgame().overworldPortal),
+    waits: () => portalWaits(),
     achieve: async () => (await import("./portal")).buildNetherPortal(),
   },
   {

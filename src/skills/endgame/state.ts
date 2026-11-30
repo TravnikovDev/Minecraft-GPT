@@ -27,6 +27,15 @@ export type Endgame = {
   cameHome?: number;
   /** Eyes thrown so far: where from and which way each flew (kept between tries). */
   throws?: { x: number; z: number; dx: number; dz: number; down: boolean }[];
+  /** Ruined portals it found, and the parts of the land it has searched for them (skills/endgame/ruins). */
+  ruins?: { x: number; y: number; z: number; open: boolean; done?: boolean }[];
+  ruinsSearched?: string[];
+  /**
+   * Its trip to them (skills/endgame/obsidianTrip): since when it's out on
+   * one, what of its gear it left in its chests for it, and the first game
+   * day for the next one.
+   */
+  obsidianTrip?: { out?: number; left?: Record<string, number>; notBefore?: number };
   /** End portal frame blocks that already have an eye. */
   framesFilled?: number;
 };
