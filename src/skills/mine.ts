@@ -25,7 +25,7 @@ import { loadChests, type KnownChest } from "../core/session";
 import { addPlace, getPlaces } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { digDiagonalTunnel, digStraightTunnel, ensureBlock, tunnelColumns, tunnelLength, tunnelStopReason, type ColumnHooks, type DirectionType } from "../actions/digging";
-import { collectBlock, MINE_LEASH } from "../actions/collectBlock";
+import { collectBlock, MINE_LEASH, withinLeash } from "../actions/collectBlock";
 import { bagNearlyFull, slotsInUse } from "../core/bag";
 import { shelterSlots } from "../actions/building";
 import { foodPoints, shelter, TIER, toolTier } from "./capabilities";
@@ -1825,11 +1825,18 @@ const outOfReachOre = new Set<string>();
 // Ore blocks taken out of one pocket's walls at most (the vein behind them included)
 const POCKET_ORE_MAX = 24;
 
+// A pocket can wind off through gaps it doesn't fit through: after this many
+// walks that found no way, the ore this close to them is left alone too
+const NO_WAY_WALKS = 2;
+const SAME_PATCH = 4;
+
 /**
  * The ore in the walls of the small air pockets it left open (owner,
  * 2026-11-28: the coal in a pocket's roof was left as it dug on): each
  * walked to (into the pocket: under 100 blocks, nothing spawns there) and
- * mined, with the vein behind it. How many blocks.
+ * mined, with the vein behind it. Only what's within MINE_LEASH of where it
+ * stands: its sleeves are looked along on every floor, and a pocket on
+ * another one isn't worth the stairs. How many blocks.
  */
 async function minePocketsLeft(): Promise<number> {
   if (pocketsLeft.length === 0 || !bot.entity) return 0;
@@ -1837,9 +1844,11 @@ async function minePocketsLeft(): Promise<number> {
   pocketsLeft = [];
   const nameAt = (p: Vec3): string | null => bot.blockAt(p)?.name ?? null;
   const pickaxe = bestPickaxe();
-  const ores = veinFrom(cells, nameAt, () => true, POCKET_ORE_MAX).filter((o) => {
+  const from = bot.entity.position.clone();
+  const noWay: Vec3[] = [];
+  const ores = veinFrom(cells.filter((c) => withinLeash(from, c)), nameAt, () => true, POCKET_ORE_MAX).filter((o) => {
     const name = nameAt(o) ?? "";
-    return pickaxe !== null && catalog().canHarvest(name, pickaxe) && !oreCapped(name) && !outOfReachOre.has(o.toString());
+    return withinLeash(from, o) && pickaxe !== null && catalog().canHarvest(name, pickaxe) && !oreCapped(name) && !outOfReachOre.has(o.toString());
   });
   if (ores.length === 0) return 0;
   const { breakBlock } = await import("../core/primitives");
@@ -1849,11 +1858,18 @@ async function minePocketsLeft(): Promise<number> {
     if (isCommandCancelled() || hurtInTheMine() || bagNearlyFull()) break;
     if (!/_ore$/.test(nameAt(o) ?? "")) continue;
     if (!withinReach(o)) {
+      if (noWay.filter((p) => p.distanceTo(o) <= SAME_PATCH).length >= NO_WAY_WALKS) {
+        outOfReachOre.add(o.toString());
+        continue;
+      }
       // Through the pocket, not through the rock: only what's right by the ore
       const there = await diggingOnly((p) => inOwnPassage(p) || o.distanceTo(new Vec3(p.x, p.y, p.z)) <= 2, () => whileGathering(() => goTo(new pf.goals.GoalNear(o.x, o.y, o.z, 2))));
       if (!there.ok) {
         // No way to it: not looked for again on every pass
-        if (there.reason === "unreachable" || there.reason === "timeout") outOfReachOre.add(o.toString());
+        if (there.reason === "unreachable" || there.reason === "timeout") {
+          outOfReachOre.add(o.toString());
+          noWay.push(o);
+        }
         continue;
       }
     }
@@ -4026,6 +4042,8 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
       if (recRoom) {
         const own = ownCellsForRooms(recRoom);
         bigCaveOpenings(roomOpenings(recRoom, level, own).around, own);
+        await minePocketsLeft();
+        if (hurtInTheMine()) return leaveHurt();
       }
       if (isCommandCancelled()) return fail("aborted", "stopped");
     }
