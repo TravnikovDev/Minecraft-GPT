@@ -175,6 +175,7 @@ export const MemorySchema = z.object({
         level: z.number(),
         off: z.number().optional(),
         done: z.boolean().optional(),
+        rest: z.number().optional(),
         door: z.array(z.object({ x: z.number(), y: z.number(), z: z.number() })).optional(),
       })
     )

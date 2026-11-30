@@ -11,12 +11,12 @@ const { clutterToDrop } = await import(`${ROOT}/src/actions/pickup.ts`);
 // Building material, and things worth having: never thrown away for being too much
 const KEPT = ["cobblestone", "cobbled_deepslate", "stone", "deepslate", "smooth_stone", "sand", "oak_log", "oak_planks", "coal", "raw_copper", "copper_ingot", "lapis_lazuli", "bread", "wheat", "carrot", "beetroot_seeds", "flint", "bone", "wither_rose"];
 
-test("the limits: 128 seeds and dirt, 256 of each kind of stone it digs through, 64 gravel and of each sapling, 256 amethyst and calcite, 128 smooth basalt; nothing else has one", () => {
+test("the limits: 128 seeds and dirt, 256 of each kind of stone it digs through, 64 gravel and of each sapling, 128 smooth basalt; nothing else has one, amethyst and calcite neither", () => {
   for (const n of ["wheat_seeds", "dirt"]) expect(stockLimit(n)).toBe(128);
   for (const n of ["andesite", "diorite", "granite", "tuff"]) expect(stockLimit(n)).toBe(256);
   expect(stockLimit("gravel")).toBe(64);
   for (const n of ["oak_sapling", "dark_oak_sapling", "mangrove_propagule"]) expect(stockLimit(n)).toBe(64);
-  expect(["amethyst_block", "calcite", "smooth_basalt"].map(stockLimit)).toEqual([256, 256, 128]);
+  expect(["amethyst_block", "calcite", "smooth_basalt"].map(stockLimit)).toEqual([null, null, 128]);
   for (const n of KEPT) {
     expect([n, stockLimit(n), carriedSurplus(n, 5000, 5000), oddAndEnd(n, 5000, false), trimmed(n, 5001, 64)]).toEqual([n, null, 0, false, 0]);
   }

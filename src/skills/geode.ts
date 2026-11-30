@@ -1,6 +1,6 @@
 // Path: src/skills/geode.ts
-// Geodes its mine meets, for its houses' blocks: amethyst and calcite, as much
-// as it keeps of them (core/stockLimits).
+// Geodes its mine meets, for its houses' blocks: all the amethyst and calcite
+// it can get (it keeps as much as there is, core/stockLimits).
 // - It knows of one once a tunnel of its own lays its shell or its amethyst
 //   bare. It goes in when it's on that floor anyway, or as a chore (choreTurns)
 //   once its houses have used what it had.
@@ -26,14 +26,12 @@ import { diggingOnly, isNatural, placingOnly, protectedBy, setStepRule } from ".
 import { chatter, report } from "../core/narrator";
 import { goTo, withinReach } from "../core/primitives";
 import { fail, ok, wasStopped, type ActionResult } from "../core/result";
-import { stockLimit } from "../core/stockLimits";
 import { breakBlockAtResult } from "../actions/blockBreaking";
 import { reachableFromHere } from "../actions/collectBlock";
 import { setClosedOff } from "../actions/caveLighting";
 import { ensureBlock, placeWallTorch } from "../actions/digging";
 import { pickupNearbyItems } from "../actions/pickup";
 import { takeDownScaffolding } from "../actions/scaffolding";
-import { storedOwn } from "../actions/storage";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { gameDay } from "../planner/diary";
 import type { MemoryType } from "../schemas/types";
@@ -274,12 +272,12 @@ const isIt = (k: Known, p: Pos): boolean => Math.max(Math.abs(k.x - p.x), Math.a
 const note = (geode: Known, part: Partial<Known>): Promise<void> => updateMemory({ geodes: known().map((k) => (k.x === geode.x && k.y === geode.y && k.z === geode.z ? { ...k, ...part } : k)) });
 
 const carried = (name: string): number => bot.inventory.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
-/** How many more of a block it wants: up to what it keeps, all its chests and its bag counted. */
-const wanted = (name: string): number => (TAKES.some((t) => t === name) ? Math.max(0, (stockLimit(name) ?? 0) - storedOwn(name) - carried(name)) : 0);
-const wantedInAll = (): number => TAKES.reduce((n, name) => n + wanted(name), 0);
+const takes = (name: string | null): boolean => TAKES.some((t) => t === name);
+// What one may have before it's been counted: more than any does
+const UNCOUNTED = 2_000;
 
-/** How many blocks it's short of that a geode it knows may have (its chore). From memory: the same wherever it stands. */
-export const geodeBlocksLeft = (): number => (known().some((k) => !k.done) ? wantedInAll() : 0);
+/** How many blocks the geodes it knows may still have for it (its chore), as counted on its last visits. From memory: the same wherever it stands. */
+export const geodeBlocksLeft = (): number => known().filter((k) => !k.done).reduce((n, k) => n + (k.rest ?? UNCOUNTED), 0);
 
 /** The chore: to the first geode that may have some, and home with them. */
 export async function geodeChore(): Promise<ActionResult> {
@@ -308,13 +306,13 @@ export async function lookForGeodes(): Promise<void> {
 // --- A visit -----------------------------------------------------------------------------
 
 /**
- * Into a geode by this floor for what it wants of it, and out again. Null
+ * Into a geode by this floor for its blocks, and out again. Null
  * when there's none to go to now; a failure when it had to be closed off and
  * couldn't be.
  */
 export async function visitGeode(level: number): Promise<ActionResult | null> {
   const geode = known().find((k) => k.level === level && !k.done && k.off !== gameDay());
-  return geode && wantedInAll() > 0 ? goInto(geode, () => true) : null;
+  return geode ? goInto(geode, () => true) : null;
 }
 
 /** The geodes it closed off itself (by their way in, or a tunnel that met one) opened again, to stay open. */
@@ -355,8 +353,8 @@ async function goInto(geode: Known, may: (cells: Vec3[], plugs: Set<string>) => 
     await note(geode, { off: gameDay() });
     return null;
   }
-  const what = TAKES.filter((t) => wanted(t) > 0).map((t) => t.replace("_block", "")).join(" and ");
-  report(what ? `Into the geode by my ${floorName(geode.level)} for ${what}, for my houses.` : `Opening up the geode by my ${floorName(geode.level)}.`);
+  const what = TAKES.map((t) => t.replace("_block", "")).join(" and ");
+  report(!geode.done ? `Into the geode by my ${floorName(geode.level)} for ${what}, for my houses.` : `Opening up the geode by my ${floorName(geode.level)}.`);
   setClosedOff(true);
   try {
     return await onErrand(() => visit(geode, g, g.inside!, way, own));
@@ -390,9 +388,8 @@ async function visit(geode: Known, g: Geode, inside: Set<string>, way: WayIn, ow
   const closed = !stays && !isCommandCancelled() && (await closeWay(inside, way, cells));
   if (isCommandCancelled()) return fail("aborted", "stopped");
   const got = [...had].map(([name, n]) => `${carried(name) - n} ${name.replace(/_/g, " ")}`).join(", ");
-  console.log(`Geode at ${g.middle}: got ${got}; ${stays ? "its way in stays open" : closed ? "closed off again" : "NOT closed off"}${all && wantedInAll() > 0 ? ", and that's all I can get now" : ""}.`);
-  // (with all it wants, there may be more for later)
-  if (all && wantedInAll() > 0) await note(geode, { done: true });
+  console.log(`Geode at ${g.middle}: got ${got}; ${stays ? "its way in stays open" : closed ? "closed off again" : "NOT closed off"}${all ? ", and that's all I can get" : ""}.`);
+  if (all !== null) await note(geode, { rest: g.blocks.filter((p) => takes(nameHere(p))).length, ...(all ? { done: true } : {}) });
   // (closed off, it's tried again another day)
   if (!stays) await note(geode, { off: gameDay() });
   if (!stays && !closed) {
@@ -495,13 +492,13 @@ async function lightHere(g: Geode, inside: Set<string>): Promise<void> {
   await placeWallTorch(bot.entity.position.floored());
 }
 
-/** Takes what it wants that it can get at. True when there's no more to get now; false when something else ended it. */
+/** Takes what it can get at. True when there's no more to get; false when something else ended it. */
 async function take(g: Geode, inside: Set<string>, own: Set<string>, way: WayIn): Promise<boolean> {
   const until = Date.now() + VISIT_MS;
   const goOn = (): boolean => !isCommandCancelled() && bot.health >= LEAVE_UNDER && !bagNearlyFull() && Date.now() < until;
   const left = new Set<string>(); // taken, or not to be had
   const far = (p: Vec3): number => p.distanceTo(bot.entity.position);
-  const wants = (p: Vec3): boolean => !left.has(p.toString()) && wanted(nameHere(p) ?? "") > 0 && safeToTake(p, inside, own, nameHere);
+  const wants = (p: Vec3): boolean => !left.has(p.toString()) && takes(nameHere(p)) && safeToTake(p, inside, own, nameHere);
   // Never the block it stands on, nor the floor of its way out
   const floor = new Set([way.to, ...wayCells(way)].map((c) => c.offset(0, -1, 0).toString()));
   const under = (p: Vec3): boolean => floor.has(p.toString()) || (p.y < Math.floor(bot.entity.position.y) && Math.hypot(p.x + 0.5 - bot.entity.position.x, p.z + 0.5 - bot.entity.position.z) < 0.8);
@@ -514,7 +511,7 @@ async function take(g: Geode, inside: Set<string>, own: Set<string>, way: WayIn)
   await lightHere(g, inside);
   let fails = 0;
   let since = 0;
-  while (goOn() && wantedInAll() > 0) {
+  while (goOn()) {
     const here = inReach();
     if (here) {
       const broken = await breakBlockAtResult(here.x, here.y, here.z);

@@ -9,7 +9,7 @@ import { catalog } from "../core/catalog";
 import { isCommonTool, plainOnes, specialTools } from "../core/commonTools";
 import { lootWorth } from "../core/lootWorth";
 import { knownBlock, tossStack, turnTo } from "../core/primitives";
-import { carriedSurplus } from "../core/stockLimits";
+import { carriedSurplus, neverThrown } from "../core/stockLimits";
 import { describeFailure } from "../core/result";
 import { isCommandCancelled } from "../core/commandContext";
 import { discard } from "./inventory";
@@ -81,7 +81,8 @@ const WALK_BLOCKS = 32;
 
 /**
  * The stack it can best do without, or null: never anything worth going back
- * for, food, gear (but a tool it has a better one of), or its last blocks.
+ * for, food, gear (but a tool it has a better one of), its last blocks, or
+ * what's never thrown away.
  * The cheapest kind first, the smallest stack of it. Pure over the catalog.
  */
 export function leastNeeded<T extends { name: string; count: number }>(items: T[]): T | null {
@@ -92,7 +93,7 @@ export function leastNeeded<T extends { name: string; count: number }>(items: T[
     return kind !== null && items.some((o) => c.toolKind(o.name) === kind && c.toolTier(o.name) > c.toolTier(i.name));
   };
   const spare = (i: T): boolean =>
-    lootWorth({ [i.name]: 1 }) === 0 && itemValue(i.name) < 3 && (!isKept(i.name) || outdone(i)) && !(TO_WALK_WITH.test(i.name) && blocks - i.count < WALK_BLOCKS);
+    !neverThrown(i.name) && lootWorth({ [i.name]: 1 }) === 0 && itemValue(i.name) < 3 && (!isKept(i.name) || outdone(i)) && !(TO_WALK_WITH.test(i.name) && blocks - i.count < WALK_BLOCKS);
   return items.filter(spare).sort((a, b) => itemValue(a.name) - itemValue(b.name) || a.count - b.count)[0] ?? null;
 }
 

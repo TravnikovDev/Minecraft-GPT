@@ -415,7 +415,7 @@ export async function collectValuables(at: Vec3, radius: number, which: Which): 
 // Stone it digs through and never uses (and the junk mobs drop): what a
 // player throws out first when their pockets are full. Not rotten flesh: it's
 // food when there's nothing else (owner)
-export const CLUTTER = /^(andesite|diorite|granite|tuff|calcite|dripstone_block|pointed_dripstone|gravel|poisonous_potato|dead_bush|spider_eye)$/;
+export const CLUTTER = /^(andesite|diorite|granite|tuff|dripstone_block|pointed_dripstone|gravel|poisonous_potato|dead_bush|spider_eye)$/;
 
 /**
  * How much of its clutter to drop: of the stones it keeps some of

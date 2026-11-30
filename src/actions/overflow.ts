@@ -10,6 +10,7 @@ import { bot } from "../core/body";
 import { bagNearlyFull } from "../core/bag";
 import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
+import { neverThrown } from "../core/stockLimits";
 import { tellOwner } from "../managers/ownerDialog";
 import { chooseChest, describeContents, fullChests, inventoryFull, itemValue, lookInChest, storeItems, tally, toStoreNow } from "./storage";
 import { throwSurplus } from "./surplus";
@@ -28,7 +29,7 @@ const free = (): number => bot.inventory.emptySlotCount();
 /** Frees slots to craft in: junk is thrown away; failing that, cheap bulk is set down to pick up later. */
 async function freeSlotsToCraft(): Promise<boolean> {
   const byValue = [...tally(bot.inventory.items())]
-    .filter(([name]) => itemValue(name) <= 1 && !catalog().isLog(name) && !catalog().isPlanks(name))
+    .filter(([name]) => itemValue(name) <= 1 && !neverThrown(name) && !catalog().isLog(name) && !catalog().isPlanks(name))
     .sort((a, b) => itemValue(a[0]) - itemValue(b[0]) || b[1] - a[1]);
   for (const [name] of byValue) {
     if (free() >= SLOTS_TO_CRAFT) break;
