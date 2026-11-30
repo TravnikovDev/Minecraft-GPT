@@ -9,7 +9,7 @@ import { forbiddenAt } from "../core/forbidden";
 import { isProtected } from "../core/movements";
 import { overGround } from "../core/overGround";
 import { carried, knownBlock } from "../core/primitives";
-import { openSky } from "../core/underRock";
+import { openSkyOnce } from "../core/underRock";
 import { failedLately, groundCellAt, groundSpot, lightGround, torchesAround, torchNear, type GroundCell } from "../skills/lighting";
 import type { P3 } from "./pieces";
 
@@ -50,8 +50,8 @@ export function ringRound(h: Box, { out, apart }: Ring): P2[] {
 // (one behind its wall, or under the ground, lights nothing out there)
 const isIn = (h: Box, p: P3): boolean => p.x >= h.x && p.x < h.x + h.width && p.z >= h.z && p.z < h.z + h.depth;
 
-/** The ground in the open: never a cave's floor under it. */
-const look = (x: number, y: number, z: number): GroundCell => {
+/** The ground in the open (by `openSky`): never a cave's floor under it. */
+const lookWith = (openSky: (p: P3) => boolean) => (x: number, y: number, z: number): GroundCell => {
   const cell = groundCellAt(x, y, z);
   return cell?.open && !openSky({ x, y, z }) ? { ...cell, open: false } : cell;
 };
@@ -60,6 +60,9 @@ const look = (x: number, y: number, z: number): GroundCell => {
 export function darkRound(h: Box): P3[] {
   const ring = RINGS.flatMap((r) => ringRound(h, r).map((p) => ({ ...p, search: r.search })));
   if (!bot.entity || h.width === 0 || ring.some((p) => !knownBlock(new Vec3(p.x, h.y, p.z)))) return [];
+  // (it's looked at often, at a lot of places: looking up from each froze it)
+  const openSky = openSkyOnce();
+  const look = lookWith(openSky);
   const middle = new Vec3(h.x + Math.floor(h.width / 2), h.y, h.z + Math.floor(h.depth / 2));
   const torches = torchesAround(middle, Math.ceil(Math.hypot(h.width, h.depth) / 2) + OUTMOST.out * 2 + OUTMOST.search).filter((t) => !isIn(h, t) && openSky(t));
   const dark: P3[] = [];
