@@ -15,7 +15,7 @@ import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { Bucket, currentTask } from "../core/arbiter";
-import { lootWorth } from "../core/lootWorth";
+import { fromOre, lootWorth } from "../core/lootWorth";
 import { pathing } from "../core/plugins";
 import { goTo } from "../core/primitives";
 import { describeFailure, wasStopped, type ActionResult } from "../core/result";
@@ -25,6 +25,7 @@ import { areChoresMuted, inChore, isChoreRunning, runChore } from "../core/chore
 import { canSeePoint, type SightWorld } from "./sight";
 import { carriedSurplus, isSapling, MOST_SAPLINGS, stockLimit } from "../core/stockLimits";
 import { storedOwnWhere } from "./storage";
+import { canFillIn, goByWay, wayFromHere } from "./dropWay";
 import { ownerEntity } from "../managers/ownerDialog";
 
 const PICKUP_WAIT_MS = 1500; // after arriving: the half-second pickup delay, plus slack
@@ -239,6 +240,18 @@ export async function collectDrops(
   // Drops from what just happened may still be in the air
   if (looseItems(radius, skip, onlyVisible, leave, allSaplings).some((e) => !e.onGround)) await sleep(SETTLE_MS);
 
+  // One more try for what it stood at and wasn't given (it rolled away, or
+  // it's still flying), then it's left alone, past this call too: the next
+  // one, a column on, would walk back for it
+  const missed = (item: Entity): void => {
+    const tries = (skip.get(item.id) ?? 0) + 1;
+    skip.set(item.id, tries);
+    if (tries < MAX_TRIES_PER_ITEM) return;
+    unreachableUntil.set(item, Date.now() + UNREACHABLE_MS);
+    console.log(`Couldn't pick up the ${itemName(item)} at ${item.position}, standing at ${bot.entity.position}; leaving it for a minute.`);
+  };
+  const { downInMyMine } = await import("../skills/mine");
+
   for (let i = 0; i < MAX_ITEMS; i++) {
     if (isCommandCancelled() || !keepGoing()) break;
     const item = looseItems(radius, skip, onlyVisible, leave, allSaplings)[0];
@@ -252,6 +265,30 @@ export async function collectDrops(
     // and the walk searched for its full time. A low ledge in reach: the block
     // under it broken so the drop falls down to it; anything higher is left
     const up = p.y - Math.floor(bot.entity.position.y);
+    // Down in its mine, by a way worked out first (actions/dropWay): what ore
+    // gives and what's valuable may be dug out of the hole it's in, and what
+    // there's no way to is left at once
+    if (downInMyMine(bot.entity.position)) {
+      const drop = { x: item.position.x, y: Math.max(p.y, Math.min(item.position.y, p.y + 1)), z: item.position.z };
+      const first = (skip.get(item.id) ?? 0) === 0 ? wayFromHere(drop, { sure: false, dig: false }) : null;
+      const name = dropped(item)?.name;
+      const way = first ?? wayFromHere(drop, { sure: true, dig: worthOf(item) > 0 || (name !== undefined && fromOre(name)) });
+      if (way !== null && way !== "unknown" && canFillIn(way)) {
+        const got = await goByWay(item, way, () => waitGone(item, PICKUP_WAIT_MS), () => isCommandCancelled() || !keepGoing());
+        if (!bot.entities[item.id]) collected++;
+        else if (isCommandCancelled() || !keepGoing() || (!got.ok && wasStopped(got))) break;
+        else {
+          if (!got.ok) console.log(`Couldn't get to the ${itemName(item)} at ${item.position}: ${describeFailure(got)}.`);
+          missed(item);
+        }
+        continue;
+      }
+      if (way !== "unknown" && up < 2) {
+        console.log(`No way to the ${itemName(item)} at ${item.position} from ${bot.entity.position.floored()}; leaving it.`);
+        unreachableUntil.set(item, Date.now() + UNREACHABLE_MS);
+        continue;
+      }
+    }
     if (up >= 2) {
       const under = p.offset(0, -1, 0);
       const b = bot.blockAt(under);
@@ -300,15 +337,7 @@ export async function collectDrops(
       continue;
     }
     if (await waitGone(item, PICKUP_WAIT_MS)) collected++;
-    else {
-      const tries = (skip.get(item.id) ?? 0) + 1; // rolled away or still flying: one more try
-      skip.set(item.id, tries);
-      if (tries >= MAX_TRIES_PER_ITEM) {
-        // Remembered past this call: the next one, a column on, would walk back for it
-        unreachableUntil.set(item, Date.now() + UNREACHABLE_MS);
-        console.log(`Couldn't pick up the ${itemName(item)} at ${item.position}, standing at ${bot.entity.position}; leaving it for a minute.`);
-      }
-    }
+    else missed(item);
   }
   if (collected > 0) console.log(`Picked up ${collected} item stack(s).`);
   // Full: make room (store in a chest, or make one) and go back for the rest, once

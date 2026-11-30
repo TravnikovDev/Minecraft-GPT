@@ -1918,6 +1918,7 @@ async function minePocketsLeft(): Promise<number> {
   });
   if (ores.length === 0) return 0;
   const { breakBlock } = await import("../core/primitives");
+  const { couldFetchFrom } = await import("../actions/dropWay");
   const { pickupNearbyItems } = await import("../actions/pickup");
   let got = 0;
   for (const o of ores) {
@@ -1938,6 +1939,10 @@ async function minePocketsLeft(): Promise<number> {
         }
         continue;
       }
+    }
+    if (!couldFetchFrom(o)) {
+      outOfReachOre.add(o.toString());
+      continue;
     }
     if ((await breakBlock(o)).ok) {
       got++;
@@ -2439,13 +2444,16 @@ function bestPickaxe(): string | null {
 
 // Ore it said it had to leave for a better pickaxe (said once a trip, not every column)
 let leftSaid = new Set<string>();
+// Ore it left because it couldn't get to its drop (said once, the same way)
+const oreThatStays = new Set<string>();
 
 /**
  * The ore the tunnel cells `cells` just uncovered mined at once, standing
  * where it is (no walking, no walls opened to the pathfinder): only ore its
  * pickaxe harvests (the rest is left for a better one and said so), never
- * with a full bag; a hole in its floor filled straight away. Each mined
- * cell is added to `own`. How many it mined.
+ * with a full bag, and never what it couldn't get the drop of (left where
+ * it is, it isn't lost); a hole in its floor is filled once the drops are
+ * picked up. Each mined cell is added to `own`. How many it mined.
  */
 async function mineOreAround(cells: Vec3[], own: Set<string>): Promise<number> {
   const nameAt = (p: Vec3): string | null => bot.blockAt(p)?.name ?? null;
@@ -2453,9 +2461,12 @@ async function mineOreAround(cells: Vec3[], own: Set<string>): Promise<number> {
   if (ores.length === 0) return 0;
   const { breakBlock } = await import("../core/primitives");
   const { ensureBlock } = await import("../actions/digging");
+  const { couldFetchFrom } = await import("../actions/dropWay");
   const pickaxe = bestPickaxe();
   const floorY = Math.min(...cells.map((c) => c.y));
   const left = new Set<string>();
+  const inFloor: Vec3[] = [];
+  const waited = new Set<string>();
   let got = 0;
   for (const o of ores) {
     if (isCommandCancelled() || hurtInTheMine()) break;
@@ -2466,16 +2477,33 @@ async function mineOreAround(cells: Vec3[], own: Set<string>): Promise<number> {
       continue;
     }
     if (bot.inventory.emptySlotCount() === 0) break; // the trip's own pass and the haul home deal with it
+    // (looked at once more after the rest: what's mined next to it opens a way)
+    if (!couldFetchFrom(o)) {
+      if (!waited.has(o.toString())) ores.push(o);
+      else if (!oreThatStays.has(o.toString())) {
+        oreThatStays.add(o.toString());
+        console.log(`Mine: the ${name.replace(/_/g, " ")} at ${o} stays; I couldn't get to what it drops.`);
+      }
+      waited.add(o.toString());
+      continue;
+    }
     if (!(await breakBlock(o)).ok) continue;
     got++;
     own.add(o.toString());
     minedOre.add(o.toString());
-    // Ore in its floor: the hole filled at once (the next step would drop into it)
-    if (o.y === floorY - 1 && cells.some((c) => c.x === o.x && c.z === o.z)) await ensureBlock(o, () => false, CAVE_FILL);
+    if (o.y === floorY - 1 && cells.some((c) => c.x === o.x && c.z === o.z)) inFloor.push(o);
   }
   if (got > 0) {
     const { pickupInTunnel } = await import("../actions/pickup");
+    const stood = bot.entity.position.floored();
     await pickupInTunnel();
+    // (out of the hole first, if that's where it picked up the last one)
+    if (inFloor.length > 0 && bot.entity.position.y < floorY - 0.5 && !isCommandCancelled()) {
+      await diggingOnly(() => false, () => goTo(new pf.goals.GoalBlock(stood.x, stood.y, stood.z)));
+    }
+    // Ore in its floor: the hole filled before the next step drops into it,
+    // and only now, so that its drops aren't shut in under the block
+    for (const o of inFloor) await ensureBlock(o, () => false, CAVE_FILL);
     console.log(`Mine: mined ${got} ore my tunnel uncovered.`);
   }
   const fresh = [...left].filter((k) => !leftSaid.has(k));
