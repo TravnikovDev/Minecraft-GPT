@@ -15,11 +15,11 @@ import { chatter, report } from "../core/narrator";
 import { overGround } from "../core/overGround";
 import { carried, goTo, knownBlock } from "../core/primitives";
 import { describeFailure, wasStopped } from "../core/result";
-import { loadChests, type KnownChest } from "../core/session";
+import { loadChests } from "../core/session";
 import { addPlace, getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { pickupNearbyItems } from "../actions/pickup";
-import { homeChests, noteChest, ownChest, slotsOf, slotsUsed } from "../actions/storage";
+import { noteChest, ownChest, slotsOf, slotsUsed } from "../actions/storage";
 import { gameDay, note, renderDay, rawDays, summaries } from "../planner/diary";
 import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
@@ -49,24 +49,21 @@ const SHIFT_MS = 12 * 60_000;
 
 // --- When ---------------------------------------------------------------------------
 
-/** How full its chests have to be: those at home, or all of them together. */
+/** How full its chests and barrels have to be, all of them together. */
 export const FULL_ENOUGH = 0.5;
 // Game days before its first house (from its first day in this world), and
 // twice as many again after each one it finishes (10, 20, 40, 80...)
 const FIRST_WAIT_DAYS = 10;
 
 /**
- * How full its own chests are: those at home together, or all of them when
- * that's more (new ones put down in its mine are empty for a long time). 0
- * without any.
+ * How full its own chests and barrels are, all of them together: in its
+ * shelter, on its mine's floors and in all its houses (the room in its houses
+ * counts as much as the rest). 0 without any.
  */
 export function chestsFull(): number {
-  const seen = (chests: KnownChest[]): KnownChest[] => chests.filter((c) => ownChest(c) && c.contents !== null);
-  const full = (chests: KnownChest[]): number => {
-    const slots = chests.reduce((n, c) => n + slotsOf(c), 0);
-    return slots === 0 ? 0 : chests.reduce((n, c) => n + slotsUsed(c.contents!), 0) / slots;
-  };
-  return Math.max(full(seen(homeChests())), full(seen(loadChests())));
+  const own = loadChests().filter((c) => ownChest(c) && c.contents !== null);
+  const slots = own.reduce((n, c) => n + slotsOf(c), 0);
+  return slots === 0 ? 0 : own.reduce((n, c) => n + slotsUsed(c.contents!), 0) / slots;
 }
 
 /** How many game days it waits for its next house, with `built` finished. Pure. */
