@@ -20,7 +20,7 @@ import { buildShelter, chestInPlace, enterShelter, placeShelterTable, setupTheSh
 import { branchMine, COAL, digMine, IRON, myMine, PAVING, paveMineStairs, stairsPaved, unpavedSteps } from "./mine";
 import { ENDGAME_MILESTONES } from "./endgame/milestones";
 import { homeLit, homeLitSeen, lightUpHome } from "./lighting";
-import { farmRipe, FIELDS_WANTED, makeFarm, myFarm, myFarms, nextFieldWaits, tendFarm } from "./farm";
+import { bakeBread, farmRipe, FIELDS_WANTED, makeFarm, myFarm, myFarms, nextFieldWaits, tendFarm } from "./farm";
 import { reinforceShelter, shelterSeen, shelterWeakCells } from "./reinforce";
 import { dimensionNow } from "./endgame/state";
 import { goTo, knownBlock, someoneIn } from "../core/primitives";
@@ -186,6 +186,8 @@ export async function stockFood(options: { emergency?: boolean } = {}): Promise<
   // grass for seeds for 6 minutes to make a farm, then 107 oak leaves for
   // no apple, and starved to death without ever going for the animals near)
   if (hungryNow()) {
+    // (the wheat it has first, in its chests too)
+    if (short()) await bakeBread(true);
     if (short() && myFarm() && farmRipe(true) > 0) await tendFarm(true);
     if (short()) await pickBerries();
     if (short()) await cocoaAndCookies();

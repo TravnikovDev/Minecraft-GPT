@@ -29,8 +29,12 @@ const RESTOCK_RETRY_MS = 5 * 60_000;
 const EMERGENCY = "starving: getting food now";
 const RESTOCK = "restocking my food";
 const HARVEST = "harvesting my fields";
+const BAKE = "baking bread";
 // Between looks at its fields for a harvest
 const HARVEST_EVERY_MS = 3 * 60_000;
+// Between goes at baking, and at clearing round its fields with nothing to harvest
+const BAKE_EVERY_MS = 10 * 60_000;
+const SPACE_EVERY_MS = 20 * 60_000;
 
 export type FoodNeed = "emergency" | "restock" | null;
 
@@ -52,6 +56,8 @@ const upTop = (): boolean => {
 
 let nextTryAt = 0;
 let nextHarvestAt = 0;
+let nextBakeAt = 0;
+let nextSpaceAt = 0;
 let toldOwner = false;
 
 /**
@@ -76,7 +82,7 @@ function harvestTask(): TaskSpec {
 }
 
 const onIt = (): boolean => {
-  const mine = (name: string): boolean => name === EMERGENCY || name === RESTOCK || name === HARVEST || name.includes("stocking food") || name.includes("milestone: food");
+  const mine = (name: string): boolean => name === EMERGENCY || name === RESTOCK || name === HARVEST || name === BAKE || name.includes("stocking food") || name.includes("milestone: food");
   const running = currentTask();
   return (running !== null && mine(running.name)) || pendingTasks().some((t) => mine(t.name));
 };
@@ -125,21 +131,52 @@ export async function considerFood(): Promise<void> {
   // standing out in the open. Short of food, the restock above still cuts in)
   const { buildingFirst, inAShift } = await import("../building/project");
   if (buildingFirst() || inAShift()) return;
-  if (await harvestDue()) propose(harvestTask());
+  if (await bakeDue()) propose(bakeTask());
+  else if (await harvestDue()) propose(harvestTask());
+}
+
+/** True when it's free up top, in its own life, to see to its fields and its bread. */
+async function mayFarm(): Promise<boolean> {
+  const { autonomyOn } = await import("./curriculum");
+  return Boolean(bot.entity) && !areChoresMuted() && !onIt() && autonomyOn() && workingTime() && upTop();
+}
+
+/** True when there's enough bread to bake (its chests' wheat too) to go and do it; tried every few minutes at most. */
+async function bakeDue(): Promise<boolean> {
+  if (Date.now() < nextBakeAt || !(await mayFarm())) return false;
+  const { breadToBake, BAKE_AT_LEAST } = await import("./farm");
+  if (breadToBake() < BAKE_AT_LEAST) return false;
+  nextBakeAt = Date.now() + BAKE_EVERY_MS;
+  return true;
+}
+
+function bakeTask(): TaskSpec {
+  return {
+    name: BAKE,
+    bucket: Bucket.Upkeep,
+    run: async () => {
+      await (await import("./mine")).upFromTheMine();
+      const { bakeBread } = await import("./farm");
+      const { storeFoodReserve } = await import("./milestones");
+      if ((await bakeBread()) > 0) await storeFoodReserve();
+    },
+  };
 }
 
 /** True when its fields are to be harvested now; looked at every few minutes at most. */
 async function harvestDue(): Promise<boolean> {
-  const { autonomyOn } = await import("./curriculum");
-  if (!bot.entity || areChoresMuted() || onIt() || !autonomyOn() || !workingTime() || !upTop() || Date.now() < nextHarvestAt) return false;
+  if (Date.now() < nextHarvestAt || !(await mayFarm())) return false;
   nextHarvestAt = Date.now() + HARVEST_EVERY_MS;
-  const { farmRipe, RIPE_ENOUGH } = await import("./farm");
-  return farmRipe() >= RIPE_ENOUGH;
+  const { farmRipe, RIPE_ENOUGH, spaceWanted } = await import("./farm");
+  // (with nothing to harvest, what's still to clear round its fields once in a while)
+  if (farmRipe() < RIPE_ENOUGH && !(spaceWanted() && Date.now() >= nextSpaceAt)) return false;
+  nextSpaceAt = Date.now() + SPACE_EVERY_MS;
+  return true;
 }
 
 /** A new connection: a fresh start. */
 export function resetFoodWatch(): void {
   nextTryAt = 0;
-  nextHarvestAt = 0;
+  nextHarvestAt = nextBakeAt = nextSpaceAt = 0;
   toldOwner = false;
 }

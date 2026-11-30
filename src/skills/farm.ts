@@ -616,6 +616,7 @@ export async function breakGrass(wanted: number): Promise<void> {
 export function nextFieldWaits(owned: (name: string) => number): boolean {
   const fields = myFarms();
   if (fields.length === 0) return false;
+  if (farmedEnough()) return true;
   if (fields.some((f) => bareCells(f) > 1)) return true;
   const want = (2 * FARM_HALF + 1) ** 2 - 1;
   return !SEEDS.some((s) => owned(s) >= want);
@@ -965,8 +966,12 @@ function bareCells(f: Field, seen = false): number {
   }).length;
 }
 
-/** With this much bread (two stacks), on it and in all its chests, it leaves its wheat standing. */
+// It keeps two stacks of bread and three of wheat, on it and in all its
+// chests. With the wheat it takes no more of it; with both it stops farming.
 export const BREAD_ENOUGH = 128;
+export const WHEAT_ENOUGH = 192;
+// Fewer loaves than this, it doesn't go and bake for them alone (nor farm on)
+export const BAKE_AT_LEAST = 16;
 
 /** How many loaves it's short of that. Pure. */
 export const breadShort = (bread: number): number => Math.max(0, BREAD_ENOUGH - bread);
@@ -974,19 +979,63 @@ export const breadShort = (bread: number): number => Math.max(0, BREAD_ENOUGH - 
 /** Its bread, on it and in all its chests. */
 const breadOwned = (): number => count("bread") + storedOwn("bread");
 
-/** True when it needs no more wheat (what it carries counts as the bread it makes). */
-export const enoughWheat = (): boolean => breadShort(breadOwned() + Math.floor(count("wheat") / 3)) === 0;
+/** Its wheat, on it and in all its chests. */
+const wheatOwned = (): number => count("wheat") + storedOwn("wheat");
 
-/** Ripe crops on its farm it would harvest now; `hungry`: the wheat too, however much bread it has. */
+/** True when it takes no more wheat (short of bread, it bakes it from what it has first). */
+export const enoughWheat = (): boolean => wheatOwned() >= WHEAT_ENOUGH;
+
+/** True with its bread and its wheat full: it stops farming. Pure. */
+export const stopsFarming = (bread: number, wheat: number): boolean => wheat >= WHEAT_ENOUGH && breadShort(bread) < BAKE_AT_LEAST;
+
+/** The same, for what it has now. */
+export const farmedEnough = (): boolean => stopsFarming(breadOwned(), wheatOwned());
+
+/** How many loaves it's short of that it has the wheat for. */
+export const breadToBake = (): number => Math.min(breadShort(breadOwned()), Math.floor(wheatOwned() / 3));
+
+/** True with clear space still to be made round one of its fields (that's done whatever it has to eat). */
+export const spaceWanted = (): boolean => myFarms().some((f) => f.space === "wanted");
+
+// Trips to its chests for the wheat for one go
+const WHEAT_TRIPS = 4;
+
+/**
+ * Bakes the bread it's short of, from the wheat on it and in its chests (3
+ * each). `hungry`: at least all of what it carries. How many loaves.
+ */
+export async function bakeBread(hungry = false): Promise<number> {
+  const short = 3 * breadShort(breadOwned());
+  const want = hungry ? Math.max(short, count("wheat")) : short;
+  if (want < 3) return 0;
+  const { storedInReach, takeItems } = await import("../actions/storage");
+  for (let trip = 0; trip < WHEAT_TRIPS && count("wheat") < want && storedInReach("wheat") > 0 && !isCommandCancelled(); trip++) {
+    const before = count("wheat");
+    await takeItems([{ name: "wheat", count: want - before }], true);
+    if (count("wheat") <= before) break;
+  }
+  const loaves = Math.floor(Math.min(count("wheat"), want) / 3);
+  if (loaves === 0 || isCommandCancelled()) return 0;
+  const { acquire } = await import("./acquire");
+  const { liveWorld } = await import("./world");
+  const had = count("bread");
+  const baked = await acquire("bread", had + loaves, liveWorld);
+  console.log(baked.ok ? `Farm: baked ${loaves} bread.` : `Farm: couldn't bake all of ${loaves} bread (${describeFailure(baked)}).`);
+  return Math.max(0, count("bread") - had);
+}
+
+/** Ripe crops on its farm it would harvest now; `hungry`: all of them, however much bread and wheat it has. */
 export function farmRipe(hungry = false): number {
+  if (!hungry && farmedEnough()) return 0;
   const noWheat = !hungry && enoughWheat();
   return myFarms().reduce((n, f) => n + findRipeCrops(f.half + 2, null, new Vec3(f.x, f.y + 1, f.z)).filter((b) => !(noWheat && b.name === "wheat")).length, 0);
 }
 
 /**
  * Looks after its farm: harvests what's ripe (replanting), sows any bare
- * farmland, bakes the wheat into bread. With enough bread it leaves the
- * wheat standing, unless it's `hungry` (its chests gave it nothing to eat).
+ * farmland, bakes the wheat into bread, then clears round its fields. With
+ * enough wheat that stays standing, with enough bread too all of it does,
+ * unless it's `hungry` (its chests gave it nothing to eat).
  * How many crops it harvested.
  */
 export async function tendFarm(hungry = false): Promise<number> {
@@ -1001,7 +1050,7 @@ export async function tendFarm(hungry = false): Promise<number> {
     const mended = (bot.food ?? 20) > 6 ? await levelPlot(farm, farm.reserve) : 0;
     if (mended > 0) chatter(`Mended my field at ${farm.x}, ${farm.z}: ${mended} block${mended === 1 ? "" : "s"} put right.`, "farm");
     const { harvestCrops } = await import("../actions/farming");
-    harvested += await harvestCrops({ maxDistance: farm.half + 2, point: field, leave: (crop) => crop === "wheat" && !hungry && enoughWheat() });
+    harvested += await harvestCrops({ maxDistance: farm.half + 2, point: field, leave: (crop) => !hungry && (farmedEnough() || (crop === "wheat" && enoughWheat())) });
     // Bare farmland sown again, and the plot grown outward with the seeds the
     // harvest gave; none left and the field bare: seeds from the grass round
     // about (game test: a field stood as grass, nothing sown, for an hour)
@@ -1025,18 +1074,10 @@ export async function tendFarm(hungry = false): Promise<number> {
     await fenceField(farm, farm.reserve);
     // Its water, once it has a bucket of it (owner)
     await waterField(farm);
-    // (hungry, what it harvested is baked first)
-    if (!hungry && (bot.food ?? 20) > 6) await clearRoundField(farm, CLEAR_MS);
   }
-  // Wheat into bread (3 each), as much as it's short of
-  const wheat = Math.min(count("wheat"), hungry ? Infinity : 3 * breadShort(breadOwned()));
-  if (wheat >= 3) {
-    const { acquire } = await import("./acquire");
-    const { liveWorld } = await import("./world");
-    const loaves = Math.floor(wheat / 3);
-    const baked = await acquire("bread", count("bread") + loaves, liveWorld);
-    if (baked.ok) console.log(`Farm: baked ${loaves} bread.`);
-  }
+  if (!isCommandCancelled()) await bakeBread(hungry);
+  // Only then: for that it may empty its bag, and the wheat would be gone
+  if (!hungry) for (const farm of myFarms()) if ((bot.food ?? 20) > 6) await clearRoundField(farm, CLEAR_MS);
   if (harvested > 0) report(`Harvested ${harvested} crops from my fields.`);
   return harvested;
 }
