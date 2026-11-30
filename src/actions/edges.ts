@@ -46,3 +46,31 @@ export function edgeToward(to: { x: number; z: number }): boolean {
   }
   return false;
 }
+
+// The ways it looks at when it runs from something, from straight away to
+// sideways (in degrees)
+const WAYS_OUT = [0, 30, -30, 60, -60, 90, -90];
+
+/** True while it's swimming. */
+export const isSwimming = (): boolean => typeof bot.blockAt === "function" && isLiquidAt(bot.entity.position);
+
+/**
+ * The way to run from `from`: as straight away from it as it can go with no
+ * wall, edge or liquid right ahead, and whether there's a step up to jump
+ * onto. Null when there's no such way: cornered.
+ */
+export function wayAwayFrom(from: { x: number; z: number }): { x: number; z: number; stepUp: boolean } | null {
+  const me = bot.entity.position;
+  const straight = Math.atan2(me.z - from.z, me.x - from.x);
+  for (const turn of WAYS_OUT) {
+    const angle = straight + (turn * Math.PI) / 180;
+    const to = { x: me.x + Math.cos(angle) * 3, z: me.z + Math.sin(angle) * 3 };
+    if (typeof bot.blockAt !== "function") return { ...to, stepUp: false };
+    const y = Math.floor(me.y + 0.1);
+    const solid = (dy: number): boolean => bot.blockAt(new Vec3(Math.floor(me.x + Math.cos(angle)), y + dy, Math.floor(me.z + Math.sin(angle))))?.boundingBox === "block";
+    const step = solid(0);
+    if (solid(1) || (step && solid(2)) || edgeToward(to)) continue;
+    return { ...to, stepUp: step };
+  }
+  return null;
+}
