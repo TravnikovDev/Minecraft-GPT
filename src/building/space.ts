@@ -1,5 +1,5 @@
 // Path: src/building/space.ts
-// Room round a finished house: SPACE blocks on every side at its own level,
+// Room round a finished house or a field: SPACE blocks on every side at its own level,
 // open to the sky, and a slope of one-block steps where the ground past them
 // is higher. All of it from the top, like its fields; nothing built or
 // planted is touched, nor the ground right beside it.
@@ -23,7 +23,7 @@ import type { Box } from "./lights";
 import type { P3 } from "./pieces";
 import { fromChests } from "./supply";
 
-/** Blocks kept clear on every side of a house. */
+/** Blocks kept clear on every side of a house or a field. */
 export const SPACE = 3;
 // How far past them the ground is cut into steps, and how high up it looks
 const SLOPE = 6;
@@ -38,12 +38,13 @@ export type SpaceWork = { empty: P3[]; fill: P3[]; trees: P3[]; unseen: boolean 
 /**
  * What's to be dug (from the top) and filled (from the bottom) round a
  * house, and the trees that stand there. A column with anything built in it,
- * or right beside it, is left as it is. Pure over `look`.
+ * or right beside it, is left as it is. Past them, `slope` blocks out, the
+ * ground is cut into steps. Pure over `look`.
  */
-export function spaceWork(h: Box, look: (p: P3) => Seen): SpaceWork {
+export function spaceWork(h: Box, look: (p: P3) => Seen, slope = SLOPE): SpaceWork {
   const work: SpaceWork = { empty: [], fill: [], trees: [], unseen: false };
   const floor = h.y; // the ground's own level: one walks on it
-  const far = SPACE + SLOPE;
+  const far = SPACE + slope;
   const out = (x: number, z: number): number => Math.max(h.x - x, x - (h.x + h.width - 1), h.z - z, z - (h.z + h.depth - 1), 0);
   const kept = new Set<string>();
   for (let x = h.x - far - 1; x <= h.x + h.width + far; x++)
@@ -146,21 +147,23 @@ async function fellTrees(trees: P3[], goOn: () => boolean): Promise<void> {
  * Makes the room round a house: its trees, then what's too high from the
  * top down, then what's too low from the bottom up (stone, with dirt on top
  * for the grass). `moved`: how many blocks; `left`: how many are still to
- * do. Null when it couldn't get there, or can't see all of it.
+ * do. Null when it couldn't get there, or can't see all of it. `what`: what
+ * it's round, for the log. `short`: it had nothing left to fill some with.
  */
-export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promise<boolean>): Promise<{ moved: number; left: number } | null> {
+export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promise<boolean>, what = "house", slope = SLOPE): Promise<{ moved: number; left: number; short?: boolean } | null> {
   if (bot.inventory.emptySlotCount() < ROOMY) {
     await (await import("../skills/homeChores")).putAwayHaul();
     if (!goOn()) return null;
   }
   if (!(await toSite())) return null;
   const seenAt = seenFrom(h.y);
-  const first = spaceWork(h, seenAt);
+  const work = (): SpaceWork => spaceWork(h, seenAt, slope);
+  const first = work();
   if (first.unseen) {
-    console.log("Space: some of the ground round the house is out of sight.");
+    console.log(`Space: some of the ground round the ${what} is out of sight.`);
     return null;
   }
-  console.log(`Space: round the house at ${h.x}, ${h.z}: ${first.empty.length} blocks to dig, ${first.fill.length} to fill, ${first.trees.filter((p) => knownBlock(new Vec3(p.x, p.y, p.z))?.name.endsWith("_log")).length} logs.`);
+  console.log(`Space: round the ${what} at ${h.x}, ${h.z}: ${first.empty.length} blocks to dig, ${first.fill.length} to fill, ${first.trees.filter((p) => knownBlock(new Vec3(p.x, p.y, p.z))?.name.endsWith("_log")).length} logs.`);
   if (first.empty.length + first.fill.length + first.trees.length === 0) return { moved: 0, left: 0 };
 
   // What it's filled with, before it starts (digging gives some of the dirt)
@@ -173,7 +176,7 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
 
   await fellTrees(first.trees, goOn);
   let moved = 0;
-  const dig = spaceWork(h, seenAt);
+  const dig = work();
   for (const [i, p] of inOrder(dig.empty).entries()) {
     if (!goOn()) return { moved, left: 1 };
     const cleared = await clearAt(new Vec3(p.x, p.y, p.z), h.y);
@@ -183,10 +186,14 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
   }
   if (dig.empty.length > 0) await overGround(() => pickupNearbyItems(bot, 12));
 
-  for (const p of inOrder(spaceWork(h, seenAt).fill)) {
+  let short = false; // of something to fill with
+  for (const p of inOrder(work().fill)) {
     if (!goOn()) return { moved, left: 1 };
     const item = (p.y === h.y ? ["dirt"] : [...STONE, "dirt"]).find((name) => carried(name) > 0);
-    if (!item) continue;
+    if (!item) {
+      short = true;
+      continue;
+    }
     const target = new Vec3(p.x, p.y, p.z);
     const under = target.offset(0, -1, 0);
     // Never over a hole that's still open
@@ -214,7 +221,7 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
     else console.log(`Space: ${item} not placed at ${target}: ${describeFailure(put)}.`);
   }
   await takeDownScaffolding(true, () => goOn() && !isCommandCancelled());
-  const end = spaceWork(h, seenAt);
-  console.log(`Space: ${moved} blocks moved round the house at ${h.x}, ${h.z}; ${end.empty.length} left to dig, ${end.fill.length} to fill.`);
-  return { moved, left: end.empty.length + end.fill.length };
+  const end = work();
+  console.log(`Space: ${moved} blocks moved round the ${what} at ${h.x}, ${h.z}; ${end.empty.length} left to dig, ${end.fill.length} to fill.`);
+  return { moved, left: end.empty.length + end.fill.length, short };
 }
