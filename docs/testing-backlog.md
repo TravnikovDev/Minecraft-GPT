@@ -586,7 +586,9 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Ore outside, under an overhang or going down into a hillside: what it drops is fetched the same way, also from a block or two down, and where it dug is filled in again (dirt where it was the ground). Ore whose drop it couldn't get to stays. No long searches ("thinking longer") at a spot
 - [ ] In a pit it dug itself on an ore trip, in under rock too, it digs its way out at once and the trip goes on ("No path" never ends it there)
 - [ ] With a shield: right after a fight the first try at eating works (no "not eaten after 6.0 s"); its shield is up on its way to a skeleton, a stray or a pillager
-- [ ] A patrol comes by: its captain (a banner on its head) isn't attacked unless it hits the bot; the others are fought as ever
+- [ ] A pillager patrol comes by out in the open: nobody in it is attacked first. With one nearer than 20 blocks the bot's task waits, it goes about 30 blocks off ("Patrol: ... going further off") and waits up to 45 s for them to go on, then carries on. Its walks go round them, 20 blocks off
+- [ ] Hit by a pillager within 6 blocks, it hits back and doesn't go after it; shot from further off, it goes away instead. The same at night and when it's hurt
+- [ ] In its home, in its mine, on an order, guarding, and on its way home for the night, a patrol near by doesn't hold it up; "stop" ends the keeping away
 - [ ] With Bad Omen, by day and between jobs: with a bucket and a cow within 64 blocks it milks it and drinks the milk ("my Bad Omen is gone"); with no cow near it makes no trip for one
 - [ ] Infested stone and deepslate are never dug: a sleeve or pokehole ends there, and none is gone back to for it
 - [ ] In the mine, after each stretch of digging, no freeze of its own ("Frozen for ... at work" under a second)

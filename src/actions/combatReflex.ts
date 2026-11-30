@@ -18,7 +18,7 @@ import { on } from "../core/events";
 import { keepOutside } from "../core/overGround";
 import { fighting, pathing, takeOverBody } from "../core/plugins";
 import { areReflexesMuted, asReflex, registerReflexStopper, setReflexActive } from "../core/reflexes";
-import { bestMeleeWeapon, getPriorityTargets } from "./combat";
+import { bestMeleeWeapon, getPriorityTargets, isPatrol } from "./combat";
 import { downOrWet } from "./edges";
 import { canSeePoint, type SightWorld } from "./sight";
 import { isSheltered } from "../core/sheltered";
@@ -75,9 +75,12 @@ const STAND_MS = 6_000;
 let standUntil = 0;
 let counted: number | null = null; // the mob last counted as gone
 
+/** One of a patrol this far off is never gone after, only hit back close by (it keeps away: see patrolReflex). */
+const outOfItsWay = (e: Entity): boolean => isPatrol(e) && distanceTo(e) > HIT_BACK_RANGE;
+
 /** True for an archer (or a fast mob) close enough to fight rather than run from (not one it gave up on reaching). */
 function chargeArcher(e: Entity | null): boolean {
-  if (!e || (ignored.get(e.id) ?? 0) > Date.now() || downOrWet(e)) return false;
+  if (!e || (ignored.get(e.id) ?? 0) > Date.now() || downOrWet(e) || outOfItsWay(e)) return false;
   if (isFast(e)) return distanceTo(e) <= FAST_CHARGE;
   return ARCHERS.has(e.name ?? "") && distanceTo(e) <= ARCHER_CHARGE;
 }
@@ -116,6 +119,9 @@ let unsubscribeHits: (() => void) | null = null;
 export function isCombatReflexActive(): boolean {
   return target !== null;
 }
+
+/** True while it fights or runs from a fight. */
+export const combatHasBody = (): boolean => target !== null || fleeing !== null;
 
 function isNight(): boolean {
   return mobsOut();
@@ -165,7 +171,7 @@ function canGetAt(e: Entity): boolean {
 /** The mob to fight within range, or null (never a flying one: those get swatted). */
 function pickTarget(range: number): Entity | null {
   const now = Date.now();
-  return getPriorityTargets(range).find((e) => isAlive(e) && !FLYING.has(e.name ?? "") && canFight(e) && (ignored.get(e.id) ?? 0) < now) ?? null;
+  return getPriorityTargets(range).find((e) => isAlive(e) && !FLYING.has(e.name ?? "") && canFight(e) && !outOfItsWay(e) && (ignored.get(e.id) ?? 0) < now) ?? null;
 }
 
 /** A swing at a flying mob within reach, without chasing it or stopping the task's walk. */
@@ -335,7 +341,7 @@ function tick(): void {
   }
   if (target) {
     // Gone behind a wall or ground (or it's shut in and the mob is outside): let it be
-    const over = !isAlive(target) ? "gone" : distanceTo(target) > GIVE_UP_RANGE ? "far off" : downOrWet(target) ? "down there, in the water or in a cave" : !canFight(target) ? "out of sight" : null;
+    const over = !isAlive(target) ? "gone" : outOfItsWay(target) ? "left alone, further off" : distanceTo(target) > GIVE_UP_RANGE ? "far off" : downOrWet(target) ? "down there, in the water or in a cave" : !canFight(target) ? "out of sight" : null;
     if (Date.now() - startedAt > MAX_FIGHT_MS) {
       ignored.set(target.id, Date.now() + IGNORE_MS);
       finish(`gave up on ${target.name} (couldn't finish it)`);
@@ -361,7 +367,7 @@ function tick(): void {
       return;
     }
     // It may be back in a moment: ready where it stands, not after it
-    if (over !== "gone" && !isSheltered()) {
+    if (over !== "gone" && !isSheltered() && !isPatrol(target)) {
       lostAt ??= Date.now();
       if (Date.now() - lostAt < LOST_MS) {
         if (fighting.target()) fighting.stop();
@@ -425,7 +431,8 @@ export function registerCombatReflex(): void {
       // Shot from further off: at the archer if it can, out of its way if it's
       // hurt or gave up on reaching it (it stood and took arrows till it died)
       const archer = nearestArcher();
-      if (!archer) return;
+      // (from a patrol it keeps away: see patrolReflex)
+      if (!archer || isPatrol(archer)) return;
       const unreachable = (ignored.get(archer.id) ?? 0) > Date.now() || downOrWet(archer);
       // Healthy, or hurt but it's close: at it; hurt and it's far, or out of reach: away
       if (!unreachable && (bot.health > RETREAT_HEALTH || chargeArcher(archer))) engage(archer);

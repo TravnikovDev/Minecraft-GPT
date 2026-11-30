@@ -1,0 +1,152 @@
+// Path: src/actions/patrolReflex.ts
+// Pillager patrols are left alone: they only come for someone who gets close
+// to them or hits them first, and killing their captain brings Bad Omen. Out
+// in the open it keeps KEEP_OFF blocks off them:
+// - its walks don't go any nearer to one it knows of;
+// - with one nearer than that, its task waits while it goes further off, and
+//   for a while after, until they've gone on.
+// It never hits one first (actions/combat), and hits back only close by
+// (actions/combatReflex). Not in its home or its mine, where they can't see
+// it, nor for an order or on its way home for the night.
+
+import type { Entity } from "prismarine-entity";
+import pf from "mineflayer-pathfinder";
+import type { Vec3 } from "vec3";
+import { Bucket, currentTask } from "../core/arbiter";
+import { bot, onConnectionEnd } from "../core/body";
+import { inOwnPassage, setStepRule } from "../core/movements";
+import { chatter } from "../core/narrator";
+import { isUpTop, keepOutside } from "../core/overGround";
+import { pathing, takeOverBody } from "../core/plugins";
+import { areReflexesMuted, asReflex, registerReflexStopper, setReflexActive } from "../core/reflexes";
+import { inMyHouse } from "../building/myHouse";
+import { isPatrol } from "./combat";
+import { combatHasBody } from "./combatReflex";
+import { isCreeperReflexActive } from "./creeperReflex";
+import { isDrowningReflexActive } from "./drowningReflex";
+import { isLavaReflexActive } from "./lavaReflex";
+
+type Pos = { x: number; y: number; z: number };
+
+const CHECK_MS = 500;
+// It keeps this far off them, and goes this far when one comes nearer
+export const KEEP_OFF = 20;
+const FAR = 28;
+// Then it waits till they're this far off, this long at most
+const GONE = 40;
+const WAIT_MS = 45_000;
+// Not away from them after this long (cornered): it goes on, and tries again
+// this long after
+const RUN_MS = 20_000;
+const AGAIN_MS = 20_000;
+// Its way is worked out again this often while they move
+const WAY_MS = 2_000;
+// Further off than this they don't matter
+const KNOWN = 64;
+// Its way home for the night, or to bed as the owner does, never waits
+const TO_BED = /^night:|^going to sleep/;
+
+let patrol: Vec3[] = [];
+let away: { since: number; wayAt: number } | null = null;
+let notBefore = 0;
+
+const apart = (a: Pos, b: Pos): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+const nearest = (p: Pos): number => patrol.reduce((n, at) => Math.min(n, apart(at, p)), Infinity);
+
+/** Anywhere `far` or more off all of them. */
+class AwayFrom extends pf.goals.Goal {
+  constructor(private readonly from: Pos[], private readonly far: number) {
+    super();
+  }
+  private off(node: Pos): number {
+    return this.from.reduce((n, p) => Math.min(n, apart(p, node)), Infinity);
+  }
+  override heuristic(node: Pos): number {
+    return Math.max(0, this.far - this.off(node));
+  }
+  override isEnd(node: Pos): boolean {
+    return this.off(node) >= this.far;
+  }
+}
+
+/**
+ * True for a place a walk may go to: not within KEEP_OFF of any of the patrol
+ * (`at`), but for what's no nearer to it than where it stands (`me`: that's
+ * how it gets away). Pure.
+ */
+export const keepsOff = (p: Pos, me: Pos, at: Pos[]): boolean => at.every((q) => apart(p, q) >= Math.min(KEEP_OFF, apart(me, q)));
+
+/** True while patrols matter: out in the open, on work of its own. */
+function minds(): boolean {
+  const task = currentTask();
+  if (bot.isSleeping || bot.vehicle || areReflexesMuted()) return false;
+  if (task && (task.bucket <= Bucket.Owner || TO_BED.test(task.name) || /guard/.test(task.name))) return false;
+  const feet = bot.entity.position.offset(0, 0.5, 0).floored();
+  return !inOwnPassage(feet) && !inMyHouse(feet) && isUpTop(feet);
+}
+
+const otherReflex = (): boolean => combatHasBody() || isCreeperReflexActive() || isDrowningReflexActive() || isLavaReflexActive();
+
+/** Ends it; `mine`: the walk is still its own (another reflex has its own now). */
+function end(why: string, mine = true): void {
+  if (!away) return;
+  away = null;
+  keepOutside("patrol-away", false);
+  if (mine) pathing.setReflexGoal(null);
+  setReflexActive("patrol", false);
+  pathing.resumeAfterReflex();
+  console.log(`Patrol: ${why}; on with what I was doing.`);
+}
+
+function tick(): void {
+  if (!bot.entity || !(bot.health > 0)) {
+    patrol = [];
+    setStepRule("patrol", null);
+    return end("gone");
+  }
+  const me = bot.entity.position;
+  patrol = Object.values(bot.entities)
+    .filter((e: Entity) => isPatrol(e) && apart(e.position, me) <= KNOWN)
+    .map((e) => e.position.clone());
+  const on = patrol.length > 0 && minds();
+  // (a fight, or its way off them, may go nearer)
+  setStepRule("patrol", on ? (b) => away !== null || combatHasBody() || keepsOff(b.position, bot.entity.position, patrol) : null);
+  if (away && otherReflex()) return end("something else is more urgent", false);
+  if (!on) return end("no patrol to mind");
+  const off = nearest(me);
+  const now = Date.now();
+  if (!away) {
+    if (off >= KEEP_OFF || now < notBefore || otherReflex()) return;
+    away = { since: now, wayAt: 0 };
+    setReflexActive("patrol", true);
+    takeOverBody(); // its task waits, and goes on after
+    keepOutside("patrol-away", true);
+    console.log(`Patrol: ${patrol.length} pillager${patrol.length === 1 ? "" : "s"}, the nearest ${off.toFixed(0)} blocks off; going further off.`);
+    chatter("There's a pillager patrol; I'm keeping away from it.", "patrol");
+  }
+  if (off >= GONE) return end("they've gone on");
+  if (off < KEEP_OFF && now - away.since > RUN_MS) {
+    notBefore = now + AGAIN_MS;
+    return end("can't get away from them");
+  }
+  if (now - away.since > WAIT_MS) return end(`still about, ${off.toFixed(0)} blocks off`);
+  if (off >= FAR) {
+    if (pathing.hasGoal()) pathing.setReflexGoal(null); // far enough: waits here
+  } else if (now - away.wayAt >= WAY_MS) {
+    away.wayAt = now;
+    pathing.setReflexGoal(new AwayFrom(patrol, FAR + 2));
+  }
+}
+
+/** Starts it for the current bot instance. */
+export function registerPatrolReflex(): void {
+  patrol = [];
+  away = null;
+  notBefore = 0;
+  setStepRule("patrol", null);
+  keepOutside("patrol-away", false);
+  setReflexActive("patrol", false);
+  const timer = setInterval(() => asReflex("patrol", tick), CHECK_MS);
+  onConnectionEnd(bot, () => clearInterval(timer));
+  registerReflexStopper("patrol", () => end("stopped by the owner"));
+}
