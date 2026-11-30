@@ -41,17 +41,17 @@ export async function putAwayHaul(alsoKeep: string[] = [], { fromMine = false } 
   await throwSurplusOutside();
 }
 
-/** What stays on it when it empties its bag, `alsoKeep` included. */
-async function whatStays(alsoKeep: string[]): Promise<string[]> {
+/** What stays on it when it empties its bag, `alsoKeep` included; `seeds`: its seeds too. */
+async function whatStays(alsoKeep: string[], seeds = true): Promise<string[]> {
   const { toolTier, TIER } = await import("../skills/capabilities");
   // Its seeds stay on it for its fields (owner: they sat in its chests while the fields stood bare)
   const { SEED_NAMES } = await import("./farm");
-  return [...SEED_NAMES, ...(toolTier("pickaxe") < TIER.iron ? ["raw_iron"] : []), ...alsoKeep];
+  return [...(seeds ? SEED_NAMES : []), ...(toolTier("pickaxe") < TIER.iron ? ["raw_iron"] : []), ...alsoKeep];
 }
 
 /** Its bag emptied into the chests at `into` (a floor of its mine), as putAwayHaul. How many things. */
-export async function putAwayAt(into: Vec3[], alsoKeep: string[] = []): Promise<number> {
-  return putAwayIn(await whatStays(alsoKeep), into);
+export async function putAwayAt(into: Vec3[], alsoKeep: string[] = [], seeds = true): Promise<number> {
+  return putAwayIn(await whatStays(alsoKeep, seeds), into);
 }
 
 async function putAwayIn(keep: string[], into?: Vec3[]): Promise<number> {

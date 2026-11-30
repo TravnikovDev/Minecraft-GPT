@@ -362,10 +362,16 @@ export async function haul(layers: Map<string, number>[], extra: Map<string, num
   return goOn() ? plan.layers : 0;
 }
 
-/** Its bag emptied into its store, but for its kit and `keep`. */
+/**
+ * Its bag emptied into its store, but for its kit and `keep`: its seeds too
+ * (it tends no field while it builds, and they fill its bag), and what's
+ * over its limits is thrown away here.
+ */
 export async function emptyIntoDepot(keep: string[]): Promise<void> {
   const { putAwayAt } = await import("../skills/homeChores");
-  await putAwayAt(depot.map((p) => new Vec3(p.x, p.y, p.z)), keep);
+  const { throwSurplus } = await import("../actions/surplus");
+  await throwSurplus(keep);
+  if (!isCommandCancelled()) await putAwayAt(depot.map((p) => new Vec3(p.x, p.y, p.z)), keep, false);
 }
 
 const CRAFT_TRIES = 3;
