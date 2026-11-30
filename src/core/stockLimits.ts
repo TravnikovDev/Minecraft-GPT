@@ -1,7 +1,8 @@
 // Path: src/core/stockLimits.ts
 // How much of the cheap things it keeps in all its chests. Seeds, dirt,
-// wooden and stone tools (core/commonTools: plain ones only), the stones it digs through and a geode's blocks pile up faster than they're used and would fill
-// every chest; what's over the limit is thrown away. Cobblestone and cobbled
+// wooden and stone tools (core/commonTools: plain ones only), the stones it
+// digs through and smooth basalt pile up faster than they're used and would
+// fill every chest; what's over the limit is thrown away. Cobblestone and cobbled
 // deepslate have no limit (they're building material), and nothing that
 // isn't named here is ever thrown away for being too much.
 
@@ -18,8 +19,8 @@ const STONES = /^(andesite|diorite|granite|gravel|tuff)$/;
 // (its houses are built of all of these but gravel)
 const STONE_KEPT = 256;
 const GRAVEL_KEPT = 64;
-// A geode's blocks, for its houses (skills/geode gets no more than this)
-const GEODE: Record<string, number> = { amethyst_block: 256, calcite: 256, smooth_basalt: 128 };
+// (it gets some digging by a geode, and its houses are built of it)
+const BASALT_KEPT = 128;
 const SAPLING = /^([a-z_]+_sapling|mangrove_propagule)$/;
 
 /** True for a sapling of any kind (a mangrove's too). */
@@ -32,12 +33,18 @@ function limitFor(name: string): Limit | null {
   if (name === "wheat_seeds") return { chests: 128, carried: 64 };
   if (name === "dirt") return { chests: 128, carried: 16 };
   if (STONES.test(name)) return { chests: name === "gravel" ? GRAVEL_KEPT : STONE_KEPT, carried: 0 };
-  if (name in GEODE) return { chests: GEODE[name]!, carried: 0 };
+  if (name === "smooth_basalt") return { chests: BASALT_KEPT, carried: 0 };
   if (isSapling(name)) return { chests: 64, carried: 8 };
   // (3 pickaxes go down its mine with it)
   if (isCommonTool(name)) return { chests: 4, carried: name.endsWith("_pickaxe") ? 3 : 1 };
   return null;
 }
+
+// Only a geode has these, and what's taken out of one doesn't come back
+const FROM_GEODES = /^(amethyst_block|calcite)$/;
+
+/** True for what's never thrown away, not even to make room. */
+export const neverThrown = (name: string): boolean => FROM_GEODES.test(name);
 
 /** The most of `name` it keeps in its chests, all together; null: no limit. */
 export const stockLimit = (name: string): number | null => limitFor(name)?.chests ?? null;
