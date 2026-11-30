@@ -1,0 +1,194 @@
+// Path: src/building/space.ts
+// Room round a finished house: SPACE blocks on every side at its own level,
+// open to the sky, and a slope of one-block steps where the ground past them
+// is higher. All of it from the top, like its fields; nothing built or
+// planted is touched, nor the ground right beside it.
+
+import { Vec3 } from "vec3";
+import { bot } from "../core/body";
+import { isCommandCancelled } from "../core/commandContext";
+import { forbiddenAt } from "../core/forbidden";
+import { isNatural, isProtected } from "../core/movements";
+import { overGround } from "../core/overGround";
+import { breakBlock, carried, knownBlock, placeBlockAt } from "../core/primitives";
+import { isOwnScaffold } from "../core/scaffold";
+import { wasStopped } from "../core/result";
+import { findTrunk, isNaturalTree } from "../actions/forestry";
+import { fellTree, leftStanding } from "../actions/gatherWood";
+import { goToPosition } from "../actions/movement";
+import { pickupNearbyItems } from "../actions/pickup";
+import { takeDownScaffolding } from "../actions/scaffolding";
+import { clearAt, within } from "./construct";
+import type { Box } from "./lights";
+import type { P3 } from "./pieces";
+import { fromChests } from "./supply";
+
+/** Blocks kept clear on every side of a house. */
+export const SPACE = 3;
+// How far past them the ground is cut into steps, and how high up it looks
+const SLOPE = 6;
+const TALL = 24;
+// The deepest it's filled up; a deeper drop stays
+const MOST_DEEP = 4;
+
+/** A cell as this sees it (null: out of sight). "built": made or planted by someone, or kept. */
+export type Seen = "ground" | "tree" | "open" | "liquid" | "built" | null;
+export type SpaceWork = { empty: P3[]; fill: P3[]; trees: P3[]; unseen: boolean };
+
+/**
+ * What's to be dug (from the top) and filled (from the bottom) round a
+ * house, and the trees that stand there. A column with anything built in it,
+ * or right beside it, is left as it is. Pure over `look`.
+ */
+export function spaceWork(h: Box, look: (p: P3) => Seen): SpaceWork {
+  const work: SpaceWork = { empty: [], fill: [], trees: [], unseen: false };
+  const floor = h.y; // the ground's own level: one walks on it
+  const far = SPACE + SLOPE;
+  const out = (x: number, z: number): number => Math.max(h.x - x, x - (h.x + h.width - 1), h.z - z, z - (h.z + h.depth - 1), 0);
+  const kept = new Set<string>();
+  for (let x = h.x - far - 1; x <= h.x + h.width + far; x++)
+    for (let z = h.z - far - 1; z <= h.z + h.depth + far; z++) {
+      if (out(x, z) === 0) continue;
+      // From the top down to the ground: what's built under it doesn't matter
+      for (let y = floor + TALL; y >= floor - MOST_DEEP; y--) {
+        const seen = look({ x, y, z });
+        if (seen === null) work.unseen = true;
+        if (y <= floor && seen === "ground") break;
+        if (seen !== "built") continue;
+        // (level with the ground it's footing, or a path)
+        if (y !== floor) kept.add(`${x},${z}`);
+        else break;
+      }
+    }
+  const leave = (x: number, z: number): boolean => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => kept.has(`${x + dx!},${z + dz!}`));
+  for (let x = h.x - far; x < h.x + h.width + far; x++)
+    for (let z = h.z - far; z < h.z + h.depth + far; z++) {
+      const r = out(x, z);
+      if (r === 0 || r > far || leave(x, z)) continue;
+      for (let y = floor + Math.max(0, r - SPACE) + 1; y <= floor + TALL; y++) {
+        const seen = look({ x, y, z });
+        if (seen === "ground") work.empty.push({ x, y, z });
+        else if (seen === "tree" && r <= SPACE) work.trees.push({ x, y, z });
+      }
+      if (r > SPACE) continue;
+      const column: P3[] = [];
+      let y = floor;
+      for (; y > floor - MOST_DEEP - 1 && look({ x, y, z }) === "open"; y--) column.push({ x, y, z });
+      if (column.length <= MOST_DEEP && look({ x, y, z }) === "ground") work.fill.push(...column);
+    }
+  work.empty.sort((a, b) => b.y - a.y);
+  work.fill.sort((a, b) => a.y - b.y);
+  return work;
+}
+
+const OPEN = /^((cave_|void_)?air|short_grass|grass|tall_grass|fern|large_fern|dead_bush|vine|snow|torch|wall_torch|dandelion|poppy|blue_orchid|allium|azure_bluet|[a-z]+_tulip|oxeye_daisy|cornflower|lily_of_the_valley)$/;
+
+function seenAt(p: P3): Seen {
+  const at = new Vec3(p.x, p.y, p.z);
+  const b = knownBlock(at);
+  if (!b) return null;
+  if (OPEN.test(b.name)) return "open";
+  if (/^(water|lava|bubble_column)$/.test(b.name)) return "liquid";
+  if (isProtected(p) || forbiddenAt(at)) return "built";
+  if (/_(log|leaves)$/.test(b.name)) return "tree";
+  return isOwnScaffold(at) || (isNatural(b.name) && b.boundingBox === "block") ? "ground" : "built";
+}
+
+/** Level by level, each on to its nearest. */
+function inOrder(cells: P3[]): P3[] {
+  const left = [...cells];
+  const out: P3[] = [];
+  let last: P3 = bot.entity.position;
+  while (left.length > 0) {
+    let best = 0;
+    for (let i = 0; i < left.length && left[i]!.y === left[0]!.y; i++)
+      if (Math.abs(left[i]!.x - last.x) + Math.abs(left[i]!.z - last.z) < Math.abs(left[best]!.x - last.x) + Math.abs(left[best]!.z - last.z)) best = i;
+    last = left.splice(best, 1)[0]!;
+    out.push(last);
+  }
+  return out;
+}
+
+// Its drops are picked up this often
+const PICK_UP_EVERY = 24;
+const STONE = ["cobblestone", "cobbled_deepslate"];
+// Slots it wants free to begin with, and the most it fetches of one thing
+const ROOMY = 16;
+const MOST_FETCHED = 384;
+
+/** The whole trees round it, from the ground. */
+async function fellTrees(trees: P3[], goOn: () => boolean): Promise<void> {
+  const at = (p: Vec3) => bot.blockAt(p);
+  const seen = new Set<string>();
+  for (const p of trees) {
+    if (!goOn()) return;
+    const log = at(new Vec3(p.x, p.y, p.z));
+    if (!log || !log.name.endsWith("_log") || seen.has(log.position.toString())) continue;
+    const trunk = findTrunk(log, at);
+    for (const l of trunk) seen.add(l.position.toString());
+    if (!isNaturalTree(trunk, at) || leftStanding(trunk, at)) continue;
+    const foot = trunk[0]!.position;
+    if (!(await overGround(() => goToPosition(foot.x, foot.y, foot.z, 2)))) continue;
+    if (!(await overGround(() => fellTree(trunk)))) return;
+    await takeDownScaffolding();
+    await overGround(() => pickupNearbyItems(bot));
+  }
+}
+
+/**
+ * Makes the room round a house: its trees, then what's too high from the
+ * top down, then what's too low from the bottom up (stone, with dirt on top
+ * for the grass). `moved`: how many blocks; `left`: how many are still to
+ * do. Null when it couldn't get there, or can't see all of it.
+ */
+export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promise<boolean>): Promise<{ moved: number; left: number } | null> {
+  if (bot.inventory.emptySlotCount() < ROOMY) {
+    await (await import("../skills/homeChores")).putAwayHaul();
+    if (!goOn()) return null;
+  }
+  if (!(await toSite())) return null;
+  const first = spaceWork(h, seenAt);
+  if (first.unseen) {
+    console.log("Space: some of the ground round the house is out of sight.");
+    return null;
+  }
+  console.log(`Space: round the house at ${h.x}, ${h.z}: ${first.empty.length} blocks to dig, ${first.fill.length} to fill, ${first.trees.filter((p) => knownBlock(new Vec3(p.x, p.y, p.z))?.name.endsWith("_log")).length} logs.`);
+  if (first.empty.length + first.fill.length + first.trees.length === 0) return { moved: 0, left: 0 };
+
+  // What it's filled with, before it starts (digging gives some of the dirt)
+  const tops = first.fill.filter((p) => p.y === h.y).length;
+  const stones = Math.min(MOST_FETCHED, first.fill.length - tops);
+  const stone = (): number => STONE.reduce((n, item) => n + carried(item), 0);
+  if (stone() < stones) await overGround(() => fromChests("cobblestone", stones - stone(), 96));
+  if (goOn() && carried("dirt") < tops) await overGround(() => fromChests("dirt", Math.min(MOST_FETCHED, tops) - carried("dirt"), 96));
+  if (!goOn() || !(await toSite())) return null;
+
+  await fellTrees(first.trees, goOn);
+  let moved = 0;
+  const dig = spaceWork(h, seenAt);
+  for (const [i, p] of inOrder(dig.empty).entries()) {
+    if (!goOn()) return { moved, left: 1 };
+    const cleared = await clearAt(new Vec3(p.x, p.y, p.z), h.y);
+    if (wasStopped(cleared)) return { moved, left: 1 };
+    if (cleared.ok) moved++;
+    if (i % PICK_UP_EVERY === PICK_UP_EVERY - 1) await overGround(() => pickupNearbyItems(bot, 8));
+  }
+  if (dig.empty.length > 0) await overGround(() => pickupNearbyItems(bot, 12));
+
+  for (const p of inOrder(spaceWork(h, seenAt).fill)) {
+    if (!goOn()) return { moved, left: 1 };
+    const item = (p.y === h.y ? ["dirt"] : [...STONE, "dirt"]).find((name) => carried(name) > 0);
+    if (!item) continue;
+    const target = new Vec3(p.x, p.y, p.z);
+    const there = await within(h.y, target, target, [target]);
+    if (wasStopped(there)) return { moved, left: 1 };
+    if (!there.ok) continue;
+    const now = knownBlock(target);
+    if (now && now.name !== "air" && now.boundingBox === "empty") await breakBlock(target, { allowWithoutHarvest: true });
+    if ((await placeBlockAt(item, target)).ok) moved++;
+  }
+  await takeDownScaffolding(true, () => goOn() && !isCommandCancelled());
+  const end = spaceWork(h, seenAt);
+  console.log(`Space: ${moved} blocks moved round the house at ${h.x}, ${h.z}; ${end.empty.length} left to dig, ${end.fill.length} to fill.`);
+  return { moved, left: end.empty.length + end.fill.length };
+}
