@@ -20,7 +20,6 @@ import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { enterShelter } from "../actions/building";
 import { storeItems, takeItems } from "../actions/storage";
 import { catalog } from "../core/catalog";
-import { replantWaiting, treesWaiting } from "../actions/forestry";
 import { gameDay, note } from "../planner/diary";
 import { acquire } from "./acquire";
 import { bridgeLeft, buildBridge } from "./bridge";
@@ -258,24 +257,6 @@ export const CHORES: Chore[] = [
   { id: "logs", title: `the stock of ${LOGS_STORED} logs and ${PLANKS_STORED} planks in my chests`, batch: LOGS, left: woodLeft, run: stockWood },
   { id: "bridge", title: "the bridge by my home", batch: 1, left: bridgeLeft, run: buildBridge },
   { id: "clearing", title: "clearing the trees round my home", batch: 4, left: treeLogsLeft, run: clearAroundHome },
-  {
-    id: "replanting",
-    title: "replanting the trees I cut",
-    batch: 1,
-    left: treesWaiting,
-    missing: () => {
-      const saplings = Object.keys(bot.registry.itemsByName).filter((n) => n !== "dark_oak_sapling" && (n.endsWith("_sapling") || n === "mangrove_propagule"));
-      return owned(saplings) > 0 ? null : "a sapling";
-    },
-    // (some may lie round the stumps)
-    get: replantWaiting,
-    run: async () => {
-      const { storedInReach, takeItems } = await import("../actions/storage");
-      const kinds = [...new Set((getMemory().stumps ?? []).map((s) => s.sapling))];
-      for (const name of kinds) if (carried([name]) === 0 && storedInReach(name) > 0) await takeItems([{ name, count: 8 }], true);
-      return replantWaiting();
-    },
-  },
 ];
 
 /** Up out of its mine by its stairs, and home from further off. */

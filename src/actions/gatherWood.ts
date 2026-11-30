@@ -10,7 +10,8 @@ import { isCommandCancelled, reportProgress } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
 import { underRock } from "../core/underRock";
 import { currentDimension, recordSighting } from "./perception";
-import { findTrunk, firstDayUnderway, isNaturalTree, rememberFelledTree, stumpsOf, treesToReplant } from "./forestry";
+import { findTrunk, firstDayUnderway, isNaturalTree, pickUpSaplings } from "./forestry";
+import { Bucket, currentTask } from "../core/arbiter";
 import { takeDownScaffolding } from "./scaffolding";
 import pf from "mineflayer-pathfinder";
 import type { Block } from "prismarine-block";
@@ -59,6 +60,7 @@ export async function gatherWood(
   const logsNow = (): number => (only ? bot.inventory.items().filter((i) => i.name === only).reduce((n, i) => n + i.count, 0) : getLogsCount());
   const startingLogs = logsNow(); // the trunk's logs count toward `num`
   await climbDownTree();
+  let lastCutAt = 0;
 
   try {
     let logsCount = logsNow();
@@ -170,7 +172,6 @@ export async function gatherWood(
         for (const log of aTree) unreachable.add(log.position.toString());
         continue;
       }
-      const stumps = stumpsOf(aTree, at);
 
       try {
         if (!(await overGround(() => fellTree(aTree)))) return false;
@@ -178,7 +179,7 @@ export async function gatherWood(
         // before moving on (otherwise it bridges from tree to tree)
         await takeDownScaffolding();
         for (const log of stillUp(aTree)) unreachable.add(log.position.toString()); // not again this time
-        rememberFelledTree(stumps, woodBlock.name); // back for the saplings once the leaves fall
+        lastCutAt = Date.now();
         await overGround(() => pickupNearbyItems(bot));
         const newCount = logsNow();
         failedAttempts = newCount > logsCount ? 0 : failedAttempts + 1;
@@ -193,11 +194,16 @@ export async function gatherWood(
     }
 
     console.log(`Wood gathering complete! Total logs collected: ${logsCount}.`);
-    if (treesToReplant() > 0 && !firstDayUnderway()) bot.chat("Once the leaves fall I'll pick up the saplings and replant the trees.");
     return true;
   } catch (error) {
     console.error("Failed to gather wood:", error);
     return false;
+  } finally {
+    // (on an order it doesn't wait for the last leaves, nor for its things after a death)
+    if (lastCutAt > 0 && !isCommandCancelled() && !firstDayUnderway()) {
+      const own = (currentTask()?.bucket ?? Bucket.Owner) > Bucket.Owner;
+      await pickUpSaplings(lastCutAt, own).catch((error: Error) => console.error(`Picking up saplings failed: ${error.message}`));
+    }
   }
 }
 

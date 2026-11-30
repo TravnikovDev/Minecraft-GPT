@@ -16,6 +16,7 @@ import { liveWorld } from "../skills/world";
 import { forbiddenAt } from "../core/forbidden";
 import { fitForTheMine, myMine } from "../skills/mine";
 import { enoughWheat, farmRipe, myFarms } from "../skills/farm";
+import { plantNearHome, worthPlanting } from "../skills/grove";
 import { isGame, knownAnimals } from "../actions/hunting";
 import { smeltedFrom } from "../skills/techTree";
 import { oreCapped } from "../skills/oreCaps";
@@ -323,18 +324,11 @@ export const GOALS: Goal[] = [
   },
   {
     name: "plantTrees",
-    about: "plant saplings it carries around its base (keeps wood growing)",
+    about: "plant its saplings (those in its chests too) 30 to 80 blocks from its home, so wood keeps growing near",
     args: z.object({}),
-    feasible: () => (bot.inventory?.items().some((i) => i.name.endsWith("_sapling")) ? yes : no("it carries no saplings")),
-    menu: () => (bot.inventory?.items().some((i) => i.name.endsWith("_sapling")) ? "possible (it carries saplings)" : "not now: no saplings"),
-    run: async () => {
-      const { plantSaplings } = await import("../actions/forestry");
-      const home = shelter();
-      const { Vec3 } = await import("vec3");
-      const planted = await plantSaplings(home ? new Vec3(home.x, home.y, home.z) : null, null, 8);
-      const n = [...planted.values()].reduce((a, b) => a + b, 0);
-      return n > 0 ? ok() : fail("not_found", "found nowhere to plant");
-    },
+    feasible: () => (worthPlanting(1) ? yes : no("it has no saplings, or enough of its trees are growing")),
+    menu: () => (worthPlanting(1) ? "possible (it has saplings; it also plants them by itself)" : "not now: no saplings, or enough trees growing"),
+    run: async () => (await plantNearHome()).result,
     describe: () => "planting trees",
   },
   {

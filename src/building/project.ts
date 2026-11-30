@@ -126,6 +126,15 @@ export function protectHouses(): void {
 // This far round a house (and over it) it builds from
 const ROUND_HOUSE = 2;
 
+/** The ground each of its houses here takes up, built or being built, and which it lives in. */
+export function houseGrounds(): Array<{ x: number; z: number; width: number; depth: number; home: boolean }> {
+  const j = job();
+  return [
+    ...(j ? [{ ...j.site, ...sizeOf(j.design), home: false }] : []),
+    ...getPlaces("house").filter((p) => p.dimension === currentDimension()).map((p) => ({ x: p.x, z: p.z, ...sizeOf(p.details?.["design"]), home: p.details?.["home"] === true })),
+  ];
+}
+
 /** True in or right by one of its houses (`round`: this near), built or being built (their lights are in their designs). */
 export function byMyHouse(p: { x: number; y: number; z: number }, round = ROUND_HOUSE): boolean {
   const j = job();

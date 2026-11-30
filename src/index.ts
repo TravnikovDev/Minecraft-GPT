@@ -21,7 +21,6 @@ import { forgetServerGuesses } from "./core/forbidden";
 import { registerDoorOpener } from "./actions/doors";
 import { autoWearArmor } from "./actions/armor";
 import { tidyUpWhileIdle } from "./actions/pickup";
-import { replantWhenIdle } from "./actions/forestry";
 import { cleanUpScaffoldingWhenIdle } from "./actions/scaffolding";
 import "./core/narrator"; // the one chat outbox installs itself on every connection
 import { bot, connect, everyWhileConnected, listen, onBotCreated, onChatSent, onConnectionEnd, onConnectionReady } from "./core/body";
@@ -98,7 +97,6 @@ onConnectionReady((currentBot) => {
   everyWhileConnected(currentBot, 3_000, tidyUpWhileIdle);
 
   // A minute after cutting trees, go back for the saplings and replant them
-  everyWhileConnected(currentBot, 5_000, replantWhenIdle);
 
   // Pillars and bridges it built to get somewhere come down again
   everyWhileConnected(currentBot, 5_000, cleanUpScaffoldingWhenIdle);

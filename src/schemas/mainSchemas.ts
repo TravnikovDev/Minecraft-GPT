@@ -248,10 +248,8 @@ export const MemorySchema = z.object({
   holes: z
     .array(z.object({ dimension: z.string(), cells: z.array(z.object({ x: z.number(), y: z.number(), z: z.number(), fill: z.string().nullable() })).min(1) }))
     .optional(),
-  // Trees it cut and hasn't replanted yet (actions/forestry)
-  stumps: z
-    .array(z.object({ stumps: z.array(z.object({ x: z.number(), y: z.number(), z: z.number() })), sapling: z.string(), at: z.number(), dimension: z.string() }))
-    .optional(),
+  // Trees it planted near its home that still grow or stand (skills/grove)
+  planted: z.array(z.object({ x: z.number(), y: z.number(), z: z.number(), dimension: z.string() })).optional(),
   daySummaries: z.array(z.object({ day: z.number(), text: z.string(), at: z.number().optional() })).optional(),
   // What it has learned, written again by the model once a game week (planner/lessons)
   lessons: z.object({ day: z.number(), items: z.array(z.string()), v: z.number().optional() }).optional(),
