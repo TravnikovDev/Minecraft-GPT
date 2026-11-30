@@ -89,15 +89,16 @@ const HURT_FROM = 4.5;
 // a calm one's may never have been sent
 const ENDERMAN_ANGRY = 17;
 const isAngry = (e: Entity): boolean => (e.metadata as unknown[] | undefined)?.[ENDERMAN_ANGRY] === true;
-// In case that isn't told: hurt twice this close together with one right
-// there, and nothing else about that could have done it
-const TWICE_MS = 4_000;
-const hurtBy = new Map<number, number>();
 
 /** Remembers the neutral mobs right by the bot when it gets hurt: they're the ones attacking. */
 function watchHurts(): void {
   if (watchingHurts) return;
   watchingHurts = true;
+  // The one the server says did it, for sure
+  on("bot:hurtBy", ({ id }) => {
+    const name = bot.entities?.[id]?.name;
+    if (name && isNeutralNow(name, false)) provoked.set(id, Date.now() + PROVOKED_MS);
+  });
   on("bot:damaged", () => {
     if (!bot.entity) return;
     const now = Date.now();
@@ -109,12 +110,7 @@ function watchHurts(): void {
       if (!isNeutralNow(e.name!, false)) continue;
       // A calm enderman just stands there while something else (a zombie, a
       // fall) does the hurting; hitting it would start a fight it mostly loses
-      if (e.name === "enderman" && !isAngry(e)) {
-        const again = now - (hurtBy.get(e.id) ?? 0) < TWICE_MS && !close.some((o) => o !== e && isHostile(o) && o.name !== "enderman");
-        hurtBy.set(e.id, now);
-        if (!again) continue;
-        console.log("Combat: hurt twice by what can only be this enderman, though its data doesn't say it's angry.");
-      }
+      if (e.name === "enderman" && !isAngry(e)) continue;
       provoked.set(e.id, now + PROVOKED_MS);
     }
   });

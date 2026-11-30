@@ -234,6 +234,9 @@ function forwardEvents(currentBot: Bot): void {
     if (lastHealth !== null && health < lastHealth) emit("bot:damaged", { amount: lastHealth - health, health });
     lastHealth = health;
   });
+  listen(currentBot, "entityHurt", (entity: { id: number } | undefined, source: { id: number } | undefined) => {
+    if (entity && source && entity.id === currentBot.entity?.id && source.id !== entity.id) emit("bot:hurtBy", { id: source.id });
+  });
   listen(currentBot, "blockUpdate", (oldBlock: { name: string } | null, newBlock: { name: string; position: any } | null) => {
     if (!newBlock || oldBlock?.name === newBlock.name) return;
     emit("block:changed", {

@@ -616,6 +616,8 @@ export type TakeResult = {
   taken: Map<string, number>;
   missing: string[];
   full: boolean;
+  /** Something that's there didn't all come out (no room for it, or the taking failed). */
+  failed: boolean;
   chestAt: string;
   /** Why it couldn't use the chest at all. */
   problem?: string;
@@ -638,13 +640,14 @@ export async function takeItems(wanted: Wanted[] | null, ownOnly = false, from?:
   let chest = from ?? (holds || ownOnly ? await chooseChest(holds ?? (() => true), ownOnly, except, { ...(holds ? {} : { within: STORE_TRIP }), byOwner }) : await chooseChest());
   if (!chest && !ownOnly && holds) {
     const known = isCommandCancelled() ? undefined : whereItIs((c) => wanted!.some((w) => has(c, w.name)));
-    if (known) return { taken: new Map(), missing: [], full: false, chestAt: at(known), problem: await whyNotTo(known, byOwner) };
+    if (known) return { taken: new Map(), missing: [], full: false, failed: false, chestAt: at(known), problem: await whyNotTo(known, byOwner) };
     chest = await chooseChest();
   }
   if (!chest) return null;
   const taken = new Map<string, number>();
   const missing: string[] = [];
   let full = false;
+  let failed = false;
 
   try {
     await withChest(chest, async (open) => {
@@ -656,7 +659,9 @@ export async function takeItems(wanted: Wanted[] | null, ownOnly = false, from?:
         if (there.length === 0) missing.push(pretty(w.name));
         for (const item of there) {
           if (left <= 0 || full) break;
-          const moved = await withdrawFrom(open, item, Math.min(item.count, left));
+          const want = Math.min(item.count, left);
+          const moved = await withdrawFrom(open, item, want);
+          if (!moved.ok || moved.value < want) failed = true;
           if (moved.ok) {
             taken.set(item.name, (taken.get(item.name) ?? 0) + moved.value);
             left -= moved.value;
@@ -669,9 +674,9 @@ export async function takeItems(wanted: Wanted[] | null, ownOnly = false, from?:
       }
     }, byOwner);
   } catch (error) {
-    return { taken, missing, full, chestAt: at(chest.position), problem: explain(error) };
+    return { taken, missing, full, failed: true, chestAt: at(chest.position), problem: explain(error) };
   }
-  return { taken, missing, full, chestAt: at(chest.position) };
+  return { taken, missing, full, failed, chestAt: at(chest.position) };
 }
 
 /** The nearest chest it knows that holds something (this dimension's first), whoever's it is. */

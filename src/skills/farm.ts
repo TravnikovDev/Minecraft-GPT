@@ -420,9 +420,11 @@ const MOST_WEIGHED = 12;
 /**
  * A plot by its home (owner: a field by the shelter, levelled with dirt,
  * not a flat one far off): the biggest size whose levelling fits its
- * budget, the least work of that size, nearest on a tie.
+ * budget, the least work of that size, nearest on a tie. `clear`: the space
+ * round it can be cleared (else that would go over its mine's way: such a
+ * plot only when there's no other of any size).
  */
-async function findPlot(home: P3): Promise<{ middle: P3; half: number } | null> {
+async function findPlot(home: P3): Promise<{ middle: P3; half: number; clear: boolean } | null> {
   // Water blocks it can see (looked up once each)
   const wetSeen = new Map<string, boolean>();
   const isWater = (x: number, y: number, z: number): boolean => {
@@ -439,6 +441,7 @@ async function findPlot(home: P3): Promise<{ middle: P3; half: number } | null> 
   const mineWay = shelterExitWay();
   let checked = 0;
   let cheapest: number | null = null;
+  let byMineWay: { middle: P3; half: number; clear: boolean } | null = null;
   for (const half of FIELD_HALVES) {
     // (both fences and the clear space between them)
     const onField = (p: P3): boolean => fields.some((f) => Math.max(Math.abs(p.x - f.x), Math.abs(p.z - f.z)) <= f.reserve + half + 2 + SPACE);
@@ -469,13 +472,15 @@ async function findPlot(home: P3): Promise<{ middle: P3; half: number } | null> 
     // (of the best few, the one with the least to clear round it too)
     fits.sort((a, b) => b.wet - a.wet || a.cost - b.cost);
     const free = fits.filter((f) => !overMineWay(f.middle, half, mineWay));
+    if (!byMineWay && fits[0]) byMineWay = { middle: fits[0].middle, half, clear: false };
     const few = free.slice(0, MOST_WEIGHED).filter((f) => f.wet === free[0]!.wet).map((f) => ({ ...f, cost: f.cost + spaceCost(f.middle, half) }));
     const best = few.sort((a, b) => a.cost - b.cost)[0];
     if (best) {
       if (best.wet > 0) console.log(`Farm: a spot by water at ${best.middle.x}, ${best.middle.z}: ${best.wet} of its ${(2 * half + 1) ** 2 - 1} cells kept moist by it.`);
-      return { middle: best.middle, half };
+      return { middle: best.middle, half, clear: true };
     }
   }
+  if (byMineWay) return byMineWay;
   // Why not, for the log
   console.log(`Farm: no spot by home: ${checked} checked, ${cheapest === null ? "none levellable (hills, trunks, a roof or kept ground)" : `the cheapest needs ${cheapest} blocks moved`}.`);
   return null;
@@ -663,7 +668,7 @@ export async function makeFarm(): Promise<ActionResult> {
   // A flat surface first, the whole ground kept for it and its fence's ring
   // (owner: flat with dirt, then the field on it, the fence on it too)
   await levelPlot(middle, reserve);
-  await addPlace({ kind: "farm", name: n === 1 ? "my farm" : `my farm ${n}`, x: middle.x, y: middle.y, z: middle.z, details: { seed, half, reserve, space: "wanted" } });
+  await addPlace({ kind: "farm", name: n === 1 ? "my farm" : `my farm ${n}`, x: middle.x, y: middle.y, z: middle.z, details: { seed, half, reserve, ...(plot.clear ? { space: "wanted" } : {}) } });
   protectFields();
   await seedsOnHand(seed, (2 * half + 1) ** 2 - 1);
   const sown = await sowPlot(middle, seed, half);
@@ -723,17 +728,20 @@ async function clearRoundField(field: Field, ms: number): Promise<void> {
   const beside = new pf.goals.GoalNear(field.x, field.y + 1, field.z, field.reserve + 3);
   const did = await makeSpace(box, goOn, async () => (await fieldWalk(beside)).ok, "field", 0, (p) => inBox(box, p));
   // Done, or as far as it can be: the rest doesn't go
-  if (!did || isCommandCancelled() || (did.left > 0 && did.moved > 0)) return;
-  // (short of blocks to fill with: those may come; hurt, or attacked at night: another time)
-  if (did.left > 0 && (did.short || !workingTime() || (bot.health ?? 0) < ENOUGH_HEALTH)) return;
+  // (hurt, stopped, or attacked at night: another time; so too with some of it out of sight)
+  const timeUp = Date.now() >= until;
+  if (isCommandCancelled() || !workingTime() || (bot.health ?? 0) < ENOUGH_HEALTH || (!did && !timeUp)) return;
+  const left = did?.left ?? 1;
+  // (short of blocks to fill with: those may come)
+  if (did && left > 0 && (did.moved > 0 || did.short)) return;
   const details = { seed: field.seed, half: field.half, reserve: field.reserve };
   const place = { kind: "farm" as const, name: field.name, x: field.x, y: field.y, z: field.z };
   // All its time, and nothing moved: a few times, then it's as far as it goes
   const tries = (field.spaceTries ?? 0) + 1;
-  if (did.left > 0 && Date.now() >= until && tries < CLEAR_TRIES) return void (await addPlace({ ...place, details: { ...details, space: "wanted", spaceTries: tries } }));
+  if (left > 0 && timeUp && tries < CLEAR_TRIES) return void (await addPlace({ ...place, details: { ...details, space: "wanted", spaceTries: tries } }));
   await addPlace({ ...place, details: { ...details, space: "made" } });
   protectFields();
-  console.log(`Farm: ${SPACE} clear blocks round ${field.name}${did.left > 0 ? ` (${did.left} wouldn't go)` : ""}.`);
+  console.log(`Farm: ${SPACE} clear blocks round ${field.name}${left > 0 ? " (as far as it goes)" : ""}.`);
 }
 
 /** The field's middle dug out and its water poured in (from a water bucket it carries). True when there's water. */

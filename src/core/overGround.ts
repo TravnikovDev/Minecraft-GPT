@@ -69,7 +69,8 @@ export function isCutOff(): boolean {
   // with blocks for the night is one, and opening it lets mobs in)
   if (!feet || inOwnPassage(feet) || Date.now() < restUntil && restAt !== null && near(feet, restAt, REST_NEAR)) return false;
   const digs = (bot.pathfinder?.movements?.digCost ?? 1) < NO_DIGGING && onlyHeldBy(soft);
-  const cut = digs && ledge === null && typeof bot.blockAt === "function" && /overworld$/.test(String(bot.game?.dimension ?? "")) && isUpTop(feet) && cutOff(feet);
+  if (!digs || ledge !== null || typeof bot.blockAt !== "function" || !/overworld$/.test(String(bot.game?.dimension ?? "")) || !isUpTop(feet)) return false;
+  const cut = cutOff(feet);
   if (!cut) rest(feet, REST_FREE_MS);
   return cut;
 }

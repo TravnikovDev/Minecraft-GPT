@@ -20,6 +20,7 @@ import { catalog } from "../../core/catalog";
 import { currentSignal, isCommandCancelled } from "../../core/commandContext";
 import { daylight, workingTime } from "../../core/daylight";
 import { forbiddenAt } from "../../core/forbidden";
+import { loadChests } from "../../core/session";
 import { isProtected } from "../../core/movements";
 import { chatter, report } from "../../core/narrator";
 import { overGround } from "../../core/overGround";
@@ -321,7 +322,9 @@ async function pack(): Promise<ActionResult> {
   const put = [...all].map(([name, n]) => ({ name, count: n - (keep.get(name) ?? 0) })).filter((w) => w.count > 0);
   const left = { ...trip().left };
   for (const w of put) if (isGear(w.name)) left[w.name] = (left[w.name] ?? 0) + w.count;
-  const chests = [...(trip().chests ?? []), ...myChestsHere().map(({ x, y, z }) => ({ x, y, z }))];
+  // (both halves of a double one: what's in it may be in either, with the other gone)
+  const halves = new Map(loadChests().map((c) => [`${c.x},${c.y},${c.z}`, c.half]));
+  const chests = [...(trip().chests ?? []), ...myChestsHere().flatMap(({ x, y, z }) => [{ x, y, z }, ...(halves.get(`${x},${y},${z}`) ? [halves.get(`${x},${y},${z}`)!] : [])])].map(({ x, y, z }) => ({ x, y, z }));
   if (chests.length === 0) return fail("not_found", "I have no chest of my own here");
   await noteTrip({ left, chests: chests.filter((c, i) => chests.findIndex((d) => d.x === c.x && d.y === c.y && d.z === c.z) === i) });
   await putInMine(put);
@@ -393,7 +396,7 @@ async function takeGearBack(): Promise<boolean> {
       }
       if (!/chest$|barrel$/.test(block.name)) continue; // gone
       const got = await takeItems(want, false, block);
-      if (!got || got.problem || got.full) allSeen = false;
+      if (!got || got.problem || got.full || got.failed) allSeen = false;
       const left = { ...trip().left };
       for (const [name, n] of got?.taken ?? []) {
         if (left[name] === undefined) continue;

@@ -508,7 +508,7 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] "Building: ground for up to N by N; <biome>, near ..." names the biome it stands in and the ones round it; sand and clay count only within 64 blocks, and looking for them never freezes it
 - [ ] A row drawn longer than its width: the ground is levelled for it too
 - [ ] Ore in a stair step's floor: the hole is filled before it goes after what dropped. Standing in a hole in a step, it gets up on a block first, and its mining goes on
-- [ ] An enderman that's after it (its data says so, or it's hurt twice with nothing else near) is fought at any health, with any weapon; a calm one near another mob, or a fall, is left alone; one that's out of sight or teleported is waited for 2.5 seconds before it works on. The end of a fight says why ("all clear (the enderman is gone)")
+- [ ] An enderman that's after it (the server says it did the hit, or its data says it's angry) is fought at any health, with any weapon; a calm one near another mob, or a fall, is left alone; one that's out of sight or teleported is waited for 2.5 seconds before it works on. The end of a fight says why ("all clear (the enderman is gone)")
 - [ ] At night a hit from a phantom (or a slime, a ghast) sends it home like any other mob's
 - [ ] Under 10 health while it builds: "I'm stopping the building and going home to heal", at the hit itself; it eats up to 16 health and builds on
 - [ ] Eating ends once the food is gone (6 seconds at most); one that didn't work is tried again after its real inventory has come from the server ("Eating bread: not eaten after 6.0 s (try 1 of 2), ... in hand")
