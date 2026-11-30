@@ -26,7 +26,7 @@ import { bridgeLeft, buildBridge } from "./bridge";
 import { foodPoints, shelter, TIER, toolTier } from "./capabilities";
 import { clearAroundHome, treeLogsLeft } from "./clearing";
 import { dimensionNow } from "./endgame/state";
-import { breakGrass, FIELDS_WANTED, makeFarm, myFarms, nextFieldShort, tendFarm } from "./farm";
+import { breakGrass, farmedEnough, FIELDS_WANTED, makeFarm, myFarms, nextFieldShort, tendFarm } from "./farm";
 import { darkSpots, lightUpHome } from "./lighting";
 import { fitForTheMine } from "./mine";
 import { owned, reachedAt, REINFORCE_COAL, STARVING_FOOD, tier1Reached } from "./milestones";
@@ -213,8 +213,8 @@ export const CHORES: Chore[] = [
     id: "more_fields",
     title: "another field",
     batch: 1,
-    // (its first field isn't a chore)
-    left: () => (myFarms().length === 0 ? 0 : FIELDS_WANTED - myFarms().length),
+    // (its first field isn't a chore, and none is made with all the bread and wheat it keeps)
+    left: () => (myFarms().length === 0 || farmedEnough() ? 0 : FIELDS_WANTED - myFarms().length),
     missing: () => {
       const { bare, seeds, want } = nextFieldShort((n) => owned([n]));
       if (bare > 0) return `my fields sown all over (${bare} spots are bare)`;
