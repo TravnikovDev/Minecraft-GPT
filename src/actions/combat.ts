@@ -85,7 +85,10 @@ const HEAD = 5;
 export const isCaptain = (e: Entity): boolean =>
   ILLAGER.test(e.name ?? "") && ((e.equipment as Array<{ name?: string } | null | undefined> | undefined)?.[HEAD]?.name ?? "").endsWith("_banner");
 
-// Neutral mobs (and captains) that hurt the bot lately (id -> until when): those it fights back
+/** True for one of a pillager patrol, its captain too: left alone, and only hit back (see patrolReflex). */
+export const isPatrol = (e: Entity): boolean => e.name === "pillager" || isCaptain(e);
+
+// Neutral mobs (and patrols) that hurt the bot lately (id -> until when): those it fights back
 const provoked = new Map<number, number>();
 const PROVOKED_MS = 15_000;
 let watchingHurts = false;
@@ -105,7 +108,7 @@ function watchHurts(): void {
   // The one the server says did it, for sure
   on("bot:hurtBy", ({ id }) => {
     const by = bot.entities?.[id];
-    if (by?.name && (isNeutralNow(by.name, false) || isCaptain(by))) provoked.set(id, Date.now() + PROVOKED_MS);
+    if (by?.name && (isNeutralNow(by.name, false) || isPatrol(by))) provoked.set(id, Date.now() + PROVOKED_MS);
   });
   on("bot:damaged", () => {
     if (!bot.entity) return;
@@ -136,7 +139,8 @@ export function mayAttackFirst(name: string, night: boolean, provokedNow: boolea
 }
 
 // Get entities sorted by priority (threat level and distance)
-export function getPriorityTargets(range = 16): Entity[] {
+// (`patrols`: those it leaves alone too)
+export function getPriorityTargets(range = 16, { patrols = false } = {}): Entity[] {
   watchHurts();
   const night = mobsOut();
   const dark = inTheDark();
@@ -152,8 +156,8 @@ export function getPriorityTargets(range = 16): Entity[] {
       // it: not a target (owner: in its mine, never mind zombies behind the walls)
       mobCanReachMe(entity) &&
       mayAttackFirst(entity.name ?? "", night, (provoked.get(entity.id) ?? 0) > now, dark) &&
-      // A captain is only hit back
-      (!isCaptain(entity) || (provoked.get(entity.id) ?? 0) > now)
+      // A patrol is only hit back
+      (patrols || !isPatrol(entity) || (provoked.get(entity.id) ?? 0) > now)
   );
 
   // Sort by threat level (high to low) and then by distance (close to far)

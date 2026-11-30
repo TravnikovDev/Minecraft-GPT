@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { bot } from "../core/body";
 import { Entity } from "prismarine-entity";
-import { attackEntity, getPriorityTargets } from "../actions/combat";
+import { attackEntity, getPriorityTargets, isCaptain } from "../actions/combat";
 
 export const description = `The user asks the bot to attack the nearest mob of a given type. The bot will search for the
 nearest mob of the given type and attack it using intelligent tactics. Example: "Attack the nearest zombie.", "Please hit the nearest creeper.", "Attack the closest hostile mob."`;
@@ -54,7 +54,8 @@ export async function execute(args: any) {
     targetMob = entities[0];
   } else {
     // No specific mob type, attack nearest hostile
-    const hostiles = getPriorityTargets(range);
+    // (an order: a patrol's pillagers too, but never its captain)
+    const hostiles = getPriorityTargets(range, { patrols: true }).filter((e) => !isCaptain(e));
     
     if (hostiles.length > 0) {
       targetMob = hostiles[0];

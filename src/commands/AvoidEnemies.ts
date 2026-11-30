@@ -113,7 +113,7 @@ export async function execute(args: any) {
       );
     } else {
       // Get all hostile mobs
-      threateningMobs = getPriorityTargets(distance);
+      threateningMobs = getPriorityTargets(distance, { patrols: true });
     }
     
     // If no threatening mobs and not duration-based, we can stop
