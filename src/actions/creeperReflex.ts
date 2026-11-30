@@ -19,6 +19,7 @@ import { isDrowningReflexActive } from "./drowningReflex";
 import { isLavaReflexActive } from "./lavaReflex";
 import { mobsOut } from "../core/daylight";
 import { mobCanReachMe } from "./airReach";
+import { downOrWet, edgeToward } from "./edges";
 
 const CHECK_MS = 150;
 const DAY_RADIUS = 9;
@@ -202,6 +203,8 @@ async function tick(): Promise<void> {
     if (d > range) return false;
     // In the rock or a cave shut off from it: left be (hissing, it counts: a blast goes through walls)
     if (!isFusing(e) && !mobCanReachMe(e)) return false;
+    // Down in a ravine, or in the water: it never goes down there to it
+    if (!isFusing(e) && downOrWet(e)) return false;
     const visible = canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, 0.85, 0), d + 1);
     // Left be: unless it's hissing, or in sight and either near or nearer
     // than when it was left (it came round the wall). Behind a wall, however
@@ -287,7 +290,9 @@ async function tick(): Promise<void> {
     } else if (distance < HIT_RANGE + 1.5) {
       setOnly({}); // let it come into reach
     } else {
-      setOnly({ forward: true }); // close in at walking speed (easy to stop)
+      // Close in at walking speed (easy to stop), never over an edge or into
+      // water: these keys follow no path. There, it waits for it
+      setOnly(edgeToward(creeper.position) ? {} : { forward: true });
     }
   } catch (error) {
     console.error("Creeper reflex error:", error);

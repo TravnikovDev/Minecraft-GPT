@@ -17,6 +17,7 @@ import { on } from "../core/events";
 import { fighting, pathing, takeOverBody } from "../core/plugins";
 import { areReflexesMuted, asReflex, registerReflexStopper, setReflexActive } from "../core/reflexes";
 import { bestMeleeWeapon, getPriorityTargets } from "./combat";
+import { downOrWet } from "./edges";
 import { canSeePoint, type SightWorld } from "./sight";
 import { isSheltered } from "../core/sheltered";
 import { isCreeperReflexActive } from "./creeperReflex";
@@ -72,7 +73,7 @@ let counted: number | null = null; // the mob last counted as gone
 
 /** True for an archer (or a fast mob) close enough to fight rather than run from (not one it gave up on reaching). */
 function chargeArcher(e: Entity | null): boolean {
-  if (!e || (ignored.get(e.id) ?? 0) > Date.now()) return false;
+  if (!e || (ignored.get(e.id) ?? 0) > Date.now() || downOrWet(e)) return false;
   if (isFast(e)) return distanceTo(e) <= FAST_CHARGE;
   return ARCHERS.has(e.name ?? "") && distanceTo(e) <= ARCHER_CHARGE;
 }
@@ -94,7 +95,7 @@ const ignored = new Map<number, number>();
 let startedAt = 0;
 // This fight so far, for the log: how many swings, and mobs gone (killed, most likely)
 let fought = { since: 0, swings: 0, gone: 0 };
-const howItWent = (): string => `${fought.swings} swings in ${Math.round((Date.now() - fought.since) / 1000)} s, ${fought.gone} gone`;
+const howItWent = (): string => fought.since === 0 ? "no fight yet" : `${fought.swings} swings in ${Math.round((Date.now() - fought.since) / 1000)} s, ${fought.gone} gone`;
 let lostAt: number | null = null; // since when the mob it fights is out of sight or too far off
 let unsubscribe: (() => void) | null = null;
 
@@ -125,6 +126,11 @@ let lastSwatAt = 0;
  * in the room with it.
  */
 function canFight(e: Entity): boolean {
+  return canGetAt(e) && !downOrWet(e);
+}
+
+/** The same, wherever it stands: an archer down in a ravine still shoots. */
+function canGetAt(e: Entity): boolean {
   const d = distanceTo(e);
   if (d <= MELEE_RANGE) return true;
   if (isSheltered()) return false;
@@ -222,14 +228,14 @@ function stopRetreat(reason: string): void {
 
 /** An archer within ARCHER_RANGE that can see it (so it's the one shooting), ignored ones too. */
 function nearestArcher(): Entity | null {
-  return getPriorityTargets(ARCHER_RANGE).find((e) => isAlive(e) && ARCHERS.has(e.name ?? "") && canFight(e)) ?? null;
+  return getPriorityTargets(ARCHER_RANGE).find((e) => isAlive(e) && ARCHERS.has(e.name ?? "") && canGetAt(e)) ?? null;
 }
 
 /** The nearest hostile mob within `range` (ignored ones too: they still hurt). */
 function nearestThreat(range: number): Entity | null {
   // Running from a flyer is no use: it follows; going on (inside) is
   // Shut in, there's nowhere better to be: no running out into the night
-  return getPriorityTargets(range).find((e) => isAlive(e) && !FLYING.has(e.name ?? "") && canFight(e)) ?? null;
+  return getPriorityTargets(range).find((e) => isAlive(e) && !FLYING.has(e.name ?? "") && canGetAt(e)) ?? null;
 }
 
 function tick(): void {
@@ -297,7 +303,7 @@ function tick(): void {
   }
   if (target) {
     // Gone behind a wall or ground (or it's shut in and the mob is outside): let it be
-    const over = !isAlive(target) ? "gone" : distanceTo(target) > GIVE_UP_RANGE ? "far off" : !canFight(target) ? "out of sight" : null;
+    const over = !isAlive(target) ? "gone" : distanceTo(target) > GIVE_UP_RANGE ? "far off" : downOrWet(target) ? "down there or in the water" : !canFight(target) ? "out of sight" : null;
     if (Date.now() - startedAt > MAX_FIGHT_MS) {
       ignored.set(target.id, Date.now() + IGNORE_MS);
       finish(`gave up on ${target.name} (couldn't finish it)`);
@@ -373,7 +379,7 @@ export function registerCombatReflex(): void {
       // hurt or gave up on reaching it (it stood and took arrows till it died)
       const archer = nearestArcher();
       if (!archer) return;
-      const unreachable = (ignored.get(archer.id) ?? 0) > Date.now();
+      const unreachable = (ignored.get(archer.id) ?? 0) > Date.now() || downOrWet(archer);
       // Healthy, or hurt but it's close: at it; hurt and it's far, or out of reach: away
       if (!unreachable && (bot.health > RETREAT_HEALTH || chargeArcher(archer))) engage(archer);
       else retreat(archer);

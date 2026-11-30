@@ -533,3 +533,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A baby zombie (husk, drowned...) is fought like a spider, never run from close by. Caught by any mob while it ran, it fights on for 6 seconds before it may run again
 - [ ] A fight's end and each retreat say how it went ("5 swings in 4 s, 1 gone"); "the attack timer was stuck" when mineflayer-pvp had stopped swinging, and it swings again
 - [ ] Restarted in a night it was attacked in: it stays in (its shelter, its house or its mine) for the rest of that night
+- [ ] A creeper, zombie or drowned down in a ravine or in water (the bot on land, more than 3 blocks above it, or it in the water): it isn't gone after; one right by it is still fought, an archer down there is backed off from. Closing in on a creeper, it stops at an edge (a drop over 2 blocks, water, lava)
