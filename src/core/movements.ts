@@ -177,6 +177,21 @@ export async function placingOnly<T>(may: (p: { x: number; y: number; z: number 
   }
 }
 
+// Where walks may go now, by who says so (none: as ever)
+type StepRule = (block: { position: { x: number; y: number; z: number }; skyLight?: number }) => boolean;
+const stepRules = new Map<string, StepRule>();
+
+/** Its walks only go where `rule` allows from now on; null: no longer. */
+export function setStepRule(name: string, rule: StepRule | null): void {
+  if (rule) stepRules.set(name, rule);
+  else stepRules.delete(name);
+}
+function outOfBounds(block: { position?: { x: number; y: number; z: number }; skyLight?: number }): number {
+  if (stepRules.size === 0 || !block.position) return 0;
+  for (const rule of stepRules.values()) if (!rule(block as Parameters<StepRule>[0])) return 10_000;
+  return 0;
+}
+
 // Walks of work that is digging its way (collecting blocks, to someone under ground)
 let digging = 0;
 
@@ -467,7 +482,7 @@ export function safeMovements(bot: Bot): pf.Movements {
   // plan, every block round it walled some tunnel and it had no move at all)
   const mineShell = (block: { position?: { x: number; y: number; z: number }; name?: string }): number =>
     block.position && gathering === 0 && !walledIn() && wallsMine(block.position) ? 10_000 : 0;
-  moves.exclusionAreasStep = [stuckStep, submergedStep(bot)] as unknown as typeof moves.exclusionAreasStep;
+  moves.exclusionAreasStep = [stuckStep, submergedStep(bot), outOfBounds] as unknown as typeof moves.exclusionAreasStep;
   // Never a block with water or lava behind it (owner: its own way dug
   // through a flooded dripstone cave let the water in, and it nearly drowned)
   const look = (x: number, y: number, z: number): string | null => bot.blockAt(new Vec3(x, y, z))?.name ?? null;

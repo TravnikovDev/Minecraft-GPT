@@ -15,6 +15,7 @@ import { bot, onConnectionEnd } from "../core/body";
 import { report } from "../core/narrator";
 import { equipItem, hitEntity, lookAt } from "../core/primitives";
 import { on } from "../core/events";
+import { keepOutside } from "../core/overGround";
 import { fighting, pathing, takeOverBody } from "../core/plugins";
 import { areReflexesMuted, asReflex, registerReflexStopper, setReflexActive } from "../core/reflexes";
 import { bestMeleeWeapon, getPriorityTargets } from "./combat";
@@ -107,6 +108,7 @@ let fought = { since: 0, swings: 0, gone: 0 };
 const howItWent = (): string => fought.since === 0 ? "no fight yet" : `${fought.swings} swings in ${Math.round((Date.now() - fought.since) / 1000)} s, ${fought.gone} gone`;
 let lostAt: number | null = null; // since when the mob it fights is out of sight or too far off
 let unsubscribe: (() => void) | null = null;
+let unsubscribeHits: (() => void) | null = null;
 
 /** True while the bot is fighting off a mob (other code should wait). */
 export function isCombatReflexActive(): boolean {
@@ -128,11 +130,19 @@ const SWAT_RANGE = 3.2;
 const SWAT_COOLDOWN_MS = 650;
 let lastSwatAt = 0;
 
+// This close nothing fits in between (a mob under the floor or behind a wall is further off)
+const TOUCHING = 1.5;
+// What hit it lately (id -> until when), seen or not
+const hitBy = new Map<number, number>();
+const HIT_BY_MS = 3_000;
+
 /**
- * A mob it could fight from here: within reach, or in plain sight. Through
- * ground or walls it's no reason to go anywhere (it dug out of its shelter to
- * fight a phantom 5 blocks of earth away). Shut in its shelter: only what is
- * in the room with it.
+ * A mob it could fight from here: in plain sight, right against it, or one
+ * in reach that just hit it. Through ground or walls it's no reason to go
+ * anywhere (it dug out of its shelter to fight a phantom 5 blocks of earth
+ * away), and in reach it's none either: mobs need to see it to hit it, and
+ * going after one under the ground takes it down into its cave. Shut in its
+ * shelter: only what is in the room with it.
  */
 function canFight(e: Entity): boolean {
   return canGetAt(e) && !downOrWet(e);
@@ -141,10 +151,13 @@ function canFight(e: Entity): boolean {
 /** The same, wherever it stands: an archer down in a ravine still shoots. */
 function canGetAt(e: Entity): boolean {
   const d = distanceTo(e);
-  if (d <= MELEE_RANGE) return true;
-  if (isSheltered()) return false;
+  if (d <= TOUCHING || (d <= MELEE_RANGE && (hitBy.get(e.id) ?? 0) > Date.now())) return true;
+  if (isSheltered() && d > MELEE_RANGE) return false;
   const eyes = bot.entity.position.offset(0, 1.62, 0);
-  return canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, (e.height ?? 1.8) / 2, 0), d + 1);
+  const height = e.height ?? 1.8;
+  // Up close any of it will do (over a step, round a corner)
+  const parts = d <= MELEE_RANGE ? [height / 2, height * 0.9, 0.2] : [height / 2];
+  return parts.some((up) => canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, up, 0), d + 2));
 }
 
 /** The mob to fight within range, or null (never a flying one: those get swatted). */
@@ -210,6 +223,7 @@ function retreat(threat: Entity): void {
     setReflexActive("combat", true);
     takeOverBody();
   }
+  if (!fleeing) keepOutside("running", true); // not into a cave: there are more of them in there
   const followed = ranFrom !== null && !pathing.isMoving() && Date.now() - ranFrom.when >= RUN_ON_MS && threat.position.distanceTo(ranFrom.at) >= 1;
   if (fleeing?.id !== threat.id || followed) {
     ranFrom = { at: threat.position.clone(), when: Date.now() };
@@ -230,6 +244,7 @@ function retreat(threat: Entity): void {
 function stopRetreat(reason: string): void {
   if (!fleeing) return;
   fleeing = null;
+  keepOutside("running", false);
   pathing.setReflexGoal(null);
   setReflexActive("combat", false);
   pathing.resumeAfterReflex();
@@ -318,7 +333,7 @@ function tick(): void {
   }
   if (target) {
     // Gone behind a wall or ground (or it's shut in and the mob is outside): let it be
-    const over = !isAlive(target) ? "gone" : distanceTo(target) > GIVE_UP_RANGE ? "far off" : downOrWet(target) ? "down there or in the water" : !canFight(target) ? "out of sight" : null;
+    const over = !isAlive(target) ? "gone" : distanceTo(target) > GIVE_UP_RANGE ? "far off" : downOrWet(target) ? "down there, in the water or in a cave" : !canFight(target) ? "out of sight" : null;
     if (Date.now() - startedAt > MAX_FIGHT_MS) {
       ignored.set(target.id, Date.now() + IGNORE_MS);
       finish(`gave up on ${target.name} (couldn't finish it)`);
@@ -379,6 +394,8 @@ export function registerCombatReflex(): void {
   onConnectionEnd(bot, () => clearInterval(timer));
   bot.on("physicsTick", () => asReflex("combat", watchFlyers));
   fleeing = null;
+  keepOutside("running", false);
+  hitBy.clear();
   standUntil = 0;
   // (mineflayer-pvp's event, not in mineflayer's event types)
   bot.on("attackedTarget" as never, (() => void fought.swings++) as never);
@@ -394,6 +411,8 @@ export function registerCombatReflex(): void {
   });
 
   // Hit back when hurt, even by a mob that isn't in melee range yet (skeletons)
+  unsubscribeHits?.();
+  unsubscribeHits = on("bot:hurtBy", ({ id }) => void hitBy.set(id, Date.now() + HIT_BY_MS));
   unsubscribe?.();
   unsubscribe = on("bot:damaged", () =>
     asReflex("combat", () => {

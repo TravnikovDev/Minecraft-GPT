@@ -36,20 +36,21 @@ import { shelter, TIER, toolTier } from "./capabilities";
 import { count, dimensionNow } from "./endgame/state";
 import { TOOLS } from "./gearUp";
 import { oreCapped } from "./oreCaps";
-import { carriedItems, flat, gained, OVER_HOME, searchForOre, stopsRound } from "./oreSpots";
+import { carriedItems, flat, gained, OVER_HOME, outside, searchForOre, stopsRound } from "./oreSpots";
 import { boatAlong, CLIMB, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, MEALS, myChestsHere, putInMine, takeGearBack, wearIron } from "./tripGear";
 import { liveWorld, SOURCES } from "./world";
 
 // What a block of each is worth to it: the best come first
 const WORTH: Record<string, number> = { diamond: 40, emerald: 15, gold: 8, iron: 5, lapis: 2, redstone: 2, copper: 1, coal: 1 };
-// What each is owned as, and how much of it is enough (none said: no limit)
+// What each is owned as, and how much of it is enough (none said: no limit;
+// coal shows all along the way, so it's taken however much there is)
 const OWNED_AS: Record<string, string[]> = {
   iron: ["raw_iron", "iron_ingot"],
   coal: ["coal", "charcoal"],
   lapis: ["lapis_lazuli"],
   redstone: ["redstone"],
 };
-export const ENOUGH: Record<string, number> = { iron: 256, coal: 256, lapis: 64, redstone: 64 };
+export const ENOUGH: Record<string, number> = { iron: 256, lapis: 64, redstone: 64 };
 // Under this much of either, it sets out
 const SHORT_OF: Record<string, number> = { iron: 64, coal: 128 };
 // Short of iron, a trip that brings less than this was a poor one: some
@@ -275,7 +276,7 @@ async function look(ring: number): Promise<boolean> {
   const stops = stopsRound(home, RINGS[ring]!, { x: home.x + RINGS[ring]!, z: home.z });
   let at = (trip().stop ?? 0) % stops.length;
   let round = false; // been all the way round
-  await overGround(() =>
+  await overGround(() => outside(() =>
     searchForOre({
       name: "Ore trip",
       worth,
@@ -293,7 +294,7 @@ async function look(ring: number): Promise<boolean> {
       climb: CLIMB_UP,
       highest: home.y + OVER_HOME,
     })
-  );
+  ));
   return fit();
 }
 
@@ -311,7 +312,7 @@ async function comeBack(seenAll: boolean, ring: number): Promise<void> {
     await sleep(2_000);
   }
   if (isCommandCancelled()) return;
-  if (home && flat(home, here()) > LEG) await overGround(() => travelToResult(() => ({ x: home.x, y: home.y, z: home.z }), { range: 6 }));
+  if (home && flat(home, here()) > LEG) await overGround(() => outside(() => travelToResult(() => ({ x: home.x, y: home.y, z: home.z }), { range: 6 })));
   if (isCommandCancelled()) return;
   const { enterShelter } = await import("../actions/building");
   const inside = await enterShelter();
