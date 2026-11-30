@@ -83,7 +83,12 @@ export function spaceWork(h: Box, look: (p: P3) => Seen): SpaceWork {
 
 const OPEN = /^((cave_|void_)?air|short_grass|grass|tall_grass|fern|large_fern|dead_bush|vine|snow|torch|wall_torch|dandelion|poppy|blue_orchid|allium|azure_bluet|[a-z]+_tulip|oxeye_daisy|cornflower|lily_of_the_valley)$/;
 
-function seenAt(p: P3): Seen {
+// What low places are filled with: under the floor's level it's ground like
+// any other, or a column it didn't finish would look built, and stay low
+const STONE = ["cobblestone", "cobbled_deepslate"];
+
+/** What's there, for a house whose floor is at `floor`. */
+const seenFrom = (floor: number) => (p: P3): Seen => {
   const at = new Vec3(p.x, p.y, p.z);
   const b = knownBlock(at);
   if (!b) return null;
@@ -91,8 +96,9 @@ function seenAt(p: P3): Seen {
   if (/^(water|lava|bubble_column)$/.test(b.name)) return "liquid";
   if (isProtected(p) || forbiddenAt(at)) return "built";
   if (/_(log|leaves)$/.test(b.name)) return "tree";
+  if (p.y < floor && STONE.includes(b.name)) return "ground";
   return isOwnScaffold(at) || (isNatural(b.name) && b.boundingBox === "block") ? "ground" : "built";
-}
+};
 
 /** Level by level, each on to its nearest. */
 function inOrder(cells: P3[]): P3[] {
@@ -111,7 +117,6 @@ function inOrder(cells: P3[]): P3[] {
 
 // Its drops are picked up this often
 const PICK_UP_EVERY = 24;
-const STONE = ["cobblestone", "cobbled_deepslate"];
 // Slots it wants free to begin with, and the most it fetches of one thing
 const ROOMY = 16;
 const MOST_FETCHED = 384;
@@ -147,6 +152,7 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
     if (!goOn()) return null;
   }
   if (!(await toSite())) return null;
+  const seenAt = seenFrom(h.y);
   const first = spaceWork(h, seenAt);
   if (first.unseen) {
     console.log("Space: some of the ground round the house is out of sight.");
