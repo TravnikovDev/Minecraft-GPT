@@ -39,6 +39,8 @@ const NO_DIGGING = 100;
 
 const soft = (p: P): boolean => {
   if (ledge && near(p, ledge, OFF_A_LEDGE)) return true;
+  const hole = holeItIsIn();
+  if (hole && near(p, hole, OUT_OF_A_HOLE)) return true;
   const at = new Vec3(p.x, p.y, p.z);
   return mayBreakOverGround(bot.blockAt(at)?.name ?? "", isOwnScaffold(at));
 };
@@ -101,6 +103,24 @@ export const overGround = <T>(fn: () => Promise<T>): Promise<T> => diggingOnly(s
 
 // How far round it the blocks may go when it's in a hole
 const OUT_OF_A_HOLE = 5;
+// Where it's in a hole, or null; worked out once for where it stands
+let holeNow: { at: string; when: number; hole: Vec3 | null } | null = null;
+/**
+ * Its feet, in a hole it can't walk out of: an open one, or one that goes in
+ * under rock (ore mined out of a hillside from above), where it's shut in
+ * and no longer counts as up on the ground. Not in what it built or keeps.
+ */
+function holeItIsIn(): Vec3 | null {
+  const p = bot?.entity?.position;
+  if (!p || typeof bot.blockAt !== "function" || !/overworld$/.test(String(bot.game?.dimension ?? ""))) return null;
+  const feet = p.offset(0, 0.5, 0).floored();
+  const at = cellKey(feet);
+  if (!holeNow || holeNow.at !== at || Date.now() - holeNow.when > KEPT_MS) {
+    const own = inOwnPassage(feet) || protectedBy(feet) !== null || protectedBy(feet.offset(0, -1, 0)) !== null;
+    holeNow = { at, when: Date.now(), hole: !own && (inAHole(feet) || (underRock(feet, builtOver) && shutUnderground(feet))) ? feet : null };
+  }
+  return holeNow.hole;
+}
 // The roofs of what it built aren't rock over it
 const builtOver = (c: Vec3): Look => (protectedBy(c) !== null && protectedBy(c) !== "mine" ? null : bot.blockAt(c));
 

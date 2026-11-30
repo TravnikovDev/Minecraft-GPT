@@ -1,11 +1,11 @@
 // Path: src/actions/dropWay.ts
-// The way to a drop in a small hole down in its mine: what's left where ore
-// was, in a tunnel's wall or under its floor. The game only hands over what's
-// within about a block of it, and no more than half a block under its feet,
-// so for a drop lower down it has to get down there itself. Such a hole is
-// often 1 high, where it doesn't fit, and what's round it is its mine's walls,
-// which no walk breaks: a walk there searched all of its mine and found
-// nothing.
+// The way to a drop in a small hole: what's left where ore was, in a tunnel's
+// wall or under its floor, or in a hillside outside. The game only hands over
+// what's within about a block of it, and no more than half a block under its
+// feet, so for a drop lower down it has to get down there itself. Such a hole
+// is often 1 high, where it doesn't fit, and what's round it no walk breaks
+// (its mine's walls, the ground outside): a walk there searched all of its
+// mine, or all the land round it, and found nothing.
 //
 // The way is worked out here, over the few blocks round the drop: steps of a
 // block up or down at most, so it can always walk back the same way. For
@@ -132,8 +132,12 @@ const FALLING = /^(gravel|sand|red_sand|suspicious_gravel|suspicious_sand|pointe
 const HELD = /torch|_sign$|ladder|lantern|painting|_button$|lever|rail/;
 // Open, but nothing to walk through; and nothing to stand on
 const BAD = /^(fire|soul_fire|cobweb|powder_snow|sweet_berry_bush|magma_block|cactus|campfire|soul_campfire|tripwire)$/;
-// What a hole it dug is filled in with
+// What a hole it dug is filled in with: stone, or dirt where it was the ground
 const FILL = ["cobblestone", "cobbled_deepslate", "dirt"];
+const GROUND_FILL = ["dirt", "cobblestone", "cobbled_deepslate"];
+const GROUND = /^(dirt|coarse_dirt|rooted_dirt|grass_block|podzol|mycelium|mud|clay)$/;
+// (a silverfish is in there)
+const INFESTED = /^infested_/;
 const ROUND = [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]] as const;
 
 /** What's at `c` now, for wayToDrop. */
@@ -142,7 +146,7 @@ function seen(c: Cell): Seen {
   const b = bot.blockAt(at);
   if (!b || LIQUID.test(b.name) || BAD.test(b.name) || b.getProperties?.()["waterlogged"] === true) return "no";
   if (b.boundingBox === "empty") return "open";
-  if (!isNatural(b.name) || FALLING.test(b.name) || isProtected(at) || noDig(at) || forbiddenAt(at)) return "solid";
+  if (!isNatural(b.name) || INFESTED.test(b.name) || FALLING.test(b.name) || isProtected(at) || noDig(at) || forbiddenAt(at)) return "solid";
   for (const [x, y, z] of ROUND) {
     const n = bot.blockAt(at.offset(x, y, z))?.name;
     if (n === undefined || LIQUID.test(n) || HELD.test(n) || (y === 1 && FALLING.test(n))) return "solid";
@@ -210,18 +214,19 @@ export async function goByWay(item: Entity, way: Step[], gone: () => Promise<boo
       setStepRule("drop", null);
     }
   };
-  const dug: Cell[] = [];
+  const dug: Array<{ at: Cell; ground: boolean }> = [];
   let result: ActionResult<boolean> = ok(false);
   for (let i = 0; i < way.length && bot.entities[item.id]; i++) {
     const step = way[i]!;
     for (const c of step.dig) {
       if (stopped()) return fail("aborted", "stopped on the way to a drop");
+      const ground = GROUND.test(bot.blockAt(new Vec3(c.x, c.y, c.z))?.name ?? "");
       const broken = await breakBlock(c);
       if (!broken.ok) {
         result = broken;
         break;
       }
-      dug.push(c);
+      dug.push({ at: c, ground });
     }
     if (!result.ok) break;
     // In one go to the next block it has to dig, or to the end
@@ -246,9 +251,9 @@ export async function goByWay(item: Entity, way: Step[], gone: () => Promise<boo
     );
   }
   const { ensureBlock } = await import("./digging");
-  for (const c of dug.reverse()) {
+  for (const { at, ground } of dug.reverse()) {
     if (stopped()) break;
-    await ensureBlock(new Vec3(c.x, c.y, c.z), () => false, FILL);
+    await ensureBlock(new Vec3(at.x, at.y, at.z), () => false, ground ? GROUND_FILL : FILL);
   }
   return result;
 }
