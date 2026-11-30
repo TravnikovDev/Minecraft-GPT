@@ -749,16 +749,43 @@ async function clearRoundField(field: Field, ms: number): Promise<void> {
   console.log(`Farm: ${SPACE} clear blocks round ${field.name}${left > 0 ? " (as far as it goes)" : ""}.`);
 }
 
+/** True for still water, not what runs off it. */
+const isWaterSource = (p: Vec3): boolean => {
+  const b = knownBlock(p);
+  return b?.name === "water" && Number(b.getProperties()["level"] ?? 0) === 0;
+};
+
+// Further down than this it doesn't go for a field's water (a ravine's)
+const WATER_DOWN = 8;
+// How far from a field's middle its water can land when it's poured wrong
+const SPILL = 3;
+
+/** Takes up water poured over a field: it runs over the crops and washes them away. */
+async function takeUpSpill(middle: P3): Promise<void> {
+  const { equipItem, useHeldItemToward } = await import("../core/primitives");
+  for (let dy = 1; dy <= SPILL; dy++)
+    for (let dx = -SPILL; dx <= SPILL; dx++)
+      for (let dz = -SPILL; dz <= SPILL; dz++) {
+        const at = new Vec3(middle.x + dx, middle.y + dy, middle.z + dz);
+        if (!isWaterSource(at) || count("bucket") === 0 || isCommandCancelled()) continue;
+        if (!(await fieldWalk(new pf.goals.GoalNear(at.x, middle.y + 1, at.z, 2))).ok || !(await equipItem("bucket")).ok) continue;
+        await useHeldItemToward(at.offset(0.5, 0.5, 0.5));
+        await new Promise((r) => setTimeout(r, 600));
+        console.log(`Farm: water over the field at ${at}: ${isWaterSource(at) ? "I couldn't take it up" : "taken up again"}.`);
+      }
+}
+
 /** The field's middle dug out and its water poured in (from a water bucket it carries). True when there's water. */
 async function waterField(middle: P3): Promise<boolean> {
   const mid = new Vec3(middle.x, middle.y, middle.z);
-  if (knownBlock(mid)?.name === "water") return true;
+  await takeUpSpill(middle);
+  if (isWaterSource(mid)) return true;
   // An empty bucket is filled first, from water out in the open nearby (by
   // day: at night it doesn't go out for it); none at all: once it has one
   const { daylight } = await import("../core/daylight");
   if (count("water_bucket") === 0 && count("bucket") > 0 && daylight()) {
     const { fillWater } = await import("./endgame/portal");
-    const filled = await fillWater(true);
+    const filled = await fillWater(true, WATER_DOWN);
     if (!filled.ok) console.log(`Farm: no water for the field's middle yet (${filled.detail ?? filled.reason}).`);
   }
   if (count("water_bucket") === 0) return false;
@@ -766,12 +793,15 @@ async function waterField(middle: P3): Promise<boolean> {
   if (knownBlock(mid.offset(0, -1, 0))?.boundingBox !== "block") return false;
   const { breakBlock, equipItem, useHeldItemToward } = await import("../core/primitives");
   if (!(await fieldWalk(new pf.goals.GoalNear(mid.x, mid.y + 1, mid.z, 2))).ok) return false;
-  if (knownBlock(mid)?.name !== "air" && !(await breakBlock(mid, { allowWithoutHarvest: true })).ok) return false;
-  if (!(await equipItem("water_bucket")).ok) return false;
-  await useHeldItemToward({ x: mid.x + 0.5, y: mid.y, z: mid.z + 0.5 }); // the hole's floor
+  if (knownBlock(mid)?.boundingBox === "block" && !(await breakBlock(mid, { allowWithoutHarvest: true })).ok) return false;
+  // From in the hole, straight down: from beside it the crops are in the
+  // way, and the water lands on top of them
+  if (!(await fieldWalk(new pf.goals.GoalBlock(mid.x, mid.y, mid.z))).ok) return false;
+  if (!bot.entity.position.floored().equals(mid) || !(await equipItem("water_bucket")).ok) return false;
+  await useHeldItemToward({ x: bot.entity.position.x, y: mid.y, z: bot.entity.position.z });
   await new Promise((r) => setTimeout(r, 500));
-  const watered = knownBlock(mid)?.name === "water";
-  if (watered) console.log(`Farm: water in the middle of the field at ${mid}.`);
+  const watered = isWaterSource(mid);
+  console.log(watered ? `Farm: water in the middle of the field at ${mid}.` : `Farm: the water didn't go into the middle of the field at ${mid}.`);
   return watered;
 }
 

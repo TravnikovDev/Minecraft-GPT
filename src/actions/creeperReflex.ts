@@ -228,7 +228,9 @@ async function tick(): Promise<void> {
     // near, it stays left be: noticing it again started the 20 s stall over
     // and over (the shelter wall, game test)
     const ignored = (ignoredUntil.get(e.id) ?? 0) > now;
-    if (ignored && !isFusing(e) && !cameCloser(d, visible, ignoredAtDistance.get(e.id) ?? Infinity)) return false;
+    // (in the water only within reach: its walk may lead past it, and
+    // swimming off each time it came closer, it never got by)
+    if (ignored && !isFusing(e) && !(swimming ? visible && d <= HIT_RANGE : cameCloser(d, visible, ignoredAtDistance.get(e.id) ?? Infinity))) return false;
     return creeperCounts(d, visible, shutIn);
   });
   if (seen) {
@@ -289,6 +291,12 @@ async function tick(): Promise<void> {
     }
     if (running) progressAt = Date.now();
     if (way) {
+      // Swimming it's slow: one within reach is hit too, which pushes it back
+      if (swimming && weapon && distance <= HIT_RANGE && Date.now() - lastHitAt >= HIT_COOLDOWN_MS) {
+        if (bot.heldItem?.name !== weapon.name) await equipItem(weapon.name, "hand");
+        lastHitAt = Date.now();
+        hitEntity(creeper);
+      }
       // Run (or swim) until safe, round walls, edges and water
       await faceTo(way);
       setOnly({ forward: true, sprint: true, jump: swimming || way.stepUp || distance < 3 });

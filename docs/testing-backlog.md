@@ -542,3 +542,6 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Short of dirt for a field (or its shelter's walls): it takes it only a step deep at a time, so no pit forms, and never from the clear space round its fields and houses
 - [ ] Shut in where it stands (a pit, a tree's leaves), a failed way to its house or a chest says "there's no way anywhere from ..." and that place isn't left alone; once out, it goes there again
 - [ ] At night with a creeper 13 to 16 blocks off: the creeper reflex stays on or off, never several times a second
+- [ ] A field's water is poured from inside the hole in its middle, straight down: still water there at the ground's level, none on the crops. Water on top of the crops by the middle is taken up again with an empty bucket when the field is next tended, then poured right
+- [ ] Filling its bucket out in the open: from dry ground beside the water, never a field's water; for a field at most 8 blocks down (never down into a ravine)
+- [ ] In the water with a creeper on its way: it swims off once (about 5 seconds), then goes on past it; one within reach is hit, and one that hisses is swum away from. It never goes back and forth
