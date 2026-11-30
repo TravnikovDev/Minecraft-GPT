@@ -3,13 +3,12 @@
 // there, so it's emptied while there's still room for a few more things.
 
 import { bot } from "./body";
+import { KEEP } from "./limits";
 
 const SLOTS = 36;
-// With this many of them in use (over 90%) it's time to empty it
-export const FULL_BAG = 33;
 
 /** How many of its bag's slots are in use. */
 export const slotsInUse = (): number => SLOTS - bot.inventory.emptySlotCount();
 
 /** True when it's time to empty its bag. */
-export const bagNearlyFull = (): boolean => slotsInUse() >= FULL_BAG;
+export const bagNearlyFull = (): boolean => slotsInUse() >= KEEP.fullBag;

@@ -1,0 +1,62 @@
+// Path: src/core/limits.ts
+// How much it keeps and collects, in two tables: the one place these numbers
+// and names are set. How they're used: core/stockLimits (what's too much),
+// actions/surplus and skills/chestCare (throwing it away), skills/oreCaps
+// and each job that collects something.
+
+/** What it keeps, and what it throws away. */
+export const KEEP = {
+  // The most it has of each, its chests and its bag together: what's over
+  // that is thrown away. What isn't in this table has no limit.
+  /** Stones it digs through: with its bag full, what's over goes at once. */
+  stones: { andesite: 256, diorite: 256, granite: 256, tuff: 256, gravel: 64 } as Record<string, number>,
+  others: { wheat_seeds: 128, dirt: 256, smooth_basalt: 256 } as Record<string, number>,
+  /** Saplings, all kinds together. */
+  saplings: 64,
+  /** Flowers, of each kind. */
+  flowers: {
+    each: 32,
+    small: ["dandelion", "poppy", "blue_orchid", "allium", "azure_bluet", "red_tulip", "orange_tulip", "white_tulip", "pink_tulip", "oxeye_daisy", "cornflower", "lily_of_the_valley"],
+    tall: ["sunflower", "lilac", "rose_bush", "peony"],
+  },
+  /** Wooden and stone tools, of each kind (never an enchanted or named one): in its chests, and on it besides. */
+  tools: { chests: 4, bag: 1, pickaxesInBag: 3 },
+
+  /** Never thrown away, not even to make room: only geodes have them, and what's taken out of one doesn't come back. */
+  never: ["amethyst_block", "calcite"],
+  /** No use at all: thrown away to make room. */
+  junk: ["poisonous_potato", "dead_bush", "spider_eye"],
+  /** Of no use to its houses either: thrown away with its bag full. */
+  noUse: ["dripstone_block", "pointed_dripstone"],
+
+  // Only cleared out of its chests
+  /** This many fences of a kind or fewer are odd ones left over from a job. */
+  oddFences: 3,
+  /** Of dirt and the stones, this many or fewer past whole stacks go too, to free a slot. */
+  leftover: 8,
+  /** Chests this full are cleaned out... */
+  chestsFull: 0.8,
+  /** ...and those with this many tools too many, for the tools. */
+  toolsWorthAWalk: 5,
+
+  /** Its bag is emptied with this many of its 36 slots in use. */
+  fullBag: 33,
+  /** Cobblestone, cobbled deepslate and dirt it keeps to get about with, all together, when it makes room for something better. */
+  blocksToWalkWith: 32,
+} as const;
+
+/** How much is enough: with this much, it collects no more of it for itself. */
+export const STOP_COLLECTING = {
+  /** By ore: what it has of it, raw, smelted (charcoal is coal too) and as blocks (9 each). */
+  ores: { copper: 32, coal: 1_000 } as Record<string, number>,
+  /** Ore on its trips outside only (iron has no limit). */
+  oreTrips: { lapis: 64, redstone: 64 } as Record<string, number>,
+  /** In its chests, all kinds of wood together. */
+  logs: 256,
+  planks: 128,
+  /** On it and in its chests. */
+  bread: 128,
+  wheat: 192,
+  /** All kinds together, on it and in its chests. */
+  saplings: 64,
+} as const;

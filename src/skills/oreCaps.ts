@@ -5,10 +5,8 @@
 // each), in its own chests and carried (what it carries goes in them).
 
 import { bot } from "../core/body";
+import { STOP_COLLECTING } from "../core/limits";
 import { storedNear } from "../actions/storage";
-
-/** Owned this many or more: that ore is left in the walls. */
-export const ORE_CAPS: Record<string, number> = { copper: 32, coal: 1_000 };
 
 // What counts as owning some of each capped ore, and how many each is worth
 const OWNED_AS: Record<string, Array<[string, number]>> = {
@@ -33,14 +31,14 @@ export function ownedOre(kind: string, count: (item: string) => number): number 
 
 /** True when it owns enough of this ore kind that it isn't mined any more. Pure over `count`. */
 export function oreCappedBy(kind: string, count: (item: string) => number): boolean {
-  const cap = ORE_CAPS[kind];
+  const cap = STOP_COLLECTING.ores[kind];
   return cap !== undefined && ownedOre(kind, count) >= cap;
 }
 
 /** The ore kind of a block or drop name ("deepslate_copper_ore", "raw_copper" -> "copper"), or null. */
 export function oreKindOf(name: string): string | null {
   const m = /^(?:deepslate_|nether_|raw_)?([a-z]+?)(?:_ore)?$/.exec(name);
-  return m && m[1]! in ORE_CAPS ? m[1]! : null;
+  return m && m[1]! in STOP_COLLECTING.ores ? m[1]! : null;
 }
 
 /** The live check: carried and in its own chests. */
