@@ -895,8 +895,8 @@ export const MILESTONES: Milestone[] = [
     title: "iron tools",
     tier: 3,
     requires: ["iron_pickaxe"],
-    done: () => (["sword", "axe", "shovel"] as const).every((k) => toolTier(k) >= TIER.iron),
-    achieve: () => makeFromIron([["iron_sword", 2], ["iron_axe", 3], ["iron_shovel", 1]]),
+    done: () => ironToolsMissing().length === 0,
+    achieve: () => makeFromIron(ironToolsMissing()),
   },
   {
     id: "lit_home_3",
@@ -940,6 +940,22 @@ export const MILESTONES: Milestone[] = [
     done: () => toolTier("sword") >= TIER.diamond,
     achieve: () => makeDiamondGear("diamond_sword"),
   },
+  // Gravel, dirt and logs go faster with diamond tools too
+  {
+    id: "diamond_tools",
+    title: "diamond tools",
+    tier: 3,
+    requires: ["diamond_sword"],
+    done: () => DIAMOND_TOOLS.every((piece) => owns(piece)),
+    achieve: async () => {
+      for (const piece of DIAMOND_TOOLS) {
+        if (owns(piece)) continue;
+        const made = await makeDiamondGear(piece);
+        if (!made.ok) return made;
+      }
+      return ok();
+    },
+  },
   {
     id: "diamond_chestplate",
     title: "a diamond chestplate",
@@ -971,17 +987,20 @@ const DIAMONDS = 3;
 
 /**
  * Its diamond gear in the order it's made, with what each takes: the pickaxe
- * (obsidian for the Nether portal), the sword, then the armour, the
- * chestplate first. 29 diamonds in all.
+ * (obsidian for the Nether portal), the shovel (one diamond), the sword, the
+ * axe, then the armour, the chestplate first. 33 diamonds in all.
  */
 export const DIAMOND_GEAR: Array<[string, number]> = [
   ["diamond_pickaxe", 3],
+  ["diamond_shovel", 1],
   ["diamond_sword", 2],
+  ["diamond_axe", 3],
   ["diamond_chestplate", 8],
   ["diamond_leggings", 7],
   ["diamond_helmet", 5],
   ["diamond_boots", 4],
 ];
+const DIAMOND_TOOLS = ["diamond_shovel", "diamond_axe"];
 const DIAMOND_SLOTS: Record<string, "head" | "torso" | "legs" | "feet"> = {
   diamond_chestplate: "torso",
   diamond_leggings: "legs",
@@ -1108,6 +1127,42 @@ export function armorPiecesNow(iron: number, owned: (item: string) => boolean): 
     left -= cost;
   }
   return out;
+}
+
+const IRON_TOOLS = [["sword", 2], ["axe", 3], ["shovel", 1]] as const;
+
+/** The iron tools of the kinds it has no iron or better one of, with what each takes. */
+const ironToolsMissing = (): Array<[string, number]> => IRON_TOOLS.filter(([kind]) => toolTier(kind) < TIER.iron).map(([kind, cost]) => [`iron_${kind}`, cost]);
+
+/** The iron its other gear still takes: its tools, its armour, a shield and a bucket. */
+function ironStillWanted(): number {
+  const things = [...ironToolsMissing(), ...IRON_ARMOR.filter(([piece]) => !ownsArmor(piece))].reduce((n, [, cost]) => n + cost, 0);
+  const bucket = ["bucket", "water_bucket", "lava_bucket"].some(owns);
+  return things + (owns("shield") ? 0 : 1) + (bucket ? 0 : 3);
+}
+
+/**
+ * Good pickaxes for a trip to its mine, so it doesn't go on with a stone one
+ * once its best has worn out: until it carries `n` iron or better ones, those
+ * in its chests and the best it can make from what it owns, less what its
+ * other gear still takes.
+ */
+export async function bestPickaxesForTrip(n: number): Promise<void> {
+  const c = catalog();
+  const good = (): number => bot.inventory.items().filter((i) => c.toolKind(i.name) === "pickaxe" && c.toolTier(i.name) >= TIER.iron).length;
+  const { storedInReach } = await import("../actions/storage");
+  const { SOURCES } = await import("./world");
+  const fromChests = { ...liveWorld, sources: SOURCES.filter((s) => s.name === "taking from my chests") };
+  const spare = (name: string, wanted: number): number => Math.floor(Math.max(0, carriedOf([name]) + storedInReach(name) - wanted) / 3);
+  for (const [pickaxe, stored, affords] of [
+    ["diamond_pickaxe", storedInReach("diamond_pickaxe"), spare("diamond", diamondsStillWanted(owns))],
+    ["iron_pickaxe", storedInReach("iron_pickaxe"), spare("iron_ingot", ironStillWanted())],
+  ] as const) {
+    const short = Math.min(n - good(), stored + affords);
+    if (short <= 0 || isCommandCancelled()) continue;
+    const got = await acquire(pickaxe, carriedOf([pickaxe]) + short, fromChests);
+    if (!got.ok) console.log(`Mine: no more ${pickaxe.replace(/_/g, " ")}s for the trip (${describeFailure(got)}).`);
+  }
 }
 
 /** Carried, worn or in the off-hand. */

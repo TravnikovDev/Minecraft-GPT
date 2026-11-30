@@ -58,8 +58,9 @@ const TOOL_KINDS = ["pickaxe", "axe", "shovel", "sword", "hoe"];
 
 /**
  * The gear it carries but doesn't work with, to put in its chests: of each
- * tool kind the best stays, and one stone one as a fallback (while its best
- * pickaxe is below iron, `sparePickaxes` in all for its mine); armour no
+ * tool kind the best stays, and one stone one as a fallback (of its
+ * pickaxes, `sparePickaxes` iron or better ones for its mine, or as many in
+ * all while its best is below iron); armour no
  * better than what it wears (`worn`) goes. Wooden tools with a better one of
  * their kind aren't stored: they're burned as furnace fuel. Pure over the catalog.
  */
@@ -80,6 +81,7 @@ export function spareGear(items: Array<{ name: string; count: number }>, worn: s
     if (kind === "pickaxe" && best < iron) {
       for (const t of tools.slice(1)) if (keep.length < sparePickaxes && !t.startsWith("wooden_")) keep.push(t);
     } else if (best > stone) {
+      if (kind === "pickaxe") for (const t of tools.slice(1)) if (keep.length < sparePickaxes && c.toolTier(t) >= iron) keep.push(t);
       const fallback = tools.slice(1).find((t) => c.toolTier(t) === stone);
       if (fallback) keep.push(fallback);
     }

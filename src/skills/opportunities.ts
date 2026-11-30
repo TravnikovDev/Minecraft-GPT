@@ -240,7 +240,7 @@ function diamondGearNow(): boolean {
   if (!due) return false;
   const [piece] = due;
   const what = piece.replace(/_/g, " ");
-  const onIt = (name: string): boolean => name.startsWith(GEAR_TASK_PREFIX) || name.endsWith(what) || /diamond (armour|sword|chestplate|pickaxe)$/.test(name);
+  const onIt = (name: string): boolean => name.startsWith(GEAR_TASK_PREFIX) || name.endsWith(what) || /diamond (armour|sword|chestplate|pickaxe|tools)$/.test(name);
   if ((currentTask() && onIt(currentTask()!.name)) || pendingTasks().some((t) => onIt(t.name))) return false;
   console.log(`Diamond gear: I have the diamonds for a ${what}; making it now, then back to what I was doing.`);
   propose(gearTask(piece), { front: true });
