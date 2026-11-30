@@ -154,6 +154,24 @@ export function clearLastDeath(): void {
 }
 
 /**
+ * It was there, but some of what's worth going back for is still lying
+ * there: that's what the death is kept for now. Each time counts as a try,
+ * so it doesn't go back for ever for what it can't get at. True when it goes
+ * back for it by itself.
+ */
+export function keepForTheRest(death: DeathRecord, items: Record<string, number>): boolean {
+  lastDeath = { ...death, items, itemCount: Object.values(items).reduce((n, k) => n + k, 0), tries: (death.tries ?? 0) + 1 };
+  void saveDeath(savedOf(lastDeath));
+  return worthGoingBack(lastDeath);
+}
+
+/** How many of each of a death's things it got back: what it has more of than before, up to what it lost. Pure. */
+export function gotBack(lost: Record<string, number>, before: Record<string, number>, now: Record<string, number>): Record<string, number> {
+  const back = Object.entries(lost).map(([name, n]) => [name, Math.min(n, Math.max(0, (now[name] ?? 0) - (before[name] ?? 0)))] as const);
+  return Object.fromEntries(back.filter(([, n]) => n > 0));
+}
+
+/**
  * At startup: if the bot died shortly before it was restarted and its items
  * may still be on the ground, recovery should still happen.
  */

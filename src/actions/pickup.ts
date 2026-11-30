@@ -203,7 +203,8 @@ const NEAR_DROP = 3;
 /**
  * Picks up the items lying within `radius`, nearest first, each one confirmed
  * by the game before moving on. Returns how many item stacks it picked up.
- * `keepGoing` lets a background caller stop as soon as real work starts.
+ * `keepGoing` lets a background caller stop as soon as real work starts;
+ * `makeSpace`: with its bag full, it makes room and goes on.
  */
 export async function collectDrops(
   radius = 8,
@@ -211,7 +212,8 @@ export async function collectDrops(
     onlyVisible = false,
     keepGoing = () => true,
     leave = () => false,
-  }: { onlyVisible?: boolean; keepGoing?: () => boolean; leave?: (e: Entity) => boolean } = {}
+    makeSpace = true,
+  }: { onlyVisible?: boolean; keepGoing?: () => boolean; leave?: (e: Entity) => boolean; makeSpace?: boolean } = {}
 ): Promise<number> {
   const skip = new Map<number, number>();
   let collected = 0;
@@ -292,7 +294,7 @@ export async function collectDrops(
   if (collected > 0) console.log(`Picked up ${collected} item stack(s).`);
   // Full: make room (store in a chest, or make one) and go back for the rest, once
   const left = leftForLackOfRoom(radius, leave);
-  if (left.length > 0 && keepGoing() && !isCommandCancelled()) {
+  if (left.length > 0 && makeSpace && keepGoing() && !isCommandCancelled()) {
     console.log(`Inventory is full; ${left.length} item(s) still on the ground.`);
     // First the clutter from mining (owner: it killed a sheep and left the
     // wool and the meat, its pockets full of andesite and the like): dropped
@@ -306,6 +308,59 @@ export async function collectDrops(
     if (!inChore() && (await makeRoom("pick up what's on the ground"))) collected += await collectDrops(radius, { onlyVisible, keepGoing, leave });
   }
   return collected;
+}
+
+/** What a dropped item is, and how many (null: not known yet). */
+const dropped = (e: Entity): { name: string; count: number } | null => (e as Entity & { getDroppedItem?: () => { name: string; count: number } | null }).getDroppedItem?.() ?? null;
+
+// In a pile its bag can fill up again on the way to what it's going for
+const VALUABLE_TRIES = 4;
+
+/** What one of a drop is worth going back for (core/lootWorth). */
+const worthOf = (e: Entity): number => {
+  const d = dropped(e);
+  return d ? lootWorth({ [d.name]: 1 }) : 0;
+};
+
+type Which = (name: string) => boolean;
+
+/** What's lying within `radius` of `at` that's worth going back for, the most valuable first. */
+function valuablesLying(at: Vec3, radius: number, which: Which): Entity[] {
+  return Object.values(bot.entities)
+    .filter((e) => isDroppedItem(e) && !tossedByMe.has(e) && e.position.distanceTo(at) <= radius && worthOf(e) > 0 && which(dropped(e)!.name))
+    .sort((a, b) => worthOf(b) - worthOf(a) || a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position));
+}
+
+/** The same, by name and how many. */
+export function valuablesLeft(at: Vec3, radius: number, which: Which): Record<string, number> {
+  const left: Record<string, number> = {};
+  for (const e of valuablesLying(at, radius, which)) {
+    const d = dropped(e)!;
+    left[d.name] = (left[d.name] ?? 0) + d.count;
+  }
+  return left;
+}
+
+/**
+ * Picks up what's worth going back for within `radius` of `at` (of those it
+ * wants: `which`), the most valuable first. With no room, it throws away what it can best do without:
+ * cheap things it walks over fill its bag first otherwise.
+ */
+export async function collectValuables(at: Vec3, radius: number, which: Which): Promise<void> {
+  if (valuablesLying(at, radius, which).some((e) => !e.onGround)) await sleep(SETTLE_MS);
+  const { throwLeastNeeded } = await import("./surplus");
+  const tries = new Map<number, number>();
+  for (let i = 0; i < MAX_ITEMS && !isCommandCancelled(); i++) {
+    const item = valuablesLying(at, radius, which).find((e) => (tries.get(e.id) ?? 0) < VALUABLE_TRIES);
+    if (!item) return;
+    tries.set(item.id, (tries.get(item.id) ?? 0) + 1);
+    unreachableUntil.delete(item);
+    if (!hasRoomFor(item) && !(await throwLeastNeeded(item.position))) {
+      console.log(`No room for the ${itemName(item)}, and nothing I can do without.`);
+      continue;
+    }
+    await collectDrops(Math.ceil(item.position.distanceTo(bot.entity.position)) + 2, { leave: (e) => e.id !== item.id, makeSpace: false });
+  }
 }
 
 // Stone it digs through and never uses (and the junk mobs drop): what a

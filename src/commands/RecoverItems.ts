@@ -1,14 +1,15 @@
 // Path: src/commands/RecoverItems.ts
 
 import { keepNear } from "../actions/goToKnown";
-import { itemsNow } from "../core/ownItems";
+import { lootWorth } from "../core/lootWorth";
+import { allOf, itemsNow } from "../core/ownItems";
 import { z } from "zod";
 import { Vec3 } from "vec3";
 import { tunnelTo } from "../actions/digging";
 import { bot } from "../core/body";
 import { goToPosition, LONG_TRIP_BLOCKS, travelTo } from "../actions/movement";
-import { pickupNearbyItems } from "../actions/pickup";
-import { clearLastDeath, getLastDeath } from "../actions/recovery";
+import { collectValuables, pickupNearbyItems, valuablesLeft } from "../actions/pickup";
+import { clearLastDeath, getLastDeath, gotBack, keepForTheRest, type DeathRecord } from "../actions/recovery";
 import { isCommandCancelled } from "../core/commandContext";
 import { describeFailure } from "../core/result";
 import { tellOwner } from "../managers/ownerDialog";
@@ -51,7 +52,12 @@ async function pickaxeToDig(): Promise<void> {
   console.log(made ? "Recovery: made a pickaxe to dig down to my things." : "Recovery: no pickaxe to dig with.");
 }
 
-const totalItems = (): number => bot.inventory.items().reduce((n, i) => n + i.count, 0);
+const total = (items: Record<string, number>): number => Object.values(items).reduce((n, k) => n + k, 0);
+const listed = (items: Record<string, number>): string => Object.entries(items).map(([name, n]) => `${n} ${name.replace(/_/g, " ")}`).join(", ");
+/** What it lost there (all of it, when that isn't known). */
+const lostIn = (death: DeathRecord) => (name: string): boolean => !death.items || name in death.items;
+// How far from where it died its things can lie
+const SCATTERED = 12;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 export async function execute(): Promise<void> {
@@ -86,7 +92,6 @@ export async function execute(): Promise<void> {
   // Always back for them, whatever the time, the water or the distance:
   // what it carried is hours of work (items on the ground only age while
   // their chunk is loaded, so far off they wait for it)
-  const before = totalItems();
   const distance = Math.round(bot.entity.position.distanceTo(p));
   tellOwner(`I died at ${where}. Going back for my things (${distance} blocks).`);
   // Not empty-handed back into whatever killed it: a sword, a pickaxe (to
@@ -96,9 +101,11 @@ export async function execute(): Promise<void> {
   // (diamond, iron, stone), never a wooden one while it owns better
   await (await import("../skills/gearUp")).gearUp();
   await spareKit();
+  // What it took along isn't what it gets back
+  const before = allOf(itemsNow());
   for (let attempt = 1; attempt <= RECOVERY_TRIES; attempt++) {
     if (isCommandCancelled()) return;
-    if (await goBackOnce(p, death.under)) break;
+    if (await goBackOnce(death)) break;
     if (attempt < RECOVERY_TRIES) tellOwner(`Couldn't get to my things at ${where} yet; trying again (${attempt + 1} of ${RECOVERY_TRIES}).`);
   }
   if (isCommandCancelled()) return;
@@ -170,7 +177,8 @@ async function armFromChests(): Promise<void> {
 const RECOVERY_TRIES = 4;
 
 /** One go at getting to where it died and picking up what's there. True when it got there. */
-async function goBackOnce(p: { x: number; y: number; z: number }, under?: boolean): Promise<boolean> {
+async function goBackOnce(death: DeathRecord): Promise<boolean> {
+  const { position: p, under } = death;
   // Died down below its home: in by its shelter and down its own mine's
   // stairs to the floor nearest that depth first (fast, and safe), then
   // across from there, never a way dug down from the surface
@@ -204,19 +212,26 @@ async function goBackOnce(p: { x: number; y: number; z: number }, under?: boolea
     if (isCommandCancelled()) return false;
   }
 
+  // What's worth the most first, with room made for it: the rest would fill its bag
+  const spot = new Vec3(p.x, p.y, p.z);
+  await collectValuables(spot, SCATTERED, lostIn(death));
   // A few passes: items scatter and some land a few blocks away
   for (let pass = 0; pass < 3; pass++) {
-    await pickupNearbyItems(bot, 12);
+    if (isCommandCancelled()) return false;
+    await pickupNearbyItems(bot, SCATTERED);
     if (isCommandCancelled()) return false;
     await sleep(800);
   }
+  await collectValuables(spot, SCATTERED, lostIn(death));
   return bot.entity.position.distanceTo(new Vec3(p.x, p.y, p.z)) <= THERE;
 }
 
 /** What it says (and whether it keeps the death) once it's done trying. */
-async function finishRecovery(death: { position: { x: number; y: number; z: number } }, where: string, before: number): Promise<void> {
+async function finishRecovery(death: DeathRecord, where: string, before: Record<string, number>): Promise<void> {
   const p = death.position;
-  const gained = totalItems() - before;
+  const now = allOf(itemsNow());
+  const back = death.items ? gotBack(death.items, before, now) : null;
+  const gained = back ? total(back) : total(now) - total(before);
   // Only there counts (game test: 79 blocks above its things it picked up 3
   // stray items, said "got my things back" and never went for them)
   const there = bot.entity.position.distanceTo(new Vec3(p.x, p.y, p.z)) <= THERE;
@@ -225,9 +240,18 @@ async function finishRecovery(death: { position: { x: number; y: number; z: numb
     tellOwner(`I couldn't get to my things at ${where}${gained > 0 ? ` (picked up ${gained} on the way)` : ""}; they're still there, and I'll go for them when I can.`);
     return;
   }
+  // Some of what matters is still lying there: it's kept for that
+  const left = there ? valuablesLeft(new Vec3(p.x, p.y, p.z), SCATTERED, lostIn(death)) : {};
+  if (Object.keys(left).length > 0) {
+    const again = keepForTheRest(death, left);
+    tellOwner(`Got ${gained} of my things back, but I couldn't pick up ${listed(left)} at ${where}${again ? "; I'll go back for that" : ""}.`);
+    return;
+  }
   clearLastDeath();
+  const gone = back ? Object.fromEntries(Object.entries(death.items!).map(([name, n]) => [name, n - (back[name] ?? 0)] as const).filter(([name, n]) => n > 0 && lootWorth({ [name]: 1 }) > 0)) : {};
   if (gained > 0) {
-    tellOwner(`Got my things back (${gained} items).`);
+    const of = death.items ? ` of ${total(death.items)}` : "";
+    tellOwner(`Got my things back (${gained}${of} items).${Object.keys(gone).length > 0 ? ` Gone: ${listed(gone)}.` : ""}`);
   } else if (there) {
     tellOwner("I couldn't find my things here; they may have burned or despawned.");
   } else {

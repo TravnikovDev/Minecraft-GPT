@@ -119,7 +119,7 @@ export function itemValue(name: string): number {
 }
 
 /** What a player keeps on them when putting resources away. */
-function isKept(name: string): boolean {
+export function isKept(name: string): boolean {
   if (JUNK.has(name)) return false;
   return gearKind(name) !== null || catalog().isFood(name) || catalog().isBed(name) || SUPPLIES.has(name);
 }
