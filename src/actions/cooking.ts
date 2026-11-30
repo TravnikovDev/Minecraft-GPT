@@ -374,7 +374,9 @@ async function cookInOven(oven: Block, foods: string[], limit: number, leave = f
           idle++;
         }
       }
-      if (window.inputItem()) await windowStep("taking leftovers back", () => window.takeInput()); // leftovers back
+      // Leftovers back; but a batch of the same that was in it before stays
+      // (one stone for a job took a whole batch out of its furnace)
+      if (window.inputItem() && stale?.name !== food) await windowStep("taking leftovers back", () => window.takeInput());
       cooked += done;
     }
     // The batch it found in the furnace goes back to smelting
