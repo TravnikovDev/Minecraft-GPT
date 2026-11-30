@@ -6,7 +6,8 @@
 //   ground it breaks only leaves, plants and its own scaffolding. Down in its
 //   mine or shut in a cave the mine's own rules hold. In a hole it can't step
 //   out of, the blocks right round it may go. Cut off (only drops too deep
-//   and walls too high all round), a walk that found no way digs one.
+//   and walls too high all round), it digs its way to the nearest open
+//   ground beyond, and only that far; then it walks on as ever.
 // - Digging work says so (diggingWalks in core/movements).
 // - Its work up there runs in overGround: the same, with no way out of a hole.
 
@@ -14,7 +15,7 @@ import { Vec3 } from "vec3";
 import { bot } from "./body";
 import { diggingOnly, diggingWalks, inMinePassage, inOwnPassage, protectedBy, setGroundRule } from "./movements";
 import { isOwnScaffold } from "./scaffold";
-import { cutOff, inAHole, shutUnderground, underRock, type Look } from "./underRock";
+import { cutOff, inAHole, placeBeyond, shutUnderground, underRock, type Look } from "./underRock";
 
 // Broken in passing, as a player would
 const SOFT = /^([a-z_]+_leaves|short_grass|grass|tall_grass|fern|large_fern|dead_bush|vine)$/;
@@ -24,8 +25,8 @@ export const mayBreakOverGround = (name: string, ownScaffold: boolean): boolean 
 
 type P = { x: number; y: number; z: number };
 
-// Cut off where it stands (a ledge, a mountain top), with no way for a walk:
-// that walk may dig its way off, this far round there
+// Cut off where it stands (a ledge, a ravine), with no way for a walk: it may
+// dig its way to the open ground beyond, this far round there
 const OFF_A_LEDGE = 32;
 const near = (p: P, from: P, r: number): boolean => Math.max(Math.abs(p.x - from.x), Math.abs(p.y - from.y), Math.abs(p.z - from.z)) <= r;
 let ledge: Vec3 | null = null;
@@ -60,7 +61,10 @@ export function isCutOff(): boolean {
   return !!feet && ledge === null && typeof bot.blockAt === "function" && /overworld$/.test(String(bot.game?.dimension ?? "")) && isUpTop(feet) && cutOff(feet);
 }
 
-/** Runs `fn`, a walk from where it's cut off: it may dig its way off there. */
+/** The open ground to get to from where it's cut off (see placeBeyond), or null. */
+export const wayOffTo = (): Vec3 | null => placeBeyond(bot.entity.position.offset(0, 0.5, 0).floored());
+
+/** Runs `fn`, the walk to there: it may dig its way off. */
 export async function offTheLedge<T>(fn: () => Promise<T>): Promise<T> {
   ledge = bot.entity.position.floored();
   try {

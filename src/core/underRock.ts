@@ -121,29 +121,28 @@ const MOST_DROP = 4;
 const CUT_OFF_CELLS = 1500;
 
 /**
- * True when it can't walk away from `from` (its feet): a ledge, a mountain
- * top, the bottom of a ravine, with only drops too deep for a walk and walls
- * too high for it all round. Along open floors, a block up, MOST_DROP down,
- * any drop into water, and through doors. What isn't loaded is a way out.
- * Worked out only when a walk found no way: it looks at a lot. Pure over `at`.
+ * All the places it can walk to from `from` (its feet), or null when there
+ * are more than it could be cut off in: along open floors, a block up,
+ * MOST_DROP down, any drop into water, and through doors. What isn't loaded
+ * is a way out (null). Pure over `at`.
  */
-export function cutOff(from: Pos, at: (p: Vec3) => Look = (c) => bot.blockAt(c)): boolean {
+function reachable(from: Pos, at: (p: Vec3) => Look): Set<string> | null {
   const start = new Vec3(Math.floor(from.x), Math.floor(from.y), Math.floor(from.z));
   const seen = new Set<string>([start.toString()]);
   const todo = [start];
   const free = (b: NonNullable<Look>): boolean => b.name !== "lava" && (b.boundingBox === "empty" || isWoodenDoor(b.name));
   for (let c = todo.pop(); c; c = todo.pop()) {
-    if (seen.size >= CUT_OFF_CELLS) return false;
+    if (seen.size >= CUT_OFF_CELLS) return null;
     const over = at(c.offset(0, 2, 0));
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       const feet = at(c.offset(dx, 0, dz));
       const head = at(c.offset(dx, 1, dz));
-      if (!feet || !head) return false;
+      if (!feet || !head) return null;
       let to: Vec3 | null = null;
       if (free(feet) && free(head)) {
         for (let drop = 0; ; drop++) {
           const floor = at(c.offset(dx, -drop - 1, dz));
-          if (!floor) return false;
+          if (!floor) return null;
           if (floor.name === "lava") break;
           if (floor.name === "water" || (floor.boundingBox === "block" && drop <= MOST_DROP)) to = c.offset(dx, -drop, dz);
           if (to || floor.boundingBox === "block") break;
@@ -158,7 +157,59 @@ export function cutOff(from: Pos, at: (p: Vec3) => Look = (c) => bot.blockAt(c))
       }
     }
   }
-  return true;
+  return seen;
+}
+
+/**
+ * True when it can't walk away from `from` (its feet): a ledge, a mountain
+ * top, a ravine, with only drops too deep for a walk and walls too high for
+ * it all round. Worked out only when a walk found no way: it looks at a lot.
+ * Pure over `at`.
+ */
+export const cutOff = (from: Pos, at: (p: Vec3) => Look = (c) => bot.blockAt(c)): boolean => reachable(from, at) !== null;
+
+// How far off it looks for a place to get to when it's cut off, how far up
+// and down, and how many it checks
+const OFF_RANGE = 24;
+const OFF_UP = 40;
+const OFF_DOWN = 24;
+const OFF_CHECKS = 12;
+
+/**
+ * Where to get to from a place it's cut off in: the nearest open ground it
+ * can't walk to from there, and can walk on from (a ravine's rim, the foot
+ * of a cliff). A block up or down counts as two across. Null when there's
+ * none. Pure over `at`.
+ */
+export function placeBeyond(from: Pos, at: (p: Vec3) => Look = (c) => bot.blockAt(c)): Vec3 | null {
+  const own = reachable(from, at);
+  if (!own) return null;
+  const start = new Vec3(Math.floor(from.x), Math.floor(from.y), Math.floor(from.z));
+  const found: { p: Vec3; cost: number }[] = [];
+  for (let dx = -OFF_RANGE; dx <= OFF_RANGE; dx++) {
+    for (let dz = -OFF_RANGE; dz <= OFF_RANGE; dz++) {
+      // The top of the ground there, under the open sky (and any leaves)
+      for (let y = start.y + OFF_UP; y >= start.y - OFF_DOWN; y--) {
+        const b = at(new Vec3(start.x + dx, y, start.z + dz));
+        if (!b || LIQUID.test(b.name)) break;
+        if (b.boundingBox !== "block" || /_(leaves|log)$/.test(b.name)) continue;
+        const p = new Vec3(start.x + dx, y + 1, start.z + dz);
+        if (isNatural(b.name) && isOpen(at(p)) && isOpen(at(p.offset(0, 1, 0))) && !own.has(p.toString())) found.push({ p, cost: Math.hypot(dx, dz) + 2 * Math.abs(p.y - start.y) });
+        break;
+      }
+    }
+  }
+  found.sort((a, b) => a.cost - b.cost);
+  // (those next to one that's no good are no good either)
+  const bad: Vec3[] = [];
+  let checks = 0;
+  for (const { p } of found) {
+    if (bad.some((q) => q.distanceTo(p) <= 2)) continue;
+    if (++checks > OFF_CHECKS) return null;
+    if (!cutOff(p, at)) return p;
+    bad.push(p);
+  }
+  return null;
 }
 
 /** True for a place under ground with no way to just walk out from it. */
