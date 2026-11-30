@@ -1157,6 +1157,9 @@ async function takeFromAll(name: string, n: number): Promise<void> {
   }
 }
 
+// Its mine's chests this near are gone to before the ones at home
+const IN_MY_MINE = 60;
+
 /**
  * Makes these iron things (each with the ingots it takes) it doesn't have
  * yet: mines the raw iron missing (its mine; not with `mine` off: then only
@@ -1168,8 +1171,22 @@ export async function makeFromIron(things: Array<[string, number]>, mine = true)
   const ingots = missing.reduce((n, [, cost]) => n + cost, 0);
   if (ingots === 0) return ok();
   const have = (): number => carriedOf(["iron_ingot"]) + carriedOf(["raw_iron"]);
-  // Iron in its own chests first (put away at home), then the mine (review)
-  for (const name of ["iron_ingot", "raw_iron"]) await takeFromAll(name, ingots - have());
+  // Iron in its own chests first (put away at home), then the mine (review).
+  // Down there with enough of it in the chests near by, smelted or not, from
+  // those: its ingots are all at home, a long climb up and back down
+  const { storedInReach } = await import("../actions/storage");
+  const { keepNear, reachNow } = await import("../actions/goToKnown");
+  const { downInMyMine } = await import("./mine");
+  const IRON = ["iron_ingot", "raw_iron"];
+  const takeIron = async (): Promise<void> => {
+    for (const name of IRON) await takeFromAll(name, ingots - have());
+  };
+  if (bot.entity && have() < ingots && downInMyMine(bot.entity.position)) {
+    await keepNear(Math.min(IN_MY_MINE, reachNow()), async () => {
+      if (have() + IRON.reduce((n, name) => n + storedInReach(name), 0) >= ingots) await takeIron();
+    });
+  }
+  await takeIron();
   if (isCommandCancelled()) return fail("aborted", "stopped");
   // ... and what its furnaces are making of it: taken out, or waited for
   if (have() < ingots) {

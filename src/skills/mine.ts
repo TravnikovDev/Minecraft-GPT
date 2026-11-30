@@ -13,7 +13,8 @@ import { oreCapped } from "./oreCaps";
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
-import { byOwnPassage, diggingOnly, inOwnPassage, isNatural, protectCells, setNoDig, setOwnPassages, whileGathering } from "../core/movements";
+import { byOwnPassage, diggingOnly, inOwnPassage, isNatural, protectCells, setNoDig, setOwnPassages, setStepRule, whileGathering } from "../core/movements";
+import { isAnyReflexActive } from "../core/reflexes";
 import { goTo, withinReach } from "../core/primitives";
 import { breathe } from "../core/chunks";
 import { plannedInMine, setKeptOpen } from "../core/keptOpen";
@@ -1900,6 +1901,9 @@ function bigCaveOpenings(holes: Pos[], own: Set<string>): Pos[] {
 // Ore in pockets it found no way to (until it's restarted)
 const outOfReachOre = new Set<string>();
 
+// How far off it and the ore the way to it may go
+const POCKET_ROOM = 12;
+
 // Ore blocks taken out of one pocket's walls at most (the vein behind them included)
 const POCKET_ORE_MAX = 48;
 
@@ -1942,7 +1946,13 @@ async function minePocketsLeft(): Promise<number> {
         continue;
       }
       // Through the pocket, not through the rock: only what's right by the ore
-      const there = await diggingOnly((p) => inOwnPassage(p) || o.distanceTo(new Vec3(p.x, p.y, p.z)) <= 2, () => whileGathering(() => goTo(new pf.goals.GoalNear(o.x, o.y, o.z, 2))));
+      // (and only round here: with no way, it searched its whole mine)
+      const me = bot.entity.position.floored();
+      const roundHere = (p: Pos): boolean => [me, o].some((c) => Math.max(Math.abs(c.x - p.x), Math.abs(c.y - p.y), Math.abs(c.z - p.z)) <= POCKET_ROOM);
+      setStepRule("pocket", (b) => isAnyReflexActive() || roundHere(b.position));
+      const there = await diggingOnly((p) => inOwnPassage(p) || o.distanceTo(new Vec3(p.x, p.y, p.z)) <= 2, () =>
+        whileGathering(() => goTo(new pf.goals.GoalNear(o.x, o.y, o.z, 2), { thoughtLonger: true }))
+      ).finally(() => setStepRule("pocket", null));
       if (!there.ok) {
         // No way to it: not looked for again on every pass
         if (there.reason === "unreachable" || there.reason === "timeout") {

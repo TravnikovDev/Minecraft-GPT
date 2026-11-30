@@ -180,7 +180,9 @@ async function upOutOfTheGround(): Promise<ActionResult> {
   if (isCommandCancelled()) return fail("aborted", "stopped");
   const now = bot.entity.position;
   const still = minePlace(now);
-  if ((await areaOf(now)) !== "mine" && (still === null || still.where === "out")) return ok();
+  // (the top of its stairs is in its shelter, and a cell of its mine too)
+  const area = await areaOf(now);
+  if (area === "shelter" || (area !== "mine" && (still === null || still.where === "out"))) return ok();
   stuckDownUntil = Date.now() + STUCK_DOWN_MS;
   console.log(`Couldn't get up out of the ground at ${now.floored()}; no trips from here for a while.`);
   return fail("unreachable", NOT_UP);

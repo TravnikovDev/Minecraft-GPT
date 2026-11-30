@@ -197,19 +197,28 @@ damage over time.
 
 ## What could be made faster
 
-Ideas only: none of these has been done.
+About half of the time it digs its tunnels goes on breaking the blocks. Of
+the rest, picking up took the most, then the steps forward, then the wait
+after each block.
 
-1. **What isn't breaking blocks.** It's about half of a mining trip or more,
-   so it's likely the biggest saving. First measure how long each part takes:
-   walking back and forth, picking up, torches, cave checks and emptying its
-   bag.
-2. **The 0.1 s wait after each block.** For example, check several blocks
-   together at the end of a column. It must still notice a protected area that
-   puts blocks back.
-3. **Efficiency.** Even Efficiency III cuts the time on stone by half or more.
+Done:
+
+- **Picking up.** A fresh drop can't be picked up for half a second, and it
+  stood there waiting after every column. What it's handed on its next step
+  is left till then; ore's drops are still waited for, and at the end of a
+  tunnel it picks up what's left.
+- **The wait after each block** (0.1 s or more, by the ping): once for a
+  column of a straight tunnel, and all its blocks are looked at, so a
+  protected area that puts blocks back is still noticed.
+- **Iron for its tools** comes from the chests near by in its mine, smelted
+  or not, before it climbs home for the ingots there.
+
+Ideas, not done:
+
+1. **Efficiency.** Even Efficiency III cuts the time on stone by half or more.
    It takes an enchanting table, lapis lazuli and experience, and the bot
    doesn't enchant yet.
-4. **Fewer stops to make tools.** Each pickaxe that breaks down in the mine
+2. **Fewer stops to make tools.** Each pickaxe that breaks down in the mine
    can mean a walk to a crafting table. Diamond ones break least often.
 
 ## Where the figures come from

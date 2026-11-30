@@ -8,7 +8,7 @@ import { bot } from "../core/body";
 import { getMemory } from "../managers/persistenceManager";
 import { catalog } from "../core/catalog";
 import { pathing, tools } from "../core/plugins";
-import { breakBlock, goTo, knownBlock, withinReach } from "../core/primitives";
+import { breakBlock, goTo, knownBlock, withinReach, type BreakOptions } from "../core/primitives";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { inChore } from "../core/chores";
 
@@ -66,7 +66,8 @@ export async function breakBlockAt(x: number, y: number, z: number): Promise<boo
 export async function breakBlockAtResult(
   x: number,
   y: number,
-  z: number
+  z: number,
+  options: BreakOptions = {}
 ): Promise<ActionResult<{ name: string; alreadyGone: boolean }>> {
   if (x == null || y == null || z == null) throw new Error("Invalid position to break block at.");
   const blockPos = new Vec3(Math.floor(x), Math.floor(y), Math.floor(z));
@@ -89,9 +90,9 @@ export async function breakBlockAtResult(
       return walked;
     }
   }
-  let result = await breakBlock(blockPos);
+  let result = await breakBlock(blockPos, options);
   // The pickaxe wore out, or it never had the right one: make one and try again
-  if (!result.ok && result.reason === "no_tool" && (await replaceBrokenTool(block))) result = await breakBlock(blockPos);
+  if (!result.ok && result.reason === "no_tool" && (await replaceBrokenTool(block))) result = await breakBlock(blockPos, options);
   if (result.ok) console.log(`Broke ${block.name} at x:${blockPos.x}, y:${blockPos.y}, z:${blockPos.z}.`);
   else console.log(`Couldn't break the ${block.name} at ${blockPos}: ${describeFailure(result)}`);
   return result;

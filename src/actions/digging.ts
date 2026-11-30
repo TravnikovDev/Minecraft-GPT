@@ -12,7 +12,7 @@ import { isNatural, isProtected, isWoodenDoor, protectedBy } from "../core/movem
 import { isOwnBlock } from "../core/scaffold";
 import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
-import { goTo } from "../core/primitives";
+import { cameBack, goTo, type Broken } from "../core/primitives";
 import { pathing } from "../core/plugins";
 import { describeFailure, expectOk, type ActionResult } from "../core/result";
 
@@ -75,19 +75,25 @@ export function tunnelColumns(): number {
 /**
  * Digs one block of a tunnel; false (stop the tunnel) when it has no tool
  * that can: it went on trying block after block, many a second, once its
- * pickaxe wore out deep in its mine (fresh-world test).
+ * pickaxe wore out deep in its mine (fresh-world test). `broken`: it's
+ * added there, for one look at all of them together if any came back.
  */
-async function digTunnelBlock(p: Vec3): Promise<boolean> {
+async function digTunnelBlock(p: Vec3, broken?: Broken[]): Promise<boolean> {
   // A torch already lighting the tunnel (one it put up on an earlier trip): left up
-  if (/torch$/.test(bot.blockAt(p)?.name ?? "")) return true;
-  let dug = await breakBlockAtResult(p.x, p.y, p.z);
+  const was = bot.blockAt(p);
+  if (/torch$/.test(was?.name ?? "")) return true;
+  const options = { checkLater: broken !== undefined };
+  let dug = await breakBlockAtResult(p.x, p.y, p.z, options);
   // Something else cut in (a reflex, the end of a walk): nothing is in the
   // way, so it digs on once that's over
   for (let n = 0; n < INTERRUPTED_TRIES && !dug.ok && dug.reason === "interrupted" && !isCommandCancelled(); n++) {
     await sleep(INTERRUPTED_WAIT_MS);
-    dug = await breakBlockAtResult(p.x, p.y, p.z);
+    dug = await breakBlockAtResult(p.x, p.y, p.z, options);
   }
-  if (dug.ok) return true;
+  if (dug.ok) {
+    if (broken && was && !dug.value.alreadyGone) broken.push({ at: p, name: was.name, stateId: was.stateId });
+    return true;
+  }
   // No tool: the planner makes one; anything else it couldn't dig (out of
   // reach, refused, a keep-out area) is a blocker, never counted as dug
   lastStop = dug.reason === "no_tool" ? "no_tool" : dug.reason === "aborted" ? null : "dig_failed";
@@ -652,6 +658,13 @@ export async function digStraightTunnel(
   height = 2,
   hooks: ColumnHooks = {}
 ): Promise<boolean> {
+  const whole = await digColumns(direction, length, startPosition, width, height, hooks);
+  // Wherever it ended, what its last columns dropped
+  if (columnsDug > 0 && !isCommandCancelled()) await pickupInTunnel();
+  return whole;
+}
+
+async function digColumns(direction: "north" | "south" | "east" | "west", length: number, startPosition: Vec3, width: number, height: number, hooks: ColumnHooks): Promise<boolean> {
   columnsDug = 0;
   const offsetX = direction === "east" ? 1 : direction === "west" ? -1 : 0;
   const offsetZ = direction === "south" ? 1 : direction === "north" ? -1 : 0;
@@ -701,7 +714,9 @@ export async function digStraightTunnel(
       lastStop = first === "full" ? "full" : "cave";
       return false;
     }
-    // Dig out a tunnel `height` high (2: a walkway; 3: a pokehole), `width` wide
+    // Dig out a tunnel `height` high (2: a walkway; 3: a pokehole), `width`
+    // wide. Whether the server put any of it back is looked at once for it all
+    const broken: Broken[] = [];
     for (let y = 0; y < height; y++) {
       for (let x = -half; x <= width - 1 - half; x++) {
         const blockPos = position.offset(side.x * x, y, side.z * x);
@@ -713,12 +728,18 @@ export async function digStraightTunnel(
         if (await intoWater(blockPos)) return false;
         await plugLiquids(blockPos);
         if (stopTunnelAt(blockPos)) return false;
-        if (!(await digTunnelBlock(blockPos))) return false;
+        if (!(await digTunnelBlock(blockPos, broken))) return false;
 
         // Ensure foundation under the floor blocks (bridged over a cave; a
         // drop it can't floor stops the tunnel, never counted as dug)
         if (y === 0 && !(await floorUnder(blockPos, keepClear, direction))) return false;
       }
+    }
+    const back = await cameBack(broken);
+    if (back) {
+      lastStop = "dig_failed";
+      console.log(`Tunnel stopped: the ${back.name} at ${back.at} came back.`);
+      return false;
     }
     // Gravel or sand that fell in from above, dug out until no more falls:
     // left in, the next walk into this column found no way and thought for
@@ -727,8 +748,9 @@ export async function digStraightTunnel(
     columnsDug = i;
     // What it opened first (a cave ahead or beside it), then the drops: they
     // may lie out in that cave, and it would go out after them
+    // (what it's handed on its next step anyway isn't waited for)
     const then = await hooks.after?.(position, i);
-    await pickupInTunnel();
+    await pickupInTunnel({ next: i < length && then !== "stop" ? position : null });
     // On the outer column's wall, at the top of the 2-high tunnel
     const outer = width - 1 - half;
     await torchStep(position.offset(side.x * outer, 1, side.z * outer), direction);

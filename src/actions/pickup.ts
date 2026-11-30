@@ -26,7 +26,7 @@ import { canSeePoint, type SightWorld } from "./sight";
 import { KEEP, STOP_COLLECTING } from "../core/limits";
 import { carriedSurplus, isSapling, isStone, stockLimit } from "../core/stockLimits";
 import { storedOwnWhere } from "./storage";
-import { canFillIn, goByWay, wayFromHere } from "./dropWay";
+import { canFillIn, goByWay, handedOver, wayFromHere } from "./dropWay";
 import { ownerEntity } from "../managers/ownerDialog";
 
 const PICKUP_WAIT_MS = 1500; // after arriving: the half-second pickup delay, plus slack
@@ -529,8 +529,15 @@ export async function pickupNearbyItems(_bot: Bot, distance = 8): Promise<boolea
   return true;
 }
 
-/** Picks up what a tunnel's digging dropped close by, never going the long way round to another tunnel for it. */
-export async function pickupInTunnel(distance = 4): Promise<void> {
+/**
+ * Picks up what a tunnel's digging dropped close by, never going the long way
+ * round to another tunnel for it. `next`: the cell it steps into next; what
+ * it's handed there anyway is left till then (a fresh drop can't be picked
+ * up for half a second, and it stood there waiting after every column).
+ */
+export async function pickupInTunnel({ distance = 4, next = null }: { distance?: number; next?: Vec3 | null } = {}): Promise<void> {
   // (only those close enough to be picked up at all: the way to one far off isn't searched)
-  await collectDrops(distance, { leave: (e) => e.position.distanceTo(bot.entity.position) <= distance && longWayRound(e) });
+  await collectDrops(distance, {
+    leave: (e) => (next !== null && handedOver(next, e.position)) || (e.position.distanceTo(bot.entity.position) <= distance && longWayRound(e)),
+  });
 }
