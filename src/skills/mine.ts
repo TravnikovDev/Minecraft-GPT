@@ -554,7 +554,7 @@ async function closeBehind(cell: Vec3): Promise<void> {
     const b = bot.blockAt(new Vec3(p.x, p.y, p.z));
     return b !== null && b.boundingBox === "empty" && !/water|lava|torch/.test(b.name);
   };
-  const holes = bigCaveOpenings(caveOpenings(near, own, open), own);
+  const holes = bigCaveOpenings(notKept(caveOpenings(near, own, open)), own);
   if (holes.length === 0 || tooManyOpenings(holes.length, `where I dug back into my mine at ${cell}`, PLUGS_AT_ONCE)) return;
   await plugCave(holes, ownNow(), `where I dug back into my mine at ${cell}`);
 }
@@ -1794,6 +1794,21 @@ export function caveOpenings(cells: Pos[], own: Set<string>, open: (p: Pos) => b
   return out;
 }
 
+// Ways out of its tunnels that stay open (Vec3 strings): into its geodes (skills/geode)
+let waysKept: () => Set<string> = () => new Set();
+
+/** Sets which ways out of its tunnels stay open. */
+export function setWaysKept(ways: () => Set<string>): void {
+  waysKept = ways;
+}
+
+/** These openings but the ones that stay open. */
+export function notKept(holes: Pos[]): Pos[] {
+  if (holes.length === 0) return holes;
+  const kept = waysKept();
+  return kept.size === 0 ? holes : holes.filter((h) => !kept.has(new Vec3(h.x, h.y, h.z).toString()));
+}
+
 // An air pocket this big or more is a cave to seal; smaller ones are left
 // open (owner, 2026-11-28: "small air pockets aren't the problem, mobs won't
 // spawn there; under 100 air blocks")
@@ -1953,7 +1968,7 @@ export async function sealTunnelCaves(only?: (c: Vec3) => boolean): Promise<numb
   if (!rec || !bot.entity) return 0;
   const own = ownCells(rec);
   const cells = tunnelCells(rec).filter((c) => (only ? only(c) : bot.entity.position.distanceTo(c) <= LOOK_AFTER_RANGE));
-  const holes = bigCaveOpenings(caveOpenings(cells, own, openAir), own);
+  const holes = bigCaveOpenings(notKept(caveOpenings(cells, own, openAir)), own);
   if (holes.length === 0) return 0;
   if (tooManyOpenings(holes.length, "my tunnels", only ? TOO_MANY_OPENINGS : TOO_MANY_TUNNEL_OPENINGS)) {
     sealIdleUntil = Date.now() + SEAL_RETRY_MS;
@@ -1978,7 +1993,7 @@ function pokeOpensOut(cell: Vec3, across: Vec3): boolean {
   const own = ownCells(rec);
   const its = new Set(pokeColumn(cell, across, 0, POKE_LENGTH).map((c) => c.toString()));
   const cells = tunnelCells(rec).filter((c) => its.has(c.toString()));
-  const holes = caveOpenings(cells, own, openAir);
+  const holes = notKept(caveOpenings(cells, own, openAir));
   return airPockets(holes, own, (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null).some((p) => p.big);
 }
 
@@ -3902,6 +3917,11 @@ async function digPokesAt(level: number, arm: ArmName, base: Vec3, way: Directio
   for (const sd of POKE_SIDES) {
     if (isCommandCancelled()) return "stopped";
     const across = sd === 1 ? RIGHT[way] : LEFT[way];
+    // Where a way into a geode starts that stays open, there's no pokehole
+    if (waysKept().has(cell.plus(STEP[across]).toString())) {
+      await patchMine((now) => ({ pokesDug: withPoke(now.pokesDug ?? {}, level, arm, k, sd, pokeDug(now, level, arm, k, sd) ?? 0) }));
+      continue;
+    }
     if (!(await backTo(cell)).ok) return isCommandCancelled() ? "stopped" : "unreachable";
     // A cave met on the way: the pokehole ends there, plugged (a finished pokehole)
     const whole = await digStraightTunnel(across, POKE_LENGTH, cell, 1, POKE_HEIGHT, caveHooks("poke", across, POKE_HEIGHT));
@@ -4084,6 +4104,8 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
   await lookForWorkAgain();
   const geode = await import("./geode");
   await geode.lookForGeodes();
+  const opened = await geode.openGeodes();
+  if (!opened.ok) return opened;
   leftSaid = new Set(); // ore it can't mine yet: said again on this trip
   let saidBack: number | null = null; // the floor above it said it's back on
   let refilled = false; // once a trip: stone from the walls when it has nothing to build with
