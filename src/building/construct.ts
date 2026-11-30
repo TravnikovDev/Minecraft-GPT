@@ -115,22 +115,23 @@ class AtHouse extends pf.goals.Goal {
 }
 
 /** Over the ground up to a house, or where it's to stand: out of its mine by its stairs, out of its home by its door. */
-export async function goToHouse(site: Site, house: House): Promise<boolean> {
+export async function goToHouse(site: Site, house: House, home = false): Promise<boolean> {
   if (atHouse(site, house, bot.entity.position.floored())) return true;
   await (await import("../skills/mine")).upFromTheMine();
   if (isCommandCancelled()) return false;
   const { goToKnown } = await import("../actions/goToKnown");
   const middle = new Vec3(site.x + Math.floor(house.width / 2), site.y + 1, site.z + Math.floor(house.depth / 2));
-  const known = await diggingOnly((p) => isOwnScaffold(new Vec3(p.x, p.y, p.z)), () => goToKnown(middle));
+  const known = await diggingOnly((p) => isOwnScaffold(new Vec3(p.x, p.y, p.z)), () => goToKnown(middle, false, home));
   return known.ok && (await walk(new AtHouse(site, house), {})).ok;
 }
 
 /**
  * Into a house by its door, to where one can stand nearest to \`near\`: over
- * the ground, with nothing dug or put down.
+ * the ground, with nothing dug or put down. `home`: it's on its way home,
+ * which never waits for anything.
  */
-export async function goInside(site: Site, house: House, near: Vec3): Promise<ActionResult> {
-  if (!(await goToHouse(site, house))) return fail("unreachable", "I can't get to my house");
+export async function goInside(site: Site, house: House, near: Vec3, home = false): Promise<ActionResult> {
+  if (!(await goToHouse(site, house, home))) return fail("unreachable", "I can't get to my house");
   const spots = standsIn(site, house).sort((a, b) => a.distanceTo(near) - b.distanceTo(near));
   let last: ActionResult = fail("not_found", "there's nowhere to stand in my house");
   for (const spot of spots.slice(0, 3)) {

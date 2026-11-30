@@ -100,11 +100,14 @@ export function resetTrips(): void {
   stuckDownUntil = 0;
 }
 
-/** Why it doesn't set off for what's at `at` now (a long trip has to wait, or it couldn't get there lately), or null. */
-export async function tripHeldBack(at: Pos, byOwner = false): Promise<Failed | null> {
+/**
+ * Why it doesn't set off for what's at `at` now (a long trip has to wait, or
+ * it couldn't get there lately), or null. `home`: the way home never waits.
+ */
+export async function tripHeldBack(at: Pos, byOwner = false, home = false): Promise<Failed | null> {
   const p = new Vec3(at.x, at.y, at.z);
   const blocks = bot.entity.position.distanceTo(p);
-  if (blocks > NEAR_TRIP) {
+  if (blocks > NEAR_TRIP && !home) {
     const waits = whyNot(await overTheLand(p), byOwner);
     if (waits) return fail("refused", waits);
   }
@@ -134,9 +137,9 @@ const underway = new Set<AbortSignal | undefined>();
 
 /**
  * Goes to within sight of `at`, close enough to just walk the rest. Ok when
- * it's there, else why not.
+ * it's there, else why not. `home`: it's the way home (see tripHeldBack).
  */
-export async function goToKnown(at: Vec3, byOwner = false): Promise<ActionResult> {
+export async function goToKnown(at: Vec3, byOwner = false, home = false): Promise<ActionResult> {
   const seen = (): boolean => bot.blockAt(at) !== null;
   const me = bot.entity.position;
   const [from, to] = [await areaOf(me), await areaOf(at)];
@@ -144,7 +147,7 @@ export async function goToKnown(at: Vec3, byOwner = false): Promise<ActionResult
   if (seen() && from === to && (from === "shelter" || far <= (from === "mine" ? SAME_FLOOR : PLAIN_WALK))) return ok();
   const signal = currentSignal();
   if (underway.has(signal)) return fail("unreachable", "I'm on my way somewhere already");
-  const held = await tripHeldBack(at, byOwner);
+  const held = await tripHeldBack(at, byOwner, home);
   if (held) return held;
   const { isTrapped } = await import("../skills/mine");
   const down = to !== "mine" && (from === "mine" || isTrapped(me));
