@@ -16,7 +16,7 @@ import { longTripsWait } from "../actions/goToKnown";
 import { travelToResult } from "../actions/movement";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { shelter } from "./capabilities";
-import { stopsRound } from "./coalTrip";
+import { stopsRound } from "./oreSpots";
 import { dimensionNow } from "./endgame/state";
 import { groundAt } from "./explore";
 

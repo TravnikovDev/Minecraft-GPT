@@ -9,7 +9,7 @@
 // - At a portal it empties the chest, then mines the obsidian it can get at
 //   safely; what's still short is made from the lava there with its water.
 // - Home, what it brought goes in its chests, and it takes back the gear it
-//   left. Cut off by anything, it goes on from where it is.
+//   left (skills/tripGear). Cut off by anything, it goes on from where it is.
 
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
@@ -20,34 +20,30 @@ import { catalog } from "../../core/catalog";
 import { currentSignal, isCommandCancelled } from "../../core/commandContext";
 import { daylight, workingTime } from "../../core/daylight";
 import { forbiddenAt } from "../../core/forbidden";
-import { loadChests } from "../../core/session";
 import { isProtected } from "../../core/movements";
 import { chatter, report } from "../../core/narrator";
 import { overGround } from "../../core/overGround";
-import { breakBlock, equipItem, goTo, unequipSlot, type EquipSlot } from "../../core/primitives";
+import { breakBlock, goTo } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
-import { holdAutoArmor, isArmorPiece, wearBestArmor, wornArmor } from "../../actions/armor";
-import { goToKnown, longTripsWait } from "../../actions/goToKnown";
+import { holdAutoArmor, wornArmor } from "../../actions/armor";
+import { longTripsWait } from "../../actions/goToKnown";
 import { travelToResult } from "../../actions/movement";
 import { canSee, type SightWorld } from "../../actions/sight";
-import { gearKind, ownChestsWith, storedNear, storeItems, takeItems } from "../../actions/storage";
+import { storedNear, storeItems, takeItems } from "../../actions/storage";
 import { eatToHeal } from "../../actions/upkeep";
 import { gameDay, note } from "../../planner/diary";
 import { acquire } from "../acquire";
 import { shelter, TIER, toolTier } from "../capabilities";
+import { boatAlong, CLIMB, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, leftGear, MEALS, myChestsHere, putInMine, takeGearBack, wearIron } from "../tripGear";
 import { liveWorld } from "../world";
 import { lookForRuins, ruinKey, ruinToGoTo, squareOf, usedUp, whereToLook, type Ruin } from "./ruins";
 import { count, dimensionNow, endgame, noteEndgame } from "./state";
 
 /** A portal's obsidian (without its corners). */
 export const OBSIDIAN = 10;
-const IRON: [string, EquipSlot][] = [["iron_helmet", "head"], ["iron_chestplate", "torso"], ["iron_leggings", "legs"], ["iron_boots", "feet"]];
 const FOOD = 32;
-// Cooked meat first, then bread
-const MEALS = ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "cooked_rabbit", "cooked_salmon", "cooked_cod", "bread"];
 // Blocks to climb with
 const BLOCKS = 64;
-const CLIMB = ["cobblestone", "cobbled_deepslate"];
 // What's worth taking out of a ruined portal's chest (what the game puts in them)
 const LOOT = [
   "obsidian", "flint_and_steel", "flint", "fire_charge", "iron_nugget", "gold_nugget", "gold_ingot", "gold_block", "golden_apple", "enchanted_golden_apple", "golden_carrot", "glistering_melon_slice",
@@ -69,10 +65,6 @@ const LEG_FAILS = 6;
 const AT_RUIN = 28; // how far round a portal its things are
 const REACH = 4.3;
 const LAVA_POURS = 4;
-// Its chests for its gear: this near, no deeper than this under its home, so many at a time
-const CHESTS_NEAR = 96;
-const CHESTS_DOWN = 10;
-const CHESTS_A_GO = 6;
 // Gear it can't get back yet: tried again after this, twice as long each time
 const GEAR_AGAIN_MS = 2 * 60_000;
 const GEAR_MOST_MS = 30 * 60_000;
@@ -136,7 +128,11 @@ export function watchItsSleep(): void {
 
 const noteTrip = (patch: Partial<ReturnType<typeof trip>>): Promise<void> => noteEndgame({ obsidianTrip: { ...trip(), ...patch } });
 const timeOfDay = (): number => bot.time?.timeOfDay ?? 0;
+/** True in the morning, once it's up from a night's sleep. */
 const justUp = (): boolean => upAt > 0 && Date.now() - upAt < UP_FOR_MS && daylight() && (timeOfDay() < MORNING || timeOfDay() >= 23_000);
+
+/** True while it's out on this trip, or means to set out on it the next morning: no other trip then. */
+export const portalTripFirst = (next: boolean): boolean => trip().out !== undefined || wanted(next);
 
 /**
  * The next thing to do for the trip, as a task: the trip itself, the early
@@ -148,7 +144,7 @@ const justUp = (): boolean => upAt > 0 && Date.now() - upAt < UP_FOR_MS && dayli
 export function obsidianTripTask(next: boolean, free: boolean, on: () => boolean): TaskSpec | null {
   if (!bot.entity || dimensionNow() !== "overworld" || !home()) return null;
   if (trip().out !== undefined) return tripTask(on);
-  if (Object.keys(trip().left ?? {}).length > 0) return free && Date.now() >= gearAfter ? gearTask(on) : null;
+  if (gearIsLeft()) return free && Date.now() >= gearAfter ? gearTask(on) : null;
   if (!wanted(next)) return null;
   if (justUp()) return tripTask(on);
   // (one try a day: a bed it can't get to mustn't take its whole night)
@@ -241,16 +237,6 @@ function tripTask(on: () => boolean): TaskSpec {
 
 // --- Packing ------------------------------------------------------------------------------
 
-/** Takes `n` of an item out of its own chests, from one after another; how much it got. */
-export async function fromMyChests(name: string, n: number): Promise<number> {
-  const before = count(name);
-  for (let got = -1; n > count(name) - before && count(name) - before > got && storedNear(name) > 0 && !isCommandCancelled(); ) {
-    got = count(name) - before;
-    await takeItems([{ name, count: n - got }], true, undefined, Infinity);
-  }
-  return count(name) - before;
-}
-
 /** Its light gear on, and everything else in its chests. What it leaves of its gear is written down first. */
 async function pack(): Promise<ActionResult> {
   const { comeHome } = await import("../choreTurns");
@@ -284,145 +270,27 @@ async function pack(): Promise<ActionResult> {
     if (n <= 0 || count(name) > 0 || (name === "shield" && bot.inventory.slots[45]?.name === "shield")) continue;
     await fromMyChests(name, n);
   }
-  const boat = (): string | undefined => bot.inventory.items().find((i) => /_boat$/.test(i.name) && !i.name.includes("chest"))?.name;
-  const stored = boat() ? undefined : Object.keys(bot.registry.itemsByName).find((n) => /_boat$/.test(n) && !n.includes("chest") && storedNear(n) > 0);
-  if (stored) await fromMyChests(stored, 1);
+  const rest = await boatAlong();
   if (isCommandCancelled()) return fail("aborted", "stopped");
 
   // What goes along
   const keep = new Map<string, number>([["diamond_pickaxe", 1], ["diamond_sword", 1], ["shield", 1], ["water_bucket", 1]]);
-  const rest = boat();
   if (rest) keep.set(rest, 1);
-  const some = (names: string[], n: number): void => {
-    for (const name of names) {
-      const take = Math.min(count(name), n);
-      if (take > 0) keep.set(name, take);
-      n -= take;
-    }
-  };
-  some(MEALS, FOOD);
-  some(CLIMB, BLOCKS);
+  keepSome(keep, MEALS, FOOD);
+  keepSome(keep, CLIMB, BLOCKS);
 
-  // Iron on, diamond off (the armour it carries goes on by itself: not now)
-  holdAutoArmor(10 * 60_000);
-  for (const [piece, slot] of IRON) {
-    if (wornArmor().includes(piece)) continue;
-    const off = wornArmor().find((w) => w.endsWith(piece.slice(piece.indexOf("_"))));
-    if (off) {
-      const bare = await unequipSlot(slot);
-      if (!bare.ok) return bare;
-    }
-    const on = await equipItem(piece, slot);
-    if (!on.ok) return on;
-  }
-
-  // Everything else away. Its gear is written down first: what's left there comes back after the trip
-  const all = new Map<string, number>();
-  for (const i of bot.inventory.items()) all.set(i.name, (all.get(i.name) ?? 0) + i.count);
-  const put = [...all].map(([name, n]) => ({ name, count: n - (keep.get(name) ?? 0) })).filter((w) => w.count > 0);
-  const left = { ...trip().left };
-  for (const w of put) if (isGear(w.name)) left[w.name] = (left[w.name] ?? 0) + w.count;
-  // (both halves of a double one: what's in it may be in either, with the other gone)
-  const halves = new Map(loadChests().map((c) => [`${c.x},${c.y},${c.z}`, c.half]));
-  const chests = [...(trip().chests ?? []), ...myChestsHere().flatMap(({ x, y, z }) => [{ x, y, z }, ...(halves.get(`${x},${y},${z}`) ? [halves.get(`${x},${y},${z}`)!] : [])])].map(({ x, y, z }) => ({ x, y, z }));
-  if (chests.length === 0) return fail("not_found", "I have no chest of my own here");
-  await noteTrip({ left, chests: chests.filter((c, i) => chests.findIndex((d) => d.x === c.x && d.y === c.y && d.z === c.z) === i) });
-  await putInMine(put);
-  if (isCommandCancelled()) return fail("aborted", "stopped");
+  // Iron on, diamond off; everything else away
+  const worn = await wearIron();
+  if (!worn.ok) return worn;
+  const put = await leaveTheRest(keep);
+  if (!put.ok) return put;
   const precious = bot.inventory.items().find((i) => /^(diamond|netherite)/.test(i.name) && !keep.has(i.name));
   if (precious) return fail("full", `there's no room in my chests for my ${precious.name.replace(/_/g, " ")}`);
   const bare = IRON.find(([piece]) => !wornArmor().includes(piece));
   if (bare) return fail("missing_items", `I'm not wearing my ${bare[0].replace(/_/g, " ")}`);
   if (count("diamond_pickaxe") === 0 || count("diamond_sword") === 0) return fail("no_tool", "I don't have my diamond pickaxe and sword on me");
-  console.log(`Trip: packed ${bot.inventory.items().map((i) => `${i.count} ${i.name}`).join(", ")}; wearing ${wornArmor().join(", ")}; left ${Object.entries(left).map(([n, k]) => `${k} ${n}`).join(", ") || "no gear"}.`);
+  console.log(`Trip: packed ${bot.inventory.items().map((i) => `${i.count} ${i.name}`).join(", ")}; wearing ${wornArmor().join(", ")}; left ${Object.entries(leftGear()).map(([n, k]) => `${k} ${n}`).join(", ") || "no gear"}.`);
   return ok();
-}
-
-/** What it works with every day (materials come out of its chests when they're wanted). */
-const isGear = (name: string): boolean => gearKind(name) !== null || isArmorPiece(name) || /^(torch|arrow|crafting_table|bucket|.*_bed)$/.test(name);
-
-/**
- * Its own chests near here, the nearest first (none down its mine). Its gear
- * only ever goes in these: they're the ones it takes from.
- */
-function myChestsHere(): Vec3[] {
-  const h = home();
-  return ownChestsWith(() => true)
-    .map((c) => new Vec3(c.x, c.y, c.z))
-    .filter((c) => c.distanceTo(here()) <= CHESTS_NEAR && (!h || c.y >= h.y - CHESTS_DOWN))
-    .sort((a, b) => a.distanceTo(here()) - b.distanceTo(here()));
-}
-
-/** Puts these away in its own chests, as many as it takes. */
-async function putInMine(what: { name: string; count: number | null }[]): Promise<void> {
-  const chests = myChestsHere();
-  for (let i = 0; i < chests.length && !isCommandCancelled(); i += CHESTS_A_GO) {
-    const put = await storeItems("items", what, [], chests.slice(i, i + CHESTS_A_GO));
-    if (put && put.leftOver.size === 0) return;
-    // (what's left of each, counted again for the next chests)
-    for (const w of what) if (w.count !== null) w.count = Math.max(0, w.count - (put?.stored.get(w.name) ?? 0));
-  }
-}
-
-/**
- * The gear it left back out of the chests it went in, and its best armour on.
- * Each piece stays written down until it's back, or every one of those
- * chests has been looked in and hasn't got it: what it remembers of them
- * proves nothing. True when none of it is left there.
- */
-async function takeGearBack(): Promise<boolean> {
-  const started = { ...trip().left };
-  // (those it remembers having it first)
-  const likely = ownChestsWith((has) => Object.keys(started).some((name) => (has[name] ?? 0) > 0)).map((c) => `${c.x},${c.y},${c.z}`);
-  const rank = (c: Vec3): number => (likely.includes(`${c.x},${c.y},${c.z}`) ? 0 : 1);
-  const chests = (trip().chests ?? []).map((c) => new Vec3(c.x, c.y, c.z)).sort((a, b) => rank(a) - rank(b));
-  // Room for it
-  if (Object.keys(started).length > 0 && bot.inventory.emptySlotCount() < Object.keys(started).length + 1) {
-    await storeItems("unload", [], Object.keys(started), myChestsHere());
-    if (isCommandCancelled()) return false;
-  }
-  holdAutoArmor(10 * 60_000); // (what it puts on isn't counted as carried)
-  let allSeen = true;
-  try {
-    for (const at of chests) {
-      const want = Object.entries(trip().left ?? {}).map(([name, count]) => ({ name, count }));
-      if (want.length === 0) break;
-      if (isCommandCancelled()) return false;
-      const there = bot.blockAt(at) ? ok() : await goToKnown(at);
-      const block = bot.blockAt(at);
-      if (!there.ok || !block) {
-        allSeen = false;
-        continue;
-      }
-      if (!/chest$|barrel$/.test(block.name)) continue; // gone
-      const got = await takeItems(want, false, block);
-      if (!got || got.problem || got.full || got.failed) allSeen = false;
-      const left = { ...trip().left };
-      for (const [name, n] of got?.taken ?? []) {
-        if (left[name] === undefined) continue;
-        left[name]! -= n;
-        if (left[name]! <= 0) delete left[name];
-      }
-      await noteTrip({ left });
-    }
-  } finally {
-    holdAutoArmor(0);
-  }
-  if (isCommandCancelled()) return false;
-  await wearBestArmor();
-  const still = Object.keys(trip().left ?? {});
-  if (still.length > 0 && !allSeen) {
-    console.log(`Trip: not back yet: ${still.join(", ")} (some of those chests I couldn't get to or open, or my bag is full).`);
-    return false;
-  }
-  // (put away but never reached the chest, or taken out by someone)
-  if (still.length > 0) console.log(`Trip: ${still.join(", ")} isn't in any chest I put my gear in.`);
-  if (Object.keys(started).length > 0) console.log("Trip: I have my gear back.");
-  await noteTrip({ left: undefined, chests: undefined });
-  // The iron armour it wore goes away again
-  const iron = IRON.filter(([piece]) => count(piece) > 0).map(([name]) => ({ name, count: null }));
-  if (iron.length > 0 && !isCommandCancelled()) await putInMine(iron);
-  return true;
 }
 
 // --- Out there ----------------------------------------------------------------------------

@@ -26,6 +26,8 @@ import { isCommandCancelled } from "../core/commandContext";
 import { downInMyMine, fitForTheMine } from "./mine";
 import { bestTools, toolsDueNow } from "./gearUp";
 import { foodPoints, shelter } from "./capabilities";
+import { endgame } from "./endgame/state";
+import { getMemory } from "../managers/persistenceManager";
 import { diamondPieceDue } from "./milestones";
 import { inOwnPassage, whileGathering } from "../core/movements";
 import { daylight } from "../core/daylight";
@@ -153,7 +155,9 @@ export async function considerOpportunities(): Promise<void> {
   // walk to the shelter at night too), tools before armour. Not in the
   // middle of a shift on its house: then it's made after it
   if (running && running.bucket < Bucket.Upkeep) return;
-  if (!(await import("../building/project")).inAShift()) {
+  // (nor on a trip of its own, a long way from home)
+  const onATrip = endgame().obsidianTrip?.out !== undefined || getMemory().oreTrip?.out !== undefined;
+  if (!onATrip && !(await import("../building/project")).inAShift()) {
     if (await toolsNow()) return;
     if (diamondGearNow()) return;
   }

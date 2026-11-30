@@ -18,7 +18,8 @@ import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../
 import { report } from "../../core/narrator";
 import { portalFrame, type Axis, type P3 } from "./geometry";
 import { skyAbove } from "../../actions/hunting";
-import { fromMyChests, OBSIDIAN, portalWaits } from "./obsidianTrip";
+import { OBSIDIAN, portalWaits } from "./obsidianTrip";
+import { fromMyChests } from "../tripGear";
 import { count, endgame, noteEndgame } from "./state";
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));

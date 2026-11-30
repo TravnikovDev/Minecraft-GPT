@@ -1,0 +1,321 @@
+// Path: src/skills/oreTrip.ts
+// Its trips for ore outside: coal, iron, and whatever else shows (emeralds,
+// gold, diamonds), all on one trip (skills/oreSpots).
+// - It sets out in the morning, with all its iron tools, its iron armour and
+//   a shield, when it's short of iron or coal: once a game day at most, and
+//   never with a house begun or around a trip to the ruined portals.
+// - It goes light (skills/tripGear): its best pickaxes and sword, iron armour,
+//   food, blocks to climb with, a boat and a water bucket if it has them.
+// - It's back by the evening: the further off it is, the sooner it turns
+//   back. Hurt, short of food, attacked at night or with its bag nearly full,
+//   it goes home too.
+// - Each trip goes on round its home from where the last one got to, then
+//   further out. Cut off by anything, it goes on from where it is.
+
+import { Vec3 } from "vec3";
+import { bot } from "../core/body";
+import { Bucket, isGivenUp, type TaskSpec } from "../core/arbiter";
+import { bagNearlyFull } from "../core/bag";
+import { catalog } from "../core/catalog";
+import { currentSignal, isCommandCancelled } from "../core/commandContext";
+import { daylight, workingTime } from "../core/daylight";
+import { report } from "../core/narrator";
+import { overGround } from "../core/overGround";
+import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../core/result";
+import { holdAutoArmor, wornArmor } from "../actions/armor";
+import { longTripsWait } from "../actions/goToKnown";
+import { travelToResult } from "../actions/movement";
+import { storedOwn, storeItems } from "../actions/storage";
+import { eatToHeal } from "../actions/upkeep";
+import { getMemory, updateMemory } from "../managers/persistenceManager";
+import { gameDay, note } from "../planner/diary";
+import { acquire } from "./acquire";
+import { shelter, TIER, toolTier } from "./capabilities";
+import { count, dimensionNow } from "./endgame/state";
+import { TOOLS } from "./gearUp";
+import { oreCapped } from "./oreCaps";
+import { carriedItems, flat, gained, searchForOre, stopsRound } from "./oreSpots";
+import { boatAlong, CLIMB, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, MEALS, myChestsHere, putInMine, takeGearBack, wearIron } from "./tripGear";
+import { liveWorld, SOURCES } from "./world";
+
+// What a block of each is worth to it: the best come first
+const WORTH: Record<string, number> = { diamond: 40, emerald: 15, gold: 8, iron: 5, lapis: 2, redstone: 2, copper: 1, coal: 1 };
+// What each is owned as, and how much of it is enough (none said: no limit)
+const OWNED_AS: Record<string, string[]> = {
+  iron: ["raw_iron", "iron_ingot"],
+  coal: ["coal", "charcoal"],
+  lapis: ["lapis_lazuli"],
+  redstone: ["redstone"],
+};
+export const ENOUGH: Record<string, number> = { iron: 256, coal: 256, lapis: 64, redstone: 64 };
+// Under this much of either, it sets out
+const SHORT_OF: Record<string, number> = { iron: 64, coal: 128 };
+// Short of iron, a trip that brings less than this was a poor one: some days' rest, and further out
+const POOR_IRON = 16;
+const REST_DAYS = 3;
+
+// What goes along
+const MEALS_ALONG = 16;
+const BLOCKS = 128;
+const PICKAXES = 2;
+const NEEDED = ["iron_chestplate", "iron_leggings"];
+
+// How far round its home it looks, trip after trip, and never further off than this
+const RINGS = [96, 192, 272];
+const FURTHEST = 300;
+const CLIMB_UP = 8;
+
+// It sets out by this time of the day, and is home by this one (in ticks; a
+// day's light is 12,000 of them, 10 minutes)
+const DAWN = 23_000;
+const MORNING = 4_000;
+const EVENING = 12_000;
+// It covers this much ground in a second on the way (measured on a trip), and
+// allows this much for what gets in its way home
+const BLOCKS_A_SECOND = 2.8;
+const SPARE_SECONDS = 60;
+const TICKS = 20;
+const OUT_MS = 12 * 60_000; // whatever the time of day says
+const ENOUGH_HEALTH = 10; // under this it goes home
+const FIT_HEALTH = 16; // to set out with
+const HUNGRY = 6;
+const LEG = 48;
+// Given up this often (stuck, took too long), the trip is over
+const GIVEN_UP = 2;
+
+type Trip = NonNullable<ReturnType<typeof getMemory>["oreTrip"]>;
+const trip = (): Trip => getMemory().oreTrip ?? {};
+const noteTrip = (patch: Partial<Trip>): Promise<void> => updateMemory({ oreTrip: { ...trip(), ...patch } });
+const here = (): Vec3 => bot.entity.position;
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+// --- How much, and when (pure) ---------------------------------------------------------
+
+/** How much one block of an ore is worth now, with `owned` of it: nothing once there's enough. Pure. */
+export function worthOf(kind: string, owned: number): number {
+  return owned >= (ENOUGH[kind] ?? Infinity) ? 0 : (WORTH[kind] ?? 0);
+}
+
+/** The time of day counted on from dawn (just before 0). Pure. */
+export const sinceDawn = (timeOfDay: number): number => (timeOfDay >= DAWN ? timeOfDay - 24_000 : timeOfDay);
+
+/** True when it can walk `blocks` more from now (`timeOfDay`), all the way home included, and be there by the evening. Pure. */
+export function homeInTime(timeOfDay: number, blocks: number): boolean {
+  return sinceDawn(timeOfDay) + TICKS * (blocks / BLOCKS_A_SECOND + SPARE_SECONDS) < EVENING;
+}
+
+/** Where its next trip goes on round its home from, after this stop: round the next ring once it's been all round. Pure. */
+export function afterStop(ring: number, stop: number, stops: number): { ring: number; stop: number } {
+  return stop + 1 < stops ? { ring, stop: stop + 1 } : { ring: (ring + 1) % RINGS.length, stop: 0 };
+}
+
+// --- When -------------------------------------------------------------------------------
+
+/** How much it has of an ore: carried, and in its own chests. */
+const owned = (kind: string): number => (OWNED_AS[kind] ?? []).reduce((n, item) => n + count(item) + storedOwn(item), 0);
+const worth = (kind: string): number => (kind === "copper" && oreCapped("copper_ore") ? 0 : worthOf(kind, owned(kind)));
+const shortOf = (): string[] => Object.entries(SHORT_OF).flatMap(([kind, n]) => (owned(kind) < n ? [kind] : []));
+const timeOfDay = (): number => bot.time?.timeOfDay ?? 0;
+const morning = (): boolean => daylight() && sinceDawn(timeOfDay()) < MORNING;
+const hasShield = (): boolean => bot.inventory.slots[45]?.name === "shield" || count("shield") > 0;
+
+/** True with what such a trip takes: all its tools of iron or better, body and leg armour as good, and a shield. */
+function equipped(): boolean {
+  const c = catalog();
+  const asGood = (piece: string): boolean => wornArmor().some((w) => c.armorSlot(w) === c.armorSlot(piece) && c.armorTier(w) >= c.armorTier(piece));
+  return TOOLS.every(([tool]) => toolTier(tool) >= TIER.iron) && NEEDED.every(asGood) && hasShield();
+}
+
+const wanted = (): boolean =>
+  !bot.isSleeping && morning() && trip().day !== gameDay() && gameDay() >= (trip().notBefore ?? 0) && !gearIsLeft() && workingTime() && !longTripsWait() && bot.health >= FIT_HEALTH && equipped() && shortOf().length > 0;
+
+/** A death ends its trip: its things come first (actions/recovery). Called for each new connection. */
+export function watchOreTrips(): void {
+  bot.on("death", () => {
+    if (trip().out !== undefined) void noteTrip({ out: undefined, givenUp: undefined, had: undefined });
+  });
+}
+
+/** The trip it's out on, as a task; null when there's none. `on`: it lives its own life. */
+export const oreTripOn = (on: () => boolean): TaskSpec | null => (bot.entity && trip().out !== undefined && dimensionNow() === "overworld" && shelter() ? tripTask(on) : null);
+
+/** A new trip, as a task, when it's time for one. */
+export const newOreTrip = (on: () => boolean): TaskSpec | null => (bot.entity && trip().out === undefined && dimensionNow() === "overworld" && shelter() && wanted() ? tripTask(on) : null);
+
+const NAME = "my trip for ore outside";
+/** True for this task: part of its own life, ended by "stay with me". */
+export const isOreTrip = (name: string): boolean => name === NAME;
+
+function tripTask(on: () => boolean): TaskSpec {
+  let signal: AbortSignal | undefined;
+  return {
+    // It comes before its own work, and cuts in on it; orders come first
+    bucket: Bucket.Upkeep,
+    name: NAME,
+    maxMs: 25 * 60_000,
+    resume: () => (on() && trip().out !== undefined ? tripTask(on) : null),
+    // Given up (stuck, took too long) again and again: it's over, and its
+    // gear comes back as its own job
+    onEnd: () => {
+      if (trip().out === undefined || !isGivenUp(String(signal?.reason ?? ""))) return;
+      const givenUp = (trip().givenUp ?? 0) + 1;
+      if (givenUp < GIVEN_UP) return void noteTrip({ givenUp });
+      console.log(`Ore trip: given up ${givenUp} times; it's over.`);
+      void noteTrip({ out: undefined, givenUp: undefined, had: undefined });
+    },
+    run: async () => {
+      signal = currentSignal();
+      if (trip().out === undefined) {
+        await noteTrip({ day: gameDay() }); // one go a day
+        const short = shortOf();
+        let packed: ActionResult;
+        try {
+          packed = await pack();
+        } finally {
+          holdAutoArmor(0);
+        }
+        if (!packed.ok) {
+          if (wasStopped(packed) || isCommandCancelled()) return;
+          console.log(`Ore trip: not today (${describeFailure(packed)}).`);
+          await note(`Didn't set out for ore outside: ${describeFailure(packed)}.`);
+          if (gearIsLeft()) await takeGearBack();
+          return;
+        }
+        await noteTrip({ out: Date.now(), givenUp: undefined, had: { iron: owned("iron") } });
+        report(`I'm off to look for ore outside (short of ${short.join(" and ")}); back by the evening.`);
+        await note(`Set out for ore outside (short of ${short.join(" and ")}).`);
+      }
+      const started = carriedItems();
+      const ring = (trip().ring ?? 0) % RINGS.length;
+      const seenAll = await look(ring);
+      if (isCommandCancelled()) return;
+      await comeBack(started, seenAll, ring);
+    },
+  };
+}
+
+// --- Packing ------------------------------------------------------------------------------
+
+/** Its iron armour on, what it takes along, and everything else in its chests. */
+async function pack(): Promise<ActionResult> {
+  const { comeHome } = await import("./choreTurns");
+  const back = await comeHome();
+  if (!back.ok) return back;
+  for (let i = 0; i < 30 && bot.health < FIT_HEALTH && morning() && !isCommandCancelled(); i++) {
+    if (bot.food < 20) await eatToHeal();
+    await sleep(2_000);
+  }
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  if (bot.health < FIT_HEALTH || longTripsWait()) return fail("refused", "I'm not fit for a long trip");
+  // Room for what it takes out
+  await storeItems("unload", [], [], myChestsHere());
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+
+  // Iron armour: what it has of it, and at least its body and legs
+  const has = (piece: string): boolean => count(piece) > 0 || wornArmor().includes(piece);
+  for (const [piece] of IRON) {
+    if (has(piece) || (await fromMyChests(piece, 1)) > 0 || !NEEDED.includes(piece)) continue;
+    const made = await acquire(piece, 1, { ...liveWorld, sources: SOURCES.filter((s) => s.name === "taking from my chests") });
+    if (!made.ok) return made;
+  }
+  const meals = (): number => count(...MEALS);
+  for (const name of MEALS) {
+    if (meals() >= MEALS_ALONG || isCommandCancelled()) break;
+    await fromMyChests(name, MEALS_ALONG - meals());
+  }
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  if (meals() < MEALS_ALONG) return fail("missing_items", `only ${meals()} of ${MEALS_ALONG} meals`);
+  if (!hasShield()) await fromMyChests("shield", 1);
+  if (count("water_bucket") === 0) await fromMyChests("water_bucket", 1);
+  if (count(...CLIMB) < BLOCKS) await fromMyChests("cobblestone", BLOCKS - count(...CLIMB));
+  const boat = await boatAlong();
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+
+  // What goes along
+  const keep = new Map<string, number>([["shield", 1], ["water_bucket", 1]]);
+  if (boat) keep.set(boat, 1);
+  const c = catalog();
+  const best = (kind: string, n: number): string[] =>
+    bot.inventory.items().filter((i) => c.toolKind(i.name) === kind).sort((a, b) => c.toolTier(b.name) - c.toolTier(a.name)).slice(0, n).map((i) => i.name);
+  for (const tool of [...best("pickaxe", PICKAXES), ...best("sword", 1)]) keep.set(tool, (keep.get(tool) ?? 0) + 1);
+  keepSome(keep, MEALS, MEALS_ALONG);
+  keepSome(keep, CLIMB, BLOCKS);
+
+  const worn = await wearIron(IRON.map(([piece]) => piece).filter(has));
+  if (!worn.ok) return worn;
+  const put = await leaveTheRest(keep);
+  if (!put.ok) return put;
+  const precious = bot.inventory.items().find((i) => /^(diamond|netherite)/.test(i.name) && !keep.has(i.name));
+  if (precious) return fail("full", `there's no room in my chests for my ${precious.name.replace(/_/g, " ")}`);
+  const bare = NEEDED.find((piece) => !wornArmor().includes(piece));
+  if (bare) return fail("missing_items", `I'm not wearing my ${bare.replace(/_/g, " ")}`);
+  if (toolTier("pickaxe") < TIER.iron || toolTier("sword") < TIER.iron) return fail("no_tool", "I don't have my pickaxe and sword on me");
+  if (bagNearlyFull()) return fail("full", "there's no room in my chests for what I carry");
+  if (!homeInTime(timeOfDay(), 2 * RINGS[0]!)) return fail("refused", "it's too late in the day by now");
+  console.log(`Ore trip: packed ${bot.inventory.items().map((i) => `${i.count} ${i.name}`).join(", ")}; wearing ${wornArmor().join(", ")}.`);
+  return ok();
+}
+
+// --- Out there ----------------------------------------------------------------------------
+
+/** Looks for ore till it has to go home. True when that's all there was to look at: nothing cut it short but the time. */
+async function look(ring: number): Promise<boolean> {
+  const home = shelter();
+  if (!home) return false;
+  const out = trip().out ?? Date.now();
+  const fit = (): boolean => !isCommandCancelled() && bot.entity !== undefined && bot.health >= ENOUGH_HEALTH && bot.food > HUNGRY && workingTime() && !bagNearlyFull();
+  const inTime = (): boolean => daylight() && Date.now() - out < OUT_MS && homeInTime(timeOfDay(), flat(here(), home));
+  const stops = stopsRound(home, RINGS[ring]!, { x: home.x + RINGS[ring]!, z: home.z });
+  let at = (trip().stop ?? 0) % stops.length;
+  let round = false; // been all the way round
+  await overGround(() =>
+    searchForOre({
+      name: "Ore trip",
+      worth,
+      goOn: () => fit() && inTime(),
+      enough: () => false,
+      nextStop: () => (round ? null : stops[at]!),
+      stopDone: () => {
+        const next = afterStop(ring, at, stops.length);
+        round = next.ring !== ring || next.stop === 0;
+        at = next.stop;
+        void noteTrip(next);
+      },
+      // There, and home from there, by the evening
+      mayGo: (p) => flat(p, home) <= FURTHEST && homeInTime(timeOfDay(), flat(here(), p) + flat(p, home)),
+      climb: CLIMB_UP,
+    })
+  );
+  return fit();
+}
+
+// --- Home ---------------------------------------------------------------------------------
+
+/** Home over the ground, what it brought in its chests, its gear back, and the furnaces loaded. */
+async function comeBack(started: Map<string, number>, seenAll: boolean, ring: number): Promise<void> {
+  const home = shelter();
+  const minutes = Math.round((Date.now() - (trip().out ?? Date.now())) / 60_000);
+  console.log(`Ore trip: going home with ${gained(started)} (health ${Math.round(bot.health)}, food ${bot.food}, time ${timeOfDay()}, out ${minutes} min).`);
+  if (home && flat(home, here()) > LEG) await overGround(() => travelToResult(() => ({ x: home.x, y: home.y, z: home.z }), { range: 6 }));
+  if (isCommandCancelled()) return;
+  const { enterShelter } = await import("../actions/building");
+  const inside = await enterShelter();
+  if (isCommandCancelled()) return;
+  // The trip is over here, home or not: from now on it's ordinary work, and its gear still comes back
+  const had = trip().had?.["iron"] ?? owned("iron");
+  const iron = Math.max(0, owned("iron") - had);
+  const poor = seenAll && had < SHORT_OF["iron"]! && iron < POOR_IRON;
+  await noteTrip({ out: undefined, givenUp: undefined, had: undefined, ...(poor ? { notBefore: gameDay() + REST_DAYS, ring: (ring + 1) % RINGS.length, stop: 0 } : {}) });
+  const got = [...carriedItems()].map(([name, n]) => `${n} ${name.replace(/_/g, " ")}`).join(", ") || "nothing";
+  report(inside.ok ? `I'm back from my ore trip with ${got}.` : `My ore trip is over, with ${got}, but I couldn't get home (${describeFailure(inside)}).`);
+  await note(`Back from my ore trip with ${got}${poor ? ` (not much iron: next one in ${REST_DAYS} days, further out)` : ""}.`);
+  if (!inside.ok) return;
+  const loot = [...carriedItems().keys()];
+  if (loot.length > 0) await putInMine(loot.map((name) => ({ name, count: null })));
+  if (!isCommandCancelled()) await takeGearBack();
+  if (!isCommandCancelled()) {
+    const { tendFurnace } = await import("./workshop");
+    const did = await tendFurnace();
+    if (did.ok && did.value) console.log(`Ore trip: ${did.value}.`);
+  }
+}
