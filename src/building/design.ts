@@ -198,6 +198,10 @@ export function walkable(house: House): { inside: Set<string>; doors: P3[] } {
 const PHASE: Partial<Record<string, number>> = { door: 1, gate: 1, trapdoor: 1, bed: 2, chest: 2, barrel: 2, furnace: 2, table: 2, pot: 3, carpet: 3, torch: 3, wall_torch: 3, lantern: 3, stand: 3, flower: 3, painting: 4 };
 export const phaseOf = (piece: Piece): number => PHASE[kindOf(piece.block)!] ?? 0;
 
+/** How much floor there is inside, on all its levels, in square metres. Furniture takes nothing from it. Pure. */
+export const floorSpace = (house: House): number =>
+  walkable({ ...house, cells: new Map([...house.cells].filter(([, piece]) => phaseOf(piece) < 2)) }).inside.size;
+
 /**
  * Reads what goes in a building (`house`). Only its empty cells are used:
  * what's drawn anywhere else is left out, and told in `problems`.
