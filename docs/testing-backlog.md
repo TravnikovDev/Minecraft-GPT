@@ -588,7 +588,7 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] With a shield: right after a fight the first try at eating works (no "not eaten after 6.0 s"); its shield is up on its way to a skeleton, a stray or a pillager
 - [ ] A patrol comes by: its captain (a banner on its head) isn't attacked unless it hits the bot; the others are fought as ever
 - [ ] With Bad Omen, by day and between jobs: with a bucket and a cow within 64 blocks it milks it and drinks the milk ("my Bad Omen is gone"); with no cow near it makes no trip for one
-- [ ] Infested stone and deepslate are dug through and the silverfish killed, never "something built"; sleeves that ended at them are gone on with, once, and pokeholes are left
+- [ ] Infested stone and deepslate are never dug: a sleeve or pokehole ends there, and none is gone back to for it
 - [ ] In the mine, after each stretch of digging, no freeze of its own ("Frozen for ... at work" under a second)
 - [ ] With gear left at home for a trip, no diamond tool or armour is made until that gear is back
 - [ ] A geode that gets joined to a cave, or with water or lava running in, is closed off from its tunnels; one it can't light all over (no torches left) is closed off too, and tried again another day

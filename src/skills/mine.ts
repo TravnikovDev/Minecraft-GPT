@@ -98,18 +98,14 @@ export function armAfterStretch(a: Arm, dug: number, blocked: boolean): Arm {
   return { ...a, dug, blocked, pokedTo: a.pokedTo ?? a.dug, pokesLeft: dug };
 }
 
-// What its tunnels took for something built, and stopped at: a geode's
-// blocks, and rock with a silverfish in it. A pokehole that ended at that has
-// only a few blocks to go: not worth going back for
+// What its tunnels took for something built, and stopped at: a geode's blocks
 const TAKEN_FOR_BUILT = /^(smooth_basalt|amethyst_block)$/;
-const INFESTED = /^infested_(stone|deepslate)$/;
 // Open columns past a sleeve's end (dug since) it looks on over
 const OPEN_PAST_END = 3;
 
 /**
  * A sleeve to go back to, as it's to be dug now: it, or pokeholes of it,
- * ended at a geode's blocks, or it ended at infested rock, which its tunnels
- * took for something built.
+ * ended at a geode's blocks, which its tunnels took for something built.
  * Once for each sleeve; null with nothing to do again. `poke`: how long each
  * pokehole was dug. Pure over `nameAt`.
  */
@@ -123,7 +119,7 @@ export function armToDoAgain(a: Arm, base: Vec3, way: DirectionType, poke: (k: n
     let k = a.dug + 1;
     const at = (): string[] => column(base.plus(STEP[way].scaled(k)), SLEEVE_HEIGHT);
     while (k <= a.dug + OPEN_PAST_END && isOpen(at())) k++;
-    on = meets(at()) || at().some((n) => INFESTED.test(n));
+    on = meets(at());
   }
   // Its first pokehole that ended at one: from there on they're all gone over
   // (those dug already cost next to nothing)
@@ -3317,7 +3313,7 @@ export async function patchMine(change: (now: MineRecord) => Partial<Omit<MineRe
   await saveMine(start, direction, stairs, branches, bottom, { ...rest, floorsDug: { ...floorsAfter(now, rest.level), ...diff.floorsDug } });
 }
 
-/** Its sleeves that ended at what they can be dug through, to be gone back to (see armToDoAgain). */
+/** Its sleeves that ended at a geode's blocks, to be gone back to (see armToDoAgain). */
 async function lookForWorkAgain(): Promise<void> {
   const rec = mineRecord();
   if (!rec || !bot.entity) return;
@@ -3327,7 +3323,7 @@ async function lookForWorkAgain(): Promise<void> {
     for (const arm of ARMS) {
       const again = armToDoAgain(armsAt(rec, level)[arm], sleeveBase(hub, arrive, arm), armDirection(arm, arrive), (k, sd) => pokeDug(rec, level, arm, k, sd), (p) => bot.blockAt(p)?.name ?? null);
       if (!again) continue;
-      console.log(`Mine: the ${floorName(level)}'s ${arm} tunnel (${again.dug} blocks) ended at blocks it can be dug through; going back to it.`);
+      console.log(`Mine: the ${floorName(level)}'s ${arm} tunnel (${again.dug} blocks) ended at a geode; going back to it.`);
       await patchArm(arm, () => again, level);
     }
   }
