@@ -79,6 +79,9 @@ const MOVES = new Set<string>([
 // first and following carries on after it; standing still with the owner isn't "stuck"
 const FOLLOW = BotCommands.FollowPlayer as string;
 
+/** True for a command that goes on later when something cuts in on it. */
+export const goesOnLater = (name: string): boolean => GO_AGAIN.has(name) || name in COUNTED || name === FOLLOW;
+
 const pretty = (name: string): string => name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
 
 /** How a cut-off command carries on later (rebuilt from where things stand then), or null to drop it. */

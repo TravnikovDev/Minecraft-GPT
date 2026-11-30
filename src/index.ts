@@ -61,6 +61,7 @@ import { registerDiary } from "./planner/diaryHooks";
 import { considerRole, resetRoleRest } from "./roles/runner";
 import { considerOpportunities, resetOpportunities } from "./skills/opportunities";
 import { considerFood, resetFoodWatch } from "./skills/foodWatch";
+import { registerSleepWithOwner, sleepWithOwner } from "./managers/sleepWithOwner";
 
 // A long-running bot must not die on one stray async error (for example a
 // timer firing while disconnected); log it and keep going
@@ -125,6 +126,8 @@ onConnectionReady((currentBot) => {
   void forgetServerGuesses(); // "protected?" guesses from before get a fresh look
   resetStuckWatch(); // stuck counters from an old connection don't apply
   everyWhileConnected(currentBot, 5_000, checkProgress); // nudge, replan, give up (managers/stuckWatch)
+  registerSleepWithOwner();
+  everyWhileConnected(currentBot, 1_000, sleepWithOwner); // to bed when the owner goes (managers/sleepWithOwner)
   resetLostWatch();
   resetTrips();
   everyWhileConnected(currentBot, 5_000, checkLost); // back to its mine when a mining trip got away from it (managers/lostWatch)

@@ -41,7 +41,7 @@ const isBed = (p: Vec3): boolean => catalog().isBed(knownBlock(p)?.name ?? "");
 async function enter(p: Place): Promise<ActionResult> {
   const read = readHouse(p);
   if (!read) return fail("not_found", "I don't have the plan of my house");
-  return goInside(p, read.house, read.beds[0] ?? new Vec3(p.x, p.y + 1, p.z));
+  return goInside(p, read.house, read.beds[0] ?? new Vec3(p.x, p.y + 1, p.z), true);
 }
 
 /** Home: the house it lives in, else (or when it can't get in) its shelter. */
