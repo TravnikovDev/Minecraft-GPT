@@ -488,6 +488,9 @@ export async function considerNextStep(): Promise<void> {
   }
   await backToMyHouse();
   if (busyWith(Bucket.Self)) return;
+  // A house it has begun, shift after shift, before all the rest of its own:
+  // the sooner it's done, the shorter its store stands out in the open
+  if (!isNight() && buildingFirst() && buildingProposed()) return;
   // Between tasks, by day: what's lying about picked up first (owner: it cut
   // trees, made a field and went home leaving logs, saplings and sticks
   // behind; "after each action it must check for items to collect")
@@ -519,7 +522,7 @@ export async function considerNextStep(): Promise<void> {
   // A chore that has waited days for its turn goes before the plan's next
   // step, or between two plans (skills/choreTurns)
   if (!isNight() && (await choreProposed())) return;
-  // Its house, before the plan's steps (building/project)
+  // A house to start, or one that waits for something (building/project)
   if (!isNight() && buildingProposed()) return;
   // Past its first day the day plan decides what's next (Phase 7); with no
   // plan step to do (not made yet, the model unavailable, the money spent)

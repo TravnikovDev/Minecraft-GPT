@@ -243,8 +243,8 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
     const n = spare(name) + storedInReach(name);
     return name === "stone" ? Math.min(n, smooth) : n;
   };
-  // What the house it's building takes, in the same turns
-  const forHouse = stoneNext ? (await import("../building/project")).smeltForHouse((name) => spare(name) + storedInReach(name)) : null;
+  // What the house it's building takes comes first: it waits for it
+  const forHouse = (await import("../building/project")).smeltForHouse((name) => spare(name) + storedInReach(name));
   let job = forHouse ?? pickSmeltJob(have, (j) => (j.input === "cobblestone" && smooth > 0 ? 0 : j.above), stoneTurn);
   // Raw ores first; then charcoal from spare logs while its light is short
   if (!job || !(forHouse || job.input.startsWith("raw_") || (stoneTurn && isStoneJob(job)))) job = (await charcoalJob()) ?? job;

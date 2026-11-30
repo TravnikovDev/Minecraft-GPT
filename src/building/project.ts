@@ -30,7 +30,7 @@ import { cellOf, DesignSchema, layerNow, MAX_SIDE, MIN_SIDE, type Design, type F
 import { billFor, countPieces, suppliesAfter } from "./materials";
 import { kindOf, type Piece } from "./pieces";
 import { bestSite, biggestPlot, homeCentre, liveGround, SITE_RANGE } from "./site";
-import { bring, emptyIntoDepot, everything, gatherAll, haul, inDepot, recipes, suppliesNow, useDepot } from "./supply";
+import { bring, emptyIntoDepot, everything, gatherAll, haul, inDepot, recipes, suppliesNow, useDepot, worthHauling } from "./supply";
 import { depotStands, putUpDepot, takeDownDepot } from "./depot";
 import { fillHoles, holesToFill } from "./holes";
 import { darkRound, lightRound, torchesRound } from "./lights";
@@ -186,6 +186,8 @@ export function resetBuilding(lookAfter = LOOK_EVERY_MS): void {
   tooMany = 0;
   hauledFor = -1;
   noDepotUntil = 0;
+  smeltingUntil = smeltFirstSince = 0;
+  gatheredFor = null;
   nextSpaceAt = 0;
   useDepot([]);
   resetHome();
@@ -605,17 +607,20 @@ async function isRenewed(j: Job, house: House): Promise<void> {
 /** The next thing to do about a house, as a task; null when there's none. */
 export function buildingTask(goOn: () => boolean): TaskSpec | null {
   if (!basicsFine() || asking) return null;
+  // (one it has begun comes before the odd jobs)
+  const j = job();
+  if (j && buildingFirst()) return buildTask(j, goOn);
   if (holesToFill()) return task("filling in a hole", fillHoles, goOn);
   // (short, and what spawns by its home comes for it whatever it builds)
   const dark = houseToLight();
   if (dark) return task(`lighting the ground round ${dark.name ?? "my house"}`, () => lightHouse(dark), goOn);
-  const j = job();
+  if (j && smelting()) return null;
   if (j && standsEmpty && !j.furnishing) {
     // Asked again once a day; the rest of its life goes on meanwhile
     void furnishTheOneThatStands(j);
     return null;
   }
-  if (j) return task(`${j.mending !== undefined ? "mending " : j.renewing ? "renewing " : ""}${String(j.design["name"])}`, shift, goOn);
+  if (j) return buildTask(j, goOn);
   const newHome = toMoveInto();
   if (newHome) return task(`moving into ${newHome.name ?? "my house"}`, () => moveInto(newHome), goOn);
   const broken = houseToMend();
@@ -644,6 +649,8 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
   return task("looking for a place for a house", askForOne, goOn);
 }
 
+const buildTask = (j: Job, goOn: () => boolean): TaskSpec => task(`${j.mending !== undefined ? "mending " : j.renewing ? "renewing " : ""}${String(j.design["name"])}`, shift, goOn);
+
 function task(what: string, run: () => Promise<void>, goOn: () => boolean): TaskSpec {
   return { name: `${BUILD_PREFIX}${what}`, bucket: Bucket.Self, maxMs: SHIFT_MAX_MS, run, resume: () => (goOn() && basicsFine() ? task(what, run, goOn) : null) };
 }
@@ -654,6 +661,16 @@ let inShift = false;
 let gathering = false; // it gathered for a house, or filled its store, this shift
 let hauledFor = -1; // the layer it last filled its store for
 let noDepotUntil = 0; // with no store to be had, the next try
+// It can't go on before its furnace has done its batch: till then the rest
+// of its life goes on
+let smeltingUntil = 0;
+const smelting = (): boolean => Date.now() < smeltingUntil;
+// All it takes is smelted before the first layer, but for this long at most
+// (no coal, no furnace: its layers wait for it then)
+const SMELT_FIRST_MS = 45 * 60_000;
+let smeltFirstSince = 0;
+let gatheredFor: string | null = null; // the site it has gathered for, and only still smelts for
+const SMELT_MS = 10_000; // an item
 let saidFurnishing = false;
 
 /**
@@ -661,7 +678,20 @@ let saidFurnishing = false;
  * Once a shift gets nothing done, the rest gets a turn in between: a block
  * that can't be had never holds everything else up.
  */
-export const buildingFirst = (): boolean => job() !== null && !stalled && !standsEmpty;
+export const buildingFirst = (): boolean => job() !== null && !stalled && !standsEmpty && !smelting();
+
+/** Its furnace is loaded with what the house takes, and it waits for that batch. False when there's nothing (more) to smelt. */
+async function waitForFurnace(): Promise<boolean> {
+  const n = smeltForHouse(() => Infinity)?.count ?? 0;
+  if (n === 0) return false;
+  const did = await (await import("../skills/workshop")).tendFurnace();
+  if (isCommandCancelled()) return false;
+  console.log(`Building: ${n} or more things to smelt first (${did.ok ? did.value || "nothing done" : describeFailure(did)}); the rest of my life goes on meanwhile.`);
+  // (what came out just now may be the last of it)
+  const left = smeltForHouse(() => Infinity)?.count ?? 0;
+  if (left > 0) smeltingUntil = Date.now() + left * SMELT_MS;
+  return left > 0;
+}
 
 /**
  * True during a shift on its house, also one cut off that waits to go on
@@ -734,6 +764,12 @@ async function buildOn(): Promise<number> {
   useDepot(j.depot?.chests ?? []);
   await (await import("../skills/mine")).upFromTheMine();
   if (!goOn()) return 0;
+  // What its furnace has done since it left it, and the next batch in
+  if (smeltingUntil > 0) {
+    await (await import("../skills/workshop")).tendFurnace();
+    if (!goOn()) return 0;
+    smeltingUntil = 0;
+  }
 
   const ground = await groundReady(j, goOn);
   if (!ground.ready || !goOn()) return ground.moved;
@@ -743,6 +779,7 @@ async function buildOn(): Promise<number> {
   const without = new Set<string>(); // can't be had this shift
   let placed = j.renewing ? await clearOld(j, houseNow(j).house, goOn) : 0;
   let on = -1;
+  let inFurnace = false; // something it's short of is being smelted
   while (goOn()) {
     const now = job();
     if (!now) return ground.moved + placed;
@@ -778,7 +815,15 @@ async function buildOn(): Promise<number> {
       wanted.set("torch", (wanted.get("torch") ?? 0) + torchesRound({ ...now.site, width: house.width, depth: house.depth, height: house.height }));
       if (!(await down(now.site, house))) break;
       chatter("First I'm gathering what my house still needs.", "building");
-      if (await gatherAll(wanted, now.wood, goOn)) await saveJob({ stocked: true });
+      if (gatheredFor === atSite(now.site) || (await gatherAll(wanted, now.wood, goOn))) {
+        gatheredFor = atSite(now.site);
+        // And all of it smelted: then it's built without a break
+        smeltFirstSince ||= Date.now();
+        if (Date.now() - smeltFirstSince < SMELT_FIRST_MS && (await waitForFurnace())) break;
+        if (!goOn()) break;
+        smeltFirstSince = 0;
+        await saveJob({ stocked: true });
+      }
       if (!goOn() || !(await goToHouse(now.site, house))) break;
       continue;
     }
@@ -809,11 +854,12 @@ async function buildOn(): Promise<number> {
         .slice(at.layer)
         .map((cells) => countPieces(cells.filter((k) => missing.has(k)).map((k) => house.cells.get(k)!)))
         .filter((layer) => layer.size > 0);
-      if (now.depot && at.layer !== hauledFor && rest[0] && !inDepot(rest[0], now.wood)) {
+      const extra = new Map([["cobblestone", 2 * SCAFFOLD]]);
+      if (now.depot && at.layer !== hauledFor && rest[0] && !inDepot(rest[0], now.wood) && worthHauling(rest, extra, now.wood)) {
         gathering = true;
         if (!(await down(now.site, house))) break;
         chatter("I'm bringing what the next layers take to my store by the house.", "building");
-        const brought = await overGround(() => haul(rest, new Map([["cobblestone", 2 * SCAFFOLD]]), now.wood, goOn, site));
+        const brought = await overGround(() => haul(rest, extra, now.wood, goOn, site));
         if (!goOn()) break;
         hauledFor = at.layer;
         console.log(`Building: my store is filled for ${brought} of ${rest.length} layers; the next one's all there: ${inDepot(rest[0], now.wood)}.`);
@@ -821,17 +867,14 @@ async function buildOn(): Promise<number> {
         continue;
       }
     }
+    if (on < 0 && now.mending === undefined && !stands(now)) {
+      // Light all round it, and its store, before it goes on up
+      const lit = await lightIt(now.site, house, String(now.design["name"]), now.wood, goOn);
+      placed += lit;
+      if (!goOn()) break;
+      if (lit > 0) continue;
+    }
     if (at.layer !== on) {
-      // Between two layers: its fields, if they're ripe (down from the house
-      // first), then on with the next layer
-      if (on >= 0) {
-        const { goHarvest, harvestDue } = await import("../skills/foodWatch");
-        if (await harvestDue()) {
-          if (!goOn()) break;
-          if (await down(now.site, house)) goHarvest();
-          if (!goOn()) break;
-        }
-      }
       on = at.layer;
       const inside = on >= walls;
       if (inside && now.mending === undefined && !saidFurnishing) {
@@ -865,6 +908,7 @@ async function buildOn(): Promise<number> {
       const got = await bring(load, now.wood);
       if (!goOn()) break;
       for (const item of got.waiting) without.add(item);
+      if (got.waiting.size > 0) inFurnace = true;
       for (const item of missing) {
         if (has(item) >= (item === "bed" ? 1 : load.get(item)!)) continue;
         // Some of it, if not all: it can be had (a big load is often a few short)
@@ -901,6 +945,7 @@ async function buildOn(): Promise<number> {
     if (placed > before || !goOn()) continue;
     // Nothing more to bring and nothing more goes in
     if (!(await down(now.site, house))) break;
+    if (inFurnace && (await waitForFurnace())) break;
     if (load.size > 0 || next.length === 0) await giveUp(now, at.cells);
     break;
   }

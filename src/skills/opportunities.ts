@@ -156,6 +156,8 @@ export async function considerOpportunities(): Promise<void> {
   // 0 food it followed iron and diamonds down to y -44, burned in lava with
   // nothing to heal with, and died with 514 items)
   if (!fitForTheMine(bot.health, foodPoints()).ok) return;
+  // Nor from the house it's building
+  if ((await import("../building/project")).inAShift()) return;
   const ore = bestOreInSight();
   if (!ore) return;
   const kind = oreKind(ore.name)!;
