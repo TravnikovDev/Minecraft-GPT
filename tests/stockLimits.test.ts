@@ -11,8 +11,10 @@ const { clutterToDrop } = await import(`${ROOT}/src/actions/pickup.ts`);
 // Building material, and things worth having: never thrown away for being too much
 const KEPT = ["cobblestone", "cobbled_deepslate", "stone", "deepslate", "smooth_stone", "sand", "oak_log", "oak_planks", "coal", "raw_copper", "copper_ingot", "lapis_lazuli", "bread", "wheat", "carrot", "beetroot_seeds", "flint", "bone", "wither_rose"];
 
-test("the limits: 128 seeds, dirt and each kind of stone it digs through, 64 of each sapling, 256 amethyst and calcite, 128 smooth basalt; nothing else has one", () => {
-  for (const n of ["wheat_seeds", "dirt", "andesite", "diorite", "granite", "gravel", "tuff"]) expect(stockLimit(n)).toBe(128);
+test("the limits: 128 seeds and dirt, 256 of each kind of stone it digs through, 64 gravel and of each sapling, 256 amethyst and calcite, 128 smooth basalt; nothing else has one", () => {
+  for (const n of ["wheat_seeds", "dirt"]) expect(stockLimit(n)).toBe(128);
+  for (const n of ["andesite", "diorite", "granite", "tuff"]) expect(stockLimit(n)).toBe(256);
+  expect(stockLimit("gravel")).toBe(64);
   for (const n of ["oak_sapling", "dark_oak_sapling", "mangrove_propagule"]) expect(stockLimit(n)).toBe(64);
   expect(["amethyst_block", "calcite", "smooth_basalt"].map(stockLimit)).toEqual([256, 256, 128]);
   for (const n of KEPT) {
@@ -22,7 +24,7 @@ test("the limits: 128 seeds, dirt and each kind of stone it digs through, 64 of 
 
 test("of what it carries, only what its chests have no room for under the limit is too much", () => {
   expect(carriedSurplus("tuff", 50, 0)).toBe(0);
-  expect(carriedSurplus("tuff", 50, 100)).toBe(22);
+  expect(carriedSurplus("tuff", 50, 228)).toBe(22);
   expect(carriedSurplus("tuff", 50, 400)).toBe(50);
   // What it carries for its own work stays on it, however much is stored
   expect(carriedSurplus("dirt", 16, 400)).toBe(0);
@@ -45,11 +47,11 @@ test("odds and ends: flowers, stair blocks while nothing is paved, a fence or tw
 
 test("putting away stops at the limit, over several stacks; no limit, no stop", () => {
   const d = (name: string, count: number): any => ({ stack: { name, count, type: 1 }, count });
-  const got = withinLimits([d("gravel", 64), d("gravel", 64), d("cobblestone", 64), d("tuff", 10)], (n: string) => ({ gravel: 50, cobblestone: 5000, tuff: 128 })[n] ?? 0);
-  expect(got.map((x: any) => [x.stack.name, x.count])).toEqual([["gravel", 64], ["gravel", 14], ["cobblestone", 64]]);
+  const got = withinLimits([d("granite", 64), d("granite", 64), d("cobblestone", 64), d("tuff", 10)], (n: string) => ({ granite: 178, cobblestone: 5000, tuff: 256 })[n] ?? 0);
+  expect(got.map((x: any) => [x.stack.name, x.count])).toEqual([["granite", 64], ["granite", 14], ["cobblestone", 64]]);
 });
 
 test("with full pockets, of the stones it keeps some of only what's over the limit is dropped; the other clutter all goes", () => {
   const bag = new Map([["andesite", 70], ["tuff", 30], ["calcite", 20], ["dripstone_block", 5], ["cobblestone", 640], ["dirt", 300]]);
-  expect(clutterToDrop(bag, (n: string) => ({ andesite: 100, tuff: 20 })[n] ?? 0)).toEqual([{ name: "andesite", count: 42 }, { name: "dripstone_block", count: 5 }]);
+  expect(clutterToDrop(bag, (n: string) => ({ andesite: 228, tuff: 20 })[n] ?? 0)).toEqual([{ name: "andesite", count: 42 }, { name: "dripstone_block", count: 5 }]);
 });

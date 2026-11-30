@@ -8,7 +8,7 @@ import { bot } from "../core/body";
 import { storedNear } from "../actions/storage";
 
 /** Owned this many or more: that ore is left in the walls. */
-export const ORE_CAPS: Record<string, number> = { copper: 32 };
+export const ORE_CAPS: Record<string, number> = { copper: 32, coal: 1_000 };
 
 // What counts as owning some of each capped ore, and how many each is worth
 const OWNED_AS: Record<string, Array<[string, number]>> = {
@@ -17,6 +17,12 @@ const OWNED_AS: Record<string, Array<[string, number]>> = {
     ["copper_ingot", 1],
     ["raw_copper_block", 9],
     ["copper_block", 9],
+  ],
+  // (charcoal burns just as well)
+  coal: [
+    ["coal", 1],
+    ["charcoal", 1],
+    ["coal_block", 9],
   ],
 };
 

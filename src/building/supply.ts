@@ -24,7 +24,7 @@ import { takeFromGround } from "./onGround";
 import { kindOf, type P3 } from "./pieces";
 
 // What it keeps for itself, whatever it builds
-const KEEP: Record<string, number> = { dirt: 64, cobblestone: 256, cobbled_deepslate: 192, coal: 48, iron_ingot: 32 };
+const KEEP: Record<string, number> = { dirt: 64, cobblestone: 256, cobbled_deepslate: 192, coal: 128, iron_ingot: 32 };
 const KEEP_LOGS = 20;
 // Other things it may build with that aren't blocks of a house themselves
 const PARTS = /^(coal|iron_ingot|sand|clay_ball|[a-z_]+_wool|dandelion|poppy|blue_orchid|allium|azure_bluet|[a-z]+_tulip|oxeye_daisy|cornflower|lily_of_the_valley)$/;
@@ -70,8 +70,8 @@ const MOST_LOGS = 128;
 const FLOWERS = ["dandelion", "poppy", "blue_orchid", "allium", "azure_bluet", "red_tulip", "orange_tulip", "white_tulip", "pink_tulip", "oxeye_daisy", "cornflower", "lily_of_the_valley"];
 // Coal it mines for a house, at most
 const MINED_COAL = 48;
-/** Smelts for a house, at most (its one furnace does about 360 an hour). */
-const MOST_SMELTS = 128;
+/** Smelts for a house, at most (a furnace does about 360 an hour, and it shares them out between three). */
+const MOST_SMELTS = 256;
 
 /** What can be found round where it stands, and how much of it. */
 function findsHere(): Map<string, number> {

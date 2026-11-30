@@ -22,6 +22,13 @@ const TORCH_NEAR = 9;
 const CAVE_OPEN_CELLS = 40;
 const holder: Holder = { name: "lighting the way", bucket: 4 };
 let busy = false;
+// In a place that's closed off all round, it's left as it is
+let closedOff = false;
+
+/** True: it's in a place closed off all round, with no more light wanted. */
+export function setClosedOff(on: boolean): void {
+  closedOff = on;
+}
 
 /**
  * True when the space round `feet` is a cave: more than `threshold` open
@@ -37,7 +44,7 @@ export function isCave(feet: { x: number; y: number; z: number }, open: (x: numb
 
 /** Called every few seconds: in a dark cave with a torch to spare, puts one on a wall beside it, up off the ground. */
 export async function lightTheWay(): Promise<void> {
-  if (busy || !bot.entity || !(bot.health > 0) || bot.vehicle) return;
+  if (busy || closedOff || !bot.entity || !(bot.health > 0) || bot.vehicle) return;
   if (!bot.inventory.items().some((i) => i.name === "torch")) return;
   // The overworld's caves (the Nether is one big cavern: torches wasted)
   if (currentDimension() !== "overworld") return;
