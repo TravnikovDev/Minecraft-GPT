@@ -663,3 +663,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A house is finished: the furnace it put down by it and its scaffolding are taken away ("Tidying up: ..."); a furnace with something in it isn't broken before that's out
 - [ ] Bamboo, cactus and the like round its shelter are cleared with the trees, by their lowest block; nothing in fields, gardens and houses, and grown back they never stop its other work
 - [ ] A new field is for what grows round there (melons, pumpkins, carrots...) and for wheat only with none of that; the first one is never pumpkins
+- [ ] Ore in its chests' niches, behind ore its tunnels mined and in small air pockets is mined on its next look over its mine, whole veins, on every floor ("Mine: mined N ore in the small air pockets and holes beside my tunnels"); copper past its limit stays, and so does what has water or lava beside it; a big cave behind it is closed off, never its own tunnel

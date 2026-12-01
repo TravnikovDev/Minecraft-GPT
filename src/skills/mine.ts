@@ -1883,7 +1883,8 @@ export function airPockets(holes: Pos[], own: Set<string>, nameAt: (p: Pos) => s
   return out;
 }
 
-// Small pockets it left open lately: the ore in their walls is mined next
+// Small pockets it left open lately, and the holes of the ore it just mined:
+// the ore in their walls is mined next
 let pocketsLeft: Pos[] = [];
 
 /** The openings to plug, live: small pockets left open (logged). */
@@ -1919,9 +1920,11 @@ const SAME_PATCH = 4;
  * walked to (into the pocket: under 100 blocks, nothing spawns there) and
  * mined, with the vein behind it. Only what's within MINE_LEASH of where it
  * stands: its sleeves are looked along on every floor, and a pocket on
- * another one isn't worth the stairs. How many blocks.
+ * another one isn't worth the stairs (mineOreBeside goes to those). `dug`:
+ * its own cells, when it's in the middle of a tunnel that isn't all written
+ * down yet; what it mines is added. How many blocks.
  */
-async function minePocketsLeft(): Promise<number> {
+async function minePocketsLeft(dug = new Set<string>()): Promise<number> {
   if (pocketsLeft.length === 0 || !bot.entity) return 0;
   const cells = [...new Map(pocketsLeft.map((p) => [`${p.x},${p.y},${p.z}`, new Vec3(p.x, p.y, p.z)])).values()];
   pocketsLeft = [];
@@ -1929,7 +1932,7 @@ async function minePocketsLeft(): Promise<number> {
   const pickaxe = bestPickaxe();
   const from = bot.entity.position.clone();
   const noWay: Vec3[] = [];
-  const ores = veinFrom(cells.filter((c) => withinLeash(from, c)), nameAt, () => true, POCKET_ORE_MAX).filter((o) => {
+  const ores = veinFrom(cells.filter((c) => withinLeash(from, c) && openAir(c)), nameAt, () => true, POCKET_ORE_MAX).filter((o) => {
     const name = nameAt(o) ?? "";
     return withinLeash(from, o) && pickaxe !== null && catalog().canHarvest(name, pickaxe) && !oreCapped(name) && !outOfReachOre.has(o.toString());
   });
@@ -1937,10 +1940,11 @@ async function minePocketsLeft(): Promise<number> {
   const { breakBlock } = await import("../core/primitives");
   const { couldFetchFrom } = await import("../actions/dropWay");
   const { pickupNearbyItems } = await import("../actions/pickup");
-  let got = 0;
+  const holes: Vec3[] = [];
   for (const o of ores) {
     if (isCommandCancelled() || hurtInTheMine() || bagNearlyFull()) break;
-    if (!/_ore$/.test(nameAt(o) ?? "")) continue;
+    // (what's behind the first blocks may hold water or lava back)
+    if (!/_ore$/.test(nameAt(o) ?? "") || holdsBackLiquid(o)) continue;
     if (!withinReach(o)) {
       if (noWay.filter((p) => p.distanceTo(o) <= SAME_PATCH).length >= NO_WAY_WALKS) {
         outOfReachOre.add(o.toString());
@@ -1968,13 +1972,21 @@ async function minePocketsLeft(): Promise<number> {
       continue;
     }
     if ((await breakBlock(o)).ok) {
-      got++;
+      holes.push(o);
       minedOre.add(o.toString());
+      dug.add(o.toString());
     }
   }
-  if (got > 0) {
+  const got = holes.length;
+  const rec = mineRecord();
+  if (got > 0 && rec) {
+    // A cave behind that ore: closed off before anything else (never its own
+    // tunnel, the part it's digging now included)
+    const own = new Set([...ownCells(rec), ...dug, ...cells.map((c) => c.toString())]);
+    const caves = bigCaveOpenings(notKept(caveOpenings(holes, own, openAir)), own);
+    if (caves.length > 0) await plugCave(caves, own, "the ore I mined opens into a cave");
     await pickupNearbyItems(bot, 4);
-    console.log(`Mine: mined ${got} ore in the small air pocket${got === 1 ? "" : "s"} I left open.`);
+    console.log(`Mine: mined ${got} ore in the small air pockets and holes beside my tunnels.`);
   }
   return got;
 }
@@ -2423,7 +2435,7 @@ export function caveHooks(kind: "poke" | "sleeve", way: DirectionType, height: n
         await plugCave(around, dugCells, kind === "poke" ? `my pokehole opens into a cave at ${col}` : ends.length > 0 ? `my sleeve meets a big cave after ${col}` : `my sleeve crosses a cave at ${col}: walls and roof`);
       }
       await mineOreAround(column, dugCells);
-      await minePocketsLeft();
+      await minePocketsLeft(dugCells);
       return ends.length > 0 || (around.length > 0 && cave.stopAfter) ? "stop" : "go";
     },
   };
@@ -2494,7 +2506,7 @@ async function mineOreAround(cells: Vec3[], own: Set<string>): Promise<number> {
   for (const o of ores) {
     if (isCommandCancelled() || hurtInTheMine()) break;
     const name = nameAt(o) ?? "";
-    if (!/_ore$/.test(name) || oreCapped(name)) continue;
+    if (!/_ore$/.test(name) || oreCapped(name) || holdsBackLiquid(o)) continue;
     if (!pickaxe || !catalog().canHarvest(name, pickaxe)) {
       left.add(name.replace(/^deepslate_/, "").replace(/_ore$/, ""));
       continue;
@@ -2514,6 +2526,8 @@ async function mineOreAround(cells: Vec3[], own: Set<string>): Promise<number> {
     got++;
     own.add(o.toString());
     minedOre.add(o.toString());
+    // The rest of the vein is out of reach from here: gone after from its hole, next
+    pocketsLeft.push(o);
     if (o.y === floorY - 1 && cells.some((c) => c.x === o.x && c.z === o.z)) inFloor.push(o);
   }
   if (got > 0) {
@@ -2758,6 +2772,70 @@ async function mineExposedOresNow(): Promise<number> {
   return mined;
 }
 
+/**
+ * The open cells beside its floors that are no tunnel: its chests' niches,
+ * the holes its mined ore left and small air pockets. From what's there now,
+ * to look for ore only: they never count as its own (see ownCells).
+ */
+function cellsBeside(rec: MineRecord): Vec3[] {
+  const niches = dugRooms(rec).flatMap((l) => nicheCells(rec, l));
+  const floors = floorsAsDug(rec);
+  const own = new Set([...floors, ...niches, ...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk].map((c) => c.toString()));
+  const beside = notKept(caveOpenings([...floors, ...niches].filter(openDryNear), own, openAir));
+  const pockets = airPockets(beside, own, (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null).filter((p) => !p.big);
+  return [...niches.filter(openDryNear), ...pockets.flatMap((p) => p.cells.map((c) => new Vec3(c.x, c.y, c.z)))];
+}
+
+/** Where to stand on its floors for ore at `ore`: the nearest cell with room and ground, near enough to go on from. */
+function standFor(rec: MineRecord, ore: Vec3): Vec3 | null {
+  const stands = floorsAsDug(rec).filter((c) => withinLeash(c, ore) && openAir(c) && openAir(c.offset(0, 1, 0)) && bot.blockAt(c.offset(0, -1, 0))?.boundingBox === "block");
+  return stands.sort((a, b) => a.distanceTo(ore) - b.distanceTo(ore))[0] ?? null;
+}
+
+// Places it goes to for such ore in one go, at most
+const MOST_STOPS = 16;
+
+/**
+ * The ore its tunnels don't touch (see cellsBeside), on every floor, with
+ * the veins behind it: the rest of a vein that was out of reach when its
+ * tunnel met it, and what its chests' niches uncovered. It goes to its own
+ * tunnel next to each, along its stairs. What it can't get there is left
+ * until it's restarted. How many blocks.
+ */
+async function mineOreBeside(): Promise<number> {
+  let mined = 0;
+  for (let stop = 0; stop < MOST_STOPS; stop++) {
+    const rec = mineRecord();
+    const pick = bestPickaxe();
+    if (!rec || !pick || !bot.entity || isCommandCancelled() || hurtInTheMine() || bagNearlyFull()) break;
+    const nameAt = (p: Vec3): string | null => bot.blockAt(p)?.name ?? null;
+    const cells = cellsBeside(rec);
+    await breathe();
+    const me = bot.entity.position;
+    const ore = exposedOres(cells, nameAt)
+      .filter((o) => !outOfReachOre.has(o.toString()) && catalog().canHarvest(nameAt(o) ?? "", pick) && !oreCapped(nameAt(o) ?? ""))
+      .sort((a, b) => a.distanceTo(me) - b.distanceTo(me))[0];
+    if (!ore) break;
+    const stand = standFor(rec, ore);
+    const level = stand ? floorAtHeight(rec, stand.y) : null;
+    const there = stand && level !== null ? await goToRoomOrStay(level, stand) : null;
+    if (isCommandCancelled()) break;
+    if (there?.ok) {
+      pocketsLeft = cells.filter((c) => withinLeash(stand!, c));
+      mined += await minePocketsLeft();
+    }
+    if (isCommandCancelled() || hurtInTheMine() || bagNearlyFull()) break;
+    if (/_ore$/.test(nameAt(ore) ?? "")) outOfReachOre.add(ore.toString());
+  }
+  return mined;
+}
+
+/** To a cell of a floor: straight there on the same floor, else by its stairs. */
+const goToRoomOrStay = (level: number, cell: Vec3): Promise<ActionResult> => {
+  const rec = mineRecord();
+  return rec && floorAtHeight(rec, bot.entity.position.y) === level ? goToStep(cell) : goToRoom(level, cell);
+};
+
 /** Blocks it left standing in its floors' tunnels (footholds a walk put down), taken out, the whole floor. */
 async function clearLeftovers(): Promise<number> {
   const rec = mineRecord();
@@ -2902,7 +2980,7 @@ export async function lookAfterFloors(): Promise<void> {
   if (isCommandCancelled()) return;
   // (each goes over all its tunnels: everything else gets a turn in between,
   // or one after the other they held it all up for seconds)
-  for (const look of [recheckCavePlugs, sealTunnelCaves, sealMineFromOutside, sealSprings, clearLeftovers, mineExposedOres]) {
+  for (const look of [recheckCavePlugs, sealTunnelCaves, sealMineFromOutside, sealSprings, clearLeftovers, mineExposedOres, mineOreBeside]) {
     await breathe();
     if (isCommandCancelled()) return;
     await look();
