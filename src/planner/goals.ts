@@ -202,7 +202,7 @@ export const GOALS: Goal[] = [
       return m ? m.achieve() : fail("not_found", `no milestone "${String(a["milestone"])}"`);
     },
     // "the iron milestone", "the lit home milestone" (not "the a lit home milestone")
-    describe: (a) => `the ${words(String(MILESTONES.find((x) => x.id === a["milestone"])?.title ?? a["milestone"])).replace(/^(a|an) /, "")} milestone`,
+    describe: (a) => `the ${words(String(MILESTONES.find((x) => x.id === a["milestone"])?.title ?? a["milestone"])).replace(/^(a|an|the) /, "")} milestone`,
   },
   {
     name: "stockFood",
