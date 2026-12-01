@@ -65,6 +65,7 @@ export async function coalFromOutside(asked: number, byOwner = false): Promise<n
   const fit = (): boolean => !isCommandCancelled() && bot.entity !== undefined && (bot.health ?? 0) >= ENOUGH_HEALTH && (byOwner || workingTime()) && bot.inventory.emptySlotCount() > 0;
   const goOn = (): boolean => fit() && Date.now() < until;
   const stops = stopsRound(home, RING * (ring + 1), bot.entity.position);
+  let noWay = false;
   chatter("Off to look for coal outside.", "coal");
   const spots = await overGround(() => outside(() =>
     searchForOre({
@@ -74,15 +75,18 @@ export async function coalFromOutside(asked: number, byOwner = false): Promise<n
       enough: () => got() >= target,
       nextStop: () => stops[0] ?? null,
       stopDone: () => void stops.shift(),
+      noWay: () => {
+        noWay = true;
+      },
       mayGo: (p) => flat(p, home) <= RING * (ring + 1) + PAST_RING,
       climb: CLIMB,
       highest: home.y + OVER_HOME,
     })
   ));
   console.log(`Coal outside: ${got()} coal from ${spots} spots (${asked} asked for, ring ${ring + 1}).`);
-  // Cut short (stopped, hurt, night, a full bag) says nothing about the coal out there
+  // Cut short (stopped, hurt, night, a full bag, no way to its stops) says nothing about the coal out there
   if (got() >= asked) await updateMemory({ coalOutside: { ring } });
-  else if (fit()) await updateMemory({ coalOutside: { ring: (ring + 1) % RINGS, shortOn: gameDay() } });
+  else if (fit() && !noWay) await updateMemory({ coalOutside: { ring: (ring + 1) % RINGS, shortOn: gameDay() } });
   if (got() > 0) chatter(`Got ${got()} coal from outside.`, "coal");
   return got();
 }

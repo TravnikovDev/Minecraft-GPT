@@ -279,7 +279,7 @@ async function pack(): Promise<ActionResult> {
 
 // --- Out there ----------------------------------------------------------------------------
 
-/** Looks for ore till it has to go home. True when that's all there was to look at: nothing cut it short but the time. */
+/** Looks for ore till it has to go home. True when that's all there was to look at: nothing cut it short but the time (no way to its stops does). */
 async function look(ring: number): Promise<boolean> {
   const home = shelter();
   if (!home) return false;
@@ -289,6 +289,7 @@ async function look(ring: number): Promise<boolean> {
   const stops = stopsRound(home, RINGS[ring]!, { x: home.x + RINGS[ring]!, z: home.z });
   let at = (trip().stop ?? 0) % stops.length;
   let round = false; // been all the way round
+  let noWay = false;
   await overGround(() => outside(() =>
     searchForOre({
       name: "Ore trip",
@@ -302,13 +303,17 @@ async function look(ring: number): Promise<boolean> {
         at = next.stop;
         void noteTrip(next);
       },
+      noWay: () => {
+        noWay = true;
+      },
       // There, and home from there, by the evening
       mayGo: (p) => flat(p, home) <= FURTHEST && homeInTime(timeOfDay(), flat(here(), p) + flat(p, home)),
       climb: CLIMB_UP,
       highest: home.y + OVER_HOME,
     })
   ));
-  return fit();
+  if (noWay) console.log("Ore trip: no way to the next stops; that says nothing about the ore out there.");
+  return fit() && !noWay;
 }
 
 // --- Home ---------------------------------------------------------------------------------
