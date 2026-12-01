@@ -74,6 +74,9 @@ export function treeSearch(names: string[], mayCut: (log: Block) => boolean): (o
     const me = bot.entity.position.floored();
     const logs = (await findStates(me, SEE_CHUNKS, statesOf(names), fit, LOWEST, me.y + SEE_UP)) ?? [];
     for (const area of areasWorthIt(logs.map((l) => l.at).filter((p) => !been.has(areaOf(p))), me)) {
+      // (there may be a hill in it: to its nearest trees, not up there)
+      const cost = new Map(area.map((p) => [p, walkCost(me, p)]));
+      area.sort((a, b) => cost.get(a)! - cost.get(b)!);
       for (let i = 0; i < area.length; i += Math.ceil(area.length / LOOKS)) {
         if (!fit()) return null;
         const log = bot.blockAt(area[i]!);
