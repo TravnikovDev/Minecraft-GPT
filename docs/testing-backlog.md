@@ -693,3 +693,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] While it builds a house, take out or change a piece beside it ("someone changed ...; it stays that way"): that piece stays as you made it, and so do blocks put by the house
 - [ ] In a new house all the lanterns hang, inside and out
 - [ ] With its bag full, it makes room before it goes for raw iron for its reserve; with no room to be had it doesn't go ("there's no room in my bag for my raw iron")
+- [ ] At home with its raw iron down its mine, it goes down to one of its chests there for its reserve of ingots (64 at a time) and smelts it at the nearest furnace

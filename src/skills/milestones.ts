@@ -1213,6 +1213,26 @@ async function takeFromAll(name: string, n: number): Promise<void> {
 const INGOTS_A_GO = 64;
 
 /**
+ * Down to its chest with raw iron, when those it would go to from here have
+ * too little: from up top, what's down its mine is only gone to for what's
+ * precious, and most of its raw iron is there. To the nearest with a whole
+ * go of it, else with what's short (`n`), else with any.
+ */
+async function goForRawIron(n: number): Promise<ActionResult> {
+  const { ownChestsWith, storedInReach } = await import("../actions/storage");
+  if (storedInReach("raw_iron") >= n) return ok();
+  const me = bot.entity.position;
+  const away = (c: { x: number; y: number; z: number }): number => me.distanceTo(new Vec3(c.x, c.y, c.z));
+  for (const least of [INGOTS_A_GO, n, 1]) {
+    const chest = ownChestsWith((has) => (has["raw_iron"] ?? 0) >= least).sort((a, b) => away(a) - away(b))[0];
+    if (!chest) continue;
+    const { goToKnown } = await import("../actions/goToKnown");
+    return goToKnown(new Vec3(chest.x, chest.y, chest.z));
+  }
+  return ok(); // (none of it is in its own chests: nothing to go to)
+}
+
+/**
  * Ingots up to `total`, on it and in its chests: what its furnaces make of
  * it first, then its raw iron from its chests, and only what's still short
  * from its mine. Smelted at the nearest furnace, at home with none or no fuel.
@@ -1237,7 +1257,11 @@ async function stockIngots(total: number): Promise<ActionResult> {
     await makeRoom("fetch my raw iron", kept, true);
     if (isCommandCancelled()) return fail("aborted", "stopped");
     if (full() && carriedOf(["raw_iron"]) === 0) return fail("full", "there's no room in my bag for my raw iron");
-    if (!full()) await takeFromAll("raw_iron", Math.max(INGOTS_A_GO, short()) - carriedOf(["raw_iron"]));
+    if (!full()) {
+      const there = await goForRawIron(short() - carriedOf(["raw_iron"]));
+      if (!there.ok) return there;
+      await takeFromAll("raw_iron", Math.max(INGOTS_A_GO, short()) - carriedOf(["raw_iron"]));
+    }
   }
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (short() === 0) return ok();
