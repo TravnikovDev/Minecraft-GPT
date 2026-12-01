@@ -22,6 +22,8 @@ export const SMELTING: Record<string, string> = {
   glass: "sand",
   stone: "cobblestone",
   smooth_stone: "stone",
+  smooth_sandstone: "sandstone",
+  smooth_red_sandstone: "red_sandstone",
   brick: "clay_ball",
 };
 

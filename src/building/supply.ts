@@ -8,6 +8,7 @@ import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
+import { GROWS_BACK } from "../core/growth";
 import { carried, syncInventory } from "../core/primitives";
 import { describeFailure } from "../core/result";
 import { isChestAt, loadChests, type KnownChest } from "../core/session";
@@ -20,6 +21,7 @@ import { myMine } from "../skills/mine";
 import { liveWorld } from "../skills/world";
 import { billFor, recipesOf, type Bill, type RecipeOf, type Supplies } from "./materials";
 import { depotStock, fromDepot } from "./depot";
+import { cutGrowth, takeGround } from "./land";
 import { takeFromGround } from "./onGround";
 import { kindOf, type P3 } from "./pieces";
 
@@ -27,7 +29,7 @@ import { kindOf, type P3 } from "./pieces";
 const KEEP: Record<string, number> = { dirt: 64, cobblestone: 256, cobbled_deepslate: 192, coal: 128, iron_ingot: 32 };
 const KEEP_LOGS = 20;
 // Other things it may build with that aren't blocks of a house themselves
-const PARTS = /^(coal|iron_ingot|sand|clay_ball|[a-z_]+_wool|dandelion|poppy|blue_orchid|allium|azure_bluet|[a-z]+_tulip|oxeye_daisy|cornflower|lily_of_the_valley)$/;
+const PARTS = /^(coal|iron_ingot|(red_)?sand|clay_ball|bamboo|raw_copper|copper_ingot|lapis_lazuli|snowball|[a-z_]+_dye|[a-z_]+_wool|dandelion|poppy|blue_orchid|allium|azure_bluet|[a-z]+_tulip|oxeye_daisy|cornflower|lily_of_the_valley)$/;
 // What's never offered: finished furniture it uses, and odd bits
 const NOT_OFFERED = /^(torch|chest|furnace|crafting_table|ladder|[a-z_]+_(bed|door|fence|fence_gate|trapdoor))$/;
 
@@ -47,12 +49,15 @@ export function everything(): { all: Map<string, number>; far: Map<string, numbe
   return { all, far };
 }
 
+/** True for what a house can be built with, or made of. Pure. */
+export const usable = (name: string): boolean => !NOT_OFFERED.test(name) && (kindOf(name) !== null || PARTS.test(name));
+
 /** What of all that a house may be built with. Pure. */
 export function offered(all: Map<string, number>, isLog: (name: string) => boolean): Map<string, number> {
   const out = new Map<string, number>();
   let logs = [...all].filter(([name]) => isLog(name)).reduce((n, [, k]) => n + k, 0) - KEEP_LOGS;
   for (const [name, n] of all) {
-    if (NOT_OFFERED.test(name) || !(kindOf(name) || PARTS.test(name))) continue;
+    if (!usable(name)) continue;
     let k = n - (KEEP[name] ?? 0);
     if (isLog(name)) {
       k = Math.min(n, Math.max(0, logs));
@@ -73,9 +78,9 @@ const MINED_COAL = 48;
 /** Smelts for a house, at most (a furnace does about 360 an hour, and it shares them out between three). */
 const MOST_SMELTS = 256;
 
-/** What can be found round where it stands, and how much of it. */
-function findsHere(): Map<string, number> {
-  const out = new Map<string, number>();
+/** What can be found round where it stands, and how much of it, with what its `land` has (building/land). */
+function findsHere(land: Map<string, number>): Map<string, number> {
+  const out = new Map(land);
   const count = (names: string[], most: number): Map<string, number> => {
     const ids = names.map((n) => bot.registry.blocksByName[n]?.id).filter((id): id is number => id !== undefined);
     const seen = new Map<string, number>();
@@ -91,7 +96,6 @@ function findsHere(): Map<string, number> {
   // (not every tree can be got to, and there are more further on)
   for (const [name, n] of logs) if (n >= 12) out.set(name, Math.min(MOST_LOGS, n));
   for (const [name, n] of count(FLOWERS, 200)) if (n >= 2) out.set(name, Math.min(12, n));
-  for (const [name, n] of count(["sand"], 120)) if (n >= 8) out.set(name, Math.min(48, Math.floor(n * 0.6)));
   for (const [, n] of count(["clay"], 40)) out.set("clay_ball", Math.min(24, n * 4));
   // For paintings and carpets: one from each sheep close by
   const sheep = knownAnimals(SIGHT).filter((a) => a.name === "sheep").length;
@@ -102,10 +106,10 @@ function findsHere(): Map<string, number> {
 }
 
 /** What there is to build with now, as the architect is told. */
-export function suppliesNow(): { supplies: Supplies; far: Map<string, number>; wood: string } {
+export function suppliesNow(land: Map<string, number>): { supplies: Supplies; far: Map<string, number>; wood: string } {
   const { all, far } = everything();
   const stock = offered(all, (n) => catalog().isLog(n));
-  const finds = findsHere();
+  const finds = findsHere(land);
   // The wood there's most of makes its chests and tables
   const woods = [...new Set([...stock.keys(), ...finds.keys()])].filter((n) => /^[a-z_]+_log$/.test(n));
   const most = (n: string): number => (stock.get(n) ?? 0) + (finds.get(n) ?? 0);
@@ -155,6 +159,15 @@ export async function fromChests(item: string, n: number, within: number, toDepo
   return carried(item) - had;
 }
 
+// What the ground is made of in one biome or another
+const GROUND = /^((red_)?sand|([a-z]+_)*terracotta|mud|moss_block|gravel)$/;
+
+/** The place its house is for: what its land has is got round there. */
+let place: P3 | null = null;
+export function useLandOf(site: P3 | null): void {
+  place = site;
+}
+
 /** Finds up to `n` more of something raw. Why not, when it couldn't. */
 async function gather(item: string, n: number): Promise<string | null> {
   const had = carried(item);
@@ -165,7 +178,12 @@ async function gather(item: string, n: number): Promise<string | null> {
   if (catalog().isLog(item)) {
     const { gatherWood } = await import("../actions/gatherWood");
     await gatherWood(short(), SIGHT, item);
-  } else if (FLOWERS.includes(item) || item === "sand" || item === "clay_ball") {
+  } else if (GROUND.test(item) || GROWS_BACK.test(item)) {
+    await (await import("../skills/mine")).upFromTheMine();
+    const round = place ?? bot.entity.position.floored();
+    if (GROWS_BACK.test(item)) await cutGrowth(item, short, round);
+    else await takeGround(item, short, round);
+  } else if (FLOWERS.includes(item) || item === "clay_ball") {
     await (await import("../skills/mine")).upFromTheMine();
     const clay = item === "clay_ball"; // (4 in a block)
     await takeFromGround(clay ? "clay" : item, () => (clay ? Math.ceil(short() / 4) : short()), SIGHT);

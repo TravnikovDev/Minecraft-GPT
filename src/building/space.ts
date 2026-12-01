@@ -8,6 +8,7 @@ import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
+import { comesDown, GROWTH } from "../core/growth";
 import { isNatural, isProtected } from "../core/movements";
 import { overGround } from "../core/overGround";
 import { breakBlock, carried, knownBlock, placeBlockAt } from "../core/primitives";
@@ -19,6 +20,7 @@ import { goToPosition } from "../actions/movement";
 import { pickupNearbyItems } from "../actions/pickup";
 import { takeDownScaffolding } from "../actions/scaffolding";
 import { clearAt, within } from "./construct";
+import { fillersFor, givenBy, groundRound, takeGround } from "./land";
 import type { Box } from "./lights";
 import type { P3 } from "./pieces";
 import { fromChests } from "./supply";
@@ -84,8 +86,9 @@ export function spaceWork(h: Box, look: (p: P3) => Seen, slope = SLOPE): SpaceWo
 
 const OPEN = /^((cave_|void_)?air|short_grass|grass|tall_grass|fern|large_fern|dead_bush|vine|snow|torch|wall_torch|dandelion|poppy|blue_orchid|allium|azure_bluet|[a-z]+_tulip|oxeye_daisy|cornflower|lily_of_the_valley)$/;
 
-// What low places are filled with: under the floor's level it's ground like
-// any other, or a column it didn't finish would look built, and stay low
+// What low places may be filled with where it can't be seen: under the
+// floor's level it's ground like any other, or a column it didn't finish
+// would look built, and stay low
 const STONE = ["cobblestone", "cobbled_deepslate"];
 
 /** What's there, for a house whose floor is at `floor`. */
@@ -96,7 +99,7 @@ const seenFrom = (floor: number) => (p: P3): Seen => {
   if (OPEN.test(b.name)) return "open";
   if (/^(water|lava|bubble_column)$/.test(b.name)) return "liquid";
   if (isProtected(p) || forbiddenAt(at)) return "built";
-  if (/_(log|leaves)$/.test(b.name)) return "tree";
+  if (/_(log|leaves)$/.test(b.name) || GROWTH.test(b.name)) return "tree";
   // (its scaffolding in a low place is still to be filled, or kept as that)
   if (isOwnScaffold(at)) return p.y <= floor ? "open" : "ground";
   if (p.y < floor && STONE.includes(b.name)) return "ground";
@@ -124,9 +127,10 @@ const PICK_UP_EVERY = 24;
 const ROOMY = 16;
 const MOST_FETCHED = 384;
 
-/** The whole trees round it, from the ground. */
+/** The whole trees round it, from the ground, and the other plants that grow up there. */
 async function fellTrees(trees: P3[], goOn: () => boolean): Promise<void> {
   const at = (p: Vec3) => bot.blockAt(p);
+  await cutDown(trees.map((p) => new Vec3(p.x, p.y, p.z)), goOn);
   const seen = new Set<string>();
   for (const p of trees) {
     if (!goOn()) return;
@@ -143,10 +147,70 @@ async function fellTrees(trees: P3[], goOn: () => boolean): Promise<void> {
   }
 }
 
+/** Cuts down these of a biome's bigger plants (core/growth), the nearest first, by their lowest block. How many. */
+export async function cutDown(plants: Vec3[], goOn: () => boolean): Promise<number> {
+  const nameAt = (p: Vec3): string => knownBlock(p)?.name ?? "";
+  let cut = 0;
+  for (const p of inOrder(plants.filter((p) => GROWTH.test(nameAt(p)) && !comesDown(nameAt(p), nameAt(p.offset(0, -1, 0)))))) {
+    if (!goOn()) break;
+    const at = new Vec3(p.x, p.y, p.z);
+    if (!GROWTH.test(nameAt(at))) continue; // (it went with another)
+    const done = await overGround(async () => {
+      const there = await within(at.y - 2, at);
+      return there.ok ? breakBlock(at, { allowWithoutHarvest: true }) : there;
+    });
+    if (wasStopped(done)) break;
+    if (done.ok && ++cut % PICK_UP_EVERY === 0) await overGround(() => pickupNearbyItems(bot, 8));
+  }
+  if (cut > 0) await overGround(() => pickupNearbyItems(bot, 12));
+  return cut;
+}
+
+const BESIDE = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+const spotKey = (p: P3): string => `${p.x},${p.y},${p.z}`;
+
+/**
+ * What each place is filled with, the best first: the ground there is round
+ * it. Only what nobody sees, with more of it or ground on every side and on
+ * top, may be any stone. Pure over `ground` and `solid`.
+ */
+export function fillWith(fill: P3[], level: number, ground: (p: P3) => string | null, solid: (p: P3) => boolean): Map<string, string[]> {
+  const filled = new Set(fill.map(spotKey));
+  const hidden = (p: P3): boolean => p.y < level && BESIDE.every(([dx, dz]) => [{ x: p.x + dx, y: p.y, z: p.z + dz }].every((n) => filled.has(spotKey(n)) || solid(n)));
+  const of = new Map<string, string[]>(); // by column
+  return new Map(
+    fill.map((p) => {
+      const column = `${p.x},${p.z}`;
+      let local = of.get(column);
+      if (!local) of.set(column, (local = fillersFor(ground({ x: p.x, y: level, z: p.z }))));
+      return [spotKey(p), hidden(p) ? [...STONE, ...local] : local];
+    })
+  );
+}
+
+/**
+ * The stone it once filled low places round here with that shows, at a side:
+ * it's changed for the ground there is round it. Only within its SPACE, and
+ * only under the level, where nothing else puts it.
+ */
+function patches(h: Box): P3[] {
+  const out: P3[] = [];
+  const open = (p: Vec3): boolean => knownBlock(p)?.boundingBox === "empty";
+  for (let x = h.x - SPACE; x < h.x + h.width + SPACE; x++)
+    for (let z = h.z - SPACE; z < h.z + h.depth + SPACE; z++) {
+      if (x >= h.x && x < h.x + h.width && z >= h.z && z < h.z + h.depth) continue;
+      for (let y = h.y - 1; y >= h.y - MOST_DEEP; y--) {
+        const p = new Vec3(x, y, z);
+        if (STONE.includes(knownBlock(p)?.name ?? "") && !isOwnScaffold(p) && !isProtected(p) && !forbiddenAt(p) && BESIDE.some(([dx, dz]) => open(p.offset(dx, 0, dz)))) out.push({ x, y, z });
+      }
+    }
+  return out;
+}
+
 /**
  * Makes the room round a house: its trees, then what's too high from the
- * top down, then what's too low from the bottom up (stone, with dirt on top
- * for the grass). `moved`: how many blocks; `left`: how many are still to
+ * top down, then what's too low from the bottom up, with the ground there is
+ * round it (stone only where nobody sees it). `moved`: how many blocks; `left`: how many are still to
  * do. Null when it couldn't get there, or can't see all of it. `what`: what
  * it's round, for the log. `short`: it had nothing left to fill some with.
  * `notIn`: where it never stands to do it.
@@ -164,16 +228,27 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
     console.log(`Space: some of the ground round the ${what} is out of sight.`);
     return null;
   }
-  console.log(`Space: round the ${what} at ${h.x}, ${h.z}: ${first.empty.length} blocks to dig, ${first.fill.length} to fill, ${first.trees.filter((p) => knownBlock(new Vec3(p.x, p.y, p.z))?.name.endsWith("_log")).length} logs.`);
-  if (first.empty.length + first.fill.length + first.trees.length === 0) return { moved: 0, left: 0 };
+  const old = patches(h);
+  console.log(`Space: round the ${what} at ${h.x}, ${h.z}: ${first.empty.length} blocks to dig, ${first.fill.length} to fill, ${first.trees.filter((p) => knownBlock(new Vec3(p.x, p.y, p.z))?.name.endsWith("_log")).length} logs, ${old.length} old stone to change.`);
+  if (first.empty.length + first.fill.length + first.trees.length + old.length === 0) return { moved: 0, left: 0 };
 
-  // What it's filled with, before it starts (digging gives some of the dirt)
-  const tops = first.fill.filter((p) => p.y === h.y).length;
-  const stones = Math.min(MOST_FETCHED, first.fill.length - tops);
-  const stone = (): number => STONE.reduce((n, item) => n + carried(item), 0);
-  if (stone() < stones) await overGround(() => fromChests("cobblestone", stones - stone(), 96));
-  if (goOn() && carried("dirt") < tops) await overGround(() => fromChests("dirt", Math.min(MOST_FETCHED, tops) - carried("dirt"), 96));
-  if (!goOn() || !(await toSite())) return null;
+  // What it's filled with, before it starts (digging gives some of it)
+  const solidAt = (p: P3): boolean => knownBlock(new Vec3(p.x, p.y, p.z))?.boundingBox === "block";
+  // (what round it is ground of its own making says nothing)
+  const items = fillWith([...first.fill, ...old], h.y, (p) => groundRound(p), solidAt);
+  const wants = new Map<string, number>();
+  for (const [item] of items.values()) wants.set(item!, (wants.get(item!) ?? 0) + 1);
+  const dugUp = first.empty.map((p) => knownBlock(new Vec3(p.x, p.y, p.z))?.name ?? "");
+  for (const [item, n] of wants) {
+    const want = Math.min(MOST_FETCHED, n);
+    if (goOn() && carried(item) < want) await overGround(() => fromChests(item, want - carried(item), 96));
+    // Off higher ground further away, less what digging here gives
+    const here = dugUp.filter((name) => givenBy(item).includes(name)).length;
+    if (goOn() && !STONE.includes(item) && carried(item) + here < want) await takeGround(item, () => want - here - carried(item), h, goOn);
+  }
+  // (what it has got by now is there for the next time)
+  if (!goOn()) return { moved: 0, left: 1, short: true };
+  if (!(await toSite())) return null;
 
   await fellTrees(first.trees, goOn);
   let moved = 0;
@@ -188,9 +263,21 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
   if (dig.empty.length > 0) await overGround(() => pickupNearbyItems(bot, 12));
 
   let short = false; // of something to fill with
-  for (const p of inOrder(work().fill)) {
+  // The stone that shows goes, where there's what to put there instead
+  for (const p of inOrder(old)) {
     if (!goOn()) return { moved, left: 1 };
-    const item = (p.y === h.y ? ["dirt"] : [...STONE, "dirt"]).find((name) => carried(name) > 0);
+    const item = items.get(spotKey(p))!.find((name) => !STONE.includes(name) && carried(name) > 0);
+    const at = new Vec3(p.x, p.y, p.z);
+    if (!item || !STONE.includes(knownBlock(at)?.name ?? "")) continue;
+    const out = await clearAt(at, p.y, notIn);
+    if (wasStopped(out)) return { moved, left: 1 };
+    if (out.ok && (await placeBlockAt(item, at)).ok) moved++;
+  }
+  const todo = work().fill;
+  const fill = fillWith(todo, h.y, (p) => groundRound(p), solidAt);
+  for (const p of inOrder(todo)) {
+    if (!goOn()) return { moved, left: 1 };
+    const item = fill.get(spotKey(p))!.find((name) => carried(name) > 0);
     if (!item) {
       short = true;
       continue;
@@ -200,7 +287,7 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
     // Never over a hole that's still open
     if (knownBlock(under)?.boundingBox !== "block") continue;
     if (isOwnScaffold(target)) {
-      if (p.y < h.y || knownBlock(target)?.name === "dirt") {
+      if (fill.get(spotKey(p))!.includes(knownBlock(target)?.name ?? "")) {
         forgetScaffold(target); // it's the ground now
         moved++;
         continue;

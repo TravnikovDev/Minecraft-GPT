@@ -22,12 +22,13 @@ import { enterShelter } from "../actions/building";
 import { CARRIED_LOGS, storeItems, takeItems } from "../actions/storage";
 import { catalog } from "../core/catalog";
 import { gameDay, note } from "../planner/diary";
+import { scaffoldsLeft, tidyScaffolds } from "../building/tidy";
 import { acquire } from "./acquire";
 import { bridgeLeft, buildBridge } from "./bridge";
 import { foodPoints, shelter, TIER, toolTier } from "./capabilities";
 import { clearAroundHome, treeLogsLeft } from "./clearing";
 import { dimensionNow } from "./endgame/state";
-import { breakGrass, farmedEnough, FIELDS_WANTED, makeFarm, myFarms, nextFieldShort, tendFarm } from "./farm";
+import { breakGrass, farmedEnough, FIELDS_WANTED, gatherLocalCrops, makeFarm, myFarms, nextFieldShort, tendFarm } from "./farm";
 import { darkSpots, lightUpHome } from "./lighting";
 import { fitForTheMine } from "./mine";
 import { owned, reachedAt, REINFORCE_COAL, STARVING_FOOD, tier1Reached } from "./milestones";
@@ -227,8 +228,11 @@ export const CHORES: Chore[] = [
     get: async () => {
       const home = await comeHome();
       if (!home.ok) return home;
-      const { bare, want } = nextFieldShort((n) => owned([n]));
-      const short = want + bare - owned(["wheat_seeds"]);
+      // (what grows round here before wheat)
+      if (nextFieldShort((n) => owned([n])).seeds < nextFieldShort((n) => owned([n])).want) await gatherLocalCrops();
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      const { bare, seeds, want } = nextFieldShort((n) => owned([n]));
+      const short = seeds >= want ? 0 : want + bare - owned(["wheat_seeds"]);
       if (short > 0) await breakGrass(carried(["wheat_seeds"]) + short);
       if (bare > 0 && !isCommandCancelled()) await tendFarm();
       return ok();
@@ -260,7 +264,14 @@ export const CHORES: Chore[] = [
   lighting("lit_home_3", "the lights three times as far round my home", [2]),
   { id: "logs", title: `the stock of ${STOP_COLLECTING.logs} logs and ${STOP_COLLECTING.planks} planks in my chests`, batch: LOGS, left: woodLeft, run: stockWood },
   { id: "bridge", title: "the bridge by my home", batch: 1, left: bridgeLeft, run: buildBridge },
-  { id: "clearing", title: "clearing the trees round my home", batch: 4, left: treeLogsLeft, run: clearAroundHome },
+  {
+    id: "scaffolding",
+    title: "taking down my scaffolding round home",
+    batch: 8,
+    left: scaffoldsLeft,
+    run: async () => ((await tidyScaffolds()) > 0 ? ok() : fail("unreachable", "I couldn't get to it")),
+  },
+  { id: "clearing", title: "clearing the trees and other plants round my home", batch: 4, left: treeLogsLeft, run: clearAroundHome },
 ];
 
 /** Up out of its mine by its stairs, and home from further off. */
