@@ -682,3 +682,5 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Shut in by bamboo on every side, it cuts the stalks in its way and walks on (no "there's no way anywhere from ..."), and digs no ground there; on any other walk up on the ground bamboo stays. In a real pit it still digs its way out
 - [ ] In bamboo the server doesn't put it back again and again ("Server teleport") against a stalk it didn't see, and it never stands on one
 - [ ] Collecting for a house, what it needs under a few layers of something else (terracotta under sand) is dug down to, however much comes off first: no "only 0 of N found" with plenty of it near
+- [ ] Collecting for a house, it takes no ground within 2 blocks of a drop of more than 5 (a ravine, a cliff), and a new house isn't offered blocks found only there
+- [ ] Among pointed dripstone the server doesn't put it back again and again ("server moved me back N times")
