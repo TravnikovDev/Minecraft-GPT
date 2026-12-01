@@ -14,7 +14,10 @@ import { Bucket, pendingTasks, type TaskSpec } from "../core/arbiter";
 import { isCommandCancelled } from "../core/commandContext";
 import { chatter, report } from "../core/narrator";
 import { workingTime } from "../core/daylight";
-import { GROWS_BACK } from "../core/growth";
+import { on } from "../core/events";
+import { GROWS_BACK, GROWTH } from "../core/growth";
+import { forgetBlasted, isBlasted, keepTheirs, noteTheirs, someoneReaches } from "../core/changes";
+import { isOwnScaffold } from "../core/scaffold";
 import { protectCells } from "../core/movements";
 import { overGround } from "../core/overGround";
 import { carried, goTo, knownBlock } from "../core/primitives";
@@ -29,10 +32,10 @@ import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, mayDesign, type Brief, type FurnishingBrief } from "./architect";
-import { clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, stillToPlace, takeOut, toLevel, worldOf, type Site } from "./construct";
+import { brokenIn, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, stillToPlace, takeOut, toLevel, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, type Design, type Furnishing, type House } from "./design";
 import { billFor, countPieces, suppliesAfter } from "./materials";
-import { fullBlocks, kindOf, type Piece } from "./pieces";
+import { fullBlocks, key as cellKey, kindOf, type Piece } from "./pieces";
 import { biomesRound, cutGrowth, groundRound, lookRound, takeGround } from "./land";
 import { bestSite, biggestPlot, homeCentre, inAMountain, levelled, liveGround, SITE_RANGE } from "./site";
 import { bring, emptyIntoDepot, everything, gatherAll, haul, inDepot, recipes, suppliesNow, usable, useDepot, useLandOf, worthHauling } from "./supply";
@@ -40,7 +43,7 @@ import { COVER_BLOCKS, coverDepot, depotStands, putUpDepot, takeCoverDown, takeD
 import { fillHoles, holesToFill } from "./holes";
 import { darkRound, lightRound, torchesRound } from "./lights";
 import { goHome, moveInto, resetHome, toMoveInto } from "./home";
-import { myHouse, setBedCheck, setNearCheck } from "./myHouse";
+import { myHouse, nearMyHouses, setBedCheck, setNearCheck } from "./myHouse";
 import { litBy, renewed } from "./renew";
 import { makeSpace, SPACE } from "./space";
 import { resetTidy, takeLeftOvers, tidyScaffolds } from "./tidy";
@@ -135,8 +138,8 @@ function landBlock(site: Site): string | null {
 /** A house that stands already (mended, or brought up to date): what's in it stays as it is. */
 const stands = (j: Job): boolean => j.mending !== undefined || j.renewing === true;
 
-/** What's still to place: of a house that stands, only what's gone from it or takes the place of something old. Null when some of it is out of sight. */
-const leftOf = (j: Job, house: House, order: string[]): string[] | null => (stands(j) ? goneFrom : stillToPlace)(j.site, house, order);
+/** What's still to place: of one being mended, only what an explosion broke; of one brought up to date, what's gone or takes the place of something old. Null when some of it is out of sight. */
+const leftOf = (j: Job, house: House, order: string[]): string[] | null => (j.mending !== undefined ? brokenIn : stands(j) ? goneFrom : stillToPlace)(j.site, house, order);
 
 let read: { of: Job; whole: Whole } | null = null;
 const NOTHING: Whole = { house: { width: 0, depth: 0, height: 0, cells: new Map() }, order: [], layers: [], walls: 0, stuck: [], problems: [] };
@@ -168,6 +171,7 @@ function wholeAt(p: Place): Whole | null {
 
 /** Keeps its houses (built and being built) from its walks and digging; on joining, and when one changes. */
 export function protectHouses(): void {
+  keepTheirs();
   const j = job();
   if (j) keepHouse(j.site, houseNow(j).house, "house");
   for (const p of getPlaces("house")) {
@@ -513,13 +517,22 @@ let nextLightAt = 0;
 const notToday = new Map<string, number>();
 const atSite = (p: Site): string => `${p.x},${p.y},${p.z}`;
 
+/** True for a place in a house's box, or a little under it. */
+const inHouse = (site: Site, house: House, p: Site): boolean =>
+  p.x >= site.x && p.x < site.x + house.width && p.z >= site.z && p.z < site.z + house.depth && p.y >= site.y - UNDER_HOUSE && p.y < site.y + house.height;
+const UNDER_HOUSE = 4;
+
+/** True when an explosion broke some of the house it's mending. */
+const blastedIn = (j: Job): boolean => (getMemory().blasted ?? []).length > 0 && [...houseNow(j).house.cells.keys()].some((k) => isBlasted(worldOf(j.site, cellOf(k))));
+
 /** The wood a design is made with (its recipes' planks). */
 const woodOf = (design: Design): string => design.key.map((k) => k.block.match(/^(dark_oak|oak|spruce|birch|jungle|acacia|mangrove|cherry)_/)?.[1]).find((w) => w !== undefined) ?? "oak";
 
 /**
- * A finished house of its own with some of it gone (a creeper's hole), as the
- * job to mend it from its saved plan; null when they're whole, or out of
- * sight. Looks once in a while.
+ * A finished house of its own that an explosion broke (a creeper's hole), as
+ * the job to mend it from its saved plan; null when there's none, or it's out
+ * of sight. What's gone or different any other way, someone changed: that
+ * stays (core/changes). Looks once in a while.
  */
 function houseToMend(): Job | null {
   if (Date.now() < nextLookAt) return null;
@@ -532,8 +545,12 @@ function houseToMend(): Job | null {
     const whole = wholeAt(p);
     if (!design.success || !whole) continue;
     const { house, order } = whole;
-    const gone = goneFrom(site, house, order);
-    if (!gone || gone.length === 0) continue;
+    const gone = brokenIn(site, house, order);
+    if (!gone) continue;
+    // What still stands wasn't broken after all, or is back: changed later, it stays changed
+    const still = new Set(gone.map((k) => `${worldOf(site, cellOf(k))}`));
+    void forgetBlasted((b) => inHouse(site, house, b) && !still.has(`${new Vec3(b.x, b.y, b.z)}`) && (b.y >= site.y || gone.length === 0));
+    if (gone.length === 0) continue;
     if (gone.length > order.length * MOST_GONE) {
       console.log(`Building: ${gone.length} of ${order.length} blocks of "${design.data.name}" are gone; leaving it as it is.`);
       notToday.set(atSite(site), gameDay());
@@ -911,6 +928,14 @@ async function shift(): Promise<void> {
   inShift = true;
   gathering = false;
   try {
+    const j = job();
+    if (j?.mending !== undefined && !blastedIn(j)) {
+      // Nothing of it was broken: someone changed it, and it stays that way
+      await updateMemory({ building: undefined });
+      protectHouses();
+      console.log(`Building: "${String(j.design["name"])}" wasn't broken by an explosion; it stays as it is.`);
+      return;
+    }
     const did = await buildOn();
     // (waiting for its furnace isn't getting nothing done: it's first again after that)
     if (!isCommandCancelled()) stalled = did === 0 && !gathering && !smelting();
@@ -918,6 +943,38 @@ async function shift(): Promise<void> {
   } finally {
     inShift = false;
   }
+}
+
+// What people change of it while it's built stays the way they made it: a
+// piece they took out or put something else for is left out, and what they
+// put there besides is theirs. A little later, when what it did itself, and
+// what fell or grew, can be told from it
+const TOLD_APART_MS = 1_000;
+const BY_HOUSES = 10;
+const NOT_PLACED = /^(water|lava|bubble_column|fire|grass_block|dirt|farmland|snow|sand|red_sand|gravel)$|_leaves$/;
+on("block:changed", ({ position, from, to, selfCaused }) => {
+  if (selfCaused || currentDimension() !== "overworld" || !nearMyHouses(position, BY_HOUSES) || isBlasted(position) || !someoneReaches(position)) return;
+  const at = new Vec3(position.x, position.y, position.z);
+  setTimeout(() => void theyChanged(at, from, to).catch((error) => console.error("Couldn't note a change:", error)), TOLD_APART_MS);
+});
+
+async function theyChanged(at: Vec3, from: string, to: string): Promise<void> {
+  const b = bot.entity ? knownBlock(at) : null;
+  if (!b || b.name !== to || isOwnScaffold(at) || isBlasted(at)) return;
+  const j = job();
+  const k = j && !stands(j) ? cellKey({ x: at.x - j.site.x, y: at.y - j.site.y, z: at.z - j.site.z }) : null;
+  const house = j && k !== null ? houseNow(j).house : null;
+  const piece = k !== null ? house?.cells.get(k) : undefined;
+  if (j && house && k !== null && piece) {
+    const tookOut = from === piece.block && to !== piece.block;
+    const putIn = b.boundingBox === "block" && !NOT_PLACED.test(to) && !isInPlace(j.site, house, k);
+    if ((!tookOut && !putIn) || j.skipped.includes(k)) return;
+    console.log(`Building: someone changed ${piece.block} at ${at} (it's ${to} now); it stays that way.`);
+    await saveJob({ skipped: [...j.skipped, k] });
+    protectHouses();
+    if (!putIn) return;
+  }
+  if (b.boundingBox === "block" && !NOT_PLACED.test(to) && !GROWTH.test(to) && from !== to) await noteTheirs(at);
 }
 
 // The slots of its bag a load may take, and the pieces in one

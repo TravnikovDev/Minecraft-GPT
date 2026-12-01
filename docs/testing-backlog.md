@@ -688,3 +688,7 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] After a fall that hurts it, the log says "Fell N blocks ... Its steps: ..." with where it stood and went just before
 - [ ] Taking ground, it steps off a block with a hollow of more than 3 under it before digging it, or leaves it ("... stays: I'm standing on it, and I'd fall ...")
 - [ ] Dirt a house takes (its garden beds) is dug from the land round it, off its edges like the rest ("I don't know how to get dirt" no longer comes up)
+- [ ] Take lanterns off a finished house, hang others, put up blocks of your own by it (sandstone too), with it near, far off or not there: it puts nothing back and takes nothing away. The same on its bridges
+- [ ] A creeper breaks a finished house or a bridge near it: "An explosion broke up to N blocks of what I built", and only what the explosion broke is put back
+- [ ] While it builds a house, take out or change a piece beside it ("someone changed ...; it stays that way"): that piece stays as you made it, and so do blocks put by the house
+- [ ] In a new house all the lanterns hang, inside and out

@@ -19,7 +19,7 @@ const KeySchema = z
       symbol: z.string().describe("One character (not '.', which is air)."),
       block: z.string().describe("The block id, as the game has it."),
       facing: z.enum(["north", "south", "east", "west"]).nullable().describe("Where it needs one; else null."),
-      half: z.enum(["top", "bottom"]).nullable().describe("Stairs, slabs, trapdoors, and lanterns (top: hanging); else null."),
+      half: z.enum(["top", "bottom"]).nullable().describe("Stairs, slabs, trapdoors, and lanterns (always top: they hang); else null."),
       axis: z.enum(["x", "y", "z"]).nullable().describe("Logs and other blocks with a grain; else null."),
     })
   )

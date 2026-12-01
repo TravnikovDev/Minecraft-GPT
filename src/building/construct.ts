@@ -15,6 +15,7 @@ import { GROWTH } from "../core/growth";
 import { diggingOnly, isNatural, protectCells } from "../core/movements";
 import { breakBlock, carried, equipItem, goTo, isReplaceable, knownBlock, placeBlockAt, putUp, putUpAt, useBlock } from "../core/primitives";
 import { fail, ok, wasStopped, type ActionResult } from "../core/result";
+import { isBlasted, isTheirs } from "../core/changes";
 import { isOwnScaffold, ownScaffolds } from "../core/scaffold";
 import { isCommandCancelled } from "../core/commandContext";
 import { pickupNearbyItems } from "../actions/pickup";
@@ -79,6 +80,9 @@ export function goneFrom(site: Site, house: House, order: string[]): string[] | 
   };
   return states.includes("unseen") ? null : order.filter((k, i) => states[i] === "open" || (states[i] === "clear" && old(k)));
 }
+
+/** What's gone from a house that stands, where an explosion broke it: whatever else is gone or different, someone changed. */
+export const brokenIn = (site: Site, house: House, order: string[]): string[] | null => goneFrom(site, house, order)?.filter((k) => isBlasted(worldOf(site, cellOf(k)))) ?? null;
 
 /** Keeps a house from its own walks and digging (`name`: whose cells they are), what's still to be built too. */
 export function keepHouse(site: Site, house: House, name: string): void {
@@ -425,7 +429,7 @@ const PICK_UP_EVERY = 24;
 
 /**
  * The ground work left (see groundWork); null when some of it is out of
- * sight. `mending`: only what's gone from under its floor.
+ * sight. `mending`: only what an explosion took from under its floor.
  */
 export function groundLeft(site: Site, house: House, mending = false): { empty: P3[]; fill: P3[] } | null {
   // (grass over its soil is that soil)
@@ -444,13 +448,13 @@ export function groundLeft(site: Site, house: House, mending = false): { empty: 
     (p) => look(p)?.boundingBox === "block" && !/_leaves$/.test(look(p)!.name),
     (p) => {
       const b = look(p);
-      if (b === null || isAir(b) || /^(water|lava)$/.test(b.name) || isThere(p, b.name)) return false;
+      if (b === null || isAir(b) || /^(water|lava)$/.test(b.name) || isThere(p, b.name) || isTheirs(worldOf(site, p))) return false;
       // (its scaffolding where a block goes comes out when that goes in)
       return isOwnScaffold(worldOf(site, p)) ? !house.cells.has(key(p)) : PLANT.test(b.name) || GROWTH.test(b.name) || isNatural(b.name);
     }
   );
   if (unseen) return null;
-  return mending ? { empty: [], fill: work.fill.filter((p) => p.y < 0 && house.cells.has(key({ x: p.x, y: 0, z: p.z }))) } : work;
+  return mending ? { empty: [], fill: work.fill.filter((p) => p.y < 0 && house.cells.has(key({ x: p.x, y: 0, z: p.z })) && isBlasted(worldOf(site, p))) } : work;
 }
 
 /** Makes the ground ready until it's done or `goOn` says stop. How many blocks it moved. */
