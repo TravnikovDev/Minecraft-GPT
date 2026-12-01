@@ -1,14 +1,14 @@
 import { bot } from "../core/body";
 import { currentDimension } from "./perception";
 import { breakBlockAt, breakBlockAtResult } from "./blockBreaking";
-import { placeBlock, placeBlockResult } from "./blockPlacing";
+import { moveCloser, placeBlock, placeBlockResult } from "./blockPlacing";
 import { pickupInTunnel, pickupNearbyItems } from "./pickup";
 import { getMemory, saveMineLocation, updateMemory } from "../managers/persistenceManager";
 import { Vec3 } from "vec3";
 import { chatter } from "../core/narrator";
 import { getItemCount } from "./inventory";
 import pf from "mineflayer-pathfinder";
-import { isNatural, isProtected, isWoodenDoor, protectedBy } from "../core/movements";
+import { diggingOnly, isNatural, isProtected, isWoodenDoor, protectedBy } from "../core/movements";
 import { isOwnBlock } from "../core/scaffold";
 import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
@@ -215,7 +215,8 @@ export function tunnelBlocked(pos: Vec3): string | null {
   if (keptBy && !(keptBy === "mine" && catalog().isOre(block.name))) return `my ${keptBy}'s ${keptBy === "farm" ? "ground" : "wall"} at ${pos}`;
   // Something built stops a tunnel, unless the bot put it there itself (its
   // scaffolding stopped its own iron tunnel, fresh-world test)
-  if (!open && !isNatural(block.name) && !isOwnBlock(pos, block.name) && !isPlug(pos)) return `${block.name.replace(/_/g, " ")} at ${pos}, something built`;
+  // (big veins of iron and copper have blocks of it in them)
+  if (!open && !isNatural(block.name) && !/^raw_(iron|copper)_block$/.test(block.name) && !isOwnBlock(pos, block.name) && !isPlug(pos)) return `${block.name.replace(/_/g, " ")} at ${pos}, something built`;
   return null;
 }
 
@@ -236,7 +237,10 @@ async function rememberPlug(p: Vec3): Promise<void> {
   await updateMemory({ plugs: [...(getMemory().plugs ?? []), { x: p.x, y: p.y, z: p.z }] });
 }
 
-async function plugLiquids(pos: Vec3): Promise<boolean> {
+// (its walks dig nothing meanwhile: no way round through the rock to the far side of the water)
+const plugLiquids = (pos: Vec3): Promise<boolean> => diggingOnly(() => false, () => plugLiquidsNow(pos));
+
+async function plugLiquidsNow(pos: Vec3): Promise<boolean> {
   const liquid = (p: Vec3): boolean => ["water", "lava"].includes(bot.blockAt(p)?.name ?? "");
   for (let pass = 0; pass < 3; pass++) {
     const cells = [pos, ...SIDES.map((s) => pos.plus(s))].filter(liquid);
@@ -249,7 +253,7 @@ async function plugLiquids(pos: Vec3): Promise<boolean> {
       // Out of reach: closer, and again (game test: the last of four water
       // cells was out of reach, the tunnel gave up there, and that water
       // flooded the bottom of its stairs, where it later drowned twice)
-      if (!placed.ok && placed.reason === "out_of_reach" && (await goTo(new pf.goals.GoalNear(c.x, c.y, c.z, 2))).ok) {
+      if (!placed.ok && placed.reason === "out_of_reach" && (await moveCloser(c)).ok) {
         placed = await placeBlockResult(filler, c.x, c.y, c.z, "side");
       }
       if (!placed.ok) return false;
