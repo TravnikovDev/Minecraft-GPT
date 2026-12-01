@@ -15,7 +15,7 @@ How the bot's mine is laid out and dug (the owner's design). Code: `src/skills/m
 
 ## Floors (owner's plan)
 
-The **first floor 20 steps down**, then a floor every **10 blocks** deeper.
+The **first floor 20 steps down**, then a floor every **15 blocks** deeper. A mine from before keeps the floors it had, 10 blocks apart, and goes on down from the lowest.
 
 ```
             L                       L: left sleeve,  R: right sleeve

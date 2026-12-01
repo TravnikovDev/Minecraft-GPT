@@ -33,6 +33,7 @@ import { placeBlockResult } from "../actions/blockPlacing";
 import { bedToMoveTo } from "../building/myHouse";
 import { pickupNearbyItems } from "../actions/pickup";
 import { daylight, workingTime } from "../core/daylight";
+import { STOP_COLLECTING } from "../core/limits";
 
 export type Milestone = {
   id: string;
@@ -1012,6 +1013,17 @@ export const MILESTONES: Milestone[] = [
       }
       return ok();
     },
+  },
+  // Then a reserve of them. It holds nothing else up, and comes before its
+  // low-priority jobs; with some of it used, it's filled up again
+  {
+    id: "diamond_reserve",
+    title: `a reserve of ${STOP_COLLECTING.diamonds} diamonds`,
+    tier: 3,
+    optional: true,
+    requires: ["diamond_armor"],
+    done: () => owned(["diamond"]) >= STOP_COLLECTING.diamonds,
+    achieve: () => mineDiamonds(STOP_COLLECTING.diamonds),
   },
   // Phase 9: the Nether and the End (skills/endgame)
   ...ENDGAME_MILESTONES,

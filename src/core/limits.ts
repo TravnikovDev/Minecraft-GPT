@@ -51,6 +51,8 @@ export const STOP_COLLECTING = {
   ores: { copper: 256, coal: 1_000 } as Record<string, number>,
   /** Ore on its trips outside only (iron has no limit). */
   oreTrips: { lapis: 64, redstone: 64 } as Record<string, number>,
+  /** Its reserve, on it and in its chests: it goes mining for them up to this (any it comes across later it still takes). */
+  diamonds: 128,
   /** In its chests, all kinds of wood together. */
   logs: 256,
   planks: 128,

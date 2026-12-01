@@ -20,7 +20,7 @@ import { isCommandCancelled } from "../core/commandContext";
 import type { DirectionType } from "../actions/digging";
 import { floorCells, hubStep, stepAt, dirAt, STAIR_HEADROOM } from "./mine";
 
-// Floors counted (the mine goes down a floor every 10 blocks; ore below
+// Floors counted (more than a mine has, LEVEL_STEP blocks apart; ore below
 // bedrock doesn't exist, so counting a few too many costs nothing)
 export const SITE_LEVELS = 12;
 // How far round the site it looks for ore
