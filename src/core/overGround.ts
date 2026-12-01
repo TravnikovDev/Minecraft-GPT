@@ -7,7 +7,8 @@
 //   mine or shut in a cave the mine's own rules hold. In a hole it can't step
 //   out of, the blocks right round it may go. Cut off (only drops too deep
 //   and walls too high all round), it digs its way to the nearest open
-//   ground beyond, and only that far; then it walks on as ever.
+//   ground beyond, and only that far; then it walks on as ever. Where only
+//   bamboo shuts it in, only bamboo goes.
 // - Digging work says so (diggingWalks in core/movements).
 // - Its work up there runs in overGround: the same, with no way out of a hole.
 // - A walk far off, and running from a fight, keeps out of dark caves
@@ -33,14 +34,21 @@ type P = { x: number; y: number; z: number };
 // dig its way to the open ground beyond, this far round there
 const OFF_A_LEDGE = 32;
 const near = (p: P, from: P, r: number): boolean => Math.max(Math.abs(p.x - from.x), Math.abs(p.y - from.y), Math.abs(p.z - from.z)) <= r;
-let ledge: Vec3 | null = null;
+let ledge: { at: Vec3; bamboo: boolean } | null = null;
 // A walk whose digging costs this much plans none
 const NO_DIGGING = 100;
 
+// As if there were no bamboo: what shuts it in then isn't bamboo
+const noBamboo = (c: Vec3): Look => {
+  const b = bot.blockAt(c);
+  return b?.name === "bamboo" ? { name: "air", boundingBox: "empty" } : b;
+};
+const isBamboo = (p: P): boolean => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name === "bamboo";
+
 const soft = (p: P): boolean => {
-  if (ledge && near(p, ledge, OFF_A_LEDGE)) return true;
+  if (ledge && near(p, ledge.at, OFF_A_LEDGE) && (!ledge.bamboo || isBamboo(p))) return true;
   const hole = holeItIsIn();
-  if (hole && near(p, hole, OUT_OF_A_HOLE)) return true;
+  if (hole && near(p, hole.at, OUT_OF_A_HOLE) && (!hole.bamboo || isBamboo(p))) return true;
   const at = new Vec3(p.x, p.y, p.z);
   return mayBreakOverGround(bot.blockAt(at)?.name ?? "", isOwnScaffold(at));
 };
@@ -120,22 +128,27 @@ export const overGround = <T>(fn: () => Promise<T>): Promise<T> => diggingOnly(s
 // How far round it the blocks may go when it's in a hole
 const OUT_OF_A_HOLE = 5;
 // Where it's in a hole, or null; worked out once for where it stands
-let holeNow: { at: string; when: number; hole: Vec3 | null } | null = null;
+let holeNow: { at: string; when: number; hole: { at: Vec3; bamboo: boolean } | null } | null = null;
 /**
  * Its feet, in a hole it can't walk out of: an open one, or one that goes in
  * under rock (ore mined out of a hillside from above), where it's shut in
  * and no longer counts as up on the ground. Not in what it built or keeps.
+ * `bamboo`: only bamboo shuts it in.
  */
-function holeItIsIn(): Vec3 | null {
+function holeItIsIn(): { at: Vec3; bamboo: boolean } | null {
   const p = bot?.entity?.position;
   if (!p || typeof bot.blockAt !== "function" || !/overworld$/.test(String(bot.game?.dimension ?? ""))) return null;
   const feet = p.offset(0, 0.5, 0).floored();
   const at = cellKey(feet);
   if (!holeNow || holeNow.at !== at || Date.now() - holeNow.when > KEPT_MS) {
     const own = inOwnPassage(feet) || protectedBy(feet) !== null || protectedBy(feet.offset(0, -1, 0)) !== null;
-    holeNow = { at, when: Date.now(), hole: !own && (inAHole(feet) || (underRock(feet, builtOver) && shutUnderground(feet))) ? feet : null };
+    holeNow = { at, when: Date.now(), hole: own ? null : holeAt(feet) };
   }
   return holeNow.hole;
+}
+function holeAt(feet: Vec3): { at: Vec3; bamboo: boolean } | null {
+  if (underRock(feet, builtOver) && shutUnderground(feet)) return { at: feet, bamboo: false };
+  return inAHole(feet) ? { at: feet, bamboo: !inAHole(feet, noBamboo) } : null;
 }
 // The roofs of what it built aren't rock over it
 const builtOver = (c: Vec3): Look => (protectedBy(c) !== null && protectedBy(c) !== "mine" ? null : bot.blockAt(c));
@@ -147,7 +160,8 @@ export const isUpTop = (p: P): boolean => !inMinePassage(p) && (!underRock(p, bu
 function ruleFrom(from: Vec3): ((p: P) => boolean) | null {
   if (!isUpTop(from)) return null;
   if (inOwnPassage(from) || !inAHole(from)) return soft;
-  return (p) => soft(p) || near(p, from, OUT_OF_A_HOLE);
+  const bamboo = !inAHole(from, noBamboo);
+  return (p) => soft(p) || (near(p, from, OUT_OF_A_HOLE) && (!bamboo || isBamboo(p)));
 }
 
 /**
@@ -187,7 +201,8 @@ export const wayOffTo = (): Promise<Vec3 | null> => placeBeyond(bot.entity.posit
 
 /** Runs `fn`, the walk to there: it may dig its way off. */
 export async function offTheLedge<T>(fn: () => Promise<T>): Promise<T> {
-  ledge = bot.entity.position.floored();
+  const feet = bot.entity.position.offset(0, 0.5, 0).floored();
+  ledge = { at: feet, bamboo: !cutOff(feet, noBamboo) };
   try {
     return await fn();
   } finally {

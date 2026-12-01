@@ -23,6 +23,7 @@ import { autoWearArmor } from "./actions/armor";
 import { tidyUpWhileIdle } from "./actions/pickup";
 import { cleanUpScaffoldingWhenIdle } from "./actions/scaffolding";
 import "./core/narrator"; // the one chat outbox installs itself on every connection
+import "./core/bamboo"; // each stalk where it really stands, on every connection
 import { bot, connect, everyWhileConnected, listen, onBotCreated, onChatSent, onConnectionEnd, onConnectionReady } from "./core/body";
 import { syncRidingPosition, trackOwnerPosition } from "./managers/ownerDialog";
 import { saveBed } from "./core/session";
