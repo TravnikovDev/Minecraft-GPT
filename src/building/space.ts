@@ -188,10 +188,15 @@ export function fillWith(fill: P3[], level: number, ground: (p: P3) => string | 
   );
 }
 
+/** True for an open place with the ground right over and under it. */
+const isGap = (p: Vec3): boolean =>
+  /^(cave_)?air$/.test(knownBlock(p)?.name ?? "") && [1, -1].every((dy) => knownBlock(p.offset(0, dy, 0))?.boundingBox === "block" && isNatural(knownBlock(p.offset(0, dy, 0))!.name));
+
 /**
  * The stone it once filled low places round here with that shows, at a side:
  * it's changed for the ground there is round it. Only within its SPACE, and
- * only under the level, where nothing else puts it.
+ * only under the level, where nothing else puts it. With it, what's open
+ * right under the top of the ground: from above that's no low place to fill.
  */
 function patches(h: Box): P3[] {
   const out: P3[] = [];
@@ -201,7 +206,9 @@ function patches(h: Box): P3[] {
       if (x >= h.x && x < h.x + h.width && z >= h.z && z < h.z + h.depth) continue;
       for (let y = h.y - 1; y >= h.y - MOST_DEEP; y--) {
         const p = new Vec3(x, y, z);
-        if (STONE.includes(knownBlock(p)?.name ?? "") && !isOwnScaffold(p) && !isProtected(p) && !forbiddenAt(p) && BESIDE.some(([dx, dz]) => open(p.offset(dx, 0, dz)))) out.push({ x, y, z });
+        if (isOwnScaffold(p) || isProtected(p) || forbiddenAt(p)) continue;
+        const shows = STONE.includes(knownBlock(p)?.name ?? "") && BESIDE.some(([dx, dz]) => open(p.offset(dx, 0, dz)));
+        if (shows || (y === h.y - 1 && isGap(p))) out.push({ x, y, z });
       }
     }
   return out;
@@ -229,7 +236,7 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
     return null;
   }
   const old = patches(h);
-  console.log(`Space: round the ${what} at ${h.x}, ${h.z}: ${first.empty.length} blocks to dig, ${first.fill.length} to fill, ${first.trees.filter((p) => knownBlock(new Vec3(p.x, p.y, p.z))?.name.endsWith("_log")).length} logs, ${old.length} old stone to change.`);
+  console.log(`Space: round the ${what} at ${h.x}, ${h.z}: ${first.empty.length} blocks to dig, ${first.fill.length} to fill, ${first.trees.filter((p) => knownBlock(new Vec3(p.x, p.y, p.z))?.name.endsWith("_log")).length} logs, ${old.length} old stone or gaps under the top to change.`);
   if (first.empty.length + first.fill.length + first.trees.length + old.length === 0) return { moved: 0, left: 0 };
 
   // What it's filled with, before it starts (digging gives some of it)
@@ -263,16 +270,6 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
   if (dig.empty.length > 0) await overGround(() => pickupNearbyItems(bot, 12));
 
   let short = false; // of something to fill with
-  // The stone that shows goes, where there's what to put there instead
-  for (const p of inOrder(old)) {
-    if (!goOn()) return { moved, left: 1 };
-    const item = items.get(spotKey(p))!.find((name) => !STONE.includes(name) && carried(name) > 0);
-    const at = new Vec3(p.x, p.y, p.z);
-    if (!item || !STONE.includes(knownBlock(at)?.name ?? "")) continue;
-    const out = await clearAt(at, p.y, notIn);
-    if (wasStopped(out)) return { moved, left: 1 };
-    if (out.ok && (await placeBlockAt(item, at)).ok) moved++;
-  }
   const todo = work().fill;
   const fill = fillWith(todo, h.y, (p) => groundRound(p), solidAt);
   for (const p of inOrder(todo)) {
@@ -308,8 +305,34 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
     if (put.ok) moved++;
     else console.log(`Space: ${item} not placed at ${target}: ${describeFailure(put)}.`);
   }
+  let undone = 0; // for want of what to put there
+  // Then the stone that shows, where there's what to put there instead. It's
+  // only broken from where the new one can be put too: never a hole for it
+  for (const p of inOrder(old)) {
+    if (!goOn()) return { moved, left: 1 };
+    const at = new Vec3(p.x, p.y, p.z);
+    const under = at.offset(0, -1, 0);
+    const item = items.get(spotKey(p))!.find((name) => !STONE.includes(name) && carried(name) > 0);
+    const gap = isGap(at);
+    if (!item) {
+      undone++;
+      short = true;
+    }
+    if (!item || !(gap || STONE.includes(knownBlock(at)?.name ?? "")) || knownBlock(under)?.boundingBox !== "block") continue;
+    const there = await within(p.y, at, under, [at], notIn);
+    if (wasStopped(there)) return { moved, left: 1 };
+    if (!there.ok || !(gap || (await breakBlock(at)).ok)) continue;
+    const put = await placeBlockAt(item, at, { against: new Vec3(0, -1, 0) });
+    if (put.ok) moved++;
+    else {
+      // (something came in between: whatever it has goes there now, or it's a hole to fill the next time)
+      console.log(`Space: ${item} not placed at ${at} where the stone was: ${describeFailure(put)}.`);
+      const any = [...items.get(spotKey(p))!, ...STONE].find((name) => carried(name) > 0);
+      if (any && !wasStopped(put)) await placeBlockAt(any, at);
+    }
+  }
   await takeDownScaffolding(true, () => goOn() && !isCommandCancelled());
   const end = work();
   console.log(`Space: ${moved} blocks moved round the ${what} at ${h.x}, ${h.z}; ${end.empty.length} left to dig, ${end.fill.length} to fill.`);
-  return { moved, left: end.empty.length + end.fill.length, short };
+  return { moved, left: end.empty.length + end.fill.length + undone, short };
 }
