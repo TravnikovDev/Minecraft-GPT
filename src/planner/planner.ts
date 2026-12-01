@@ -16,6 +16,8 @@ import OpenAI from "openai";
 import { zodResponsesFunction } from "openai/helpers/zod";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
+import { honest, onMe } from "../core/claims";
+import { getLastDeath } from "../actions/recovery";
 import { mobCanReachMe } from "../actions/airReach";
 import { report } from "../core/narrator";
 import { OPENAI_API_KEY, OWNER_USERNAME } from "../config/env";
@@ -93,13 +95,15 @@ Rules:
 - daySummary: the whole of today so far in 2-4 sentences, for your long-term memory.
 - ownerMessage: only if the owner is online and you have real news for them that your narrative doesn't already say (something found, lost, finished, or a danger); else null. Never the plan again, never a question: living your own life you decide for yourself, the owner won't answer.
 - A step marked "running" in your last plan is being done right now and is finished before your new plan starts: leave it out unless you want more of the same after it.
+- In narrative, ownerMessage and daySummary, say you have, still have, wear or got back an item only if "On you now" lists it.
 - narrative: one or two sentences in character, shown to the owner.`;
 
-/** What it carries, by name, the most first (a short list). */
-function inventoryLine(): string {
-  const counts = new Map<string, number>();
-  for (const i of bot.inventory?.items() ?? []) counts.set(i.name, (counts.get(i.name) ?? 0) + i.count);
-  return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([n, c]) => `${c} ${n}`).join(", ") || "nothing";
+/** What it lost when it died and hasn't got back. */
+function lostLine(): string {
+  const death = getLastDeath();
+  if (!death?.items || Object.keys(death.items).length === 0) return "";
+  const p = death.position.floored();
+  return `Lost when you died, and not got back: ${Object.entries(death.items).map(([name, n]) => `${n} ${name}`).join(", ")} (at ${p.x}, ${p.y}, ${p.z}).`;
 }
 
 /** What its own chests hold (as last seen), the most first. */
@@ -157,7 +161,8 @@ export async function planningContext(trigger: Trigger, ownerRequest: string | n
     `State: day ${day}, the ${partOfDay(timeOfDay)} (${timeOfDay} ticks); at ${Math.floor(p.x)}, ${Math.floor(p.y)}, ${Math.floor(p.z)} in the ${(bot.game as { dimension?: string }).dimension ?? "overworld"}; health ${Math.round(bot.health ?? 0)}/20, food ${bot.food ?? 0}/20, food carried ${foodPoints()} points; ${hostile} hostile mobs near that can get at you${walledOff > 0 ? ` (${walledOff} more behind rock or walls, which can't: no reason to change your plan)` : ""}.`,
     `Tools: ${tiers}. Home: ${shelter() ? "a shelter" : "no shelter"}${hasBed() ? " with a bed" : ""}.`,
     `Your job for the owner: ${describeRole(currentRole())} (it runs on its own, ahead of your plan: plan around it).`,
-    `Carrying: ${inventoryLine()}.`,
+    `On you now: ${onMe()}.`,
+    lostLine(),
     `In its chests: ${await chestsLine()}.`,
     `Where everything you know of is, at any distance (what was in a chest when you last looked). ${(await import("../skills/whereThings")).whereThings()}`,
     `Milestones done: ${done.join(", ") || "none"}.`,
@@ -329,7 +334,7 @@ async function makePlan(trigger: Trigger, ownerRequest: string | null, mine: num
     const id = Date.now();
     // Planned at dusk or at night: it's tomorrow's plan
     const forDay = trigger === "dusk" || (bot.time?.timeOfDay ?? 0) >= 12000 ? today + 1 : today;
-    const stored: StoredPlan = { id, madeAt: id, day: forDay, narrative: plan.narrative.trim(), steps: accepted };
+    const stored: StoredPlan = { id, madeAt: id, day: forDay, narrative: honest(plan.narrative), steps: accepted };
     await savePlan(stored);
     // The old plan's steps still waiting are dropped. The one running stops
     // only for the owner's request; for its own plans it finishes first and
@@ -350,7 +355,8 @@ async function makePlan(trigger: Trigger, ownerRequest: string | null, mine: num
     }
     // Its extra note is said only when it adds something: the model tends to
     // write the plan's own line again in other words
-    if (plan.ownerMessage && !repeatsNarrative(plan.ownerMessage, plan.narrative)) report(plan.ownerMessage);
+    const message = honest(plan.ownerMessage ?? "");
+    if (message && !repeatsNarrative(message, plan.narrative)) report(message);
     return true;
   } catch (error) {
     if (!stale()) lastFailureAt = Date.now();

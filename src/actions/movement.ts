@@ -10,7 +10,8 @@ import { bot } from "../core/body";
 import { __actionsDelay, getRandomInt } from "../utils/utility.js";
 import { isCommandCancelled } from "../core/commandContext";
 import { isAnyReflexActive, waitForReflexes } from "../core/reflexes";
-import { goTo, knownBlock } from "../core/primitives";
+import { mayGo, monuments, nearMonument, wayRound } from "../core/monuments";
+import { goTo, knownBlock, NEAR_MONUMENT } from "../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { pathing } from "../core/plugins";
 import { BOAT_TRIP_BLOCKS, crossWaterByBoat, ensureBoat, hasBoat, isOpenWater, waterAhead } from "./boat";
@@ -90,6 +91,7 @@ async function outByTheFront(target: { x: number; y: number | null; z: number },
 const LEG_TURNS = [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2];
 const MOST_DETOURS = 8;
 const CLOSER = 8;
+const MOST_ROUND = 30;
 
 export async function travelToResult(
   getTarget: () => { x: number; y: number | null; z: number } | null,
@@ -99,6 +101,7 @@ export async function travelToResult(
   const tries = options.tries ?? MAX_LEG_FAILURES;
   const first = getTarget();
   if (!first) return fail("not_found", "no target to travel to");
+  if (nearMonument(first)) return fail("refused", NEAR_MONUMENT);
   const total = Math.max(1, distXZ(bot.entity.position, first));
   const reported = new Set<number>();
   const savedThink = pathing.thinkTimeout;
@@ -111,6 +114,7 @@ export async function travelToResult(
   // Legs round water since it was this close
   let closest = Infinity;
   let detours = 0;
+  let round = 0; // legs round ocean monuments
   let last: ActionResult = fail("unreachable", "no way found");
 
   // A long trip: take a boat along for any water on the way (much faster
@@ -135,8 +139,12 @@ export async function travelToResult(
       await waitForReflexes(isCommandCancelled); // creepers, mobs and running out of air come first
       const target = getTarget();
       if (!target) return fail("not_found", "lost the target");
+      if (nearMonument(target)) return fail("refused", NEAR_MONUMENT);
       const pos = bot.entity.position;
       const remaining = distXZ(pos, target);
+      // Round any ocean monument it would come too near to
+      const toward = wayRound(monuments(), pos, target);
+      const straight = toward === target;
 
       const percent = Math.floor(((total - remaining) / total) * 5) * 20;
       if (percent >= 20 && percent < 100 && !reported.has(percent)) {
@@ -150,7 +158,7 @@ export async function travelToResult(
 
       // Water in the way: row across, in a boat made for it if need be; it
       // doesn't swim that far (core/water)
-      const water = remaining > 24 && crossings < MAX_BOAT_CROSSINGS && waterAhead(target);
+      const water = remaining > 24 && crossings < MAX_BOAT_CROSSINGS && waterAhead(toward);
       if (water && !hasBoat() && !triedBoat) {
         triedBoat = true;
         console.log("Water in the way: making a boat.");
@@ -168,7 +176,7 @@ export async function travelToResult(
 
       // Last stretch: walk to the spot on the ground. Use the height only when
       // it is close to the bot's own level; otherwise aim for x/z alone.
-      if (remaining <= LEG_BLOCKS) {
+      if (remaining <= LEG_BLOCKS && straight) {
         const useHeight = target.y !== null && Math.abs(target.y - pos.y) <= 6;
         const goal = useHeight
           ? new pf.goals.GoalNear(target.x, target.y!, target.z, range)
@@ -184,11 +192,15 @@ export async function travelToResult(
 
       // A leg toward the target; after a failure try sidesteps left/right
       const side = failures === 0 ? 0 : (failures % 2 ? 1 : -1) * 0.5 * Math.ceil(failures / 2);
-      const angle = Math.atan2(target.z - pos.z, target.x - pos.x) + side;
+      const angle = Math.atan2(toward.z - pos.z, toward.x - pos.x) + side;
       const step = failures > 0 ? LEG_BLOCKS / 2 : LEG_BLOCKS;
       const from = { x: pos.x, z: pos.z };
       // Never to a place out on the water: round it, by land
-      const turn = LEG_TURNS.find((t) => !isOpenWater(pos.x + Math.cos(angle + t) * step, pos.z + Math.sin(angle + t) * step, pos.y));
+      const turn = LEG_TURNS.find((t) => {
+        const end = { x: pos.x + Math.cos(angle + t) * step, z: pos.z + Math.sin(angle + t) * step };
+        return !isOpenWater(end.x, end.z, pos.y) && mayGo(monuments(), end, pos);
+      });
+      if (!straight && ++round > MOST_ROUND) return fail("unreachable", "I found no way round the ocean monument");
       if (remaining < closest - CLOSER) {
         closest = remaining;
         detours = 0;

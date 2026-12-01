@@ -1,6 +1,10 @@
 // Path: src/commands/RecoverItems.ts
 
-import { keepNear } from "../actions/goToKnown";
+import { autoWearArmor, wornArmor } from "../actions/armor";
+import { keepNear, NEAR_TRIP, tripWaits } from "../actions/goToKnown";
+import { currentSignal } from "../core/commandContext";
+import { waitForLand } from "../core/chunks";
+import { foodPoints } from "../skills/capabilities";
 import { lootWorth } from "../core/lootWorth";
 import { allOf, itemsNow } from "../core/ownItems";
 import { z } from "zod";
@@ -9,7 +13,7 @@ import { tunnelTo } from "../actions/digging";
 import { bot } from "../core/body";
 import { goToPosition, LONG_TRIP_BLOCKS, travelTo } from "../actions/movement";
 import { collectValuables, pickupNearbyItems, valuablesLeft } from "../actions/pickup";
-import { clearLastDeath, getLastDeath, gotBack, keepForTheRest, type DeathRecord } from "../actions/recovery";
+import { byMonument, clearLastDeath, getLastDeath, gotBack, hasWeapon, keepForTheRest, notReadyYet, type DeathRecord } from "../actions/recovery";
 import { isCommandCancelled } from "../core/commandContext";
 import { describeFailure } from "../core/result";
 import { tellOwner } from "../managers/ownerDialog";
@@ -68,6 +72,20 @@ export async function execute(): Promise<void> {
   }
   const p = death.position;
   const where = `${Math.floor(p.x)}, ${Math.floor(p.y)}, ${Math.floor(p.z)}`;
+  if (byMonument(death)) {
+    tellOwner(`My things are at ${where}, by an ocean monument: I don't go near its guardians.`);
+    return;
+  }
+  // The land round it first: just back from a death far off, none of it is
+  // loaded, and it would find no way to its chests and set off with nothing
+  const signal = currentSignal();
+  if (!(await waitForLand(undefined, () => signal?.aborted === true))) {
+    if (isCommandCancelled()) return;
+    console.log("Recovery: the land round me isn't all loaded yet.");
+  }
+  // Its gear before anything else, the way through a portal included
+  if (!(await readyFor(death, where))) return;
+  if (isCommandCancelled()) return;
   // Died in another dimension (Phase 9): the Nether is back through its
   // portal; the End's things are out of reach (the way back is long, and
   // they may have fallen into the void)
@@ -94,13 +112,6 @@ export async function execute(): Promise<void> {
   // their chunk is loaded, so far off they wait for it)
   const distance = Math.round(bot.entity.position.distanceTo(p));
   tellOwner(`I died at ${where}. Going back for my things (${distance} blocks).`);
-  // Not empty-handed back into whatever killed it: a sword, a pickaxe (to
-  // dig down to its things) and food from its chests, when they hold them
-  await armFromChests();
-  // Still no pickaxe or sword: the best it can make from what it owns
-  // (diamond, iron, stone), never a wooden one while it owns better
-  await (await import("../skills/gearUp")).gearUp();
-  await spareKit();
   // What it took along isn't what it gets back
   const before = allOf(itemsNow());
   for (let attempt = 1; attempt <= RECOVERY_TRIES; attempt++) {
@@ -111,6 +122,58 @@ export async function execute(): Promise<void> {
   if (isCommandCancelled()) return;
   await finishRecovery(death, where, before);
 }
+
+/** Its gear for the way back, from what it owns; false (and it says why) when it's not ready: it doesn't go without. */
+async function readyFor(death: DeathRecord, where: string): Promise<boolean> {
+  // Not empty-handed back into whatever killed it: a sword, a pickaxe (to
+  // dig down to its things), armour and food from its chests
+  await armFromChests();
+  // Still no pickaxe or sword: the best it can make from what it owns
+  // (diamond, iron, stone), never a wooden one while it owns better
+  await (await import("../skills/gearUp")).gearUp();
+  if (isCommandCancelled()) return false;
+  await makeArmor(death);
+  if (isCommandCancelled()) return false;
+  await spareKit();
+  if (isCommandCancelled()) return false;
+  const same = death.dimension.replace(/^minecraft:/, "") === (await import("../skills/endgame/state")).dimensionNow();
+  const short = lacking(death.items, {
+    weapon: hasWeapon(),
+    worn: wornArmor(),
+    trip: tripWaits(same ? bot.entity.position.distanceTo(death.position) : NEAR_TRIP + 1, { health: bot.health, food: bot.food + foodPoints(), working: true }),
+  });
+  if (!short) return true;
+  notReadyYet();
+  console.log(`Recovery: not going back yet: ${short}.`);
+  tellOwner(`I'm not going back for my things at ${where} yet: ${short}.`);
+  return false;
+}
+
+const PIECES = ["helmet", "chestplate", "leggings", "boots"];
+/** The kinds of armour among these. */
+const kindsIn = (names: string[]): string[] => PIECES.filter((kind) => names.some((name) => name.endsWith(`_${kind}`)));
+
+/** What it still lacks to go back for `lost`, or null: a weapon, armour of each kind it had, and what a long way takes. Pure. */
+export function lacking(lost: Record<string, number> | undefined, now: { weapon: boolean; worn: string[]; trip: string | null }): string | null {
+  if (!now.weapon) return "I have no weapon";
+  const bare = kindsIn(Object.keys(lost ?? {})).filter((kind) => !kindsIn(now.worn).includes(kind));
+  return bare.length > 0 ? `I have no ${bare.join(" and no ")}` : now.trip;
+}
+
+/** The armour it had and lacks now, made of what's in its chests. */
+async function makeArmor(death: DeathRecord): Promise<void> {
+  await autoWearArmor();
+  const { acquire } = await import("../skills/acquire");
+  const { liveWorld, SOURCES } = await import("../skills/world");
+  const fromChests = { ...liveWorld, sources: SOURCES.filter((s) => s.name === "taking from my chests") };
+  for (const kind of kindsIn(Object.keys(death.items ?? {}))) {
+    if (kindsIn(wornArmor()).includes(kind) || isCommandCancelled()) continue;
+    await keepNear(GEAR_WITHIN, () => acquire(`iron_${kind}`, 1, fromChests));
+  }
+  await autoWearArmor();
+}
+// Its chests this near are gone to for its gear: those at its home
+const GEAR_WITHIN = NEAR_TRIP;
 
 // Best first: what it takes from its chests for the trip back, one of each kind
 const KIT: string[][] = [
@@ -144,7 +207,6 @@ async function spareKit(): Promise<void> {
       await wood(); // what that used
     }
   });
-  const { autoWearArmor } = await import("../actions/armor");
   await autoWearArmor();
   console.log(`Recovery: ${pickaxes()} pickaxes, ${carried("logs")} logs and ${carried("cobblestone")} cobblestone for the trip back.`);
 }
@@ -159,16 +221,21 @@ async function armFromChests(): Promise<void> {
   const wanted: Array<{ name: string; count: number }> = [];
   for (const kind of KIT) {
     if (kind.some((name) => carries(name) || wears(name))) continue;
-    const stored = kind.find((n) => storedNear(n, 32) > 0);
+    const stored = kind.find((n) => storedNear(n, GEAR_WITHIN) > 0);
     if (stored) wanted.push({ name: stored, count: 1 });
   }
   if (!KIT_FOOD.some(carries)) {
-    const food = KIT_FOOD.find((n) => storedNear(n, 32) > 0);
-    if (food) wanted.push({ name: food, count: 8 });
+    const food = KIT_FOOD.find((n) => storedNear(n, GEAR_WITHIN) > 0);
+    if (food) wanted.push({ name: food, count: 16 });
   }
   if (wanted.length === 0) return;
-  await keepNear(32, () => takeItems(wanted, true)); // only what's right here: its things don't wait
-  console.log(`Recovery: took ${wanted.map((w) => w.name.replace(/_/g, " ")).join(", ")} from my chests for the trip back.`);
+  const took: string[] = [];
+  for (const one of wanted) {
+    if (isCommandCancelled()) return;
+    const got = await keepNear(GEAR_WITHIN, () => takeItems([one], true));
+    took.push(...(got?.taken.keys() ?? []));
+  }
+  console.log(`Recovery: ${took.length > 0 ? `took ${took.map((name) => name.replace(/_/g, " ")).join(", ")}` : "got nothing"} from my chests for the trip back (of ${wanted.map((w) => w.name.replace(/_/g, " ")).join(", ")}).`);
 }
 
 // Goes back this many times before it says it couldn't get there

@@ -17,6 +17,8 @@ import { guarded } from "./guard";
 import { paceClicks } from "./pace";
 import { pathing, shieldInHand, tools } from "./plugins";
 import { adrift, inEmergency, MOST_WATER, nearestLand, swamTooFar } from "./water";
+import { landLoaded, waitForLand } from "./chunks";
+import { tooNear } from "./monuments";
 import { couldNotGetOff, isCutOff, offTheLedge, wayOffTo } from "./overGround";
 import { avoidStep, byOwnPassage, isNatural, isProtected, liquidBehind, setWalledIn, walksMayDig, walledIn } from "./movements";
 import { isAnyReflexActive } from "./reflexes";
@@ -457,7 +459,19 @@ export async function goTo(goal: Goal, options: GoOptions = {}): Promise<ActionR
   return result;
 }
 
+/** Why it doesn't go there. */
+export const NEAR_MONUMENT = "there's an ocean monument near there, and I keep away from its guardians";
+
 async function goThere(goal: Goal, options: GoOptions): Promise<ActionResult> {
+  // (no land under it yet: every way would be taken for none)
+  if (!landLoaded(0)) {
+    const signal = currentSignal();
+    await waitForLand(0, () => signal?.aborted === true);
+    if (signal?.aborted) return fail("aborted", "stopped");
+  }
+  // Too near to an ocean monument: it'd look for a way for seconds
+  const to = goal as unknown as { x?: unknown; z?: unknown };
+  if (bot.entity && typeof to.x === "number" && typeof to.z === "number" && !isAnyReflexActive() && tooNear({ x: to.x, z: to.z }, bot.entity.position)) return fail("refused", NEAR_MONUMENT);
   // In bed with somewhere to go: up first (game test: its new bed's
   // milestone put it to sleep in the evening, and the next task walked 60 s
   // on the spot, the server pulling it back into the bed 147 times)

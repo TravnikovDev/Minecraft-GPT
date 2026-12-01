@@ -34,6 +34,16 @@ const JOB = new RegExp(`${PREFIX}(?:what(?:'s| is) your (?:job|role)|what are yo
 const OFF_DUTY = new RegExp(`${PREFIX}(?:you(?:'re| are) off duty|off duty|stop your job|no more job)${SUFFIX}`, "i");
 const SPENT = new RegExp(`${PREFIX}(?:how much (?:have you|did you) spen[dt](?: this month)?|what(?:'s| is) your budget)${SUFFIX}`, "i");
 const WHERE = new RegExp(`${PREFIX}(?:where are you|where r u|how far are you|how far away are you|your location|location)${SUFFIX}`, "i");
+// "I collected your things", "stop trying to gather your things", "don't go back for your items", "forget your stuff"
+const THINGS = String.raw`(?:all )?(?:of )?your (?:things|stuff|items|gear|loot)`;
+const FETCHED = String.raw`(?:got|collected|gathered|picked up|recovered|took|brought)`;
+const FETCH = String.raw`(?:(?:gather|collect|get|recover|pick up|go back for|go for) ${THINGS}(?: back)?)`;
+const FETCHING = String.raw`(?:(?:gathering|collecting|getting|recovering|picking up|going back for|going for|trying to (?:gather|collect|get|recover|pick up)) ${THINGS}(?: back)?)`;
+const I_HAVE = String.raw`i(?:'ve| have)?(?: already| just)? (?:have|${FETCHED})(?: back)?`;
+const HAVE_THINGS = new RegExp(
+  `${PREFIX}(?:stop[,.]? )?(?:${I_HAVE} ${THINGS}(?: back)?|(?:stop|quit) ${FETCHING}|(?:don't|do not|you don't need to|no need to) ${FETCH}|forget(?: about)? ${THINGS})(?:[,.]? ${I_HAVE} (?:it|them|that|everything)(?: all)?(?: back)?)?${SUFFIX}`,
+  "i"
+);
 // "check the chest near me", "look in this chest", "what's in these chests", "check all the chests near me"
 const LOOK_IN = String.raw`(?:(?:come )?(?:check|look in(?:side|to)?)|what(?:'s| is) in(?:side)?)`;
 const BY_ME = String.raw`(?:near|nearest to|closest to|next to|by|beside|close to|around) me`;
@@ -164,6 +174,12 @@ async function tryFastPath(message: string): Promise<boolean> {
         : { player_name: OWNER_USERNAME, closeness: 2 },
     });
     reply(follow ? "Following you!" : "Coming!");
+    return true;
+  }
+
+  if (HAVE_THINGS.test(message)) {
+    console.log("Fast path: the owner has its things");
+    await executeTool(BotCommands.ForgetLostThings, {});
     return true;
   }
 

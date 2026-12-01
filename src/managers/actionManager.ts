@@ -9,7 +9,7 @@
 import { CommandSchema } from "../schemas/mainSchemas";
 import type { CommandType } from "../schemas/types";
 import { BotCommands } from "../commands/types";
-import { Bucket, cancelRunning, currentTask, onTaskEnd, propose, resetArbiter, stopAll, type TaskSpec } from "../core/arbiter";
+import { Bucket, cancelRunning, currentTask, dropPending, onTaskEnd, propose, resetArbiter, stopAll, type TaskSpec } from "../core/arbiter";
 import { currentSignal, getCurrentCommandName, isCommandCancelled, progressOf } from "../core/commandContext";
 import { stopReflexes } from "../core/reflexes";
 import { resetChores, stopChores } from "../core/chores";
@@ -167,6 +167,13 @@ export function queueCommand(input: CommandType): void {
   waiting.add(key);
   console.log(`Queueing ${command.command} (priority ${command.priority}) with args: ${JSON.stringify(command.args ?? {})}`);
   propose(commandTask(command), { front: command.priority === 0 });
+}
+
+/** Ends a command, running or waiting, for good: it can be queued again later. */
+export async function dropCommand(name: string, why: string): Promise<void> {
+  dropPending((task) => task.name === name);
+  for (const key of waiting) if (key.startsWith(`${name}:`)) waiting.delete(key);
+  if (currentTask()?.name === name) await cancelRunning(why, false);
 }
 
 /** Cancels the running command (if any), without resuming it later. */

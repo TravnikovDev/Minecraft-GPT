@@ -7,6 +7,7 @@ import { Vec3 } from "vec3";
 import { catalog } from "../core/catalog";
 import { bot } from "../core/body";
 import { lootWorth, VALUABLE } from "../core/lootWorth";
+import { nearMonument } from "../core/monuments";
 import { shelter } from "../skills/capabilities";
 import { fixDeathItems, loadDeath, loadDeaths, saveDeath, logDeath } from "../core/session";
 import { allOf, itemsAtDeath, itemsNow, noteItemsDropped } from "../core/ownItems";
@@ -70,6 +71,7 @@ export function recordDeath(): void {
   const keeps = before !== null && keepsEarlier(before, newest);
   lastDeath = keeps ? { ...before, tries: (before.tries ?? 0) + 1 } : newest;
   recoveryPending = true;
+  readyAfter = 0;
   loadedFromSession = true;
   void saveDeath(savedOf(lastDeath));
   void logDeath({ x: pos.x, y: pos.y, z: pos.z, dimension: newest.dimension, at: newest.at, items });
@@ -94,13 +96,25 @@ const DEEP = 16;
 const DEATH_NEAR = 48;
 const DEATH_LATELY_MS = 30 * 60_000;
 
+/** True when its things are too near to an ocean monument: never gone back for. */
+export const byMonument = (death: DeathRecord): boolean => /overworld$/.test(death.dimension) && nearMonument(death.position);
+
+// Not ready for it (no weapon...), it tries again this long after, and lives
+// its own life till then, which gets it what it lacks
+const NOT_READY_MS = 10 * 60_000;
+let readyAfter = 0;
+/** It wasn't ready to go back for its things: not again for a while. */
+export const notReadyYet = (): void => void (readyAfter = Date.now() + NOT_READY_MS);
+/** True while that lasts. */
+export const waitsToBeReady = (): boolean => Date.now() < readyAfter;
+
 /**
  * Whether it goes back for a death's things by itself: always for valuable
  * ones (until it has died for them too often), for cheap ones only where
  * it's safe: up in the open, and not where it died shortly before.
  */
 export function worthGoingBack(death: DeathRecord): boolean {
-  if ((death.tries ?? 0) >= MOST_TRIES) return false;
+  if ((death.tries ?? 0) >= MOST_TRIES || byMonument(death)) return false;
   if (lootWorth(death.items) >= VALUABLE) return true;
   const p = death.position;
   const home = shelter();
@@ -148,6 +162,7 @@ export function getLastDeath(): DeathRecord | null {
 }
 
 export function clearLastDeath(): void {
+  readyAfter = 0;
   lastDeath = null;
   loadedFromSession = true;
   void saveDeath(null);
