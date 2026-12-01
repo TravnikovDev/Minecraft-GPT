@@ -1229,14 +1229,20 @@ async function stockIngots(total: number): Promise<ActionResult> {
     const mined = await branchMine([{ item: "raw_iron", enough: Math.max(1, short() - inChests), counts: ["raw_iron"] }], 20);
     if (!mined.ok) return mined;
   }
-  if (carriedOf(["raw_iron"]) < short()) await takeFromAll("raw_iron", Math.max(INGOTS_A_GO, short()) - carriedOf(["raw_iron"]));
+  const { makeRoom } = await import("../actions/overflow");
+  const full = (): boolean => bot.inventory.emptySlotCount() === 0;
+  const kept = ["raw_iron", "iron_ingot", "coal", "charcoal"];
+  if (carriedOf(["raw_iron"]) < short()) {
+    // Room for it before it goes there: with its bag full it went down for nothing
+    await makeRoom("fetch my raw iron", kept, true);
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    if (full() && carriedOf(["raw_iron"]) === 0) return fail("full", "there's no room in my bag for my raw iron");
+    if (!full()) await takeFromAll("raw_iron", Math.max(INGOTS_A_GO, short()) - carriedOf(["raw_iron"]));
+  }
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (short() === 0) return ok();
-  if (carriedOf(["raw_iron"]) === 0) return fail("missing_items", "I couldn't get at my raw iron", "raw_iron");
-  if (bot.inventory.emptySlotCount() === 0) {
-    const { makeRoom } = await import("../actions/overflow");
-    await makeRoom("smelt my iron", ["raw_iron", "iron_ingot", "coal", "charcoal"]);
-  }
+  if (carriedOf(["raw_iron"]) === 0) return full() ? fail("full", "there's no room in my bag for my raw iron") : fail("missing_items", "I couldn't get at my raw iron", "raw_iron");
+  if (full()) await makeRoom("smelt my iron", kept);
   const { smelt } = await import("../actions/cooking");
   const smeltIt = (): Promise<ActionResult<number>> => smelt("raw_iron", carriedOf(["raw_iron"]), Math.min(short(), carriedOf(["raw_iron"])));
   const near = await toNearestFurnace();
