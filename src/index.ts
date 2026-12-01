@@ -44,6 +44,7 @@ import { resetPerception } from "./actions/perception";
 import { registerOwnerUpdates } from "./actions/ownerUpdates";
 import { registerCreeperReflex } from "./actions/creeperReflex";
 import { registerPatrolReflex } from "./actions/patrolReflex";
+import { noteWater, resetWater } from "./core/water";
 import { registerDrowningReflex } from "./actions/drowningReflex";
 import { registerLavaReflex } from "./actions/lavaReflex";
 import { registerSuffocationReflex } from "./actions/suffocationReflex";
@@ -119,6 +120,8 @@ onConnectionReady((currentBot) => {
   everyWhileConnected(currentBot, 10_000, checkPlacesNearby); // forget tables, chests, beds that are gone
   resetPerception(); // sightings from before may be out of date
   registerOwnerUpdates(); // pickup/armor whispers and weapon-in-hand
+  resetWater();
+  everyWhileConnected(currentBot, 250, noteWater); // how far it swims (core/water)
   registerPatrolReflex(); // keeps away from pillager patrols
   registerCreeperReflex(); // creepers are handled on reflex, whatever the bot is doing
   registerDrowningReflex(); // and so is running out of air underwater

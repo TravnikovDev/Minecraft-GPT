@@ -13,7 +13,7 @@ import { isAnyReflexActive, waitForReflexes } from "../core/reflexes";
 import { goTo, knownBlock } from "../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { pathing } from "../core/plugins";
-import { BOAT_TRIP_BLOCKS, crossWaterByBoat, ensureBoat, hasBoat, waterAhead } from "./boat";
+import { BOAT_TRIP_BLOCKS, crossWaterByBoat, ensureBoat, hasBoat, isOpenWater, waterAhead } from "./boat";
 
 /** Distance beyond which a trip is walked in legs instead of one path search. */
 export const LONG_TRIP_BLOCKS = 48;
@@ -85,6 +85,12 @@ async function outByTheFront(target: { x: number; y: number | null; z: number },
   if (!out.ok) console.log(`Long trip: couldn't get out by the front (${out.ok ? "" : out.detail}); going as I can.`);
 }
 
+// Which way a leg goes when straight on ends on the water (radians off it),
+// and how many such legs in a row get it no closer before it gives up
+const LEG_TURNS = [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2];
+const MOST_DETOURS = 8;
+const CLOSER = 8;
+
 export async function travelToResult(
   getTarget: () => { x: number; y: number | null; z: number } | null,
   options: { range?: number; onProgress?: (percent: number) => void; tries?: number } = {}
@@ -101,6 +107,10 @@ export async function travelToResult(
   pathing.thinkTimeout = 6000;
   let failures = 0;
   let crossings = 0;
+  let triedBoat = false;
+  // Legs round water since it was this close
+  let closest = Infinity;
+  let detours = 0;
   let last: ActionResult = fail("unreachable", "no way found");
 
   // A long trip: take a boat along for any water on the way (much faster
@@ -138,8 +148,16 @@ export async function travelToResult(
       // (e.g. 100 for ground at 70), so never insist on reaching an exact height.
       if (remaining <= range + 1) return ok();
 
-      // Water in the way: row across instead of swimming
-      if (remaining > 24 && crossings < MAX_BOAT_CROSSINGS && hasBoat() && waterAhead(target)) {
+      // Water in the way: row across, in a boat made for it if need be; it
+      // doesn't swim that far (core/water)
+      const water = remaining > 24 && crossings < MAX_BOAT_CROSSINGS && waterAhead(target);
+      if (water && !hasBoat() && !triedBoat) {
+        triedBoat = true;
+        console.log("Water in the way: making a boat.");
+        if (!(await ensureBoat())) console.log("No boat (no wood): looking for a way round the water.");
+        if (isCommandCancelled()) return fail("aborted", "stopped");
+      }
+      if (water && hasBoat()) {
         crossings++;
         if (await crossWaterByBoat(target)) {
           failures = 0;
@@ -169,8 +187,15 @@ export async function travelToResult(
       const angle = Math.atan2(target.z - pos.z, target.x - pos.x) + side;
       const step = failures > 0 ? LEG_BLOCKS / 2 : LEG_BLOCKS;
       const from = { x: pos.x, z: pos.z };
-      const legX = Math.round(pos.x + Math.cos(angle) * step);
-      const legZ = Math.round(pos.z + Math.sin(angle) * step);
+      // Never to a place out on the water: round it, by land
+      const turn = LEG_TURNS.find((t) => !isOpenWater(pos.x + Math.cos(angle + t) * step, pos.z + Math.sin(angle + t) * step, pos.y));
+      if (remaining < closest - CLOSER) {
+        closest = remaining;
+        detours = 0;
+      }
+      if (turn === undefined || (turn !== 0 && ++detours > MOST_DETOURS)) return fail("unreachable", "there's too much water on the way, and I have no boat on it");
+      const legX = Math.round(pos.x + Math.cos(angle + turn) * step);
+      const legZ = Math.round(pos.z + Math.sin(angle + turn) * step);
       last = await goTo(new pf.goals.GoalNearXZ(legX, legZ, 3));
       if (last.ok) {
         // A leg that got it nowhere is no progress, or this could go on for good

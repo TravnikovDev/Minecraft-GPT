@@ -16,7 +16,7 @@ import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { isCommandCancelled, trackCleanup } from "../core/commandContext";
 import { goTo } from "../core/primitives";
-import { dismountVehicle, equipItem, hitEntity, lookAt, mountEntity, stopUsingItem, useHeldItem } from "../core/primitives";
+import { dismountVehicle, equipItem, hitEntity, mountEntity, useHeldItemToward } from "../core/primitives";
 import { expectOk } from "../core/result";
 
 /** Trips at least this long make the bot get a boat before it sets off. */
@@ -97,6 +97,9 @@ function surfaceAt(x: number, z: number, aroundY: number): number | null {
   }
   return null;
 }
+
+/** True for open water at `x`, `z`, near height `aroundY` (not loaded: not known to be). */
+export const isOpenWater = (x: number, z: number, aroundY: number): boolean => surfaceAt(Math.floor(x), Math.floor(z), aroundY) !== null;
 
 /**
  * True when much of the way toward the target (the next ~30 blocks) is water,
@@ -240,19 +243,26 @@ function planWaterRoute(start: Cell, target: XZ, y: number): Route {
 
 // --- Placing, boarding, rowing, landing ----------------------------------------
 
-/** Open water within reach to launch from, preferring the target's side. */
-function findLaunchWater(target: XZ, maxDistance = 24): Vec3 | null {
+/** Open water close by to launch from, preferring the target's side: a few places, not right beside one another. */
+function launchSpots(target: XZ, maxDistance = 24): Vec3[] {
   const pos = bot.entity.position;
   const waterId = bot.registry.blocksByName["water"]?.id;
-  if (waterId === undefined) return null;
+  if (waterId === undefined) return [];
   const candidates = bot
     .findBlocks({ matching: waterId, maxDistance, count: 200 })
     .filter((p) => cellState(p.x, p.z, p.y) === "water")
-    // room around it, so the boat isn't wedged against the shore
-    .filter((p) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => cellState(p.x + dx!, p.z + dz!, p.y) === "water").length >= 3);
+    // Room all round it: a boat is 1.4 blocks wide, and isn't put where it
+    // would touch the shore
+    .filter((p) => [-1, 0, 1].every((dx) => [-1, 0, 1].every((dz) => cellState(p.x + dx, p.z + dz, p.y) === "water")));
   const score = (p: Vec3): number => p.distanceTo(pos) + 0.5 * distXZ(p, target);
-  return candidates.sort((a, b) => score(a) - score(b))[0] ?? null;
+  const spots: Vec3[] = [];
+  for (const p of candidates.sort((a, b) => score(a) - score(b))) {
+    if (spots.length >= LAUNCH_TRIES) break;
+    if (spots.every((q) => q.distanceTo(p) >= 2)) spots.push(p);
+  }
+  return spots;
 }
+const LAUNCH_TRIES = 3;
 
 /** Waits for a boat entity to appear near a spot. */
 function waitForBoat(near: Vec3, timeoutMs: number): Promise<Entity | null> {
@@ -291,9 +301,18 @@ function waitFor(event: "mount" | "dismount", timeoutMs: number): Promise<boolea
 
 /** Walks to the water, puts the boat on it and gets in. Returns the boat. */
 async function launchBoat(target: XZ): Promise<{ boat: Entity; surfaceY: number } | null> {
-  const water = findLaunchWater(target);
+  for (const water of launchSpots(target)) {
+    if (isCommandCancelled() || bot.vehicle) break;
+    const launched = await launchAt(water);
+    if (launched) return launched;
+    if (!boatItem()) break; // it's out there somewhere, or broken
+  }
+  return null;
+}
+
+async function launchAt(water: Vec3): Promise<{ boat: Entity; surfaceY: number } | null> {
   const item = boatItem();
-  if (!water || !item) return null;
+  if (!item) return null;
 
   if (bot.entity.position.distanceTo(water.offset(0.5, 1, 0.5)) > 3.5) {
     try {
@@ -305,11 +324,13 @@ async function launchBoat(target: XZ): Promise<{ boat: Entity; surfaceY: number 
   }
   if (isCommandCancelled()) return null;
 
-  await equipItem(item.name, "hand");
-  await lookAt(water.offset(0.5, 0.9, 0.5));
+  const inHand = await equipItem(item.name, "hand");
+  if (!inHand.ok) return null;
   const spawned = waitForBoat(water.offset(0.5, 1, 0.5), 3000);
-  useHeldItem(); // the server places the boat where the bot looks
-  stopUsingItem();
+  // The server places the boat where it thinks the bot looks: only once it
+  // has been told of the turn (used at once, it went by the old look, and
+  // the boat never went on the water)
+  await useHeldItemToward(water.offset(0.5, 0.9, 0.5));
   const boat = await spawned;
   if (!boat) {
     console.log(`Boat: placing it on the water at ${water} failed.`);

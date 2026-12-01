@@ -16,6 +16,7 @@ import { bot } from "./body";
 import { guarded } from "./guard";
 import { paceClicks } from "./pace";
 import { pathing, shieldInHand, tools } from "./plugins";
+import { adrift, inEmergency, MOST_WATER, nearestLand, swamTooFar } from "./water";
 import { couldNotGetOff, isCutOff, offTheLedge, wayOffTo } from "./overGround";
 import { avoidStep, byOwnPassage, isNatural, isProtected, liquidBehind, setWalledIn, walksMayDig, walledIn } from "./movements";
 import { isAnyReflexActive } from "./reflexes";
@@ -160,6 +161,11 @@ function walkWatchdog(explain: () => string = () => ""): { signal: AbortSignal; 
     if (!bot.entity) return;
     const here = bot.entity.position;
     const digging = Boolean(bot.pathfinder?.isMining?.() || bot.pathfinder?.isBuilding?.());
+    if (swamTooFar()) {
+      console.log(`Walk stopped: more than ${MOST_WATER} blocks of water, now at ${here.floored()}.`);
+      controller.abort(TOO_MUCH_WATER);
+      return;
+    }
     if (pacing(here.floored(), digging || isAnyReflexActive(), Date.now())) {
       console.log(`Walk went back and forth for ${WALK_PACING_MS / 1000}s, now at ${here.floored()}: ${explain()}`);
       controller.abort(`${PACING} for ${WALK_PACING_MS / 1000}s`);
@@ -430,7 +436,28 @@ function noteWalk(result: ActionResult): boolean {
   return true;
 }
 
-export async function goTo(goal: Goal, options: { timeoutMs?: number; climbedDown?: boolean; thoughtLonger?: boolean; offLedge?: boolean } = {}): Promise<ActionResult> {
+const TOO_MUCH_WATER = `that takes me through more than ${MOST_WATER} blocks of water without a boat`;
+
+/** Out in water it may not be in: to the nearest land, however far. */
+async function toLand(): Promise<void> {
+  const land = await nearestLand();
+  console.log(`In the water at ${bot.entity.position.floored()}, too far out: ${land ? `to land at ${land}` : "I see no land"}.`);
+  if (!land) return;
+  const there = await inEmergency(() => goTo(new pf.goals.GoalNear(land.x, land.y, land.z, 1), { ashore: true }));
+  if (!there.ok) console.log(`Couldn't get to land at ${land}: ${describeFailure(there)}.`);
+}
+
+type GoOptions = { timeoutMs?: number; climbedDown?: boolean; thoughtLonger?: boolean; offLedge?: boolean; ashore?: boolean };
+export async function goTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult> {
+  // From out in the water, to land first; a way on through it would go on and on
+  const lost = (): boolean => !options.ashore && !isAnyReflexActive() && !currentSignal()?.aborted && adrift();
+  if (lost()) await toLand();
+  const result = await goThere(goal, options);
+  if (!result.ok && lost()) await toLand();
+  return result;
+}
+
+async function goThere(goal: Goal, options: GoOptions): Promise<ActionResult> {
   // In bed with somewhere to go: up first (game test: its new bed's
   // milestone put it to sleep in the evening, and the next task walked 60 s
   // on the spot, the server pulling it back into the bed 147 times)
@@ -630,6 +657,7 @@ async function walkTo(goal: Goal, options: { timeoutMs?: number } = {}): Promise
       // A walk with no path leaves its goal set in the pathfinder, which goes
       // on walking and digging toward it, cutting off every dig after it
       pathing.stopIf(goal);
+      if (walked.reason === "timeout" && walked.detail.includes(TOO_MUCH_WATER)) return fail("unreachable", TOO_MUCH_WATER);
       // Not stuck on a step, nor walled in: there's no way there
       if (walked.reason === "timeout" && walked.detail.includes(PACING)) return fail("unreachable", `no way there (${PACING})`);
       // Stuck on a step: the next walk routes around it, and the bot asks the

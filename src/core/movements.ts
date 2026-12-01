@@ -21,6 +21,7 @@ import { Vec3 } from "vec3";
 import { isOwnBlock } from "./scaffold";
 import { forbiddenAt } from "./forbidden";
 import { isKeptOpen } from "./keptOpen";
+import { adrift, mayCross, MOST_WATER, swimsFreely, swumSoFar, wetIn } from "./water";
 
 // Natural blocks the bot may dig through when its path needs it
 const NATURAL = [
@@ -376,9 +377,55 @@ function withoutDigging(neighbors: { toBreak: { x: number; y: number; z: number 
   if (neighbors.length > before && added.toBreak.some((p) => !isOwnBlock(p))) neighbors.pop();
 }
 
+// What a search knows of the water is kept this long
+const WATER_MS = 500;
+// What each wet place costs a way on top
+const WATER_COST = 1;
+
 /** Builds a fresh copy of the walking rules (only for a one-off variant, e.g. no digging). */
 export function safeMovements(bot: Bot): pf.Movements {
   const doorIds = new Set(bot.registry.blocksArray.filter((b) => isWoodenDoor(b.name)).map((b) => b.id));
+
+  // No more than MOST_WATER blocks of water on the way, in one stretch: each
+  // move knows how far it has come through it (see core/water)
+  type Swimming = { x: number; y: number; z: number; cost: number; toPlace?: unknown[]; swum?: number };
+  const isWet = wetIn((x, y, z) => bot.blockAt(new Vec3(x, y, z), false)?.name ?? null);
+  // (asked for again and again in a search)
+  const known = new Map<string, boolean>();
+  const wet = (x: number, y: number, z: number): boolean => {
+    const key = `${x},${y},${z}`;
+    let is = known.get(key);
+    if (is === undefined) known.set(key, (is = isWet(x, y, z)));
+    return is;
+  };
+  const crossable = new Map<string, boolean>();
+  let rule = { when: 0, free: false, swum: 0 };
+  const throughLittleWater = (from: Swimming, moves: Swimming[]): Swimming[] => {
+    if (Date.now() - rule.when > WATER_MS) {
+      rule = { when: Date.now(), free: swimsFreely() || adrift(), swum: swumSoFar() };
+      crossable.clear();
+      known.clear();
+    }
+    return moves.filter((m) => {
+      if (!wet(m.x, m.y, m.z)) {
+        m.swum = 0;
+        return true;
+      }
+      m.swum = (from.swum ?? rule.swum) + Math.max(1, Math.hypot(m.x - from.x, m.z - from.z));
+      // Of two ways as long, the one with less water
+      m.cost += WATER_COST;
+      if (rule.free) return true;
+      if (m.swum > MOST_WATER) return false;
+      // Bridges only by land (up a steep bank): it swims across what's short
+      // enough, and working out bridges over open water takes seconds. (From
+      // where it is, any: it may be the only way out, off the sea floor)
+      if ((m.toPlace?.length ?? 0) > 0 && from.swum !== undefined && !mayCross(m, wet, 1)) return false;
+      const key = posKey(m);
+      let may = crossable.get(key);
+      if (may === undefined) crossable.set(key, (may = mayCross(m, wet)));
+      return may;
+    });
+  };
 
   // Doors read as open air to the path search; the door opener does the rest
   class SafeMovements extends pf.Movements {
@@ -429,7 +476,8 @@ export function safeMovements(bot: Bot): pf.Movements {
     getNeighbors(...args: Parameters<pf.Movements["getNeighbors"]>): ReturnType<pf.Movements["getNeighbors"]> {
       const moves = super.getNeighbors(...args);
       const at = (dy: number) => this.getBlock(args[0] as never, 0, dy, 0) as unknown as { liquid?: boolean; physical?: boolean };
-      return at(0).liquid && !at(-1).physical ? moves.filter((m) => m.toBreak.length === 0) : moves;
+      const may = at(0).liquid && !at(-1).physical ? moves.filter((m) => m.toBreak.length === 0) : moves;
+      return throughLittleWater(args[0] as unknown as Swimming, may as unknown as Swimming[]) as unknown as typeof moves;
     }
 
     // Never through a doorway at a slant: the frame or the open door's leaf is
