@@ -27,6 +27,7 @@ export * as DigToSurface from "./DigToSurface";
 export * as StoreItems from "./StoreItems";
 export * as TakeFromChest from "./TakeFromChest";
 export * as CheckChest from "./CheckChest";
+export * as CheckChestNearMe from "./CheckChestNearMe";
 export * as PlantSaplings from "./PlantSaplings";
 export * as PickupNearbyItems from "./PickupNearbyItems";
 export * as BuildStoneHouse from "./BuildStoneHouse";

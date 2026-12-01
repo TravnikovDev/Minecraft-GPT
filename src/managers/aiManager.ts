@@ -43,6 +43,7 @@ const INTERRUPTING_COMMANDS = new Set<string>([
   BotCommands.FollowPlayer,
   BotCommands.GoToCoordinates,
   BotCommands.GoByBoat,
+  BotCommands.CheckChestNearMe,
 ]);
 
 /** One line of real state for the model, so its chat answers are grounded. */

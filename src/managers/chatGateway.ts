@@ -34,6 +34,10 @@ const JOB = new RegExp(`${PREFIX}(?:what(?:'s| is) your (?:job|role)|what are yo
 const OFF_DUTY = new RegExp(`${PREFIX}(?:you(?:'re| are) off duty|off duty|stop your job|no more job)${SUFFIX}`, "i");
 const SPENT = new RegExp(`${PREFIX}(?:how much (?:have you|did you) spen[dt](?: this month)?|what(?:'s| is) your budget)${SUFFIX}`, "i");
 const WHERE = new RegExp(`${PREFIX}(?:where are you|where r u|how far are you|how far away are you|your location|location)${SUFFIX}`, "i");
+// "check the chest near me", "look in this chest", "what's in these chests", "check all the chests near me"
+const LOOK_IN = String.raw`(?:(?:come )?(?:check|look in(?:side|to)?)|what(?:'s| is) in(?:side)?)`;
+const BY_ME = String.raw`(?:near|nearest to|closest to|next to|by|beside|close to|around) me`;
+const CHEST_BY_ME = new RegExp(`${PREFIX}(?:can you )?${LOOK_IN} (?:(?:(?:all )?(?:the |my )?)?(?:nearest |closest )?(chests?|barrels?) ${BY_ME}|(?:all )?(?:this|these) (chests?|barrels?)(?: ${BY_ME})?)${SUFFIX}`, "i");
 const YES = new RegExp(`${PREFIX}(?:yes|yeah|yep|yup|sure|ok|okay|go|go ahead|do it|please do)${SUFFIX}`, "i");
 const NO = new RegExp(`${PREFIX}(?:no|nope|nah|don't|do not|cancel|never mind|nevermind)${SUFFIX}`, "i");
 // "come to 505 67 -1085", "go to x=505 y=67 z=-1085", "I'm at 505, 67, -1085" or just "505 67 -1085"
@@ -160,6 +164,21 @@ async function tryFastPath(message: string): Promise<boolean> {
         : { player_name: OWNER_USERNAME, closeness: 2 },
     });
     reply(follow ? "Following you!" : "Coming!");
+    return true;
+  }
+
+  const chest = CHEST_BY_ME.exec(message);
+  if (chest) {
+    console.log("Fast path: the chest near the owner");
+    // Like "come": it cuts in on what it's doing, which carries on afterwards
+    queueCommand({
+      id: crypto.randomUUID(),
+      command: BotCommands.CheckChestNearMe,
+      priority: 1,
+      retryCount: 0,
+      args: { all: /s$/i.test(chest[1] ?? chest[2] ?? "") },
+    });
+    reply("Coming to have a look!");
     return true;
   }
 

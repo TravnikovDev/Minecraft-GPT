@@ -32,6 +32,7 @@ const DEFAULT_LIMIT_MS = 5 * 60_000;
 const LONG_RUNNING_LIMITS: Partial<Record<BotCommands, number>> = {
   [BotCommands.GoToCoordinates]: 30 * 60_000,
   [BotCommands.GoToPlayer]: 30 * 60_000,
+  [BotCommands.CheckChestNearMe]: 30 * 60_000,
   [BotCommands.GoToNamedLocation]: 30 * 60_000,
   [BotCommands.ReturnToBase]: 30 * 60_000,
   [BotCommands.GatherWood]: 15 * 60_000,
