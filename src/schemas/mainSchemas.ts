@@ -301,6 +301,10 @@ export const MemorySchema = z.object({
   // The day it last looked for a place for a house, asked for one and for its
   // furnishing, and the day it finished its last one
   houseDays: z.object({ asked: z.number().optional(), designed: z.number().optional(), furnished: z.number().optional(), done: z.number().optional() }).optional(),
+  // What explosions broke of its houses and bridges, and the blocks people
+  // put by its houses, as "x,y,z" in the overworld (core/changes)
+  blasted: z.array(z.string()).optional(),
+  theirs: z.array(z.string()).optional(),
   // Holes to fill in (building/holes): each one's cells from its way in, and
   // what each is filled with (null: open anyway, left as it is)
   holes: z

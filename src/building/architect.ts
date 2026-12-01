@@ -42,7 +42,7 @@ export type Brief = {
 const DRAWN = `- Never put a space in a row: '.' is empty, and a space moves all that comes after it.
 - The key gives each character one block and, where it needs them, facing, half and axis. The same block facing another way is another character. Use only printable single characters.
 - facing: stairs: the way they climb (the high side); on a roof they face UP the slope; as a seat, its back is the high side. door: the way you look walking in from outside. bed: from its foot to its head. chest, furnace, barrel: the way its front faces (into the room). wall_torch, ladder, painting: away from the wall it's on. trapdoor: away from the block it hangs on. fence gate: either way through it.
-- half: stairs, slabs and trapdoors: bottom or top of the cell. lantern: top hangs from the block over it, bottom stands.
+- half: stairs, slabs and trapdoors: bottom or top of the cell. lantern: always top, hanging from the block over it.
 - axis of logs and other blocks with a grain: y upright, x west-east, z north-south.
 - Sand, gravel and the like fall, so they aren't built with themselves.`;
 
@@ -75,6 +75,7 @@ How it's drawn:
 ${DRAWN}
 - A door is drawn only in its lower cell; leave the cell above it '.', and 2 free cells, one above the other, in front of it on both sides. There's a full block under it.
 - Every block touches another by a face, all the way down to the ground.
+- At the end, look at your drawing from all four sides and from above: what runs round the building (its foot, its ledges, its eaves) goes all the way round, with no row missing, unless you mean it to stop.
 
 You can use, as block ids, the full blocks you're given the names of, and stairs, slabs and walls (*_wall) wherever the game has them in those materials. Of wood and bamboo also fences, fence gates, doors and trapdoors. Glass, glass panes and ladders too. Stay within what's in stock, what can be gathered near by, and what those make. ${MADE}`;
 
@@ -99,7 +100,7 @@ ${DRAWN}
 - A bed is drawn only at its foot; its head is the next cell toward facing, also '.' in the building; leave it '.'.
 - A painting is drawn in one cell, in front of a full block of the wall. The game picks its size, up to 4 by 4: leave the wall free round it.
 - An armor stand is 2 cells high. The cell over a chest stays free, or it doesn't open. A slab on a fence lies on it as a "bottom" one.
-- Everything has something to go on. Chests, barrels, furnaces, beds, armor stands, torches, pots and carpets stand on a full block (pots also on a slab). Paintings, wall torches, ladders and trapdoors are attached to a full block beside them, or to one you put there. Lanterns stand on a block or hang from one. Nothing goes on, under or against a chest, barrel, furnace, crafting table, smithing table, cauldron, composter, bed or door.
+- Everything has something to go on. Chests, barrels, furnaces, beds, armor stands, torches, pots and carpets stand on a full block (pots also on a slab). Paintings, wall torches, ladders and trapdoors are attached to a full block beside them, or to one you put there. Lanterns always hang from a block over them and never stand on anything, inside and out: where there's nothing over, put up something to hang them from, or use torches. Nothing goes on, under or against a chest, barrel, furnace, crafting table, smithing table, cauldron, composter, bed or door.
 - Plants outside go in layer 1, on the ground where the building's layer 0 is '.', or on a block you put there. Flowers and bamboo grow on dirt or grass, bamboo on sand as well. A cactus stands on sand, so only where the ground is sand already, with nothing beside it.
 - It goes in layer by layer, from the bottom up.
 

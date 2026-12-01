@@ -20,6 +20,7 @@ import { breathe, columnAt } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
 import { nearMonument } from "../core/monuments";
+import { forgetBlasted, isBlasted } from "../core/changes";
 import { isNatural, isProtected, protectCells } from "../core/movements";
 import { chatter } from "../core/narrator";
 import { goTo, knownBlock, withinReach } from "../core/primitives";
@@ -87,6 +88,9 @@ export function partsOf(plan: BridgePlan): Part[] {
   }
   return [...deck, ...rest];
 }
+
+/** What's gone of a bridge that stands, where an explosion broke it: whatever else is gone, someone took (core/changes). */
+const brokenOf = (plan: BridgePlan): Part[] => missingOf(plan).filter(({ at }) => isBlasted(at));
 
 /** What's not there of a bridge, its lights aside; what's out of sight counts as there. */
 const missingOf = (plan: BridgePlan): Part[] =>
@@ -225,7 +229,10 @@ async function noteTorn(): Promise<void> {
     const plan = planOf(p)!;
     const parts = partsOf(plan);
     if (!seen(plan)) continue;
-    const gone = missingOf(plan).length;
+    const broken = brokenOf(plan);
+    // What still stands wasn't broken after all, or is back
+    await forgetBlasted((b) => parts.some(({ at, part }) => (part !== "light" || broken.length === 0) && at.x === b.x && at.y === b.y && at.z === b.z) && !broken.some(({ at }) => at.x === b.x && at.y === b.y && at.z === b.z));
+    const gone = broken.length;
     const torn = gone > parts.length * MOST_GONE ? 0 : gone;
     if (torn === tornOf(p)) continue;
     if (torn > 0) console.log(`Bridge: ${torn} blocks are gone from the one at (${p.x}, ${p.y}, ${p.z}).`);
@@ -366,13 +373,14 @@ async function getMaterials(plan: BridgePlan, missing: Part[], look: Look): Prom
   return short.length > 0 ? fail("missing_items", `short of ${short.map(([item, why]) => `${item.replace(/_/g, " ")} (${why})`).join(", ")} for my bridge`) : ok();
 }
 
-/** Puts in what's missing of a bridge, from the bank nearer its house. */
-async function putIn(plan: BridgePlan, look: Look): Promise<ActionResult> {
+/** Puts in what's missing of a bridge, from the bank nearer its house; `mending`: only what an explosion broke. */
+async function putIn(plan: BridgePlan, look: Look, mending = false): Promise<ActionResult> {
   const [bank] = banksOf(plan);
   const there = await goToKnown(new Vec3(bank.x, bank.y + 1, bank.z));
   if (!there.ok) return there;
   for (const { at, part, row } of partsOf(plan)) {
     if (isCommandCancelled()) return fail("aborted", "stopped");
+    if (mending && !isBlasted(at)) continue;
     const now = knownBlock(at);
     if (part === "light" ? !isOpen(at) || /torch|lantern/.test(now?.name ?? "") : now?.boundingBox === "block") continue;
     const item = part === "light" ? look.light : part === "rail" ? look.rail : look.deck;
@@ -388,19 +396,19 @@ async function putIn(plan: BridgePlan, look: Look): Promise<ActionResult> {
     if (!placed.ok && wasStopped(placed)) return placed;
     if (!placed.ok && placed.reason !== "occupied" && part !== "light") return fail(placed.reason, placed.detail);
   }
-  const left = missingOf(plan).length;
+  const left = (mending ? brokenOf(plan) : missingOf(plan)).length;
   return left > 0 ? fail("refused", `${left} blocks of my bridge didn't stay`) : ok();
 }
 
 /** Home first: what it takes is there, and what's crafted is crafted there. */
-async function gatherFor(plan: BridgePlan, look: Look): Promise<ActionResult> {
+async function gatherFor(plan: BridgePlan, look: Look, parts: Part[]): Promise<ActionResult> {
   const { comeHome } = await import("./choreTurns");
   const home = await comeHome();
   if (!home.ok) return home;
-  return getMaterials(plan, missingOf(plan), look);
+  return getMaterials(plan, parts, look);
 }
 
-/** Puts back what's gone from a bridge. */
+/** Puts back what an explosion broke of a bridge. */
 async function mend(p: Place): Promise<ActionResult> {
   const plan = planOf(p)!;
   // (one from before may be of anything; its stone will do)
@@ -411,11 +419,12 @@ async function mend(p: Place): Promise<ActionResult> {
     const there = await goToKnown(new Vec3(bank.x, bank.y + 1, bank.z));
     if (!there.ok) return there;
   }
-  const gone = missingOf(plan).length;
+  const broken = brokenOf(plan);
+  const gone = broken.length;
   if (gone > 0) {
-    const got = await gatherFor(plan, look);
+    const got = await gatherFor(plan, look, broken);
     if (!got.ok) return got;
-    const done = await overGround(() => putIn(plan, look));
+    const done = await overGround(() => putIn(plan, look, true));
     if (!done.ok) return done;
     chatter(`Mended a bridge (${gone} blocks).`, "bridge");
   }
