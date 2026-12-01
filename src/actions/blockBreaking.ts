@@ -96,6 +96,12 @@ async function stepOff(p: Vec3): Promise<boolean> {
   return withinReach(p) && fallWithout(p, bot.entity.position, isSolid) <= SAFE_FALL;
 }
 
+/** How far it would fall with the block at `p` gone, when that's too far and it can't step off it first; else 0. */
+export async function fallsWith(p: Vec3): Promise<number> {
+  const fall = fallWithout(p, bot.entity.position, isSolid);
+  return fall > SAFE_FALL && !(await stepOff(p)) ? fall : 0;
+}
+
 /** breakBlockAt, with the reason when it didn't break it. */
 export async function breakBlockAtResult(
   x: number,
@@ -126,8 +132,8 @@ export async function breakBlockAtResult(
   }
   // Up on the log, or its own scaffolding, itself: off it first, or down it
   // goes with it (down a pillar it's a block at a time)
-  const fall = catalog().isTreeLog(block.name) || isOwnScaffold(blockPos, block.name) ? fallWithout(blockPos, bot.entity.position, isSolid) : 0;
-  if (fall > SAFE_FALL && !(await stepOff(blockPos))) {
+  const fall = catalog().isTreeLog(block.name) || isOwnScaffold(blockPos, block.name) ? await fallsWith(blockPos) : 0;
+  if (fall > 0) {
     console.log(`The ${block.name} at ${blockPos} stays: I'm standing on it, and I'd fall ${fall} blocks.`);
     return fail("refused", `I'd fall ${fall} blocks`);
   }
