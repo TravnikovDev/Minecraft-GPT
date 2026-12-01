@@ -91,7 +91,7 @@ export async function exploreFor(what: string, found: () => boolean, legs = 3, l
   const [name, dx, dz] = dryDirection(bot.entity.position, legs * leg, groundAt, (n) => tried.get(n) ?? 0);
   tried.set(name, now);
   chatter(`No ${what} around here; I'll look farther ${name}.`, "exploring");
-  for (let leg = 1; leg <= legs; leg++) {
+  for (let n = 1; n <= legs; n++) {
     if (isCommandCancelled()) return false;
     const from = bot.entity.position;
     const step = leg / Math.hypot(dx, dz);
@@ -99,7 +99,7 @@ export async function exploreFor(what: string, found: () => boolean, legs = 3, l
     const walked = await travelToResult(() => ({ x: target.x, y: null, z: target.z }), { range: 4 });
     if (found()) return true;
     if (!walked.ok) {
-      console.log(`Exploring ${name} for ${what}: stopped after leg ${leg}.`);
+      console.log(`Exploring ${name} for ${what}: stopped after leg ${n}.`);
       return false;
     }
   }

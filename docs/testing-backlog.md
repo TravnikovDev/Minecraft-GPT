@@ -649,3 +649,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] After a death the new plan is made once it's back: neither the plan nor its chat says it has gear it doesn't carry or wear
 - [ ] In a river with banks too steep to climb, more than 10 blocks from the next place to get out: it goes there at once, and then on with what it was doing (no "no way anywhere")
 - [ ] The gear left for a trip: it says once what it's looking for, doesn't look for what it has something as good as, and cut off, goes on with the chests it hasn't looked in yet
+- [ ] With no animals known near by, it really walks off to look: 3 legs of 25 blocks for food, of 48 for sheep and chickens ("Exploring ... none in 3 legs" comes after the walk, never within the same second)
