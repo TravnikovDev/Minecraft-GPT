@@ -564,6 +564,10 @@ export function safeMovements(bot: Bot): pf.Movements {
   // ("partial" paths) and digs shafts instead of stairs (tests/noShafts)
   moves.placeCost = 6;
   moves.allow1by1towers = false; // same reason: pillars widen the search
+  // It builds its way up with dirt and cobblestone; down in its mine it has
+  // cobbled deepslate instead, and with that alone it got up nowhere
+  const deepslate = bot.registry.itemsByName["cobbled_deepslate"]?.id;
+  if (deepslate !== undefined) moves.scafoldingBlocks.push(deepslate);
   // Walking, not sprinting, on ordinary errands (owner: sprinting burns about
   // a hunger point every 40 blocks; walking burns none, and a sprinted
   // 100-block food trip cost more than a porkchop gives). In a hurry it
