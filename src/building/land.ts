@@ -20,7 +20,8 @@ import { wasStopped } from "../core/result";
 import { stockLimit } from "../core/stockLimits";
 import { storedOwn } from "../actions/storage";
 import { pickupNearbyItems } from "../actions/pickup";
-import { CLEAR_RADIUS, homeCentre } from "../skills/clearing";
+import { shelter } from "../skills/capabilities";
+import { CLEAR_RADIUS } from "../skills/clearing";
 import { myFarms } from "../skills/farm";
 import { nearMyHouses } from "./myHouse";
 import type { P3 } from "./pieces";
@@ -95,10 +96,15 @@ const gives = (block: string): string => (/^(grass_block|podzol|mycelium|rooted_
 // Off its houses and its fields, with the space round them and the slope past that
 const OFF_HOUSES = 10;
 
+/** Its shelter, and the ways into it at both ends. */
+function homeSpots(): Array<{ x: number; z: number }> {
+  const home = shelter();
+  return [home, home?.details?.["start"], home?.details?.["exit"]].filter((s): s is P3 => !!s);
+}
+
 /** True where its land stays as it is: by its home, its houses and fields, over its mine, and off limits. */
 export function keptLand(p: P3): boolean {
-  const home = homeCentre();
-  if (home && Math.hypot(p.x - home.x, p.z - home.z) <= CLEAR_RADIUS) return true;
+  if (homeSpots().some((h) => Math.hypot(p.x - h.x, p.z - h.z) <= CLEAR_RADIUS)) return true;
   if (myFarms().some((f) => Math.max(Math.abs(p.x - f.x), Math.abs(p.z - f.z)) <= f.reserve + OFF_HOUSES)) return true;
   return nearMyHouses(p, OFF_HOUSES) || isProtected(p) || nearOwnPassage(p) || noDig(p) || forbiddenAt(new Vec3(p.x, p.y, p.z)) !== null;
 }

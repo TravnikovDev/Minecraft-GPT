@@ -141,7 +141,7 @@ async function clearGrowth(): Promise<number> {
 }
 
 /** Its shelter's entrance (where the clearing is centred), or null. */
-export function homeCentre(): Vec3 | null {
+function homeCentre(): Vec3 | null {
   const start = shelter()?.details?.["start"] as { x: number; y: number; z: number } | undefined;
   return start ? new Vec3(start.x, start.y, start.z) : null;
 }
