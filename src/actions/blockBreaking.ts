@@ -10,6 +10,7 @@ import { catalog } from "../core/catalog";
 import { pathing, tools } from "../core/plugins";
 import { breakBlock, goTo, knownBlock, withinReach, type BreakOptions } from "../core/primitives";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
+import { isOwnScaffold } from "../core/scaffold";
 import { inChore } from "../core/chores";
 
 let replacingTool = false;
@@ -123,8 +124,9 @@ export async function breakBlockAtResult(
       return walked;
     }
   }
-  // Up a tree on the log itself: off it first, or down it goes with it
-  const fall = catalog().isTreeLog(block.name) ? fallWithout(blockPos, bot.entity.position, isSolid) : 0;
+  // Up on the log, or its own scaffolding, itself: off it first, or down it
+  // goes with it (down a pillar it's a block at a time)
+  const fall = catalog().isTreeLog(block.name) || isOwnScaffold(blockPos, block.name) ? fallWithout(blockPos, bot.entity.position, isSolid) : 0;
   if (fall > SAFE_FALL && !(await stepOff(blockPos))) {
     console.log(`The ${block.name} at ${blockPos} stays: I'm standing on it, and I'd fall ${fall} blocks.`);
     return fail("refused", `I'd fall ${fall} blocks`);
