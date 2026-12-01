@@ -672,3 +672,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] In a wet dripstone cave: "Tunnel stopped: water in the pointed dripstone ...", and its tunnels stay dry; dry dripstone is dug as ever. Water that has come into a straight tunnel ends it, with no dirt put in its own way
 - [ ] Getting wood, it passes by bushes of 1 or 2 logs as long as there are other trees near ("Only bushes left near: cutting those." only after those); a tree with bamboo round one of its sides is cut from another, and logs lying under the leaves it stands on are picked up without "thinking longer"
 - [ ] After a long run with many furnaces opened, no "MaxListenersExceededWarning" for craft_progress_bar in the log
+- [ ] Up on a branch, it steps off a log before it cuts it when it would fall more than 3 blocks with it, or leaves it ("... stays: I'm standing on it"); trunks are still cut from the top down, standing on them

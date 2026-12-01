@@ -62,6 +62,39 @@ export async function breakBlockAt(x: number, y: number, z: number): Promise<boo
   return result.ok && !result.value.alreadyGone;
 }
 
+// A fall further than this hurts
+const SAFE_FALL = 3;
+// How far down it looks: further than any tree
+const MOST_FALL = 40;
+// Half its width
+const HALF = 0.3;
+
+const isSolid = (x: number, y: number, z: number): boolean => bot.blockAt(new Vec3(x, y, z))?.boundingBox === "block";
+
+/** How many blocks it would fall with the block at `p` gone; 0 when it doesn't stand on that one, or on others too. Pure over `solid`. */
+export function fallWithout(p: { x: number; y: number; z: number }, me: { x: number; y: number; z: number }, solid: (x: number, y: number, z: number) => boolean): number {
+  if (Math.abs(me.y - (p.y + 1)) > 0.1) return 0;
+  const under: { x: number; z: number }[] = [];
+  for (const x of new Set([Math.floor(me.x - HALF), Math.floor(me.x + HALF)])) for (const z of new Set([Math.floor(me.z - HALF), Math.floor(me.z + HALF)])) under.push({ x, z });
+  if (!under.some((c) => c.x === p.x && c.z === p.z)) return 0;
+  for (let d = 0; d < MOST_FALL; d++) if (under.some((c) => !(d === 0 && c.x === p.x && c.z === p.z) && solid(c.x, p.y - d, c.z))) return d;
+  return MOST_FALL;
+}
+
+/** Off the block at `p`, to a place beside it that's still in reach of it. True when it doesn't stand on it any more. */
+async function stepOff(p: Vec3): Promise<boolean> {
+  const spots: Vec3[] = [];
+  for (let dx = -2; dx <= 2; dx++)
+    for (let dz = -2; dz <= 2; dz++)
+      for (let dy = 2; dy >= -2; dy--) {
+        const c = p.offset(dx, dy, dz);
+        if ((dx !== 0 || dz !== 0) && isSolid(c.x, c.y - 1, c.z) && !isSolid(c.x, c.y, c.z) && !isSolid(c.x, c.y + 1, c.z)) spots.push(c);
+      }
+  if (spots.length === 0) return false;
+  await goTo(new pf.goals.GoalCompositeAny(spots.map((c) => new pf.goals.GoalBlock(c.x, c.y, c.z))), { timeoutMs: 10_000 });
+  return withinReach(p) && fallWithout(p, bot.entity.position, isSolid) <= SAFE_FALL;
+}
+
 /** breakBlockAt, with the reason when it didn't break it. */
 export async function breakBlockAtResult(
   x: number,
@@ -89,6 +122,12 @@ export async function breakBlockAtResult(
       console.log(`Can't get to the ${block.name} at ${blockPos}: ${describeFailure(walked)}`);
       return walked;
     }
+  }
+  // Up a tree on the log itself: off it first, or down it goes with it
+  const fall = catalog().isTreeLog(block.name) ? fallWithout(blockPos, bot.entity.position, isSolid) : 0;
+  if (fall > SAFE_FALL && !(await stepOff(blockPos))) {
+    console.log(`The ${block.name} at ${blockPos} stays: I'm standing on it, and I'd fall ${fall} blocks.`);
+    return fail("refused", `I'd fall ${fall} blocks`);
   }
   let result = await breakBlock(blockPos, options);
   // The pickaxe wore out, or it never had the right one: make one and try again
