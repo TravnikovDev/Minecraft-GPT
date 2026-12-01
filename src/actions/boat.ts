@@ -9,6 +9,7 @@
 // boat only goes at normal rowing speed and land stops it; when the server
 // corrects the boat's position, the driver adopts the corrected one.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Entity } from "prismarine-entity";
 import type { Item } from "prismarine-item";
 import pf from "mineflayer-pathfinder";
@@ -64,6 +65,16 @@ export function boatItem(): Item | null {
  */
 export async function ensureBoat(): Promise<boolean> {
   if (boatItem()) return true;
+  if (gettingBoat.getStore()) return false;
+  return gettingBoat.run(true, getBoat);
+}
+
+// On its way to what a boat takes (a crafting table, trees). A walk there
+// that needed a boat itself got one too, by a walk of its own, and so on
+// without end: nothing else got a turn. It goes round the water
+const gettingBoat = new AsyncLocalStorage<true>();
+
+async function getBoat(): Promise<boolean> {
   const { craftNow, resolveCraftable } = await import("./craftPlanner");
   const pick = (): string => resolveCraftable("boat", 1) ?? "oak_boat";
   let result = await craftNow(pick(), 1);
