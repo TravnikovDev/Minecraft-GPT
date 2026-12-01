@@ -674,3 +674,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] After a long run with many furnaces opened, no "MaxListenersExceededWarning" for craft_progress_bar in the log
 - [ ] Up on a branch, it steps off a log before it cuts it when it would fall more than 3 blocks with it, or leaves it ("... stays: I'm standing on it"); trunks are still cut from the top down, standing on them
 - [ ] With only cobbled deepslate on it (no dirt or cobblestone), it still builds its way up to high branches and over gaps, and takes that scaffolding down again
+- [ ] Getting wood by a hill, it cuts the trees on the level first (a block up or down counts as 3), and goes on to trees further off in view before it climbs ("the next is far up or down"); with no others it still cuts those up there
