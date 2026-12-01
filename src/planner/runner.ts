@@ -8,6 +8,7 @@
 // run or marked again. Without a plan step the curriculum's next milestone
 // is the fallback.
 
+import { bot } from "../core/body";
 import { Bucket, LOST, type TaskSpec } from "../core/arbiter";
 import { currentSignal, isCommandCancelled } from "../core/commandContext";
 import { on } from "../core/events";
@@ -155,6 +156,9 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
   };
 }
 
+// The server has sent its bag this long after it's back
+const BAG_MS = 2_000;
+
 /**
  * Wires the runner's triggers once: a death asks for a new plan; `again`
  * makes one (the planner), `autonomy` says whether it lives its own life.
@@ -164,8 +168,16 @@ export function registerPlanRunner(autonomy: () => boolean, again: (why: "blocke
   planAgain = again;
   if (registered) return;
   registered = true;
-  on("bot:died", () => {
-    if (autonomyCheck()) planAgain("death");
+  // Once it's back, and the server has sent its bag as it is now: before
+  // that it still holds what it has just lost
+  let died = false;
+  on("bot:died", () => void (died = true));
+  on("bot:spawned", () => {
+    if (!died) return;
+    died = false;
+    setTimeout(() => {
+      if (bot.entity && bot.health > 0 && autonomyCheck()) planAgain("death");
+    }, BAG_MS);
   });
 }
 

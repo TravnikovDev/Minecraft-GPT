@@ -14,6 +14,7 @@ import type { Item } from "prismarine-item";
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
+import { mayGo, monuments, wayOut, wayRound } from "../core/monuments";
 import { isCommandCancelled, trackCleanup } from "../core/commandContext";
 import { goTo } from "../core/primitives";
 import { dismountVehicle, equipItem, hitEntity, mountEntity, useHeldItemToward } from "../core/primitives";
@@ -27,6 +28,7 @@ const SPEED = 0.35; // blocks per tick, about 7 blocks a second (normal rowing)
 const PLAN_BUDGET = 30_000; // water cells searched per route plan
 const MAX_PLANS = 40; // re-plans per crossing as new chunks load
 const STUCK_MS = 4000;
+const LOOK_AHEAD = 24; // cells of its route
 const AIR = new Set(["air", "cave_air", "void_air"]);
 
 type Cell = { x: number; z: number };
@@ -178,6 +180,7 @@ class Heap {
  * to the reachable cell closest to the target.
  */
 function planWaterRoute(start: Cell, target: XZ, y: number): Route {
+  const known = monuments();
   const key = (c: Cell): string => `${c.x},${c.z}`;
   const parse = (k: string): Cell => {
     const [x, z] = k.split(",").map(Number);
@@ -188,7 +191,8 @@ function planWaterRoute(start: Cell, target: XZ, y: number): Route {
     const k = `${x},${z}`;
     let s = states.get(k);
     if (s === undefined) {
-      s = cellState(x, z, y);
+      // (no nearer to an ocean monument than it may be)
+      s = known.length > 0 && !mayGo(known, { x, z }, start) ? "land" : cellState(x, z, y);
       states.set(k, s);
     }
     return s;
@@ -385,7 +389,14 @@ async function boardNearbyBoat(): Promise<{ boat: Entity; surfaceY: number } | n
   return bot.vehicle === boat ? boardedBoat() : null;
 }
 
-type RowResult = "done" | "stuck" | "cancelled" | "lost";
+/** True when there's something other than open water near enough to get out on. */
+function landNear(at: Vec3, y: number): boolean {
+  for (let dx = -LANDING; dx <= LANDING; dx++) for (let dz = -LANDING; dz <= LANDING; dz++) if (cellState(Math.floor(at.x) + dx, Math.floor(at.z) + dz, y) === "land") return true;
+  return false;
+}
+const LANDING = 5;
+
+type RowResult = "done" | "stuck" | "cancelled" | "lost" | "monument";
 
 /** Rows the boat through the route's cells, one small move per tick. */
 async function rowAlong(boat: Entity, cells: Cell[], boatY: number): Promise<RowResult> {
@@ -401,6 +412,8 @@ async function rowAlong(boat: Entity, cells: Cell[], boatY: number): Promise<Row
     for (let i = 1; i < cells.length; ) {
       if (isCommandCancelled()) return "cancelled";
       if (!bot.vehicle) return "lost";
+      // One it has only just found out about, on its way: another way, at once
+      if (!mayGo(monuments(), cells[Math.min(i + LOOK_AHEAD, cells.length - 1)]!, pos)) return "monument";
 
       // Aim a few cells ahead when it's a straight stretch, for a smoother line
       const wp = cells[Math.min(i + 2, cells.length - 1)]!;
@@ -476,20 +489,37 @@ export async function crossWaterByBoat(target: XZ): Promise<boolean> {
   if (!launched) return false;
   const { boat, surfaceY } = launched;
   const boatY = boat.position.y;
+  const from = { x: boat.position.x, z: boat.position.z };
   console.log(`Boat: on the water at ${boat.position.floored()}, heading for ${target.x}, ${target.z}.`);
   void tell("Taking my boat across the water.");
 
   try {
     for (let plan = 0; plan < MAX_PLANS; plan++) {
       const start = { x: Math.floor(boat.position.x), z: Math.floor(boat.position.z) };
-      const route = planWaterRoute(start, target, surfaceY);
+      // Too near to an ocean monument: away from it first; then round it
+      const out = wayOut(monuments(), start);
+      const toward = out ?? wayRound(monuments(), start, target);
+      const route = planWaterRoute(start, toward, surfaceY);
       if (route.cells.length <= 1) break; // nowhere closer by water
       const result = await rowAlong(boat, route.cells, boatY);
+      if (result === "monument") {
+        console.log("Boat: an ocean monument on the way; going another way.");
+        continue;
+      }
       if (result !== "done") {
         console.log(`Boat: rowing ended (${result}).`);
         break;
       }
+      if (toward !== target && distXZ(route.best, start) > 4) continue; // a part of its way round
       if (distXZ(route.best, target) <= 4 || route.exhausted) break;
+    }
+    // Out on the water with nowhere to land: back to where it set off
+    if (!isCommandCancelled() && bot.vehicle && !landNear(boat.position, surfaceY)) {
+      console.log("Boat: no land to get out on here; going back to where I set off.");
+      for (let plan = 0; plan < MAX_PLANS && bot.vehicle && distXZ(boat.position, from) > 6; plan++) {
+        const route = planWaterRoute({ x: Math.floor(boat.position.x), z: Math.floor(boat.position.z) }, from, surfaceY);
+        if (route.cells.length <= 1 || (await rowAlong(boat, route.cells, boatY)) !== "done") break;
+      }
     }
   } finally {
     // Getting out and taking the boat back also runs when the trip was

@@ -19,6 +19,28 @@ export const breathe = (): Promise<void> => new Promise((go) => setImmediate(go)
 export const columnAt = (cx: number, cz: number): Column | null =>
   (bot.world as unknown as { getColumn: (x: number, z: number) => Column | null | undefined }).getColumn(cx, cz) ?? null;
 
+// Its chests and what else it needs at once are this near (chunks each way)
+const ROUND_IT = 2;
+const LAND_MS = 15_000;
+
+/** True when the land within `chunks` chunks of it is loaded. */
+export function landLoaded(chunks = ROUND_IT): boolean {
+  const p = bot.entity?.position;
+  if (!p || typeof (bot.world as { getColumn?: unknown } | undefined)?.getColumn !== "function") return true;
+  for (let dx = -chunks; dx <= chunks; dx++) for (let dz = -chunks; dz <= chunks; dz++) if (!columnAt((Math.floor(p.x) >> 4) + dx, (Math.floor(p.z) >> 4) + dz)) return false;
+  return true;
+}
+
+/**
+ * Waits till the server has sent the land round it: back from a death far
+ * off, none of it is there yet, so there's no way anywhere, not even to the
+ * chest beside it. False when it's still not there after a while.
+ */
+export async function waitForLand(chunks = ROUND_IT, stopped: () => boolean = () => false): Promise<boolean> {
+  for (const till = Date.now() + LAND_MS; !landLoaded(chunks); await new Promise((r) => setTimeout(r, 100))) if (Date.now() > till || stopped()) return false;
+  return true;
+}
+
 /** Every state of these blocks (by name). */
 export function statesOf(names: string[]): Set<number> {
   const states = new Set<number>();

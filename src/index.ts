@@ -43,6 +43,7 @@ import { checkPlacesNearby, resetPlaceChecks } from "./actions/placeCheck";
 import { resetPerception } from "./actions/perception";
 import { registerOwnerUpdates } from "./actions/ownerUpdates";
 import { registerCreeperReflex } from "./actions/creeperReflex";
+import { registerMonumentReflex } from "./actions/monumentReflex";
 import { registerPatrolReflex } from "./actions/patrolReflex";
 import { noteWater, resetWater } from "./core/water";
 import { registerDrowningReflex } from "./actions/drowningReflex";
@@ -52,7 +53,8 @@ import { checkProgress, resetStuckWatch } from "./managers/stuckWatch";
 import { checkLost, resetLostWatch } from "./managers/lostWatch";
 import { watchOwnItems } from "./core/ownItems";
 import { resetTrips } from "./actions/goToKnown";
-import { getLastDeath, MOST_TRIES, needsRecoveryAfterRestart, noteWhatItKept, recordDeath, takeRecoveryPending, worthGoingBack } from "./actions/recovery";
+import { waitForLand } from "./core/chunks";
+import { byMonument, getLastDeath, MOST_TRIES, needsRecoveryAfterRestart, noteWhatItKept, recordDeath, takeRecoveryPending, worthGoingBack } from "./actions/recovery";
 import { BotCommands } from "./commands/types";
 import { autonomyOn, considerNextStep, greetOwner, resetCurriculum } from "./skills/curriculum";
 import { watchItsSleep } from "./skills/endgame/obsidianTrip";
@@ -123,6 +125,7 @@ onConnectionReady((currentBot) => {
   resetWater();
   everyWhileConnected(currentBot, 250, noteWater); // how far it swims (core/water)
   registerPatrolReflex(); // keeps away from pillager patrols
+  registerMonumentReflex(); // and from ocean monuments and their guardians
   registerCreeperReflex(); // creepers are handled on reflex, whatever the bot is doing
   registerDrowningReflex(); // and so is running out of air underwater
   registerLavaReflex(); // and touching lava
@@ -281,6 +284,9 @@ onBotCreated((currentBot) => {
  * else in the queue, without asking the owner.
  */
 async function startRecovery(currentBot: mineflayer.Bot): Promise<void> {
+  // Once the land round where it's back has come in (see waitForLand)
+  await waitForLand();
+  if (currentBot !== bot || !currentBot.entity) return;
   // Always back for its things, whatever happened: what it carried is
   // hours of work (an earlier death's things it was going back for are let
   // go only when a newer death takes their place)
@@ -290,7 +296,7 @@ async function startRecovery(currentBot: mineflayer.Bot): Promise<void> {
   const goes = death !== null && worthGoingBack(death);
   if (death && !goes) {
     const p = death.position.floored();
-    report(`I'm not going back for my things at ${p.x}, ${p.y}, ${p.z}: ${(death.tries ?? 0) >= MOST_TRIES ? "I keep dying on the way" : "they're cheap, and it's dangerous there"}. Tell me to if you want them.`);
+    report(`I'm not going back for my things at ${p.x}, ${p.y}, ${p.z}: ${byMonument(death) ? "there's an ocean monument there" : `${(death.tries ?? 0) >= MOST_TRIES ? "I keep dying on the way" : "they're cheap, and it's dangerous there"}. Tell me to if you want them`}.`);
   }
   const steps: Array<{ command: BotCommands; args: object }> = goes ? [{ command: BotCommands.RecoverItems, args: {} }] : [];
   // Living its own life, its milestones get the gear back; otherwise a starter kit

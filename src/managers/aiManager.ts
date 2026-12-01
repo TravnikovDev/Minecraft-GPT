@@ -16,7 +16,7 @@ import { orderWaits } from "../core/arbiter";
 import { normalizeMinecraftName } from "../utils/utility";
 import { directionFromOwner, ownerDistance } from "./ownerDialog";
 import { recentConversation } from "../core/session";
-import { wornArmor } from "../actions/armor";
+import { honestAnswer, onMe } from "../core/claims";
 import { checkNames } from "./nameGate";
 import { sky, threats } from "../actions/perception";
 
@@ -33,6 +33,7 @@ const INSTANT_COMMANDS = new Set<string>([
   BotCommands.CheckForItem,
   BotCommands.DescribeSurroundings,
   BotCommands.WearArmor, // a few clicks; fine in the middle of a task
+  BotCommands.ForgetLostThings, // it stops the trip for them: it can't wait behind it
 ]);
 
 // Requests that should interrupt the running task instead of waiting behind it:
@@ -54,14 +55,13 @@ function stateLine(): string {
   const owner = dist === null ? "not visible" : `${Math.round(dist)} blocks away (bot is ${directionFromOwner()} of owner)`;
   const task = getCurrentCommandName() ?? "idle";
   const held = bot.heldItem?.name ?? "nothing";
-  const worn = wornArmor().join(", ") || "no armor";
   const free = bot.inventory?.emptySlotCount() ?? 0;
   const slots = free === 0 ? "inventory FULL" : `${free} free inventory slots`;
   const s = sky();
   const t = threats();
   const time = s.known ? `; ${s.value.phase}${s.value.raining ? ", raining" : ""}` : "";
   const danger = t.known && t.value.length > 0 ? `; ${t.value.length} hostile mobs near` : "";
-  return `[bot state: at ${where}; owner ${owner}; current task ${task}; holding ${held}; wearing ${worn}; ${slots}; health ${Math.round(bot.health ?? 0)}/20, food ${bot.food ?? 0}/20${time}${danger}]`;
+  return `[bot state: at ${where}; owner ${owner}; current task ${task}; holding ${held}; on it now: ${onMe()}; ${slots}; health ${Math.round(bot.health ?? 0)}/20, food ${bot.food ?? 0}/20${time}${danger}]`;
 }
 
 /**
@@ -93,6 +93,7 @@ How to respond:
 - When a player asks you to do something in the game, call the tool that best matches the request. When one message asks for several things ("stop, craft a pickaxe", "craft a chest and put it near the bed"), call a tool for each, in the order asked.
 - Use exact Minecraft IDs for items, blocks and mobs, e.g. oak_log, oak_planks, cobblestone, zombie.
 - When you just talk, reply in plain text: one or two short sentences.
+- Say you have, still have, wear or got back an item only if "on it now" in [bot state] lists it.
 - Never put JSON, code or markdown in your reply; it is shown as-is in Minecraft chat.
 - If a request is unclear or no tool fits, ask a short clarifying question.
 - The [your day: ...] line is your diary, what you've learned and your job: when the player asks about your day, what you've been doing, what you've learned or how you are, answer from it like a friend, briefly.
@@ -263,7 +264,7 @@ export async function initiateActionFromAI(
 
         if (INSTANT_COMMANDS.has(toolAction.action)) {
           // Answer right away, without interrupting the running task
-          if (response && !answered) reply(response);
+          if (response && !answered) reply(honestAnswer(response));
           answered = true;
           try {
             await executeTool(toolAction.action, toolAction.arguments);
@@ -304,6 +305,6 @@ export async function initiateActionFromAI(
   }
 
   if (response && !answered) {
-    reply(response); // the answer, on the channel the owner used
+    reply(honestAnswer(response)); // the answer, on the channel the owner used
   }
 }

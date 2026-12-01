@@ -85,6 +85,9 @@ const HEAD = 5;
 export const isCaptain = (e: Entity): boolean =>
   ILLAGER.test(e.name ?? "") && ((e.equipment as Array<{ name?: string } | null | undefined> | undefined)?.[HEAD]?.name ?? "").endsWith("_banner");
 
+/** True for what lives in ocean monuments: never fought, only left (see monumentReflex). */
+export const isGuardian = (e: { name?: string }): boolean => e.name === "guardian" || e.name === "elder_guardian";
+
 /** True for one of a pillager patrol, its captain too: left alone, and only hit back (see patrolReflex). */
 export const isPatrol = (e: Entity): boolean => e.name === "pillager" || isCaptain(e);
 
@@ -150,6 +153,7 @@ export function getPriorityTargets(range = 16, { patrols = false } = {}): Entity
       // creepers are handled by the creeper reflex: rushing them in melee with
       // pvp is exactly how the bot got blown up
       entity.name !== "creeper" &&
+      !isGuardian(entity) &&
       entity.position.distanceTo(bot.entity.position) <= range &&
       isHostile(entity) &&
       // Behind the rock (its tunnel's wall, a plugged cave) it can't get at

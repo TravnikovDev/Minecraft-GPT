@@ -180,6 +180,8 @@ export const MemorySchema = z.object({
       })
     )
     .optional(),
+  // Ocean monuments it knows of, seen from above (core/monuments)
+  monuments: z.array(z.object({ x1: z.number(), z1: z.number(), x2: z.number(), z2: z.number() })).optional(),
   // Its trips for ore outside (skills/oreTrip): since when it's out on one, how
   // often that was given up, the game day of the last one, the first one for
   // the next, the poor ones in a row, how far round it looks next (ring,

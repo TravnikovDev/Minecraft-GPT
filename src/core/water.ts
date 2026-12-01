@@ -12,6 +12,7 @@
 import { Vec3 } from "vec3";
 import { bot } from "./body";
 import { breathe } from "./chunks";
+import { mayGo, monuments } from "./monuments";
 import { isAnyReflexActive } from "./reflexes";
 
 type P = { x: number; y: number; z: number };
@@ -110,7 +111,7 @@ export async function nearestLand(): Promise<Vec3 | null> {
       for (const [dx, dz] of [[k, -r], [k, r], [-r, k], [r, k]] as const)
         for (const dy of [1, 0, 2, 3]) {
           const p = me.offset(dx, dy, dz);
-          if (dry(p)) return p;
+          if (dry(p) && mayGo(monuments(), p, me)) return p;
         }
   }
   return lastLand;
