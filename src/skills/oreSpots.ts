@@ -383,6 +383,8 @@ export type OreSearch = {
   stopDone: () => void;
   /** True for a place it may go to now (how far, and still home in time). */
   mayGo: (p: Flat) => boolean;
+  /** It gives up: too many of the stops had no way to them. That says nothing about the ore out there. */
+  noWay: () => void;
   /** How high it climbs for ore, on blocks it takes down again. */
   climb: number;
   /** Ore higher up than this is left: that's up on a mountain, and the way up it costs more than the ore is worth. */
@@ -505,7 +507,10 @@ export async function searchForOre(s: OreSearch): Promise<number> {
     if (on) continue;
     if (wasStopped(walked) || !s.goOn()) break;
     s.stopDone();
-    if (!walked.ok && ++fails >= STOP_FAILS) break;
+    if (!walked.ok && ++fails >= STOP_FAILS) {
+      s.noWay();
+      break;
+    }
   }
   if (bot.entity && !isCommandCancelled()) {
     // What's left here, as it is now

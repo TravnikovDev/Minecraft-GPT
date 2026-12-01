@@ -19,7 +19,7 @@ import { on } from "./events";
 import { diggingOnly, diggingWalks, inMinePassage, inOwnPassage, onlyHeldBy, protectedBy, setGroundRule, setStepRule } from "./movements";
 import { wasStopped, type ActionResult } from "./result";
 import { isOwnScaffold } from "./scaffold";
-import { cutOff, DARK, inACave, inAHole, placeBeyond, shutUnderground, underRock, type Look } from "./underRock";
+import { cutOff, DARK, inACave, inAHole, pennedIn, placeBeyond, shutUnderground, underRock, type Look } from "./underRock";
 
 // Broken in passing, as a player would
 const SOFT = /^([a-z_]+_leaves|short_grass|grass|tall_grass|fern|large_fern|dead_bush|vine)$/;
@@ -86,15 +86,31 @@ function caveAt(p: P, light: number | undefined): boolean {
   return cave;
 }
 
+// On the edge of a cave with no other way on, it may go this far through it
+const THROUGH = 24;
+// Worked out for where it stands, kept this long
+const PENNED_MS = 5_000;
+
 /**
  * Its walks keep out of caves from now on (`on` false: no longer), but for
  * what `but` lets in. In one already, it may go any way: that's how it gets
- * out. (Solid blocks have no light of their own: what walks dig is for the
- * rules above.)
+ * out. So it may, for THROUGH blocks round it, where keeping out leaves it
+ * nowhere to go: out of a cave's dark it comes to where it's just light
+ * enough, under an overhang, and couldn't turn back. (Solid blocks have no
+ * light of their own: what walks dig is for the rules above.)
  */
 export function keepOutside(name: string, on: boolean, but: (p: P) => boolean = () => false): void {
+  const kept = (p: P, light: number | undefined): boolean => caveAt(p, light) && !opened.has(cellKey(p)) && !but(p);
+  let pen: { at: string; when: number; shut: boolean } | null = null;
+  const penned = (): boolean => {
+    const feet = bot.entity?.position.offset(0, 0.5, 0).floored();
+    if (!feet || typeof bot.blockAt !== "function") return false;
+    const at = cellKey(feet);
+    if (!pen || pen.at !== at || Date.now() - pen.when > PENNED_MS) pen = { at, when: Date.now(), shut: pennedIn(feet, (p) => kept(p, bot.blockAt(p)?.skyLight)) };
+    return pen.shut;
+  };
   const may = (b: { position: P; skyLight?: number; boundingBox?: string }): boolean =>
-    b.boundingBox === "block" || !caveAt(b.position, b.skyLight) || opened.has(cellKey(b.position)) || but(b.position) || inACaveNow();
+    b.boundingBox === "block" || !kept(b.position, b.skyLight) || inACaveNow() || (near(b.position, bot.entity.position.floored(), THROUGH) && penned());
   setStepRule(name, on && /overworld$/.test(String(bot.game?.dimension ?? "")) ? may : null);
 }
 

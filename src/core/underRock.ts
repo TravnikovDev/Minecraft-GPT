@@ -158,15 +158,15 @@ const CUT_OFF_CELLS = 1500;
  * All the places it can walk to from `from` (its feet), or null when there
  * are more than it could be cut off in: along open floors, a block up,
  * MOST_DROP down, any drop into water, and through doors and leaves. What isn't
- * loaded is a way out (null). Pure over `at`.
+ * loaded is a way out (null). `shut`: places it may not go to. Pure over `at`.
  */
-function reachable(from: Pos, at: (p: Vec3) => Look): Set<string> | null {
+function reachable(from: Pos, at: (p: Vec3) => Look, shut: (p: Vec3) => boolean = () => false, most = CUT_OFF_CELLS): Set<string> | null {
   const start = new Vec3(Math.floor(from.x), Math.floor(from.y), Math.floor(from.z));
   const seen = new Set<string>([start.toString()]);
   const todo = [start];
   const free = (b: NonNullable<Look>): boolean => b.name !== "lava" && (b.boundingBox === "empty" || isWoodenDoor(b.name) || b.name.endsWith("_leaves"));
   for (let c = todo.pop(); c; c = todo.pop()) {
-    if (seen.size >= CUT_OFF_CELLS) return null;
+    if (seen.size >= most) return null;
     const over = at(c.offset(0, 2, 0));
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       const feet = at(c.offset(dx, 0, dz));
@@ -185,7 +185,7 @@ function reachable(from: Pos, at: (p: Vec3) => Look): Set<string> | null {
         const top = at(c.offset(dx, 2, dz));
         if (top && free(top)) to = c.offset(dx, 1, dz);
       }
-      if (to && !seen.has(to.toString())) {
+      if (to && !seen.has(to.toString()) && !shut(to)) {
         seen.add(to.toString());
         todo.push(to);
       }
@@ -193,6 +193,13 @@ function reachable(from: Pos, at: (p: Vec3) => Look): Set<string> | null {
   }
   return seen;
 }
+
+// Asked for on its walks, so it's only told of a small place
+const PEN_CELLS = 150;
+
+/** True when keeping out of `shut` leaves it hardly anywhere to walk to from `from` (its feet). Pure over `at` and `shut`. */
+export const pennedIn = (from: Pos, shut: (p: Vec3) => boolean, at: (p: Vec3) => Look = (c) => bot.blockAt(c), most = PEN_CELLS): boolean =>
+  reachable(from, at, shut, most) !== null;
 
 /**
  * True when it can't walk away from `from` (its feet): a ledge, a mountain
