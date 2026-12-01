@@ -2,21 +2,26 @@
 // Going light on a trip of its own (the ruined portals, ore outside): its
 // iron armour on, and everything it doesn't take along in its own chests. The
 // gear it leaves is written down before any of it goes, with the chests it
-// may go in, and stays written down until it's back, or every one of them
-// has been looked in: kept in one place for every trip
+// may go in, and stays written down until it's back, until it has something
+// as good, or until every one of them has been looked in (those it has
+// looked in are kept as well, so being cut off doesn't start it over): it's
+// all kept in one place for every trip
 // (`endgame.obsidianTrip`: `left` and `chests`), so none of it is ever lost
 // between two. While any of it is left, no tools are made in its place
 // (skills/gearUp), and it comes back as a job of its own if need be.
 
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
+import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
+import { report } from "../core/narrator";
+import { allOf, itemsNow } from "../core/ownItems";
 import { equipItem, unequipSlot, type EquipSlot } from "../core/primitives";
 import { fail, ok, type ActionResult } from "../core/result";
 import { loadChests } from "../core/session";
 import { holdAutoArmor, isArmorPiece, wearBestArmor, wornArmor } from "../actions/armor";
 import { goToKnown } from "../actions/goToKnown";
-import { gearKind, ownChestsWith, storedNear, storeItems, takeItems } from "../actions/storage";
+import { gearKind, otherHalf, ownChestsWith, storedNear, storeItems, takeItems } from "../actions/storage";
 import { shelter } from "./capabilities";
 import { count, endgame, noteEndgame } from "./endgame/state";
 
@@ -30,7 +35,7 @@ const CHESTS_NEAR = 96;
 const CHESTS_DOWN = 10;
 const CHESTS_A_GO = 6;
 
-const kept = (): { left?: Record<string, number>; chests?: { x: number; y: number; z: number }[] } => endgame().obsidianTrip ?? {};
+const kept = (): { left?: Record<string, number>; chests?: { x: number; y: number; z: number }[]; looked?: string[] } => endgame().obsidianTrip ?? {};
 const keepNote = (patch: ReturnType<typeof kept>): Promise<void> => noteEndgame({ obsidianTrip: { ...endgame().obsidianTrip, ...patch } as NonNullable<ReturnType<typeof endgame>["obsidianTrip"]> });
 const here = (): Vec3 => bot.entity.position;
 
@@ -128,9 +133,36 @@ export async function leaveTheRest(keep: Map<string, number>): Promise<ActionRes
   const halves = new Map(loadChests().map((c) => [`${c.x},${c.y},${c.z}`, c.half]));
   const chests = [...(kept().chests ?? []), ...myChestsHere().flatMap(({ x, y, z }) => [{ x, y, z }, ...(halves.get(`${x},${y},${z}`) ? [halves.get(`${x},${y},${z}`)!] : [])])].map(({ x, y, z }) => ({ x, y, z }));
   if (chests.length === 0) return fail("not_found", "I have no chest of my own here");
-  await keepNote({ left, chests: chests.filter((c, i) => chests.findIndex((d) => d.x === c.x && d.y === c.y && d.z === c.z) === i) });
+  await keepNote({ left, looked: undefined, chests: chests.filter((c, i) => chests.findIndex((d) => d.x === c.x && d.y === c.y && d.z === c.z) === i) });
   await putInMine(put);
   return isCommandCancelled() ? fail("aborted", "stopped") : ok();
+}
+
+const keyOf = (p: { x: number; y: number; z: number }): string => `${p.x},${p.y},${p.z}`;
+// What it last said it was looking for
+let saidFor = "";
+
+/** What of the gear it left is still worth looking for, with what it `has` on it: a tool or a piece of armour only when that's better than its own, the rest only when it has fewer. Pure. */
+export function worthFinding(left: Record<string, number>, has: Record<string, number>): Record<string, number> {
+  const c = catalog();
+  const own = Object.keys(has).filter((name) => has[name]! > 0);
+  const asGood = (name: string, n: number): boolean => {
+    const [tool, slot] = [c.toolKind(name), c.armorSlot(name)];
+    if (tool) return own.some((o) => c.toolKind(o) === tool && c.toolTier(o) >= c.toolTier(name));
+    if (slot) return own.some((o) => c.armorSlot(o) === slot && c.armorTier(o) >= c.armorTier(name));
+    return (has[name] ?? 0) >= n;
+  };
+  return Object.fromEntries(Object.entries(left).filter(([name, n]) => !asGood(name, n)));
+}
+
+/** Gear it has something as good as isn't looked for any more: it stays in its chests, like anything there. */
+async function leaveOutWhatItHas(): Promise<void> {
+  const left = leftGear();
+  const still = worthFinding(left, allOf(itemsNow()));
+  const out = Object.keys(left).filter((name) => !(name in still));
+  if (out.length === 0) return;
+  console.log(`Trip: not looking for ${out.join(", ")} any more: I have something as good.`);
+  await keepNote({ left: still });
 }
 
 /**
@@ -140,7 +172,11 @@ export async function leaveTheRest(keep: Map<string, number>): Promise<ActionRes
  * proves nothing. True when none of it is left there.
  */
 export async function takeGearBack(): Promise<boolean> {
+  await leaveOutWhatItHas();
   const started = { ...kept().left };
+  const names = Object.keys(started).sort().map((name) => name.replace(/_/g, " ")).join(", ");
+  if (names && names !== saidFor) report(`I'm looking in my chests for the gear I left for my trip: ${names}.`);
+  saidFor = names || saidFor;
   // (those it remembers having it first)
   const likely = ownChestsWith((has) => Object.keys(started).some((name) => (has[name] ?? 0) > 0)).map((c) => `${c.x},${c.y},${c.z}`);
   const rank = (c: Vec3): number => (likely.includes(`${c.x},${c.y},${c.z}`) ? 0 : 1);
@@ -154,6 +190,7 @@ export async function takeGearBack(): Promise<boolean> {
   let allSeen = true;
   try {
     for (const at of chests) {
+      if ((kept().looked ?? []).includes(keyOf(at))) continue;
       const want = Object.entries(kept().left ?? {}).map(([name, count]) => ({ name, count }));
       if (want.length === 0) break;
       if (isCommandCancelled()) return false;
@@ -165,14 +202,20 @@ export async function takeGearBack(): Promise<boolean> {
       }
       if (!/chest$|barrel$/.test(block.name)) continue; // gone
       const got = await takeItems(want, false, block);
-      if (!got || got.problem || got.full || got.failed) allSeen = false;
+      // (cut off while it was open: not looked in)
+      const seen = got !== null && !got.problem && !got.full && !got.failed && !isCommandCancelled();
+      if (!seen) allSeen = false;
       const left = { ...kept().left };
       for (const [name, n] of got?.taken ?? []) {
         if (left[name] === undefined) continue;
         left[name]! -= n;
         if (left[name]! <= 0) delete left[name];
       }
-      await keepNote({ left });
+      // (a double one is looked in once)
+      const half = otherHalf(block);
+      const its = seen ? [keyOf(at), ...(half ? [keyOf(half)] : [])] : [];
+      await keepNote({ left, looked: [...new Set([...(kept().looked ?? []), ...its])] });
+      await leaveOutWhatItHas();
     }
   } finally {
     holdAutoArmor(0);
@@ -187,7 +230,7 @@ export async function takeGearBack(): Promise<boolean> {
   // (put away but never reached the chest, or taken out by someone)
   if (still.length > 0) console.log(`Trip: ${still.join(", ")} isn't in any chest I put my gear in.`);
   if (Object.keys(started).length > 0) console.log("Trip: I have my gear back.");
-  await keepNote({ left: undefined, chests: undefined });
+  await keepNote({ left: undefined, chests: undefined, looked: undefined });
   // The iron armour it wore goes away again
   const iron = IRON.filter(([piece]) => count(piece) > 0).map(([name]) => ({ name, count: null }));
   if (iron.length > 0 && !isCommandCancelled()) await putInMine(iron);

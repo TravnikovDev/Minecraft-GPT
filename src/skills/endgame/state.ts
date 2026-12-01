@@ -37,7 +37,7 @@ export type Endgame = {
    * went to bed early for it. `left` and `chests` are those of its ore
    * trips too (skills/tripGear).
    */
-  obsidianTrip?: { out?: number; givenUp?: number; left?: Record<string, number>; chests?: { x: number; y: number; z: number }[]; notBefore?: number; bedOn?: number };
+  obsidianTrip?: { out?: number; givenUp?: number; left?: Record<string, number>; chests?: { x: number; y: number; z: number }[]; looked?: string[]; notBefore?: number; bedOn?: number };
   /** End portal frame blocks that already have an eye. */
   framesFilled?: number;
 };
