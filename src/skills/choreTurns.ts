@@ -28,7 +28,6 @@ import { foodPoints, shelter, TIER, toolTier } from "./capabilities";
 import { clearAroundHome, treeLogsLeft } from "./clearing";
 import { dimensionNow } from "./endgame/state";
 import { breakGrass, farmedEnough, FIELDS_WANTED, makeFarm, myFarms, nextFieldShort, tendFarm } from "./farm";
-import { geodeBlocksLeft, geodeChore } from "./geode";
 import { darkSpots, lightUpHome } from "./lighting";
 import { fitForTheMine } from "./mine";
 import { owned, reachedAt, REINFORCE_COAL, STARVING_FOOD, tier1Reached } from "./milestones";
@@ -258,8 +257,6 @@ export const CHORES: Chore[] = [
   lighting("lit_home_3", "the lights three times as far round my home", [2]),
   { id: "logs", title: `the stock of ${STOP_COLLECTING.logs} logs and ${STOP_COLLECTING.planks} planks in my chests`, batch: LOGS, left: woodLeft, run: stockWood },
   { id: "bridge", title: "the bridge by my home", batch: 1, left: bridgeLeft, run: buildBridge },
-  // (in its mine, the one that isn't up top; when it's on that floor anyway, it goes in without its turn)
-  { id: "geode", title: "amethyst and calcite for my houses", batch: 64, left: geodeBlocksLeft, run: geodeChore },
   { id: "clearing", title: "clearing the trees round my home", batch: 4, left: treeLogsLeft, run: clearAroundHome },
 ];
 
