@@ -3486,45 +3486,6 @@ export function stepAt(start: Pos, dir: DirectionType, i: number, turns: Turn[] 
  * once it's paved (a stair block fills the cell: walks aimed inside it got
  * "0 moves" after the hubs were paved, game test).
  */
-/**
- * To a geode by a floor of its mine, for what it's short of, and home with
- * it (skills/geode). A trip like any other.
- */
-export async function tripToGeode(level: number): Promise<ActionResult> {
-  return asTrip((mine) => withScaffoldingTakenDown(async () => {
-    const hurt = fitForTheMine(bot.health, MIN_FOOD_TO_GO_DOWN);
-    if (!hurt.ok) return hurt;
-    const cant = await startOfTrip(mine);
-    if (cant) return cant;
-    mine.on = false; // not while it gets ready
-    if ((minePlace(bot.entity.position)?.where ?? "out") === "out") {
-      await (await import("./gearUp")).toolsForTheMine();
-      if (!isCommandCancelled()) await (await import("./homeChores")).lightForTheMine([]);
-    }
-    if (isCommandCancelled()) return fail("aborted", "stopped");
-    const fit = fitForTheMine(bot.health, foodPoints());
-    if (!fit.ok) return fit;
-    mine.beenIn = minePlace(bot.entity.position)?.where === "in";
-    mine.on = true;
-    const noSpace = await roomInBag([]);
-    if (noSpace) return noSpace;
-    const unloaded = await loadUp();
-    if (unloaded) return unloaded;
-    if ((await lookAfterStairs()) > 0) return isCommandCancelled() ? fail("aborted", "stopped") : fail("not_ready", "my mine's stairs aren't whole yet");
-    const open = await roomsClosed();
-    if (open) return open;
-    const went = await toFloor(level);
-    if (!went.ok) return went;
-    const visit = await (await import("./geode")).visitGeode(level);
-    if (!visit) return fail("not_found", "there's nothing for me to get from the geode now");
-    if (!visit.ok || isCommandCancelled()) return visit.ok ? fail("aborted", "stopped") : visit;
-    mine.on = false; // home on purpose
-    const { putAwayHaul } = await import("./homeChores");
-    await putAwayHaul([], { fromMine: true });
-    return ok();
-  }));
-}
-
 function standAt(cell: Vec3): Vec3 {
   return bot.blockAt(cell)?.name.endsWith("_stairs") ? cell.offset(0, 1, 0) : cell;
 }

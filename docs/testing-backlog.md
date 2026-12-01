@@ -603,7 +603,7 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] In the mine, after each stretch of digging, no freeze of its own ("Frozen for ... at work" under a second)
 - [ ] With gear left at home for a trip, no diamond tool or armour is made until that gear is back
 - [ ] A geode that gets joined to a cave, or with water or lava running in, is closed off from its tunnels; one it can't light all over (no torches left) is closed off too, and tried again another day
-- [ ] As long as a geode has more to get, the chore "amethyst and calcite for my houses" gets it and takes it home. Neither is ever thrown away: not out of its bag or its chests, and not to make room for something else
+- [ ] It only gets amethyst and calcite while it mines on a geode's floor: no chore and no trip for them. Neither is ever thrown away: not out of its bag or its chests, and not to make room for something else
 - [ ] The next house may have calcite, smooth basalt and amethyst blocks in it, never more than there are; one that runs out is cobblestone instead
 - [ ] On an ore trip it takes all the coal showing on its way, however much it has, the nearest spots first, and passes no ore by on a long way (it looks again every 48 blocks)
 - [ ] An ore trip or a coal trip never goes into a dark cave, not even to get to ore up on the other side; carried into one by a fight or a fall, it comes out again first ("Out in a cave at ...: outside again")

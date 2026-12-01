@@ -2,8 +2,7 @@
 // Geodes its mine meets, for its houses' blocks: all the amethyst and calcite
 // it can get (it keeps as much as there is, core/stockLimits).
 // - It knows of one once a tunnel of its own lays its shell or its amethyst
-//   bare. It goes in when it's on that floor anyway, or as a chore (choreTurns)
-//   once its houses have used what it had.
+//   bare. It only goes in while it mines on that floor, never on a trip of its own.
 // - Only into one that's closed and dry all round: no cave, water or lava
 //   joined to its inside. Any other is left alone (its mine closes off caves).
 // - By the shortest straight way from one of its own tunnels. That stays open
@@ -273,19 +272,6 @@ const note = (geode: Known, part: Partial<Known>): Promise<void> => updateMemory
 
 const carried = (name: string): number => bot.inventory.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
 const takes = (name: string | null): boolean => TAKES.some((t) => t === name);
-// What one may have before it's been counted: more than any does
-const UNCOUNTED = 2_000;
-
-/** How many blocks the geodes it knows may still have for it (its chore), as counted on its last visits. From memory: the same wherever it stands. */
-export const geodeBlocksLeft = (): number => known().filter((k) => !k.done).reduce((n, k) => n + (k.rest ?? UNCOUNTED), 0);
-
-/** The chore: to the first geode that may have some, and home with them. */
-export async function geodeChore(): Promise<ActionResult> {
-  const next = known().find((k) => !k.done && k.off !== gameDay());
-  if (!next) return fail("not_found", "there's no geode I can get into today");
-  return (await import("./mine")).tripToGeode(next.level);
-}
-
 /** The geodes its own tunnels have laid bare, written down. */
 export async function lookForGeodes(): Promise<void> {
   const rec = mineRecord();
@@ -389,7 +375,7 @@ async function visit(geode: Known, g: Geode, inside: Set<string>, way: WayIn, ow
   if (isCommandCancelled()) return fail("aborted", "stopped");
   const got = [...had].map(([name, n]) => `${carried(name) - n} ${name.replace(/_/g, " ")}`).join(", ");
   console.log(`Geode at ${g.middle}: got ${got}; ${stays ? "its way in stays open" : closed ? "closed off again" : "NOT closed off"}${all ? ", and that's all I can get" : ""}.`);
-  if (all !== null) await note(geode, { rest: g.blocks.filter((p) => takes(nameHere(p))).length, ...(all ? { done: true } : {}) });
+  if (all) await note(geode, { done: true });
   // (closed off, it's tried again another day)
   if (!stays) await note(geode, { off: gameDay() });
   if (!stays && !closed) {
