@@ -324,7 +324,11 @@ export async function collectDrops(
     const empty = (c: Vec3): boolean => bot.blockAt?.(c)?.boundingBox === "empty";
     const again = (skip.get(item.id) ?? 0) > 0 && empty(p) && empty(p.offset(0, 1, 0)) && !empty(p.offset(0, -1, 0));
     const goal = again ? new pf.goals.GoalBlock(p.x, p.y, p.z) : new pf.goals.GoalNear(p.x, p.y, p.z, 1);
-    const fetch = (): Promise<ActionResult> => (near && !again ? goTo(goal) : pathing.withRules({ digCost: 100 }, () => goTo(goal)));
+    // Up on the ground it digs only leaves and plants (core/overGround): at
+    // that cost, a drop under the leaves it stood on was searched for in vain
+    const { isUpTop, overGround } = await import("../core/overGround");
+    const onGround = isUpTop(bot.entity.position.floored());
+    const fetch = (): Promise<ActionResult> => (onGround ? overGround(() => goTo(goal)) : near && !again ? goTo(goal) : pathing.withRules({ digCost: 100 }, () => goTo(goal)));
     // By its mine's passages it never tunnels to a drop: at most the blocks
     // right round one close by, and never under it
     const { byOwnPassage, diggingOnly, inOwnPassage } = await import("../core/movements");
