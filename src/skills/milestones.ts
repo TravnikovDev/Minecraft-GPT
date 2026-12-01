@@ -549,15 +549,26 @@ async function furnishShelter(): Promise<ActionResult> {
   return furnished() ? ok() : fail("refused", "the chests, furnace or table didn't stay");
 }
 
-/** Every spot in the shelter has its chest, furnace and table. */
+/** True for an open spot a player stands in: nothing can go there till they've moved on. */
+function playerIn(spot: { x: number; y: number; z: number }): boolean {
+  if (knownBlock(spot)?.boundingBox !== "empty") return false;
+  const who = someoneIn([spot]);
+  return who !== null && who in bot.players;
+}
+
+/**
+ * Every spot in the shelter has its chest, furnace and table. One a player
+ * stands in waits for them to move on: till then it doesn't hold up the rest
+ * of its first day and its mine.
+ */
 function furnished(): boolean {
   const slots = shelterSlots();
   if (!slots) return false;
-  const has = (spot: { x: number; y: number; z: number } | null, name: string): boolean => !spot || knownBlock(spot)?.name === name || !knownBlock(spot);
+  const has = (spot: { x: number; y: number; z: number } | null, name: string): boolean => !spot || knownBlock(spot)?.name === name || !knownBlock(spot) || playerIn(spot);
   // The shelter always has its own table (owner: one outside and one inside is fine)
   const table = has(slots.table, "crafting_table");
   // Chests facing the middle (a wrong-facing pair never joins into a double chest)
-  const chests = slots.chests.every((c) => !knownBlock(c) || (slots.direction ? chestInPlace(c, slots.stand, slots.direction) : has(c, "chest")));
+  const chests = slots.chests.every((c) => !knownBlock(c) || playerIn(c) || (slots.direction ? chestInPlace(c, slots.stand, slots.direction) : has(c, "chest")));
   return chests && has(slots.furnace, "furnace") && table;
 }
 
