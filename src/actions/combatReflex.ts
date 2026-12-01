@@ -200,6 +200,7 @@ function engage(mob: Entity): void {
   lostAt = null;
   startedAt = Date.now(); // each mob gets its own time limit
   if (first) {
+    stood = null;
     fought = { since: Date.now(), swings: 0, gone: 0 };
     setReflexActive("combat", true);
     takeOverBody(); // pause the task's walking; it resumes when we're done
@@ -210,6 +211,24 @@ function engage(mob: Entity): void {
     .then(() => {
       if (target?.id === mob.id) void fighting.attack(mob);
     });
+}
+
+// In a fight it stood still this long with the mob out of reach: the log says what its walk was doing
+const STOOD_MS = 2_000;
+const IN_REACH = 3;
+let stood: { at: Vec3; since: number; told: boolean } | null = null;
+
+/** Writes down what its walk is doing when it doesn't go after the mob it fights (each fight once). */
+function noteStanding(mob: Entity): void {
+  const me = bot.entity.position;
+  if (!stood || distanceTo(mob) <= IN_REACH || stood.at.distanceTo(me) > 1) {
+    stood = { at: me.clone(), since: Date.now(), told: stood?.told ?? false };
+    return;
+  }
+  if (stood.told || Date.now() - stood.since < STOOD_MS) return;
+  stood.told = true;
+  const at = mob.position;
+  console.log(`Combat reflex: standing at ${me.floored()}, ${distanceTo(mob).toFixed(1)} blocks from the ${mob.name} at ${at.floored()} (goal ${bot.pathfinder?.goal?.constructor.name ?? "none"}, moving ${pathing.isMoving()}, forward ${bot.getControlState("forward")}, fighting it ${fighting.target()?.id === mob.id}; ${howItWent()}).`);
 }
 
 function finish(reason: string): void {
@@ -349,6 +368,7 @@ function tick(): void {
     }
     if (!over) {
       lostAt = null;
+      noteStanding(target);
       // Re-assert every tick: if something else cleared pvp's target, attack
       // again instead of standing "in combat" doing nothing
       if (SHOOTERS.has(target.name ?? "") && distanceTo(target) > MELEE_RANGE) fighting.guard();
