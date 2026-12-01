@@ -417,7 +417,7 @@ export const GOALS: Goal[] = [
 
 // Goals that work in its mine, and the milestones that do
 // (the diamond gear milestones mine the diamonds a piece takes when it has too few)
-const MINE_MILESTONES = new Set(["mine", "coal", "iron", "diamonds", "paved_stairs", "diamond_pickaxe", "diamond_sword", "diamond_tools", "diamond_chestplate", "diamond_armor", "diamond_reserve"]);
+const MINE_MILESTONES = new Set(["mine", "coal", "iron", "diamonds", "paved_stairs", "diamond_pickaxe", "diamond_sword", "diamond_tools", "diamond_chestplate", "diamond_armor", "iron_reserve", "diamond_reserve"]);
 
 /**
  * The owner's and the server's rules for a step (the validator's policy

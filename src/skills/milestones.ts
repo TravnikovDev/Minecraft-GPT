@@ -921,6 +921,17 @@ export const MILESTONES: Milestone[] = [
       return made;
     },
   },
+  // Then a reserve of ingots. Like the diamonds' further on, it holds nothing
+  // else up, comes before its low-priority jobs, and is filled up again
+  {
+    id: "iron_reserve",
+    title: `a reserve of ${STOP_COLLECTING.reserves.iron_ingot} iron ingots`,
+    tier: 3,
+    optional: true,
+    requires: ["iron_armor"],
+    done: () => owned(["iron_ingot"]) >= STOP_COLLECTING.reserves.iron_ingot,
+    achieve: () => stockIngots(STOP_COLLECTING.reserves.iron_ingot),
+  },
   // The lit ground round its home, further out (owner: in grades, each once
   // the one before is done; by day)
   {
@@ -1018,12 +1029,12 @@ export const MILESTONES: Milestone[] = [
   // low-priority jobs; with some of it used, it's filled up again
   {
     id: "diamond_reserve",
-    title: `a reserve of ${STOP_COLLECTING.diamonds} diamonds`,
+    title: `a reserve of ${STOP_COLLECTING.reserves.diamond} diamonds`,
     tier: 3,
     optional: true,
     requires: ["diamond_armor"],
-    done: () => owned(["diamond"]) >= STOP_COLLECTING.diamonds,
-    achieve: () => mineDiamonds(STOP_COLLECTING.diamonds),
+    done: () => owned(["diamond"]) >= STOP_COLLECTING.reserves.diamond,
+    achieve: () => mineDiamonds(STOP_COLLECTING.reserves.diamond),
   },
   // Phase 9: the Nether and the End (skills/endgame)
   ...ENDGAME_MILESTONES,
@@ -1196,6 +1207,47 @@ async function takeFromAll(name: string, n: number): Promise<void> {
     if (got <= 0) return;
     left -= got;
   }
+}
+
+// Raw iron taken out of its chests for its reserve, at least (a trip for a few isn't worth it)
+const INGOTS_A_GO = 64;
+
+/**
+ * Ingots up to `total`, on it and in its chests: what its furnaces make of
+ * it first, then its raw iron from its chests, and only what's still short
+ * from its mine. Smelted at the nearest furnace, at home with none or no fuel.
+ */
+async function stockIngots(total: number): Promise<ActionResult> {
+  const short = (): number => Math.max(0, total - owned(["iron_ingot"]));
+  const { fromFurnaces } = await import("../actions/furnaces");
+  const made = short() > 0 ? await fromFurnaces("iron_ingot", short()) : null;
+  if (made && !made.ok) return made;
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  if (short() === 0) return ok();
+  if (owned(["raw_iron"]) < short()) {
+    const inChests = owned(["raw_iron"]) - carriedOf(["raw_iron"]);
+    const mined = await branchMine([{ item: "raw_iron", enough: Math.max(1, short() - inChests), counts: ["raw_iron"] }], 20);
+    if (!mined.ok) return mined;
+  }
+  if (carriedOf(["raw_iron"]) < short()) await takeFromAll("raw_iron", Math.max(INGOTS_A_GO, short()) - carriedOf(["raw_iron"]));
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  if (short() === 0) return ok();
+  if (carriedOf(["raw_iron"]) === 0) return fail("missing_items", "I couldn't get at my raw iron", "raw_iron");
+  if (bot.inventory.emptySlotCount() === 0) {
+    const { makeRoom } = await import("../actions/overflow");
+    await makeRoom("smelt my iron", ["raw_iron", "iron_ingot", "coal", "charcoal"]);
+  }
+  const { smelt } = await import("../actions/cooking");
+  const smeltIt = (): Promise<ActionResult<number>> => smelt("raw_iron", carriedOf(["raw_iron"]), Math.min(short(), carriedOf(["raw_iron"])));
+  const near = await toNearestFurnace();
+  if (!near) await enterShelter();
+  let smelted = await smeltIt();
+  if (!smelted.ok && smelted.reason === "missing_items" && near) {
+    await enterShelter(); // a furnace, and coal in its chests
+    smelted = await smeltIt();
+  }
+  if (!smelted.ok) return smelted;
+  return short() === 0 ? ok() : fail("partial", `${owned(["iron_ingot"])} of ${total} iron ingots so far`, "iron_ingot");
 }
 
 // Its mine's chests this near are gone to before the ones at home
