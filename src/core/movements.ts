@@ -507,7 +507,9 @@ export function safeMovements(bot: Bot): pf.Movements {
   // leaf, can never get there and stands in the doorway until "stuck"
   for (const id of doorIds) moves.openable.add(id);
   for (const block of bot.registry.blocksArray) {
-    if (!isNatural(block.name)) moves.blocksCantBreak.add(block.id);
+    // (bamboo can shut it in on every side: the rule for walks up on the
+    // ground, core/overGround, says when it may go, in a hole or cut off)
+    if (!isNatural(block.name) && block.name !== "bamboo") moves.blocksCantBreak.add(block.id);
   }
   moves.canDig = true; // natural terrain only (see above)
   // Never through a sweet berry bush (they hurt: 7 health on one walk, then
