@@ -17,7 +17,7 @@ import { isOwnScaffold, ownScaffolds } from "../core/scaffold";
 import { openSky } from "../core/underRock";
 import { currentDimension } from "../actions/perception";
 import { pickupNearbyItems } from "../actions/pickup";
-import { takeDownScaffolding } from "../actions/scaffolding";
+import { onACliff, takeDownScaffolding } from "../actions/scaffolding";
 import { getPlaces } from "../managers/persistenceManager";
 import { shelter } from "../skills/capabilities";
 import { clearAt } from "./construct";
@@ -88,7 +88,7 @@ function scaffoldsHome(): P3[] | null {
   const home = shelter();
   if (!home || currentDimension() !== "overworld" || !knownBlock(new Vec3(home.x, home.y, home.z))) return null;
   return ownScaffolds().filter(
-    (s) => Math.hypot(s.x - home.x, s.z - home.z) <= HOME_ROUND && s.y >= home.y - UNDER_HOME && !inOwnPassage(s) && !notNow.has(key(s)) && knownBlock(new Vec3(s.x, s.y, s.z)) !== null
+    (s) => Math.hypot(s.x - home.x, s.z - home.z) <= HOME_ROUND && s.y >= home.y - UNDER_HOME && !inOwnPassage(s) && !notNow.has(key(s)) && knownBlock(new Vec3(s.x, s.y, s.z)) !== null && !onACliff(s)
   );
 }
 
