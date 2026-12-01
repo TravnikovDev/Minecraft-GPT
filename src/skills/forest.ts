@@ -11,6 +11,7 @@ import { breathe, findStates, statesOf } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
 import { workingTime } from "../core/daylight";
 import { overGround } from "../core/overGround";
+import { walkCost } from "../core/walkCost";
 import { wasStopped, type ActionResult } from "../core/result";
 import { longTripsWait } from "../actions/goToKnown";
 import { travelToResult } from "../actions/movement";
@@ -39,12 +40,20 @@ const FAILS = 3;
 
 const areaOf = (p: Spot): string => `${Math.floor(p.x / AREA)},${Math.floor(p.z / AREA)}`;
 
-/** The squares of land with enough logs, the most of them for the walk first. Pure. */
-export function areasWorthIt<T extends Spot>(logs: T[], from: Spot): T[][] {
+/** The squares of land with enough logs, the most of them for the walk first (see core/walkCost). Pure. */
+export function areasWorthIt<T extends Spot & { y: number }>(logs: T[], from: Spot & { y: number }): T[][] {
   const areas = new Map<string, T[]>();
-  for (const p of logs) areas.set(areaOf(p), [...(areas.get(areaOf(p)) ?? []), p]);
-  const worth = (area: T[]): number => area.length / (Math.hypot(area[0]!.x - from.x, area[0]!.z - from.z) + AREA_COST);
-  return [...areas.values()].filter((a) => a.length >= WORTH_A_WALK).sort((a, b) => worth(b) - worth(a));
+  for (const p of logs) {
+    const area = areas.get(areaOf(p));
+    if (area) area.push(p);
+    else areas.set(areaOf(p), [p]);
+  }
+  const worth = new Map<T[], number>();
+  for (const area of areas.values()) {
+    if (area.length < WORTH_A_WALK) continue;
+    worth.set(area, area.length / (area.reduce((least, p) => Math.min(least, walkCost(from, p)), Infinity) + AREA_COST));
+  }
+  return [...worth].sort((a, b) => b[1] - a[1]).map(([area]) => area);
 }
 
 /**
@@ -52,9 +61,9 @@ export function areasWorthIt<T extends Spot>(logs: T[], from: Spot): T[][] {
  * once it stands by some it hasn't been to, "none" with nowhere left to look
  * (or no more walking now), null when it isn't to set off at all (no home
  * yet, hurt, hungry, or attacked that night). `names`: the logs it wants;
- * `mayCut`: a log of a tree it may cut.
+ * `mayCut`: a log of a tree it may cut. `onlyInView`: just the land it sees.
  */
-export function treeSearch(names: string[], mayCut: (log: Block) => boolean): () => Promise<"there" | "none" | null> {
+export function treeSearch(names: string[], mayCut: (log: Block) => boolean): (onlyInView?: boolean) => Promise<"there" | "none" | null> {
   const been = new Set<string>();
   let stops: Spot[] | null = null;
   let fails = 0;
@@ -75,7 +84,7 @@ export function treeSearch(names: string[], mayCut: (log: Block) => boolean): ()
     return null;
   };
 
-  return async () => {
+  return async (onlyInView = false) => {
     const home = shelter();
     if (!home || dimensionNow() !== "overworld" || !fit()) return null;
     const last = getMemory().forest;
@@ -94,6 +103,7 @@ export function treeSearch(names: string[], mayCut: (log: Block) => boolean): ()
         fails++;
         continue;
       }
+      if (onlyInView) break;
       let stop = stops.shift();
       while (stop && groundAt(stop.x, stop.z) === "water") stop = stops.shift();
       if (!stop || !fit()) break;

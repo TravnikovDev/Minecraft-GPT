@@ -1,7 +1,7 @@
 import { bot } from "../core/body";
 import { Vec3 } from "vec3";
 import { catalog } from "../core/catalog";
-import { breathe } from "../core/chunks";
+import { breathe, findStates, statesOf } from "../core/chunks";
 import { overGround } from "../core/overGround";
 import { breakBlockAt } from "./blockBreaking";
 import { pickupNearbyItems } from "./pickup";
@@ -10,6 +10,7 @@ import { goToPosition, moveAway } from "../actions/movement";
 import { isCommandCancelled, reportProgress } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
 import { underRock } from "../core/underRock";
+import { walkCost } from "../core/walkCost";
 import { currentDimension, recordSighting } from "./perception";
 import { findTrunk, firstDayUnderway, isNaturalTree, pickUpSaplings } from "./forestry";
 import { Bucket, currentTask } from "../core/arbiter";
@@ -26,6 +27,8 @@ const LEAST_LOGS = 24;
 // Told to look this far or more, it goes further when there's no tree; told
 // to look less far, there's none to be had
 const FAR_LOOK = 64;
+// This far from where it last looked for logs, it looks again
+const LOOK_AGAIN = 16;
 // A tree with fewer logs is a bush: cut only with no other tree near (one
 // after another, with a log each, they led it up a mountain past whole trees)
 const A_TREE = 3;
@@ -86,7 +89,32 @@ export async function gatherWood(
     const mayCut = (block: Block): boolean =>
       !unreachable.has(block.position.toString()) && (wetOk || !wet.has(block.position.toString())) && (bushesOk || !bushes.has(block.position.toString())) && !forbiddenAt(block.position) && tree(block);
     const { treeSearch } = await import("../skills/forest");
-    const further = treeSearch(Object.keys(bot.registry.blocksByName).filter(wanted), mayCut);
+    const names = Object.keys(bot.registry.blocksByName).filter(wanted);
+    const further = treeSearch(names, mayCut);
+    // Up or down so far that other trees in view come first
+    let steepOk = false;
+    let logs: Vec3[] = [];
+    let lookedFrom: Vec3 | null = null;
+    // The log of a tree it may cut that costs the least to walk to (core/walkCost)
+    const nextLog = async (): Promise<Block | null> => {
+      for (;;) {
+        const me = bot.entity.position.clone();
+        const fresh = lookedFrom === null || lookedFrom.distanceTo(me) > LOOK_AGAIN;
+        if (fresh) {
+          const found = await findStates(me, Math.ceil(maxDistance / 16), statesOf(names), () => !isCommandCancelled(), Math.floor(me.y - maxDistance), Math.ceil(me.y + maxDistance));
+          if (!found) return null;
+          logs = found.map((f) => f.at);
+          lookedFrom = me;
+        }
+        const near = logs.filter((p) => p.distanceTo(me) <= maxDistance).map((p) => ({ p, cost: walkCost(me, p) }));
+        for (const { p } of near.sort((a, b) => a.cost - b.cost)) {
+          const block = bot.blockAt(p);
+          if (block && wanted(block.name) && mayCut(block)) return block;
+        }
+        if (fresh || lookedFrom?.equals(me)) return null;
+        lookedFrom = null; // none of those: once more, from here
+      }
+    };
     console.log(`I currently have ${logsCount} logs.`);
 
     while (logsCount < targetLogs) {
@@ -113,11 +141,10 @@ export async function gatherWood(
       // (it may look many times in a row, past one tree after another)
       await breathe();
 
-      const woodBlock = bot.findBlock({
-        matching: (block) => wanted(block.name),
-        useExtraInfo: mayCut,
-        maxDistance,
-      });
+      const nearest = await nextLog();
+      if (isCommandCancelled()) continue;
+      const steep = nearest !== null && !steepOk && maxDistance >= FAR_LOOK && walkCost(bot.entity.position, nearest.position) > maxDistance;
+      const woodBlock = steep ? null : nearest;
 
       if (woodBlock) recordSighting(woodBlock.name, woodBlock.position);
       if (!woodBlock && bushes.size > 0 && !bushesOk) {
@@ -130,11 +157,18 @@ export async function gatherWood(
         wetOk = true;
         continue;
       }
+      if (!woodBlock && steep) {
+        console.log(`Trees: the next is far up or down (${nearest?.position}); looking for others in view first.`);
+        if ((await further(true)) === "there") bushesOk = false;
+        else steepOk = true;
+        continue;
+      }
       if (!woodBlock) {
         console.log("No wood blocks found nearby.");
         const found = maxDistance >= FAR_LOOK ? await further() : "none";
         if (found === "there") {
           bushesOk = false; // other trees here: those first again
+          steepOk = false;
           continue;
         }
         // (nowhere left to look: wandering about won't find any either)
