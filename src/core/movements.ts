@@ -511,6 +511,9 @@ export function safeMovements(bot: Bot): pf.Movements {
     // ground, core/overGround, says when it may go, in a hole or cut off)
     if (!isNatural(block.name) && block.name !== "bamboo") moves.blocksCantBreak.add(block.id);
   }
+  // Never up on a stalk of bamboo: it's 3 pixels wide, and not in the middle
+  const bamboo = bot.registry.blocksByName["bamboo"]?.id;
+  if (bamboo !== undefined) moves.fences.add(bamboo);
   moves.canDig = true; // natural terrain only (see above)
   // Never through a sweet berry bush (they hurt: 7 health on one walk, then
   // a zombie finished it, fresh-world test); walking right next to one is
