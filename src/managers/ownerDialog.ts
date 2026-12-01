@@ -75,8 +75,11 @@ export function ownerDistance(): number | null {
 export function directionFromOwner(): string | null {
   const owner = ownerEntity();
   if (!owner || !bot.entity) return null;
-  const dx = bot.entity.position.x - owner.position.x;
-  const dz = bot.entity.position.z - owner.position.z;
+  return compass(bot.entity.position.x - owner.position.x, bot.entity.position.z - owner.position.z);
+}
+
+/** The compass direction of a way, e.g. "north-east" ("here" for none). Pure. */
+export function compass(dx: number, dz: number): string {
   // Minecraft: -z is north, +x is east
   const ns = Math.abs(dz) > Math.abs(dx) * 0.4 ? (dz < 0 ? "north" : "south") : "";
   const ew = Math.abs(dx) > Math.abs(dz) * 0.4 ? (dx > 0 ? "east" : "west") : "";
