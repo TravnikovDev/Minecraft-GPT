@@ -41,8 +41,13 @@ export const MINE_DEPTH = 20;
 let firstFloorAt = MINE_DEPTH;
 const BRANCH_EVERY = 3; // the old layout's main tunnel steps (older mines)
 export const ARM_LENGTH = 50; // each tunnel from a hub
-// Floors (owner: every 10 blocks down, not 20)
-export const LEVEL_STEP = 10; // stairs further down to the next floor
+// Blocks down from one floor to the next
+export const LEVEL_STEP = 15;
+// ... and in a mine from before, between the floors it had by then: where
+// every floor is goes by it, so those stay where they were dug
+const OLD_STEP = 10;
+// How many of this mine's flights are OLD_STEP ones, from the first floor down (its record's shortFlights)
+let shortFlights = 0;
 const CHUNK = 5; // dug at a time, then the ores it uncovered
 // Down to just over bedrock (owner: dig down until the rock that can't be
 // mined): no hub deeper than this, and never more than this many levels
@@ -276,15 +281,29 @@ export function floorName(level: number): string {
 // then go on down: these steps are flat
 export const FLAT_STEPS = 2;
 const STEPS_PER_FLOOR = LEVEL_STEP + FLAT_STEPS;
+const OLD_STEPS_PER_FLOOR = OLD_STEP + FLAT_STEPS;
 
-/** The stair step a hub sits on (the stairs' end at a floor): the first at the bottom of the stairs, each next floor LEVEL_STEP deeper. Pure. */
-export const hubStep = (level: number): number => firstFloorAt + level * STEPS_PER_FLOOR;
+/** The stair step a hub sits on (the stairs' end at a floor): the first at the bottom of the stairs, each next floor LEVEL_STEP deeper (OLD_STEP for its short flights). */
+export const hubStep = (level: number): number => firstFloorAt + Math.min(level, shortFlights) * OLD_STEPS_PER_FLOOR + Math.max(0, level - shortFlights) * STEPS_PER_FLOOR;
 
-/** True for a step that crosses a floor's room flat (the two after each hub). Pure. */
+/** True for a step that crosses a floor's room flat (the two after each hub). */
 export function isFlatStep(i: number): boolean {
   if (i <= firstFloorAt) return false;
-  const past = (i - firstFloorAt) % STEPS_PER_FLOOR;
-  return past >= 1 && past <= FLAT_STEPS;
+  const past = i - firstFloorAt;
+  const short = shortFlights * OLD_STEPS_PER_FLOOR;
+  const on = past < short ? past % OLD_STEPS_PER_FLOOR : (past - short) % STEPS_PER_FLOOR;
+  return on >= 1 && on <= FLAT_STEPS;
+}
+
+/** Runs `fn` (which waits for nothing) with that many short flights: for a mine as it would be. */
+function withShortFlights<T>(n: number, fn: () => T): T {
+  const now = shortFlights;
+  shortFlights = n;
+  try {
+    return fn();
+  } finally {
+    shortFlights = now;
+  }
 }
 
 // The stairs' open cells above each step: the step and 3 more, 4 high (owner:
@@ -317,7 +336,7 @@ const stairsToFirstFloor = (): number => firstFloorAt + 1;
 // Stairs blocked (water, lava) this deep or deeper: the mine just ends there
 const SHALLOWEST_MINE = 3;
 
-export type MineRecord = { start: Pos; direction: DirectionType; stairs: number; branches: number; bottom: Vec3 | null; level: number; arms: Arms; deepest: boolean; turns: Turn[]; tried: Record<string, DirectionType[]>; seals: Pos[]; exhausted: boolean; sidesDone: number; roomsDone: number; sideFrom: number; cavePlugs: Pos[]; floorsDug: FloorsDug; floorArms: Record<string, Arms>; pokesDug?: PokesDug; repairs: Pos[]; blocksShort: number };
+export type MineRecord = { start: Pos; direction: DirectionType; stairs: number; branches: number; bottom: Vec3 | null; level: number; arms: Arms; deepest: boolean; turns: Turn[]; tried: Record<string, DirectionType[]>; seals: Pos[]; exhausted: boolean; sidesDone: number; roomsDone: number; sideFrom: number; cavePlugs: Pos[]; floorsDug: FloorsDug; floorArms: Record<string, Arms>; pokesDug?: PokesDug; repairs: Pos[]; blocksShort: number; shortFlights: number };
 
 /** How far each sleeve of a floor was dug, by floor (its level). */
 export type FloorsDug = Record<string, Record<ArmName, number>>;
@@ -1064,12 +1083,15 @@ export function mineRecord(): MineRecord | null {
   const mine = getPlaces("mine").find((m) => m.name === MINE_NAME && m.dimension === dim);
   if (!mine) {
     firstFloorAt = MINE_DEPTH;
+    shortFlights = 0;
     return null;
   }
-  const d = (mine.details ?? {}) as { direction?: DirectionType; stairs?: number; depth?: number; branches?: number; endsAt?: Pos; done?: boolean; level?: number; arms?: Arms; deepest?: boolean; turns?: Turn[]; tried?: Record<string, DirectionType[]>; seals?: Pos[]; cavePlugs?: Pos[]; exhausted?: boolean; sidesDone?: number; roomsDone?: number; sideFrom?: number; floorsDug?: FloorsDug; floorArms?: Record<string, Arms>; pokesDug?: PokesDug; repairs?: Pos[]; blocksShort?: number };
+  const d = (mine.details ?? {}) as { direction?: DirectionType; stairs?: number; depth?: number; branches?: number; endsAt?: Pos; done?: boolean; level?: number; arms?: Arms; deepest?: boolean; turns?: Turn[]; tried?: Record<string, DirectionType[]>; seals?: Pos[]; cavePlugs?: Pos[]; exhausted?: boolean; sidesDone?: number; roomsDone?: number; sideFrom?: number; floorsDug?: FloorsDug; floorArms?: Record<string, Arms>; pokesDug?: PokesDug; repairs?: Pos[]; blocksShort?: number; shortFlights?: number };
   if (!d.direction) return null;
   // Its first floor where it was dug (10 before the owner's 20)
   firstFloorAt = d.depth ?? MINE_DEPTH;
+  // Its floors too: all those in a record from before this was kept
+  shortFlights = d.shortFlights ?? d.level ?? 0;
   // Older records (one dig of steps 0..10, saved when done) are finished
   const stairs = d.stairs ?? (d.depth === 10 ? 11 : 0);
   let done = d.done ?? stairs >= stairsToFirstFloor();
@@ -1103,6 +1125,7 @@ export function mineRecord(): MineRecord | null {
     // The first floor with its room beside the stairs (owner, later): the
     // floors already dug keep the room round the stairs
     sideFrom: d.sideFrom ?? (d.roomsDone ?? -1) + 1,
+    shortFlights,
   };
 }
 
@@ -1231,7 +1254,7 @@ let stairCells: { of: string; cells: { keep: Vec3[]; walk: Vec3[] } } | null = n
 
 /** The stairs' protected cells (floors, roofs, side walls but the hubs') and walking cells (each step's open space). */
 export function mineStairCells(start: Pos, dir: DirectionType, stairs: number, level: number, turns: Turn[] = [], sideFrom = 0): { keep: Vec3[]; walk: Vec3[] } {
-  const of = JSON.stringify([start.x, start.y, start.z, dir, stairs, level, turns, sideFrom, firstFloorAt]);
+  const of = JSON.stringify([start.x, start.y, start.z, dir, stairs, level, turns, sideFrom, firstFloorAt, shortFlights]);
   if (stairCells?.of !== of) stairCells = { of, cells: stairCellsOf(start, dir, stairs, level, turns, sideFrom) };
   return { keep: [...stairCells.cells.keep], walk: [...stairCells.cells.walk] };
 }
@@ -3528,7 +3551,7 @@ export function armsAt(rec: MineRecord, level: number): Arms {
   return { forward: arm(dug.forward), right: arm(dug.right), left: arm(dug.left), back: arm(dug.back) };
 }
 
-async function saveMine(start: Pos, direction: DirectionType, stairs: number, branches: number, bottom: Vec3 | null, levels?: { level: number; arms: Arms; deepest: boolean; turns?: Turn[]; tried?: Record<string, DirectionType[]>; seals?: Pos[]; cavePlugs?: Pos[]; exhausted?: boolean; sidesDone?: number; roomsDone?: number; floorsDug?: FloorsDug; floorArms?: Record<string, Arms>; pokesDug?: PokesDug; repairs?: Pos[]; blocksShort?: number }): Promise<void> {
+async function saveMine(start: Pos, direction: DirectionType, stairs: number, branches: number, bottom: Vec3 | null, levels?: { level: number; arms: Arms; deepest: boolean; turns?: Turn[]; tried?: Record<string, DirectionType[]>; seals?: Pos[]; cavePlugs?: Pos[]; exhausted?: boolean; sidesDone?: number; roomsDone?: number; floorsDug?: FloorsDug; floorArms?: Record<string, Arms>; pokesDug?: PokesDug; repairs?: Pos[]; blocksShort?: number; shortFlights?: number }): Promise<void> {
   const endsAt = bottom ?? mineBottom(start, direction);
   const rec0 = mineRecord();
   const keep = {
@@ -3548,7 +3571,9 @@ async function saveMine(start: Pos, direction: DirectionType, stairs: number, br
     pokesDug: pokesDownTo(levels?.pokesDug ?? rec0?.pokesDug ?? {}, levels?.level ?? rec0?.level ?? 0),
     repairs: levels?.repairs ?? rec0?.repairs ?? [],
     blocksShort: levels?.blocksShort ?? rec0?.blocksShort ?? 0,
+    shortFlights: levels?.shortFlights ?? rec0?.shortFlights ?? 0,
   };
+  shortFlights = keep.shortFlights; // where its floors are goes by it, just below too
   await addPlace({
     kind: "mine",
     name: MINE_NAME,
@@ -4933,6 +4958,7 @@ export function withoutWay(rec: MineRecord, level: number, way: DirectionType): 
     tried: { ...upTo(rec.tried, h), [String(h)]: [...new Set([...(rec.tried[String(h)] ?? []), way])] },
     floorArms: upTo(rec.floorArms, level - 1),
     roomsDone: Math.min(rec.roomsDone, level),
+    shortFlights: Math.min(rec.shortFlights, level), // a new flight from here is a full one
     cavePlugs: rec.cavePlugs.filter((p) => p.y >= floorY),
     repairs: rec.repairs.filter((p) => p.y >= floorY),
   };
@@ -4971,7 +4997,8 @@ export function flightMeets(cells: Vec3[], own: Set<string>, nameAt: (p: Pos) =>
 
 /** The live look along a planned flight (from its floor, so it's all loaded). */
 function lookAlong(rec: MineRecord, level: number, way: DirectionType, from?: number): ReturnType<typeof flightMeets> {
-  return flightMeets(flightCells(rec, level, way, from), ownCellsForRooms(rec), (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null);
+  // (`rec` may be its mine as it would be, with its floors under this one given up)
+  return withShortFlights(rec.shortFlights, () => flightMeets(flightCells(rec, level, way, from), ownCellsForRooms(rec), (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null));
 }
 
 /** "forward", "right", "left" or "back" for a way from a floor, as its stairs came in. */
