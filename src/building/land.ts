@@ -130,6 +130,31 @@ const SOME = 16;
 export type Land = { tops: Map<string, Top>; found: Map<string, number> };
 const columnKey = (x: number, z: number): string => `${x},${z}`;
 
+// No ground is taken this near a drop deeper than this: on a cliff it ends
+// up on its edge, what it digs falls down there, and so does the bot
+const OFF_A_CLIFF = 2;
+const DEEP = 5;
+
+/**
+ * True for the top of a column by a cliff: less than OFF_A_CLIFF columns off
+ * it's open for more than DEEP blocks down (water is no drop; what isn't
+ * known is one). `top`: the ground there, when it's known already.
+ */
+export function byACliff(x: number, z: number, y: number, top: (x: number, z: number) => Top | undefined): boolean {
+  const open = (at: Vec3): boolean => {
+    const b = knownBlock(at);
+    return !b || (b.boundingBox !== "block" && !/^(water|bubble_column)$/.test(b.name));
+  };
+  for (let dx = -OFF_A_CLIFF; dx <= OFF_A_CLIFF; dx++)
+    for (let dz = -OFF_A_CLIFF; dz <= OFF_A_CLIFF; dz++) {
+      if ((dx === 0 && dz === 0) || (top(x + dx, z + dz)?.y ?? -Infinity) >= y - DEEP) continue;
+      let down = 0;
+      while (down <= DEEP && open(new Vec3(x + dx, y - down, z + dz))) down++;
+      if (down > DEEP) return true;
+    }
+  return false;
+}
+
 /** Looks over the land round a place: the top of each column, and how much of what a house could use is quickly had (no more than it would collect). */
 export async function lookRound(centre: P3, goOn: () => boolean = () => !isCommandCancelled()): Promise<Land | null> {
   const tops = new Map<string, Top>();
@@ -141,11 +166,21 @@ export async function lookRound(centre: P3, goOn: () => boolean = () => !isComma
       const t = topAt(x, z, centre.y);
       if (!t) continue;
       tops.set(columnKey(x, z), t);
-      if (keptLand({ x, y: t.y, z })) continue;
+    }
+    if (!goOn()) return null;
+    await breathe();
+  }
+  const topOf = (x: number, z: number): Top | undefined => tops.get(columnKey(x, z));
+  for (let x = centre.x - LAND; x <= centre.x + LAND; x++) {
+    for (let z = centre.z - LAND; z <= centre.z + LAND; z++) {
+      const t = topOf(x, z);
+      if (!t || keptLand({ x, y: t.y, z })) continue;
+      const has: string[] = [];
       for (let d = 0; d <= UNDER; d++) {
         const name = d === 0 ? t.name : (knownBlock(new Vec3(x, t.y - d, z))?.name ?? "");
-        if (name && isNatural(name) && !PLAIN.test(gives(name))) tally(gives(name));
+        if (name && isNatural(name) && !PLAIN.test(gives(name))) has.push(gives(name));
       }
+      if (has.length > 0 && !byACliff(x, z, t.y, topOf)) has.forEach(tally);
     }
     if (!goOn()) return null;
     await breathe();
@@ -243,7 +278,8 @@ export async function takeGround(item: string, short: () => number, centre: P3, 
     const k = columnKey(x, z);
     let is = free.get(k);
     if (is === undefined) free.set(k, (is = !keptLand({ x, y: t.y, z })));
-    return is;
+    // (how far down it goes beside it changes as it digs)
+    return is && !byACliff(x, z, t.y, topOf);
   };
   // How far under the top of a column there's some of it (0: that's it)
   const depth = new Map<string, { y: number; d: number | null }>();
