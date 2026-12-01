@@ -10,8 +10,8 @@ import type { Milestone } from "../milestones";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { bot } from "../../core/body";
 import { eyesNeeded } from "./geometry";
-import { portalWaits } from "./obsidianTrip";
-import { count, dimensionNow, endgame, goToDimension, type Endgame } from "./state";
+// import { portalWaits } from "./obsidianTrip"; // (for the goals that are off below)
+import { count, /* dimensionNow, */ endgame, goToDimension, type Endgame } from "./state";
 
 /**
  * Eyes of ender it still needs in all: none once the End portal is open (or
@@ -49,7 +49,7 @@ export const archeryDone = (bows: number, arrows: number, dimension: string, dra
 export const nextArrowBatch = (have: number): number => Math.min(ARROWS_WANTED, have + ARROWS_A_BATCH);
 
 /** The bow (string from spiders, sticks) and its arrows (flint, sticks, feathers from chickens), made in the overworld. */
-async function makeBowAndArrows(): Promise<ActionResult> {
+export async function makeBowAndArrows(): Promise<ActionResult> {
   const back = await goToDimension("overworld");
   if (!back.ok) return back;
   const { acquire } = await import("../acquire");
@@ -92,138 +92,140 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     done: () => owns("flint_and_steel") || Boolean(endgame().overworldPortal),
     achieve: () => acquireOne("flint_and_steel"),
   },
-  {
-    id: "nether_portal",
-    title: "a Nether portal",
-    tier: 4,
-    dimension: "any",
-    requires: ["diamond_pickaxe", "bucket", "flint_and_steel"],
-    done: () => Boolean(endgame().overworldPortal),
-    waits: () => portalWaits(),
-    achieve: async () => (await import("./portal")).buildNetherPortal(),
-  },
-  {
-    id: "nether",
-    title: "a trip to the Nether",
-    tier: 4,
-    dimension: "any",
-    // Blazes and piglins hit hard: the diamond sword and chestplate first
-    requires: ["nether_portal", "shield", "diamond_sword", "diamond_chestplate"],
-    done: () => Boolean(endgame().netherVisited),
-    achieve: () => goToDimension("the_nether"),
-  },
-  {
-    id: "fortress",
-    title: "a Nether fortress",
-    tier: 4,
-    dimension: "any",
-    requires: ["nether"],
-    done: () => Boolean(endgame().fortress),
-    achieve: async () => (await import("./nether")).findFortress(),
-  },
-  {
-    id: "blaze_rods",
-    title: "blaze rods",
-    tier: 4,
-    dimension: "any",
-    requires: ["fortress"],
-    done: () => count("blaze_rod") * 2 + count("blaze_powder") + count("ender_eye") >= eyesWanted(),
-    achieve: async () => (await import("./nether")).getBlazeRods(rodsWanted(count("ender_eye"), count("blaze_powder"), eyesWanted())),
-  },
-  {
-    id: "ender_pearls",
-    title: "ender pearls",
-    tier: 4,
-    dimension: "any",
-    requires: ["nether"],
-    done: () => count("ender_pearl") + count("ender_eye") >= eyesWanted(),
-    achieve: async () => (await import("./pearls")).getEnderPearls(eyesWanted()),
-  },
-  {
-    // First of the End's work: made at home, before the long walk to the stronghold
-    id: "bow_and_arrows",
-    title: "a bow and arrows",
-    tier: 5,
-    dimension: "any",
-    done: () => archeryDone(owns("bow") ? 1 : 0, count("arrow"), dimensionNow(), Boolean(endgame().dragonDefeated)),
-    achieve: makeBowAndArrows,
-  },
-  {
-    id: "ender_eyes",
-    title: "eyes of ender",
-    tier: 5,
-    dimension: "any",
-    requires: ["blaze_rods", "ender_pearls"],
-    done: () => count("ender_eye") >= eyesWanted(),
-    achieve: async () => {
-      const back = await goToDimension("overworld");
-      if (!back.ok) return back;
-      return (await import("./pearls")).craftEyes(eyesWanted());
-    },
-  },
-  {
-    id: "stronghold",
-    title: "the stronghold",
-    tier: 5,
-    dimension: "any",
-    requires: ["ender_eyes"],
-    done: () => Boolean(endgame().endPortal),
-    achieve: async () => {
-      const s = await import("./stronghold");
-      const located = await s.locateStronghold();
-      return located.ok ? s.findPortalRoom() : located;
-    },
-  },
-  {
-    id: "end_portal",
-    title: "the End portal",
-    tier: 5,
-    dimension: "any",
-    requires: ["stronghold"],
-    done: () => endPortalDone(),
-    achieve: async () => {
-      const s = await import("./stronghold");
-      if (!s.endPortalOpen()) return s.lightEndPortal();
-      await s.noteEndPortalOpen(); // open already when it got here
-      return ok();
-    },
-  },
-  {
-    id: "the_end",
-    title: "a trip to the End",
-    tier: 5,
-    dimension: "any",
-    // The dragon and the endermen: full diamond armour first, and the bow for the crystals
-    requires: ["end_portal", "diamond_armor", "bow_and_arrows"],
-    done: () => Boolean(endgame().endVisited),
-    achieve: async () => (await import("./stronghold")).enterEnd(),
-  },
-  {
-    id: "dragon",
-    title: "the dragon",
-    tier: 5,
-    dimension: "any",
-    requires: ["the_end"],
-    done: () => Boolean(endgame().dragonDefeated),
-    achieve: async () => {
-      if (dimensionNow() !== "the_end") {
-        // Back through the stronghold (it died in the End, or went home)
-        const went = await (await import("./stronghold")).enterEnd();
-        if (!went.ok) return went;
-      }
-      return (await import("./dragon")).fightDragon();
-    },
-  },
-  {
-    id: "home_again",
-    title: "home from the End",
-    tier: 5,
-    dimension: "any",
-    requires: ["dragon"],
-    // Out through the exit portal (the credits are skipped), home again
-    done: () => Boolean(endgame().cameHome) || (Boolean(endgame().dragonDefeated) && dimensionNow() !== "the_end"),
-    achieve: async () => (await import("./dragon")).leaveEnd(),
-  },
+  // Off for now, till what comes before them works well: the Nether portal
+  // (its obsidian is what the trips to the ruined portals are for) and all after it
+  // {
+  //   id: "nether_portal",
+  //   title: "a Nether portal",
+  //   tier: 4,
+  //   dimension: "any",
+  //   requires: ["diamond_pickaxe", "bucket", "flint_and_steel"],
+  //   done: () => Boolean(endgame().overworldPortal),
+  //   waits: () => portalWaits(),
+  //   achieve: async () => (await import("./portal")).buildNetherPortal(),
+  // },
+  // {
+  //   id: "nether",
+  //   title: "a trip to the Nether",
+  //   tier: 4,
+  //   dimension: "any",
+  //   // Blazes and piglins hit hard: the diamond sword and chestplate first
+  //   requires: ["nether_portal", "shield", "diamond_sword", "diamond_chestplate"],
+  //   done: () => Boolean(endgame().netherVisited),
+  //   achieve: () => goToDimension("the_nether"),
+  // },
+  // {
+  //   id: "fortress",
+  //   title: "a Nether fortress",
+  //   tier: 4,
+  //   dimension: "any",
+  //   requires: ["nether"],
+  //   done: () => Boolean(endgame().fortress),
+  //   achieve: async () => (await import("./nether")).findFortress(),
+  // },
+  // {
+  //   id: "blaze_rods",
+  //   title: "blaze rods",
+  //   tier: 4,
+  //   dimension: "any",
+  //   requires: ["fortress"],
+  //   done: () => count("blaze_rod") * 2 + count("blaze_powder") + count("ender_eye") >= eyesWanted(),
+  //   achieve: async () => (await import("./nether")).getBlazeRods(rodsWanted(count("ender_eye"), count("blaze_powder"), eyesWanted())),
+  // },
+  // {
+  //   id: "ender_pearls",
+  //   title: "ender pearls",
+  //   tier: 4,
+  //   dimension: "any",
+  //   requires: ["nether"],
+  //   done: () => count("ender_pearl") + count("ender_eye") >= eyesWanted(),
+  //   achieve: async () => (await import("./pearls")).getEnderPearls(eyesWanted()),
+  // },
+  // {
+  //   // First of the End's work: made at home, before the long walk to the stronghold
+  //   id: "bow_and_arrows",
+  //   title: "a bow and arrows",
+  //   tier: 5,
+  //   dimension: "any",
+  //   done: () => archeryDone(owns("bow") ? 1 : 0, count("arrow"), dimensionNow(), Boolean(endgame().dragonDefeated)),
+  //   achieve: makeBowAndArrows,
+  // },
+  // {
+  //   id: "ender_eyes",
+  //   title: "eyes of ender",
+  //   tier: 5,
+  //   dimension: "any",
+  //   requires: ["blaze_rods", "ender_pearls"],
+  //   done: () => count("ender_eye") >= eyesWanted(),
+  //   achieve: async () => {
+  //     const back = await goToDimension("overworld");
+  //     if (!back.ok) return back;
+  //     return (await import("./pearls")).craftEyes(eyesWanted());
+  //   },
+  // },
+  // {
+  //   id: "stronghold",
+  //   title: "the stronghold",
+  //   tier: 5,
+  //   dimension: "any",
+  //   requires: ["ender_eyes"],
+  //   done: () => Boolean(endgame().endPortal),
+  //   achieve: async () => {
+  //     const s = await import("./stronghold");
+  //     const located = await s.locateStronghold();
+  //     return located.ok ? s.findPortalRoom() : located;
+  //   },
+  // },
+  // {
+  //   id: "end_portal",
+  //   title: "the End portal",
+  //   tier: 5,
+  //   dimension: "any",
+  //   requires: ["stronghold"],
+  //   done: () => endPortalDone(),
+  //   achieve: async () => {
+  //     const s = await import("./stronghold");
+  //     if (!s.endPortalOpen()) return s.lightEndPortal();
+  //     await s.noteEndPortalOpen(); // open already when it got here
+  //     return ok();
+  //   },
+  // },
+  // {
+  //   id: "the_end",
+  //   title: "a trip to the End",
+  //   tier: 5,
+  //   dimension: "any",
+  //   // The dragon and the endermen: full diamond armour first, and the bow for the crystals
+  //   requires: ["end_portal", "diamond_armor", "bow_and_arrows"],
+  //   done: () => Boolean(endgame().endVisited),
+  //   achieve: async () => (await import("./stronghold")).enterEnd(),
+  // },
+  // {
+  //   id: "dragon",
+  //   title: "the dragon",
+  //   tier: 5,
+  //   dimension: "any",
+  //   requires: ["the_end"],
+  //   done: () => Boolean(endgame().dragonDefeated),
+  //   achieve: async () => {
+  //     if (dimensionNow() !== "the_end") {
+  //       // Back through the stronghold (it died in the End, or went home)
+  //       const went = await (await import("./stronghold")).enterEnd();
+  //       if (!went.ok) return went;
+  //     }
+  //     return (await import("./dragon")).fightDragon();
+  //   },
+  // },
+  // {
+  //   id: "home_again",
+  //   title: "home from the End",
+  //   tier: 5,
+  //   dimension: "any",
+  //   requires: ["dragon"],
+  //   // Out through the exit portal (the credits are skipped), home again
+  //   done: () => Boolean(endgame().cameHome) || (Boolean(endgame().dragonDefeated) && dimensionNow() !== "the_end"),
+  //   achieve: async () => (await import("./dragon")).leaveEnd(),
+  // },
 ];
 
 /** Late-game milestones it may work on at night (in the Nether and the End there's no night; pearls and the bow's string are night hunts). */
