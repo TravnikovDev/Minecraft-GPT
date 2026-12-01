@@ -1,8 +1,7 @@
 // Path: src/skills/oreCaps.ts
-// Ores it stops mining once it owns plenty (owner, 2026-11-28: "make the bot
-// stop digging copper if it has more than 64"; 2026-11-28 later: "max 40
-// copper in chests, then stop"; later still: "lower copper gathering to 32"). Counted in raw ore, ingots and blocks (9
-// each), in its own chests and carried (what it carries goes in them).
+// Ores it stops mining once it owns plenty (how much is in core/limits).
+// Counted in raw ore, ingots and blocks (9 each), in its own chests and
+// carried (what it carries goes in them).
 
 import { bot } from "../core/body";
 import { STOP_COLLECTING } from "../core/limits";

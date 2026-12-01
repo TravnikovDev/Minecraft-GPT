@@ -48,7 +48,7 @@ export const KEEP = {
 /** How much is enough: with this much, it collects no more of it for itself. */
 export const STOP_COLLECTING = {
   /** By ore: what it has of it, raw, smelted (charcoal is coal too) and as blocks (9 each). */
-  ores: { copper: 32, coal: 1_000 } as Record<string, number>,
+  ores: { copper: 256, coal: 1_000 } as Record<string, number>,
   /** Ore on its trips outside only (iron has no limit). */
   oreTrips: { lapis: 64, redstone: 64 } as Record<string, number>,
   /** In its chests, all kinds of wood together. */

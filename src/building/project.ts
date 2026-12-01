@@ -308,7 +308,7 @@ async function aboutPlace(site: Site): Promise<{ brief: FurnishingBrief; wood: s
   const { supplies, far, wood } = suppliesNow(new Map([...land.found].filter(([item]) => usable(item))));
   const today = rawDays().find((d) => d.day === gameDay());
   const history = [...summaries().slice(-5).map((s) => `Day ${s.day}: ${s.text}`), ...(today ? [`Today: ${renderDay(today)}`] : [])];
-  return { brief: { biomes: biomesRound(site), supplies, farStock: far, blocks: fullBlocks(Object.keys(bot.registry.blocksByName)).join(", "), history }, wood };
+  return { brief: { version: bot.version, biomes: biomesRound(site), supplies, farStock: far, blocks: fullBlocks(Object.keys(bot.registry.blocksByName)).join(", "), history }, wood };
 }
 
 // The place it has picked for its next house, kept until that's begun

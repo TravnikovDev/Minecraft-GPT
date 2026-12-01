@@ -374,7 +374,7 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] With a lot of wood (64 planks' worth beyond its 20 logs, bag and chests): its furnaces burn planks (workshop, cooking, smelting ore), coal kept for torches
 - [ ] At night it works on (milestones, trees, chores); a mob hurts it: "Attacked at night (zombie): off to my shelter", the night routine, in its shelter till morning
 - [ ] A new field never on the way of its mine's stairs (34 ahead of the shelter's back door, 2 either side); walks never go over its bed
-- [ ] With 32 copper (raw, ingots, blocks; chests and bag): copper ore in sight and in its tunnels' walls is left
+- [ ] With 256 copper (raw, ingots, blocks; chests and bag): copper ore in sight and in its tunnels' walls is left
 - [ ] Taking down scaffolding: walks to it never place blocks; a pillar too tall to reach from the ground gets a column of its own beside it, then both come down on the way back (no loop)
 - [ ] Coal is needed (a plan's step, the milestone, torches, the shelter's stone, "go on a coal trip"): "Off to look for coal outside", round its home 96 blocks out, "Coal outside: N showing at ..." for each spot it goes to, all of a spot that can be reached is taken, and at least 64 if there's that much; its walks break no ground, dark caves are left alone
 - [ ] Too little coal outside: home, and "made N charcoal from logs" (32 at most in one go; logs from its chests first, its 20 kept); no second trip out that game day, and the next one goes round 192 blocks out; with no charcoal either, its mine; at night once attacked, no trip out
