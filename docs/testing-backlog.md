@@ -669,3 +669,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Water or lava ahead of a tunnel that it can't plug from where it stands: the tunnel ends there; it never goes off to another floor or out of its mine to get to its far side
 - [ ] A raw iron or raw copper block in the way of a tunnel is dug like the ore round it (no "something built")
 - [ ] With part of a tunnel shut off (water, its own block), it never leaves its mine to get to the other side: no walk up to another floor and back, no rock dug there. Where its own block holds water or lava back in a sleeve: "no pokeholes at ...", and it goes on with the next ones
+- [ ] In a wet dripstone cave: "Tunnel stopped: water in the pointed dripstone ...", and its tunnels stay dry; dry dripstone is dug as ever. Water that has come into a straight tunnel ends it, with no dirt put in its own way

@@ -8,7 +8,7 @@ import { Vec3 } from "vec3";
 import { chatter } from "../core/narrator";
 import { getItemCount } from "./inventory";
 import pf from "mineflayer-pathfinder";
-import { diggingOnly, isNatural, isProtected, isWoodenDoor, protectedBy } from "../core/movements";
+import { diggingOnly, inOwnPassage, isNatural, isProtected, isWoodenDoor, protectedBy } from "../core/movements";
 import { isOwnBlock } from "../core/scaffold";
 import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
@@ -193,6 +193,9 @@ async function wallIn(step: Vec3, keepClear: (p: Vec3) => boolean, direction: Di
   }
 }
 
+/** True for a block with water in it (dripstone in wet caves): that runs out into what's dug beside it, and broken it leaves a spring. */
+export const hasWaterIn = (b: { getProperties?: () => Record<string, unknown> } | null | undefined): boolean => b?.getProperties?.()["waterlogged"] === true;
+
 /**
  * Why a tunnel must stop before digging here, or null when it's fine: lava
  * or water in or next to the block (it would flood the tunnel; digging in
@@ -203,9 +206,11 @@ export function tunnelBlocked(pos: Vec3): string | null {
   const block = bot.blockAt(pos);
   if (!block) return `unloaded ground at ${pos}`;
   if (block.name === "lava" || block.name === "water") return `${block.name} at ${pos}`;
+  if (hasWaterIn(block)) return `water in the ${block.name.replace(/_/g, " ")} at ${pos}`;
   for (const side of SIDES) {
-    const liquid = bot.blockAt(pos.plus(side))?.name;
-    if (liquid === "lava" || liquid === "water") return `${liquid} next to ${pos}`;
+    const next = bot.blockAt(pos.plus(side));
+    if (next?.name === "lava" || next?.name === "water") return `${next.name} next to ${pos}`;
+    if (hasWaterIn(next)) return `water in the ${next!.name.replace(/_/g, " ")} next to ${pos}`;
   }
   const open = block.boundingBox === "empty";
   // Its shelter's walls and roof, its fields, its mine's stairs: never dug
@@ -239,13 +244,16 @@ async function rememberPlug(p: Vec3): Promise<void> {
 }
 
 // (its walks dig nothing meanwhile: no way round through the rock to the far side of the water)
-const plugLiquids = (pos: Vec3): Promise<boolean> => diggingOnly(() => false, () => plugLiquidsNow(pos));
+// (`own`: its own tunnel as far as it's dug. Water that's come in there isn't
+// plugged there, or it would shut itself off: the tunnel ends)
+const plugLiquids = (pos: Vec3, own: (p: Vec3) => boolean = () => false): Promise<boolean> => diggingOnly(() => false, () => plugLiquidsNow(pos, own));
 
-async function plugLiquidsNow(pos: Vec3): Promise<boolean> {
+async function plugLiquidsNow(pos: Vec3, own: (p: Vec3) => boolean): Promise<boolean> {
   const liquid = (p: Vec3): boolean => ["water", "lava"].includes(bot.blockAt(p)?.name ?? "");
   for (let pass = 0; pass < 3; pass++) {
     const cells = [pos, ...SIDES.map((s) => pos.plus(s))].filter(liquid);
     if (cells.length === 0) return true;
+    if (cells.some(own)) return false;
     const kind = bot.blockAt(cells[0]!)?.name ?? "water";
     for (const c of cells) {
       const filler = ["dirt", "coarse_dirt", "cobblestone", "cobbled_deepslate", "netherrack"].find((n) => getItemCount(n) > 0);
@@ -731,7 +739,7 @@ async function digColumns(direction: "north" | "south" | "east" | "west", length
           return false;
         }
         if (await intoWater(blockPos)) return false;
-        await plugLiquids(blockPos);
+        await plugLiquids(blockPos, (p) => inOwnPassage(p) || (keepClear(p) && (p.x - startPosition.x) * offsetX + (p.z - startPosition.z) * offsetZ < i));
         if (stopTunnelAt(blockPos)) return false;
         if (!(await digTunnelBlock(blockPos, broken))) return false;
 
