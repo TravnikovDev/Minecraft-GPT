@@ -647,3 +647,5 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Its boat with no land to get out on ahead: it rows back to where it set off
 - [ ] It dies far from its bed: nothing starts till the land round its bed is loaded. It takes a weapon, armour of each kind it had and food from its chests (within 96 blocks) and only then goes; with one of them missing it says which, stays home, and tries again 10 minutes later
 - [ ] After a death the new plan is made once it's back: neither the plan nor its chat says it has gear it doesn't carry or wear
+- [ ] In a river with banks too steep to climb, more than 10 blocks from the next place to get out: it goes there at once, and then on with what it was doing (no "no way anywhere")
+- [ ] The gear left for a trip: it says once what it's looking for, doesn't look for what it has something as good as, and cut off, goes on with the chests it hasn't looked in yet

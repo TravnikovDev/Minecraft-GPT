@@ -16,7 +16,7 @@ import { bot } from "./body";
 import { guarded } from "./guard";
 import { paceClicks } from "./pace";
 import { pathing, shieldInHand, tools } from "./plugins";
-import { adrift, inEmergency, MOST_WATER, nearestLand, swamTooFar } from "./water";
+import { adrift, inEmergency, inWater, MOST_WATER, nearestLand, swamTooFar } from "./water";
 import { landLoaded, waitForLand } from "./chunks";
 import { tooNear } from "./monuments";
 import { couldNotGetOff, isCutOff, offTheLedge, wayOffTo } from "./overGround";
@@ -440,22 +440,27 @@ function noteWalk(result: ActionResult): boolean {
 
 const TOO_MUCH_WATER = `that takes me through more than ${MOST_WATER} blocks of water without a boat`;
 
-/** Out in water it may not be in: to the nearest land, however far. */
-async function toLand(): Promise<void> {
+/** Out in water it may not be in, or can't get out of by the rule: to the nearest land, however far. True when it's there. */
+async function toLand(why = "too far out"): Promise<boolean> {
   const land = await nearestLand();
-  console.log(`In the water at ${bot.entity.position.floored()}, too far out: ${land ? `to land at ${land}` : "I see no land"}.`);
-  if (!land) return;
+  console.log(`In the water at ${bot.entity.position.floored()}, ${why}: ${land ? `to land at ${land}` : "I see no land"}.`);
+  if (!land) return false;
   const there = await inEmergency(() => goTo(new pf.goals.GoalNear(land.x, land.y, land.z, 1), { ashore: true }));
   if (!there.ok) console.log(`Couldn't get to land at ${land}: ${describeFailure(there)}.`);
+  return there.ok;
 }
 
 type GoOptions = { timeoutMs?: number; climbedDown?: boolean; thoughtLonger?: boolean; offLedge?: boolean; ashore?: boolean };
 export async function goTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult> {
   // From out in the water, to land first; a way on through it would go on and on
-  const lost = (): boolean => !options.ashore && !isAnyReflexActive() && !currentSignal()?.aborted && adrift();
-  if (lost()) await toLand();
+  const may = (): boolean => !options.ashore && !isAnyReflexActive() && !currentSignal()?.aborted;
+  if (may() && adrift()) await toLand();
   const result = await goThere(goal, options);
-  if (!result.ok && lost()) await toLand();
+  if (result.ok || !may()) return result;
+  if (adrift()) await toLand();
+  // In the water with no way on: its banks are too steep, or what it has swum
+  // already leaves too little for the way out. To land first, then once more
+  else if (result.reason === "unreachable" && bot.entity && typeof bot.blockAt === "function" && inWater() && (await toLand("with no way on")) && may()) return goThere(goal, options);
   return result;
 }
 

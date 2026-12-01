@@ -51,7 +51,8 @@ export const wetIn = (name: (x: number, y: number, z: number) => string | null):
   return here === null || isWater(here) || isWater(under);
 };
 const wetNow = wetIn(nameAt);
-const inWater = (): boolean => !bot.vehicle && isWater(nameAt(Math.floor(bot.entity.position.x), Math.floor(bot.entity.position.y), Math.floor(bot.entity.position.z)));
+/** True in the water, and not in a boat. */
+export const inWater = (): boolean => !bot.vehicle && isWater(nameAt(Math.floor(bot.entity.position.x), Math.floor(bot.entity.position.y), Math.floor(bot.entity.position.z)));
 
 /** Called a few times a second: how far it has swum. */
 export function noteWater(): void {
