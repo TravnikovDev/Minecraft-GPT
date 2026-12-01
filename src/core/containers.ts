@@ -162,10 +162,12 @@ export async function windowStep<T>(label: string, step: () => Promise<T>): Prom
   return guarded(label, step, { timeoutMs: TRANSFER_TIMEOUT_MS });
 }
 
-/** Closes any open window (never throws). */
+/** Closes any open window (never throws). By its own `close`, when it has one: that also takes down what a furnace's window listens with. */
 export function closeWindow(window: { id?: number } | null | undefined): void {
   try {
-    if (window) bot.closeWindow(window as never);
+    const close = (window as { close?: () => unknown } | null | undefined)?.close;
+    if (typeof close === "function") close();
+    else if (window) bot.closeWindow(window as never);
   } catch (error) {
     console.log(`Closing the window failed: ${(error as Error).message}`);
   }

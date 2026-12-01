@@ -1,6 +1,7 @@
 import { bot } from "../core/body";
 import { Vec3 } from "vec3";
 import { catalog } from "../core/catalog";
+import { breathe } from "../core/chunks";
 import { overGround } from "../core/overGround";
 import { breakBlockAt } from "./blockBreaking";
 import { pickupNearbyItems } from "./pickup";
@@ -25,6 +26,9 @@ const LEAST_LOGS = 24;
 // Told to look this far or more, it goes further when there's no tree; told
 // to look less far, there's none to be had
 const FAR_LOOK = 64;
+// A tree with fewer logs is a bush: cut only with no other tree near (one
+// after another, with a log each, they led it up a mountain past whole trees)
+const A_TREE = 3;
 // Rounds of a tree's logs that are still up
 const ROUNDS = 3;
 // How far under a half-cut top the ground is looked for
@@ -73,12 +77,14 @@ export async function gatherWood(
     // chop, 15 s a log): only once there's no other tree
     const wet = new Set<string>();
     let wetOk = false;
+    const bushes = new Set<string>();
+    let bushesOk = false;
     const tree = treeCheck();
     const wanted = (name: string): boolean => (only ? name === only : catalog().isTreeLog(name)); // nether stems too, never stripped logs in builds
     // Not one it couldn't reach, nor one in an area it must keep out of
     // Told to be a tree from here, before it walks to it
     const mayCut = (block: Block): boolean =>
-      !unreachable.has(block.position.toString()) && (wetOk || !wet.has(block.position.toString())) && !forbiddenAt(block.position) && tree(block);
+      !unreachable.has(block.position.toString()) && (wetOk || !wet.has(block.position.toString())) && (bushesOk || !bushes.has(block.position.toString())) && !forbiddenAt(block.position) && tree(block);
     const { treeSearch } = await import("../skills/forest");
     const further = treeSearch(Object.keys(bot.registry.blocksByName).filter(wanted), mayCut);
     console.log(`I currently have ${logsCount} logs.`);
@@ -104,6 +110,8 @@ export async function gatherWood(
       }
 
       console.log(`Looking for wood blocks nearby... (${logsCount}/${targetLogs})`);
+      // (it may look many times in a row, past one tree after another)
+      await breathe();
 
       const woodBlock = bot.findBlock({
         matching: (block) => wanted(block.name),
@@ -112,6 +120,11 @@ export async function gatherWood(
       });
 
       if (woodBlock) recordSighting(woodBlock.name, woodBlock.position);
+      if (!woodBlock && bushes.size > 0 && !bushesOk) {
+        console.log("Only bushes left near: cutting those.");
+        bushesOk = true;
+        continue;
+      }
       if (!woodBlock && wet.size > 0 && !wetOk) {
         console.log("Only trees in the water left near: chopping those.");
         wetOk = true;
@@ -120,7 +133,10 @@ export async function gatherWood(
       if (!woodBlock) {
         console.log("No wood blocks found nearby.");
         const found = maxDistance >= FAR_LOOK ? await further() : "none";
-        if (found === "there") continue;
+        if (found === "there") {
+          bushesOk = false; // other trees here: those first again
+          continue;
+        }
         // (nowhere left to look: wandering about won't find any either)
         failedAttempts = found === "none" ? MAX_FAILED_ATTEMPTS : failedAttempts + 1;
         if (found === "none") continue;
@@ -136,19 +152,24 @@ export async function gatherWood(
         for (const log of seen) unreachable.add(log.position.toString());
         continue;
       }
+      if (seen.length < A_TREE && !bushesOk) {
+        for (const log of seen) bushes.add(log.position.toString());
+        continue;
+      }
 
       // Dry ground beside the trunk to stand on: digging in water is 5 times slower
       // (a half-cut top: from the ground under it)
       const base = groundUnder(seen[0]?.position ?? woodBlock.position, (p: Vec3) => bot.blockAt(p));
-      const stand = dryStandSpot(base, bot.entity.position, (p: Vec3) => bot.blockAt(p));
-      if (!stand && !wetOk) {
+      const stands = dryStandSpots(base, (p: Vec3) => bot.blockAt(p));
+      if (stands.length === 0 && !wetOk) {
         for (const log of seen) wet.add(log.position.toString());
         console.log(`The ${woodBlock.name} tree at ${base} has only water beside it; another tree first.`);
         continue;
       }
       const destinationReached = await overGround(async () =>
-        stand
-          ? (await goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z))).ok
+        // (any of them: one may be shut in, by bamboo all round it)
+        stands.length > 0
+          ? (await goTo(new pf.goals.GoalCompositeAny(stands.map((s) => new pf.goals.GoalBlock(s.x, s.y, s.z))))).ok
           : await goToPosition(base.x, base.y, base.z, 2)
       );
 
@@ -393,12 +414,12 @@ function groundUnder(foot: Vec3, blockAt: (p: Vec3) => { boundingBox: string; na
 const WATERY = /^(water|bubble_column|seagrass|tall_seagrass|kelp|kelp_plant)$/;
 
 /**
- * Where to stand to cut a tree from the ground: a cell beside its trunk's
- * foot (within 2 across, a block up or down) with dry feet and head, solid
- * ground under it, nearest to `from`; null when every one is in water
- * (owner: it stood in the water to chop, 15 s a log). Pure over `blockAt`.
+ * Where to stand to cut a tree from the ground: the cells beside its trunk's
+ * foot (within 2 across, a block up or down) with dry feet and head, and
+ * solid ground under them; none when every one is in water (chopping from
+ * the water takes five times as long). Pure over `blockAt`.
  */
-export function dryStandSpot(base: { x: number; y: number; z: number }, from: { x: number; y: number; z: number }, blockAt: (p: Vec3) => { name: string; boundingBox: string; getProperties?: () => Record<string, unknown> } | null): Vec3 | null {
+export function dryStandSpots(base: { x: number; y: number; z: number }, blockAt: (p: Vec3) => { name: string; boundingBox: string; getProperties?: () => Record<string, unknown> } | null): Vec3[] {
   const dry = (b: { name: string; boundingBox: string; getProperties?: () => Record<string, unknown> } | null): boolean =>
     b !== null && b.boundingBox === "empty" && !WATERY.test(b.name) && b.getProperties?.()["waterlogged"] !== true;
   const spots: Vec3[] = [];
@@ -415,8 +436,7 @@ export function dryStandSpot(base: { x: number; y: number; z: number }, from: { 
       }
     }
   }
-  const d = (p: Vec3): number => Math.hypot(p.x - from.x, p.y - from.y, p.z - from.z);
-  return spots.sort((a, b) => d(a) - d(b))[0] ?? null;
+  return spots;
 }
 
 // Jungle trees taller than this (one trunk) are left standing (owner)
