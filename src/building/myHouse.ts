@@ -24,6 +24,13 @@ export const setBedCheck = (check: () => boolean): void => void (bedStands = che
  */
 export const bedToMoveTo = (): boolean => myHouse() === null && bedStands();
 
+// Set by building/project too: it knows the one being built as well
+let nearThem: (p: Pos, round: number) => boolean = () => false;
+export const setNearCheck = (check: (p: Pos, round: number) => boolean): void => void (nearThem = check);
+
+/** True in or by one of its houses (`round`: this near), built or being built. */
+export const nearMyHouses = (p: Pos, round: number): boolean => nearThem(p, round);
+
 /** True inside its house, the walls and the roof included. */
 export function inMyHouse(p: Pos): boolean {
   const home = myHouse();

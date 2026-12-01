@@ -11,6 +11,7 @@ import type { Block } from "prismarine-block";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { pathing } from "../core/plugins";
+import { GROWTH } from "../core/growth";
 import { diggingOnly, isNatural, protectCells } from "../core/movements";
 import { breakBlock, carried, equipItem, goTo, isReplaceable, knownBlock, placeBlockAt, putUp, putUpAt, useBlock } from "../core/primitives";
 import { fail, ok, wasStopped, type ActionResult } from "../core/result";
@@ -19,6 +20,7 @@ import { isCommandCancelled } from "../core/commandContext";
 import { pickupNearbyItems } from "../actions/pickup";
 import { takeDownScaffolding } from "../actions/scaffolding";
 import { cellOf, walkable, type House } from "./design";
+import { fillersFor, groundRound } from "./land";
 import { at, flowerOf, holds, isEntityPiece, isPiece, itemOf, key, kindOf, OFFSET, otherCell, waysToPlace, type P3, type Piece, type Side } from "./pieces";
 
 /** Where a house stands: its north-west corner, at the level of its floor. */
@@ -42,7 +44,7 @@ export function stateOf(piece: Piece, b: Pick<Block, "name"> & { props: Record<s
   // (the ground, or what it filled it up with)
   if (piece.ground && (isNatural(b.name) || FILLERS.includes(b.name)) && !PLANT.test(b.name)) return "clear";
   if (isAir(b) || PLANT.test(b.name) || /^(water|lava)$/.test(b.name)) return "open";
-  if (own || isNatural(b.name) || b.name === piece.block || (piece.block.startsWith("potted_") && b.name === "flower_pot")) return b.name === "flower_pot" ? "open" : "clear";
+  if (own || isNatural(b.name) || GROWTH.test(b.name) || b.name === piece.block || (piece.block.startsWith("potted_") && b.name === "flower_pot")) return b.name === "flower_pot" ? "open" : "clear";
   return "blocked";
 }
 
@@ -390,7 +392,8 @@ export const MAX_FILL = 4;
 /**
  * What's to be done to the ground for a house, all of it before its first
  * layer: everything over its floor emptied (top down, where its blocks go
- * too) and what's missing under it filled (bottom up). Pure over the blocks:
+ * too), the top of the ground taken where its floor goes, and what's
+ * missing under it filled (bottom up). Pure over the blocks:
  * `solid`, something to stand on; `clears`, something in the way that may go
  * (never what someone built, nor what's in of the house).
  */
@@ -400,12 +403,13 @@ export function groundWork(house: House, solid: (p: P3) => boolean, clears: (p: 
   for (let x = -MARGIN; x < house.width + MARGIN; x++)
     for (let z = -MARGIN; z < house.depth + MARGIN; z++) {
       const inside = x >= 0 && z >= 0 && x < house.width && z < house.depth;
-      for (let y = 1; y < (inside ? house.height : MARGIN_HEIGHT + 1); y++) {
+      const floor = inside && house.cells.has(key({ x, y: 0, z }));
+      for (let y = floor ? 0 : 1; y < (inside ? house.height : MARGIN_HEIGHT + 1); y++) {
         const p = { x, y, z };
         if (clears(p)) empty.push(p);
       }
       // Under its floor, and the floor itself where the ground is to stay
-      const top = inside && house.cells.has(key({ x, y: 0, z })) ? -1 : 0;
+      const top = floor ? -1 : 0;
       const column: P3[] = [];
       for (let y = top; y > top - MAX_FILL && !solid({ x, y, z }); y--) column.push({ x, y, z });
       fill.push(...column.reverse());
@@ -415,7 +419,9 @@ export function groundWork(house: House, solid: (p: P3) => boolean, clears: (p: 
   return { empty, fill };
 }
 
+// What's under a house, where nobody sees it
 const FILLERS = ["cobblestone", "cobbled_deepslate", "dirt"];
+const PICK_UP_EVERY = 24;
 
 /**
  * The ground work left (see groundWork); null when some of it is out of
@@ -440,7 +446,7 @@ export function groundLeft(site: Site, house: House, mending = false): { empty: 
       const b = look(p);
       if (b === null || isAir(b) || /^(water|lava)$/.test(b.name) || isThere(p, b.name)) return false;
       // (its scaffolding where a block goes comes out when that goes in)
-      return isOwnScaffold(worldOf(site, p)) ? !house.cells.has(key(p)) : PLANT.test(b.name) || isNatural(b.name);
+      return isOwnScaffold(worldOf(site, p)) ? !house.cells.has(key(p)) : PLANT.test(b.name) || GROWTH.test(b.name) || isNatural(b.name);
     }
   );
   if (unseen) return null;
@@ -471,13 +477,18 @@ export async function makeGround(site: Site, house: House, goOn: () => boolean, 
   for (const p of near(work.empty)) {
     if (!goOn()) return moved;
     await toLevel(site, house, worldOf(site, p));
-    if ((await clearAt(worldOf(site, p), site.y - LOWER)).ok) moved++;
+    // (all of it is kept, to build with)
+    if ((await clearAt(worldOf(site, p), site.y - LOWER)).ok && ++moved % PICK_UP_EVERY === 0) await pickupNearbyItems(bot, 8);
   }
+  if (moved > 0) await pickupNearbyItems(bot, 12);
   for (const p of near(work.fill)) {
     if (!goOn()) return moved;
     const target = worldOf(site, p);
-    // Soil where the ground shows (grass grows over it, and its garden on it)
-    const item = (p.y === 0 ? ["dirt", ...FILLERS] : FILLERS).find((n) => carried(n) > 0);
+    // Where it shows (round it, and in its garden), the ground there is round
+    // here; anything else only where there's none of that, or nobody sees it
+    const inside = p.x >= 0 && p.z >= 0 && p.x < house.width && p.z < house.depth;
+    const local = inside && p.y < 0 ? [] : fillersFor(groundRound({ x: target.x, y: site.y, z: target.z }));
+    const item = [...local, ...(local.length > 0 ? ["dirt"] : []), ...FILLERS].find((n) => carried(n) > 0);
     if (!item) return moved;
     const there = await within(target.y, target, target, [target]);
     if (there.ok && (await placeBlockAt(item, target)).ok) moved++;

@@ -4,14 +4,21 @@
 // skeletons and zombies hide by day; and they're wood). After its stone
 // tools, every natural tree within CLEAR_RADIUS of its shelter's entrance is
 // felled, whole trunk, bottom up. They aren't replanted there (that would
-// bring the shade back); saplings it picks up are planted elsewhere.
+// bring the shade back); saplings it picks up are planted elsewhere. What
+// else grows up there, whatever the biome (bamboo, cactus, giant mushrooms:
+// core/growth), goes with them, and low vines.
 
+import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
-import { rareNear, statesOf } from "../core/chunks";
+import { breathe, rareNear, statesOf } from "../core/chunks";
 import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
+import { comesDown, GROWTH, VINES } from "../core/growth";
+import { isProtected } from "../core/movements";
+import { breakBlock, goTo, knownBlock, withinReach } from "../core/primitives";
+import { wasStopped } from "../core/result";
 import { overGround } from "../core/overGround";
 import { chatter } from "../core/narrator";
 import { fail, ok, type ActionResult } from "../core/result";
@@ -20,6 +27,8 @@ import { findTrunk, isNaturalTree } from "../actions/forestry";
 import { goToPosition } from "../actions/movement";
 import { pickupNearbyItems } from "../actions/pickup";
 import { takeDownScaffolding } from "../actions/scaffolding";
+import { nearMyHouses } from "../building/myHouse";
+import { getMemory, getPlaces } from "../managers/persistenceManager";
 import { shelter } from "./capabilities";
 
 // How far round its shelter's entrance the trees are cleared
@@ -31,19 +40,108 @@ const TREES_PER_RUN = 25;
 // mine again and again)
 export const CLEARED_BELOW = 5;
 
-/** True when the trees round its home are cleared (a stray log or two don't count). */
-export const homeCleared = (): boolean => treesNearHome().length < CLEARED_BELOW;
+/** True when the trees and the other plants round its home are cleared (a stray one or two don't count). */
+export const homeCleared = (): boolean => treesNearHome().length < CLEARED_BELOW && growthLeft() < CLEARED_BELOW;
 
-/** The logs of trees still to clear round its home (a stray one or two don't count); null when it can't see it all from here. */
+// There can be a lot of it (bamboo), and it's asked about often: looked for
+// this often
+const LOOK_MS = 10_000;
+let looked = { at: 0, n: 0 };
+function growthLeft(): number {
+  if (Date.now() - looked.at > LOOK_MS) looked = { at: Date.now(), n: growthNearHome(false).length };
+  return looked.n;
+}
+
+/** The logs of trees, and the other plants, still to clear round its home (a stray one or two don't count); null when it can't see it all from here. */
 export function treeLogsLeft(): number | null {
   const c = homeCentre();
   if (!c || [-1, 1].some((x) => [-1, 1].some((z) => !bot.blockAt(c.offset(x * CLEAR_RADIUS, 0, z * CLEAR_RADIUS))))) return null;
-  const left = treesNearHome().length;
-  return left < CLEARED_BELOW ? 0 : left;
+  const counted = (n: number): number => (n < CLEARED_BELOW ? 0 : n);
+  return counted(treesNearHome().length) + counted(growthLeft());
+}
+
+// Vines this far over what they hang down to are in nobody's way
+const LOW_VINES = 2;
+// Off its fields, with their fence
+const OFF_FIELDS = 2;
+
+/**
+ * The plants to clear round its home besides the trees, each by its lowest
+ * block, the nearest to the bot first. Never in its fields, gardens and
+ * houses, nor what it planted. Vines (`vines`) go with the rest, but they're
+ * back in no time, so they're no reason to start.
+ */
+export function growthNearHome(vines = true): Vec3[] {
+  const centre = homeCentre();
+  if (!centre || !bot.entity) return [];
+  const nameAt = (p: Vec3): string => bot.blockAt(p)?.name ?? "";
+  const planted = new Set((getMemory().planted ?? []).map((p) => `${p.x},${p.z}`));
+  const fields = getPlaces("farm").map((f) => ({ x: f.x, z: f.z, far: Number(f.details?.["reserve"] ?? f.details?.["half"] ?? 4) + OFF_FIELDS }));
+  const kept = (p: Vec3): boolean =>
+    isProtected(p) || forbiddenAt(p) !== null || nearMyHouses(p, 0) || planted.has(`${p.x},${p.z}`) || fields.some((f) => Math.max(Math.abs(p.x - f.x), Math.abs(p.z - f.z)) <= f.far);
+  const low = (p: Vec3): boolean => [...Array(LOW_VINES + 1).keys()].some((d) => bot.blockAt(p.offset(0, -d - 1, 0))?.boundingBox === "block");
+  return rareNear(centre, CLEAR_RADIUS, statesOf(Object.keys(bot.registry.blocksByName).filter((n) => GROWTH.test(n) || (vines && VINES.test(n)))))
+    .filter((p) => {
+      const name = nameAt(p);
+      if (VINES.test(name)) return low(p) && !kept(p);
+      return !comesDown(name, nameAt(p.offset(0, -1, 0))) && !kept(p);
+    })
+    .sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position));
+}
+
+// Picked up this often, and this many it can't get to end a run
+const PICK_UP_EVERY = 16;
+const MOST_FAILED = 8;
+const GROWTH_PER_RUN = 160;
+
+/** Cuts down the other plants round its home. How many. */
+async function clearGrowth(): Promise<number> {
+  let cut = 0;
+  let failed = 0;
+  // (looked for once: cutting one only takes what stands on it)
+  const todo = growthNearHome();
+  const { roomFor } = await import("../building/land");
+  const kinds = new Set<string>(); // of what's cut since it last picked up
+  const pickUp = async (): Promise<void> => {
+    if ([...kinds].some((name) => roomFor(name) > 0)) await overGround(() => pickupNearbyItems(bot));
+    kinds.clear();
+  };
+  while (todo.length > 0 && cut < GROWTH_PER_RUN && failed < MOST_FAILED && !isCommandCancelled()) {
+    const me = bot.entity.position;
+    let i = 0;
+    for (let k = 1; k < todo.length; k++) if (todo[k]!.distanceTo(me) < todo[i]!.distanceTo(me)) i = k;
+    const at = todo.splice(i, 1)[0]!;
+    const name = knownBlock(at)?.name ?? "";
+    if (!(GROWTH.test(name) || VINES.test(name))) continue;
+    if (!withinReach(at)) {
+      const there = await overGround(() => goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 3)));
+      if (wasStopped(there)) return cut;
+      if (!there.ok) {
+        failed++;
+        continue;
+      }
+    }
+    const gone = await breakBlock(at, { allowWithoutHarvest: true });
+    if (wasStopped(gone)) return cut;
+    if (!gone.ok) {
+      failed++;
+      continue;
+    }
+    failed = 0;
+    if (!VINES.test(name)) kinds.add(name);
+    if (++cut % PICK_UP_EVERY === 0) await pickUp();
+    await breathe();
+  }
+  looked.at = 0;
+  if (cut > 0) {
+    await pickUp();
+    chatter(`Cleared ${cut} plant${cut === 1 ? "" : "s"} round my home.`, "clearing");
+  }
+  return cut;
 }
 
 /** Its shelter's entrance (where the clearing is centred), or null. */
-function homeCentre(): Vec3 | null {
+export function homeCentre(): Vec3 | null {
   const start = shelter()?.details?.["start"] as { x: number; y: number; z: number } | undefined;
   return start ? new Vec3(start.x, start.y, start.z) : null;
 }
@@ -115,6 +213,10 @@ export async function clearAroundHome(): Promise<ActionResult> {
       console.log(`Clearing: the workshop failed: ${(error as Error).message}`);
     }
   }
+  const plants = await clearGrowth();
+  if (isCommandCancelled()) return fail("aborted", "stopped");
   const left = treesNearHome().length;
-  return left < CLEARED_BELOW ? ok() : fail("not_found", `${left} logs of trees round my home still standing`);
+  if (left >= CLEARED_BELOW) return fail("not_found", `${left} logs of trees round my home still standing`);
+  const growing = growthNearHome(false).length;
+  return growing < CLEARED_BELOW ? ok() : plants > 0 ? fail("partial", `${growing} plants round my home still to clear`) : fail("not_found", `${growing} plants round my home I can't get to`);
 }

@@ -10,6 +10,7 @@
 
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
+import { getMemory } from "../managers/persistenceManager";
 import { bot } from "../core/body";
 import type { Block } from "prismarine-block";
 import type { Furnace } from "mineflayer";
@@ -288,6 +289,8 @@ async function tendOne(furnace: Block, wanted: boolean, open: number): Promise<A
   const stoneTurn = smooth > 0 && stoneNext;
   const have = (name: string): number => {
     if (name === "raw_iron" && ironOpen) return 0;
+    // (what its next house makes of its sand is for its plan to say)
+    if (name === "sand" && (getMemory().housePlace || getMemory().building)) return 0;
     const n = spare(name) + storedInReach(name);
     return name === "stone" ? Math.min(n, smooth) : n;
   };

@@ -655,3 +655,11 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Going off a pillager patrol, its way goes no nearer to any of them; with no such way, the log says it takes one that keeps 10 blocks off, and only with none of those, any way
 - [ ] If it ever stands still in a fight with the mob out of reach, the log has one "Combat reflex: standing at ..." line that says what its walk was doing
 - [ ] Fighting a skeleton or another mob that shoots out in the open, it goes right up to it and keeps hitting it, instead of standing 3.5 to 4.5 blocks off
+- [ ] A hole filled in round a house or a field: sand in a desert, dirt in a jungle, whatever the ground is right there; no cobblestone that shows
+- [ ] It's time for a house: first it says it found a place, then it collects some of what there is round there (the log lists it, "round my house's place there is ..."), off the edges of higher ground with no holes left, and puts it away; only then it has a house designed
+- [ ] The house it gets fits its biomes; it's no bigger than 16 by 16 and 18 high, its garden included
+- [ ] Before the first layer, the top of the ground where its floor goes is dug up and picked up
+- [ ] Something for a house that can't be had is changed for what else the house or its land is made of, not for cobblestone
+- [ ] A house is finished: the furnace it put down by it and its scaffolding are taken away ("Tidying up: ..."); a furnace with something in it isn't broken before that's out
+- [ ] Bamboo, cactus and the like round its shelter are cleared with the trees, by their lowest block; nothing in fields, gardens and houses, and grown back they never stop its other work
+- [ ] A new field is for what grows round there (melons, pumpkins, carrots...) and for wheat only with none of that; the first one is never pumpkins

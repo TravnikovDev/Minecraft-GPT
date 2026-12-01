@@ -7,6 +7,7 @@
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { forbiddenAt } from "../core/forbidden";
+import { GROWTH } from "../core/growth";
 import { inOwnPassage, isNatural, isProtected, nearOwnPassage, noDig } from "../core/movements";
 import { knownBlock } from "../core/primitives";
 import { isOwnScaffold } from "../core/scaffold";
@@ -104,7 +105,8 @@ export function liveGround(home: P3): GroundAt {
         if (/torch|_sign$|rail|redstone/.test(b.name)) return null;
         continue;
       }
-      if (/_leaves$/.test(b.name)) continue;
+      // (bamboo, cactus and the like are cleared away)
+      if (/_leaves$/.test(b.name) || GROWTH.test(b.name)) continue;
       // Solid right where it starts looking: inside a mountain, whose ground is higher up
       if (y === home.y + UP || !isNatural(b.name)) return null;
       for (let d = -2; d <= SOLID_UNDER; d++) {

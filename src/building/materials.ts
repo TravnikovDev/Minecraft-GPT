@@ -13,7 +13,7 @@ export type RecipeOf = (item: string) => Recipe | null;
 
 // Dug, cut, hunted or picked: never made from something else
 const RAW =
-  /^([a-z_]+_(log|wool)|wool|cobblestone|cobbled_deepslate|andesite|diorite|granite|tuff|calcite|smooth_basalt|amethyst_block|sand|coal|clay_ball|iron_ingot|dirt|dandelion|poppy|blue_orchid|allium|azure_bluet|(red|orange|white|pink)_tulip|oxeye_daisy|cornflower|lily_of_the_valley|[a-z_]+_sapling|fern|dead_bush|cactus)$/;
+  /^([a-z_]+_(log|wool)|wool|cobblestone|cobbled_deepslate|andesite|diorite|granite|tuff|calcite|smooth_basalt|amethyst_block|(red_)?sand|([a-z]+_)*terracotta|mud|moss_block|snowball|bamboo|raw_copper|lapis_lazuli|redstone|bone_meal|wheat|pumpkin|vine|[a-z_]+_dye|coal|clay_ball|iron_ingot|dirt|dandelion|poppy|blue_orchid|allium|azure_bluet|(red|orange|white|pink)_tulip|oxeye_daisy|cornflower|lily_of_the_valley|[a-z_]+_sapling|fern|dead_bush|cactus)$/;
 
 /** Made with any wood there is: counted in planks of any kind, like a player would. */
 const ANY_WOOD: Record<string, Recipe> = {
@@ -103,9 +103,11 @@ type Registry = { recipes: Record<number, RegistryRecipe[]>; itemsByName: Record
 export function recipesOf(registry: Registry, wood: string): RecipeOf {
   return (item) => {
     if (item === "planks") return { makes: 4, takes: { [`${wood}_log`]: 1 } };
+    // (9 bamboo make a block of it, and that makes 2 planks)
+    if (item === "bamboo_planks") return { makes: 2, takes: { bamboo_block: 1 } };
     if (item.endsWith("_planks")) return { makes: 4, takes: { [item.replace(/_planks$/, "_log")]: 1 } };
     // (the game's first one for a white one dyes 8 others)
-    if (item.endsWith("_carpet") && registry.itemsByName[item]) return { makes: 3, takes: { [item.replace(/_carpet$/, "_wool")]: 2 } };
+    if (item.endsWith("_carpet") && item !== "moss_carpet" && registry.itemsByName[item]) return { makes: 3, takes: { [item.replace(/_carpet$/, "_wool")]: 2 } };
     const id = registry.itemsByName[item]?.id;
     const recipe = id === undefined ? undefined : registry.recipes[id]?.[0];
     if (!recipe) return null;
@@ -121,17 +123,6 @@ export function recipesOf(registry: Registry, wood: string): RecipeOf {
 
 /** What there is to build with: what it has (its own needs aside), what it can find, and how much it will smelt. */
 export type Supplies = { stock: Map<string, number>; finds: Map<string, number>; smelts: number };
-
-const STONE = /^(cobblestone|cobbled_deepslate|stone|smooth_stone|deepslate|andesite|diorite|granite|tuff|(polished|chiseled|mossy)_[a-z_]+|[a-z_]*(bricks|tiles))$/;
-
-/** The stones there are to build with. */
-const stones = (s: Supplies): number => [...s.stock].filter(([item]) => STONE.test(item)).reduce((n, [, k]) => n + k, 0);
-
-/** True with more stone than wood (what could be found counts too, a log as four planks): a castle, then. */
-export function castle(s: Supplies): boolean {
-  const wood = [...s.stock, ...s.finds].reduce((n, [item, k]) => n + (/_(log|stem)$/.test(item) ? 4 * k : /_planks$/.test(item) ? k : 0), 0);
-  return stones(s) > wood;
-}
 
 /** What's left of it all once this bill is paid. Pure. */
 export function suppliesAfter(s: Supplies, bill: Bill): Supplies {

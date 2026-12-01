@@ -73,6 +73,11 @@ export type Milestone = {
    */
   supply?: boolean;
   /**
+   * What grows back (the plants round its home): done again in its turn, but
+   * once reached, that never holds its tier up either.
+   */
+  growsBack?: boolean;
+  /**
    * Low priority, like a player's chores on a quiet day: done only when
    * nothing else on its list can be done now (owner: reinforcing the
    * shelter with smooth stone ran ahead of iron, "it must be just a low
@@ -654,6 +659,7 @@ export const MILESTONES: Milestone[] = [
     title: "a clearing round my home",
     tier: 1,
     optional: true,
+    growsBack: true,
     requires: ["shelter", "stone_tools"],
     // (no home yet: not done, it waits for the shelter; game test: "done:
     // a clearing round my home" before it had one)
@@ -1399,7 +1405,8 @@ export function heldBy(m: Milestone, list: Milestone[] = MILESTONES, here: (m: M
 export function tier1Reached(list: Milestone[] = MILESTONES): boolean {
   // A supply it has had counts; a broken shelter, a lost bed or chests don't
   // (review: once reached, the day plan ran on with its home in pieces)
-  return list.filter((m) => m.tier === 1).every((m) => m.done() || (m.supply && reachedAt()[m.id]));
+  // (nor does what has grown back since it was cleared)
+  return list.filter((m) => m.tier === 1).every((m) => m.done() || ((m.supply || m.growsBack) && reachedAt()[m.id]));
 }
 
 // --- First reached (for the announcement, and the diary later) -------------------

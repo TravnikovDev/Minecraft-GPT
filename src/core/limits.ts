@@ -59,6 +59,8 @@ export const STOP_COLLECTING = {
   wheat: 192,
   /** Melons of its fields. */
   melon_slice: 128,
+  /** Any other block it collects to build with, that has no limit of its own (it never has to have that many). */
+  blocks: 640,
   /** All kinds together, on it and in its chests. */
   saplings: 64,
 } as const;

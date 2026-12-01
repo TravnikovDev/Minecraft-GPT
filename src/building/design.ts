@@ -8,27 +8,27 @@ import { z } from "zod";
 import { at, DIRS, holds, key, kindOf, NEEDS_FACING, NEEDS_HALF, otherCell, waysToPlace, type P3, type Piece, type Way } from "./pieces";
 
 export const MIN_SIDE = 7;
-export const MAX_SIDE = 15;
-// Two floors (or one and an attic) and a roof
-export const MIN_HEIGHT = 9;
-export const MAX_HEIGHT = 15;
+export const MAX_SIDE = 16;
+// A floor and a roof
+export const MIN_HEIGHT = 6;
+export const MAX_HEIGHT = 18;
 
 const KeySchema = z
   .array(
     z.object({
       symbol: z.string().describe("One character (not '.', which is air)."),
-      block: z.string().describe("The block id: oak_planks, deepslate_tile_stairs, wall_torch, white_bed..."),
+      block: z.string().describe("The block id, as the game has it."),
       facing: z.enum(["north", "south", "east", "west"]).nullable().describe("Where it needs one; else null."),
       half: z.enum(["top", "bottom"]).nullable().describe("Stairs, slabs, trapdoors, and lanterns (top: hanging); else null."),
-      axis: z.enum(["x", "y", "z"]).nullable().describe("Logs; else null."),
+      axis: z.enum(["x", "y", "z"]).nullable().describe("Logs and other blocks with a grain; else null."),
     })
   )
   .describe("What each character stands for. The same block facing two ways is two characters.");
 
 export const DesignSchema = z.object({
-  width: z.number().int().describe(`Blocks from west to east, ${MIN_SIDE} to ${MAX_SIDE}. Decide the size first, from what there is to build with.`),
-  depth: z.number().int().describe(`Blocks from north to south, ${MIN_SIDE} to ${MAX_SIDE}.`),
-  height: z.number().int().describe(`Layers, floor and roof included, ${MIN_HEIGHT} to ${MAX_HEIGHT}.`),
+  width: z.number().int().describe(`Blocks from west to east, from ${MIN_SIDE} up to the room there is (${MAX_SIDE} at most). Decide the size first.`),
+  depth: z.number().int().describe(`Blocks from north to south, from ${MIN_SIDE} up to the room there is.`),
+  height: z.number().int().describe(`Layers, floor and roof included, from ${MIN_HEIGHT} up to the room there is (${MAX_HEIGHT} at most).`),
   name: z.string().describe("A short name for the house."),
   description: z.string().describe("One or two sentences: its style, what it's built of and what's inside."),
   key: KeySchema,
@@ -196,7 +196,7 @@ export function walkable(house: House): { inside: Set<string>; doors: P3[] } {
 
 // In a layer, laid in this order: what holds the rest up, then what closes
 // it, then what's in it, its lights last
-const PHASE: Partial<Record<string, number>> = { door: 1, gate: 1, trapdoor: 1, bed: 2, chest: 2, barrel: 2, furnace: 2, table: 2, pot: 3, carpet: 3, torch: 3, wall_torch: 3, lantern: 3, stand: 3, flower: 3, painting: 4 };
+const PHASE: Partial<Record<string, number>> = { door: 1, gate: 1, trapdoor: 1, bed: 2, chest: 2, barrel: 2, furnace: 2, table: 2, pot: 3, carpet: 3, torch: 3, wall_torch: 3, lantern: 3, stand: 3, flower: 3, plant: 3, painting: 4 };
 export const phaseOf = (piece: Piece): number => PHASE[kindOf(piece.block)!] ?? 0;
 
 /** How much floor there is inside, on all its levels, in square metres. Furniture takes nothing from it. Pure. */

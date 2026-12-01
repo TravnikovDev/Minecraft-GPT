@@ -18,7 +18,7 @@ export type Piece = { block: string; facing?: Dir; half?: "top" | "bottom"; axis
 
 export type Kind =
   | "cube" | "pillar" | "stairs" | "slab" | "fence" | "gate" | "wall" | "pane" | "door" | "trapdoor" | "ladder"
-  | "bed" | "chest" | "barrel" | "furnace" | "table" | "torch" | "wall_torch" | "lantern" | "pot" | "carpet" | "painting" | "stand" | "flower";
+  | "bed" | "chest" | "barrel" | "furnace" | "table" | "torch" | "wall_torch" | "lantern" | "pot" | "carpet" | "painting" | "stand" | "flower" | "plant";
 
 export const OFFSET: Record<Dir | "up" | "down", P3> = {
   north: { x: 0, y: 0, z: -1 },
@@ -36,18 +36,19 @@ export const opposite = (d: Dir): Dir => OPPOSITE[d];
 export const at = (p: P3, side: Side): P3 => ({ x: p.x + OFFSET[side].x, y: p.y + OFFSET[side].y, z: p.z + OFFSET[side].z });
 export const key = (p: P3): string => `${p.x},${p.y},${p.z}`;
 
-// Full blocks it can make or dig (none that falls, burns down the rest or weathers)
+// Full blocks it can make or dig, in any biome (none that falls, or needs
+// more than being put down)
 const CUBE =
-  /^([a-z_]+_planks|cobblestone|cobbled_deepslate|stone|smooth_stone|(chiseled_)?stone_bricks|(polished_)?(andesite|diorite|granite)|tuff|calcite|smooth_basalt|amethyst_block|dirt|polished_deepslate|deepslate_(bricks|tiles)|chiseled_deepslate|bricks|glass|(cut_|smooth_|chiseled_)?sandstone|[a-z_]+_wool)$/;
-const WOOD = "(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry)";
+  /^([a-z_]+_planks|bamboo_mosaic|(?!.*glazed)([a-z]+_)*terracotta|(cut_|smooth_|chiseled_)?red_sandstone|mossy_(cobblestone|stone_bricks)|moss_block|mud|packed_mud|mud_bricks|snow_block|copper_block|cut_copper|lapis_block|coal_block|[a-z_]+_stained_glass|cobblestone|cobbled_deepslate|stone|smooth_stone|(chiseled_)?stone_bricks|(polished_)?(andesite|diorite|granite)|tuff|calcite|smooth_basalt|amethyst_block|dirt|polished_deepslate|deepslate_(bricks|tiles)|chiseled_deepslate|bricks|glass|(cut_|smooth_|chiseled_)?sandstone|[a-z_]+_wool)$/;
+const WOOD = "(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|bamboo)";
 const KINDS: Array<[RegExp, Kind]> = [
-  [new RegExp(`^${WOOD}_log$`), "pillar"],
+  [new RegExp(`^(${WOOD}_log|bamboo_block|hay_block|bone_block)$`), "pillar"],
   [/^[a-z_]+_stairs$/, "stairs"],
   [/^[a-z_]+_slab$/, "slab"],
   [new RegExp(`^${WOOD}_fence$`), "fence"],
   [new RegExp(`^${WOOD}_fence_gate$`), "gate"],
   [/^[a-z_]+_wall$/, "wall"],
-  [/^glass_pane$/, "pane"],
+  [/^([a-z_]+_stained_)?glass_pane$/, "pane"],
   [new RegExp(`^${WOOD}_door$`), "door"],
   [new RegExp(`^${WOOD}_trapdoor$`), "trapdoor"],
   [/^ladder$/, "ladder"],
@@ -65,11 +66,21 @@ const KINDS: Array<[RegExp, Kind]> = [
   [/^painting$/, "painting"],
   [/^armor_stand$/, "stand"],
   [/^(dandelion|poppy|blue_orchid|allium|azure_bluet|(red|orange|white|pink)_tulip|oxeye_daisy|cornflower|lily_of_the_valley)$/, "flower"],
+  // (they grow on by themselves)
+  [/^(cactus|bamboo)$/, "plant"],
   [CUBE, "cube"],
 ];
 
 /** What kind of piece a block is, or null when it can't be built with. */
 export const kindOf = (block: string): Kind | null => KINDS.find(([re]) => re.test(block))?.[1] ?? null;
+
+const COLOURS = /^(white|light_gray|gray|black|brown|red|orange|yellow|lime|green|cyan|light_blue|blue|purple|magenta|pink)_(?=(terracotta|wool|stained_glass)$)/;
+
+/** The full blocks there are to build with, out of all the game has (`all`), those that come in every colour told once. Pure. */
+export function fullBlocks(all: string[]): string[] {
+  const full = all.filter((name) => ["cube", "pillar"].includes(kindOf(name) ?? ""));
+  return [...new Set(full.map((name) => name.replace(COLOURS, "<colour>_")))];
+}
 
 // Kinds that must say which way they face, or where in the cell they are
 export const NEEDS_FACING = new Set<Kind>(["stairs", "gate", "door", "trapdoor", "ladder", "bed", "chest", "barrel", "furnace", "wall_torch", "painting"]);
@@ -90,7 +101,7 @@ export const flowerOf = (block: string): string | null => (block.startsWith("pot
 
 // Clicked with something in hand these open instead: never built against
 // Nothing goes against these
-const HOLDS_NOTHING = new Set<Kind>(["torch", "wall_torch", "carpet", "ladder", "lantern", "painting", "stand", "flower"]);
+const HOLDS_NOTHING = new Set<Kind>(["torch", "wall_torch", "carpet", "ladder", "lantern", "painting", "stand", "flower", "plant"]);
 const OPENS = new Set<Kind>(["gate", "door", "trapdoor", "bed", "chest", "barrel", "furnace", "table", "pot"]);
 /** True when another piece can go against this one. */
 export const holds = (block: string): boolean => {
@@ -143,6 +154,7 @@ export function waysToPlace(piece: Piece): Way[] {
     case "carpet":
     case "stand":
     case "flower":
+    case "plant":
       return [{ against: "down" }];
     default:
       return any;
@@ -163,6 +175,9 @@ export function isPiece(piece: Piece, name: string, props: Record<string, unknow
   const kind = kindOf(piece.block);
   // (grass grows over it)
   if (piece.block === "dirt" && name === "grass_block") return true;
+  // (and copper weathers, and bamboo starts as a shoot)
+  if (/copper/.test(piece.block) && name.replace(/^(exposed|weathered|oxidized)_/, "").replace(/^copper$/, "copper_block") === piece.block && name !== piece.block) return isPiece(piece, piece.block, props);
+  if (piece.block === "bamboo" && name === "bamboo_sapling") return true;
   if (kind === "bed" ? !name.endsWith("_bed") : name !== piece.block) return false;
   if (piece.facing && NEEDS_FACING.has(kind!) && props["facing"] !== piece.facing) return false;
   if (kind === "pillar" && props["axis"] !== (piece.axis ?? "y")) return false;

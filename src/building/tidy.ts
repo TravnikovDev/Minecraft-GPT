@@ -1,0 +1,131 @@
+// Path: src/building/tidy.ts
+// Tidying up after its work: a furnace or a crafting table it put down by a
+// house to build it, and its scaffolding all round its home, however high
+// it stands. A furnace is only taken once everything in it is out.
+
+import pf from "mineflayer-pathfinder";
+import { Vec3 } from "vec3";
+import { bot } from "../core/body";
+import { isCommandCancelled } from "../core/commandContext";
+import { closeWindow, openFurnaceAt, windowStep } from "../core/containers";
+import { forbiddenAt } from "../core/forbidden";
+import { inOwnPassage, isProtected } from "../core/movements";
+import { overGround } from "../core/overGround";
+import { breakBlock, goTo, knownBlock } from "../core/primitives";
+import { wasStopped } from "../core/result";
+import { isOwnScaffold, ownScaffolds } from "../core/scaffold";
+import { openSky } from "../core/underRock";
+import { currentDimension } from "../actions/perception";
+import { pickupNearbyItems } from "../actions/pickup";
+import { takeDownScaffolding } from "../actions/scaffolding";
+import { getPlaces } from "../managers/persistenceManager";
+import { shelter } from "../skills/capabilities";
+import { clearAt } from "./construct";
+import type { Box } from "./lights";
+import type { P3 } from "./pieces";
+
+// How far round a house what it left is looked for, and up or down
+const ROUND = 10;
+const UP_OR_DOWN = 6;
+
+const inBox = (h: Box, p: P3, round = 0): boolean => p.x >= h.x - round && p.x < h.x + h.width + round && p.z >= h.z - round && p.z < h.z + h.depth + round;
+
+/** Takes all of a furnace's things out. True once it's empty. */
+async function emptied(at: Vec3): Promise<boolean> {
+  const block = knownBlock(at);
+  const opened = block && (await openFurnaceAt(block));
+  if (!block || !opened?.ok) return false;
+  const window = opened.value;
+  try {
+    if (window.outputItem()) await windowStep("taking out what's done", () => window.takeOutput());
+    if (window.inputItem()) await windowStep("taking out what's waiting", () => window.takeInput());
+    if (window.fuelItem()) await windowStep("taking out its fuel", () => window.takeFuel());
+    if (window.outputItem() || window.inputItem() || window.fuelItem()) return false;
+  } finally {
+    closeWindow(window);
+  }
+  (await import("../actions/furnaces")).noteOvenLeft(block, "", 0);
+  return true;
+}
+
+/** Takes away the furnaces and its own crafting tables left outside a house it built. How many. */
+export async function takeLeftOvers(h: Box, goOn: () => boolean): Promise<number> {
+  const id = bot.registry.blocksByName["furnace"]?.id;
+  const by = (p: P3): boolean => inBox(h, p, ROUND) && !inBox(h, p) && Math.abs(p.y - h.y) <= UP_OR_DOWN && !isProtected(p) && forbiddenAt(new Vec3(p.x, p.y, p.z)) === null && openSky(p);
+  const middle = new Vec3(h.x + Math.floor(h.width / 2), h.y, h.z + Math.floor(h.depth / 2));
+  const furnaces = id === undefined ? [] : bot.findBlocks({ matching: id, maxDistance: Math.max(h.width, h.depth) + ROUND, point: middle, count: 16 });
+  const tables = getPlaces("crafting_table")
+    .filter((t) => (t.dimension ?? currentDimension()) === currentDimension())
+    .map((t) => new Vec3(t.x, t.y, t.z))
+    .filter((p) => knownBlock(p)?.name === "crafting_table");
+  let taken = 0;
+  for (const at of [...furnaces, ...tables].filter(by)) {
+    if (!goOn()) break;
+    const there = await overGround(() => goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 2)));
+    if (wasStopped(there)) break;
+    if (!there.ok || (knownBlock(at)?.name === "furnace" && !(await emptied(at)))) continue;
+    if ((await breakBlock(at)).ok) taken++;
+    await overGround(() => pickupNearbyItems(bot, 4));
+  }
+  if (taken > 0) console.log(`Tidying up: took away ${taken} thing${taken === 1 ? "" : "s"} I left by the house at ${h.x}, ${h.z}.`);
+  return taken;
+}
+
+// How far round its home its scaffolding is seen to, and how far under its
+// home's level (further down is its mine's business)
+const HOME_ROUND = 72;
+const UNDER_HOME = 2;
+// It stands no lower than this under a block to take it down
+const REACH_DOWN = 24;
+const NEAR_IT = 4;
+const MOST_FAILED = 4;
+// What it couldn't get to, left alone until it joins again
+const notNow = new Set<string>();
+const key = (p: P3): string => `${p.x},${p.y},${p.z}`;
+
+/** Its scaffolding round its home, the highest first; null without a home, or with that out of sight. */
+function scaffoldsHome(): P3[] | null {
+  const home = shelter();
+  if (!home || currentDimension() !== "overworld" || !knownBlock(new Vec3(home.x, home.y, home.z))) return null;
+  return ownScaffolds().filter(
+    (s) => Math.hypot(s.x - home.x, s.z - home.z) <= HOME_ROUND && s.y >= home.y - UNDER_HOME && !inOwnPassage(s) && !notNow.has(key(s)) && knownBlock(new Vec3(s.x, s.y, s.z)) !== null
+  );
+}
+
+/** How many blocks of its scaffolding are up round its home (null: it can't see them from here). */
+export const scaffoldsLeft = (): number | null => scaffoldsHome()?.length ?? null;
+
+/**
+ * Takes its scaffolding round its home down, the nearest first: what's out of
+ * reach from the ground by a pillar, which goes as it comes down. How many.
+ */
+export async function tidyScaffolds(goOn: () => boolean = () => !isCommandCancelled()): Promise<number> {
+  const before = scaffoldsHome()?.length ?? 0;
+  let failed = 0;
+  for (let left = scaffoldsHome() ?? []; left.length > 0 && failed < MOST_FAILED && goOn(); left = scaffoldsHome() ?? []) {
+    const me = bot.entity.position;
+    const far = (s: P3): number => Math.hypot(s.x - me.x, s.z - me.z) - s.y / 100;
+    const s = left.reduce((a, b) => (far(b) < far(a) ? b : a));
+    const at = new Vec3(s.x, s.y, s.z);
+    if (Math.hypot(s.x - me.x, s.z - me.z) > 2 * NEAR_IT) {
+      const there = await overGround(() => goTo(new pf.goals.GoalNearXZ(s.x, s.z, NEAR_IT)));
+      if (wasStopped(there)) break;
+    }
+    const down = await clearAt(at, s.y - REACH_DOWN);
+    if (wasStopped(down)) break;
+    // (its own pillar, and what else is in reach)
+    await takeDownScaffolding();
+    if (isOwnScaffold(at)) {
+      notNow.add(key(s));
+      failed++;
+    } else failed = 0;
+  }
+  await overGround(() => pickupNearbyItems(bot, 12));
+  const now = scaffoldsHome()?.length ?? before;
+  const gone = Math.max(0, before - now);
+  if (gone > 0) console.log(`Tidying up: ${gone} blocks of my scaffolding round home are down, ${now} left.`);
+  return gone;
+}
+
+/** A new connection: all of it gets another try. */
+export const resetTidy = (): void => notNow.clear();
