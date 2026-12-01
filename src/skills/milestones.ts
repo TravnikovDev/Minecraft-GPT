@@ -788,12 +788,11 @@ export const MILESTONES: Milestone[] = [
     reached: () => myFarms().length >= FIELDS_WANTED,
     achieve: makeFarm,
   },
-  // Owner (2026-11-27): a bridge over the river by its home, where it swims
-  // across (twice or more) or its field is over the water; mended after a
-  // creeper. Low priority, by day (skills/bridge)
+  // Bridges over the water round its house, where it's far to walk round, one
+  // at a time, and mended when something's gone. Low priority (skills/bridge)
   {
     id: "bridge",
-    title: "a bridge over the river by my home",
+    title: "the bridges round my home",
     tier: 2,
     optional: true,
     idle: true,

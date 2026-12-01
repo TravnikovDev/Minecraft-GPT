@@ -89,7 +89,7 @@ export function givenBy(item: string): string[] {
 }
 
 /** What a block gives when it's dug. Pure. */
-const gives = (block: string): string => (/^(grass_block|podzol|mycelium|rooted_dirt)$/.test(block) ? "dirt" : block === "stone" ? "cobblestone" : block);
+export const gives = (block: string): string => (/^(grass_block|podzol|mycelium|rooted_dirt)$/.test(block) ? "dirt" : block === "stone" ? "cobblestone" : block);
 
 // --- What it may take ---------------------------------------------------------------
 

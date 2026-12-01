@@ -263,7 +263,7 @@ export const CHORES: Chore[] = [
   lighting("lit_home_2", "the lights twice as far round my home", [0, 1]),
   lighting("lit_home_3", "the lights three times as far round my home", [2]),
   { id: "logs", title: `the stock of ${STOP_COLLECTING.logs} logs and ${STOP_COLLECTING.planks} planks in my chests`, batch: LOGS, left: woodLeft, run: stockWood },
-  { id: "bridge", title: "the bridge by my home", batch: 1, left: bridgeLeft, run: buildBridge },
+  { id: "bridge", title: "the bridges round my home", batch: 1, left: bridgeLeft, run: buildBridge },
   {
     id: "scaffolding",
     title: "taking down my scaffolding round home",

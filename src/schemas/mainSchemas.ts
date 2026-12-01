@@ -156,6 +156,16 @@ export const MemorySchema = z.object({
   attackedNight: z.number().optional(),
   // Where it went into the water near its home (a bridge where it swims across often)
   swims: z.array(z.object({ x: z.number(), y: z.number(), z: z.number(), at: z.number() })).optional(),
+  // Its bridges (skills/bridge): the game day it last looked where one helps,
+  // the one to build next (what it's made of once that's chosen, and the
+  // tries that failed), and where it couldn't build one
+  bridges: z
+    .object({
+      looked: z.number().optional(),
+      next: z.object({ plan: z.record(z.string(), z.unknown()), look: z.record(z.string(), z.string()).optional(), tries: z.number().optional() }).optional(),
+      not: z.array(z.object({ x: z.number(), z: z.number() })).optional(),
+    })
+    .optional(),
   // Trips out for coal (skills/coalTrip): the ring round its home to go round next, and the game day one came back short
   coalOutside: z.object({ ring: z.number(), shortOn: z.number().optional() }).optional(),
   // Ore it has seen showing outside and not taken (skills/oreSpots): a spot, how
