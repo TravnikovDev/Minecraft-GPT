@@ -26,7 +26,7 @@ import { chatter, report } from "../core/narrator";
 import { loadChests, type KnownChest } from "../core/session";
 import { addPlace, getPlaces } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
-import { digDiagonalTunnel, digStraightTunnel, ensureBlock, isPlug, tunnelColumns, tunnelLength, tunnelStopReason, type ColumnHooks, type DirectionType } from "../actions/digging";
+import { digDiagonalTunnel, digStraightTunnel, ensureBlock, hasWaterIn, isPlug, tunnelColumns, tunnelLength, tunnelStopReason, type ColumnHooks, type DirectionType } from "../actions/digging";
 import { collectBlock, MINE_LEASH, withinLeash } from "../actions/collectBlock";
 import { canSeePoint, type SightWorld } from "../actions/sight";
 import { bagNearlyFull, slotsInUse } from "../core/bag";
@@ -344,9 +344,12 @@ export function fillsStep(b: { name: string; boundingBox: string } | null): bool
   return b !== null && b.boundingBox === "block" && !b.name.endsWith("_stairs") && (isNatural(b.name) || OWN_FILLERS.has(b.name));
 }
 
-/** True when water or lava touches `p` (a block there is a plug: left in). */
-const holdsBackLiquid = (p: Vec3, at: (p: Vec3) => { name: string } | null = (c) => bot.blockAt(c)): boolean =>
-  [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].some(([x, y, z]) => /^(water|lava)$/.test(at(p.offset(x!, y!, z!))?.name ?? ""));
+/** True when water or lava touches `p`, a block with water in it too (a block there is a plug: left in). */
+const holdsBackLiquid = (p: Vec3, at: (p: Vec3) => { name: string; getProperties?: () => Record<string, unknown> } | null = (c) => bot.blockAt(c)): boolean =>
+  [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].some(([x, y, z]) => {
+    const b = at(p.offset(x!, y!, z!));
+    return /^(water|lava)$/.test(b?.name ?? "") || hasWaterIn(b);
+  });
 
 /**
  * The walking space of the steps just above `feet` on its stairs that's
