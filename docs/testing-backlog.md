@@ -654,3 +654,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Water springs by its mine: one it can see from its tunnels is sealed, standing in them; one behind the rock or in a cave of its own is left alone. It never goes out of its mine for one
 - [ ] Going off a pillager patrol, its way goes no nearer to any of them; with no such way, the log says it takes one that keeps 10 blocks off, and only with none of those, any way
 - [ ] If it ever stands still in a fight with the mob out of reach, the log has one "Combat reflex: standing at ..." line that says what its walk was doing
+- [ ] Fighting a skeleton or another mob that shoots out in the open, it goes right up to it and keeps hitting it, instead of standing 3.5 to 4.5 blocks off

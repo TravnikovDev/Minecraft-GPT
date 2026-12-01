@@ -225,8 +225,17 @@ let guardedAt = 0;
 /** Melee combat (mineflayer-pvp). */
 const STUCK_TICKS = -15;
 
+// How near it goes to what it fights. A way there is only worked out again
+// once the mob is further than this from where it was, so it can stand up to
+// twice as far off and take that for there. What comes at it closes that
+// gap; what shoots doesn't, and twice the usual 2 is out of reach (3.5)
+const NEAR = 2;
+const NEAR_ARCHER = 1.5;
+
 export const fighting = {
-  attack(target: Entity): Promise<void> {
+  /** `shoots`: it keeps its distance, so it's gone closer to. */
+  attack(target: Entity, shoots = false): Promise<void> {
+    if (bot.pvp) bot.pvp.followRange = shoots ? NEAR_ARCHER : NEAR;
     // mineflayer-pvp swaps its own walking rules in on every attack (its
     // defaults dig through walls): make it use the bot's current safe ones
     if (bot.pvp && bot.pathfinder?.movements) bot.pvp.movements = bot.pathfinder.movements;
