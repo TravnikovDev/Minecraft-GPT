@@ -160,7 +160,7 @@ export async function fromChests(item: string, n: number, within: number, toDepo
 }
 
 // What the ground is made of in one biome or another
-const GROUND = /^((red_)?sand|([a-z]+_)*terracotta|mud|moss_block|gravel)$/;
+const GROUND = /^(dirt|(red_)?sand|([a-z]+_)*terracotta|mud|moss_block|gravel)$/;
 
 /** The place its house is for: what its land has is got round there. */
 let place: P3 | null = null;
