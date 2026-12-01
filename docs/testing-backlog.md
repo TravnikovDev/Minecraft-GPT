@@ -652,3 +652,5 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] With no animals known near by, it really walks off to look: 3 legs of 25 blocks for food, of 48 for sheep and chickens ("Exploring ... none in 3 legs" comes after the walk, never within the same second)
 - [ ] A player stands where a piece of its shelter (the table, a chest, the furnace, or its bed with one on it) has to go back: it goes on with its other milestones and the mine, and puts the piece back once they've moved on
 - [ ] Water springs by its mine: one it can see from its tunnels is sealed, standing in them; one behind the rock or in a cave of its own is left alone. It never goes out of its mine for one
+- [ ] Going off a pillager patrol, its way goes no nearer to any of them; with no such way, the log says it takes one that keeps 10 blocks off, and only with none of those, any way
+- [ ] If it ever stands still in a fight with the mob out of reach, the log has one "Combat reflex: standing at ..." line that says what its walk was doing

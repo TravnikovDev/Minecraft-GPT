@@ -4,7 +4,9 @@
 // in the open it keeps KEEP_OFF blocks off them:
 // - its walks don't go any nearer to one it knows of;
 // - with one nearer than that, its task waits while it goes further off, and
-//   for a while after, until they've gone on.
+//   for a while after, until they've gone on. Its way off them goes no nearer
+//   to any of them either; with no such way, not where they'd attack; only
+//   with none of those, any way.
 // It never hits one first (actions/combat), and hits back only close by
 // (actions/combatReflex). Not in its home or its mine, where they can't see
 // it, nor for an order or on its way home for the night.
@@ -32,6 +34,10 @@ const CHECK_MS = 500;
 // It keeps this far off them, and goes this far when one comes nearer
 export const KEEP_OFF = 20;
 const FAR = 28;
+// They attack whoever comes this near
+const ATTACKS = 10;
+// How far its way off them keeps off them: the first of these there's a way with
+const WAYS_OFF = [KEEP_OFF, ATTACKS, 0];
 // Then it waits till they're this far off, this long at most
 const GONE = 40;
 const WAIT_MS = 45_000;
@@ -47,7 +53,7 @@ const KNOWN = 64;
 const TO_BED = /^night:|^going to sleep/;
 
 let patrol: Vec3[] = [];
-let away: { since: number; wayAt: number } | null = null;
+let away: { since: number; wayAt: number; keep: number } | null = null;
 let notBefore = 0;
 
 const apart = (a: Pos, b: Pos): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -70,11 +76,31 @@ class AwayFrom extends pf.goals.Goal {
 }
 
 /**
- * True for a place a walk may go to: not within KEEP_OFF of any of the patrol
+ * True for a place a walk may go to: not within `keep` of any of the patrol
  * (`at`), but for what's no nearer to it than where it stands (`me`: that's
  * how it gets away). Pure.
  */
-export const keepsOff = (p: Pos, me: Pos, at: Pos[]): boolean => at.every((q) => apart(p, q) >= Math.min(KEEP_OFF, apart(me, q)));
+export const keepsOff = (p: Pos, me: Pos, at: Pos[], keep = KEEP_OFF): boolean => at.every((q) => apart(p, q) >= Math.min(keep, apart(me, q)));
+
+/** Off them, keeping `keep` off them on the way. */
+function goOff(keep: number): void {
+  if (!away) return;
+  away.keep = keep;
+  away.wayAt = Date.now();
+  pathing.setReflexGoal(new AwayFrom(patrol, FAR + 2));
+}
+
+/**
+ * No way off them like that: one that goes nearer, if there is one, and then
+ * till it's away (changing back and forth, it would walk back and forth).
+ */
+function noWay(): void {
+  if (!away || otherReflex()) return;
+  const next = WAYS_OFF[WAYS_OFF.indexOf(away.keep) + 1];
+  if (next === undefined) return;
+  console.log(`Patrol: no way off them that keeps ${away.keep} blocks off; ${next > 0 ? `one that keeps ${next} off` : "any way"}.`);
+  goOff(next);
+}
 
 /** True while patrols matter: out in the open, on work of its own. */
 function minds(): boolean {
@@ -109,15 +135,15 @@ function tick(): void {
     .filter((e: Entity) => isPatrol(e) && apart(e.position, me) <= KNOWN)
     .map((e) => e.position.clone());
   const on = patrol.length > 0 && minds();
-  // (a fight, or its way off them, may go nearer)
-  setStepRule("patrol", on ? (b) => away !== null || combatHasBody() || keepsOff(b.position, bot.entity.position, patrol) : null);
+  // (a fight may go nearer)
+  setStepRule("patrol", on ? (b) => combatHasBody() || keepsOff(b.position, bot.entity.position, patrol, away?.keep) : null);
   if (away && otherReflex()) return end("something else is more urgent", false);
   if (!on) return end("no patrol to mind");
   const off = nearest(me);
   const now = Date.now();
   if (!away) {
     if (off >= KEEP_OFF || now < notBefore || otherReflex()) return;
-    away = { since: now, wayAt: 0 };
+    away = { since: now, wayAt: 0, keep: KEEP_OFF };
     setReflexActive("patrol", true);
     takeOverBody(); // its task waits, and goes on after
     keepOutside("patrol-away", true);
@@ -132,10 +158,7 @@ function tick(): void {
   if (now - away.since > WAIT_MS) return end(`still about, ${off.toFixed(0)} blocks off`);
   if (off >= FAR) {
     if (pathing.hasGoal()) pathing.setReflexGoal(null); // far enough: waits here
-  } else if (now - away.wayAt >= WAY_MS) {
-    away.wayAt = now;
-    pathing.setReflexGoal(new AwayFrom(patrol, FAR + 2));
-  }
+  } else if (now - away.wayAt >= WAY_MS) goOff(away.keep);
 }
 
 /** Starts it for the current bot instance. */
@@ -146,7 +169,17 @@ export function registerPatrolReflex(): void {
   setStepRule("patrol", null);
   keepOutside("patrol-away", false);
   setReflexActive("patrol", false);
+  const mine = bot;
+  // (just after: the pathfinder takes up what it found once it has told of it)
+  const heard = (found: { status: string }): void => {
+    const run = away;
+    if (run && found.status === "noPath" && Date.now() - run.wayAt < WAY_MS) setTimeout(() => asReflex("patrol", () => (away === run ? noWay() : undefined)), 0);
+  };
+  mine.on("path_update" as never, heard as never);
   const timer = setInterval(() => asReflex("patrol", tick), CHECK_MS);
-  onConnectionEnd(bot, () => clearInterval(timer));
+  onConnectionEnd(mine, () => {
+    clearInterval(timer);
+    mine.off("path_update" as never, heard as never);
+  });
   registerReflexStopper("patrol", () => end("stopped by the owner"));
 }
