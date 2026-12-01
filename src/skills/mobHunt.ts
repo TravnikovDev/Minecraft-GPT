@@ -32,16 +32,21 @@ export function nextQuarry<T extends { id: number; name?: string; distance: numb
 export async function huntMobsFor(mob: string, item: string, want: number, minutes = 8): Promise<ActionResult> {
   const { attackEntity } = await import("../actions/combat");
   const { pickupNearbyItems } = await import("../actions/pickup");
-  const { exploreFor, inSight } = await import("./explore");
+  const { exploreFor } = await import("./explore");
   const carried = (): number => bot.inventory.items().filter((i) => i.name === item).reduce((n, i) => n + i.count, 0);
   const skipped = new Set<number>();
   const until = Date.now() + minutes * 60_000;
-  while (carried() < want && Date.now() < until && !isCommandCancelled()) {
+  const next = () => {
     const here = bot.entity.position;
-    const seen = Object.values(bot.entities).map((e) => ({ id: e.id, name: e.name, distance: e.position.distanceTo(here), entity: e }));
-    const quarry = nextQuarry(seen, mob, skipped);
+    return nextQuarry(Object.values(bot.entities).map((e) => ({ id: e.id, name: e.name, distance: e.position.distanceTo(here), entity: e })), mob, skipped);
+  };
+  while (carried() < want && Date.now() < until && !isCommandCancelled()) {
+    const quarry = next();
     if (!quarry) {
-      if (!(await exploreFor(`${mob}s`, () => inSight((n) => n === mob), 2))) await sleep(WAIT_MS);
+      // Found is one to go for, nothing else: with one too far off for that
+      // (or passed over) taken for found, this went round and round without
+      // a walk or a wait, and nothing else in the bot got a turn
+      if (!(await exploreFor(`${mob}s`, () => next() !== null, 2))) await sleep(WAIT_MS);
       continue;
     }
     await goTo(new pf.goals.GoalFollow(quarry.entity, 2));
