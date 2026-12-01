@@ -16,7 +16,7 @@ import { foodPoints, shelter, TIER, toolTier } from "../skills/capabilities";
 import { liveWorld } from "../skills/world";
 import { forbiddenAt } from "../core/forbidden";
 import { fitForTheMine, myMine } from "../skills/mine";
-import { enoughWheat, farmedEnough, farmRipe, myFarms, spaceWanted } from "../skills/farm";
+import { enoughWheat, farmRipe, fieldsRest, myFarms, spaceWanted } from "../skills/farm";
 import { plantNearHome, worthPlanting } from "../skills/grove";
 import { isGame, knownAnimals } from "../actions/hunting";
 import { smeltedFrom } from "../skills/techTree";
@@ -338,10 +338,10 @@ export const GOALS: Goal[] = [
     about: "look after its fields: harvest what's ripe (no more wheat once it has 192, and nothing once it has 128 bread too, its chests counted), sow the bare ground again, mend the plot, bake the wheat into bread",
     args: z.object({}),
     feasible: () =>
-      myFarms().length === 0 ? no("it has no field yet (the farm milestone makes the first)") : farmedEnough() && !spaceWanted() ? no("it has all the bread and wheat it keeps, so it stops farming") : yes,
+      myFarms().length === 0 ? no("it has no field yet (the farm milestone makes the first)") : fieldsRest() && !spaceWanted() ? no("it has all it keeps of what its fields give, so it stops farming") : yes,
     menu: () => {
       const n = myFarms().length;
-      if (n > 0 && farmedEnough() && !spaceWanted()) return "not now: it has all the bread and wheat it keeps";
+      if (n > 0 && fieldsRest() && !spaceWanted()) return "not now: it has all it keeps of what its fields give";
       return n > 0 ? `possible (${n} field${n === 1 ? "" : "s"}, ${farmRipe()} ripe crops to harvest in sight${enoughWheat() ? "; it has enough wheat, so that stays standing" : ""})` : "not yet: no field";
     },
     run: async () => {

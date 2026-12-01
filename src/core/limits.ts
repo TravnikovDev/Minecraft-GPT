@@ -57,6 +57,8 @@ export const STOP_COLLECTING = {
   /** On it and in its chests. */
   bread: 128,
   wheat: 192,
+  /** Melons of its fields. */
+  melon_slice: 128,
   /** All kinds together, on it and in its chests. */
   saplings: 64,
 } as const;
