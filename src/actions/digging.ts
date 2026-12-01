@@ -231,7 +231,8 @@ export function tunnelBlocked(pos: Vec3): string | null {
 // Blocks its tunnels put into water or lava: its own, dug through like stone
 // (remembered per world, so a restart still knows them)
 const plugKey = (p: { x: number; y: number; z: number }): string => `${p.x},${p.y},${p.z}`;
-const isPlug = (p: { x: number; y: number; z: number }): boolean => (getMemory().plugs ?? []).some((q) => plugKey(q) === plugKey(p));
+/** True where one of its tunnels put a block into water or lava, or into a hole. */
+export const isPlug = (p: { x: number; y: number; z: number }): boolean => (getMemory().plugs ?? []).some((q) => plugKey(q) === plugKey(p));
 async function rememberPlug(p: Vec3): Promise<void> {
   if (isPlug(p)) return;
   await updateMemory({ plugs: [...(getMemory().plugs ?? []), { x: p.x, y: p.y, z: p.z }] });

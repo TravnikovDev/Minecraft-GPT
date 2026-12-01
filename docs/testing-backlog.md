@@ -668,3 +668,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Every floor of its mine has its sign: one that's missing (its stairs turned and went through that wall) is put up on another wall of the room on its way down its mine, when it has the wood on it
 - [ ] Water or lava ahead of a tunnel that it can't plug from where it stands: the tunnel ends there; it never goes off to another floor or out of its mine to get to its far side
 - [ ] A raw iron or raw copper block in the way of a tunnel is dug like the ore round it (no "something built")
+- [ ] With part of a tunnel shut off (water, its own block), it never leaves its mine to get to the other side: no walk up to another floor and back, no rock dug there. Where its own block holds water or lava back in a sleeve: "no pokeholes at ...", and it goes on with the next ones

@@ -26,7 +26,7 @@ import { chatter, report } from "../core/narrator";
 import { loadChests, type KnownChest } from "../core/session";
 import { addPlace, getPlaces } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
-import { digDiagonalTunnel, digStraightTunnel, ensureBlock, tunnelColumns, tunnelLength, tunnelStopReason, type ColumnHooks, type DirectionType } from "../actions/digging";
+import { digDiagonalTunnel, digStraightTunnel, ensureBlock, isPlug, tunnelColumns, tunnelLength, tunnelStopReason, type ColumnHooks, type DirectionType } from "../actions/digging";
 import { collectBlock, MINE_LEASH, withinLeash } from "../actions/collectBlock";
 import { canSeePoint, type SightWorld } from "../actions/sight";
 import { bagNearlyFull, slotsInUse } from "../core/bag";
@@ -3667,10 +3667,33 @@ const goToStep = async (cell: Vec3): Promise<ActionResult> => {
   const from = bot.entity.position.floored();
   if (!byOwnPassage(from, IN_A_HOLE)) return walk();
   const inPassage = inOwnPassage(from);
-  return diggingOnly((p) => inOwnPassage(p) || (!inPassage && new Vec3(p.x, p.y, p.z).distanceTo(from) <= IN_A_HOLE), walk);
+  // Nor out of it: with a few blocks of its own tunnel shut off (water), the
+  // way there led up through all its mine, out, and back down by the caves
+  setStepRule("along my mine", alongMyMine([from, at]));
+  try {
+    return await diggingOnly((p) => inOwnPassage(p) || (!inPassage && new Vec3(p.x, p.y, p.z).distanceTo(from) <= IN_A_HOLE), walk);
+  } finally {
+    setStepRule("along my mine", null);
+  }
 };
 // How far off its passages a hole where ore was can be
 const IN_A_HOLE = 3;
+// A walk along its mine keeps this near its passages, but for this far round both its ends
+const ALONG = 2;
+const ROUND_ENDS = 8;
+
+/** Where a walk along its mine between these may go: by its passages, and round both its ends (a reflex anywhere). */
+export function alongMyMine(ends: Vec3[]): (b: { position: Pos }) => boolean {
+  // (the search asks about the same places again and again)
+  const known = new Map<string, boolean>();
+  return ({ position: p }) => {
+    if (isAnyReflexActive() || ends.some((e) => Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y), Math.abs(e.z - p.z)) <= ROUND_ENDS)) return true;
+    const k = `${p.x},${p.y},${p.z}`;
+    let by = known.get(k);
+    if (by === undefined) known.set(k, (by = byOwnPassage(p, ALONG)));
+    return by;
+  };
+}
 
 /**
  * From up top to somewhere down in its mine: in by its shelter and down its
@@ -4079,6 +4102,12 @@ const POKES_PER_PASS = 2;
  */
 async function digPokesAt(level: number, arm: ArmName, base: Vec3, way: DirectionType, k: number): Promise<"ok" | "no_tool" | "hurt" | "stopped" | "full" | "open" | "unreachable"> {
   const cell = base.plus(STEP[way].scaled(k));
+  // Its own plug in the tunnel there holds water or lava back: no pokeholes
+  if ([cell, cell.offset(0, 1, 0)].some((c) => isPlug(c) && bot.blockAt(c)?.boundingBox === "block" && holdsBackLiquid(c))) {
+    for (const sd of POKE_SIDES) await patchMine((now) => ({ pokesDug: withPoke(now.pokesDug ?? {}, level, arm, k, sd, pokeDug(now, level, arm, k, sd) ?? 0) }));
+    console.log(`Mine: no pokeholes at ${cell}: what I put there holds water or lava back.`);
+    return "ok";
+  }
   for (const sd of POKE_SIDES) {
     if (isCommandCancelled()) return "stopped";
     const across = sd === 1 ? RIGHT[way] : LEFT[way];
