@@ -259,7 +259,7 @@ export async function gatherAll(wanted: Map<string, number>, wood: string, goOn:
 }
 
 /** What it carries and what's in the chests round `from`, its own place unless given (each trip to one finds its own way there). */
-function atHand(from = bot.entity.position): Map<string, number> {
+export function atHand(from = bot.entity.position): Map<string, number> {
   const stock = new Map<string, number>();
   for (const i of bot.inventory.items()) tally(stock, i.name, i.count);
   for (const c of loadChests().filter((c) => ownChest(c) && from.distanceTo(new Vec3(c.x, c.y, c.z)) <= HOME_CHESTS && !isDeep(c)))

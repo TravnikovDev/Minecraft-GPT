@@ -174,10 +174,11 @@ onConnectionReady((currentBot) => {
     .catch((error: unknown) => console.error("Couldn't protect my mine stairs:", error));
   void import("./skills/bridge")
     .then((m) => {
-      m.protectBridge(); // and its bridge's deck
+      m.protectBridge(); // and its bridges
       everyWhileConnected(currentBot, 1_000, m.noteSwim); // where it swims near home (a bridge there)
+      everyWhileConnected(currentBot, 60_000, () => void m.lookAtBridges()); // what's gone from them, and where the next one helps
     })
-    .catch((error: unknown) => console.error("Couldn't set up my bridge:", error));
+    .catch((error: unknown) => console.error("Couldn't set up my bridges:", error));
   void import("./building/project")
     .then((m) => m.protectHouses()) // and its houses, the one it's building too
     .catch((error: unknown) => console.error("Couldn't protect my houses:", error));

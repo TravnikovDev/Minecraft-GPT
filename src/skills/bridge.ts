@@ -1,316 +1,471 @@
 // Path: src/skills/bridge.ts
-// A bridge over the river by its home (owner, 2026-11-27: "the river is near
-// the house; build a bridge in case the river is pretty close to the base").
-// When: water within HOME_RADIUS of its shelter's entrance that it really
-// crosses (it went into it SWIMS_WANTED times, or its field is on the other
-// side), at a crossing no wider than MAX_SPAN blocks of water. A low-priority
-// job after its first day, by day only (milestones: "bridge").
-// How: straight bank to bank, 2 wide, at the banks' height, cobblestone (or
-// planks), built block by block forward from the deck it stands on, torches
-// at both ends and every TORCH_EVERY blocks. Remembered as its bridge: its own
-// digging and walks never break it, and a hole (a creeper) is mended.
+// Bridges over the water round its house, one at a time, a low-priority job.
+// Once a game day it looks over the land within BRIDGE_RADIUS of its house
+// for the next place where one helps (skills/crossings says where) and
+// writes it down, so it knows of it wherever it is.
+// How: straight from bank to bank at the banks' height, two blocks to walk on
+// and a railing on each side, posts with lights at both ends and every
+// LIGHT_EVERY blocks. It's made of what it has: what comes from the land
+// round there first, then what its other bridges aren't made of. It's built
+// block by block, forward from the deck it stands on. All of them are
+// remembered: its own digging and walks never break them, and what's gone
+// from one is put back.
 
+import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
+import { isUpTop, overGround } from "../core/overGround";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
+import { breathe, columnAt } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
-import { protectCells } from "../core/movements";
+import { forbiddenAt } from "../core/forbidden";
+import { nearMonument } from "../core/monuments";
+import { isNatural, isProtected, protectCells } from "../core/movements";
 import { chatter } from "../core/narrator";
-import { goTo, knownBlock } from "../core/primitives";
-import { fail, ok, type ActionResult } from "../core/result";
-import { addPlace, getMemory, getPlaces, updateMemory } from "../managers/persistenceManager";
+import { goTo, knownBlock, withinReach } from "../core/primitives";
+import { fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { placeBlockResult } from "../actions/blockPlacing";
+import { goToKnown } from "../actions/goToKnown";
+import { gives, topAt } from "../building/land";
+import { billFor, type RecipeOf } from "../building/materials";
+import { myHouse, nearMyHouses } from "../building/myHouse";
+import { kindOf } from "../building/pieces";
+import { atHand, bring, offered, recipes } from "../building/supply";
+import { addPlace, getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
+import { gameDay } from "../planner/diary";
 import { shelter } from "./capabilities";
-import pf from "mineflayer-pathfinder";
+import { banksOf, cellOfBridge, columnsOf, nextCrossing, readLand, waterBetween, type BridgePlan } from "./crossings";
+import { dimensionNow } from "./endgame/state";
 
-// Owner's choices (the concept he picked)
-export const HOME_RADIUS = 24;
-export const SWIMS_WANTED = 2;
-// (owner, 2026-11-28: "it doesn't want to build a bridge? It's supposed to
-// want": 12 left a 13-wide river swum across every day; wide rivers too)
-export const MAX_SPAN = 48;
-// (every 12 along the deck: light 8 or more on every block of it)
-export const TORCH_EVERY = 12;
-// How far round where it swam it looks for the narrowest crossing
-const SEARCH = 12;
-// Swims closer together than this are one swim
+/** How far round its house its bridges are. */
+export const BRIDGE_RADIUS = 90;
+// The land is read this much further: the way round a bridge may go there
+const MARGIN = 48;
+// It often swims where it went into the water this many times, this close together
+const SWIMS_WANTED = 2;
+const SAME_SWIM = 12;
+export const LIGHT_EVERY = 12;
+// Swims closer together in time than this are one swim
 const SWIM_GAP_MS = 30_000;
-const SWIMS_KEPT = 10;
+const SWIMS_KEPT = 60;
+// Off its fields, with their fence (their water is no river), and its houses
+const OFF_FIELDS = 2;
+const OFF_HOUSES = 3;
+// Tries that fail before it leaves a place it hasn't begun to build at
+const MOST_TRIES = 3;
+// With more than this much of one gone, it's left as it is
+const MOST_GONE = 0.5;
+const ROOMY = 8; // free slots
 
 type P3 = { x: number; y: number; z: number };
-type Seen = { name: string; boundingBox: string } | null;
-export type BlockAtFn = (p: Vec3) => Seen;
+type P2 = { x: number; z: number };
+/** What a bridge is made of: its deck and posts, its railings, its lights. */
+export type Look = { deck: string; rail: string; light: string };
 
-/** A bridge: its first deck cell over the water, the way across, how many cells, the second column's side. */
-export type BridgePlan = { start: P3; step: { dx: number; dz: number }; side: { dx: number; dz: number }; span: number };
+const cell = (p: P3): Vec3 => new Vec3(p.x, p.y, p.z);
 
-const isWater = (b: Seen): boolean => b !== null && (b.name === "water" || b.name === "bubble_column");
-const isOpen = (b: Seen): boolean => b !== null && b.boundingBox === "empty" && !isWater(b) && b.name !== "lava";
-const isGround = (b: Seen): boolean => b !== null && b.boundingBox === "block" && !b.name.endsWith("_leaves") && !/_log$|_wood$/.test(b.name);
+// --- Its parts -----------------------------------------------------------------
 
-/** The deck's cells, from the first bank out: both columns. Pure. */
-export function deckCells(plan: BridgePlan): Vec3[] {
-  const out: Vec3[] = [];
-  for (let k = 0; k < plan.span; k++) {
-    const c = new Vec3(plan.start.x + plan.step.dx * k, plan.start.y, plan.start.z + plan.step.dz * k);
-    out.push(c, c.offset(plan.side.dx, 0, plan.side.dz));
+/** Along a bridge, where its lights are: at both ends and every LIGHT_EVERY cells. Pure. */
+export function lightRows(span: number): number[] {
+  const rows = new Set<number>([0, span - 1]);
+  for (let k = LIGHT_EVERY; k < span - 1; k += LIGHT_EVERY) rows.add(k);
+  return [...rows].sort((a, b) => a - b);
+}
+
+type Part = { at: Vec3; part: "deck" | "post" | "rail" | "light"; row: number };
+
+/** A bridge's cells, in the order they're put in: the deck forward, the rest on the way back. Those from before have no railings. Pure. */
+export function partsOf(plan: BridgePlan): Part[] {
+  const deck: Part[] = [];
+  const rest: Part[] = [];
+  const lit = new Set(lightRows(plan.span));
+  for (let row = 0; row < plan.span; row++) for (const c of columnsOf(plan)) deck.push({ at: cell(cellOfBridge(plan, row, c)), part: "deck", row });
+  for (let row = plan.span - 1; row >= 0; row--) {
+    for (const c of plan.rails ? [-1, 2] : []) rest.push({ at: cell(cellOfBridge(plan, row, c, 1)), part: lit.has(row) ? "post" : "rail", row });
+    if (lit.has(row)) for (const c of plan.rails ? [-1, 2] : [1]) rest.push({ at: cell(cellOfBridge(plan, row, c, plan.rails ? 2 : 1)), part: "light", row });
   }
-  return out;
+  return [...deck, ...rest];
 }
 
-/** Where its torches go: on the outer column, at both ends and every TORCH_EVERY cells. Pure. */
-export function torchCells(plan: BridgePlan): Vec3[] {
-  const ks = new Set<number>([0, plan.span - 1]);
-  for (let k = TORCH_EVERY; k < plan.span - 1; k += TORCH_EVERY) ks.add(k);
-  return [...ks].sort((a, b) => a - b).map((k) => new Vec3(plan.start.x + plan.step.dx * k + plan.side.dx, plan.start.y + 1, plan.start.z + plan.step.dz * k + plan.side.dz));
+/** What's not there of a bridge, its lights aside; what's out of sight counts as there. */
+const missingOf = (plan: BridgePlan): Part[] =>
+  partsOf(plan).filter(({ at, part }) => {
+    const b = part === "light" ? null : knownBlock(at);
+    return b !== null && b.boundingBox !== "block";
+  });
+
+/** True with all of a bridge, or of the place for one, in sight. */
+const seen = (plan: BridgePlan): boolean => partsOf(plan).every(({ at }) => knownBlock(at) !== null);
+
+const isOpen = (p: Vec3): boolean => {
+  const b = knownBlock(p);
+  return b !== null && b.boundingBox === "empty" && !/^(water|lava|bubble_column)$/.test(b.name);
+};
+
+// --- What it remembers -------------------------------------------------------------
+
+type Memory = NonNullable<ReturnType<typeof getMemory>["bridges"]>;
+const bridges = (): Memory => getMemory().bridges ?? {};
+const remember = (patch: Partial<Memory>): Promise<void> => updateMemory({ bridges: { ...bridges(), ...patch } });
+
+const planOf = (p: Place): BridgePlan | null => (p.details?.["plan"] as BridgePlan | undefined) ?? null;
+const lookOf = (p: Place): Look | null => (p.details?.["look"] as Look | undefined) ?? null;
+const tornOf = (p: Place): number => Number(p.details?.["torn"] ?? 0);
+const built = (): Place[] => getPlaces("bridge").filter((p) => planOf(p) !== null && p.dimension.endsWith("overworld"));
+const nextPlan = (): BridgePlan | null => (bridges().next?.plan as unknown as BridgePlan | undefined) ?? null;
+
+/** Its bridges, the one being built too, are off limits to walks and collecting (like its shelter's walls). */
+export function protectBridge(): void {
+  const next = nextPlan();
+  const plans = [...built().map((p) => planOf(p)!), ...(next && bridges().next?.look ? [next] : [])];
+  protectCells(plans.flatMap((plan) => partsOf(plan).map((p) => p.at)), "bridge");
 }
 
-/**
- * The bank's walking level at a column: the top of the ground there (from
- * `y + 2` down to `y - 1`), with two open blocks over it; null for water or
- * no ground. Pure but for `at`.
- */
-function bankTop(x: number, y: number, z: number, at: BlockAtFn): number | null {
-  for (let top = y + 2; top >= y - 1; top--) {
-    const b = at(new Vec3(x, top, z));
-    if (isWater(b)) return null;
-    if (isGround(b)) return isOpen(at(new Vec3(x, top + 1, z))) && isOpen(at(new Vec3(x, top + 2, z))) ? top : null;
-  }
-  return null;
-}
+/** Bridges to build or mend, from its memory: the same wherever it is. */
+export const bridgeLeft = (): number => (nextPlan() ? 1 : 0) + built().filter((p) => tornOf(p) > 0).length;
 
-/** The water's surface at a column near `y` (water with no water over it), or null. Pure but for `at`. */
-function waterSurface(x: number, y: number, z: number, at: BlockAtFn): number | null {
-  for (let top = y + 2; top >= y - 3; top--) {
-    if (isWater(at(new Vec3(x, top, z)))) return isWater(at(new Vec3(x, top + 1, z))) ? null : top;
-    if (at(new Vec3(x, top, z))?.boundingBox === "block") return null;
-  }
-  return null;
-}
+/** True when there's nothing to do: no bridge to build, and its own are whole. */
+export const bridgeDone = (): boolean => bridgeLeft() === 0;
 
-const STEPS = [
-  { dx: 1, dz: 0 },
-  { dx: -1, dz: 0 },
-  { dx: 0, dz: 1 },
-  { dx: 0, dz: -1 },
-];
+/** True when it has a whole bridge (not just nothing to do yet): what "reached" means. */
+export const bridgeBuilt = (): boolean => built().some((p) => tornOf(p) === 0);
 
-/**
- * The narrowest straight crossing near `centre`: from a bank, over 2 to
- * MAX_SPAN blocks of water, to a bank at most a block higher or lower, with
- * room for a 2-wide deck at the banks' height and headroom over it. Ties go
- * to the one nearest `centre`. Null when there's none. Pure but for `at`.
- */
-export function planCrossing(centre: P3, at: BlockAtFn, search = SEARCH): BridgePlan | null {
-  let best: { plan: BridgePlan; score: number } | null = null;
-  for (let dx = -search; dx <= search; dx++)
-    for (let dz = -search; dz <= search; dz++) {
-      const x = centre.x + dx;
-      const z = centre.z + dz;
-      const from = bankTop(x, centre.y, z, at);
-      if (from === null) continue;
-      for (const step of STEPS) {
-        const plan = crossingFrom(x, from, z, step, at);
-        if (!plan) continue;
-        const mid = { x: plan.start.x + (step.dx * plan.span) / 2, z: plan.start.z + (step.dz * plan.span) / 2 };
-        const score = plan.span * 100 + Math.hypot(mid.x - centre.x, mid.z - centre.z);
-        if (!best || score < best.score) best = { plan, score };
-      }
-    }
-  return best?.plan ?? null;
-}
-
-/** A crossing from the bank at (x, top, z) going `step`, or null. */
-function crossingFrom(x: number, top: number, z: number, step: { dx: number; dz: number }, at: BlockAtFn): BridgePlan | null {
-  let span = 0;
-  let surface: number | null = null;
-  for (let k = 1; k <= MAX_SPAN + 1; k++) {
-    const cx = x + step.dx * k;
-    const cz = z + step.dz * k;
-    const w = waterSurface(cx, top, cz, at);
-    if (w !== null) {
-      if (surface !== null && w !== surface) return null; // a river is level
-      surface = w;
-      span = k;
-      continue;
-    }
-    const other = bankTop(cx, top, cz, at);
-    if (other === null || span < 2 || Math.abs(other - top) > 1) return null;
-    // The deck at the lower bank's height, over the water, never under it
-    const deckY = Math.min(top, other);
-    if (surface === null || deckY < surface) return null;
-    // Both columns: room for the deck (water or open) and headroom over it
-    for (const side of [{ dx: step.dz, dz: step.dx }, { dx: -step.dz, dz: -step.dx }]) {
-      const plan: BridgePlan = { start: { x: x + step.dx, y: deckY, z: z + step.dz }, step, side, span };
-      if (deckCells(plan).every((c) => (isWater(at(c)) || isOpen(at(c))) && isOpen(at(c.offset(0, 1, 0))) && isOpen(at(c.offset(0, 2, 0))))) return plan;
-    }
-    return null;
-  }
-  return null; // wider than MAX_SPAN
-}
-
-// --- Swims near home -----------------------------------------------------------
+// --- Where it swims ------------------------------------------------------------------
 
 let wasInWater = false;
 
-/** Its shelter's entrance (where "near home" is measured from), or null. */
-function homeStart(): P3 | null {
-  const start = shelter()?.details?.["start"] as P3 | undefined;
-  return start ?? null;
+/** The middle of its house, or its shelter's entrance while it has none: its bridges are round there. */
+function centre(): P3 | null {
+  const house = myHouse();
+  if (house) return { x: house.x + Math.floor(Number(house.details?.["width"] ?? 0) / 2), y: house.y, z: house.z + Math.floor(Number(house.details?.["depth"] ?? 0) / 2) };
+  return (shelter()?.details?.["start"] as P3 | undefined) ?? null;
 }
 
-/** Called every second: notes when it goes into the water near its home, on the surface (not its mine). */
+const apart = (a: P2, b: P2): number => Math.hypot(a.x - b.x, a.z - b.z);
+
+/** True in one of its fields, its fence included. */
+const inField = (p: P2): boolean =>
+  getPlaces("farm").some((f) => Math.max(Math.abs(p.x - f.x), Math.abs(p.z - f.z)) <= Number(f.details?.["reserve"] ?? f.details?.["half"] ?? 4) + OFF_FIELDS);
+
+/** Called every second: notes when it goes into the water round its house, up on the ground. */
 export function noteSwim(): void {
   if (!bot.entity) return;
   const inWater = Boolean((bot.entity as unknown as { isInWater?: boolean }).isInWater);
   const entered = inWater && !wasInWater;
   wasInWater = inWater;
-  const home = homeStart();
-  if (!entered || !home) return;
-  const p = bot.entity.position;
-  if (Math.hypot(p.x - home.x, p.z - home.z) > HOME_RADIUS || p.y < home.y - 4) return;
+  const home = entered && dimensionNow() === "overworld" ? centre() : null;
+  if (!home) return;
+  const p = bot.entity.position.floored();
+  if (apart(p, home) > BRIDGE_RADIUS || inField(p) || !isUpTop(p)) return;
   const swims = getMemory().swims ?? [];
   const last = swims[swims.length - 1];
   if (last && Date.now() - last.at < SWIM_GAP_MS) return;
-  const at = { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z), at: Date.now() };
-  console.log(`Bridge: in the water near my home at (${at.x}, ${at.y}, ${at.z}).`);
-  updateMemory({ swims: [...swims, at].slice(-SWIMS_KEPT) }).catch((error: Error) => console.error(`Saving a swim failed: ${error.message}`));
+  console.log(`Bridge: in the water near my home at (${p.x}, ${p.y}, ${p.z}).`);
+  updateMemory({ swims: [...swims, { x: p.x, y: p.y, z: p.z, at: Date.now() }].slice(-SWIMS_KEPT) }).catch((error: Error) => console.error(`Saving a swim failed: ${error.message}`));
 }
 
-/** Its swims near its home now (its home may have moved since). */
-function swimsNearHome(): P3[] {
-  const home = homeStart();
-  if (!home) return [];
-  return (getMemory().swims ?? []).filter((s) => Math.hypot(s.x - home.x, s.z - home.z) <= HOME_RADIUS);
+/** Where it has gone into the water often (a field's is no river). */
+function oftenSwum(): P2[] {
+  const swims = (getMemory().swims ?? []).filter((s) => !inField(s));
+  return swims.filter((s) => swims.filter((o) => apart(s, o) <= SAME_SWIM).length >= SWIMS_WANTED);
 }
 
-/** Where on the way from its home to its field the water is, if anywhere (it crosses there to get to it). */
-async function fieldAcrossWater(): Promise<P3 | null> {
-  const home = homeStart();
-  const { myFarm } = await import("./farm");
-  const field = myFarm();
-  if (!home || !field) return null;
-  const n = Math.ceil(Math.hypot(field.x - home.x, field.z - home.z));
-  for (let i = 1; i < n; i++) {
-    const x = Math.floor(home.x + ((field.x - home.x) * i) / n);
-    const z = Math.floor(home.z + ((field.z - home.z) * i) / n);
-    const y = Math.round(home.y + ((field.y - home.y) * i) / n);
-    if (waterSurface(x, y, z, (p) => knownBlock(p)) !== null) return { x, y, z };
+// --- Where the next one goes -----------------------------------------------------------
+
+/** True where a bridge can go: from natural ground to natural ground, with room over it, and off all that's built or kept. */
+function mayBuild(plan: BridgePlan): boolean {
+  const kept = (p: Vec3): boolean => isProtected(p) || forbiddenAt(p) !== null || inField(p) || nearMyHouses(p, OFF_HOUSES) || nearMonument(p);
+  const natural = (p: Vec3): boolean => {
+    const b = knownBlock(p);
+    return b !== null && b.boundingBox === "block" && isNatural(b.name);
+  };
+  if ((bridges().not ?? []).some((n) => apart(n, plan.start) <= SAME_SWIM)) return false;
+  for (const row of [-1, plan.span])
+    for (const c of [0, 1]) {
+      const bank = cell(cellOfBridge(plan, row, c));
+      const top = natural(bank.offset(0, 1, 0)) ? bank.offset(0, 1, 0) : bank;
+      if (kept(top) || !natural(top) || !isOpen(top.offset(0, 1, 0)) || !isOpen(top.offset(0, 2, 0))) return false;
+    }
+  return partsOf(plan).every(({ at, part }) => {
+    if (kept(at)) return false;
+    if (part !== "deck") return isOpen(at);
+    const water = /^(water|bubble_column|kelp|kelp_plant|seagrass|tall_seagrass)$/.test(knownBlock(at)?.name ?? "");
+    return (water || isOpen(at) || natural(at)) && isOpen(at.offset(0, 1, 0)) && isOpen(at.offset(0, 2, 0));
+  });
+}
+
+/** True when all the land its bridges may be on is loaded. */
+function inSight(home: P3): boolean {
+  for (let x = home.x - BRIDGE_RADIUS; x <= home.x + BRIDGE_RADIUS + 15; x += 16) for (let z = home.z - BRIDGE_RADIUS; z <= home.z + BRIDGE_RADIUS + 15; z += 16) if (!columnAt(Math.floor(x) >> 4, Math.floor(z) >> 4)) return false;
+  return true;
+}
+
+/** Finds where the next one helps, and writes it down. */
+async function lookForNext(): Promise<void> {
+  const home = centre();
+  if (!home || nextPlan() || bridges().looked === gameDay() || !inSight(home)) return;
+  const day = gameDay();
+  const goOn = (): boolean => Boolean(bot.entity) && dimensionNow() === "overworld";
+  const map = await readLand(home, BRIDGE_RADIUS + MARGIN, goOn, (x, z) => inField({ x, z }));
+  if (!map) return;
+  // What it goes to from its house, and where it swims
+  const door = shelter()?.details?.["start"] as P3 | undefined;
+  const places: P2[] = [...getPlaces("farm"), ...getPlaces("house"), ...getPlaces("storage")].filter((p) => p.dimension.endsWith("overworld") && apart(p, home) <= BRIDGE_RADIUS);
+  const across = [...places, ...(door ? [door] : [])].map((p) => waterBetween(map, home, p)).filter((p): p is P2 => p !== null);
+  const plan = await nextCrossing(map, home, BRIDGE_RADIUS, [...across, ...oftenSwum()], mayBuild, goOn);
+  if (plan === undefined) return;
+  await remember({ looked: day, ...(plan ? { next: { plan: plan as unknown as Record<string, unknown> } } : {}) });
+  if (plan) console.log(`Bridge: the next one goes at (${plan.start.x}, ${plan.start.y}, ${plan.start.z}), ${plan.span} blocks across, ${Math.round(apart(plan.start, home))} from my house.`);
+}
+
+/** Notes what's gone from the bridges it can see. */
+async function noteTorn(): Promise<void> {
+  for (const p of built()) {
+    const plan = planOf(p)!;
+    const parts = partsOf(plan);
+    if (!seen(plan)) continue;
+    const gone = missingOf(plan).length;
+    const torn = gone > parts.length * MOST_GONE ? 0 : gone;
+    if (torn === tornOf(p)) continue;
+    if (torn > 0) console.log(`Bridge: ${torn} blocks are gone from the one at (${p.x}, ${p.y}, ${p.z}).`);
+    await keep(p, plan, lookOf(p), torn);
+  }
+}
+
+const keep = (at: P3, plan: BridgePlan, look: Look | null, torn = 0): Promise<void> =>
+  addPlace({ kind: "bridge", name: "bridge", x: at.x, y: at.y, z: at.z, details: { plan, ...(look ? { look } : {}), ...(torn > 0 ? { torn } : {}) } });
+
+let looking = false;
+/** Called once a minute: looks after its bridges, and for the next one. */
+export async function lookAtBridges(): Promise<void> {
+  if (looking || !bot.entity || dimensionNow() !== "overworld") return;
+  looking = true;
+  try {
+    await noteTorn();
+    await lookForNext();
+  } catch (error) {
+    console.error(`Looking at my bridges failed: ${(error as Error).message}`);
+  } finally {
+    looking = false;
+  }
+}
+
+// --- What it's made of -------------------------------------------------------------------
+
+/** The game's blocks a deck can be of, and the railings. Pure. */
+export function choices(all: string[]): { decks: string[]; rails: string[] } {
+  const rails = all.filter((n) => ["fence", "wall"].includes(kindOf(n) ?? ""));
+  const bases = rails.map((n) => n.replace(/_(fence|wall)$/, ""));
+  const decks = bases.flatMap((b) => [b, `${b}s`, `${b}_planks`, `${b}_mosaic`, `cut_${b}`, `polished_${b}`]).filter((n) => all.includes(n) && kindOf(n) === "cube");
+  return { decks: [...new Set(decks)], rails };
+}
+
+/**
+ * What to make a bridge of, out of what there is (`stock`): `needs` is how
+ * much of each it takes. What's made of things from round there (`local`)
+ * comes first, then what isn't in its other bridges (`used`), then any.
+ * Null when there isn't enough of anything. Pure but for `random`.
+ */
+export function chooseLook(
+  options: { decks: string[]; rails: string[] },
+  needs: { deck: number; rail: number; light: number },
+  stock: Map<string, number>,
+  recipeOf: RecipeOf,
+  local: Set<string>,
+  used: Set<string>,
+  random: () => number = Math.random
+): Look | null {
+  const canHave = (wanted: Array<[string, number]>): boolean => {
+    const bill = billFor(new Map(wanted.filter(([, n]) => n > 0)), recipeOf, stock);
+    return bill.raw.size === 0 && bill.smelts.size === 0;
+  };
+  // How much of what it's made of is from round there
+  const share = (item: string, n: number): number => {
+    const uses = [...billFor(new Map([[item, n]]), recipeOf, stock).uses];
+    const all = uses.reduce((sum, [, k]) => sum + k, 0);
+    return all === 0 ? 0 : uses.reduce((sum, [from, k]) => sum + (local.has(gives(from)) || local.has(from) ? k : 0), 0) / all;
+  };
+  const best = (items: string[], n: number, not: string | null): string[] =>
+    items
+      .filter((item) => canHave([[item, n]]))
+      .map((item) => ({ item, score: 4 * share(item, n) + (used.has(item) ? 0 : 1) + (not !== null && item.startsWith(not) ? 0 : 1) + random() / 2 }))
+      .sort((a, b) => b.score - a.score)
+      .map((o) => o.item);
+  for (const deck of best(options.decks, needs.deck, null)) {
+    const base = deck.replace(/^(cut|polished)_|_(planks|mosaic)$|s$/g, "");
+    for (const rail of best(options.rails, needs.rail, base)) {
+      const both: Array<[string, number]> = [[deck, needs.deck], [rail, needs.rail]];
+      if (canHave(both)) return { deck, rail, light: canHave([...both, ["lantern", needs.light]]) ? "lantern" : "torch" };
+    }
   }
   return null;
 }
 
-// --- Its bridge ------------------------------------------------------------------
+// How far round a bridge its land is looked at, up to how far over the ground, and how many of a thing count
+const ROUND = 32;
+const TREES = 8;
+const SOME = 8;
 
-/** Its bridge, as remembered. */
-export function myBridge(): BridgePlan | null {
-  const place = getPlaces("bridge")[0];
-  const plan = place?.details?.["plan"] as BridgePlan | undefined;
-  return plan ?? null;
-}
-
-/** Its bridge's deck is off limits to walks and collecting (like its shelter's walls). */
-export function protectBridge(): void {
-  const plan = myBridge();
-  protectCells(plan ? deckCells(plan) : [], "bridge");
-}
-
-/** Deck cells with no block now (what's loaded; unknown counts as fine). */
-function holes(plan: BridgePlan): Vec3[] {
-  return deckCells(plan).filter((c) => {
-    const b = knownBlock(c);
-    return b !== null && b.boundingBox !== "block";
-  });
-}
-
-// Where it last found no crossing narrow enough (a new swim tries again)
-let noCrossingAt = -1;
-
-/** True when there's nothing to do: no river it crosses by home, or its bridge is whole. */
-export function bridgeDone(): boolean {
-  const plan = myBridge();
-  if (plan) return holes(plan).length === 0;
-  const swims = swimsNearHome().length;
-  return swims < SWIMS_WANTED || swims === noCrossingAt;
-}
-
-/** 1 with a bridge to build or mend, 0 with none; null when it can't see its bridge from here. */
-export function bridgeLeft(): number | null {
-  const plan = myBridge();
-  if (plan && deckCells(plan).some((c) => knownBlock(c) === null)) return null;
-  return bridgeDone() ? 0 : 1;
-}
-
-/** True when it has a whole bridge (not just nothing to do yet): what "reached" means. */
-export function bridgeBuilt(): boolean {
-  const plan = myBridge();
-  return plan !== null && holes(plan).length === 0;
-}
-
-/** What to build with: cobblestone, else other stone, else planks. */
-function deckMaterial(need: number): string | null {
-  const count = (name: string): number => bot.inventory.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
-  for (const name of ["cobblestone", "cobbled_deepslate", "stone_bricks", "stone"]) if (count(name) >= need) return name;
-  const planks = bot.inventory.items().filter((i) => catalog().isPlanks(i.name)).sort((a, b) => b.count - a.count)[0];
-  return planks && count(planks.name) >= need ? planks.name : null;
-}
-
-/**
- * Builds (or mends) its bridge: plans the crossing first if there's none
- * yet. ok when it's whole, or when there's no crossing narrow enough here.
- */
-export async function buildBridge(): Promise<ActionResult> {
-  let plan = myBridge();
-  if (!plan) {
-    const swims = swimsNearHome();
-    const field = await fieldAcrossWater();
-    const centre = field ?? (swims.length ? { x: Math.round(swims.reduce((a, s) => a + s.x, 0) / swims.length), y: swims[swims.length - 1]!.y, z: Math.round(swims.reduce((a, s) => a + s.z, 0) / swims.length) } : null);
-    if (!centre) return ok();
-    plan = planCrossing(centre, (p) => knownBlock(p));
-    if (!plan) {
-      noCrossingAt = swims.length;
-      chatter(`I found no place to bridge the water by my home (no banks across it within ${MAX_SPAN} blocks); I'll keep swimming for now.`, "bridge");
-      return ok();
-    }
-    await addPlace({ kind: "bridge", name: "bridge", ...plan.start, details: { plan } });
-    protectBridge();
-    console.log(`Bridge: ${plan.span} blocks across from (${plan.start.x}, ${plan.start.y}, ${plan.start.z}).`);
-  }
-  const missing = holes(plan);
-  if (missing.length > 0) {
-    let material = deckMaterial(missing.length);
-    if (!material) {
-      const { acquire } = await import("./acquire");
-      const { liveWorld } = await import("./world");
-      const got = await acquire("cobblestone", missing.length, liveWorld);
-      if (!got.ok) return got;
-      material = deckMaterial(missing.length);
-      if (!material) return fail("missing_items", `not enough blocks for my bridge (${missing.length})`);
-    }
-    // Block by block forward from the first bank, standing on what's built
-    const cells = deckCells(plan);
-    for (let k = 0; k < plan.span; k++) {
-      if (isCommandCancelled()) return fail("aborted", "stopped");
-      const pair = [cells[2 * k]!, cells[2 * k + 1]!];
-      if (pair.every((c) => knownBlock(c)?.boundingBox === "block")) continue;
-      // Stand on the cell behind (the bank for the first)
-      // (GoalNear: the bank may be a block higher than the deck)
-      const back = new Vec3(plan.start.x - plan.step.dx * (1 - k), plan.start.y + 1, plan.start.z - plan.step.dz * (1 - k));
-      const stood = await goTo(new pf.goals.GoalNear(back.x, back.y, back.z, 1));
-      if (!stood.ok && isCommandCancelled()) return fail("aborted", "stopped");
-      for (const c of pair) {
-        if (knownBlock(c)?.boundingBox === "block") continue;
-        const placed = await placeBlockResult(material, c.x, c.y, c.z, "side");
-        if (!placed.ok && placed.reason !== "occupied") return placed;
+/** What shows on the land round a place: what its ground gives, its trees, its bamboo. */
+async function landRound(p: P3): Promise<Set<string>> {
+  const seen = new Map<string, number>();
+  const tally = (name: string): void => void seen.set(name, (seen.get(name) ?? 0) + 1);
+  for (let x = p.x - ROUND; x <= p.x + ROUND; x++) {
+    for (let z = p.z - ROUND; z <= p.z + ROUND; z++) {
+      const top = topAt(x, z, p.y);
+      if (!top) continue;
+      tally(gives(top.name));
+      for (let y = top.y + 1; y <= top.y + TREES; y++) {
+        const name = knownBlock(new Vec3(x, y, z))?.name ?? "";
+        if (name === "bamboo" || catalog().isTreeLog(name)) tally(name);
       }
     }
+    await breathe();
   }
-  // Torches where there are none yet (best effort)
-  const torches = bot.inventory.items().some((i) => i.name === "torch");
-  if (torches) for (const t of torchCells(plan)) if (knownBlock(t)?.name !== "torch" && isOpen(knownBlock(t))) await placeBlockResult("torch", t.x, t.y, t.z, "bottom");
-  protectBridge();
-  const left = holes(plan).length;
-  if (left > 0) return fail("refused", `${left} blocks of my bridge didn't stay`);
-  if (missing.length > 0) chatter(`Built a bridge over the river by my home (${plan.span} blocks), no more swimming.`, "bridge");
+  return new Set([...seen].filter(([, n]) => n >= SOME).map(([name]) => name));
+}
+
+/** The wood there's most of: what's made of any wood is made of that. */
+const woodOf = (stock: Map<string, number>): string =>
+  ([...stock].filter(([name]) => /^[a-z_]+_log$/.test(name)).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "oak_log").replace(/_log$/, "");
+
+const PLAIN: Look = { deck: "cobblestone", rail: "cobblestone_wall", light: "torch" };
+
+async function pickLook(plan: BridgePlan): Promise<Look> {
+  const parts = partsOf(plan);
+  const count = (...which: Part["part"][]): number => parts.filter((p) => which.includes(p.part)).length;
+  const stock = offered(atHand(), (n) => catalog().isLog(n));
+  const used = new Set(built().flatMap((p) => Object.values(lookOf(p) ?? {})));
+  const names = Object.keys(bot.registry.blocksByName);
+  const local = await landRound(plan.start);
+  const look = chooseLook(choices(names), { deck: count("deck", "post"), rail: count("rail"), light: count("light") }, stock, recipes(woodOf(stock)), local, used) ?? PLAIN;
+  console.log(`Bridge: from round there: ${[...local].join(", ") || "nothing"}; it's made of ${look.deck}, with ${look.rail} and a ${look.light} on each post.`);
+  return look;
+}
+
+// --- Building and mending ------------------------------------------------------------------
+
+/** Gets what `missing` takes, its lights too (those are no reason to stop). */
+async function getMaterials(plan: BridgePlan, missing: Part[], look: Look): Promise<ActionResult> {
+  if (bot.inventory.emptySlotCount() < ROOMY) {
+    const { putAwayHaul } = await import("./homeChores");
+    await putAwayHaul([look.deck, look.rail, look.light]);
+  }
+  const wanted = new Map<string, number>();
+  const want = (item: string): void => void wanted.set(item, (wanted.get(item) ?? 0) + 1);
+  for (const { part } of missing) want(part === "rail" ? look.rail : look.deck);
+  // (no trip for what its lights are made of)
+  const lights = partsOf(plan).filter((p) => p.part === "light" && isOpen(p.at)).length;
+  const stock = atHand();
+  const bill = billFor(new Map([[look.light, lights]]), recipes(woodOf(stock)), stock);
+  if (lights > 0 && bill.raw.size === 0 && bill.smelts.size === 0) wanted.set(look.light, (wanted.get(look.light) ?? 0) + lights);
+  const load = await bring(wanted, woodOf(stock));
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  const short = [...load.short].filter(([item]) => item !== look.light);
+  return short.length > 0 ? fail("missing_items", `short of ${short.map(([item, why]) => `${item.replace(/_/g, " ")} (${why})`).join(", ")} for my bridge`) : ok();
+}
+
+/** Puts in what's missing of a bridge, from the bank nearer its house. */
+async function putIn(plan: BridgePlan, look: Look): Promise<ActionResult> {
+  const [bank] = banksOf(plan);
+  const there = await goToKnown(new Vec3(bank.x, bank.y + 1, bank.z));
+  if (!there.ok) return there;
+  for (const { at, part, row } of partsOf(plan)) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    const now = knownBlock(at);
+    if (part === "light" ? !isOpen(at) || /torch|lantern/.test(now?.name ?? "") : now?.boundingBox === "block") continue;
+    const item = part === "light" ? look.light : part === "rail" ? look.rail : look.deck;
+    if (part === "light" && !bot.inventory.items().some((i) => i.name === item)) continue;
+    // It stands on what's built: the row behind for the deck (the bank for
+    // the first; it may be a block higher), that very row for the rest
+    const stand = cellOfBridge(plan, part === "deck" ? row - 1 : row, 0, 1);
+    if (part === "deck" || !withinReach(at)) {
+      const stood = await goTo(new pf.goals.GoalNear(stand.x, stand.y, stand.z, 1));
+      if (wasStopped(stood)) return stood;
+    }
+    const placed = await placeBlockResult(item, at.x, at.y, at.z, part === "deck" ? "side" : "bottom");
+    if (!placed.ok && wasStopped(placed)) return placed;
+    if (!placed.ok && placed.reason !== "occupied" && part !== "light") return fail(placed.reason, placed.detail);
+  }
+  const left = missingOf(plan).length;
+  return left > 0 ? fail("refused", `${left} blocks of my bridge didn't stay`) : ok();
+}
+
+/** Home first: what it takes is there, and what's crafted is crafted there. */
+async function gatherFor(plan: BridgePlan, look: Look): Promise<ActionResult> {
+  const { comeHome } = await import("./choreTurns");
+  const home = await comeHome();
+  if (!home.ok) return home;
+  return getMaterials(plan, missingOf(plan), look);
+}
+
+/** Puts back what's gone from a bridge. */
+async function mend(p: Place): Promise<ActionResult> {
+  const plan = planOf(p)!;
+  // (one from before may be of anything; its stone will do)
+  const look = lookOf(p) ?? PLAIN;
+  const [bank] = banksOf(plan);
+  // (out of sight, what's gone isn't known)
+  if (!seen(plan)) {
+    const there = await goToKnown(new Vec3(bank.x, bank.y + 1, bank.z));
+    if (!there.ok) return there;
+  }
+  const gone = missingOf(plan).length;
+  if (gone > 0) {
+    const got = await gatherFor(plan, look);
+    if (!got.ok) return got;
+    const done = await overGround(() => putIn(plan, look));
+    if (!done.ok) return done;
+    chatter(`Mended a bridge (${gone} blocks).`, "bridge");
+  }
+  await keep(p, plan, lookOf(p));
   return ok();
+}
+
+/** Builds the bridge that's next. */
+async function buildNext(plan: BridgePlan): Promise<ActionResult> {
+  const { comeHome } = await import("./choreTurns");
+  const home = await comeHome();
+  if (!home.ok) return home;
+  if (!seen(plan)) return fail("unknown_block", "I can't see the place for my bridge from here");
+  let look = bridges().next?.look as Look | undefined;
+  if (!look) {
+    // Not begun: whatever changed there since it looked
+    if (!mayBuild(plan)) {
+      console.log(`Bridge: no place for one at (${plan.start.x}, ${plan.start.y}, ${plan.start.z}) any more.`);
+      await remember({ next: undefined, looked: undefined });
+      return ok();
+    }
+    look = await pickLook(plan);
+  }
+  const got = await getMaterials(plan, missingOf(plan), look);
+  if (!got.ok) return got;
+  await remember({ next: { ...bridges().next, plan: plan as unknown as Record<string, unknown>, look } });
+  protectBridge();
+  const before = missingOf(plan).length;
+  const done = await overGround(() => putIn(plan, look));
+  if (wasStopped(done)) return done;
+  if (!done.ok) {
+    const tries = (bridges().next?.tries ?? 0) + 1;
+    const begun = partsOf(plan).some((p) => [look.deck, look.rail].includes(knownBlock(p.at)?.name ?? ""));
+    console.log(`Bridge: try ${tries} put in ${before - missingOf(plan).length} of ${before} blocks (${done.detail}).`);
+    const giveUp = tries >= MOST_TRIES && !begun;
+    await remember(giveUp ? { next: undefined, looked: undefined, not: [...(bridges().not ?? []), { x: plan.start.x, z: plan.start.z }] } : { next: { ...bridges().next!, tries } });
+    protectBridge();
+    return done;
+  }
+  await keep(plan.start, plan, look);
+  await remember({ next: undefined });
+  protectBridge();
+  chatter(`Built a bridge near my home (${plan.span} blocks across).`, "bridge");
+  return ok();
+}
+
+/** Mends one of its bridges, or else builds the next one. ok with nothing to do. */
+export async function buildBridge(): Promise<ActionResult> {
+  const torn = built().find((p) => tornOf(p) > 0);
+  if (torn) return mend(torn);
+  const plan = nextPlan();
+  return plan ? buildNext(plan) : ok();
 }
