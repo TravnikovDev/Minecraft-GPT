@@ -3,8 +3,9 @@ import { getBotPosition } from "../actions/movement";
 import { reply } from "../core/narrator";
 import { directionFromOwner, ownerDistance } from "../managers/ownerDialog";
 
-export const description = `Reports the bot's current position (x, y, z coordinates).
-Expected usage: "Where are you?", "How far are you?", "Tell me your location", "What's your current position?"
+export const description = `Says where the bot is now: in its house, its shelter or a field, on which floor and in which tunnel of its
+mine, near one of its places, or how far from home and what for, with its coordinates and how far that is from the owner.
+Expected usage: "Where are you?", "Which floor are you on?", "How far are you?", "What's your current position?"
 Answers immediately, even while the bot is busy.`;
 
 // No parameters needed for this command
@@ -21,7 +22,10 @@ export async function execute(): Promise<void> {
       : distance < 4
         ? " Right next to you."
         : ` That's about ${Math.round(distance)} blocks ${directionFromOwner()} of you.`;
-  const message = `I'm at ${Math.floor(position.x)}, ${Math.floor(position.y)}, ${Math.floor(position.z)}.${relation}`;
+  const at = `${Math.floor(position.x)}, ${Math.floor(position.y)}, ${Math.floor(position.z)}`;
+  // Loaded when used: the skills reach back to the registry
+  const { whereabouts } = await import("../skills/whereabouts");
+  const message = `I'm ${whereabouts()}, at ${at}.${relation}`;
   
   // Log to console
   console.log(message);

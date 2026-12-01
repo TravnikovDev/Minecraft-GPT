@@ -604,6 +604,54 @@ export function minePlace(p: Vec3): MinePlace | null {
   return { where: p.y <= rec.start.y - 3 && shutUnderground(feet) ? "under" : "out", off };
 }
 
+// A few steps off its mine (the hole of an ore, a small cave) it's still there
+const JUST_OFF = 3;
+
+/**
+ * Where in its mine `p` (its feet) is, in words: which floor and whether
+ * it's in its room or which tunnel, or between which floors on its stairs.
+ * From its record. Null when it isn't in it, or right beside it under ground.
+ */
+export function whereInMine(p: Vec3): string | null {
+  const rec = mineRecord();
+  if (!rec || rec.stairs < 2) return null;
+  const feet = p.floored();
+  let cell: Vec3 | null = null;
+  let off = Infinity;
+  for (const c of mineSpace(rec)) {
+    const d = c.distanceTo(feet);
+    if (d < off) [cell, off] = [c, d];
+  }
+  if (!cell || off > JUST_OFF || (off > 0 && !shutUnderground(feet))) return null;
+  return `${partOfMine(rec, cell)}${off > 0 ? ", just beside it" : ""}`;
+}
+
+/** Which part of its mine a cell of it is, in words. Pure over the record. */
+export function partOfMine(rec: MineRecord, cell: Vec3): string {
+  const along = (a: Vec3, way: Vec3): number => a.x * way.x + a.z * way.z;
+  for (const level of dugRooms(rec)) {
+    const hub = roomAt(rec, level);
+    if (cell.y < hub.y || cell.y >= hub.y + ROOM_HEIGHT) continue;
+    const arrive = dirAt(rec.direction, hubStep(level), rec.turns);
+    const floor = `on the ${floorName(level)} of my mine`;
+    if (ROOM_CELLS.some(([a, b]) => roomCell(hub, arrive, [a, b]).offset(0, cell.y - hub.y, 0).equals(cell))) return `${floor}, in its room`;
+    const sleeves = sleevesKnown(rec, level);
+    const arms = ARMS.map((arm) => {
+      const way = armDirection(arm, arrive);
+      const from = cell.minus(sleeveBase(hub, arrive, arm));
+      return { way, k: along(from, STEP[way]), side: Math.abs(along(from, STEP[RIGHT[way]])), long: sleeves?.[arm] ?? 0 };
+    }).filter((a) => a.k >= 1 && a.k <= a.long);
+    const sleeve = arms.find((a) => a.side === 0);
+    if (sleeve) return `${floor}, ${sleeve.k} block${sleeve.k === 1 ? "" : "s"} down its ${sleeve.way} tunnel`;
+    const poke = arms.find((a) => a.side <= POKE_LENGTH && a.k % POKE_EVERY === 0);
+    if (poke) return `${floor}, in a side hole ${poke.k} blocks down its ${poke.way} tunnel`;
+  }
+  const step = nearestStairStep(cell, rec.start, rec.direction, rec.stairs, rec.turns) ?? 0;
+  const below = dugRooms(rec).find((l) => hubStep(l) >= step);
+  if (below === undefined) return `on my mine's stairs, under the ${floorName(rec.level)}`;
+  return below === 0 ? "on my mine's stairs down to the 1st floor" : `on my mine's stairs, between the ${floorName(below - 1)} and the ${floorName(below)}`;
+}
+
 /** True when `p` is down in its mine or under ground by its stairs (not up at its top). */
 export function downInMyMine(p: Vec3): boolean {
   const rec = mineRecord();
@@ -4537,14 +4585,58 @@ async function makeFromBag(item: string, level: number): Promise<boolean> {
 }
 
 /**
- * The floor's sign ("1st floor", "2nd floor"...) on its room's right wall by
- * the back corner, at eye height. False when it has nothing to make it of.
+ * Where a floor's sign can hang, at eye height in its room, the best first:
+ * its usual place on the right wall by the back corner, then straight ahead
+ * of the stairs, then anywhere else along its walls. Never in its stairs or
+ * on a wall they go through (turned there, they take its usual one away),
+ * nor on one a tunnel or a chest goes in. Pure.
  */
-async function putFloorSign(hub: Vec3, arrive: DirectionType, level: number): Promise<boolean> {
-  const R = STEP[RIGHT[arrive]];
-  const spot = hub.plus(R).offset(0, 1, 0);
-  const there = bot.blockAt(spot);
-  if (!there || there.name.endsWith("_sign") || there.boundingBox === "block") return true;
+export function signPlaces(hub: Vec3, arrive: DirectionType, taken: (p: Vec3) => boolean): { spot: Vec3; wall: DirectionType }[] {
+  const tunnels = new Set(floorCells(hub, arrive).map((c) => c.toString()));
+  const sides = (a: number, b: number): DirectionType[] => [...(a === 1 ? [RIGHT[arrive]] : a === -1 ? [LEFT[arrive]] : []), ...(b === 2 ? [arrive] : b === 0 ? [RIGHT[RIGHT[arrive]]] : [])];
+  return [[1, 0] as const, [0, 2] as const, ...ROOM_CELLS.filter(([a, b]) => !(a === 1 && b === 0) && !(a === 0 && b === 2))]
+    .flatMap(([a, b]) => sides(a, b).map((wall) => ({ spot: roomCell(hub, arrive, [a, b]).offset(0, 1, 0), wall })))
+    .filter(({ spot, wall }) => {
+      const behind = spot.plus(STEP[wall]);
+      return !taken(spot) && !taken(behind) && !tunnels.has(behind.toString());
+    });
+}
+
+/** The places for a floor's sign as they are now (see signPlaces): free, with a wall of rock behind. */
+function freeSignPlaces(rec: MineRecord, level: number): { spot: Vec3; wall: DirectionType }[] {
+  const hub = roomAt(rec, level);
+  const taken = new Set([...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk, ...nicheCells(rec, level)].map((c) => c.toString()));
+  return signPlaces(hub, dirAt(rec.direction, hubStep(level), rec.turns), (p) => taken.has(p.toString())).filter(({ spot, wall }) => {
+    const behind = bot.blockAt(spot.plus(STEP[wall]));
+    return /^(air|cave_air)$/.test(bot.blockAt(spot)?.name ?? "") && behind?.boundingBox === "block" && (isNatural(behind.name) || OWN_FILLERS.has(behind.name));
+  });
+}
+
+// Floors a sign couldn't be put up on (until it's restarted)
+const noSignOn = new Set<number>();
+
+/** True when a floor has no sign, with all of its room in sight and a place for one. */
+function lacksSign(rec: MineRecord, level: number): boolean {
+  const hub = roomAt(rec, level);
+  const arrive = dirAt(rec.direction, hubStep(level), rec.turns);
+  const room = ROOM_CELLS.map((c) => bot.blockAt(roomCell(hub, arrive, c).offset(0, 1, 0)));
+  return !noSignOn.has(level) && room.every((b) => b && !b.name.endsWith("_sign")) && freeSignPlaces(rec, level).length > 0;
+}
+
+/** True when a floor lacks its sign, and it has one on it or the wood for it. */
+export function needsSign(rec: MineRecord, level: number): boolean {
+  const has = (re: RegExp, n: number): boolean => bot.inventory.items().some((i) => re.test(i.name) && i.count >= n);
+  return (has(/_sign$/, 1) || has(/_planks$/, 8) || has(/_(log|stem)$/, 2)) && lacksSign(rec, level);
+}
+
+/**
+ * The floor's sign ("1st floor", "2nd floor"...) on its room's wall, at eye
+ * height (see signPlaces). False when it has nothing to make it of.
+ */
+export async function putFloorSign(level: number): Promise<boolean> {
+  const rec = mineRecord();
+  if (!rec || !lacksSign(rec, level)) return true;
+  const hub = roomAt(rec, level);
   const planks = bot.inventory.items().filter((i) => i.name.endsWith("_planks")).sort((a, b) => b.count - a.count)[0];
   const log = bot.inventory.items().filter((i) => /_(log|stem)$/.test(i.name)).sort((a, b) => b.count - a.count)[0];
   // Planks enough for one (6, and 2 more for its stick), else of its logs' wood
@@ -4555,11 +4647,17 @@ async function putFloorSign(hub: Vec3, arrive: DirectionType, level: number): Pr
   // Back at the hub: its table may be a few steps off
   if (!(await goToStep(hub)).ok) return true;
   const { placeBlockResult } = await import("../actions/blockPlacing");
-  const placed = await placeBlockResult(have, spot.x, spot.y, spot.z, RIGHT[arrive]);
-  if (!placed.ok) return true;
-  const { writeSign } = await import("../core/primitives");
-  const wrote = await writeSign(spot, floorName(level));
-  if (wrote.ok) chatter(`The ${floorName(level)} of my mine has its room and its sign.`, "mining");
+  for (const { spot, wall } of freeSignPlaces(rec, level)) {
+    if (isCommandCancelled()) return false;
+    if (!(await placeBlockResult(have, spot.x, spot.y, spot.z, wall)).ok) continue;
+    const { writeSign } = await import("../core/primitives");
+    const wrote = await writeSign(spot, floorName(level));
+    if (wrote.ok) chatter(`The ${floorName(level)} of my mine has its sign.`, "mining");
+    return true;
+  }
+  if (isCommandCancelled()) return false;
+  noSignOn.add(level);
+  console.log(`Mine: couldn't put up the ${floorName(level)}'s sign.`);
   return true;
 }
 
@@ -4611,7 +4709,7 @@ async function furnishFloor(hub: Vec3, arrive: DirectionType, level: number): Pr
     if (chests.put > 0) put.push(chests.put === 1 ? "a chest" : `${chests.put} chests`);
   }
   // Its sign last, with the floor's table there to make it at
-  if (!isCommandCancelled() && !(await putFloorSign(hub, arrive, level))) short = true;
+  if (!isCommandCancelled() && !(await putFloorSign(level))) short = true;
   if (put.length > 0) chatter(`Put ${put.join(", ")} in the ${floorName(level)}'s room of my mine.`, "mining");
   return !short;
 }

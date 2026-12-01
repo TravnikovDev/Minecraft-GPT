@@ -495,7 +495,7 @@ export async function buildShelter(roomSize: RoomSize = DEFAULT_ROOM, tunnelDept
 }
 
 /** Its finished shelter's plan (null without one). */
-function myShelterPlan(): { room: NonNullable<ReturnType<typeof shelterPlace>>; plan: ReturnType<typeof shelterPlan> } | null {
+export function myShelterPlan(): { room: NonNullable<ReturnType<typeof shelterPlace>>; plan: ReturnType<typeof shelterPlan> } | null {
   const room = shelterPlace(false);
   const start = room?.details?.["start"] as Pos | undefined;
   const dir = room?.details?.["direction"] as DirectionType | undefined;

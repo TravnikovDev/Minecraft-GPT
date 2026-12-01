@@ -33,7 +33,7 @@ const PLAN = new RegExp(`${PREFIX}(?:what(?:'s| is) your plan(?: for today)?|wha
 const JOB = new RegExp(`${PREFIX}(?:what(?:'s| is) your (?:job|role)|what are you (?:for me|my))${SUFFIX}`, "i");
 const OFF_DUTY = new RegExp(`${PREFIX}(?:you(?:'re| are) off duty|off duty|stop your job|no more job)${SUFFIX}`, "i");
 const SPENT = new RegExp(`${PREFIX}(?:how much (?:have you|did you) spen[dt](?: this month)?|what(?:'s| is) your budget)${SUFFIX}`, "i");
-const WHERE = new RegExp(`${PREFIX}(?:where are you|where r u|how far are you|how far away are you|your location|location)${SUFFIX}`, "i");
+const WHERE = new RegExp(`${PREFIX}(?:where(?:['’]?re| are| r)? (?:you|u)(?: at)?(?: now| right now)?|(?:which|what) floor (?:are|r) (?:you|u)(?: on| at)?(?: now| right now)?|how far are you|how far away are you|your location|location)${SUFFIX}`, "i");
 // "I collected your things", "stop trying to gather your things", "don't go back for your items", "forget your stuff"
 const THINGS = String.raw`(?:all )?(?:of )?your (?:things|stuff|items|gear|loot)`;
 const FETCHED = String.raw`(?:got|collected|gathered|picked up|recovered|took|brought)`;

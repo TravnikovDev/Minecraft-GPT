@@ -16,7 +16,7 @@ import { throwAway, surplusCarried } from "../actions/surplus";
 import { clutterToDrop } from "../actions/pickup";
 import { slotsOf, slotsUsed, storedOwn, tally } from "../actions/storage";
 import type { KnownChest } from "../core/session";
-import { chestsMissing, dugRooms, floorAtHeight, floorChests, floorName, goToRoom, mendFloorOf, minePlace, mineRecord, onErrand, putFloorChests, roomAt, throwSpot, upFromTheMine } from "./mine";
+import { chestsMissing, dugRooms, floorAtHeight, floorChests, floorName, goToRoom, mendFloorOf, minePlace, mineRecord, needsSign, onErrand, putFloorChests, putFloorSign, roomAt, throwSpot, upFromTheMine } from "./mine";
 import { careForMineChests, needCare } from "./chestCare";
 import { putAwayAt, putAwayHaul } from "./homeChores";
 
@@ -143,7 +143,8 @@ export function resetMineBag(): void {
 
 /**
  * Its floors' chests seen to, the top floor first: the ones missing put in,
- * and those with something to throw away or put together cleaned out. All
+ * and those with something to throw away or put together cleaned out. A
+ * floor with no sign (its stairs turned through its wall) gets one too. All
  * from what it carries and remembers: nothing to do, nowhere it goes.
  */
 export async function seeToFloorChests(): Promise<void> {
@@ -153,11 +154,13 @@ export async function seeToFloorChests(): Promise<void> {
     const chests = (): KnownChest[] => floorChests(mineRecord() ?? rec, level, WHOLE_FLOOR);
     const missing = chestsMissing(rec, level) > 0;
     const care = bot.inventory.emptySlotCount() > 1 && (await needCare(chests()));
-    if ((!missing && !care) || Date.now() < (nextLook.get(level) ?? 0)) continue;
+    const sign = needsSign(rec, level);
+    if ((!missing && !care && !sign) || Date.now() < (nextLook.get(level) ?? 0)) continue;
     nextLook.set(level, Date.now() + AGAIN_MS);
     if (!(await goToRoom(level)).ok) continue;
     const { put } = missing ? await putFloorChests(level) : { put: 0 };
     if (put > 0) report(`Put ${put === 1 ? "a chest" : `${put} chests`} on the ${floorName(level)} of my mine.`);
+    if (sign && !isCommandCancelled()) await putFloorSign(level);
     if (care && !isCommandCancelled()) await pathing.withRules({ digCost: 100 }, () => careForMineChests(chests, (what) => throwFrom(level, what)));
   }
 }
