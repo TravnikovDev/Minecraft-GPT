@@ -212,7 +212,7 @@ const PICK_UP_EVERY = 16;
 // Places it can't get to before it leaves the rest, and how far round each
 const MOST_FAILED = 4;
 const ROUND_FAILED = 6;
-// Times in a row it picked up and got none of it, before it stops
+// Times in a row it dug some of it and none came in, before it stops
 const MOST_IDLE = 4;
 // A block to take off first counts as this many blocks' walk
 const COVER = 3;
@@ -261,6 +261,7 @@ export async function takeGround(item: string, short: () => number, centre: P3, 
   const left: Vec3[] = [];
   let dug = 0;
   let before = short(); // when it last picked up
+  let ofIt = 0; // blocks of it dug since then
   let idle = 0;
   while (short() > 0 && left.length < MOST_FAILED && goOn()) {
     const me = bot.entity.position;
@@ -289,12 +290,15 @@ export async function takeGround(item: string, short: () => number, centre: P3, 
     }
     const broken = await breakBlock(at, { allowWithoutHarvest: false });
     if (wasStopped(broken)) return;
+    if (broken.ok && blocks.includes(topOf(at.x, at.z)?.name ?? "")) ofIt++;
     if (broken.ok && ++dug % PICK_UP_EVERY === 0) {
       await overGround(() => pickupNearbyItems(bot, 8));
-      // (some of that may have been what's over it)
-      if (short() >= before && ++idle >= MOST_IDLE) break; // nothing of it comes in (a full bag)
+      // Nothing of it comes in (a full bag). What's over it gives none: there
+      // can be a lot of that before the first of it
       if (short() < before) idle = 0;
+      else if (ofIt > 0 && ++idle >= MOST_IDLE) break;
       before = short();
+      ofIt = 0;
     }
     // What's on top there now (the server may have put it back)
     const now = topAt(at.x, at.z, at.y, 4, 8);
