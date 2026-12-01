@@ -7,6 +7,7 @@
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
+import { byACliff } from "../core/cliffs";
 import { pathing } from "../core/plugins";
 import { goTo, pillarUp } from "../core/primitives";
 import { wasStopped } from "../core/result";
@@ -94,6 +95,14 @@ export function columnOf(cells: Array<{ x: number; y: number; z: number }>, x: n
   return cells.filter((c) => c.x === x && c.z === z).sort((a, b) => b.y - a.y);
 }
 
+/** True for its scaffolding by a deep drop, by the foot of its pillar: it stays (putting up more to get to it, it fell). */
+export function onACliff(p: { x: number; y: number; z: number }): boolean {
+  const own = new Set(columnOf(ownScaffolds(), p.x, p.z).map((c) => c.y));
+  let foot = p.y;
+  while (own.has(foot - 1)) foot--;
+  return byACliff(p.x, p.z, foot);
+}
+
 /** True when a pillar's top is out of reach from the ground at its foot. Pure. */
 export function tooTallFromGround(column: Array<{ y: number }>): boolean {
   if (column.length === 0) return false;
@@ -156,7 +165,7 @@ export async function takeDownScaffolding(walk = false, keepGoing: () => boolean
   if (walk) {
     const me = bot.entity.position;
     const done = new Set<string>();
-    for (const s of ownScaffolds().filter((p) => me.distanceTo(center(p)) <= CLEANUP_RADIUS && mayWanderTo(p))) {
+    for (const s of ownScaffolds().filter((p) => me.distanceTo(center(p)) <= CLEANUP_RADIUS && mayWanderTo(p) && !onACliff(p))) {
       if (!keepGoing()) break;
       if (done.has(`${s.x},${s.z}`) || !isOwnScaffold(new Vec3(s.x, s.y, s.z))) continue;
       done.add(`${s.x},${s.z}`);
@@ -183,7 +192,7 @@ export async function takeDownScaffolding(walk = false, keepGoing: () => boolean
 export async function cleanUpScaffoldingWhenIdle(): Promise<void> {
   if (!isIdle()) return;
   const me = bot.entity.position;
-  if (!ownScaffolds().some((p) => me.distanceTo(center(p)) <= CLEANUP_RADIUS && mayWanderTo(p))) return;
+  if (!ownScaffolds().some((p) => me.distanceTo(center(p)) <= CLEANUP_RADIUS && mayWanderTo(p) && !onACliff(p))) return;
   await asBackgroundJob("taking down scaffolding", async () => {
     try {
       await takeDownScaffolding(true, () => {

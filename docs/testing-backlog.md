@@ -684,3 +684,5 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Collecting for a house, what it needs under a few layers of something else (terracotta under sand) is dug down to, however much comes off first: no "only 0 of N found" with plenty of it near
 - [ ] Collecting for a house, it takes no ground within 2 blocks of a drop of more than 5 (a ravine, a cliff), and a new house isn't offered blocks found only there
 - [ ] Among pointed dripstone the server doesn't put it back again and again ("server moved me back N times")
+- [ ] Its scaffolding by a deep drop stays up (it doesn't go there to take it down); pillars on level ground, however tall, still go
+- [ ] After a fall that hurts it, the log says "Fell N blocks ... Its steps: ..." with where it stood and went just before
