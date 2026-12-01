@@ -177,6 +177,15 @@ function sizeOf(design: unknown): { width: number; depth: number; height: number
   return read.success ? { width: read.data.width, depth: read.data.depth, height: read.data.height } : { width: 0, depth: 0, height: 0 };
 }
 
+/** What the house it's building still has to have smelted, step by step, and how many of each. */
+function smeltsLeft(): Map<string, number> {
+  const j = job();
+  if (!j) return new Map();
+  const { house, order } = houseNow(j);
+  const left = leftOf(j, house, order) ?? order;
+  return billFor(countPieces(left.map((k) => house.cells.get(k)!)), recipes(j.wood), everything().all).smelts;
+}
+
 /**
  * What the house it's building still has to have smelted, for its furnaces:
  * the last step that can be done with what there is (`have`), less what
@@ -184,12 +193,7 @@ function sizeOf(design: unknown): { width: number; depth: number; height: number
  * `total`: all of it.
  */
 export function smeltForHouse(have: (item: string) => number, making: (item: string) => number = () => 0): { input: string; output: string; count: number; total: number } | null {
-  const j = job();
-  if (!j) return null;
-  const { house, order } = houseNow(j);
-  const left = leftOf(j, house, order) ?? order;
-  const { smelts } = billFor(countPieces(left.map((k) => house.cells.get(k)!)), recipes(j.wood), everything().all);
-  for (const [output, count] of [...smelts].reverse()) {
+  for (const [output, count] of [...smeltsLeft()].reverse()) {
     const input = SMELTING[output];
     const n = count - making(output);
     if (input && n > 0 && have(input) > 0) return { input, output, count: Math.min(64, n, have(input)), total: Math.min(n, have(input)) };
@@ -705,12 +709,32 @@ let saidFurnishing = false;
  */
 export const buildingFirst = (): boolean => job() !== null && !stalled && !standsEmpty && !smelting();
 
-/** Its furnace is loaded with what the house takes, and it waits for that batch. False when there's nothing (more) to smelt. */
+/**
+ * Its furnace is loaded with what the house takes, and it waits for that
+ * batch. What's done in its other furnaces (down its mine) is fetched: then
+ * it goes on with its next shift. False when there's nothing (more) to smelt.
+ */
 async function waitForFurnace(): Promise<boolean> {
   const n = smeltForHouse(() => Infinity)?.count ?? 0;
   if (n === 0) return false;
   const did = await (await import("../skills/workshop")).tendFurnace();
   if (isCommandCancelled()) return false;
+  // All that's short of something is in its furnaces already, so no more of
+  // it goes in: without fetching it from those further off, it would wait
+  // for it and never have it
+  const { beingMade, fromFurnaces } = await import("../actions/furnaces");
+  let elsewhere = 0; // when that's done
+  for (const [output, count] of smeltsLeft()) {
+    if (count <= 0 || beingMade(output) < count) continue;
+    const got = await fromFurnaces(output, count);
+    if (isCommandCancelled()) return false;
+    if (got?.ok) {
+      console.log(`Building: fetched ${got.value} ${output} from my furnaces.`);
+      gathering = true;
+      return true;
+    }
+    if (got && got.reason === "smelting") elsewhere = Math.max(elsewhere, got.until ?? 0);
+  }
   console.log(`Building: ${n} or more things to smelt first (${did.ok ? did.value || "nothing done" : describeFailure(did)}); the rest of my life goes on meanwhile.`);
   // (what came out just now may be the last of it)
   const left = smeltForHouse(() => Infinity)?.count ?? 0;
@@ -721,7 +745,7 @@ async function waitForFurnace(): Promise<boolean> {
   const ready = ovensLeft()
     .filter((o) => o.oven === "furnace" && o.readyAt > Date.now() && here.distanceTo(new Vec3(o.x, o.y, o.z)) <= OVEN_VISIT_RANGE)
     .map((o) => o.readyAt);
-  smeltingUntil = ready.length > 0 ? Math.max(...ready) : Date.now() + left * SMELT_MS;
+  smeltingUntil = ready.length > 0 || elsewhere > Date.now() ? Math.max(elsewhere, ...ready) : Date.now() + left * SMELT_MS;
   return true;
 }
 
