@@ -797,12 +797,14 @@ export function whereStored(itemName: string): string[] {
   return found;
 }
 
-/** A short "what's inside" for chat. */
+/** A short "what's inside" for chat: all its gear and precious things, then what there's most of, up to `max` kinds. */
 export function describeContents(contents: Map<string, number>, max = 10): string {
   if (contents.size === 0) return "nothing";
-  const sorted = new Map([...contents.entries()].sort((a, b) => b[1] - a[1]).slice(0, max));
-  const more = contents.size > max ? ` and ${contents.size - max} more kinds` : "";
-  return `${countList(sorted)}${more}`;
+  const matters = (name: string): number => (gearKind(name) !== null ? 2 : itemValue(name) === 3 || ALSO_PRECIOUS.test(name) ? 1 : 0);
+  const sorted = [...contents.entries()].sort((a, b) => matters(b[0]) - matters(a[0]) || b[1] - a[1]);
+  const shown = sorted.slice(0, Math.max(max, sorted.filter(([name]) => matters(name) > 0).length));
+  const more = sorted.length > shown.length ? ` and ${sorted.length - shown.length} more kinds` : "";
+  return `${countList(new Map(shown))}${more}`;
 }
 
 // --- Making room ---------------------------------------------------------------------
