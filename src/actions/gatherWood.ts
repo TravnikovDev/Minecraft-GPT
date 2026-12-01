@@ -91,8 +91,10 @@ export async function gatherWood(
     const { treeSearch } = await import("../skills/forest");
     const names = Object.keys(bot.registry.blocksByName).filter(wanted);
     const further = treeSearch(names, mayCut);
-    // Up or down so far that other trees in view come first
-    let steepOk = false;
+    // The trees in view further off have been looked for: they come before
+    // bushes, and before what costs too much to walk to (the last of all)
+    let viewed = false;
+    let dearOk = false;
     let logs: Vec3[] = [];
     let lookedFrom: Vec3 | null = null;
     // The log of a tree it may cut that costs the least to walk to (core/walkCost)
@@ -143,10 +145,15 @@ export async function gatherWood(
 
       const nearest = await nextLog();
       if (isCommandCancelled()) continue;
-      const steep = nearest !== null && !steepOk && maxDistance >= FAR_LOOK && walkCost(bot.entity.position, nearest.position) > maxDistance;
-      const woodBlock = steep ? null : nearest;
+      const dear = nearest !== null && !dearOk && maxDistance >= FAR_LOOK && walkCost(bot.entity.position, nearest.position) > maxDistance;
+      const woodBlock = dear ? null : nearest;
 
       if (woodBlock) recordSighting(woodBlock.name, woodBlock.position);
+      if (!woodBlock && !viewed && maxDistance >= FAR_LOOK && (dear || bushes.size > 0 || wet.size > 0)) {
+        console.log("Trees: none near that's worth the walk; looking for others in view first.");
+        if ((await further(true)) !== "there") viewed = true;
+        continue;
+      }
       if (!woodBlock && bushes.size > 0 && !bushesOk) {
         console.log("Only bushes left near: cutting those.");
         bushesOk = true;
@@ -157,18 +164,18 @@ export async function gatherWood(
         wetOk = true;
         continue;
       }
-      if (!woodBlock && steep) {
-        console.log(`Trees: the next is far up or down (${nearest?.position}); looking for others in view first.`);
-        if ((await further(true)) === "there") bushesOk = false;
-        else steepOk = true;
+      if (!woodBlock && dear) {
+        dearOk = true;
         continue;
       }
       if (!woodBlock) {
         console.log("No wood blocks found nearby.");
         const found = maxDistance >= FAR_LOOK ? await further() : "none";
         if (found === "there") {
-          bushesOk = false; // other trees here: those first again
-          steepOk = false;
+          // Other trees here: those first again
+          bushesOk = false;
+          viewed = false;
+          dearOk = false;
           continue;
         }
         // (nowhere left to look: wandering about won't find any either)
@@ -235,6 +242,9 @@ export async function gatherWood(
         await takeDownScaffolding();
         for (const log of stillUp(aTree)) unreachable.add(log.position.toString()); // not again this time
         lastCutAt = Date.now();
+        // From here there may be a tree near again: that before the next bush, or what's dear
+        bushesOk = false;
+        dearOk = false;
         await overGround(() => pickupNearbyItems(bot));
         const newCount = logsNow();
         failedAttempts = newCount > logsCount ? 0 : failedAttempts + 1;
