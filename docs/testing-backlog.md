@@ -681,3 +681,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] With all its diamond armour, it mines for a reserve of 64 diamonds, in its bag and chests together: after its house, its plan's steps and what can't wait, before its low-priority jobs. With them there it stops, and with some used it mines for them again
 - [ ] Shut in by bamboo on every side, it cuts the stalks in its way and walks on (no "there's no way anywhere from ..."), and digs no ground there; on any other walk up on the ground bamboo stays. In a real pit it still digs its way out
 - [ ] In bamboo the server doesn't put it back again and again ("Server teleport") against a stalk it didn't see, and it never stands on one
+- [ ] Collecting for a house, what it needs under a few layers of something else (terracotta under sand) is dug down to, however much comes off first: no "only 0 of N found" with plenty of it near
