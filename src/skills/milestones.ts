@@ -549,11 +549,19 @@ async function furnishShelter(): Promise<ActionResult> {
   return furnished() ? ok() : fail("refused", "the chests, furnace or table didn't stay");
 }
 
-/** True for an open spot a player stands in: nothing can go there till they've moved on. */
-function playerIn(spot: { x: number; y: number; z: number }): boolean {
-  if (knownBlock(spot)?.boundingBox !== "empty") return false;
-  const who = someoneIn([spot]);
+/** True when a player stands in one of these cells: nothing can go there till they've moved on. */
+function playerStandsIn(cells: Cell[]): boolean {
+  const who = someoneIn(cells);
   return who !== null && who in bot.players;
+}
+
+/** True for an open spot a player stands in. */
+const playerIn = (spot: Cell): boolean => knownBlock(spot)?.boundingBox === "empty" && playerStandsIn([spot]);
+
+/** With a bed on it to put down, and a player standing where it goes: that waits for them, and holds nothing up. */
+function bedWaits(): boolean {
+  const slots = shelterSlots();
+  return !!slots?.bed && bot.inventory.items().some((i) => catalog().isBed(i.name)) && playerStandsIn(bedCells(slots.bed, slots.bedStand ?? null));
 }
 
 /**
@@ -630,7 +638,7 @@ export const MILESTONES: Milestone[] = [
     title: "a bed",
     tier: 1,
     requires: ["chests"],
-    done: hasBed,
+    done: () => hasBed() || bedWaits(),
     achieve: getBed,
   },  // Owner (2026-11-27): in the woods, the trees round the shelter cut down
   // (shade where mobs hide by day; and wood), once its shelter is furnished
