@@ -9,6 +9,7 @@
 
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
+import { catalog } from "../core/catalog";
 import { Bucket, pendingTasks, type TaskSpec } from "../core/arbiter";
 import { isCommandCancelled } from "../core/commandContext";
 import { chatter, report } from "../core/narrator";
@@ -36,7 +37,7 @@ import { COVER_BLOCKS, coverDepot, depotStands, putUpDepot, takeCoverDown, takeD
 import { fillHoles, holesToFill } from "./holes";
 import { darkRound, lightRound, torchesRound } from "./lights";
 import { goHome, moveInto, resetHome, toMoveInto } from "./home";
-import { myHouse } from "./myHouse";
+import { myHouse, setBedCheck } from "./myHouse";
 import { litBy, renewed } from "./renew";
 import { makeSpace, SPACE } from "./space";
 import { knownToGame, wholeOf, type Whole } from "./whole";
@@ -144,6 +145,26 @@ export function protectHouses(): void {
     if (whole) keepHouse(p, whole.house, `house ${p.x},${p.z}`);
   }
 }
+
+// Where a house's beds go (looked at often: worked out once)
+const bedCells = new WeakMap<Whole, string[]>();
+function bedStandsIn(site: Site, whole: Whole): boolean {
+  let cells = bedCells.get(whole);
+  if (!cells) bedCells.set(whole, (cells = [...whole.house.cells].filter(([, piece]) => !piece.part && kindOf(piece.block) === "bed").map(([k]) => k)));
+  return cells.some((k) => {
+    const b = knownBlock(worldOf(site, cellOf(k)));
+    return !b || catalog().isBed(b.name); // out of sight: still believed
+  });
+}
+
+setBedCheck(() => {
+  const j = job();
+  if (j && bedStandsIn(j.site, houseNow(j))) return true;
+  return getPlaces("house").some((p) => {
+    const whole = p.dimension === currentDimension() ? wholeAt(p) : null;
+    return whole !== null && bedStandsIn(p, whole);
+  });
+});
 
 // This far round a house (and over it) it builds from
 const ROUND_HOUSE = 2;

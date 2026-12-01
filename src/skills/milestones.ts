@@ -30,6 +30,7 @@ import { Vec3 } from "vec3";
 import { catalog } from "../core/catalog";
 import { breakBlockAtResult } from "../actions/blockBreaking";
 import { placeBlockResult } from "../actions/blockPlacing";
+import { bedToMoveTo } from "../building/myHouse";
 import { pickupNearbyItems } from "../actions/pickup";
 import { daylight, workingTime } from "../core/daylight";
 
@@ -640,7 +641,9 @@ export const MILESTONES: Milestone[] = [
     title: "a bed",
     tier: 1,
     requires: ["chests"],
-    done: () => hasBed() || bedWaits(),
+    // (one in the house it's building does too: without that, with its only
+    // bed put in there, the house was never finished for want of a bed)
+    done: () => hasBed() || bedWaits() || bedToMoveTo(),
     achieve: getBed,
   },  // Owner (2026-11-27): in the woods, the trees round the shelter cut down
   // (shade where mobs hide by day; and wood), once its shelter is furnished

@@ -14,6 +14,16 @@ export function myHouse(): Place | null {
   return getPlaces("house").filter((p) => p.dimension === currentDimension() && p.details?.["home"] === true).at(-1) ?? null;
 }
 
+// Set by building/project, which reads its houses' plans
+let bedStands: () => boolean = () => false;
+export const setBedCheck = (check: () => boolean): void => void (bedStands = check);
+
+/**
+ * True while it lives in no house yet and a bed stands in one of its own,
+ * built or being built: it's its bed once it has moved in there.
+ */
+export const bedToMoveTo = (): boolean => myHouse() === null && bedStands();
+
 /** True inside its house, the walls and the roof included. */
 export function inMyHouse(p: Pos): boolean {
   const home = myHouse();
