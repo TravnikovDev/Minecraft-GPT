@@ -16,6 +16,7 @@ import { STOP_COLLECTING } from "../core/limits";
 import { isNatural, isProtected, nearOwnPassage, noDig } from "../core/movements";
 import { overGround } from "../core/overGround";
 import { breakBlock, carried, goTo, knownBlock, withinReach } from "../core/primitives";
+import { fallsWith } from "../actions/blockBreaking";
 import { wasStopped } from "../core/result";
 import { stockLimit } from "../core/stockLimits";
 import { storedOwn } from "../actions/storage";
@@ -299,6 +300,14 @@ export async function takeGround(item: string, short: () => number, centre: P3, 
         left.push(at);
         continue;
       }
+    }
+    // Standing on it with a hollow under it (a cave's roof of sand): off it first
+    const fall = await fallsWith(at);
+    if (!goOn()) return;
+    if (fall > 0) {
+      console.log(`Building: the ${topOf(at.x, at.z)?.name ?? "block"} at ${at} stays: I'm standing on it, and I'd fall ${fall} blocks.`);
+      left.push(at);
+      continue;
     }
     const broken = await breakBlock(at, { allowWithoutHarvest: false });
     if (wasStopped(broken)) return;
