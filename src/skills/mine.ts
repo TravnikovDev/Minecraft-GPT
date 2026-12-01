@@ -28,6 +28,7 @@ import { addPlace, getPlaces } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { digDiagonalTunnel, digStraightTunnel, ensureBlock, tunnelColumns, tunnelLength, tunnelStopReason, type ColumnHooks, type DirectionType } from "../actions/digging";
 import { collectBlock, MINE_LEASH, withinLeash } from "../actions/collectBlock";
+import { canSeePoint, type SightWorld } from "../actions/sight";
 import { bagNearlyFull, slotsInUse } from "../core/bag";
 import { shelterSlots } from "../actions/building";
 import { foodPoints, shelter, TIER, toolTier } from "./capabilities";
@@ -2819,9 +2820,19 @@ export function loneSprings(sources: Pos[], isSource: (p: Pos) => boolean, max =
 }
 
 /**
- * Lone water springs near it in its mine sealed: a block put in each source
- * (the water it fed drains away). A lake or an underground sea is left be.
- * How many it sealed.
+ * Where to stand in its own tunnels to seal a spring: in reach of it and in
+ * sight of it (`sees`, from there). None: it's behind the rock, in a cave of
+ * its own, and its water can't come in. Pure.
+ */
+export const springStands = (spring: Pos, columns: Map<string, number>, standable: (p: Pos) => boolean, sees: (stand: Vec3) => boolean): Vec3[] =>
+  plugStands(spring, columns, standable).filter(sees);
+
+/**
+ * Lone water springs near it in its mine sealed, from its own tunnels: a
+ * block put in each source (the water it fed drains away). A lake or an
+ * underground sea is left be, and so is what's behind the rock. Its walks
+ * keep to its own cells meanwhile: there may be a way to one only outside
+ * and through a cave. How many it sealed.
  */
 async function sealSprings(): Promise<number> {
   const id = bot.registry.blocksByName["water"]?.id;
@@ -2831,23 +2842,43 @@ async function sealSprings(): Promise<number> {
     return b !== null && b.name === "water" && Number(b.getProperties()["level"] ?? 0) === 0;
   };
   const sources = bot.findBlocks({ matching: [id], maxDistance: SPRING_LOOK, count: 128 }).filter(isSource);
-  const springs = loneSprings(sources, isSource).slice(0, 4);
+  const lone = loneSprings(sources, isSource);
+  const rec = mineRecord();
+  if (lone.length === 0 || !rec) return 0;
+  const own = ownCells(rec);
+  const columns = new Map<string, number>(); // (x,z) of its cells -> their floor's y
+  for (const c of floorsAsDug(rec, 0)) {
+    if (c.distanceTo(bot.entity.position) > 2 * SPRING_LOOK) continue;
+    columns.set(`${c.x},${c.z}`, Math.min(columns.get(`${c.x},${c.z}`) ?? c.y, c.y));
+  }
+  const standable = (p: Pos): boolean => {
+    const b = (dy: number) => bot.blockAt(new Vec3(p.x, p.y + dy, p.z))?.boundingBox;
+    return b(0) === "empty" && b(1) === "empty" && b(-1) === "block";
+  };
+  const sees = (p: Pos) => (stand: Vec3): boolean => canSeePoint(bot.world as unknown as SightWorld, stand.offset(0.5, 1.62, 0.5), new Vec3(p.x + 0.5, p.y + 0.5, p.z + 0.5), PLUG_REACH);
+  const springs = lone.map((p) => ({ c: new Vec3(p.x, p.y, p.z), stands: springStands(p, columns, standable, sees(p)) })).filter((s) => s.stands.length > 0 && !outOfReachSprings.has(s.c.toString())).slice(0, 4);
   if (springs.length === 0) return 0;
   await stockStairsFillers(springs.length, { dig: false, far: false });
   let sealed = 0;
-  for (const p of springs) {
-    if (isCommandCancelled() || hurtInTheMine()) break;
-    const c = new Vec3(p.x, p.y, p.z);
-    if (outOfReachSprings.has(c.toString())) continue;
-    if (!withinReach(c)) {
-      const there = await pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalNear(c.x, c.y, c.z, 3)));
-      if (!there.ok) {
-        // No way to it: not looked for again on every pass
-        if (there.reason === "unreachable" || there.reason === "timeout") outOfReachSprings.add(c.toString());
-        continue;
+  setStepRule("springs", (b) => isAnyReflexActive() || own.has(new Vec3(b.position.x, b.position.y, b.position.z).toString()));
+  try {
+    // (putting the block in may take a step too)
+    await diggingOnly(() => false, async () => {
+      for (const { c, stands } of springs) {
+        if (isCommandCancelled() || hurtInTheMine()) break;
+        const here = bot.entity.position.floored();
+        const stand = stands.find((s) => s.equals(here)) ?? stands[0]!;
+        const there = stand.equals(here) ? ok() : await goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z));
+        if (!there.ok) {
+          // No way to it: not looked for again on every pass
+          if (there.reason === "unreachable" || there.reason === "timeout") outOfReachSprings.add(c.toString());
+          continue;
+        }
+        if (await ensureBlock(c, (p) => own.has(p.toString()), CAVE_FILL)) sealed++;
       }
-    }
-    if (await ensureBlock(c, () => false, CAVE_FILL)) sealed++;
+    });
+  } finally {
+    setStepRule("springs", null);
   }
   if (sealed > 0) console.log(`Mine: sealed ${sealed} water spring${sealed === 1 ? "" : "s"} near my tunnels.`);
   return sealed;
