@@ -9,6 +9,8 @@ import { bot } from "../core/body";
 import { forbiddenAt } from "../core/forbidden";
 import { inOwnPassage, isNatural, isProtected, nearOwnPassage, noDig } from "../core/movements";
 import { knownBlock } from "../core/primitives";
+import { isOwnScaffold } from "../core/scaffold";
+import { inACave } from "../core/underRock";
 import { getPlaces } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { myFarms } from "../skills/farm";
@@ -91,6 +93,8 @@ export function liveGround(home: P3): GroundAt {
   };
   const look = (x: number, z: number): number | null => {
     if (fields.some((f) => Math.max(Math.abs(x - f.x), Math.abs(z - f.z)) <= f.reserve + FIELD_GAP)) return null;
+    // Back in a cave there: that's its floor, with a mountain over it
+    if (inACave(new Vec3(x, home.y + UP, z))) return null;
     if (built.some((h) => x >= h.x - HOUSE_GAP && x < h.x + h.width + HOUSE_GAP && z >= h.z - HOUSE_GAP && z < h.z + h.depth + HOUSE_GAP)) return null;
     for (let y = home.y + UP; y >= home.y - UP; y--) {
       const b = knownBlock(new Vec3(x, y, z));
@@ -101,7 +105,8 @@ export function liveGround(home: P3): GroundAt {
         continue;
       }
       if (/_leaves$/.test(b.name)) continue;
-      if (!isNatural(b.name)) return null;
+      // Solid right where it starts looking: inside a mountain, whose ground is higher up
+      if (y === home.y + UP || !isNatural(b.name)) return null;
       for (let d = -2; d <= SOLID_UNDER; d++) {
         if (kept(x, y - d, z)) return null;
         if (d > 0 && knownBlock(new Vec3(x, y - d, z))?.boundingBox !== "block") return null;
@@ -116,6 +121,28 @@ export function liveGround(home: P3): GroundAt {
     if (y === undefined) seen.set(k, (y = look(x, z)));
     return y;
   };
+}
+
+// With ground too high to level over more than this much of what's round it, a place is inside a mountain
+const MOST_HIGH = 0.5;
+
+/**
+ * True for a place inside a mountain: round it (where nothing of a house
+ * goes) most of the ground is higher than it levels. What's out of sight
+ * and its scaffolding say nothing.
+ */
+export function inAMountain(site: P3, width: number, depth: number): boolean {
+  let high = 0;
+  let all = 0;
+  for (let x = site.x - 1; x <= site.x + width; x++)
+    for (let z = site.z - 1; z <= site.z + depth; z++) {
+      if (x >= site.x && x < site.x + width && z >= site.z && z < site.z + depth) continue;
+      all++;
+      const p = new Vec3(x, site.y + MAX_CUT + 1, z);
+      const b = knownBlock(p);
+      if (b?.boundingBox === "block" && isNatural(b.name) && !/_leaves$/.test(b.name) && !isOwnScaffold(p)) high++;
+    }
+  return high > all * MOST_HIGH;
 }
 
 /** Its home's entrance, where the search starts; null without a home or with it out of sight. */

@@ -12,6 +12,7 @@ import { bot } from "../core/body";
 import { Bucket, pendingTasks, type TaskSpec } from "../core/arbiter";
 import { isCommandCancelled } from "../core/commandContext";
 import { chatter, report } from "../core/narrator";
+import { protectCells } from "../core/movements";
 import { overGround } from "../core/overGround";
 import { carried, goTo, knownBlock } from "../core/primitives";
 import { describeFailure, wasStopped } from "../core/result";
@@ -29,7 +30,7 @@ import { clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace,
 import { cellOf, DesignSchema, layerNow, MAX_SIDE, MIN_SIDE, type Design, type Furnishing, type House } from "./design";
 import { billFor, countPieces, suppliesAfter } from "./materials";
 import { kindOf, type Piece } from "./pieces";
-import { bestSite, biggestPlot, homeCentre, liveGround, SITE_RANGE } from "./site";
+import { bestSite, biggestPlot, homeCentre, inAMountain, liveGround, SITE_RANGE } from "./site";
 import { bring, emptyIntoDepot, everything, gatherAll, haul, inDepot, recipes, suppliesNow, useDepot, worthHauling } from "./supply";
 import { COVER_BLOCKS, coverDepot, depotStands, putUpDepot, takeCoverDown, takeDownDepot } from "./depot";
 import { fillHoles, holesToFill } from "./holes";
@@ -790,6 +791,22 @@ const MOST_LEFT_OUT = 24;
 let tooMany = 0; // times in a row that was so, furnishing it
 const failedIn = new Map<string, number>(); // by cell, for pieces that wouldn't go in
 
+/**
+ * A house whose place turned out to be inside a mountain, with nothing of it
+ * put up: its plans are kept (they're paid for), and its place is picked
+ * again. True when that's what's next.
+ */
+async function toAnotherPlace(j: Job): Promise<boolean> {
+  if (stands(j) || j.depot || j.stocked) return false;
+  const { width, depth } = sizeOf(j.design);
+  if (width === 0 || !inAMountain(j.site, width, depth)) return false;
+  console.log(`Building: ${atSite(j.site)} is inside a mountain; picking another place for "${String(j.design["name"])}".`);
+  await updateMemory({ building: undefined, houseDesign: { design: j.design, ...(j.furnishing ? { furnishing: j.furnishing } : {}), wood: j.wood } });
+  protectCells([], "house");
+  report(`The place I picked for "${String(j.design["name"])}" is inside a mountain. I'm picking another one, with the same plan.`);
+  return true;
+}
+
 /** Builds on until its time is up; how many blocks it placed or moved. */
 async function buildOn(): Promise<number> {
   const until = Date.now() + SHIFT_MS;
@@ -806,6 +823,7 @@ async function buildOn(): Promise<number> {
     smeltingUntil = 0;
   }
 
+  if (await toAnotherPlace(j)) return 0;
   const ground = await groundReady(j, goOn);
   if (!ground.ready || !goOn()) return ground.moved;
 
