@@ -23,6 +23,8 @@ const TIMEOUT_MS = 10 * 60_000;
 
 /** What the architect is told (all of it seen or remembered by the bot). */
 export type Brief = {
+  /** The game's version: which biomes, blocks, items and recipes there are. */
+  version: string;
   /** The biomes at its place and round it, in words. */
   biomes: string;
   /** The most room there is for it, its garden included. */
@@ -122,9 +124,13 @@ const inOne = (parts: string[]): string => parts.filter(Boolean).join("\n\n");
 const grownTo = (built: number): string =>
   built === 0 ? "It's the bot's first house: a small one." : built === 1 ? "It's the bot's second house: bigger than its first." : "It has built a few by now: this one can use all the room there is.";
 
+/** The one thing it has to keep to: what there is goes by the version. */
+const versionText = (version: string): string => `The game is Minecraft: Java Edition ${version}. Only use blocks, items and recipes that version has; its biomes are that version's too.`;
+
 /** The request for the building itself. */
 export function briefText(b: Brief): string {
   return inOne([
+    versionText(b.version),
     `The place. ${b.biomes}`,
     `Room for it, its garden and anything that sticks out included: up to ${b.size.side} by ${b.size.side}, and up to ${b.size.height} layers high (no less than ${MIN_SIDE} by ${MIN_SIDE} and ${MIN_HEIGHT} high). It needn't be square. ${grownTo(b.before.length)}`,
     ...suppliesText(b),
@@ -135,7 +141,7 @@ export function briefText(b: Brief): string {
 }
 
 /** What the one who furnishes it is told; `supplies`: what's left after the building. */
-export type FurnishingBrief = Pick<Brief, "biomes" | "supplies" | "farStock" | "blocks" | "history">;
+export type FurnishingBrief = Pick<Brief, "version" | "biomes" | "supplies" | "farStock" | "blocks" | "history">;
 
 const LIVED_IN =
   "It's lived in already. Its bed, crafting table, furnace, chests, barrels, table and seats are in its matrix and stay where they are: count them in, keep them easy to get to, and don't draw another bed or crafting table. Furnish the rest of every room round them, with much more storage. Its old lanterns, which stood on the floor, are being taken down: they aren't in its matrix, so light all of it anew, its roof too.";
@@ -144,6 +150,7 @@ const LIVED_IN =
 export function furnishingText(b: FurnishingBrief, d: Design, livedIn = false): string {
   const key = d.key.map((k) => `${k.symbol} = ${[k.block, k.facing && `facing ${k.facing}`, k.half, k.axis && `axis ${k.axis}`].filter(Boolean).join(", ")}`);
   return inOne([
+    versionText(b.version),
     `The building: "${d.name}", ${d.width} wide, ${d.depth} deep, ${d.height} layers. ${d.description}`,
     livedIn ? LIVED_IN : "",
     `Its key:\n${key.join("\n")}`,
