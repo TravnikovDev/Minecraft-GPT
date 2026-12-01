@@ -68,8 +68,8 @@ async function replant(position: Vec3, seed: string): Promise<void> {
   if (!planted.ok) console.log(`Replanting ${seed} at ${position} failed: ${describeFailure(planted)}`);
 }
 
-/** Harvests one ripe crop (or picks a berry bush) and replants it. */
-async function harvestOne(block: Block): Promise<boolean> {
+/** Harvests one ripe crop (or picks a berry bush), and replants it (`again`). */
+async function harvestOne(block: Block, again: boolean): Promise<boolean> {
   if (bot.entity.position.distanceTo(block.position) > 3.5) {
     if (!(await goToPosition(block.position.x, block.position.y, block.position.z, 2))) return false;
   }
@@ -83,7 +83,7 @@ async function harvestOne(block: Block): Promise<boolean> {
       const broken = await breakBlock(current.position, { allowWithoutHarvest: true });
       if (!broken.ok) throw new Error(describeFailure(broken));
       const seed = CROPS[current.name]?.seed;
-      if (seed) {
+      if (seed && again) {
         await new Promise((r) => setTimeout(r, 250)); // drops land first
         await pickupNearbyItems(bot, 2);
         await replant(current.position, seed);
@@ -96,8 +96,8 @@ async function harvestOne(block: Block): Promise<boolean> {
   }
 }
 
-/** `leave`: ripe crops it leaves standing, asked again before each one. */
-type Harvest = { leave?: (crop: string) => boolean; maxDistance?: number; only?: string[] | null; enough?: () => boolean; point?: Vec3 | null };
+/** `leave`: ripe crops it leaves standing, asked again before each one. `replant`: false for a field that gets something else. */
+type Harvest = { replant?: boolean; leave?: (crop: string) => boolean; maxDistance?: number; only?: string[] | null; enough?: () => boolean; point?: Vec3 | null };
 
 /**
  * Harvests ripe crops nearby until `enough()` says so or none are left,
@@ -112,7 +112,7 @@ async function harvestThem(options: Harvest): Promise<number> {
   while (!isCommandCancelled() && failures < 5 && !options.enough?.()) {
     const next = findRipeCrops(maxDistance, options.only ?? null, options.point ?? null).find((b) => !options.leave?.(b.name));
     if (!next) break;
-    if (await harvestOne(next)) {
+    if (await harvestOne(next, options.replant !== false)) {
       harvested++;
       failures = 0;
     } else {

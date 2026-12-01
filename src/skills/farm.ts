@@ -56,6 +56,11 @@ const MAX_DIP = 3;
 export const FIRST_HALF = 2;
 // Seeds, best first: what it plants (the crop block and the item it plants)
 const SEEDS = ["carrot", "potato", "beetroot_seeds", "wheat_seeds"] as const;
+// Every field but the first is for melons, once it has what all its stems
+// take (a slice makes a seed). A stem lives on and gives one melon after
+// another, each on open ground beside it: every second row stays free
+const MELON = "melon_seeds";
+const SLICE = "melon_slice";
 // Grass broken for wheat seeds before it gives up on more (1 in 8 drops one)
 const GRASS_TRIES = 80;
 const SEEDS_WANTED = 64;
@@ -143,12 +148,20 @@ async function ensureHoe(): Promise<ActionResult> {
   return hoe.ok ? ok() : fail(hoe.reason, `no hoe (${describeFailure(hoe)})`);
 }
 
-/** Seeds for `n` cells on it, from its chests if it carries fewer. */
+/** Seeds for `n` cells on it, from its chests if it carries fewer (melon seeds: then made of slices). */
 async function seedsOnHand(seed: string, n: number): Promise<void> {
   if (count(seed) >= n) return;
   const { storedInReach, takeItems } = await import("../actions/storage");
   if (storedInReach(seed) > 0) await takeItems([{ name: seed, count: n - count(seed) }], true);
+  const short = n - count(MELON);
+  if (seed !== MELON || short <= 0 || isCommandCancelled()) return;
+  if (count(SLICE) < short && storedInReach(SLICE) > 0) await takeItems([{ name: SLICE, count: short - count(SLICE) }], true);
+  const slices = Math.min(short, count(SLICE));
+  if (slices > 0 && !isCommandCancelled()) await (await import("../actions/craftPlanner")).craftNow(MELON, slices);
 }
+
+/** True with the melon seeds, or the slices for them, that a field of stems this size takes. Pure. */
+export const enoughForMelons = (owned: (name: string) => number, half = FARM_HALF): boolean => owned(MELON) + owned(SLICE) >= sownCells({ x: 0, y: 0, z: 0 }, MELON, half).length;
 
 /** Its first field (the plot's middle), or null. */
 export function myFarm(): Field | null {
@@ -205,6 +218,11 @@ export function sowOrder(middle: P3, half = FARM_HALF): P3[] {
   const ring = (p: P3): number => Math.max(Math.abs(p.x - middle.x), Math.abs(p.z - middle.z));
   const manhattan = (p: P3): number => Math.abs(p.x - middle.x) + Math.abs(p.z - middle.z);
   return cells.sort((a, b) => ring(a) - ring(b) || manhattan(a) - manhattan(b));
+}
+
+/** The cells of a plot that are sown with this: all of them (sowOrder), but for melons only every second row. Pure. */
+export function sownCells(middle: P3, seed: string, half = FARM_HALF): P3[] {
+  return sowOrder(middle, half).filter((p) => seed !== MELON || Math.abs(p.z - middle.z) % 2 === 1);
 }
 
 /**
@@ -491,9 +509,14 @@ async function findPlot(home: P3): Promise<{ middle: P3; half: number; clear: bo
  * dug out, stone or snow in the sown ground swapped for dirt, dips filled
  * with dirt (from what it carries, its chests, or dug nearby, never from a
  * field). Also how a field is mended when it's tended (a creeper's crater
- * filled, like its shelter's walls). How many blocks it moved.
+ * filled, like its shelter's walls; the melons on one for `melons` aren't
+ * bumps). How many blocks it moved.
  */
-async function levelPlot(middle: P3, reserve: number): Promise<number> {
+async function levelPlot(middle: P3, reserve: number, melons = false): Promise<number> {
+  const look = (x: number, y: number, z: number): LevelCell => {
+    const c = levelCellAt(x, y, z);
+    return melons && c?.name === "melon" && y === middle.y + 1 ? { ...c, solid: false } : c;
+  };
   // The ground kept for it, the fence's ring and the path round the fence
   const area = reserve + 2;
   const kept = (p: P3): boolean => {
@@ -507,7 +530,7 @@ async function levelPlot(middle: P3, reserve: number): Promise<number> {
         const x = middle.x + dx;
         const z = middle.z + dz;
         if (kept({ x, y: middle.y, z })) continue;
-        const w = columnWork(middle, x, z, reserve, levelCellAt, REPAIR_DIP);
+        const w = columnWork(middle, x, z, reserve, look, REPAIR_DIP);
         if (w && workCost(w) > 0) out.push(w);
       }
     return out;
@@ -617,7 +640,7 @@ export function nextFieldWaits(owned: (name: string) => number): boolean {
   if (farmedEnough()) return true;
   if (fields.some((f) => bareCells(f) > 1)) return true;
   const want = (2 * FARM_HALF + 1) ** 2 - 1;
-  return !SEEDS.some((s) => owned(s) >= want);
+  return !enoughForMelons(owned) && !SEEDS.some((s) => owned(s) >= want);
 }
 
 /**
@@ -629,6 +652,8 @@ export function nextFieldShort(owned: (name: string) => number): { bare: number;
     const here = bareCells(f, true);
     return here > 1 ? n + here : n;
   }, 0);
+  // (melons: there's enough for it already)
+  if (enoughForMelons(owned)) return { bare, seeds: owned(MELON) + owned(SLICE), want: sownCells({ x: 0, y: 0, z: 0 }, MELON).length };
   return { bare, seeds: Math.max(...SEEDS.map(owned)), want: (2 * FARM_HALF + 1) ** 2 - 1 };
 }
 
@@ -651,7 +676,9 @@ export async function makeFarm(): Promise<ActionResult> {
   const hoe = await ensureHoe();
   if (!hoe.ok) return hoe;
   let seed: string | null = null;
+  const melons = new Map([[MELON, await seedsOwned(MELON)], [SLICE, await seedsOwned(SLICE)]]);
   if (fields.length === 0) seed = await getSeeds();
+  else if (enoughForMelons((name) => melons.get(name) ?? 0)) seed = MELON;
   else {
     const want = (2 * FARM_HALF + 1) ** 2 - 1;
     for (const s of SEEDS) if ((await seedsOwned(s)) >= want) seed = s;
@@ -664,7 +691,7 @@ export async function makeFarm(): Promise<ActionResult> {
   const reserve = plot.half;
   const half = reserve;
   const n = myFarms().length + 1;
-  report(`Making ${n === 1 ? "my first field" : `field ${n}`} (${2 * half + 1} by ${2 * half + 1}, sown all over) at ${middle.x}, ${middle.z}: ${seed.replace(/_/g, " ")}${count("water_bucket") > 0 ? ", water in the middle" : "; water in its middle once I have a bucket"}.`);
+  report(`Making ${n === 1 ? "my first field" : `field ${n}`} (${2 * half + 1} by ${2 * half + 1}, ${seed === MELON ? "with free rows for the melons" : "sown all over"}) at ${middle.x}, ${middle.z}: ${seed.replace(/_/g, " ")}${count("water_bucket") > 0 ? ", water in the middle" : "; water in its middle once I have a bucket"}.`);
   if (!(await fieldWalk(new pf.goals.GoalNear(middle.x, middle.y + 1, middle.z, 2))).ok) return fail("unreachable", "I can't get to the field's spot");
   // Water now if it has it (owner: crops grow without it too, slower; the
   // middle gets it once it has a bucket)
@@ -674,12 +701,13 @@ export async function makeFarm(): Promise<ActionResult> {
   await levelPlot(middle, reserve);
   await addPlace({ kind: "farm", name: n === 1 ? "my farm" : `my farm ${n}`, x: middle.x, y: middle.y, z: middle.z, details: { seed, half, reserve, ...(plot.clear ? { space: "wanted" } : {}) } });
   protectFields();
-  await seedsOnHand(seed, (2 * half + 1) ** 2 - 1);
+  const cells = sownCells(middle, seed, half).length;
+  await seedsOnHand(seed, cells);
   const sown = await sowPlot(middle, seed, half);
   await fenceField(middle, reserve);
   const made = myFarms().find((f) => f.x === middle.x && f.z === middle.z);
   if (made) await clearRoundField(made, FIRST_CLEAR_MS);
-  report(`Field ${n} is planted: ${sown} blocks of ${seed.replace(/_/g, " ")}${sown < (2 * half + 1) ** 2 - 1 ? "; it grows as the harvests give more seeds" : ""}.`);
+  report(`Field ${n} is planted: ${sown} blocks of ${seed.replace(/_/g, " ")}${sown < cells ? "; it grows as the harvests give more seeds" : ""}.`);
   return sown > 0 ? (myFarms().length >= FIELDS_WANTED ? ok() : fail("not_found", `${FIELDS_WANTED - myFarms().length} more field to make`)) : fail("refused", "I couldn't till or sow the field");
 }
 
@@ -805,13 +833,27 @@ async function waterField(middle: P3): Promise<boolean> {
   return watered;
 }
 
-/** Tills and sows every free cell of the plot (not the middle's water). How many it sowed. */
+/** Takes the plants off a melon field's free rows: a melon only comes where there's nothing. */
+async function clearFreeRows(middle: P3, half: number): Promise<void> {
+  const { breakBlock, withinReach } = await import("../core/primitives");
+  const sown = new Set(sownCells(middle, MELON, half).map((p) => `${p.x},${p.z}`));
+  for (const cell of sowOrder(middle, half)) {
+    const over = new Vec3(cell.x, cell.y + 1, cell.z);
+    if (sown.has(`${cell.x},${cell.z}`) || !CLEARABLE.test(knownBlock(over)?.name ?? "")) continue;
+    if (isCommandCancelled()) return;
+    if (!withinReach(over) && !(await fieldWalk(new pf.goals.GoalNear(over.x, over.y, over.z, 3))).ok) continue;
+    await breakBlock(over, { allowWithoutHarvest: true });
+  }
+}
+
+/** Tills and sows every free cell of the plot it's sown on (sownCells). How many it sowed. */
 async function sowPlot(middle: P3, seed: string, half = FARM_HALF): Promise<number> {
   const { tillAndSow } = await import("../actions/farming");
+  if (seed === MELON) await clearFreeRows(middle, half);
   let sown = 0;
   // No hoe: only farmland already tilled is sown (game test: 80 "can't till, no hoe")
   const hoe = bot.inventory.items().some((i) => i.name.endsWith("_hoe"));
-  for (const cell of sowOrder(middle, half)) {
+  for (const cell of sownCells(middle, seed, half)) {
     if (isCommandCancelled() || count(seed) === 0) return sown;
     const g = new Vec3(cell.x, cell.y, cell.z);
     if (!hoe && knownBlock(g)?.name !== "farmland") continue;
@@ -957,7 +999,7 @@ async function lightFarm(middle: P3, half = FARM_HALF): Promise<number> {
 
 /** Cells of a field not sown yet (no crop on them; the middle's water hole aside); `seen`: not the ones out of sight. */
 function bareCells(f: Field, seen = false): number {
-  return sowOrder(f, f.half).filter((c) => {
+  return sownCells(f, f.seed, f.half).filter((c) => {
     const over = knownBlock(new Vec3(c.x, c.y + 1, c.z));
     if (over === null) return !seen;
     return over.name === "air" || CLEARABLE.test(over.name);
@@ -986,6 +1028,41 @@ export const stopsFarming = (bread: number, wheat: number): boolean => wheat >= 
 
 /** The same, for what it has now. */
 export const farmedEnough = (): boolean => stopsFarming(breadOwned(), wheatOwned());
+
+/** True with all the melon slices it keeps, on it and in its chests: its melons stay standing. */
+export const enoughMelons = (): boolean => count(SLICE) + storedOwn(SLICE) >= STOP_COLLECTING.melon_slice;
+
+/** True with nothing more wanted of any of its fields. */
+export const fieldsRest = (): boolean => farmedEnough() && (enoughMelons() || !myFarms().some((f) => f.seed === MELON));
+
+/**
+ * True for a ripe crop left standing: it has enough of what that gives
+ * (unless it's `hungry`). What still grows in a field that's to be melons
+ * never is: it makes room for them.
+ */
+function leftToStand(field: Field, crop: string, hungry: boolean): boolean {
+  if (hungry) return false;
+  if (crop === "melon") return enoughMelons();
+  if (field.seed === MELON) return false;
+  return farmedEnough() || (crop === "wheat" && enoughWheat());
+}
+
+/**
+ * A field of wheat that isn't its first, for melons from now on: once it
+ * has the seeds for all its stems on it. The wheat is harvested as it
+ * ripens, and stems go in its place.
+ */
+async function toMelons(field: Field): Promise<Field> {
+  const want = sownCells(field, MELON, field.half).length;
+  const has = new Map([[MELON, await seedsOwned(MELON)], [SLICE, await seedsOwned(SLICE)]]);
+  if (field.seed !== "wheat_seeds" || !enoughForMelons((name) => has.get(name) ?? 0, field.half)) return field;
+  await seedsOnHand(MELON, want);
+  if (count(MELON) < want || isCommandCancelled()) return field;
+  const { name, x, y, z, half, reserve, space, spaceTries } = field;
+  await addPlace({ kind: "farm", name, x, y, z, details: { seed: MELON, half, reserve, ...(space ? { space } : {}), ...(spaceTries ? { spaceTries } : {}) } });
+  report(`My field at ${x}, ${z} is for melons from now on: ${want} stems, as its wheat is harvested.`);
+  return { ...field, seed: MELON };
+}
 
 /** How many loaves it's short of that it has the wheat for. */
 export const breadToBake = (): number => Math.min(breadShort(breadOwned()), Math.floor(wheatOwned() / 3));
@@ -1022,9 +1099,8 @@ export async function bakeBread(hungry = false): Promise<number> {
 
 /** Ripe crops on its farm it would harvest now; `hungry`: all of them, however much bread and wheat it has. */
 export function farmRipe(hungry = false): number {
-  if (!hungry && farmedEnough()) return 0;
-  const noWheat = !hungry && enoughWheat();
-  return myFarms().reduce((n, f) => n + findRipeCrops(f.half + 2, null, new Vec3(f.x, f.y + 1, f.z)).filter((b) => !(noWheat && b.name === "wheat")).length, 0);
+  if (!hungry && fieldsRest()) return 0;
+  return myFarms().reduce((n, f) => n + findRipeCrops(f.half + 2, null, new Vec3(f.x, f.y + 1, f.z)).filter((b) => !leftToStand(f, b.name, hungry)).length, 0);
 }
 
 /**
@@ -1036,17 +1112,20 @@ export function farmRipe(hungry = false): number {
  */
 export async function tendFarm(hungry = false): Promise<number> {
   let harvested = 0;
-  for (const farm of myFarms()) {
+  for (const [i, made] of myFarms().entries()) {
     if (isCommandCancelled()) break;
+    const farm = i > 0 && !hungry ? await toMelons(made) : made;
+    const melons = farm.seed === MELON;
     const field = new Vec3(farm.x, farm.y + 1, farm.z);
-    if (!(await fieldWalk(new pf.goals.GoalNear(field.x, field.y, field.z, 4))).ok) continue;
+    // (melons can stand in the way in: from outside its fence is near enough)
+    if (!(await fieldWalk(new pf.goals.GoalNear(field.x, field.y, field.z, melons ? farm.reserve + 3 : 4))).ok) continue;
     // Checked and mended like its shelter (owner: a creeper can blow a
     // crater in it): the ground made flat again, dirt in the holes
     // (not while starving: the harvest first, game test)
-    const mended = (bot.food ?? 20) > 6 ? await levelPlot(farm, farm.reserve) : 0;
+    const mended = (bot.food ?? 20) > 6 ? await levelPlot(farm, farm.reserve, melons) : 0;
     if (mended > 0) chatter(`Mended my field at ${farm.x}, ${farm.z}: ${mended} block${mended === 1 ? "" : "s"} put right.`, "farm");
     const { harvestCrops } = await import("../actions/farming");
-    harvested += await harvestCrops({ maxDistance: farm.half + 2, point: field, leave: (crop) => !hungry && (farmedEnough() || (crop === "wheat" && enoughWheat())) });
+    harvested += await harvestCrops({ maxDistance: farm.half + 2, point: field, replant: !melons, leave: (crop) => leftToStand(farm, crop, hungry) });
     // Bare farmland sown again, and the plot grown outward with the seeds the
     // harvest gave; none left and the field bare: seeds from the grass round
     // about (game test: a field stood as grass, nothing sown, for an hour)
@@ -1054,10 +1133,10 @@ export async function tendFarm(hungry = false): Promise<number> {
     if (bare > 0) {
       // Its hoe (lost in a death, it sowed nothing for hours) and its seeds from the chests
       await ensureHoe();
-      for (const s of SEEDS) if (count(s) < bare) await seedsOnHand(s, bare);
+      for (const s of melons ? [MELON] : SEEDS) if (count(s) < bare) await seedsOnHand(s, bare);
     }
-    if (!SEEDS.some((s) => count(s) > 0) && bare > 0 && (bot.food ?? 20) > 6) await getSeeds();
-    const seed = SEEDS.find((s) => count(s) > 0);
+    if (!melons && !SEEDS.some((s) => count(s) > 0) && bare > 0 && (bot.food ?? 20) > 6) await getSeeds();
+    const seed = melons ? MELON : SEEDS.find((s) => count(s) > 0);
     if (seed) await sowPlot(farm, seed, farm.half);
     // Every cell of it sown and seeds over: a ring wider (owner: 5x5, then 7x7, then 9x9)
     const grown = nextHalf(farm.half, farm.reserve, bareCells(farm));
