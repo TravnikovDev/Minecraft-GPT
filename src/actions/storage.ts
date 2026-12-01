@@ -490,8 +490,8 @@ export async function withChest<T>(block: Block, use: (open: OpenContainer) => P
 }
 
 /** Opens a chest just to see (and remember) what's inside. */
-export async function lookInChest(block: Block): Promise<Map<string, number>> {
-  return withChest(block, async (open) => tally(open.containerItems()));
+export async function lookInChest(block: Block, byOwner = false): Promise<Map<string, number>> {
+  return withChest(block, async (open) => tally(open.containerItems()), byOwner);
 }
 
 // --- Putting things away and taking them out ------------------------------------------

@@ -7,7 +7,7 @@ import { reply } from "../core/narrator";
 import { chooseChest, describeContents, lookInChest, whereStored } from "../actions/storage";
 import { explain } from "../core/result";
 
-export const description = `Tells what is in the nearest chest, or where an item is stored ("Where are my diamonds?").
+export const description = `Tells what is in the chest nearest to the bot, or where an item is stored ("Where are my diamonds?").
 Examples: "What's in the chest?", "Check the chest", "Where did you put the iron?", "Do we have any wool stored?".`;
 
 export const parameters = z.object({
