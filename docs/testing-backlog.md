@@ -687,3 +687,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Its scaffolding by a deep drop stays up (it doesn't go there to take it down); pillars on level ground, however tall, still go
 - [ ] After a fall that hurts it, the log says "Fell N blocks ... Its steps: ..." with where it stood and went just before
 - [ ] Taking ground, it steps off a block with a hollow of more than 3 under it before digging it, or leaves it ("... stays: I'm standing on it, and I'd fall ...")
+- [ ] Dirt a house takes (its garden beds) is dug from the land round it, off its edges like the rest ("I don't know how to get dirt" no longer comes up)
