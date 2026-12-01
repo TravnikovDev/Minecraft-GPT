@@ -209,7 +209,7 @@ function engage(mob: Entity): void {
   void equipWeapon()
     .catch((error) => console.error("Combat reflex: equipping a weapon failed:", error))
     .then(() => {
-      if (target?.id === mob.id) void fighting.attack(mob);
+      if (target?.id === mob.id) void fighting.attack(mob, ARCHERS.has(mob.name ?? ""));
     });
 }
 
@@ -372,7 +372,7 @@ function tick(): void {
       // Re-assert every tick: if something else cleared pvp's target, attack
       // again instead of standing "in combat" doing nothing
       if (SHOOTERS.has(target.name ?? "") && distanceTo(target) > MELEE_RANGE) fighting.guard();
-      if (fighting.target()?.id !== target.id) void fighting.attack(target);
+      if (fighting.target()?.id !== target.id) void fighting.attack(target, ARCHERS.has(target.name ?? ""));
       else if (fighting.unstick()) console.log(`Combat reflex: the attack timer was stuck; hitting the ${target.name} again (${howItWent()}).`);
       return;
     }
