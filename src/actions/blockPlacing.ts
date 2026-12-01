@@ -6,6 +6,8 @@ import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import * as gameData from "../utils/minecraftData";
 import { bodyReaches, breakBlock, giveCreativeItem, goTo, isReplaceable, knownBlock, placeBlockAt, withinReach } from "../core/primitives";
+import { setStepRule } from "../core/movements";
+import { isAnyReflexActive } from "../core/reflexes";
 import { describeFailure, fail, wasStopped, type ActionResult } from "../core/result";
 import { breakBlockAtResult } from "./blockBreaking";
 
@@ -44,6 +46,25 @@ export function inTheWay(b: { name: string; boundingBox: string; getProperties?:
 /** A full block (stone, dirt...), not a door, a bed or the like. */
 const isFullBlock = (name: string): boolean =>
   bot.registry?.blocksByName?.[name]?.boundingBox === "block" && !/_door$|_bed$|_trapdoor$|_fence$|_fence_gate$|_wall$|_stairs$|_slab$/.test(name);
+
+// Moving up to a block it's placing, it stays this near it, or where it is
+const CLOSER = 12;
+
+/**
+ * Closer to a spot it's placing a block in, which it reaches already: only
+ * round there. With no way up to it (water in front of it), the one to its
+ * other side may go up through its whole mine and out of it.
+ */
+export async function moveCloser(at: Vec3): Promise<ActionResult> {
+  const me = bot.entity.position.floored();
+  const round = (p: { x: number; y: number; z: number }): boolean => [me, at].some((c) => Math.max(Math.abs(c.x - p.x), Math.abs(c.y - p.y), Math.abs(c.z - p.z)) <= CLOSER);
+  setStepRule("closer", (b) => isAnyReflexActive() || round(b.position));
+  try {
+    return await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 2));
+  } finally {
+    setStepRule("closer", null);
+  }
+}
 
 /**
  * Places the exact item `blockType` at x, y, z: breaks what's in the way,
@@ -113,7 +134,7 @@ export async function placeBlockResult(blockType: string, x: number, y: number, 
   const first = await placeBlockAt(blockType, targetDest, { against });
   // The spot was in reach but the block it goes against wasn't: closer, once more
   if (!first.ok && first.reason === "out_of_reach") {
-    const closer = await goTo(new pf.goals.GoalNear(targetDest.x, targetDest.y, targetDest.z, 2));
+    const closer = await moveCloser(targetDest);
     if (closer.ok) return done(await placeBlockAt(blockType, targetDest, { against }));
   }
   return done(first);
