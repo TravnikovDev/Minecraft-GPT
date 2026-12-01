@@ -328,8 +328,8 @@ async function launchAt(water: Vec3): Promise<{ boat: Entity; surfaceY: number }
   if (!inHand.ok) return null;
   const spawned = waitForBoat(water.offset(0.5, 1, 0.5), 3000);
   // The server places the boat where it thinks the bot looks: only once it
-  // has been told of the turn (used at once, it went by the old look, and
-  // the boat never went on the water)
+  // has been told of the turn (used at once, it may still go by the old
+  // look)
   await useHeldItemToward(water.offset(0.5, 0.9, 0.5));
   const boat = await spawned;
   if (!boat) {
