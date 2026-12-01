@@ -19,7 +19,7 @@ import { report } from "../core/narrator";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { enterShelter } from "../actions/building";
-import { storeItems, takeItems } from "../actions/storage";
+import { CARRIED_LOGS, storeItems, takeItems } from "../actions/storage";
 import { catalog } from "../core/catalog";
 import { gameDay, note } from "../planner/diary";
 import { acquire } from "./acquire";
@@ -149,8 +149,11 @@ async function makePlanks(n: number, logs: number): Promise<number> {
  * for itself stays on it.
  */
 async function stockWood(): Promise<ActionResult> {
-  const had = logsCarried();
-  const { cut } = woodShortNow();
+  // What it keeps on it (CARRIED_LOGS at most): the rest goes in, and counts
+  // for what's still to cut. Counting all it carries as its own, a job cut
+  // off and gone on with cut everything again, and what it had cut stayed on it
+  const had = Math.min(logsCarried(), CARRIED_LOGS);
+  const cut = woodShortNow().cut - (logsCarried() - had);
   if (cut > 0) {
     const { gatherWood } = await import("../actions/gatherWood");
     await gatherWood(cut);

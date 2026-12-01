@@ -613,7 +613,9 @@ export const MILESTONES: Milestone[] = [
     achieve: async () => {
       // At night (from what it carries, see stoneToolsFromBag): the
       // shelter's own table first, so it crafts inside, not at one outside
-      if (!daylight() && shelter()) {
+      // (with a player in its spot, at the nearest one it knows)
+      const spot = shelterSlots()?.table;
+      if (!daylight() && shelter() && !(spot && playerIn(spot))) {
         const table = await placeShelterTable();
         if (!table.ok) return table;
       }
