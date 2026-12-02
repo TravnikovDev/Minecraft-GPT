@@ -195,7 +195,7 @@ export async function secureNetherSide(): Promise<ActionResult> {
   const { inner, axis } = found;
   const at = { x: inner.x, y: inner.y, z: inner.z };
   if (!endgame().netherAxis || endgame().netherPortal?.x !== at.x || endgame().netherPortal?.y !== at.y || endgame().netherPortal?.z !== at.z) await noteEndgame({ netherPortal: at, netherAxis: axis });
-  const biome = String((knownBlock(inner) as unknown as { biome?: { name?: string } } | null)?.biome?.name ?? "").replace(/^minecraft:/, "");
+  const biome = String((bot.blockAt(v(bot.entity.position.floored())) as unknown as { biome?: { name?: string } } | null)?.biome?.name ?? "").replace(/^minecraft:/, "");
   const base = netherBase(inner, axis);
   // (its chest, table and torches stand in the room: they're never dug out)
   const furniture = new Set([base.chest, base.table, ...base.torches].map((c) => `${c.x},${c.y},${c.z}`));
