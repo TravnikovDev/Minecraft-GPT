@@ -72,7 +72,8 @@ export const SOURCES: Source[] = [
   {
     name: "chopping trees",
     collects: true,
-    gets: (m) => m === "logs" || catalog().isLog(m),
+    // (bamboo blocks are made of bamboo: no tree gives them)
+    gets: (m) => m === "logs" || (catalog().isLog(m) && !/bamboo/.test(m)),
     run: async (_m, count) => {
       // Trees are out in the open: not after sunset (night work, a torch or
       // a shield made at home, mustn't walk it out to a forest: review)
