@@ -415,20 +415,32 @@ const hasRawFood = (): boolean => bot.inventory.items().some((i) => RAW_FOOD.has
 // Ready food worth taking out of its chests, best first, and raw food to cook
 const READY_FOOD = ["cooked_beef", "cooked_porkchop", "cooked_mutton", "golden_carrot", "cooked_salmon", "cooked_chicken", "baked_potato", "cooked_rabbit", "bread", "cooked_cod", "pumpkin_pie", "apple", "carrot", "melon_slice", "sweet_berries"];
 
-/** Ready food from its own chests near home, then raw food to cook, until the stock is full. */
+/**
+ * Ready food from its own chests near home, one kind (KEEP.carried: the kind
+ * there's most of, bread first), up to what it carries of it; raw food to cook
+ * only when that leaves it short.
+ */
 export async function foodFromChests(): Promise<void> {
   const { storedInReach, takeItems } = await import("../actions/storage");
+  const { KEEP } = await import("../core/limits");
+  const has = (name: string): number => carriedOf([name]) + storedInReach(name);
+  const kind = READY_FOOD.filter((n) => has(n) > 0).sort((a, b) => has(b) - has(a) || Number(b === "bread") - Number(a === "bread"))[0];
+  const take = kind ? Math.min(storedInReach(kind), KEEP.carried.food - carriedOf([kind])) : 0;
+  if (kind && take > 0 && !isCommandCancelled()) {
+    const got = await takeItems([{ name: kind, count: take }], true);
+    const n = got?.taken.get(kind) ?? 0;
+    if (n > 0) console.log(`Food: took ${n} ${kind.replace(/_/g, " ")} from my chests.`);
+  }
   const foods = (bot.registry.foodsByName ?? {}) as Record<string, { foodPoints?: number }>;
-  for (const name of [...READY_FOOD, ...RAW_FOOD]) {
+  for (const name of RAW_FOOD) {
     const short = FOOD_STOCK - foodPoints();
     if (short <= 0 || isCommandCancelled()) return;
     const stored = storedInReach(name);
     if (stored === 0) continue;
     const per = foods[name]?.foodPoints ?? 2;
-    const take = Math.min(stored, Math.ceil(short / per) + (RAW_FOOD.has(name) ? 2 : 0));
-    const got = await takeItems([{ name, count: take }], true);
+    const got = await takeItems([{ name, count: Math.min(stored, Math.ceil(short / per) + 2) }], true);
     const n = got?.taken.get(name) ?? 0;
-    if (n > 0) console.log(`Food: took ${n} ${name.replace(/_/g, " ")} from my chests.`);
+    if (n > 0) console.log(`Food: took ${n} ${name.replace(/_/g, " ")} from my chests, to cook.`);
   }
 }
 
