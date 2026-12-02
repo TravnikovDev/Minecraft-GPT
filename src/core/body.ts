@@ -237,6 +237,15 @@ function forwardEvents(currentBot: Bot): void {
     }
     emit("bot:spawned", { position: currentBot.entity?.position.clone() ?? null });
   });
+  // A new world sent (a portal, or back from a death): mineflayer keeps
+  // every player and mob of the old one in bot.entities, where they were
+  // there. A player left behind stood "in the way" of its walls in the
+  // Nether. They're dropped; the server sends what's near it now.
+  const forgetTheOldWorld = (): void => {
+    const own = currentBot.entity;
+    for (const id of Object.keys(currentBot.entities)) if (currentBot.entities[id as unknown as number] !== own) delete currentBot.entities[id as unknown as number];
+  };
+  currentBot._client.on("respawn", forgetTheOldWorld);
   listen(currentBot, "death", () => {
     died = true;
     emit("bot:died", { position: currentBot.entity?.position.clone() ?? null });
