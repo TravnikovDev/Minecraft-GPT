@@ -104,7 +104,8 @@ export async function execute(): Promise<void> {
     if (diedIn === "the_nether") {
       // Never a walk back without its packing for there (gold, golden
       // apples): its next trip there picks up what lies where it works
-      tellOwner(`I died in the Nether at ${where}; my next trip there picks up what I left.`);
+      tellOwner(`I died in the Nether at ${where}; my next trip there picks up what I left, then I heal at home before trying again.`);
+      await (await import("../skills/endgame/state")).noteEndgame({ netherDropped: { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) } });
       clearLastDeath();
       return;
     }
