@@ -1036,6 +1036,17 @@ export const MILESTONES: Milestone[] = [
     done: () => owned(["diamond"]) >= STOP_COLLECTING.reserves.diamond,
     achieve: () => mineDiamonds(STOP_COLLECTING.reserves.diamond),
   },
+  // Then obsidian, from lava under its mine: its buckets filled one hole at a
+  // time in iron gear, then turned to obsidian beside water in the rock
+  {
+    id: "obsidian",
+    title: `${STOP_COLLECTING.obsidian} obsidian`,
+    tier: 3,
+    optional: true,
+    requires: ["diamond_reserve"],
+    done: () => owned(["obsidian"]) >= STOP_COLLECTING.obsidian,
+    achieve: async () => (await import("./endgame/lavaObsidian")).makeObsidian(STOP_COLLECTING.obsidian - owned(["obsidian"])),
+  },
   // Phase 9: the Nether and the End (skills/endgame)
   ...ENDGAME_MILESTONES,
 ];

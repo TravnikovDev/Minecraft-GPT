@@ -707,6 +707,20 @@ async function asTrip<T>(job: (mine: MineTrip) => Promise<T>): Promise<T> {
   }
 }
 
+/** A trip down its mine to floor `level`'s room, then `job` there: like its other trips, from its stairs, fit for it, and watched. */
+export async function tripToFloor(level: number, job: () => Promise<ActionResult>): Promise<ActionResult> {
+  return asTrip(async (mine) => {
+    const cant = await startOfTrip(mine);
+    if (cant) return cant;
+    const fit = fitForTheMine(bot.health, foodPoints());
+    if (!fit.ok) return fit;
+    mine.beenIn = minePlace(bot.entity.position)?.where === "in";
+    mine.on = true;
+    const there = await goToRoom(level);
+    return there.ok ? job() : there;
+  });
+}
+
 /** Runs something a trip does away from its mine on purpose (see MineTrip). */
 export async function onErrand<T>(fn: () => Promise<T>): Promise<T> {
   const mine = trip;
