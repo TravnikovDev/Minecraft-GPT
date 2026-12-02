@@ -117,7 +117,8 @@ async function empty(keep: string[], enough: number, home: boolean): Promise<voi
       if (!thrownHere && chestsMissing(rec, level) === 0 && !chests.some(hasRoom) && !(await needCare(chests))) continue;
       console.log(`Mine: my bag is nearly full (${slotsInUse()} slots); emptying it on the ${floorName(level)}.`);
       const had = slotsInUse();
-      await emptyAt(level, keep, enough);
+      // (its lava goes home, where it makes obsidian from it)
+      await emptyAt(level, [...keep, "lava_bucket"], enough);
       // (what it got rid of is worth the stop: not home as well for the last few)
       if (slotsInUse() <= (slotsInUse() < had ? Math.max(enough, NOT_HOME) : enough)) return done(before);
     }

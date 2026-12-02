@@ -22,8 +22,8 @@ export const KEEP = {
   /** Wooden and stone tools, of each kind (never an enchanted or named one): in its chests, and on it besides. */
   tools: { chests: 4, bag: 1, pickaxesInBag: 3 },
 
-  /** Never thrown away, not even to make room: only geodes have them, and what's taken out of one doesn't come back. */
-  never: ["amethyst_block", "calcite"],
+  /** Never thrown away, not even to make room: what only geodes have (taken out of one, it doesn't come back), and its lava for obsidian. */
+  never: ["amethyst_block", "calcite", "lava_bucket"],
   /** No use at all: thrown away to make room. */
   junk: ["poisonous_potato", "dead_bush", "spider_eye"],
   /** Of no use to its houses either: thrown away with its bag full. */
