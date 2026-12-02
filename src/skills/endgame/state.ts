@@ -24,6 +24,11 @@ export type Endgame = {
   /** Its base round its portal in the Nether is finished (skills/endgame/portalSite), and as which version of it. */
   netherBase?: boolean;
   netherBaseVersion?: number;
+  /** Its tunnel from its base to the fortress (skills/endgame/netherTunnels): how many columns are dug. */
+  netherTunnel?: { dug: number };
+  /** What its tunnels passed: the Nether's biomes, and a bastion. */
+  netherBiomes?: string[];
+  bastion?: P3;
   /** When it first went through its portal on its own, without its gear (skills/endgame/netherTest). */
   netherTested?: number;
   fortress?: P3;

@@ -167,6 +167,7 @@ export async function considerOpportunities(): Promise<void> {
   // Its first time through its portal, once, when it's free (skills/endgame/netherTest)
   if (!onATrip && (!running || running.bucket >= Bucket.Self) && (await netherTestNow())) return;
   if (!onATrip && (!running || running.bucket >= Bucket.Self) && (await netherBaseNow())) return;
+  if (!onATrip && (!running || running.bucket >= Bucket.Self) && (await netherTunnelNow())) return;
   if (running && running.bucket < Bucket.Self) return; // upkeep, the night routine: not now
   // Not off after ore hurt or without food, like a mining trip (game test: at
   // 0 food it followed iron and diamonds down to y -44, burned in lava with
@@ -268,6 +269,31 @@ async function portalNow(): Promise<boolean> {
         portalTriedAt = Date.now();
         const built = await buildNetherPortal();
         if (!built.ok && !isCommandCancelled()) console.log(`Portal: not lit yet (${built.detail ?? built.reason}).`);
+      },
+    },
+    { front: true }
+  );
+  return true;
+}
+
+const NETHER_TUNNEL = "digging my tunnel in the Nether";
+let tunnelTriedAt = 0;
+
+/** Its base in the Nether finished and its tunnel to the fortress not: a trip of its own to dig on, when it's free. */
+async function netherTunnelNow(): Promise<boolean> {
+  const onIt = (name: string): boolean => name === NETHER_TUNNEL;
+  if ((currentTask() && onIt(currentTask()!.name)) || pendingTasks().some((t) => onIt(t.name))) return true;
+  if (Date.now() - tunnelTriedAt < BASE_AGAIN_MS) return false;
+  const { tunnelDue, tunnelTrip } = await import("./endgame/netherTunnels");
+  if (!tunnelDue() || gearIsLeft() || !fitForTheMine(bot.health, foodPoints()).ok) return false;
+  propose(
+    {
+      name: NETHER_TUNNEL,
+      bucket: Bucket.Self,
+      run: async () => {
+        tunnelTriedAt = Date.now();
+        const dug = await tunnelTrip();
+        if (!dug.ok && !isCommandCancelled()) console.log(`Nether tunnel: not finished yet (${dug.detail ?? dug.reason}).`);
       },
     },
     { front: true }
