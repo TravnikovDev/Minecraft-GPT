@@ -21,8 +21,9 @@ export type Endgame = {
   netherAxis?: "x" | "z";
   /** The safe spot round its portal in the Nether stood (before its base). */
   netherSafe?: boolean;
-  /** Its base round its portal in the Nether is finished (skills/endgame/portalSite). */
+  /** Its base round its portal in the Nether is finished (skills/endgame/portalSite), and as which version of it. */
   netherBase?: boolean;
+  netherBaseVersion?: number;
   /** When it first went through its portal on its own, without its gear (skills/endgame/netherTest). */
   netherTested?: number;
   fortress?: P3;

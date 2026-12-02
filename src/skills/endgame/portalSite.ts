@@ -177,7 +177,10 @@ function buildingBlock(biome: string): string | null {
 // What it leaves where it stands in its room: its portal's corners, and what an iron pickaxe can't dig
 const UNDUG = /^(obsidian|crying_obsidian|ancient_debris|bedrock|respawn_anchor|chest|crafting_table)$/;
 const solidAt = (p: P3): boolean => knownBlock(v(p))?.boundingBox === "block";
-const WEAK_FLOOR = /^(netherrack|magma_block|soul_sand|gravel|nether_wart_block|warped_wart_block|crimson_nylium|warped_nylium)$/;
+// What its base isn't left of: it burns, blows out or gives way
+const WEAK = /^(netherrack|magma_block|soul_sand|soul_soil|gravel|nether_wart_block|warped_wart_block|crimson_nylium|warped_nylium|nether_gold_ore|nether_quartz_ore|glowstone|shroomlight)$/;
+/** What its base's shell has to be, to be finished: the version that's built now. */
+export const BASE_VERSION = 2;
 // How many times it goes over what's left (a platform out over a drop grows a block a time)
 const PASSES = 4;
 
@@ -208,7 +211,7 @@ export async function secureNetherSide(): Promise<ActionResult> {
   console.log(`Nether: my base round my portal at ${inner} (${biome || "biome unknown"}).`);
   const { placeBlockResult } = await import("../../actions/blockPlacing");
   const { breakBlockAtResult } = await import("../../actions/blockBreaking");
-  const { breakBlock, tossStack } = await import("../../core/primitives");
+  const { tossStack } = await import("../../core/primitives");
   const near = (p: P3): number => Math.hypot(p.x - inner.x, p.y - inner.y, p.z - inner.z);
   const place = async (p: P3, block?: string): Promise<boolean> => {
     const with_ = block ?? buildingBlock(biome);
@@ -239,12 +242,20 @@ export async function secureNetherSide(): Promise<ActionResult> {
     for (const item of bot.inventory.items().filter((i) => /^(netherrack|soul_sand|soul_soil|gravel)$/.test(i.name))) await tossStack(item, item.count);
     if (done === 0) break;
   }
-  // A floor that burns or falls is changed for a strong one
-  for (const p of base.floor.sort((a, b) => near(a) - near(b))) {
+  // Its floor, walls and roof all of strong blocks: what's of the place
+  // (netherrack burns for good and a fireball blows it out; soul sand and
+  // gravel give way) is changed for them, the floor first. A block with lava
+  // behind it isn't taken out (breaking refuses it): it stays as it is
+  for (const p of [...base.floor.sort((a, b) => near(a) - near(b)), ...base.shell.sort((a, b) => a.y - b.y || near(a) - near(b))]) {
     if (gone()) break;
     const b = knownBlock(v(p));
-    if (!b || !WEAK_FLOOR.test(b.name) || buildingBlock(biome) === null) continue;
-    if ((await breakBlock(v(p))).ok) await place(p);
+    if (!b || !WEAK.test(b.name)) continue;
+    if (buildingBlock(biome) === null) {
+      console.log("Nether: out of strong blocks for my base; the rest next time.");
+      break;
+    }
+    const broken = await breakBlockAtResult(p.x, p.y, p.z);
+    if (broken.ok) await place(p);
   }
   // A chest, a crafting table and light
   if (!/chest/.test(knownBlock(v(base.chest))?.name ?? "") && count("chest") > 0) await place(base.chest, "chest");
@@ -256,9 +267,9 @@ export async function secureNetherSide(): Promise<ActionResult> {
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (dimensionNow() !== "the_nether") return fail("interrupted", "I left the Nether in the middle of it");
   protectPortals();
-  const missing = [...base.floor, ...base.shell].filter((p) => !solidAt(p)).length + toDig.filter((p) => !isOpen(p) && !UNDUG.test(knownBlock(v(p))?.name ?? "")).length;
+  const missing = [...base.floor, ...base.shell].filter((p) => !solidAt(p) || WEAK.test(knownBlock(v(p))?.name ?? "")).length + toDig.filter((p) => !isOpen(p) && !UNDUG.test(knownBlock(v(p))?.name ?? "")).length;
   if (missing > 0) return fail("missing_items", `${missing} blocks of my base round my portal aren't done yet`);
-  await noteEndgame({ netherBase: true });
+  await noteEndgame({ netherBase: true, netherBaseVersion: BASE_VERSION });
   console.log(`Nether: my base round my portal at ${inner} stands.`);
   return ok();
 }

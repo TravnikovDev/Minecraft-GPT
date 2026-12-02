@@ -20,6 +20,7 @@ import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../
 import { storeItems } from "../../actions/storage";
 import { CLIMB, fromMyChests, IRON, keepSome, leaveTheRest, myChestsHere, takeGearBack, wearIron } from "../tripGear";
 import { count, dimensionNow, endgame, goToDimension } from "./state";
+import { BASE_VERSION } from "./portalSite";
 
 /** How far from its portal its walks in the Nether go. */
 export const NETHER_LEASH = 160;
@@ -124,7 +125,7 @@ async function packForTheNether(): Promise<ActionResult> {
   if (pickaxes() < PICKAXES) await fromMyChests("iron_pickaxe", PICKAXES - pickaxes());
   for (let n = pickaxes(); n < PICKAXES && !isCommandCancelled(); n++) await acquire("iron_pickaxe", count("iron_pickaxe") + 1, liveWorld);
   if (count("arrow") < ARROWS) await fromMyChests("arrow", ARROWS - count("arrow"));
-  const forBase = !endgame().netherBase;
+  const forBase = (endgame().netherBaseVersion ?? 0) < BASE_VERSION;
   const blocks = forBase ? BASE_BLOCKS : BLOCKS;
   if (count(...CLIMB) < blocks) await fromMyChests("cobblestone", blocks - count(...CLIMB));
   if (count(...CLIMB) < blocks) await fromMyChests("cobbled_deepslate", blocks - count(...CLIMB));
@@ -207,7 +208,7 @@ export async function bricksNear(around: Vec3, chunks: number): Promise<Vec3[] |
 }
 
 /** True while its base in the Nether is still to be finished (its portal there known). */
-export const netherBaseDue = (): boolean => Boolean(endgame().overworldPortal && endgame().netherPortal) && !endgame().netherBase && dimensionNow() === "overworld";
+export const netherBaseDue = (): boolean => Boolean(endgame().overworldPortal && endgame().netherPortal) && (endgame().netherBaseVersion ?? 0) < BASE_VERSION && dimensionNow() === "overworld";
 
 /** A trip of its own just to build its base round its portal in the Nether (the trip does that first). */
 export const netherBaseTrip = (): Promise<ActionResult> => netherTrip(async () => true);
