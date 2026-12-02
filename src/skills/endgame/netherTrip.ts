@@ -219,6 +219,11 @@ async function packForTheNether(): Promise<ActionResult> {
   const ladders = endgame().fortress && !endgame().netherWay?.open ? LADDERS : 0;
   if (count("ladder") < ladders) await fromMyChests("ladder", ladders - count("ladder"));
   if (count("ladder") < ladders && !isCommandCancelled()) await acquire("ladder", ladders, liveWorld);
+  // A sign for its way down, till that has one
+  const sign = endgame().fortress && !endgame().netherWay?.signed ? 1 : 0;
+  const signs = (): number => bot.inventory.items().filter((i) => i.name.endsWith("_sign")).reduce((n, i) => n + i.count, 0);
+  if (sign > 0 && signs() === 0) await fromMyChests("oak_sign", 1);
+  if (sign > 0 && signs() === 0 && !isCommandCancelled()) await acquire("oak_sign", 1, liveWorld);
   // Its base's doors: a double door in each of its four ways out
   const doors = (): number => bot.inventory.items().filter((i) => /_door$/.test(i.name) && !/iron/.test(i.name)).reduce((n, i) => n + i.count, 0);
   if (forBase && doors() < DOORS) await acquire("oak_door", DOORS, liveWorld);
@@ -237,6 +242,7 @@ async function packForTheNether(): Promise<ActionResult> {
   keep.set("chest", Math.min(CHESTS, count("chest")));
   keep.set("torch", Math.min(TORCHES, count("torch")));
   if (ladders > 0) keep.set("ladder", Math.min(ladders, count("ladder")));
+  for (const it of bot.inventory.items().filter((i) => sign > 0 && i.name.endsWith("_sign")).slice(0, 1)) keep.set(it.name, 1);
   if (forBase) keep.set("crafting_table", Math.min(1, count("crafting_table")));
   for (const door of bot.inventory.items().filter((i) => /_door$/.test(i.name) && !/iron/.test(i.name))) keep.set(door.name, (keep.get(door.name) ?? 0) + door.count);
   for (const [piece] of dressFor) keep.set(piece, 1);

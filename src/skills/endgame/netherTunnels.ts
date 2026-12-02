@@ -332,6 +332,8 @@ async function fill(cells: P3[], later?: P3[]): Promise<number> {
   let gaps = 0;
   for (const p of cells) {
     if (solid(p)) continue;
+    // A torch (or the like) where a block goes comes out first: a block can't go in with it
+    if (!isOpenCell(p) && !isLiquid(p)) await (await import("../../actions/blockBreaking")).breakBlockAtResult(p.x, p.y, p.z);
     let placed = false;
     let inTheWay = false;
     for (let wait = 0; wait <= WAIT_FOR_THEM && !placed && !isCommandCancelled(); wait++) {
@@ -401,7 +403,7 @@ async function intoShaft(q: P3): Promise<boolean> {
  */
 async function wayDown(tunnel: Stretch[], turnBack: () => string | null): Promise<boolean> {
   let plan = endgame().netherWay;
-  if (plan?.open) return true;
+  if (plan?.open) return finishWay(tunnel, turnBack);
   if (!plan) {
     const made = planWayDown(tunnel);
     if (!made) {
@@ -504,6 +506,67 @@ async function wayDown(tunnel: Stretch[], turnBack: () => string | null): Promis
   await goTo(new pf.goals.GoalBlock(exit.x, exit.y, exit.z));
   await keepWay({ open: true });
   report("My way down to the fortress is open.");
+  return finishWay(tunnel, turnBack);
+}
+
+/**
+ * Its way down made like its tunnel where it goes on from it: as wide (a
+ * second lane beside the walkway's straight part, its outer wall built
+ * before the wall between them comes out, so it's never open to the drop),
+ * and a "Fortress" sign where it starts. True once both are done.
+ */
+async function finishWay(tunnel: Stretch[], turnBack: () => string | null): Promise<boolean> {
+  const plan = endgame().netherWay!;
+  if (plan.wide && plan.signed) return true;
+  const keepWay = (p: Partial<WayPlan>): Promise<void> => noteEndgame({ netherWay: { ...endgame().netherWay!, ...p } });
+  const stop = (): boolean => isCommandCancelled() || dimensionNow() !== "the_nether" || turnBack() !== null;
+  const S = plan.start as P3;
+  const path = plan.path as P3[];
+  const last = columnAt(tunnel, total(tunnel) - 1)!;
+  const side = last.side;
+  // The walkway's straight part: in line with where it starts
+  const straight = path.filter((c) => (c.x - S.x) * side.x + (c.z - S.z) * side.z === 0);
+  const lanes = straight.map((c) => add(c, side));
+  const walkable = [S, add(S, side), ...path, ...lanes];
+  const onWay = (p: P3): boolean => walkable.some((w) => sameXZ(w, p));
+  if (!plan.wide) {
+    const { breakBlockAtResult } = await import("../../actions/blockBreaking");
+    for (let i = 0; i < straight.length; i++) {
+      if (stop()) return false;
+      if (blocksLeft() < BLOCKS_LEFT) return (report("I'm out of blocks to widen my way down; more next time."), false);
+      const c = straight[i]!;
+      const lane = lanes[i]!;
+      await goTo(new pf.goals.GoalBlock(c.x, c.y, c.z));
+      const walls = AROUND.map((d) => add(lane, d)).filter((n) => !onWay(n));
+      if ((await fill([...walls.map((n) => up(n, -1)), ...walls, ...walls.map((n) => up(n)), up(lane, -1), up(lane, 2)])) > 0) return (console.log(`Nether way: the second lane by ${c.x}, ${c.y}, ${c.z} wouldn't go in.`), false);
+      // Only its own blocks come out, never the fortress's
+      for (const p of [lane, up(lane)]) {
+        if (isOpenCell(p) || /nether_brick/.test(nameAt(p))) continue;
+        const broken = await breakBlockAtResult(p.x, p.y, p.z);
+        if (!broken.ok && !isOpenCell(p)) return (console.log(`Nether way: ${p.x}, ${p.y}, ${p.z} left as it is (${broken.detail ?? broken.reason}).`), false);
+      }
+    }
+    await keepWay({ wide: true });
+    console.log(`Nether way: my walkway is as wide as my tunnel now (${straight.length} blocks).`);
+  }
+  if (!endgame().netherWay!.signed) {
+    if (stop()) return false;
+    // On the tunnel's outer wall where the walkway starts, facing in, at eye height
+    const at = up(add(S, side), 1);
+    const sign = bot.inventory.items().find((i) => i.name.endsWith("_sign"))?.name;
+    if (!sign) return (console.log("Nether way: no sign on me for it; next time."), false);
+    await goTo(new pf.goals.GoalBlock(S.x, S.y, S.z));
+    const { placeBlockResult } = await import("../../actions/blockPlacing");
+    const { writeSign } = await import("../../core/primitives");
+    if (!/_sign$/.test(nameAt(at))) {
+      const put = await placeBlockResult(sign, at.x, at.y, at.z, FACE[`${side.x},${side.z}`]);
+      if (!put.ok) return (console.log(`Nether way: the sign wouldn't go up at ${at.x}, ${at.y}, ${at.z}.`), false);
+    }
+    const wrote = await writeSign(at, "Fortress");
+    if (!wrote.ok) return (console.log("Nether way: couldn't write on its sign."), false);
+    await keepWay({ signed: true });
+    report("My way down to the fortress has its sign.");
+  }
   return true;
 }
 
@@ -560,7 +623,8 @@ async function lookRound(): Promise<void> {
 export function tunnelDue(): boolean {
   const e = endgame();
   if (!e.netherPortal || !e.netherAxis || !e.fortress || (e.netherBaseVersion ?? 0) < BASE_VERSION || dimensionNow() !== "overworld") return false;
-  return !(e.netherWay?.open || e.netherSleeve?.open);
+  const way = e.netherWay;
+  return !(way ? way.open && way.wide && way.signed : e.netherSleeve?.open);
 }
 
 /** A trip of its own to dig on at its tunnel. */
