@@ -49,6 +49,8 @@ class GoalOnTheLand extends pf.goals.Goal {
  * round).
  */
 function onTheLand(x: number, z: number, range: number): pf.goals.Goal {
+  // (in the Nether and the End there's no land under the sky: anywhere does)
+  if (!/overworld$/.test(String(bot.game?.dimension ?? ""))) return new pf.goals.GoalNearXZ(x, z, range);
   const top = surfaceTop(Math.floor(x), Math.floor(z));
   return new GoalOnTheLand(x, top === null ? null : top + 1, z, range);
 }
