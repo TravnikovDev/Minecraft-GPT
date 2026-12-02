@@ -43,6 +43,31 @@ const NEVER = new Set(["player", "wolf", "cat", "parrot", "horse", "donkey", "mu
 
 const ignored = new Map<number, number>();
 
+// What hit the one it guards lately is fought, neutral or not (a zombified
+// piglin that hits them has started the fight): by the game's own word of
+// who hit whom, kept this long
+const HIT_THEM_MS = 20_000;
+const hitThem = new Map<number, number>();
+const watching = new WeakSet<object>();
+
+/** Notes what hits the owner (once per connection). */
+function watchOwnerHurt(): void {
+  if (watching.has(bot)) return;
+  watching.add(bot);
+  bot.on("entityHurt", (entity: Entity, source?: Entity) => {
+    const owner = ownerEntity();
+    if (!owner || entity?.id !== owner.id) return;
+    // (the game says who did it; without that, the nearest mob right by them)
+    const by =
+      source && source.type !== "player"
+        ? source
+        : Object.values(bot.entities)
+            .filter((e) => e.type !== "player" && e !== bot.entity && e.position.distanceTo(owner.position) <= 4 && catalog().isHostile(e.name ?? ""))
+            .sort((a, b) => a.position.distanceTo(owner.position) - b.position.distanceTo(owner.position))[0];
+    if (by && by.name !== "creeper") hitThem.set(by.id, Date.now() + HIT_THEM_MS);
+  });
+}
+
 /** True for a mob the guard may fight: hostile by the game's list, not neutral now, never on the never-list. Pure. */
 export function mayFight(name: string | undefined, isHostile: (n: string) => boolean, night = true): boolean {
   return Boolean(name) && !NEVER.has(name!) && !isNeutralNow(name!, night) && isHostile(name!);
@@ -67,7 +92,8 @@ export function threatNear(centre: Vec3, exclude: Entity | null = null): Entity 
   for (const e of Object.values(bot.entities)) {
     if (e === bot.entity || e === exclude || e.type === "player") continue;
     if ((ignored.get(e.id) ?? 0) > now) continue;
-    if (!mayFight(e.name, (n) => catalog().isHostile(n), night) || isCaptain(e)) continue;
+    const hitOwner = (hitThem.get(e.id) ?? 0) > now;
+    if ((!hitOwner && !mayFight(e.name, (n) => catalog().isHostile(n), night)) || isCaptain(e)) continue;
     const d = e.position.distanceTo(centre);
     if (d > THREAT_RANGE || e.position.distanceTo(me) > 24 || d >= bestD || !inSight(e)) continue;
     best = e;
@@ -102,6 +128,7 @@ const ownerEntity = (): Entity | null => bot.players[OWNER_USERNAME]?.entity ?? 
 
 /** True when a shift has something to do now (the runner proposes one only then). */
 export function guardHasWork(role: Role): boolean {
+  watchOwnerHurt();
   if (role.stance === "follow") return ownerEntity() !== null;
   return role.anchor !== null;
 }
