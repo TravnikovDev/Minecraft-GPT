@@ -14,7 +14,7 @@ import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
 import { findStates, statesOf } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
-import { report } from "../../core/narrator";
+import { chatter, report } from "../../core/narrator";
 import { goTo, knownBlock, lookAt, setControl } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
 import type { Axis, P3 } from "./geometry";
@@ -317,14 +317,27 @@ export function planWayDown(tunnel: Stretch[], w: Looks = { name: nameAt, open: 
   return null;
 }
 
-/** Puts a block in each of these that isn't solid (liquid too), in order; how many it couldn't. */
+// Someone standing where a block goes is waited for this many times, this long each
+const WAIT_FOR_THEM = 15;
+const WAIT_MS = 2_000;
+
+/** Puts a block in each of these that isn't solid (liquid too), in order; how many it couldn't. Someone standing in the way is waited for. */
 async function fill(cells: P3[]): Promise<number> {
   const { placeBlockResult } = await import("../../actions/blockPlacing");
   let gaps = 0;
   for (const p of cells) {
     if (solid(p)) continue;
-    const b = block();
-    if (b === null || !(await placeBlockResult(b, p.x, p.y, p.z)).ok) gaps++;
+    let placed = false;
+    for (let wait = 0; wait <= WAIT_FOR_THEM && !placed && !isCommandCancelled(); wait++) {
+      const b = block();
+      if (b === null) break;
+      const put = await placeBlockResult(b, p.x, p.y, p.z);
+      placed = put.ok;
+      if (put.ok || put.reason !== "occupied") break;
+      if (wait === 0) chatter("You're standing where my wall goes; I'll wait till you step out of the way.", "wayDown");
+      await pause(WAIT_MS);
+    }
+    if (!placed) gaps++;
   }
   return gaps;
 }
