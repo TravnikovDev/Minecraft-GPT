@@ -19,6 +19,7 @@ import { report } from "../../core/narrator";
 import { equipItem, goTo } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
 import { storeItems } from "../../actions/storage";
+import { wornArmor } from "../../actions/armor";
 import { CLIMB, fromMyChests, IRON, keepSome, leaveTheRest, myChestsHere, takeGearBack, wearIron } from "../tripGear";
 import { count, dimensionNow, endgame, goToDimension } from "./state";
 import { BASE_VERSION } from "./portalSite";
@@ -217,7 +218,14 @@ async function packForTheNether(): Promise<ActionResult> {
   // Its blocks once more: taken out with a full bag, they may be short
   if (count(...CLIMB) < blocks) await fromMyChests("cobblestone", blocks - count(...CLIMB));
   if (count(...CLIMB) < blocks) await fromMyChests("cobbled_deepslate", blocks - count(...CLIMB));
-  const precious = bot.inventory.items().find((i) => /^(diamond|netherite)/.test(i.name));
+  // Anything good it has on it again by now (the walk for blocks went past its chests) goes back too
+  const isPrecious = (name: string): boolean => /^(diamond|netherite)/.test(name);
+  if (bot.inventory.items().some((i) => isPrecious(i.name))) {
+    console.log(`Nether: my good gear is on me again after packing (${bot.inventory.items().filter((i) => isPrecious(i.name)).map((i) => i.name).join(", ")}; wearing ${wornArmor().join(", ")}); putting it away once more.`);
+    const again = await leaveTheRest(keep);
+    if (!again.ok) return again;
+  }
+  const precious = bot.inventory.items().find((i) => isPrecious(i.name));
   if (precious) return fail("full", `there's no room in my chests for my ${precious.name.replace(/_/g, " ")}`);
   console.log(`Nether: packed ${bot.inventory.items().map((i) => `${i.count} ${i.name}`).join(", ")}.`);
   return ok();
