@@ -31,6 +31,29 @@ function groundStates(): Uint8Array {
   return (ground = out);
 }
 
+let surface: Uint8Array | null = null;
+/** Which block states a walk stands on or in at the top of the land: ground, and water or lava over it. */
+function surfaceStates(): Uint8Array {
+  if (surface) return surface;
+  const out = groundStates().slice();
+  for (const name of ["water", "lava"]) {
+    const b = bot.registry.blocksByName[name] as { minStateId?: number; maxStateId?: number } | undefined;
+    for (let s = b?.minStateId ?? 0; b && s <= (b.maxStateId ?? -1); s++) out[s] = 1;
+  }
+  return (surface = out);
+}
+
+/** The top of the land at a column, water on it included (trees and plants not); null where it isn't loaded. Not kept. */
+export function surfaceTop(x: number, z: number): number | null {
+  const column: Column | null = columnAt(x >> 4, z >> 4);
+  if (!column) return null;
+  const states = surfaceStates();
+  const minY = Number((bot.game as { minY?: number }).minY ?? 0);
+  const maxY = minY + Number((bot.game as { height?: number }).height ?? 256) - 1;
+  for (let y = maxY; y >= minY; y--) if (states[column.getBlockStateId({ x: x & 15, y, z: z & 15 })]) return y;
+  return null;
+}
+
 const tops = new Map<string, number | null>();
 let topsFrom = 0;
 

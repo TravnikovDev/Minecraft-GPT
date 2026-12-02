@@ -14,6 +14,7 @@ import { mayGo, monuments, nearMonument, wayRound } from "../core/monuments";
 import { goTo, knownBlock, NEAR_MONUMENT } from "../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { pathing } from "../core/plugins";
+import { surfaceTop } from "../core/pits";
 import { BOAT_TRIP_BLOCKS, crossWaterByBoat, ensureBoat, hasBoat, isOpenWater, waterAhead } from "./boat";
 
 /** Distance beyond which a trip is walked in legs instead of one path search. */
@@ -24,6 +25,33 @@ const MAX_BOAT_CROSSINGS = 4; // per trip
 
 type XZ = { x: number; z: number };
 const distXZ = (a: XZ, b: XZ): number => Math.hypot(a.x - b.x, a.z - b.z);
+
+/**
+ * Within `range` of (x, z), and not under natural rock there (on the land,
+ * in a building or under trees, never in a cave under the spot). `y`: the
+ * top of the land there, where it's known, for the way to it.
+ */
+class GoalOnTheLand extends pf.goals.Goal {
+  constructor(private readonly x: number, private readonly y: number | null, private readonly z: number, private readonly range: number) {
+    super();
+  }
+  override heuristic(node: { x: number; y: number; z: number }): number {
+    return Math.hypot(node.x - this.x, node.z - this.z) + (this.y === null ? 0 : Math.abs(node.y - this.y));
+  }
+  override isEnd(node: { x: number; y: number; z: number }): boolean {
+    return Math.hypot(node.x - this.x, node.z - this.z) <= this.range && !underRock(node);
+  }
+}
+
+/**
+ * A leg's goal: on the land at (x, z). A goal with no height may end in a
+ * cave under the spot (a dripstone cave under its home took it round and
+ * round).
+ */
+function onTheLand(x: number, z: number, range: number): pf.goals.Goal {
+  const top = surfaceTop(Math.floor(x), Math.floor(z));
+  return new GoalOnTheLand(x, top === null ? null : top + 1, z, range);
+}
 
 /**
  * Travels to a far target by walking short legs toward it, so each path search
@@ -180,7 +208,7 @@ export async function travelToResult(
         const useHeight = target.y !== null && Math.abs(target.y - pos.y) <= 6;
         const goal = useHeight
           ? new pf.goals.GoalNear(target.x, target.y!, target.z, range)
-          : new pf.goals.GoalNearXZ(target.x, target.z, range);
+          : onTheLand(target.x, target.z, range);
         last = await goTo(goal);
         if (last.ok) return last;
         if (wasStopped(last)) return last;
@@ -208,7 +236,7 @@ export async function travelToResult(
       if (turn === undefined || (turn !== 0 && ++detours > MOST_DETOURS)) return fail("unreachable", "there's too much water on the way, and I have no boat on it");
       const legX = Math.round(pos.x + Math.cos(angle + turn) * step);
       const legZ = Math.round(pos.z + Math.sin(angle + turn) * step);
-      last = await goTo(new pf.goals.GoalNearXZ(legX, legZ, 3));
+      last = await goTo(onTheLand(legX, legZ, 3));
       if (last.ok) {
         // A leg that got it nowhere is no progress, or this could go on for good
         failures = distXZ(bot.entity.position, from) < 1 ? failures + 1 : 0;
