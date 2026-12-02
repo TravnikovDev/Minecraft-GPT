@@ -157,7 +157,7 @@ async function getObsidian(): Promise<ActionResult> {
 const PORTAL_COBBLESTONE = 24;
 
 /** A frame of its own begun near home (its bottom row of obsidian, on its floor): the place to finish it. */
-function frameBegun(home: P3): { inner: Vec3; axis: "x" | "z" } | null {
+export function frameBegun(home: P3): { inner: Vec3; axis: "x" | "z" } | null {
   const states = statesOf(["obsidian"]);
   for (const at of rareNear(home, 40, states)) {
     for (const axis of ["x", "z"] as const) {
@@ -173,7 +173,11 @@ function frameBegun(home: P3): { inner: Vec3; axis: "x" | "z" } | null {
 /** Builds its floor and the frame (cobblestone corners hold it up while it's built), lights it, and takes the supports down. */
 export async function buildNetherPortal(): Promise<ActionResult> {
   if (portalStands()) return ok();
-  const waits = portalWaits();
+  const { shelter } = await import("../capabilities");
+  const home = shelter();
+  // A frame begun already has its obsidian in it: only what's missing of it is wanted
+  const begun = home ? frameBegun(home) : null;
+  const waits = begun ? null : portalWaits();
   if (waits) return fail("refused", `my portal waits: ${waits}`);
   const { acquire } = await import("../acquire");
   const { liveWorld } = await import("../world");
@@ -184,12 +188,16 @@ export async function buildNetherPortal(): Promise<ActionResult> {
       if (!got.ok) return fail(got.reason, `no ${item.replace(/_/g, " ")} for the portal (${describeFailure(got)})`);
     }
   }
-  const obsidian = await getObsidian();
-  if (!obsidian.ok) return obsidian;
+  if (begun) {
+    const missing = portalFrame(begun.inner, begun.axis).frame.filter((c) => bot.blockAt(v(c))?.name !== "obsidian").length;
+    if (count("obsidian") < missing) await fromMyChests("obsidian", missing - count("obsidian"));
+    if (count("obsidian") < missing) return fail("missing_items", `my portal's frame is short of ${missing - count("obsidian")} obsidian`);
+  } else {
+    const obsidian = await getObsidian();
+    if (!obsidian.ok) return obsidian;
+  }
   // PORTAL_FROM_HOME off its shelter, on open level ground off all it keeps
-  const { shelter } = await import("../capabilities");
   const { findSite, floorOf, protectPortals, supportsOf } = await import("./portalSite");
-  const home = shelter();
   if (!home) return fail("not_found", "I have no home to put my portal near");
   // (the land round it is only known from near by)
   const { goToKnown } = await import("../../actions/goToKnown");
@@ -198,7 +206,7 @@ export async function buildNetherPortal(): Promise<ActionResult> {
     if (wasStopped(back)) return back;
   }
   // A frame it began before is finished where it stands
-  const site = frameBegun(home) ?? (await findSite(home));
+  const site = begun ?? frameBegun(home) ?? (await findSite(home));
   if (site === undefined) return fail("aborted", "stopped");
   if (!site) return fail("not_found", "I found no open level ground for my portal 10 to 30 blocks from my home");
   const { inner, axis } = site;
