@@ -14,7 +14,7 @@ import { mayGo, monuments, nearMonument, wayRound } from "../core/monuments";
 import { goTo, knownBlock, NEAR_MONUMENT } from "../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { pathing } from "../core/plugins";
-import { surfaceTop } from "../core/pits";
+import { groundTop, surfaceTop } from "../core/pits";
 import { BOAT_TRIP_BLOCKS, crossWaterByBoat, ensureBoat, hasBoat, isOpenWater, waterAhead } from "./boat";
 
 /** Distance beyond which a trip is walked in legs instead of one path search. */
@@ -39,7 +39,11 @@ class GoalOnTheLand extends pf.goals.Goal {
     return Math.hypot(node.x - this.x, node.z - this.z) + (this.y === null ? 0 : Math.abs(node.y - this.y));
   }
   override isEnd(node: { x: number; y: number; z: number }): boolean {
-    return Math.hypot(node.x - this.x, node.z - this.z) <= this.range && !underRock(node);
+    if (Math.hypot(node.x - this.x, node.z - this.z) > this.range) return false;
+    // Over the top of the land at its column: no rock over it, known at once;
+    // in its own passages (its shelter, its mine's stairs) it's arrived too
+    const top = groundTop(Math.floor(node.x), Math.floor(node.z));
+    return (top !== null && Math.floor(node.y) > top) || inOwnPassage(node) || inMinePassage(node) || !underRock(node);
   }
 }
 

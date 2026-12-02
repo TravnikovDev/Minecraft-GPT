@@ -21,7 +21,7 @@ import { on } from "./events";
 import { diggingOnly, diggingWalks, inMinePassage, inOwnPassage, onlyHeldBy, protectedBy, setGroundRule, setStepRule } from "./movements";
 import { wasStopped, type ActionResult } from "./result";
 import { isOwnScaffold } from "./scaffold";
-import { inAPit } from "./pits";
+import { groundTop, inAPit } from "./pits";
 import { cutOff, DARK, inACave, inAHole, pennedIn, placeBeyond, shutUnderground, underRock, type Look } from "./underRock";
 
 // Broken in passing, as a player would
@@ -91,8 +91,14 @@ function caveAt(p: P, light: number | undefined): boolean {
   }
   const k = cellKey(p);
   let cave = caves.get(k);
-  // A dark cave, or a deep pit open to the sky (core/pits)
-  if (cave === undefined) caves.set(k, (cave = light !== undefined && light >= DARK ? inAPit(p) : inACave(p, undefined, light) || inAPit(p)));
+  // A dark cave, or a deep pit open to the sky (core/pits). Over the top
+  // of the land at its column (dark under thick leaves) it's no cave: that's
+  // known at once, without looking all the way up to the sky
+  if (cave === undefined) {
+    const top = groundTop(Math.floor(p.x), Math.floor(p.z));
+    const overTheLand = top !== null && Math.floor(p.y) > top;
+    caves.set(k, (cave = light !== undefined && light >= DARK ? inAPit(p) : (!overTheLand && inACave(p, undefined, light)) || inAPit(p)));
+  }
   return cave;
 }
 
