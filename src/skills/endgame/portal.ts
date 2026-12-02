@@ -11,6 +11,7 @@ import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import type { Block } from "prismarine-block";
 import { bot } from "../../core/body";
+import { rareNear, statesOf } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
 import { equipItem, goTo, useBlock, useHeldItemToward } from "../../core/primitives";
 import { isProtected } from "../../core/movements";
@@ -155,6 +156,20 @@ async function getObsidian(): Promise<ActionResult> {
 // Its floor (20) and the four supports of its frame
 const PORTAL_COBBLESTONE = 24;
 
+/** A frame of its own begun near home (its bottom row of obsidian, on its floor): the place to finish it. */
+function frameBegun(home: P3): { inner: Vec3; axis: "x" | "z" } | null {
+  const states = statesOf(["obsidian"]);
+  for (const at of rareNear(home, 40, states)) {
+    for (const axis of ["x", "z"] as const) {
+      const inner = at.offset(0, 1, 0);
+      const { frame } = portalFrame(inner, axis);
+      const bottom = frame.filter((c) => c.y === inner.y - 1);
+      if (bottom.every((c) => bot.blockAt(v(c))?.name === "obsidian") && bot.blockAt(at.offset(0, -1, 0))?.name === "cobblestone") return { inner, axis };
+    }
+  }
+  return null;
+}
+
 /** Builds its floor and the frame (cobblestone corners hold it up while it's built), lights it, and takes the supports down. */
 export async function buildNetherPortal(): Promise<ActionResult> {
   if (portalStands()) return ok();
@@ -182,7 +197,8 @@ export async function buildNetherPortal(): Promise<ActionResult> {
     const back = await goToKnown(v(home), false, true);
     if (wasStopped(back)) return back;
   }
-  const site = await findSite(home);
+  // A frame it began before is finished where it stands
+  const site = frameBegun(home) ?? (await findSite(home));
   if (site === undefined) return fail("aborted", "stopped");
   if (!site) return fail("not_found", "I found no open level ground for my portal 10 to 30 blocks from my home");
   const { inner, axis } = site;
@@ -224,6 +240,12 @@ export async function buildNetherPortal(): Promise<ActionResult> {
   for (const [name, p] of steps) {
     if (isCommandCancelled()) return fail("aborted", "stopped");
     if (!(await place(name, p))) return fail("refused", `I couldn't place ${name} at ${p} for the portal`);
+  }
+  // What's inside comes out (its walks put scaffolding there to reach the top)
+  for (const c of inside.map(v)) {
+    if (isAirish(bot.blockAt(c))) continue;
+    await goTo(new pf.goals.GoalNear(c.x, c.y, c.z, 3));
+    await breakBlock(c);
   }
   // Light it from inside the frame: flint and steel on the bottom row's top
   if (!inside.every((c) => isAirish(bot.blockAt(v(c))))) return fail("refused", "something is inside the portal frame");
