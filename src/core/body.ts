@@ -222,11 +222,23 @@ function forwardEvents(currentBot: Bot): void {
   // Unknown until the server's first health update: on login it reports the
   // health the bot had when it left, which is not damage taken now
   let lastHealth: number | null = null;
+  // mineflayer's "spawn" also comes through a portal (the server sends the
+  // world anew): that's no new connection and no death, and its tasks go on
+  let spawned = false;
+  let died = false;
   listen(currentBot, "spawn", () => {
     lastHealth = currentBot.health ?? null;
+    const throughAPortal = spawned && !died;
+    spawned = true;
+    died = false;
+    if (throughAPortal) {
+      console.log(`Through a portal: now in the ${String(currentBot.game?.dimension ?? "?").replace(/^minecraft:/, "").replace(/_/g, " ")}.`);
+      return;
+    }
     emit("bot:spawned", { position: currentBot.entity?.position.clone() ?? null });
   });
   listen(currentBot, "death", () => {
+    died = true;
     emit("bot:died", { position: currentBot.entity?.position.clone() ?? null });
   });
   listen(currentBot, "health", () => {
