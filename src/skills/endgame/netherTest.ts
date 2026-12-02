@@ -12,8 +12,8 @@ import { describeFailure, fail, ok, type ActionResult } from "../../core/result"
 import { CLIMB, fromMyChests, keepSome, leaveTheRest, takeGearBack } from "../tripGear";
 import { count, dimensionNow, endgame, goToDimension, noteEndgame } from "./state";
 
-// Blocks it takes for the safe spot (its floor and walls take up to about 80)
-const BLOCKS = 96;
+// Blocks it takes for its base there (skills/endgame/portalSite)
+const BLOCKS = 256;
 // Food it takes along
 const FOOD = 16;
 const ARMOUR: EquipSlot[] = ["head", "torso", "legs", "feet"];
