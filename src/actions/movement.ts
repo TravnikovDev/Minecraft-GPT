@@ -43,7 +43,9 @@ class GoalOnTheLand extends pf.goals.Goal {
     // Over the top of the land at its column: no rock over it, known at once;
     // in its own passages (its shelter, its mine's stairs) it's arrived too
     const top = groundTop(Math.floor(node.x), Math.floor(node.z));
-    return (top !== null && Math.floor(node.y) > top) || inOwnPassage(node) || inMinePassage(node) || !underRock(node);
+    if ((top !== null && Math.floor(node.y) > top) || inOwnPassage(node) || inMinePassage(node)) return true;
+    // (looking up no further than the top of its column)
+    return !underRock(node, (c) => (top !== null && c.y > top ? null : bot.blockAt(c)));
   }
 }
 

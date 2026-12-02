@@ -97,7 +97,9 @@ function caveAt(p: P, light: number | undefined): boolean {
   if (cave === undefined) {
     const top = groundTop(Math.floor(p.x), Math.floor(p.z));
     const overTheLand = top !== null && Math.floor(p.y) > top;
-    caves.set(k, (cave = light !== undefined && light >= DARK ? inAPit(p) : (!overTheLand && inACave(p, undefined, light)) || inAPit(p)));
+    // (looking up no further than the top of its column: past it there's nothing)
+    const upTo = (c: Vec3): ReturnType<typeof bot.blockAt> => (top !== null && c.y > top ? null : bot.blockAt(c));
+    caves.set(k, (cave = light !== undefined && light >= DARK ? inAPit(p) : (!overTheLand && inACave(p, upTo, light)) || inAPit(p)));
   }
   return cave;
 }
