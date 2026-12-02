@@ -321,25 +321,34 @@ export function planWayDown(tunnel: Stretch[], w: Looks = { name: nameAt, open: 
 const WAIT_FOR_THEM = 15;
 const WAIT_MS = 2_000;
 
-/** Puts a block in each of these that isn't solid (liquid too), in order; how many it couldn't. Someone standing in the way is waited for. */
-async function fill(cells: P3[]): Promise<number> {
+/**
+ * Puts a block in each of these that isn't solid (liquid too), in order;
+ * how many it couldn't. Someone standing in the way is waited for, and
+ * where they stay, the spot goes in `later` (when given) instead of
+ * counting: a person there is no gap anything falls through.
+ */
+async function fill(cells: P3[], later?: P3[]): Promise<number> {
   const { placeBlockResult } = await import("../../actions/blockPlacing");
   let gaps = 0;
   for (const p of cells) {
     if (solid(p)) continue;
     let placed = false;
+    let inTheWay = false;
     for (let wait = 0; wait <= WAIT_FOR_THEM && !placed && !isCommandCancelled(); wait++) {
       const b = block();
       if (b === null) break;
       const put = await placeBlockResult(b, p.x, p.y, p.z);
       placed = put.ok;
-      if (put.ok || put.reason !== "occupied") break;
+      inTheWay = !put.ok && put.reason === "occupied";
+      if (put.ok || !inTheWay) break;
       if (wait === 0) chatter("You're standing where my wall goes; I'll wait till you step out of the way.", "wayDown");
       // (waiting on purpose: not stuck)
       (await import("../../managers/stuckWatch")).holdPosition(WAIT_MS * 2);
       await pause(WAIT_MS);
     }
-    if (!placed) gaps++;
+    if (placed) continue;
+    if (inTheWay && later) later.push(p);
+    else gaps++;
   }
   return gaps;
 }
@@ -415,7 +424,8 @@ async function wayDown(tunnel: Stretch[], turnBack: () => string | null): Promis
   const inWay = (p: P3): boolean => sameXZ(p, S) || path.some((c) => sameXZ(c, p)) || sameXZ(p, Q(0));
   const stop = (): boolean => isCommandCancelled() || dimensionNow() !== "the_nether" || turnBack() !== null;
   report(plan.done === 0 && plan.levels === 0 ? "I'm building my way down to the fortress." : "On with my way down to the fortress.");
-  // The walkway, a block at a time from the one before it
+  // The walkway, a block at a time from the one before it (what someone stood in, at the end)
+  const later: P3[] = [];
   for (let i = plan.done; i < path.length; i++) {
     if (stop()) return false;
     if (blocksLeft() < BLOCKS_LEFT) return (report("I'm out of blocks for my way down; more next time."), false);
@@ -430,10 +440,14 @@ async function wayDown(tunnel: Stretch[], turnBack: () => string | null): Promis
     }
     // Floor, the floor under its walls (over open air a wall needs something by it), walls, roof
     const walls = AROUND.map((d) => add(c, d)).filter((n) => !inWay(n));
-    const gaps = await fill([up(c, -1), ...walls.map((n) => up(n, -1)), ...walls, ...walls.map((n) => up(n)), up(c, 2)]);
+    const gaps = await fill([up(c, -1), ...walls.map((n) => up(n, -1)), ...walls, ...walls.map((n) => up(n)), up(c, 2)], later);
     if (gaps > 0) return (console.log(`Nether way: ${gaps} blocks of my walkway at ${c.x}, ${c.y}, ${c.z} wouldn't go in.`), false);
     await goTo(new pf.goals.GoalBlock(c.x, c.y, c.z));
     await keepWay({ done: i + 1 });
+  }
+  if (later.length > 0) {
+    const left = await fill(later);
+    if (left > 0) console.log(`Nether way: ${left} blocks of my walkway left out where someone stood; going on.`);
   }
   // The shaft: its top three levels walled with their ladders from the
   // walkway (stepping onto a ladder it slides a little before it holds on),
