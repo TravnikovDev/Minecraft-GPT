@@ -80,10 +80,14 @@ const block = (): string | null => STRONG.find((n) => count(n) > 0) ?? null;
 const blocksLeft = (): number => STRONG.reduce((n, b) => n + count(b), 0);
 
 /** What a column is: the cells dug (2 wide, 3 high; a stair 4, to step down into the next), and its floor, walls and roof. */
-function cellsOf(c: { at: P3; side: P3; stair?: boolean }): { dig: P3[]; shell: P3[] } {
+function cellsOf(c: { at: P3; side: P3; dir?: P3; stair?: boolean }): { dig: P3[]; shell: P3[] } {
   const dig: P3[] = [];
   const shell: P3[] = [];
   const high = c.stair ? 3 : 2;
+  // A step down over open air: its floor and walls are a block lower than
+  // the step behind's and diagonal to them, with nothing to put them
+  // against; a block under the step behind's comes first, for each
+  if (c.stair && c.dir) for (const w of [-1, 0, 1, 2]) shell.push(add(add(add(c.at, c.dir, -1), c.side, w), { x: 0, y: -1, z: 0 }));
   for (const w of [0, 1]) {
     const cell = add(c.at, c.side, w);
     for (let dy = 0; dy <= high; dy++) dig.push(add(cell, { x: 0, y: dy, z: 0 }));
