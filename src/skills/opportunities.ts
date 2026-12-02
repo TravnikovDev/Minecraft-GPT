@@ -168,6 +168,8 @@ export async function considerOpportunities(): Promise<void> {
   if (!onATrip && (!running || running.bucket >= Bucket.Self) && (await netherTestNow())) return;
   if (!onATrip && (!running || running.bucket >= Bucket.Self) && (await netherBaseNow())) return;
   if (!onATrip && (!running || running.bucket >= Bucket.Self) && (await netherTunnelNow())) return;
+  // In the Nether with nothing to do there (back after a restart): home
+  if ((!running || running.bucket >= Bucket.Self) && homeFromTheNetherNow()) return;
   if (running && running.bucket < Bucket.Self) return; // upkeep, the night routine: not now
   // Not off after ore hurt or without food, like a mining trip (game test: at
   // 0 food it followed iron and diamonds down to y -44, burned in lava with
@@ -285,7 +287,8 @@ async function netherTunnelNow(): Promise<boolean> {
   if ((currentTask() && onIt(currentTask()!.name)) || pendingTasks().some((t) => onIt(t.name))) return true;
   if (Date.now() - tunnelTriedAt < BASE_AGAIN_MS) return false;
   const { tunnelDue, tunnelTrip } = await import("./endgame/netherTunnels");
-  if (!tunnelDue() || gearIsLeft() || !fitForTheMine(bot.health, foodPoints()).ok) return false;
+  // (its gear left at home is what it's out there with: in the Nether already, it goes on)
+  if (!tunnelDue() || (gearIsLeft() && dimensionNow() === "overworld") || !fitForTheMine(bot.health, foodPoints()).ok) return false;
   propose(
     {
       name: NETHER_TUNNEL,
@@ -294,6 +297,28 @@ async function netherTunnelNow(): Promise<boolean> {
         tunnelTriedAt = Date.now();
         const dug = await tunnelTrip();
         if (!dug.ok && !isCommandCancelled()) console.log(`Nether tunnel: not finished yet (${dug.detail ?? dug.reason}).`);
+      },
+    },
+    { front: true }
+  );
+  return true;
+}
+
+const FROM_THE_NETHER = "going home from the Nether";
+
+/** In the Nether on its own with nothing to do there: home through its portal, its gear back. True when it's on it. */
+function homeFromTheNetherNow(): boolean {
+  if (dimensionNow() !== "the_nether") return false;
+  const onIt = (name: string): boolean => name === FROM_THE_NETHER;
+  if ((currentTask() && onIt(currentTask()!.name)) || pendingTasks().some((t) => onIt(t.name))) return true;
+  propose(
+    {
+      name: FROM_THE_NETHER,
+      bucket: Bucket.Self,
+      run: async () => {
+        const { homeFromTheNether } = await import("./endgame/netherTrip");
+        const back = await homeFromTheNether();
+        if (!back.ok && !isCommandCancelled()) console.log(`Nether: couldn't get home (${back.detail ?? back.reason}).`);
       },
     },
     { front: true }
@@ -312,7 +337,7 @@ async function netherBaseNow(): Promise<boolean> {
   if ((currentTask() && onIt(currentTask()!.name)) || pendingTasks().some((t) => onIt(t.name))) return true;
   if (Date.now() - baseTriedAt < BASE_AGAIN_MS) return false;
   const { netherBaseDue, netherBaseTrip } = await import("./endgame/netherTrip");
-  if (!netherBaseDue() || gearIsLeft() || !fitForTheMine(bot.health, foodPoints()).ok) return false;
+  if (!netherBaseDue() || (gearIsLeft() && dimensionNow() === "overworld") || !fitForTheMine(bot.health, foodPoints()).ok) return false;
   propose(
     {
       name: NETHER_BASE,
