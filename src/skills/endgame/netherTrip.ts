@@ -307,6 +307,20 @@ export async function netherTrip(job: (turnBack: () => string | null) => Promise
   return done ? ok() : fail("partial", why ?? "not done on this trip");
 }
 
+/** Home from the Nether with nothing to do there: through its portal (its way there kept to), then its gear back. */
+export async function homeFromTheNether(): Promise<ActionResult> {
+  keepSafeInTheNether(true);
+  let back: ActionResult;
+  try {
+    back = await backThroughThePortal();
+  } finally {
+    keepSafeInTheNether(false);
+  }
+  if (!back.ok) return back;
+  if (await takeGearBack()) await (await import("../../actions/armor")).wearBestArmor();
+  return ok();
+}
+
 /** Nether bricks in the land it has loaded within `chunks` of `around`, the nearest first; null once stopped. */
 export async function bricksNear(around: Vec3, chunks: number): Promise<Vec3[] | null> {
   const found = await findStates(around, chunks, statesOf(["nether_bricks", "nether_brick_fence", "nether_brick_stairs"]), () => !isCommandCancelled() && Boolean(bot.entity), 20, 120);
