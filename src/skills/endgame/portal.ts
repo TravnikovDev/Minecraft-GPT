@@ -16,7 +16,7 @@ import { equipItem, goTo, useBlock, useHeldItemToward } from "../../core/primiti
 import { isProtected } from "../../core/movements";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
 import { report } from "../../core/narrator";
-import { portalFrame, type Axis, type P3 } from "./geometry";
+import { portalFrame, type P3 } from "./geometry";
 import { skyAbove } from "../../actions/hunting";
 import { OBSIDIAN, portalWaits } from "./obsidianTrip";
 import { fromMyChests } from "../tripGear";
@@ -152,39 +152,10 @@ async function getObsidian(): Promise<ActionResult> {
   return count("obsidian") >= OBSIDIAN ? ok() : fail("missing_items", `I have ${count("obsidian")} of 10 obsidian and found no more (no obsidian or lava pool in sight)`);
 }
 
-/**
- * A spot near here for the portal: flat solid ground under the bottom row
- * and its corners, everything of the frame, its corners and inside open.
- */
-function findSite(): { inner: Vec3; axis: Axis } | null {
-  const me = bot.entity.position.floored();
-  for (let r = 2; r <= 8; r++) {
-    for (let dx = -r; dx <= r; dx++) {
-      for (let dz = -r; dz <= r; dz++) {
-        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
-        for (const axis of ["x", "z"] as Axis[]) {
-          // Ground level: the first solid block at or below the bot's feet
-          for (let dy = 1; dy >= -2; dy--) {
-            const ground = me.offset(dx, dy - 1, dz);
-            if (!isSolid(bot.blockAt(ground))) continue;
-            const inner = ground.offset(0, 2, 0); // bottom row sits on the ground
-            const a = axis === "x" ? new Vec3(1, 0, 0) : new Vec3(0, 0, 1);
-            const { frame, inside } = portalFrame(inner, axis);
-            const corners = [inner.minus(a).offset(0, -1, 0), inner.plus(a.scaled(2)).offset(0, -1, 0), inner.minus(a).offset(0, 3, 0), inner.plus(a.scaled(2)).offset(0, 3, 0)];
-            const cells = [...frame, ...inside, ...corners].map(v);
-            if (!cells.every((c) => isAirish(bot.blockAt(c)))) continue;
-            const under = [inner.offset(0, -2, 0), inner.plus(a).offset(0, -2, 0), corners[0]!.offset(0, -1, 0), corners[1]!.offset(0, -1, 0)];
-            if (!under.every((c) => isSolid(bot.blockAt(c)))) continue;
-            return { inner, axis };
-          }
-        }
-      }
-    }
-  }
-  return null;
-}
+// Its floor (20) and the four supports of its frame
+const PORTAL_COBBLESTONE = 24;
 
-/** Builds the frame (cobblestone corners hold it up while it's built) and lights it. */
+/** Builds its floor and the frame (cobblestone corners hold it up while it's built), lights it, and takes the supports down. */
 export async function buildNetherPortal(): Promise<ActionResult> {
   if (portalStands()) return ok();
   const waits = portalWaits();
@@ -192,7 +163,7 @@ export async function buildNetherPortal(): Promise<ActionResult> {
   const { acquire } = await import("../acquire");
   const { liveWorld } = await import("../world");
   for (const item of ["flint_and_steel", "cobblestone"]) {
-    const n = item === "cobblestone" ? 4 : 1;
+    const n = item === "cobblestone" ? PORTAL_COBBLESTONE : 1;
     if (count(item) < n) {
       const got = await acquire(item, n, liveWorld); // the total wanted, not the number missing
       if (!got.ok) return fail(got.reason, `no ${item.replace(/_/g, " ")} for the portal (${describeFailure(got)})`);
@@ -200,22 +171,43 @@ export async function buildNetherPortal(): Promise<ActionResult> {
   }
   const obsidian = await getObsidian();
   if (!obsidian.ok) return obsidian;
-  // Near home
+  // PORTAL_FROM_HOME off its shelter, on open level ground off all it keeps
   const { shelter } = await import("../capabilities");
+  const { findSite, floorOf, protectPortals, supportsOf } = await import("./portalSite");
   const home = shelter();
-  if (home) await goTo(new pf.goals.GoalNear(home.x, home.y, home.z, 6));
-  const site = findSite();
-  if (!site) return fail("not_found", "I found no flat open spot for the portal near here");
+  if (!home) return fail("not_found", "I have no home to put my portal near");
+  // (the land round it is only known from near by)
+  const { goToKnown } = await import("../../actions/goToKnown");
+  if (bot.entity.position.distanceTo(v(home)) > 24) {
+    const back = await goToKnown(v(home), false, true);
+    if (wasStopped(back)) return back;
+  }
+  const site = await findSite(home);
+  if (site === undefined) return fail("aborted", "stopped");
+  if (!site) return fail("not_found", "I found no open level ground for my portal 10 to 30 blocks from my home");
   const { inner, axis } = site;
+  console.log(`Portal: it goes at ${inner} (${axis === "x" ? "west to east" : "north to south"}).`);
   const a = axis === "x" ? new Vec3(1, 0, 0) : new Vec3(0, 0, 1);
   const { frame, inside } = portalFrame(inner, axis);
   const corner = (side: number, top: boolean): Vec3 => (side < 0 ? inner.minus(a) : inner.plus(a.scaled(2))).offset(0, top ? 3 : -1, 0);
   const { placeBlockResult } = await import("../../actions/blockPlacing");
+  const { breakBlock } = await import("../../core/primitives");
   const place = async (name: string, p: Vec3): Promise<boolean> => {
     if (bot.blockAt(p)?.name === name) return true;
     await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 3));
     return (await placeBlockResult(name, p.x, p.y, p.z)).ok;
   };
+  // Its floor first: cobblestone, level with the ground
+  for (const f of floorOf(inner, axis).map(v)) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    const here = bot.blockAt(f);
+    if (here?.name === "cobblestone") continue;
+    if (isSolid(here)) {
+      await goTo(new pf.goals.GoalNear(f.x, f.y + 1, f.z, 3));
+      if (!(await breakBlock(f)).ok) continue; // (what's there does as floor)
+    }
+    if (!(await place("cobblestone", f))) return fail("refused", `I couldn't lay the floor for my portal at ${f}`);
+  }
   // Bottom corners, the bottom row, the sides bottom up, top corners, the top row
   const bottom = frame.filter((c) => c.y === inner.y - 1).map(v);
   const sides = frame.filter((c) => c.y >= inner.y && c.y <= inner.y + 2).map(v).sort((p, q) => p.y - q.y);
@@ -241,7 +233,16 @@ export async function buildNetherPortal(): Promise<ActionResult> {
   if (base) await useBlock(base);
   await sleep(1_000);
   if (bot.blockAt(inner)?.name !== "nether_portal") return fail("refused", "the portal didn't light");
-  await noteEndgame({ overworldPortal: { x: inner.x, y: inner.y, z: inner.z } });
+  await noteEndgame({ overworldPortal: { x: inner.x, y: inner.y, z: inner.z }, overworldAxis: axis });
+  protectPortals();
+  // Its supports aren't needed any more: down they come (the top ones first)
+  for (const s of [...supportsOf(inner, axis)].reverse().map(v)) {
+    if (bot.blockAt(s)?.name !== "cobblestone") continue;
+    await goTo(new pf.goals.GoalNear(s.x, s.y, s.z, 3));
+    await breakBlock(s);
+  }
+  const { pickupNearbyItems } = await import("../../actions/pickup");
+  await pickupNearbyItems(bot, 6);
   report(`My Nether portal is lit at ${inner.x}, ${inner.y}, ${inner.z}!`);
   return ok();
 }

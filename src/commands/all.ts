@@ -50,6 +50,7 @@ export * as StarterKit from "./StarterKit";
 export * as Sleep from "./Sleep";
 export * as PlaceItem from "./PlaceItem";
 export * as GoByBoat from "./GoByBoat";
+export * as UseNetherPortal from "./UseNetherPortal";
 export * as Harvest from "./Harvest";
 export * as GatherFood from "./GatherFood";
 export * as Cook from "./Cook";
