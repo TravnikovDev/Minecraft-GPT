@@ -26,6 +26,9 @@ export type Endgame = {
   netherBaseVersion?: number;
   /** Its tunnel from its base to the fortress (skills/endgame/netherTunnels): how many columns are dug. */
   netherTunnel?: { dug: number; whole?: boolean };
+  /** Its sleeve from that tunnel's end into the fortress (worked out once), and its tunnel out looking for a fortress. */
+  netherSleeve?: { stretches: unknown[]; dug: number; whole?: boolean; open?: boolean; opening?: P3[] };
+  netherExplore?: { dug: number; whole?: boolean };
   /** What its tunnels passed: the Nether's biomes, and a bastion. */
   netherBiomes?: string[];
   bastion?: P3;

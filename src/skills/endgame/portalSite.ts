@@ -275,7 +275,6 @@ export async function secureNetherSide(): Promise<ActionResult> {
   console.log(`Nether: my base round my portal at ${inner} (${biome || "biome unknown"}).`);
   const { placeBlockResult } = await import("../../actions/blockPlacing");
   const { breakBlockAtResult } = await import("../../actions/blockBreaking");
-  const { tossStack } = await import("../../core/primitives");
   const near = (p: P3): number => Math.hypot(p.x - inner.x, p.y - inner.y, p.z - inner.z);
   const place = async (p: P3, block?: string): Promise<boolean> => {
     const with_ = block ?? buildingBlock(biome);
@@ -302,8 +301,6 @@ export async function secureNetherSide(): Promise<ActionResult> {
       if (/^(lava|fire|soul_fire)$/.test(b.name) && !(await place(p))) continue;
       if ((await breakBlockAtResult(p.x, p.y, p.z)).ok) done++;
     }
-    // What it dug that it doesn't build with goes
-    for (const item of bot.inventory.items().filter((i) => /^(netherrack|soul_sand|soul_soil|gravel)$/.test(i.name))) await tossStack(item, item.count);
     if (done === 0) break;
   }
   // Its floor, walls and roof all of strong blocks: what's of the place

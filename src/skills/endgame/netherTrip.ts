@@ -10,6 +10,7 @@
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
+import { bagNearlyFull } from "../../core/bag";
 import { findStates, statesOf } from "../../core/chunks";
 import { catalog } from "../../core/catalog";
 import { isCommandCancelled } from "../../core/commandContext";
@@ -34,8 +35,10 @@ const LAVA_UNDER = 6;
 const TRAIL_EVERY = 6;
 // What it takes along
 const FOOD = 32;
-// Blocks: its base and its tunnels there take a lot of them
-const BASE_BLOCKS = 256;
+// Blocks: its base and its tunnels there take a lot of them, and two stacks
+// it leaves in its chests there each trip
+const RESERVE = 128;
+const BASE_BLOCKS = 256 + RESERVE;
 // Torches: its base's two, and one every 12 blocks of its tunnels
 const TORCHES = 16;
 const ARROWS = 64;
@@ -97,10 +100,36 @@ async function backThroughThePortal(): Promise<ActionResult> {
   return goToDimension("overworld");
 }
 
+/**
+ * Two stacks of strong blocks left in its base's chests there each trip:
+ * what it keeps its base and tunnels up with (they fill, and another
+ * double chest goes in).
+ */
+async function leaveReserve(): Promise<void> {
+  const e = endgame();
+  if (!e.netherPortal || !e.netherAxis || dimensionNow() !== "the_nether") return;
+  const { netherBase } = await import("./portalSite");
+  const chests = netherBase(e.netherPortal, e.netherAxis).chests.flat().map((c) => new Vec3(c.x, c.y, c.z)).filter((c) => bot.blockAt(c)?.name === "chest");
+  if (chests.length === 0) return;
+  let left = RESERVE;
+  const wanted: { name: string; count: number }[] = [];
+  for (const name of CLIMB) {
+    const n = Math.min(left, count(name));
+    if (n > 0) wanted.push({ name, count: n });
+    left -= n;
+  }
+  if (wanted.length === 0) return;
+  const put = await storeItems("items", wanted, [], chests);
+  const n = [...(put?.stored.values() ?? [])].reduce((a, b) => a + b, 0);
+  if (n > 0) console.log(`Nether: left ${n} blocks in my chests here.`);
+}
+
 /** True when it should turn back: hurt with nothing to eat, out of food, or out too long. */
 function timeToGoBack(since: number): string | null {
   const food = bot.inventory.items().filter((i) => catalog().isFood(i.name)).reduce((n, i) => n + i.count, 0);
   if (Date.now() - since > NETHER_MS) return "it's time to go home";
+  // (what it digs there comes home with it, for building)
+  if (bagNearlyFull()) return "my bag is full";
   if (food === 0) return "I'm out of food";
   if (bot.health < BACK_HEALTH && bot.food >= 18) return "I'm hurt";
   return null;
@@ -195,6 +224,7 @@ export async function netherTrip(job: (turnBack: () => string | null) => Promise
   try {
     const safe = await (await import("./portalSite")).secureNetherSide();
     if (!safe.ok) console.log(`Nether: my base round my portal isn't finished (${describeFailure(safe)}).`);
+    await leaveReserve();
     since = Date.now(); // (its time out there starts once its base stands)
     keepSafeInTheNether(true);
     done = await job(() => (why = timeToGoBack(since)));
