@@ -45,6 +45,13 @@ const ARROWS = 64;
 const PICKAXES = 2;
 const CHESTS = 2;
 const DOORS = 8;
+// Gold it wears there, so piglins leave it alone: two pieces, the ones that
+// cost it least against iron first (a gold helmet is as good as iron, boots
+// one point worse, a chestplate and leggings one and two worse), those it
+// has before any it makes
+const GOLD_PIECES = 2;
+const GOLD: [string, "head" | "feet" | "torso" | "legs"][] = [["golden_helmet", "head"], ["golden_boots", "feet"], ["golden_chestplate", "torso"], ["golden_leggings", "legs"]];
+const GOLD_MADE = ["golden_helmet", "golden_boots"];
 
 const LAVA = /^(lava|magma_block|fire|soul_fire)$/;
 const isLavaAt = (x: number, y: number, z: number): boolean => LAVA.test(bot.blockAt(new Vec3(x, y, z))?.name ?? "");
@@ -145,7 +152,10 @@ async function packForTheNether(): Promise<ActionResult> {
   const { acquire } = await import("../acquire");
   const { liveWorld } = await import("../world");
   for (const [piece] of IRON) if (count(piece) === 0) await fromMyChests(piece, 1);
-  for (const item of ["golden_helmet", "iron_sword", "flint_and_steel"]) {
+  for (const [piece] of GOLD) if (GOLD.filter(([p]) => count(p) > 0).length < GOLD_PIECES && count(piece) === 0) await fromMyChests(piece, 1);
+  for (const piece of GOLD_MADE) if (GOLD.filter(([p]) => count(p) > 0).length < GOLD_PIECES && count(piece) === 0) await acquire(piece, 1, liveWorld);
+  const gold = GOLD.filter(([p]) => count(p) > 0).slice(0, GOLD_PIECES);
+  for (const item of ["iron_sword", "flint_and_steel"]) {
     if (count(item) > 0) continue;
     await fromMyChests(item, 1);
     if (count(item) === 0) await acquire(item, 1, liveWorld);
@@ -190,12 +200,17 @@ async function packForTheNether(): Promise<ActionResult> {
   for (const door of bot.inventory.items().filter((i) => /_door$/.test(i.name) && !/iron/.test(i.name))) keep.set(door.name, (keep.get(door.name) ?? 0) + door.count);
   // What it doesn't take is put away first: with a full bag the armour it
   // wears now can't come off for the iron
-  const first = await leaveTheRest(new Map([...keep, ...IRON.map(([piece]) => [piece, 1] as [string, number]), ["golden_helmet", 1]]));
+  const first = await leaveTheRest(new Map([...keep, ...IRON.map(([piece]) => [piece, 1] as [string, number]), ...gold.map(([piece]) => [piece, 1] as [string, number])]));
   if (!first.ok) return first;
-  // Its armour: iron, and gold on its head (piglins leave a player in gold alone)
-  const worn = await wearIron(IRON.map(([piece]) => piece).filter((piece) => count(piece) > 0 || piece !== "iron_helmet"));
+  // Its armour: iron, and its gold where that goes
+  const goldSlots: string[] = gold.map(([, slot]) => slot);
+  const worn = await wearIron(IRON.filter(([piece, slot]) => !goldSlots.includes(slot) && (count(piece) > 0 || piece !== "iron_helmet")).map(([piece]) => piece));
   if (!worn.ok) return worn;
-  if (count("golden_helmet") > 0) await equipItem("golden_helmet", "head");
+  for (const [piece, slot] of gold) {
+    const on = await equipItem(piece, slot);
+    if (!on.ok) console.log(`Nether: couldn't put on my ${piece.replace(/_/g, " ")} (${on.detail ?? on.reason}).`);
+  }
+  if (gold.length < GOLD_PIECES) console.log(`Nether: only ${gold.length} of ${GOLD_PIECES} pieces of gold armour to wear.`);
   // ... and then what it took off
   const left = await leaveTheRest(keep);
   if (!left.ok) return left;
