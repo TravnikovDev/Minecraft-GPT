@@ -143,7 +143,7 @@ function timeToGoBack(since: number): string | null {
   return null;
 }
 
-/** Packed at home for the Nether: iron armour and a gold helmet, its other gear in its chests. */
+/** Packed at home for the Nether: two pieces of gold armour and iron, its other gear in its chests. */
 async function packForTheNether(): Promise<ActionResult> {
   const { comeHome } = await import("../choreTurns");
   const home = await comeHome();
@@ -152,10 +152,18 @@ async function packForTheNether(): Promise<ActionResult> {
   if (isCommandCancelled()) return fail("aborted", "stopped");
   const { acquire } = await import("../acquire");
   const { liveWorld } = await import("../world");
-  for (const [piece] of IRON) if (count(piece) === 0) await fromMyChests(piece, 1);
   for (const [piece] of GOLD) if (GOLD.filter(([p]) => count(p) > 0).length < GOLD_PIECES && count(piece) === 0) await fromMyChests(piece, 1);
   for (const piece of GOLD_MADE) if (GOLD.filter(([p]) => count(p) > 0).length < GOLD_PIECES && count(piece) === 0) await acquire(piece, 1, liveWorld);
   const gold = GOLD.filter(([p]) => count(p) > 0).slice(0, GOLD_PIECES);
+  // Never in with less gold than that: piglins go for it
+  if (gold.length < GOLD_PIECES) return fail("missing_items", `I have only ${gold.length} of the ${GOLD_PIECES} pieces of gold armour I wear in the Nether`);
+  // Iron on the rest, made when it has none (it burned with it once)
+  const goldSlots: string[] = gold.map(([, slot]) => slot);
+  for (const [piece, slot] of IRON) {
+    if (goldSlots.includes(slot) || count(piece) > 0) continue;
+    await fromMyChests(piece, 1);
+    if (count(piece) === 0 && !isCommandCancelled()) await acquire(piece, 1, liveWorld);
+  }
   for (const item of ["iron_sword", "flint_and_steel"]) {
     if (count(item) > 0) continue;
     await fromMyChests(item, 1);
@@ -204,14 +212,12 @@ async function packForTheNether(): Promise<ActionResult> {
   const first = await leaveTheRest(new Map([...keep, ...IRON.map(([piece]) => [piece, 1] as [string, number]), ...gold.map(([piece]) => [piece, 1] as [string, number])]));
   if (!first.ok) return first;
   // Its armour: iron, and its gold where that goes
-  const goldSlots: string[] = gold.map(([, slot]) => slot);
   const worn = await wearIron(IRON.filter(([piece, slot]) => !goldSlots.includes(slot) && (count(piece) > 0 || piece !== "iron_helmet")).map(([piece]) => piece));
   if (!worn.ok) return worn;
   for (const [piece, slot] of gold) {
     const on = await equipItem(piece, slot);
     if (!on.ok) console.log(`Nether: couldn't put on my ${piece.replace(/_/g, " ")} (${on.detail ?? on.reason}).`);
   }
-  if (gold.length < GOLD_PIECES) console.log(`Nether: only ${gold.length} of ${GOLD_PIECES} pieces of gold armour to wear.`);
   // ... and then what it took off
   const left = await leaveTheRest(keep);
   if (!left.ok) return left;
