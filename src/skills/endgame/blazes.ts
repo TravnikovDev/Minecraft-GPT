@@ -25,9 +25,11 @@ import { count, dimensionNow, endgame, noteEndgame } from "./state";
 
 // How far round the bottom of its shaft it looks for the spawner (chunks)
 const SPAWNER_ROUND = 5;
-// It stands this close to the spawner, and fights what comes this close to it
+// It stands this close to the spawner, and hits blazes this close to it
+// (feet to feet: they hover a few blocks up, and the server takes a hit from
+// up to 6 blocks off; at 3.4 they stayed just out of it and it only burned)
 const POST = 2;
-const REACH = 3.4;
+const REACH = 5;
 // Swords hit hardest once their swing is back (diamond: 1.6 a second)
 const SWING_MS = 650;
 // Golden carrots while it can eat; a golden apple once this hurt
