@@ -1,7 +1,7 @@
 // Path: src/skills/bridge.ts
 // Bridges over the water round its house, one at a time, a low-priority job.
-// Once a game day it looks over the land within BRIDGE_RADIUS of its house
-// for the next place where one helps (skills/crossings says where) and
+// Once a game day, till it has MOST_BRIDGES, it looks over the land within
+// BRIDGE_RADIUS of its house for the next place where one helps (skills/crossings says where) and
 // writes it down, so it knows of it wherever it is.
 // How: straight from bank to bank at the banks' height, two blocks to walk on
 // and a railing on each side, posts with lights at both ends and every
@@ -46,6 +46,8 @@ const MARGIN = 48;
 const SWIMS_WANTED = 2;
 const SAME_SWIM = 12;
 export const LIGHT_EVERY = 12;
+/** How many bridges it builds in all: past that it only mends them. */
+export const MOST_BRIDGES = 4;
 // Swims closer together in time than this are one swim
 const SWIM_GAP_MS = 30_000;
 const SWIMS_KEPT = 60;
@@ -117,7 +119,8 @@ const planOf = (p: Place): BridgePlan | null => (p.details?.["plan"] as BridgePl
 const lookOf = (p: Place): Look | null => (p.details?.["look"] as Look | undefined) ?? null;
 const tornOf = (p: Place): number => Number(p.details?.["torn"] ?? 0);
 const built = (): Place[] => getPlaces("bridge").filter((p) => planOf(p) !== null && p.dimension.endsWith("overworld"));
-const nextPlan = (): BridgePlan | null => (bridges().next?.plan as unknown as BridgePlan | undefined) ?? null;
+const enoughBridges = (): boolean => built().length >= MOST_BRIDGES;
+const nextPlan = (): BridgePlan | null => (enoughBridges() ? null : ((bridges().next?.plan as unknown as BridgePlan | undefined) ?? null));
 
 /** Its bridges, the one being built too, are off limits to walks and collecting (like its shelter's walls). */
 export function protectBridge(): void {
@@ -208,7 +211,7 @@ function inSight(home: P3): boolean {
 /** Finds where the next one helps, and writes it down. */
 async function lookForNext(): Promise<void> {
   const home = centre();
-  if (!home || nextPlan() || bridges().looked === gameDay() || !inSight(home)) return;
+  if (!home || enoughBridges() || nextPlan() || bridges().looked === gameDay() || !inSight(home)) return;
   const day = gameDay();
   const goOn = (): boolean => Boolean(bot.entity) && dimensionNow() === "overworld";
   const map = await readLand(home, BRIDGE_RADIUS + MARGIN, goOn, (x, z) => inField({ x, z }));
