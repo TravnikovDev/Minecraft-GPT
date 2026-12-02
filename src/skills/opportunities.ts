@@ -164,6 +164,8 @@ export async function considerOpportunities(): Promise<void> {
     if (diamondGearNow()) return;
     if (await portalNow()) return;
   }
+  // Its first time through its portal, once, when it's free (skills/endgame/netherTest)
+  if (!onATrip && (!running || running.bucket >= Bucket.Self) && (await netherTestNow())) return;
   if (running && running.bucket < Bucket.Self) return; // upkeep, the night routine: not now
   // Not off after ore hurt or without food, like a mining trip (game test: at
   // 0 food it followed iron and diamonds down to y -44, burned in lava with
@@ -269,6 +271,18 @@ async function portalNow(): Promise<boolean> {
     },
     { front: true }
   );
+  return true;
+}
+
+const NETHER_TEST = "trying my Nether portal";
+
+/** Its portal lit and never gone through: once, on its own, without its gear. True when it's on it. */
+async function netherTestNow(): Promise<boolean> {
+  const onIt = (name: string): boolean => name === NETHER_TEST;
+  if ((currentTask() && onIt(currentTask()!.name)) || pendingTasks().some((t) => onIt(t.name))) return true;
+  const { netherTestDue, netherTestTrip } = await import("./endgame/netherTest");
+  if (!netherTestDue() || gearIsLeft() || !fitForTheMine(bot.health, foodPoints()).ok) return false;
+  propose({ name: NETHER_TEST, bucket: Bucket.Self, run: async () => void (await netherTestTrip()) }, { front: true });
   return true;
 }
 
