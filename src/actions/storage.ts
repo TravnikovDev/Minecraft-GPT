@@ -582,6 +582,7 @@ export async function storeItems(mode: StoreMode, wanted: Wanted[] = [], keep: s
       });
     } catch (error) {
       problem = explain(error);
+      console.log(`Storage: couldn't use the ${chest.name} at ${chest.position}: ${problem}.`);
       next.push(...todo.filter((d) => !next.includes(d)));
     }
     todo = next;
