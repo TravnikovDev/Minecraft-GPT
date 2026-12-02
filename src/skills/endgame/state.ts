@@ -38,6 +38,16 @@ export type Endgame = {
    * trips too (skills/tripGear).
    */
   obsidianTrip?: { out?: number; givenUp?: number; left?: Record<string, number>; chests?: { x: number; y: number; z: number }[]; looked?: string[]; notBefore?: number; bedOn?: number };
+  /**
+   * Its way to lava under its mine (skills/endgame/lavaWay), kept so a trip
+   * cut off goes on with it: the tunnel's cell it starts from, its columns
+   * (feet and how high each is dug), and the holes it hasn't used yet.
+   */
+  lavaWay?: {
+    from: { x: number; y: number; z: number };
+    columns: { x: number; y: number; z: number; high: number }[];
+    holes: { stand: { x: number; y: number; z: number }; window: { x: number; y: number; z: number }; sources: number }[];
+  };
   /** End portal frame blocks that already have an eye. */
   framesFilled?: number;
 };

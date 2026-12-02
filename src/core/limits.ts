@@ -57,6 +57,8 @@ export const STOP_COLLECTING = {
    * and diamond ore have none, so they're not in `ores`).
    */
   reserves: { iron_ingot: 128, diamond: 64 },
+  /** Obsidian it makes from lava (skills/endgame/lavaObsidian), on it and in its chests. */
+  obsidian: 10,
   /** In its chests, all kinds of wood together. */
   logs: 256,
   planks: 128,
