@@ -974,6 +974,8 @@ async function equipItemNow(itemName: string, slot: EquipSlot = "hand"): Promise
   if (!item) return fail("missing_items", `no ${itemName}`);
   const done = await guarded(`equipping ${itemName}`, () => bot.equip(item, slot), { timeoutMs: EQUIP_TIMEOUT_MS });
   if (!done.ok) return done;
+  // Armour: by the server's word (with chests opened in between, its own view of what it wears went wrong)
+  if (slot !== "hand" && slot !== "off-hand") await syncInventory().catch(() => {});
   if (!(await until(() => equippedIn(slot)?.name === itemName, CONFIRM_MS))) return fail("refused", `${itemName} isn't in my ${slot}`);
   return ok();
 }
@@ -984,6 +986,7 @@ async function unequipSlotNow(slot: EquipSlot): Promise<ActionResult> {
   if (bot.inventory.emptySlotCount() === 0) return fail("full", "no room to take it off");
   const done = await guarded(`taking off ${slot}`, () => bot.unequip(slot), { timeoutMs: EQUIP_TIMEOUT_MS });
   if (!done.ok) return done;
+  if (slot !== "hand" && slot !== "off-hand") await syncInventory().catch(() => {});
   if (!(await until(() => !equippedIn(slot), CONFIRM_MS))) return fail("refused", `${slot} is still on`);
   return ok();
 }

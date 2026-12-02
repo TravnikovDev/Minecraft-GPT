@@ -16,7 +16,7 @@ import { catalog } from "../../core/catalog";
 import { isCommandCancelled } from "../../core/commandContext";
 import { setStepRule } from "../../core/movements";
 import { report } from "../../core/narrator";
-import { equipItem, goTo } from "../../core/primitives";
+import { equipItem, goTo, syncInventory } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
 import { storeItems } from "../../actions/storage";
 import { wornArmor } from "../../actions/armor";
@@ -46,6 +46,8 @@ const ARROWS = 64;
 const PICKAXES = 2;
 const CHESTS = 2;
 const DOORS = 8;
+// For its way down to the fortress (a ladder all down its shaft)
+const LADDERS = 16;
 // Gold it wears there, so piglins leave it alone: two pieces, the ones that
 // cost it least against iron first (a gold helmet is as good as iron, boots
 // one point worse, a chestplate and leggings one and two worse), those it
@@ -155,11 +157,14 @@ async function dress(wanted: [string, "head" | "torso" | "legs" | "feet"][]): Pr
   const off = (): [string, "head" | "torso" | "legs" | "feet"][] => wanted.filter(([piece, slot]) => bot.inventory.slots[ARMOUR_SLOT[slot]]?.name !== piece);
   for (let round = 0; round < DRESS_TRIES && !isCommandCancelled(); round++) {
     await pause(DRESS_WAIT_MS);
+    // The server's own word on what it wears and carries, not its view of it
+    await syncInventory().catch(() => {});
     const wrong = off();
     if (wrong.length === 0) return [];
     for (const [piece, slot] of wrong) if (count(piece) > 0) await equipItem(piece, slot);
   }
   await pause(DRESS_WAIT_MS);
+  await syncInventory().catch(() => {});
   return off().map(([piece]) => piece);
 }
 
@@ -210,6 +215,10 @@ async function packForTheNether(): Promise<ActionResult> {
     if (count("crafting_table") === 0) await acquire("crafting_table", 1, liveWorld);
   }
   if (count("torch") < TORCHES) await fromMyChests("torch", TORCHES - count("torch"));
+  // Ladders for its way down to the fortress, till that's built
+  const ladders = endgame().fortress && !endgame().netherWay?.open ? LADDERS : 0;
+  if (count("ladder") < ladders) await fromMyChests("ladder", ladders - count("ladder"));
+  if (count("ladder") < ladders && !isCommandCancelled()) await acquire("ladder", ladders, liveWorld);
   // Its base's doors: a double door in each of its four ways out
   const doors = (): number => bot.inventory.items().filter((i) => /_door$/.test(i.name) && !/iron/.test(i.name)).reduce((n, i) => n + i.count, 0);
   if (forBase && doors() < DOORS) await acquire("oak_door", DOORS, liveWorld);
@@ -227,6 +236,7 @@ async function packForTheNether(): Promise<ActionResult> {
   keepSome(keep, foods(), FOOD);
   keep.set("chest", Math.min(CHESTS, count("chest")));
   keep.set("torch", Math.min(TORCHES, count("torch")));
+  if (ladders > 0) keep.set("ladder", Math.min(ladders, count("ladder")));
   if (forBase) keep.set("crafting_table", Math.min(1, count("crafting_table")));
   for (const door of bot.inventory.items().filter((i) => /_door$/.test(i.name) && !/iron/.test(i.name))) keep.set(door.name, (keep.get(door.name) ?? 0) + door.count);
   for (const [piece] of dressFor) keep.set(piece, 1);
