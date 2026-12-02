@@ -740,9 +740,9 @@ export async function makeFarm(): Promise<ActionResult> {
   const n = myFarms().length + 1;
   report(`Making ${n === 1 ? "my first field" : `field ${n}`} (${2 * half + 1} by ${2 * half + 1}, ${STEMS[seed] ? "with free rows between" : "sown all over"}) at ${middle.x}, ${middle.z}: ${seed.replace(/_/g, " ")}${count("water_bucket") > 0 ? ", water in the middle" : "; water in its middle once I have a bucket"}.`);
   if (!(await fieldWalk(new pf.goals.GoalNear(middle.x, middle.y + 1, middle.z, 2))).ok) return fail("unreachable", "I can't get to the field's spot");
-  // Water now if it has it (owner: crops grow without it too, slower; the
-  // middle gets it once it has a bucket)
-  if (count("water_bucket") > 0) await waterField(middle);
+  // Water now if it has it (crops grow without it too, slower; the middle
+  // gets it once it has a bucket): its buckets wait in its chests
+  await waterField(middle);
   // A flat surface first, the whole ground kept for it and its fence's ring
   // (owner: flat with dirt, then the field on it, the fence on it too)
   await levelPlot(middle, reserve);
@@ -857,6 +857,11 @@ async function waterField(middle: P3): Promise<boolean> {
   // An empty bucket is filled first, from water out in the open nearby (by
   // day: at night it doesn't go out for it); none at all: once it has one
   const { daylight } = await import("../core/daylight");
+  // (its buckets wait in its chests: one comes out for the field)
+  if (count("water_bucket") === 0 && count("bucket") === 0) {
+    const { fromMyChests } = await import("./tripGear");
+    if ((await fromMyChests("water_bucket", 1)) === 0) await fromMyChests("bucket", 1);
+  }
   if (count("water_bucket") === 0 && count("bucket") > 0 && daylight()) {
     const { fillWater } = await import("./endgame/portal");
     const filled = await fillWater(true, WATER_DOWN);

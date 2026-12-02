@@ -882,8 +882,9 @@ export const MILESTONES: Milestone[] = [
     supply: true,
     dimension: "any",
     requires: ["iron_tools"],
-    // Any bucket counts (it pours the water out for obsidian and takes it back)
-    done: () => owns("bucket") || owns("water_bucket") || owns("lava_bucket"),
+    // Any bucket counts (it pours the water out for obsidian and takes it
+    // back), its chests' too: they wait there till a job takes one out
+    done: () => owned(["bucket", "water_bucket", "lava_bucket"]) > 0,
     achieve: async () => {
       const made = await makeFromIron([["bucket", 3]]);
       if (!made.ok) return made;

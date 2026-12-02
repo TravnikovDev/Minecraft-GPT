@@ -37,7 +37,7 @@ export type Deposit = { stack: Stack; count: number };
 export type StoreMode = "items" | "resources" | "lowValue" | "half" | "unload" | "room" | "duplicates" | "all";
 export type Wanted = { name: string; count: number | null };
 
-// (its buckets too: stored, the bucket milestone reopened and it mined iron for another, review)
+// (its buckets, flint and steel and crossbow are gear too, but wait in its chests: KEEP.storedGear)
 // (and the stair blocks it made for its mine's steps: stored, it made 4 more each visit home, game test)
 const OTHER_GEAR = new Set(["bow", "crossbow", "shield", "trident", "fishing_rod", "shears", "flint_and_steel", "elytra", "spyglass", "bucket", "water_bucket"]);
 // (not its lava: it's 10 slots that don't stack, kept at home till it makes obsidian)
@@ -123,9 +123,12 @@ export function itemValue(name: string): number {
   return 2;
 }
 
+/** Gear that waits in its chests till a job takes it out. */
+const STORED_GEAR = new Set<string>(KEEP.storedGear);
+
 /** What a player keeps on them when putting resources away. */
 export function isKept(name: string): boolean {
-  if (JUNK.has(name)) return false;
+  if (JUNK.has(name) || STORED_GEAR.has(name)) return false;
   return gearKind(name) !== null || catalog().isFood(name) || catalog().isBed(name) || SUPPLIES.has(name);
 }
 
@@ -230,13 +233,29 @@ export function chooseToStore(stacks: Stack[], mode: StoreMode, wanted: Wanted[]
     const reserve = [[(n: string) => catalog().isLog(n), CARRIED_LOGS] as const, ...WORKING_SUPPLY, ...BUILDING_SUPPLY].map(([matches, amount]) => ({ matches, left: amount }));
     const totals = new Map<string, number>();
     for (const s of stacks) totals.set(s.name, (totals.get(s.name) ?? 0) + s.count);
+    // Food and fuel: one kind of each, the one it has most of (bread first),
+    // and arrows: what it carries of them (KEEP.carried)
+    const oneKind = (is: (n: string) => boolean, first: string): string | null =>
+      [...totals].filter(([n]) => is(n)).sort(([a, x], [b, y]) => y - x || Number(b === first) - Number(a === first))[0]?.[0] ?? null;
+    const isFood = (n: string): boolean => catalog().isFood(n) && !JUNK.has(n);
+    const isFuel = (n: string): boolean => n === "coal" || n === "charcoal";
+    const food = oneKind(isFood, "bread");
+    const fuel = oneKind(isFuel, "coal");
+    const carries = (name: string): number | null =>
+      isFood(name) ? (name === food ? KEEP.carried.food : 0) : isFuel(name) ? (name === fuel ? KEEP.carried.fuel : 0) : name === "arrow" ? KEEP.carried.arrows : null;
     const toStore = new Map<string, number>();
     for (const [name, total] of totals) {
-      if (isKept(name) || keep.includes(name)) continue;
+      if (keep.includes(name)) continue;
+      const most = carries(name);
+      if (most !== null) {
+        if (total > most) toStore.set(name, total - most);
+        continue;
+      }
+      if (isKept(name)) continue;
       const r = reserve.find((x) => x.matches(name));
       const held = r ? Math.min(r.left, total) : 0;
       if (r) r.left -= held;
-      const n = itemValue(name) <= 1 || mode === "unload" ? total - held : Math.min(total - held, Math.floor(total / 2));
+      const n = itemValue(name) <= 1 || mode === "unload" || STORED_GEAR.has(name) ? total - held : Math.min(total - held, Math.floor(total / 2));
       if (n > 0) toStore.set(name, n);
     }
     const deposits: Deposit[] = [];

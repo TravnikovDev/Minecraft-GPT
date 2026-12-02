@@ -38,7 +38,7 @@ function limitFor(name: string): Limit | null {
 export const limitKey = (name: string): string => (isSapling(name) ? "saplings" : name);
 
 /** True for what's never thrown away, not even to make room. */
-export const neverThrown = (name: string): boolean => (KEEP.never as readonly string[]).includes(name);
+export const neverThrown = (name: string): boolean => (KEEP.never as readonly string[]).includes(name) || (KEEP.storedGear as readonly string[]).includes(name);
 
 /** The most of `name` (with what shares its limit) it keeps in its chests, all together; null: no limit. */
 export const stockLimit = (name: string): number | null => limitFor(name)?.chests ?? null;

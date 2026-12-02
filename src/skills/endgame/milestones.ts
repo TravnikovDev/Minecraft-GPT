@@ -9,6 +9,7 @@
 import type { Milestone } from "../milestones";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { bot } from "../../core/body";
+import { storedNear } from "../../actions/storage";
 import { eyesNeeded } from "./geometry";
 // import { portalWaits } from "./obsidianTrip"; // (for the goals that are off below)
 import { count, /* dimensionNow, */ endgame, goToDimension, type Endgame } from "./state";
@@ -89,7 +90,8 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     tier: 4,
     dimension: "any",
     requires: ["iron_tools"],
-    done: () => owns("flint_and_steel") || Boolean(endgame().overworldPortal),
+    // (it waits in its chests till the portal takes it out)
+    done: () => owns("flint_and_steel") || storedNear("flint_and_steel") > 0 || Boolean(endgame().overworldPortal),
     achieve: () => acquireOne("flint_and_steel"),
   },
   // Off for now, till what comes before them works well: the Nether portal
