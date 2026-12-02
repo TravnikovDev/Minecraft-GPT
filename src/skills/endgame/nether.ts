@@ -20,8 +20,6 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 // Health below this: off from the fight to eat and heal
 const RETREAT_HEALTH = 10;
 
-// Directions it walks out in from its portal, at most, on one trip
-const SEARCHES = 6;
 // How far round it looks for nether bricks, in chunks (the land the server sends)
 const LOOK_CHUNKS = 8;
 
@@ -43,12 +41,8 @@ export async function findFortress(): Promise<ActionResult> {
       return true;
     };
     if (await seen()) return true;
-    const { exploreFor } = await import("../explore");
-    for (let n = 0; n < SEARCHES && !isCommandCancelled() && !turnBack(); n++) {
-      await exploreFor("a fortress", () => false, 2);
-      if (await seen()) return true;
-    }
-    return false;
+    // None in the land round its portal: a tunnel out from its base till it sees one
+    return (await import("./netherTunnels")).exploreForFortress(turnBack);
   });
 }
 
