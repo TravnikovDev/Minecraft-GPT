@@ -174,6 +174,8 @@ function buildingBlock(biome: string): string | null {
   return order.find((name) => count(name) > 0) ?? null;
 }
 
+// What it leaves where it stands in its room: its portal's corners, and what an iron pickaxe can't dig
+const UNDUG = /^(obsidian|crying_obsidian|ancient_debris|bedrock|respawn_anchor|chest|crafting_table)$/;
 const solidAt = (p: P3): boolean => knownBlock(v(p))?.boundingBox === "block";
 const WEAK_FLOOR = /^(netherrack|magma_block|soul_sand|gravel|nether_wart_block|warped_wart_block|crimson_nylium|warped_nylium)$/;
 // How many times it goes over what's left (a platform out over a drop grows a block a time)
@@ -195,7 +197,10 @@ export async function secureNetherSide(): Promise<ActionResult> {
   const { inner, axis } = found;
   const at = { x: inner.x, y: inner.y, z: inner.z };
   if (!endgame().netherAxis || endgame().netherPortal?.x !== at.x || endgame().netherPortal?.y !== at.y || endgame().netherPortal?.z !== at.z) await noteEndgame({ netherPortal: at, netherAxis: axis });
-  const biome = String((bot.blockAt(v(bot.entity.position.floored())) as unknown as { biome?: { name?: string } } | null)?.biome?.name ?? "").replace(/^minecraft:/, "");
+  // (by its number: the name a block gives its biome can be empty)
+  const here = (bot.blockAt(bot.entity.position.floored()) as unknown as { biome?: { id?: number; name?: string } } | null)?.biome;
+  const biomes = bot.registry.biomes as unknown as Record<number, { name?: string } | undefined>;
+  const biome = String(here?.name || (here?.id !== undefined ? biomes[here.id]?.name : "") || "").replace(/^minecraft:/, "");
   const base = netherBase(inner, axis);
   // (its chest, table and torches stand in the room: they're never dug out)
   const furniture = new Set([base.chest, base.table, ...base.torches].map((c) => `${c.x},${c.y},${c.z}`));
@@ -209,18 +214,24 @@ export async function secureNetherSide(): Promise<ActionResult> {
     const with_ = block ?? buildingBlock(biome);
     return with_ !== null && (await placeBlockResult(with_, p.x, p.y, p.z)).ok;
   };
-  for (let pass = 0; pass < PASSES && !isCommandCancelled(); pass++) {
+  // Its walks keep out of its portal while it builds round it (a step into
+  // it took it home in the middle of the work)
+  const { setStepRule } = await import("../../core/movements");
+  setStepRule("portal", (b) => knownBlock(v(b.position))?.name !== "nether_portal");
+  const gone = (): boolean => isCommandCancelled() || dimensionNow() !== "the_nether";
+  try {
+  for (let pass = 0; pass < PASSES && !gone(); pass++) {
     let done = 0;
     // What's open of its floor and shell (lava and fire too: a block goes over them)
     for (const p of [...base.floor, ...base.shell].sort((a, b) => near(a) - near(b))) {
-      if (isCommandCancelled()) return fail("aborted", "stopped");
+      if (gone()) break;
       if (!solidAt(p) && (await place(p))) done++;
     }
     // The room dug out
     for (const p of toDig.sort((a, b) => b.y - a.y || near(a) - near(b))) {
-      if (isCommandCancelled()) return fail("aborted", "stopped");
+      if (gone()) break;
       const b = knownBlock(v(p));
-      if (!b || isOpen(p)) continue;
+      if (!b || isOpen(p) || UNDUG.test(b.name)) continue;
       if (/^(lava|fire|soul_fire)$/.test(b.name) && !(await place(p))) continue;
       if ((await breakBlockAtResult(p.x, p.y, p.z)).ok) done++;
     }
@@ -230,7 +241,7 @@ export async function secureNetherSide(): Promise<ActionResult> {
   }
   // A floor that burns or falls is changed for a strong one
   for (const p of base.floor.sort((a, b) => near(a) - near(b))) {
-    if (isCommandCancelled()) return fail("aborted", "stopped");
+    if (gone()) break;
     const b = knownBlock(v(p));
     if (!b || !WEAK_FLOOR.test(b.name) || buildingBlock(biome) === null) continue;
     if ((await breakBlock(v(p))).ok) await place(p);
@@ -238,9 +249,14 @@ export async function secureNetherSide(): Promise<ActionResult> {
   // A chest, a crafting table and light
   if (!/chest/.test(knownBlock(v(base.chest))?.name ?? "") && count("chest") > 0) await place(base.chest, "chest");
   if (knownBlock(v(base.table))?.name !== "crafting_table" && count("crafting_table") > 0) await place(base.table, "crafting_table");
-  for (const t of base.torches) if (!/torch/.test(knownBlock(v(t))?.name ?? "") && count("torch") > 0) await place(t, "torch");
+  for (const t of base.torches) if (!gone() && !/torch/.test(knownBlock(v(t))?.name ?? "") && count("torch") > 0) await place(t, "torch");
+  } finally {
+    setStepRule("portal", null);
+  }
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  if (dimensionNow() !== "the_nether") return fail("interrupted", "I left the Nether in the middle of it");
   protectPortals();
-  const missing = [...base.floor, ...base.shell].filter((p) => !solidAt(p)).length + toDig.filter((p) => !isOpen(p)).length;
+  const missing = [...base.floor, ...base.shell].filter((p) => !solidAt(p)).length + toDig.filter((p) => !isOpen(p) && !UNDUG.test(knownBlock(v(p))?.name ?? "")).length;
   if (missing > 0) return fail("missing_items", `${missing} blocks of my base round my portal aren't done yet`);
   await noteEndgame({ netherBase: true });
   console.log(`Nether: my base round my portal at ${inner} stands.`);
