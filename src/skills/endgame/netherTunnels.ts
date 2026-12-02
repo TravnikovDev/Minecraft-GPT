@@ -335,6 +335,8 @@ async function fill(cells: P3[]): Promise<number> {
       placed = put.ok;
       if (put.ok || put.reason !== "occupied") break;
       if (wait === 0) chatter("You're standing where my wall goes; I'll wait till you step out of the way.", "wayDown");
+      // (waiting on purpose: not stuck)
+      (await import("../../managers/stuckWatch")).holdPosition(WAIT_MS * 2);
       await pause(WAIT_MS);
     }
     if (!placed) gaps++;
