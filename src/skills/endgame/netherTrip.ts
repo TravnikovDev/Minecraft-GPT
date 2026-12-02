@@ -38,6 +38,7 @@ const BLOCKS = 128;
 const BASE_BLOCKS = 256;
 const BASE_TORCHES = 4;
 const ARROWS = 64;
+const PICKAXES = 2;
 
 const LAVA = /^(lava|magma_block|fire|soul_fire)$/;
 const isLavaAt = (x: number, y: number, z: number): boolean => LAVA.test(bot.blockAt(new Vec3(x, y, z))?.name ?? "");
@@ -117,6 +118,11 @@ async function packForTheNether(): Promise<ActionResult> {
     await fromMyChests(item, 1);
     if (count(item) === 0) await acquire(item, 1, liveWorld);
   }
+  // Two pickaxes (its digging there wears one out: then it can't dig at all)
+  const c0 = catalog();
+  const pickaxes = (): number => bot.inventory.items().filter((i) => c0.toolKind(i.name) === "pickaxe" && c0.toolTier(i.name) < c0.toolTier("diamond_pickaxe")).length;
+  if (pickaxes() < PICKAXES) await fromMyChests("iron_pickaxe", PICKAXES - pickaxes());
+  for (let n = pickaxes(); n < PICKAXES && !isCommandCancelled(); n++) await acquire("iron_pickaxe", count("iron_pickaxe") + 1, liveWorld);
   if (count("arrow") < ARROWS) await fromMyChests("arrow", ARROWS - count("arrow"));
   const forBase = !endgame().netherBase;
   const blocks = forBase ? BASE_BLOCKS : BLOCKS;
@@ -142,8 +148,7 @@ async function packForTheNether(): Promise<ActionResult> {
   if (count("golden_helmet") > 0) await equipItem("golden_helmet", "head");
   const c = catalog();
   const keep = new Map<string, number>([["flint_and_steel", 1], ["shield", 1], ["bow", 1], ["arrow", ARROWS]]);
-  const pick = bot.inventory.items().filter((i) => c.toolKind(i.name) === "pickaxe" && c.toolTier(i.name) < c.toolTier("diamond_pickaxe")).sort((a, b) => c.toolTier(b.name) - c.toolTier(a.name))[0];
-  if (pick) keep.set(pick.name, 1);
+  for (const pick of bot.inventory.items().filter((i) => c.toolKind(i.name) === "pickaxe" && c.toolTier(i.name) < c.toolTier("diamond_pickaxe")).sort((a, b) => c.toolTier(b.name) - c.toolTier(a.name)).slice(0, PICKAXES)) keep.set(pick.name, (keep.get(pick.name) ?? 0) + 1);
   keep.set("iron_sword", 1);
   keepSome(keep, CLIMB, blocks);
   keepSome(keep, foods(), FOOD);
