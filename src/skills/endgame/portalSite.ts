@@ -4,8 +4,10 @@
 // for quick trips, far enough that what comes through doesn't land at its
 // door), on level open ground off its fields, houses, cliffs and everything
 // it keeps, with a cobblestone floor of 4 by 5 under it. In the Nether: a
-// floor and walls round its portal, with a way out, so it doesn't step out
-// into lava or a drop.
+// small base round its portal (netherBase): a room dug into the rock where
+// there's rock, a platform built out where it's open, walls, a roof against
+// fireballs and a door, of strong blocks only (never netherrack: fire burns
+// on it for good), with a chest, a crafting table and light.
 
 import { Vec3 } from "vec3";
 import { bot } from "../../core/body";
@@ -27,8 +29,9 @@ import { count, dimensionNow, endgame, noteEndgame } from "./state";
 export const PORTAL_FROM_HOME = { least: 10, most: 30 };
 const OFF_HOUSES = 3;
 const OFF_FIELDS = 2;
-// Blocks it builds with, in this order
-const BUILD_WITH = ["cobblestone", "cobbled_deepslate", "netherrack", "blackstone"];
+// Blocks it builds with in the Nether: strong ones only, the biome's own first
+const STRONG = ["cobblestone", "cobbled_deepslate", "blackstone", "polished_blackstone", "basalt", "polished_basalt"];
+const BIOME_FIRST: Record<string, string[]> = { basalt_deltas: ["blackstone", "polished_blackstone", "basalt", "polished_basalt"] };
 
 const cell = (inner: P3, axis: Axis, i: number, j: number, dy: number): P3 =>
   axis === "x" ? { x: inner.x + i, y: inner.y + dy, z: inner.z + j } : { x: inner.x + j, y: inner.y + dy, z: inner.z + i };
@@ -54,24 +57,37 @@ export function supportsOf(inner: P3, axis: Axis): P3[] {
 }
 
 /**
- * The safe spot round a portal in the Nether: its floor (two rows in front
- * and behind, under where it stands), and walls round it 3 high, but for a
- * way out 2 wide and 2 high on one side. Pure.
+ * Its base round a portal in the Nether (`inner`: the portal's lower-left
+ * inside cell): a room 8 along the portal and 7 across, 4 high, the portal
+ * in its middle; its floor, walls and roof (the shell) round it, and a door
+ * 2 wide and 2 high in the wall in front; a chest, a crafting table and two
+ * torches in its corners. Pure.
  */
-export function netherSpot(inner: P3, axis: Axis): { floor: P3[]; walls: P3[] } {
+export function netherBase(inner: P3, axis: Axis): { room: P3[]; floor: P3[]; shell: P3[]; chest: P3; table: P3; torches: P3[] } {
+  const { frame, inside } = portalFrame(inner, axis);
+  const portal = new Set([...frame, ...inside].map((c) => `${c.x},${c.y},${c.z}`));
+  const notPortal = (c: P3): boolean => !portal.has(`${c.x},${c.y},${c.z}`);
+  const room: P3[] = [];
   const floor: P3[] = [];
-  const walls: P3[] = [];
-  for (let i = -1; i <= 2; i++) for (const j of [-2, -1, 1, 2]) floor.push(cell(inner, axis, i, j, -1));
-  for (let i = -2; i <= 3; i++)
-    for (let j = -3; j <= 3; j++) {
-      if (i !== -2 && i !== 3 && j !== -3 && j !== 3) continue;
-      for (let dy = 0; dy <= 2; dy++) {
-        if (j === 3 && (i === 0 || i === 1) && dy <= 1) continue; // the way out
-        walls.push(cell(inner, axis, i, j, dy));
-      }
+  const shell: P3[] = [];
+  for (let i = -4; i <= 5; i++)
+    for (let j = -4; j <= 4; j++) {
+      const wall = i === -4 || i === 5 || j === -4 || j === 4;
       floor.push(cell(inner, axis, i, j, -1));
+      shell.push(cell(inner, axis, i, j, 4));
+      for (let dy = 0; dy <= 3; dy++) {
+        if (!wall) room.push(cell(inner, axis, i, j, dy));
+        else if (!(j === 4 && (i === 0 || i === 1) && dy <= 1)) shell.push(cell(inner, axis, i, j, dy));
+      }
     }
-  return { floor, walls };
+  return {
+    room: room.filter(notPortal),
+    floor: floor.filter(notPortal),
+    shell,
+    chest: cell(inner, axis, -3, -3, 0),
+    table: cell(inner, axis, 4, -3, 0),
+    torches: [cell(inner, axis, -3, 3, 0), cell(inner, axis, 4, 3, 0)],
+  };
 }
 
 const isOpen = (p: P3): boolean => {
@@ -146,18 +162,31 @@ export function protectPortals(): void {
   }
   if (e.netherPortal && e.netherAxis) {
     const { frame, inside } = portalFrame(e.netherPortal, e.netherAxis);
-    const spot = netherSpot(e.netherPortal, e.netherAxis);
-    cells.push(...frame, ...inside, ...spot.floor, ...spot.walls);
+    const base = netherBase(e.netherPortal, e.netherAxis);
+    cells.push(...frame, ...inside, ...base.floor, ...base.shell);
   }
   if (cells.length > 0) protectCells(cells, "portal");
 }
 
-const buildingBlock = (): string | null => BUILD_WITH.find((name) => count(name) > 0) ?? null;
+/** The strong block it has most of, the biome's own first; null with none. */
+function buildingBlock(biome: string): string | null {
+  const order = [...(BIOME_FIRST[biome] ?? []), ...STRONG];
+  return order.find((name) => count(name) > 0) ?? null;
+}
+
+const solidAt = (p: P3): boolean => knownBlock(v(p))?.boundingBox === "block";
+const WEAK_FLOOR = /^(netherrack|magma_block|soul_sand|gravel|nether_wart_block|warped_wart_block|crimson_nylium|warped_nylium)$/;
+// How many times it goes over what's left (a platform out over a drop grows a block a time)
+const PASSES = 4;
 
 /**
- * The safe spot round its portal in the Nether, once it's there: a floor
- * where there's none (or lava), and walls where it's open, with its way out.
- * Ok once it all stands; it's done again on the next visit when it ran out.
+ * Its base round its portal in the Nether, once it's there (netherBase):
+ * what's open of its floor and shell built first, nearest its portal first
+ * (out over a drop it grows from what stands), the room dug out (never a
+ * block with lava behind it; lava in it covered first), then the weak floor
+ * (netherrack burns for good) changed for strong blocks, and its chest,
+ * crafting table and light put in. Ok once it all stands; what's missing is
+ * done on its next visit.
  */
 export async function secureNetherSide(): Promise<ActionResult> {
   if (dimensionNow() !== "the_nether" || !bot.entity) return fail("refused", "I'm not in the Nether");
@@ -166,23 +195,54 @@ export async function secureNetherSide(): Promise<ActionResult> {
   const { inner, axis } = found;
   const at = { x: inner.x, y: inner.y, z: inner.z };
   if (!endgame().netherAxis || endgame().netherPortal?.x !== at.x || endgame().netherPortal?.y !== at.y || endgame().netherPortal?.z !== at.z) await noteEndgame({ netherPortal: at, netherAxis: axis });
-  const { floor, walls } = netherSpot(inner, axis);
+  const biome = String((knownBlock(inner) as unknown as { biome?: { name?: string } } | null)?.biome?.name ?? "").replace(/^minecraft:/, "");
+  const base = netherBase(inner, axis);
+  // (its chest, table and torches stand in the room: they're never dug out)
+  const furniture = new Set([base.chest, base.table, ...base.torches].map((c) => `${c.x},${c.y},${c.z}`));
+  const toDig = base.room.filter((c) => !furniture.has(`${c.x},${c.y},${c.z}`));
+  console.log(`Nether: my base round my portal at ${inner} (${biome || "biome unknown"}).`);
   const { placeBlockResult } = await import("../../actions/blockPlacing");
-  let missing = 0;
-  for (const p of [...floor, ...walls.sort((a, b) => a.y - b.y)]) {
+  const { breakBlockAtResult } = await import("../../actions/blockBreaking");
+  const { breakBlock, tossStack } = await import("../../core/primitives");
+  const near = (p: P3): number => Math.hypot(p.x - inner.x, p.y - inner.y, p.z - inner.z);
+  const place = async (p: P3, block?: string): Promise<boolean> => {
+    const with_ = block ?? buildingBlock(biome);
+    return with_ !== null && (await placeBlockResult(with_, p.x, p.y, p.z)).ok;
+  };
+  for (let pass = 0; pass < PASSES && !isCommandCancelled(); pass++) {
+    let done = 0;
+    // What's open of its floor and shell (lava and fire too: a block goes over them)
+    for (const p of [...base.floor, ...base.shell].sort((a, b) => near(a) - near(b))) {
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      if (!solidAt(p) && (await place(p))) done++;
+    }
+    // The room dug out
+    for (const p of toDig.sort((a, b) => b.y - a.y || near(a) - near(b))) {
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      const b = knownBlock(v(p));
+      if (!b || isOpen(p)) continue;
+      if (/^(lava|fire|soul_fire)$/.test(b.name) && !(await place(p))) continue;
+      if ((await breakBlockAtResult(p.x, p.y, p.z)).ok) done++;
+    }
+    // What it dug that it doesn't build with goes
+    for (const item of bot.inventory.items().filter((i) => /^(netherrack|soul_sand|soul_soil|gravel)$/.test(i.name))) await tossStack(item, item.count);
+    if (done === 0) break;
+  }
+  // A floor that burns or falls is changed for a strong one
+  for (const p of base.floor.sort((a, b) => near(a) - near(b))) {
     if (isCommandCancelled()) return fail("aborted", "stopped");
     const b = knownBlock(v(p));
-    if (b && b.boundingBox === "block") continue;
-    const block = buildingBlock();
-    if (!block) {
-      missing++;
-      continue;
-    }
-    if (!(await placeBlockResult(block, p.x, p.y, p.z)).ok) missing++;
+    if (!b || !WEAK_FLOOR.test(b.name) || buildingBlock(biome) === null) continue;
+    if ((await breakBlock(v(p))).ok) await place(p);
   }
+  // A chest, a crafting table and light
+  if (!/chest/.test(knownBlock(v(base.chest))?.name ?? "") && count("chest") > 0) await place(base.chest, "chest");
+  if (knownBlock(v(base.table))?.name !== "crafting_table" && count("crafting_table") > 0) await place(base.table, "crafting_table");
+  for (const t of base.torches) if (!/torch/.test(knownBlock(v(t))?.name ?? "") && count("torch") > 0) await place(t, "torch");
   protectPortals();
-  if (missing > 0) return fail("missing_items", `${missing} blocks of the safe spot round my portal aren't there yet`);
-  await noteEndgame({ netherSafe: true });
-  console.log(`Nether: the safe spot round my portal at ${inner} stands.`);
+  const missing = [...base.floor, ...base.shell].filter((p) => !solidAt(p)).length + toDig.filter((p) => !isOpen(p)).length;
+  if (missing > 0) return fail("missing_items", `${missing} blocks of my base round my portal aren't done yet`);
+  await noteEndgame({ netherBase: true });
+  console.log(`Nether: my base round my portal at ${inner} stands.`);
   return ok();
 }

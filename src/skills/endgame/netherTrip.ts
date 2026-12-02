@@ -34,6 +34,9 @@ const TRAIL_EVERY = 6;
 // What it takes along
 const FOOD = 32;
 const BLOCKS = 128;
+// ... and for its base there while it isn't finished (skills/endgame/portalSite)
+const BASE_BLOCKS = 256;
+const BASE_TORCHES = 4;
 const ARROWS = 64;
 
 const LAVA = /^(lava|magma_block|fire|soul_fire)$/;
@@ -115,7 +118,18 @@ async function packForTheNether(): Promise<ActionResult> {
     if (count(item) === 0) await acquire(item, 1, liveWorld);
   }
   if (count("arrow") < ARROWS) await fromMyChests("arrow", ARROWS - count("arrow"));
-  if (count(...CLIMB) < BLOCKS) await fromMyChests("cobblestone", BLOCKS - count(...CLIMB));
+  const forBase = !endgame().netherBase;
+  const blocks = forBase ? BASE_BLOCKS : BLOCKS;
+  if (count(...CLIMB) < blocks) await fromMyChests("cobblestone", blocks - count(...CLIMB));
+  if (count(...CLIMB) < blocks) await fromMyChests("cobbled_deepslate", blocks - count(...CLIMB));
+  if (forBase) {
+    for (const item of ["chest", "crafting_table"]) {
+      if (count(item) > 0) continue;
+      await fromMyChests(item, 1);
+      if (count(item) === 0) await acquire(item, 1, liveWorld);
+    }
+    if (count("torch") < BASE_TORCHES) await fromMyChests("torch", BASE_TORCHES - count("torch"));
+  }
   const foods = (): string[] => [...new Set(bot.inventory.items().map((i) => i.name))].filter((n) => catalog().isFood(n));
   const meals = (): number => foods().reduce((n, f) => n + count(f), 0);
   for (const kind of ["bread", "cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "baked_potato"]) if (meals() < FOOD && !isCommandCancelled()) await fromMyChests(kind, FOOD - meals());
@@ -131,8 +145,9 @@ async function packForTheNether(): Promise<ActionResult> {
   const pick = bot.inventory.items().filter((i) => c.toolKind(i.name) === "pickaxe" && c.toolTier(i.name) < c.toolTier("diamond_pickaxe")).sort((a, b) => c.toolTier(b.name) - c.toolTier(a.name))[0];
   if (pick) keep.set(pick.name, 1);
   keep.set("iron_sword", 1);
-  keepSome(keep, CLIMB, BLOCKS);
+  keepSome(keep, CLIMB, blocks);
   keepSome(keep, foods(), FOOD);
+  if (forBase) for (const [item, n] of [["chest", 1], ["crafting_table", 1], ["torch", BASE_TORCHES]] as const) keep.set(item, Math.min(n, count(item)));
   const left = await leaveTheRest(keep);
   if (!left.ok) return left;
   const precious = bot.inventory.items().find((i) => /^(diamond|netherite)/.test(i.name));
@@ -154,7 +169,7 @@ export async function netherTrip(job: (turnBack: () => string | null) => Promise
     if (!went.ok) return went;
   }
   if (dimensionNow() !== "the_nether") return fail("refused", "I'm not in the Nether");
-  const since = Date.now();
+  let since = Date.now();
   trail.length = 0;
   const timer = setInterval(() => {
     const p = bot.entity?.position;
@@ -164,7 +179,8 @@ export async function netherTrip(job: (turnBack: () => string | null) => Promise
   let why: string | null = null;
   try {
     const safe = await (await import("./portalSite")).secureNetherSide();
-    if (!safe.ok) console.log(`Nether: the safe spot round my portal isn't finished (${describeFailure(safe)}).`);
+    if (!safe.ok) console.log(`Nether: my base round my portal isn't finished (${describeFailure(safe)}).`);
+    since = Date.now(); // (its time out there starts once its base stands)
     keepSafeInTheNether(true);
     done = await job(() => (why = timeToGoBack(since)));
   } finally {
@@ -184,3 +200,9 @@ export async function bricksNear(around: Vec3, chunks: number): Promise<Vec3[] |
   const found = await findStates(around, chunks, statesOf(["nether_bricks", "nether_brick_fence", "nether_brick_stairs"]), () => !isCommandCancelled() && Boolean(bot.entity), 20, 120);
   return found ? found.map((f) => f.at).sort((a, b) => a.distanceTo(around) - b.distanceTo(around)) : null;
 }
+
+/** True while its base in the Nether is still to be finished (its portal there known). */
+export const netherBaseDue = (): boolean => Boolean(endgame().overworldPortal && endgame().netherPortal) && !endgame().netherBase && dimensionNow() === "overworld";
+
+/** A trip of its own just to build its base round its portal in the Nether (the trip does that first). */
+export const netherBaseTrip = (): Promise<ActionResult> => netherTrip(async () => true);

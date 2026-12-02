@@ -166,6 +166,7 @@ export async function considerOpportunities(): Promise<void> {
   }
   // Its first time through its portal, once, when it's free (skills/endgame/netherTest)
   if (!onATrip && (!running || running.bucket >= Bucket.Self) && (await netherTestNow())) return;
+  if (!onATrip && (!running || running.bucket >= Bucket.Self) && (await netherBaseNow())) return;
   if (running && running.bucket < Bucket.Self) return; // upkeep, the night routine: not now
   // Not off after ore hurt or without food, like a mining trip (game test: at
   // 0 food it followed iron and diamonds down to y -44, burned in lava with
@@ -267,6 +268,33 @@ async function portalNow(): Promise<boolean> {
         portalTriedAt = Date.now();
         const built = await buildNetherPortal();
         if (!built.ok && !isCommandCancelled()) console.log(`Portal: not lit yet (${built.detail ?? built.reason}).`);
+      },
+    },
+    { front: true }
+  );
+  return true;
+}
+
+const NETHER_BASE = "building my base in the Nether";
+// Between tries at it
+const BASE_AGAIN_MS = 30 * 60_000;
+let baseTriedAt = 0;
+
+/** Its base in the Nether not finished: a trip of its own to build it, when it's free. True when it's on it. */
+async function netherBaseNow(): Promise<boolean> {
+  const onIt = (name: string): boolean => name === NETHER_BASE;
+  if ((currentTask() && onIt(currentTask()!.name)) || pendingTasks().some((t) => onIt(t.name))) return true;
+  if (Date.now() - baseTriedAt < BASE_AGAIN_MS) return false;
+  const { netherBaseDue, netherBaseTrip } = await import("./endgame/netherTrip");
+  if (!netherBaseDue() || gearIsLeft() || !fitForTheMine(bot.health, foodPoints()).ok) return false;
+  propose(
+    {
+      name: NETHER_BASE,
+      bucket: Bucket.Self,
+      run: async () => {
+        baseTriedAt = Date.now();
+        const built = await netherBaseTrip();
+        if (!built.ok && !isCommandCancelled()) console.log(`Nether base: not finished yet (${built.detail ?? built.reason}).`);
       },
     },
     { front: true }
