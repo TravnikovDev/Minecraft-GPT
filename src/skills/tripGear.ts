@@ -71,8 +71,10 @@ export function myChestsHere(): Vec3[] {
 /** Puts these away in its own chests, as many as it takes. */
 export async function putInMine(what: { name: string; count: number | null }[]): Promise<void> {
   const chests = myChestsHere();
+  console.log(`Trip gear: ${chests.length} of my chests near to leave ${what.length} kinds of things in (${chests.slice(0, 8).map((c) => `${c.x},${c.y},${c.z}`).join("; ")}).`);
   for (let i = 0; i < chests.length && !isCommandCancelled(); i += CHESTS_A_GO) {
     const put = await storeItems("items", what, [], chests.slice(i, i + CHESTS_A_GO));
+    console.log(`Trip gear: chests ${i + 1}-${Math.min(chests.length, i + CHESTS_A_GO)}: put ${[...(put?.stored.values() ?? [])].reduce((a, b) => a + b, 0)}, left ${[...(put?.leftOver.values() ?? [])].reduce((a, b) => a + b, 0)}${put?.problem ? ` (${put.problem})` : ""}.`);
     if (put && put.leftOver.size === 0) return;
     // (what's left of each, counted again for the next chests)
     for (const w of what) if (w.count !== null) w.count = Math.max(0, w.count - (put?.stored.get(w.name) ?? 0));
