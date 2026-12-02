@@ -36,6 +36,8 @@ function alwaysExpand(name: string): boolean {
 
 /** Raw-material groups reported (and gathered) as one thing, e.g. any log. */
 export function materialGroup(name: string): string {
+  // (bamboo's are made of bamboo: no other wood stands in for them)
+  if (/bamboo/.test(name)) return name;
   if (catalog().isLog(name)) return "logs";
   if (catalog().isPlanks(name)) return "planks";
   return name;
