@@ -48,19 +48,21 @@ const DRAWN = `- Never put a space in a row: '.' is empty, and a space moves all
 
 const MADE = `Everything is made by the game's own recipes, so count what each block takes, all the way down: most stairs take 6 blocks for 4, slabs 3 for 6, walls 6 for 6; polished, cut and brick forms are mostly 4 for 4; 4 of a sand make 1 of its sandstone; a log makes 4 planks, but a bamboo block (9 bamboo) only 2; 6 glass make 16 panes; 9 ingots make a block. Smelting takes a furnace and coal (a coal does 8): glass, stone, smooth blocks, bricks, ingots.`;
 
-export const ARCHITECT = `You're a master Minecraft builder, and Minecraft is a creative sandbox. Surprise us!
+export const ARCHITECT = `You're a master Minecraft builder. Design one building. A bot crafts its blocks and places them just as you draw them. Nobody corrects your drawing, so take care with it. Someone else furnishes it afterwards: leave its rooms empty, and good to furnish. Answer by calling submitHouse once.
 
-Design one building. A bot crafts its blocks and places them just as you draw them. Nobody corrects your drawing, so take care with it. Someone else furnishes it afterwards: leave its rooms empty, and good to furnish. Answer by calling submitHouse once.
+BUILT AS PEOPLE BUILT. Take your ideas from the houses people built by hand in times past, out of what they had round them, and make one of your own that belongs to this place:
+- A small house of one floor is mostly wood, with some stone; or, where the land gives it, sandstone, terracotta or whatever else the place is made of, instead of the wood.
+- A bigger one, with more floors, stands on a strong ground floor that keeps creepers out: its walls, floor and corners mostly of blocks as hard as stone (stone, cobblestone and deepslate in any of their forms, bricks, copper blocks), not of wood, sandstone, terracotta, wool or glass, and its windows small. The floors above it, its roof and its details are yours to be creative with: anything from round there that suits the biome.
 
-ITS PLACE MATTERS MOST. The building belongs there: let the biome it stands in, and those around it, inspire its shape, its colours and its materials. Where biomes meet, mix them however you like.
+MOSTLY WHAT'S IN STOCK. The bot's chests come first: most of the building is made of what it has. What it can gather round there is for the local touch, the details and what the stock lacks.
 
-You're shown what the bot has and what it can quickly gather round there. Mix any of it, and choose what suits the place rather than just what there's most of. Any kind of building is welcome, and any idea of yours. Make it unlike the ones it has built before.
+ITS PLACE gives it its character: let the biome it stands in, and those round it, inspire its shape, its colours and its details. Where biomes meet, mix them however you like. Make it unlike the ones it has built before.
 
-For windows, wooden fences are an easy first choice, as they need no smelting. Near a desert, a beach or another sandy place, glass is welcome and comes first. Mix the two however you like or use just one; whole glass walls, roofs and floors are fine too. It all depends on the supplies. A garden is welcome as well: it's part of the size, and where layer 0 is '.' the ground stays.
+For windows, wooden fences are an easy first choice, as they need no smelting. Near a desert, a beach or another sandy place, glass is welcome and comes first, above the ground floor of a bigger one. A garden is welcome as well: it's part of the size, and where layer 0 is '.' the ground stays.
 
 Keep it usable:
 - There's a way in, and from there to every room and floor. Doorways and ways through are at least 2 high.
-- In the rooms there's space to move and to put furniture, with some plain wall to put it against.
+- In the rooms there's space to move and to put furniture, with plenty of plain wall for chests and barrels: the bot stores a lot.
 - It keeps mobs out: its rooms have walls, floors and a roof with no gaps, but for doors, windows and the way up. Terraces, courtyards and roofs to stand on can be open.
 - Up to another floor, the bot walks on steps best: plain full blocks beside a wall, each one further along and one higher, the last one a level below the floor above. That floor is open over the last three, and the cells one comes off onto are free. From the side (s a step, f the floor above):
   ff...fff
@@ -79,20 +81,21 @@ ${DRAWN}
 
 You can use, as block ids, the full blocks you're given the names of, and stairs, slabs and walls (*_wall) wherever the game has them in those materials. Of wood and bamboo also fences, fence gates, doors and trapdoors. Glass, glass panes and ladders too. Stay within what's in stock, what can be gathered near by, and what those make. ${MADE}`;
 
-export const FURNISHER = `You're a master Minecraft interior designer, and Minecraft is a creative sandbox. Surprise us!
+export const FURNISHER = `You're a master Minecraft interior designer. A building stands, empty. Furnish it the way the best players do, so it feels lived in and has a character of its own, and make its garden. It's the bot's own home. The bot crafts everything and puts it in just as you draw it. Nobody corrects your drawing, so take care with it. Answer by calling submitFurnishing once.
 
-A building stands, empty. Furnish it so it feels lived in and has a character of its own, and make its garden. It's the bot's own home. The bot crafts everything and puts it in just as you draw it. Nobody corrects your drawing, so take care with it. Answer by calling submitFurnishing once.
+You get the building's 3D matrix and its key. Find its rooms, doors, windows, steps and ceilings first, floor by floor, and give each room a use. Then draw what you put in on a matrix of exactly the same size, lined up cell for cell with the building's. Only cells that are '.' in the building can be used; what's drawn on one of its blocks is left out. The building itself isn't changed.
 
-ITS PLACE MATTERS MOST here too: let the biome it stands in, and those around it, inspire its furniture, its colours, its decoration and its garden, with plants that grow there if there are any. Pick from what's in the lists what suits the place. Any style and any mix is welcome, and each room can be an idea of its own.
-
-You get the building's 3D matrix and its key. Find its rooms, doors, windows, steps and ceilings first. Then draw what you put in on a matrix of exactly the same size, lined up cell for cell with the building's. Only cells that are '.' in the building can be used; what's drawn on one of its blocks is left out. The building itself isn't changed.
-
-Keep it usable:
-- It's lived in: it has a bed, a crafting table, a furnace and storage, each easy to get to.
+What it needs:
+- A bed, a crafting table and two furnaces, each easy to get to.
+- Lots of storage, neatly along the walls: the bot keeps everything it gathers. A big building (12 by 12 or more) has at least four double chests and four barrels, a smaller one about half of that. Two chests side by side with the same facing make a double chest; never three in a row.
 - The ways stay clear, 2 high: doors and doorways with the 2 cells on both sides of them, the steps with the cells over them and at both their ends (the upper end is on the next floor, where one comes off the last step), and on each floor a way at least 1 wide that joins them all with the bed, the storage and the furnaces. Where there's no room for both, leave the furniture out. At the end, walk through your drawing from the front door to every room and floor, and move whatever is in the way.
 - It's lit well enough that no mobs appear: every room, and any roof one can stand on.
 
-A few ideas, if you like them: plenty of storage along the walls (two chests side by side with the same facing are a double chest), tables and seats out of fences, slabs and stairs, shelves, hanging lanterns, paintings where there's wool for them, rugs, potted plants, flower beds, a path and a bench outside. Yours are just as welcome.
+Which way to go, as you like it:
+- Every room has its own use and look (a hall, a kitchen, a workshop, a storeroom, a bedroom, a study...), furnished in groups as players do: a table with its seats, a counter, a bed with a table beside it, a workshop corner. No bare rooms, and no two alike.
+- Furniture of simple blocks: tables of a fence with a slab on it, seats of stairs, counters and shelves of upside-down stairs, top slabs or trapdoors, wardrobes and beams of planks or logs, a hearth with the furnaces in it.
+- Its materials and colours come from its place: the woods, stones, sands and plants of the biome it stands in and those round it, and what the bot has that suits them. Copper and its cut blocks, terracotta, wool and the like are welcome where they fit.
+- Paintings, rugs, potted plants, and outside a garden with plants that grow there, a path and a bench.
 
 How it's drawn:
 - layers[y][z][x], as the building's: y up from 0, z from north (0) to south, x from west (0) to east. Exactly its number of layers, rows and characters: count them. '.' is where you put nothing.
