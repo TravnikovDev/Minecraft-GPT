@@ -178,10 +178,6 @@ async function packForTheNether(): Promise<ActionResult> {
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (count("flint_and_steel") === 0) return fail("missing_items", "I have no flint and steel to light my way home again");
   if (meals() < FOOD / 2) return fail("missing_items", "I have too little food for the Nether");
-  // Its armour: iron, and gold on its head (piglins leave a player in gold alone)
-  const worn = await wearIron(IRON.map(([piece]) => piece).filter((piece) => count(piece) > 0 || piece !== "iron_helmet"));
-  if (!worn.ok) return worn;
-  if (count("golden_helmet") > 0) await equipItem("golden_helmet", "head");
   const c = catalog();
   const keep = new Map<string, number>([["flint_and_steel", 1], ["shield", 1], ["bow", 1], ["arrow", ARROWS]]);
   for (const pick of bot.inventory.items().filter((i) => c.toolKind(i.name) === "pickaxe" && c.toolTier(i.name) < c.toolTier("diamond_pickaxe")).sort((a, b) => c.toolTier(b.name) - c.toolTier(a.name)).slice(0, PICKAXES)) keep.set(pick.name, (keep.get(pick.name) ?? 0) + 1);
@@ -192,8 +188,20 @@ async function packForTheNether(): Promise<ActionResult> {
   keep.set("torch", Math.min(TORCHES, count("torch")));
   if (forBase) keep.set("crafting_table", Math.min(1, count("crafting_table")));
   for (const door of bot.inventory.items().filter((i) => /_door$/.test(i.name) && !/iron/.test(i.name))) keep.set(door.name, (keep.get(door.name) ?? 0) + door.count);
+  // What it doesn't take is put away first: with a full bag the armour it
+  // wears now can't come off for the iron
+  const first = await leaveTheRest(new Map([...keep, ...IRON.map(([piece]) => [piece, 1] as [string, number]), ["golden_helmet", 1]]));
+  if (!first.ok) return first;
+  // Its armour: iron, and gold on its head (piglins leave a player in gold alone)
+  const worn = await wearIron(IRON.map(([piece]) => piece).filter((piece) => count(piece) > 0 || piece !== "iron_helmet"));
+  if (!worn.ok) return worn;
+  if (count("golden_helmet") > 0) await equipItem("golden_helmet", "head");
+  // ... and then what it took off
   const left = await leaveTheRest(keep);
   if (!left.ok) return left;
+  // Its blocks once more: taken out with a full bag, they may be short
+  if (count(...CLIMB) < blocks) await fromMyChests("cobblestone", blocks - count(...CLIMB));
+  if (count(...CLIMB) < blocks) await fromMyChests("cobbled_deepslate", blocks - count(...CLIMB));
   const precious = bot.inventory.items().find((i) => /^(diamond|netherite)/.test(i.name));
   if (precious) return fail("full", `there's no room in my chests for my ${precious.name.replace(/_/g, " ")}`);
   console.log(`Nether: packed ${bot.inventory.items().map((i) => `${i.count} ${i.name}`).join(", ")}.`);
