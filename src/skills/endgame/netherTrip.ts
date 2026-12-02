@@ -1,0 +1,186 @@
+// Path: src/skills/endgame/netherTrip.ts
+// Its trips into the Nether on its own (the fortress search first): packed
+// at home in iron armour with a gold helmet (piglins leave it alone; what's
+// lost in lava is gone, so its diamond gear stays in its chests), the safe
+// spot round its portal there first, then out from it on walks that keep
+// off lava and within NETHER_LEASH of its portal, a trail of where it went
+// kept as it goes. It turns back hurt, out of food or after NETHER_MS, by
+// its portal (or its trail back to it), and takes its gear again at home.
+
+import { Vec3 } from "vec3";
+import pf from "mineflayer-pathfinder";
+import { bot } from "../../core/body";
+import { findStates, statesOf } from "../../core/chunks";
+import { catalog } from "../../core/catalog";
+import { isCommandCancelled } from "../../core/commandContext";
+import { setStepRule } from "../../core/movements";
+import { report } from "../../core/narrator";
+import { equipItem, goTo } from "../../core/primitives";
+import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
+import { storeItems } from "../../actions/storage";
+import { CLIMB, fromMyChests, IRON, keepSome, leaveTheRest, myChestsHere, takeGearBack, wearIron } from "../tripGear";
+import { count, dimensionNow, endgame, goToDimension } from "./state";
+
+/** How far from its portal its walks in the Nether go. */
+export const NETHER_LEASH = 160;
+// How long it stays out at most
+const NETHER_MS = 15 * 60_000;
+// Below this health, with nothing more to eat, it turns back
+const BACK_HEALTH = 10;
+// It keeps this far off lava beside it, and doesn't go over lava this far under it
+const LAVA_UNDER = 6;
+// A point of its trail every this many blocks
+const TRAIL_EVERY = 6;
+// What it takes along
+const FOOD = 32;
+const BLOCKS = 128;
+const ARROWS = 64;
+
+const LAVA = /^(lava|magma_block|fire|soul_fire)$/;
+const isLavaAt = (x: number, y: number, z: number): boolean => LAVA.test(bot.blockAt(new Vec3(x, y, z))?.name ?? "");
+
+/**
+ * True for a cell a walk in the Nether keeps out of: lava (or fire, magma)
+ * in it, beside it, at its feet's level or under it, or under it a few
+ * blocks down (over a lava lake). Pure over `lava`.
+ */
+export function byLava(p: { x: number; y: number; z: number }, lava: (x: number, y: number, z: number) => boolean): boolean {
+  const [x, y, z] = [Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)];
+  for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) for (const dy of [0, 1, -1]) if (lava(x + dx, y + dy, z + dz)) return true;
+  for (let d = 2; d <= LAVA_UNDER; d++) if (lava(x, y - d, z)) return true;
+  return false;
+}
+
+// A search asks about every place many times over: kept this long
+const CELLS_MS = 3_000;
+const cells = new Map<string, boolean>();
+let cellsFrom = 0;
+
+/** Its walks in the Nether keep off lava and within NETHER_LEASH of its portal (`on` false: no longer). */
+export function keepSafeInTheNether(on: boolean): void {
+  const portal = endgame().netherPortal;
+  const rule = (b: { position: { x: number; y: number; z: number }; boundingBox?: string }): boolean => {
+    if (b.boundingBox === "block") return true;
+    const p = b.position;
+    if (portal && Math.hypot(p.x - portal.x, p.z - portal.z) > NETHER_LEASH) return false;
+    if (Date.now() - cellsFrom > CELLS_MS) {
+      cells.clear();
+      cellsFrom = Date.now();
+    }
+    const key = `${p.x},${p.y},${p.z}`;
+    let bad = cells.get(key);
+    if (bad === undefined) cells.set(key, (bad = byLava(p, isLavaAt)));
+    return !bad;
+  };
+  setStepRule("nether", on ? rule : null);
+}
+
+const trail: Vec3[] = [];
+
+/** Back through its portal: straight to it, else by its trail back. */
+async function backThroughThePortal(): Promise<ActionResult> {
+  report("Heading back to my portal.");
+  const went = await goToDimension("overworld");
+  if (went.ok || wasStopped(went) || dimensionNow() !== "the_nether") return went;
+  console.log(`Nether: no way straight to my portal (${describeFailure(went)}); back by my trail.`);
+  for (const p of [...trail].reverse()) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 2));
+  }
+  return goToDimension("overworld");
+}
+
+/** True when it should turn back: hurt with nothing to eat, out of food, or out too long. */
+function timeToGoBack(since: number): string | null {
+  const food = bot.inventory.items().filter((i) => catalog().isFood(i.name)).reduce((n, i) => n + i.count, 0);
+  if (Date.now() - since > NETHER_MS) return "it's time to go home";
+  if (food === 0) return "I'm out of food";
+  if (bot.health < BACK_HEALTH && bot.food >= 18) return "I'm hurt";
+  return null;
+}
+
+/** Packed at home for the Nether: iron armour and a gold helmet, its other gear in its chests. */
+async function packForTheNether(): Promise<ActionResult> {
+  const { comeHome } = await import("../choreTurns");
+  const home = await comeHome();
+  if (!home.ok) return home;
+  await storeItems("unload", [], [], myChestsHere());
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  const { acquire } = await import("../acquire");
+  const { liveWorld } = await import("../world");
+  for (const [piece] of IRON) if (count(piece) === 0) await fromMyChests(piece, 1);
+  for (const item of ["golden_helmet", "iron_sword", "flint_and_steel"]) {
+    if (count(item) > 0) continue;
+    await fromMyChests(item, 1);
+    if (count(item) === 0) await acquire(item, 1, liveWorld);
+  }
+  if (count("arrow") < ARROWS) await fromMyChests("arrow", ARROWS - count("arrow"));
+  if (count(...CLIMB) < BLOCKS) await fromMyChests("cobblestone", BLOCKS - count(...CLIMB));
+  const foods = (): string[] => [...new Set(bot.inventory.items().map((i) => i.name))].filter((n) => catalog().isFood(n));
+  const meals = (): number => foods().reduce((n, f) => n + count(f), 0);
+  for (const kind of ["bread", "cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "baked_potato"]) if (meals() < FOOD && !isCommandCancelled()) await fromMyChests(kind, FOOD - meals());
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  if (count("flint_and_steel") === 0) return fail("missing_items", "I have no flint and steel to light my way home again");
+  if (meals() < FOOD / 2) return fail("missing_items", "I have too little food for the Nether");
+  // Its armour: iron, and gold on its head (piglins leave a player in gold alone)
+  const worn = await wearIron(IRON.map(([piece]) => piece).filter((piece) => count(piece) > 0 || piece !== "iron_helmet"));
+  if (!worn.ok) return worn;
+  if (count("golden_helmet") > 0) await equipItem("golden_helmet", "head");
+  const c = catalog();
+  const keep = new Map<string, number>([["flint_and_steel", 1], ["shield", 1], ["bow", 1], ["arrow", ARROWS]]);
+  const pick = bot.inventory.items().filter((i) => c.toolKind(i.name) === "pickaxe" && c.toolTier(i.name) < c.toolTier("diamond_pickaxe")).sort((a, b) => c.toolTier(b.name) - c.toolTier(a.name))[0];
+  if (pick) keep.set(pick.name, 1);
+  keep.set("iron_sword", 1);
+  keepSome(keep, CLIMB, BLOCKS);
+  keepSome(keep, foods(), FOOD);
+  const left = await leaveTheRest(keep);
+  if (!left.ok) return left;
+  const precious = bot.inventory.items().find((i) => /^(diamond|netherite)/.test(i.name));
+  if (precious) return fail("full", `there's no room in my chests for my ${precious.name.replace(/_/g, " ")}`);
+  console.log(`Nether: packed ${bot.inventory.items().map((i) => `${i.count} ${i.name}`).join(", ")}.`);
+  return ok();
+}
+
+/**
+ * A trip into the Nether to do `job` there (it gets the time left; true:
+ * done, it goes home): packed at home, through its portal, the safe spot
+ * there, then `job` on safe walks, and home again with its gear back.
+ */
+export async function netherTrip(job: (turnBack: () => string | null) => Promise<boolean>): Promise<ActionResult> {
+  if (dimensionNow() === "overworld") {
+    const packed = await packForTheNether();
+    if (!packed.ok) return packed;
+    const went = await goToDimension("the_nether");
+    if (!went.ok) return went;
+  }
+  if (dimensionNow() !== "the_nether") return fail("refused", "I'm not in the Nether");
+  const since = Date.now();
+  trail.length = 0;
+  const timer = setInterval(() => {
+    const p = bot.entity?.position;
+    if (p && dimensionNow() === "the_nether" && (trail.length === 0 || trail[trail.length - 1]!.distanceTo(p) >= TRAIL_EVERY)) trail.push(p.floored());
+  }, 1_000);
+  let done = false;
+  let why: string | null = null;
+  try {
+    const safe = await (await import("./portalSite")).secureNetherSide();
+    if (!safe.ok) console.log(`Nether: the safe spot round my portal isn't finished (${describeFailure(safe)}).`);
+    keepSafeInTheNether(true);
+    done = await job(() => (why = timeToGoBack(since)));
+  } finally {
+    keepSafeInTheNether(false);
+    clearInterval(timer);
+  }
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  if (why) report(`Back from the Nether: ${why}.`);
+  const back = await backThroughThePortal();
+  if (!back.ok) return back;
+  if (await takeGearBack()) await (await import("../../actions/armor")).wearBestArmor();
+  return done ? ok() : fail("partial", why ?? "not done on this trip");
+}
+
+/** Nether bricks in the land it has loaded within `chunks` of `around`, the nearest first; null once stopped. */
+export async function bricksNear(around: Vec3, chunks: number): Promise<Vec3[] | null> {
+  const found = await findStates(around, chunks, statesOf(["nether_bricks", "nether_brick_fence", "nether_brick_stairs"]), () => !isCommandCancelled() && Boolean(bot.entity), 20, 120);
+  return found ? found.map((f) => f.at).sort((a, b) => a.distanceTo(around) - b.distanceTo(around)) : null;
+}

@@ -704,3 +704,6 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] In the Nether, "go home" or "back to the overworld": back through its portal
 - [ ] "follow me", then a step into a portal by the one it follows: "Coming after you through the portal!", and it comes out by them on the other side
 - [ ] It never sets out for ruined portals, and it doesn't go into the Nether on its own
+- [ ] The fortress milestone: packed at home ("Nether: packed ..."), iron armour and a gold helmet on, its diamond gear in its chests; through its portal, the safe spot there, "Found a Nether fortress at ..." (from its portal when it's in the land the server sends), back through its portal and its gear on again
+- [ ] On a Nether walk it keeps off lava (never beside it, never over a lava lake) and within 160 blocks of its portal; hurt with nothing to eat, out of food or after 15 minutes it turns back ("Back from the Nether: ...")
+- [ ] Going through a portal doesn't clear its tasks ("Through a portal: now in the ..."), and following someone goes on on the other side

@@ -14,39 +14,42 @@ import { fighting } from "../../core/plugins";
 import { equipItem, goTo, lookAt, tossStack } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { chatter, report } from "../../core/narrator";
-import { count, dimensionNow, endgame, goToDimension, noteEndgame } from "./state";
+import { count, dimensionNow, endgame, noteEndgame } from "./state";
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 // Health below this: off from the fight to eat and heal
 const RETREAT_HEALTH = 10;
 
-/** Nether bricks in sight (a fortress), if any. */
-function fortressInSight(): Vec3 | null {
-  const id = bot.registry.blocksByName["nether_bricks"]?.id;
-  return id === undefined ? null : (bot.findBlock({ matching: id, maxDistance: 64 })?.position ?? null);
-}
+// Directions it walks out in from its portal, at most, on one trip
+const SEARCHES = 6;
+// How far round it looks for nether bricks, in chunks (the land the server sends)
+const LOOK_CHUNKS = 8;
 
-/** Finds a fortress: in sight, or by walking out in legs from here (the Nether only). */
+/**
+ * Finds a fortress on a trip of its own into the Nether (./netherTrip): the
+ * land round its portal looked over a chunk at a time for nether bricks,
+ * then walks out in legs within NETHER_LEASH of it, looking again after each.
+ */
 export async function findFortress(): Promise<ActionResult> {
   if (endgame().fortress) return ok();
-  const went = await goToDimension("the_nether");
-  if (!went.ok) return went;
-  const { exploreFor } = await import("../explore");
-  for (let trip = 0; trip < 4 && !isCommandCancelled(); trip++) {
-    const seen = fortressInSight();
-    if (seen) {
-      await noteEndgame({ fortress: { x: seen.x, y: seen.y, z: seen.z } });
-      report(`Found a Nether fortress at ${seen.x}, ${seen.y}, ${seen.z}!`);
-      return ok();
+  const { netherTrip, bricksNear } = await import("./netherTrip");
+  return netherTrip(async (turnBack) => {
+    const seen = async (): Promise<boolean> => {
+      const bricks = await bricksNear(bot.entity.position, LOOK_CHUNKS);
+      const at = bricks?.[0];
+      if (!at) return false;
+      await noteEndgame({ fortress: { x: at.x, y: at.y, z: at.z } });
+      report(`Found a Nether fortress at ${at.x}, ${at.y}, ${at.z}!`);
+      return true;
+    };
+    if (await seen()) return true;
+    const { exploreFor } = await import("../explore");
+    for (let n = 0; n < SEARCHES && !isCommandCancelled() && !turnBack(); n++) {
+      await exploreFor("a fortress", () => false, 2);
+      if (await seen()) return true;
     }
-    await exploreFor("a fortress", () => fortressInSight() !== null, 4);
-  }
-  const seen = fortressInSight();
-  if (seen) {
-    await noteEndgame({ fortress: { x: seen.x, y: seen.y, z: seen.z } });
-    return ok();
-  }
-  return fail("not_found", "no fortress in four trips out from my portal");
+    return false;
+  });
 }
 
 const isBlaze = (e: Entity): boolean => e.name === "blaze";
