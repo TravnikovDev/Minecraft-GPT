@@ -12,7 +12,8 @@
 // - Digging work says so (diggingWalks in core/movements).
 // - Its work up there runs in overGround: the same, with no way out of a hole.
 // - A walk far off, and running from a fight, keeps out of dark caves
-//   (keepOutside): a way through one is often shorter, and full of mobs.
+//   (keepOutside): a way through one is often shorter, and full of mobs;
+//   and out of deep pits open to the sky (core/pits): no way up out of one.
 
 import { Vec3 } from "vec3";
 import { bot } from "./body";
@@ -20,6 +21,7 @@ import { on } from "./events";
 import { diggingOnly, diggingWalks, inMinePassage, inOwnPassage, onlyHeldBy, protectedBy, setGroundRule, setStepRule } from "./movements";
 import { wasStopped, type ActionResult } from "./result";
 import { isOwnScaffold } from "./scaffold";
+import { inAPit } from "./pits";
 import { cutOff, DARK, inACave, inAHole, pennedIn, placeBeyond, shutUnderground, underRock, type Look } from "./underRock";
 
 // Broken in passing, as a player would
@@ -55,13 +57,13 @@ const soft = (p: P): boolean => {
 
 // Where it stands is looked at this often
 const CAVE_MS = 500;
-let inside: { when: number; cave: boolean } | null = null;
+let inside: { when: number; cave: boolean; pit: boolean } | null = null;
 /** True when it stands back in a cave itself. */
 export function inACaveNow(): boolean {
   const p = bot.entity?.position;
   if (!p || typeof bot.blockAt !== "function" || !/overworld$/.test(String(bot.game?.dimension ?? ""))) return false;
   // (on a slab, a stair or a path its feet are inside that block)
-  if (!inside || Date.now() - inside.when > CAVE_MS) inside = { when: Date.now(), cave: inACave(p.offset(0, 0.5, 0)) };
+  if (!inside || Date.now() - inside.when > CAVE_MS) inside = { when: Date.now(), cave: inACave(p.offset(0, 0.5, 0)), pit: inAPit(p.offset(0, 0.5, 0).floored()) };
   return inside.cave;
 }
 
@@ -83,14 +85,14 @@ const CAVES_MS = 3_000;
 const caves = new Map<string, boolean>();
 let cavesFrom = 0;
 function caveAt(p: P, light: number | undefined): boolean {
-  if (light !== undefined && light >= DARK) return false;
   if (Date.now() - cavesFrom > CAVES_MS) {
     caves.clear();
     cavesFrom = Date.now();
   }
   const k = cellKey(p);
   let cave = caves.get(k);
-  if (cave === undefined) caves.set(k, (cave = inACave(p, undefined, light)));
+  // A dark cave, or a deep pit open to the sky (core/pits)
+  if (cave === undefined) caves.set(k, (cave = light !== undefined && light >= DARK ? inAPit(p) : inACave(p, undefined, light) || inAPit(p)));
   return cave;
 }
 
@@ -118,7 +120,7 @@ export function keepOutside(name: string, on: boolean, but: (p: P) => boolean = 
     return pen.shut;
   };
   const may = (b: { position: P; skyLight?: number; boundingBox?: string }): boolean =>
-    b.boundingBox === "block" || !kept(b.position, b.skyLight) || inACaveNow() || (near(b.position, bot.entity.position.floored(), THROUGH) && penned());
+    b.boundingBox === "block" || !kept(b.position, b.skyLight) || inACaveNow() || Boolean(inside?.pit) || (near(b.position, bot.entity.position.floored(), THROUGH) && penned());
   setStepRule(name, on && /overworld$/.test(String(bot.game?.dimension ?? "")) ? may : null);
 }
 

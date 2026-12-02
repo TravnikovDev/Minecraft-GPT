@@ -753,8 +753,10 @@ export const MILESTONES: Milestone[] = [
     // Coal put away at home first, then as any coal is got (skills/getCoal)
     achieve: async () => {
       const short = (reachedAt()["coal"] ? 4 : COAL.enough) - carriedOf(COAL.counts);
-      const { storedInReach, takeItems } = await import("../actions/storage");
+      const { storedInReach, storedNear, takeItems } = await import("../actions/storage");
       if (short > 0 && storedInReach("coal") > 0) await takeItems([{ name: "coal", count: Math.max(short, COAL.enough - carriedOf(COAL.counts)) }], true);
+      // (from its mine, its chests at home aren't "in reach": it goes up for them before it goes out looking)
+      else if (short > 0 && storedNear("coal") > 0) await (await import("./tripGear")).fromMyChests("coal", Math.max(short, COAL.enough - carriedOf(COAL.counts)));
       if (carriedOf(COAL.counts) >= (reachedAt()["coal"] ? 4 : COAL.enough)) return ok();
       const { getCoal } = await import("./getCoal");
       return getCoal(COAL.enough - carriedOf(COAL.counts));
