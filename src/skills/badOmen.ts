@@ -14,6 +14,7 @@ import { report } from "../core/narrator";
 import { isUpTop, overGround } from "../core/overGround";
 import { carried, consumeItem, equipItem, goTo, lookAt, useEntity } from "../core/primitives";
 import { describeFailure } from "../core/result";
+import { storedNear } from "../actions/storage";
 
 const MILKED = /^(cow|mooshroom)$/;
 // Where an animal's data says it's a baby
@@ -65,13 +66,15 @@ async function milkCow(): Promise<boolean> {
 /** The job against Bad Omen, when it has it and milk is to be had; else null. */
 export function milkTask(): TaskSpec | null {
   if (Date.now() < notBefore || !bot.entity || !hasBadOmen()) return null;
-  const toMilk = carried("bucket") > 0 && isUpTop(bot.entity.position.offset(0, 0.5, 0).floored()) && nearestCow() !== null;
+  // (its buckets wait in its chests: it takes one out for the milk)
+  const toMilk = (carried("bucket") > 0 || storedNear("bucket") > 0) && isUpTop(bot.entity.position.offset(0, 0.5, 0).floored()) && nearestCow() !== null;
   if (carried("milk_bucket") === 0 && !toMilk) return null;
   return {
     name: "drinking milk against Bad Omen",
     bucket: Bucket.Self,
     run: async () => {
       notBefore = Date.now() + AGAIN_MS;
+      if (carried("milk_bucket") === 0 && carried("bucket") === 0) await (await import("./tripGear")).fromMyChests("bucket", 1);
       if (carried("milk_bucket") === 0 && !(await milkCow())) return;
       const drunk = await consumeItem("milk_bucket");
       if (!drunk.ok) {
