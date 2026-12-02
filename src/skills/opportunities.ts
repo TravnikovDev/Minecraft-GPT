@@ -28,7 +28,7 @@ import { bestTools, enoughPickaxe, toolsDueNow } from "./gearUp";
 import { gearIsLeft } from "./tripGear";
 import { keepNear } from "../actions/goToKnown";
 import { foodPoints, shelter } from "./capabilities";
-import { endgame } from "./endgame/state";
+import { dimensionNow, endgame } from "./endgame/state";
 import { getMemory } from "../managers/persistenceManager";
 import { diamondPieceDue } from "./milestones";
 import { inOwnPassage, whileGathering } from "../core/movements";
@@ -162,6 +162,7 @@ export async function considerOpportunities(): Promise<void> {
   if (!onATrip && !(await import("../building/project")).inAShift()) {
     if (await toolsNow()) return;
     if (diamondGearNow()) return;
+    if (await portalNow()) return;
   }
   if (running && running.bucket < Bucket.Self) return; // upkeep, the night routine: not now
   // Not off after ore hurt or without food, like a mining trip (game test: at
@@ -237,6 +238,38 @@ function gearTask(piece: string): TaskSpec {
     },
     resume: () => (!gearIsLeft() && diamondPieceDue()?.[0] === piece ? gearTask(piece) : null),
   };
+}
+
+const PORTAL_TASK = "finishing my Nether portal";
+let portalTriedAt = 0;
+
+/**
+ * Its portal's frame begun and not lit (the obsidian is in it, and a try
+ * stopped short): it's finished now, ahead of its own work. True when it's on it.
+ */
+async function portalNow(): Promise<boolean> {
+  const onIt = (name: string): boolean => name === PORTAL_TASK;
+  if ((currentTask() && onIt(currentTask()!.name)) || pendingTasks().some((t) => onIt(t.name))) return true;
+  if (Date.now() - portalTriedAt < GEAR_RETRY_MS || endgame().overworldPortal || dimensionNow() !== "overworld") return false;
+  const { shelter } = await import("./capabilities");
+  const home = shelter();
+  const { frameBegun, buildNetherPortal } = await import("./endgame/portal");
+  if (!home || !frameBegun(home)) return false;
+  console.log("Portal: its frame stands but isn't lit; finishing it now.");
+  propose(
+    {
+      name: PORTAL_TASK,
+      bucket: Bucket.Upkeep,
+      interrupts: true,
+      run: async () => {
+        portalTriedAt = Date.now();
+        const built = await buildNetherPortal();
+        if (!built.ok && !isCommandCancelled()) console.log(`Portal: not lit yet (${built.detail ?? built.reason}).`);
+      },
+    },
+    { front: true }
+  );
+  return true;
 }
 
 const TOOLS_TASK = "making better tools";
