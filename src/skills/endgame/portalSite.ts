@@ -173,7 +173,7 @@ export function protectPortals(): void {
 }
 
 /** The strong block it has most of, the biome's own first; null with none. */
-function buildingBlock(biome: string): string | null {
+export function buildingBlock(biome: string): string | null {
   const order = [...(BIOME_FIRST[biome] ?? []), ...STRONG];
   return order.find((name) => count(name) > 0) ?? null;
 }
