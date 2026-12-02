@@ -1,7 +1,7 @@
 // src/actions/movement.ts
 
-import { inOwnPassage } from "../core/movements";
-import { wayDownTo } from "../core/overGround";
+import { inMinePassage, inOwnPassage } from "../core/movements";
+import { keepOutside, wayDownTo } from "../core/overGround";
 import { shutUnderground, underRock } from "../core/underRock";
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
@@ -163,6 +163,11 @@ export async function travelToResult(
   if (!out.ok) return out;
   await outByTheFront(first, total);
 
+  // Over the land it keeps out of dark caves and deep pits (core/overGround
+  // keepOutside), but for its own passages: a way down through the
+  // dripstone cave under its home was shorter, and full of drops
+  const upTop = /overworld$/.test(String(bot.game?.dimension ?? "")) && !underRock(bot.entity.position.offset(0, 0.5, 0));
+  if (upTop) keepOutside("travel", true, (p) => inOwnPassage(p) || inMinePassage(p));
   try {
     while (failures < tries) {
       if (isCommandCancelled()) return fail("aborted", "stopped");
@@ -252,6 +257,7 @@ export async function travelToResult(
     return last;
   } finally {
     pathing.thinkTimeout = savedThink;
+    if (upTop) keepOutside("travel", false);
   }
 }
 
