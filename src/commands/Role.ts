@@ -50,6 +50,10 @@ export async function execute(args: z.infer<typeof parameters>): Promise<void> {
   const { cancelRunning, currentTask, dropPending } = await import("../core/arbiter");
   const { ROLE_PREFIX } = await import("../roles/runner");
   dropPending((t) => t.name.startsWith(ROLE_PREFIX));
+  // A job takes over from plain following (it cut in on it, which would go on
+  // after it and keep the job's shifts from ever running: a guard that only
+  // followed and never fought)
+  if (args.job !== "off") dropPending((t) => t.name === "followPlayer");
   if (currentTask()?.name.startsWith(ROLE_PREFIX)) await cancelRunning(args.job === "off" ? "off duty" : "a new job", false);
   if (args.job === "off") {
     const had = currentRole();

@@ -11,7 +11,7 @@ nearest mob of the given type and attack it using intelligent tactics. Example: 
 // Define parameters for the AttackNearest action
 export const parameters = z.object({
   mobType: z.string().nullable().describe("The type of mob to attack."),
-  range: z.number().nullable().describe("Maximum range to search for mobs. Default is 16 blocks."),
+  range: z.number().nullable().describe("Maximum range to search for mobs. Default is 32 blocks."),
 });
 
 // Implement the AttackNearest action
@@ -26,7 +26,7 @@ export async function execute(args: any) {
   }
 
   const { mobType } = parsed.data;
-  const range = parsed.data.range ?? 16;
+  const range = parsed.data.range ?? 32;
 
   let targetMob: Entity | null = null;
 
