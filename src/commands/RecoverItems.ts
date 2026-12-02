@@ -15,7 +15,6 @@ import { goToPosition, LONG_TRIP_BLOCKS, travelTo } from "../actions/movement";
 import { collectValuables, pickupNearbyItems, valuablesLeft } from "../actions/pickup";
 import { byMonument, clearLastDeath, getLastDeath, gotBack, hasWeapon, keepForTheRest, notReadyYet, type DeathRecord } from "../actions/recovery";
 import { isCommandCancelled } from "../core/commandContext";
-import { describeFailure } from "../core/result";
 import { tellOwner } from "../managers/ownerDialog";
 
 export const description = `Goes back to where the bot last died and picks up its dropped items (they disappear
@@ -94,7 +93,7 @@ export async function execute(): Promise<void> {
   // Died in another dimension (Phase 9): the Nether is back through its
   // portal; the End's things are out of reach (the way back is long, and
   // they may have fallen into the void)
-  const { dimensionNow, goToDimension } = await import("../skills/endgame/state");
+  const { dimensionNow } = await import("../skills/endgame/state");
   const diedIn = death.dimension.replace(/^minecraft:/, "");
   if (diedIn !== dimensionNow()) {
     if (diedIn === "the_end") {
@@ -103,13 +102,11 @@ export async function execute(): Promise<void> {
       return;
     }
     if (diedIn === "the_nether") {
-      tellOwner(`I died in the Nether at ${where}. Going back through my portal for my things.`);
-      const went = await goToDimension("the_nether");
-      if (!went.ok) {
-        tellOwner(`I can't get back to the Nether for my things: ${describeFailure(went)}.`);
-        clearLastDeath();
-        return;
-      }
+      // Never a walk back without its packing for there (gold, golden
+      // apples): its next trip there picks up what lies where it works
+      tellOwner(`I died in the Nether at ${where}; my next trip there picks up what I left.`);
+      clearLastDeath();
+      return;
     }
   }
   // Always back for them, whatever the time, the water or the distance:
