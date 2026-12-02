@@ -270,7 +270,8 @@ export async function secureNetherSide(): Promise<ActionResult> {
   const base = netherBase(inner, axis);
   // (its chest, table and torches stand in the room: they're never dug out)
   const furniture = new Set([base.table, ...base.torches].map((c) => `${c.x},${c.y},${c.z}`));
-  const toDig = base.room.filter((c) => !furniture.has(`${c.x},${c.y},${c.z}`));
+  // (and its doorways, both their cells: a door needs room for its top half)
+  const toDig = [...base.room.filter((c) => !furniture.has(`${c.x},${c.y},${c.z}`)), ...base.doors.flatMap((d) => [d.at, { ...d.at, y: d.at.y + 1 }])];
   console.log(`Nether: my base round my portal at ${inner} (${biome || "biome unknown"}).`);
   const { placeBlockResult } = await import("../../actions/blockPlacing");
   const { breakBlockAtResult } = await import("../../actions/blockBreaking");
@@ -377,7 +378,9 @@ export async function secureNetherSide(): Promise<ActionResult> {
     if (/_door$/.test(here?.name ?? "")) continue;
     const door = bot.inventory.items().find((i) => /_door$/.test(i.name) && !/iron/.test(i.name));
     if (!door) break;
-    if (here && here.boundingBox === "block") await breakBlockAtResult(d.at.x, d.at.y, d.at.z);
+    // (both its cells free, or the server takes the door back)
+    for (const c of [d.at, { ...d.at, y: d.at.y + 1 }]) if (knownBlock(v(c))?.boundingBox === "block") await breakBlockAtResult(c.x, c.y, c.z);
+    if (![d.at, { ...d.at, y: d.at.y + 1 }].every((c) => knownBlock(v(c))?.boundingBox === "empty")) continue;
     const inside = v(d.at).minus(v(d.out));
     await goTo(new pf.goals.GoalNear(inside.x, inside.y, inside.z, 1));
     await placeBlockAt(door.name, v(d.at), { against: new Vec3(0, -1, 0), look: v(d.out) });
