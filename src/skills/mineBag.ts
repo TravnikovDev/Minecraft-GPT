@@ -12,6 +12,7 @@ import { slotsInUse } from "../core/bag";
 import { isCommandCancelled } from "../core/commandContext";
 import { report } from "../core/narrator";
 import { pathing } from "../core/plugins";
+import { mergeStacks } from "../core/primitives";
 import { throwAway, surplusCarried } from "../actions/surplus";
 import { clutterToDrop } from "../actions/pickup";
 import { slotsOf, slotsUsed, storedOwn, tally } from "../actions/storage";
@@ -103,6 +104,10 @@ export async function emptyBag(keep: string[], enough = EMPTIED, { home = true }
 
 async function empty(keep: string[], enough: number, home: boolean): Promise<void> {
   const before = slotsInUse();
+  // Part-filled stacks of one item first: they may be all that fills it
+  const merged = await mergeStacks();
+  if (merged.ok && merged.value > 0) console.log(`Bag: put part-filled stacks together, ${merged.value} slot(s) free again.`);
+  if (slotsInUse() <= enough) return done(before);
   const rec = mineRecord();
   const where = minePlace(bot.entity.position)?.where;
   const inMine = rec !== null && where === "in";
@@ -130,7 +135,13 @@ async function empty(keep: string[], enough: number, home: boolean): Promise<voi
   done(before);
 }
 
-const done = (before: number): void => console.log(`Mine: emptied my bag, ${before} to ${slotsInUse()} slots.`);
+const done = (before: number): void => {
+  // (what takes more than one slot, when that's all there is)
+  const slots = new Map<string, number>();
+  for (const i of bot.inventory.items()) slots.set(i.name, (slots.get(i.name) ?? 0) + 1);
+  const split = [...slots].filter(([, n]) => n > 1).map(([name, n]) => `${name} ${n}`);
+  console.log(`Mine: emptied my bag, ${before} to ${slotsInUse()} slots.${split.length > 0 ? ` In more than one slot: ${split.join(", ")}.` : ""}`);
+};
 
 // A floor whose chests it couldn't make or clean out is left for a while
 const AGAIN_MS = 10 * 60_000;

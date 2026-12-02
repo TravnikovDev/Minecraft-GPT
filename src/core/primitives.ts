@@ -1335,6 +1335,40 @@ export function consumeItem(itemName: string): Promise<ActionResult> {
   return using(["hands"], () => consumeItemNow(itemName));
 }
 
+/**
+ * Puts part-filled stacks of the same item together (the bag keeps what it
+ * took from chests in slots of their own), so they take as few slots as they
+ * can. Items with a name or enchantments are left as they are. Ok with how
+ * many slots it freed.
+ */
+async function mergeStacksNow(): Promise<ActionResult<number>> {
+  if (bot.currentWindow) return fail("occupied", "a window is open");
+  const before = bot.inventory.emptySlotCount();
+  for (let move = 0; move < MOST_MERGES; move++) {
+    const part = bot.inventory.items().filter((i) => i.stackSize > 1 && i.count < i.stackSize && !i.nbt && i.slot < 45);
+    let pair: [Item, Item] | null = null;
+    for (const a of part) {
+      const b = part.find((o) => o !== a && o.type === a.type && o.metadata === a.metadata && o.count >= a.count);
+      if (b) {
+        pair = [a, b];
+        break;
+      }
+    }
+    if (!pair) break;
+    const [from, to] = pair;
+    const moved = await guarded(`putting my ${from.name} together`, () => bot.moveSlotItem(from.slot, to.slot), { timeoutMs: CONFIRM_MS });
+    if (!moved.ok) return moved;
+  }
+  await syncInventory();
+  return ok(bot.inventory.emptySlotCount() - before);
+}
+const MOST_MERGES = 36;
+
+/** mergeStacks, waiting its turn while a reflex or a borrower has the body (core/leases). */
+export function mergeStacks(): Promise<ActionResult<number>> {
+  return using(["hands"], () => mergeStacksNow());
+}
+
 /** tossStack, waiting its turn while a reflex or a borrower has the body (core/leases). */
 export function tossStack(item: Item, count: number): Promise<ActionResult<number>> {
   return using(["hands"], () => tossStackNow(item, count));
