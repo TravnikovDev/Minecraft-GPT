@@ -313,8 +313,13 @@ async function getLava(wanted: number): Promise<ActionResult> {
 async function castIt(wanted: number): Promise<ActionResult> {
   if (gearIsLeft() && !(await takeGearBack())) return isCommandCancelled() ? fail("aborted", "stopped") : fail("no_tool", "my diamond pickaxe isn't back out of my chests yet");
   if (toolTier("pickaxe") < TIER.diamond) return fail("no_tool", "obsidian needs a diamond pickaxe");
-  if (count("lava_bucket") < wanted) await fromMyChests("lava_bucket", wanted - count("lava_bucket"));
+  // Room in its bag first: a bucket of lava takes a slot of its own, and
+  // the obsidian and the water want theirs
+  await storeItems("unload", [], [], myChestsHere());
   if (count(...FILLERS) < CLIMB_OUT) await fromMyChests("cobblestone", CLIMB_OUT);
+  const room = bot.inventory.emptySlotCount() - SPARE_SLOTS;
+  const lava = Math.min(wanted, count("lava_bucket") + Math.max(0, room));
+  if (count("lava_bucket") < lava) await fromMyChests("lava_bucket", lava - count("lava_bucket"));
   if (count("water_bucket") === 0) await fromMyChests("water_bucket", 1);
   if (count("water_bucket") === 0) {
     if (count("bucket") === 0) await fromMyChests("bucket", 1);
@@ -342,6 +347,7 @@ async function castIt(wanted: number): Promise<ActionResult> {
   }
 }
 const CLIMB_OUT = 16;
+const SPARE_SLOTS = 2; // for the obsidian and the water
 const WATER_CHUNKS = 8; // how far it looks for open water when there's none in view
 
 /** A bucket of water from out in the open: in view, else the nearest still water under the sky in the land round it. */
