@@ -333,7 +333,7 @@ async function fill(cells: P3[], later?: P3[]): Promise<number> {
   for (const p of cells) {
     if (solid(p)) continue;
     // A torch (or the like) where a block goes comes out first: a block can't go in with it
-    if (!isOpenCell(p) && !isLiquid(p)) await (await import("../../actions/blockBreaking")).breakBlockAtResult(p.x, p.y, p.z);
+    if (!/^(|air|cave_air|void_air)$/.test(nameAt(p)) && !isLiquid(p)) await (await import("../../actions/blockBreaking")).breakBlockAtResult(p.x, p.y, p.z);
     let placed = false;
     let inTheWay = false;
     for (let wait = 0; wait <= WAIT_FOR_THEM && !placed && !isCommandCancelled(); wait++) {
@@ -341,7 +341,8 @@ async function fill(cells: P3[], later?: P3[]): Promise<number> {
       if (b === null) break;
       const put = await placeBlockResult(b, p.x, p.y, p.z);
       placed = put.ok;
-      inTheWay = !put.ok && put.reason === "occupied";
+      // (a living thing: a block like a torch is no one to wait for)
+      inTheWay = !put.ok && put.reason === "occupied" && /is standing at/.test(put.detail ?? "");
       if (put.ok || !inTheWay) break;
       if (wait === 0) chatter("You're standing where my wall goes; I'll wait till you step out of the way.", "wayDown");
       // (waiting on purpose: not stuck)
