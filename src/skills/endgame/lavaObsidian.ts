@@ -318,7 +318,12 @@ async function castIt(wanted: number): Promise<ActionResult> {
   if (count("water_bucket") === 0) await fromMyChests("water_bucket", 1);
   if (count("water_bucket") === 0) {
     if (count("bucket") === 0) await fromMyChests("bucket", 1);
-    const filled = await (await import("./portal")).fillWater(true);
+    // (all its buckets may be full of lava: one more for the water)
+    if (count("bucket") === 0) {
+      const made = await acquire("bucket", 1, liveWorld);
+      if (!made.ok) return fail(made.reason, `no bucket for the water (${describeFailure(made)})`);
+    }
+    const filled = await getWater();
     if (!filled.ok) return filled;
   }
   if (isCommandCancelled()) return fail("aborted", "stopped");
@@ -337,6 +342,31 @@ async function castIt(wanted: number): Promise<ActionResult> {
   }
 }
 const CLIMB_OUT = 16;
+const WATER_CHUNKS = 8; // how far it looks for open water when there's none in view
+
+/** A bucket of water from out in the open: in view, else the nearest still water under the sky in the land round it. */
+async function getWater(): Promise<ActionResult> {
+  const { fillWater } = await import("./portal");
+  const first = await fillWater(true);
+  if (first.ok || first.reason !== "not_found" || isCommandCancelled()) return first;
+  const still = bot.registry.blocksByName["water"]?.minStateId;
+  if (still === undefined || !bot.entity) return first;
+  const here = bot.entity.position;
+  const found = await findStates(here, WATER_CHUNKS, new Set([still]), () => !isCommandCancelled(), here.y - 16, here.y + 32);
+  if (!found) return fail("aborted", "stopped");
+  const { skyAbove } = await import("../../actions/hunting");
+  const look = (x: number, y: number, z: number) => bot.blockAt(new Vec3(x, y, z));
+  const open = found.map((f) => f.at).filter((p) => nameAt(p.offset(0, 1, 0)) === "air" && skyAbove(p, look, 64) && protectedBy(p) === null);
+  open.sort((a, b) => a.distanceTo(here) - b.distanceTo(here));
+  for (const water of open.slice(0, 3)) {
+    console.log(`Water: none in view; going to the water at ${water}.`);
+    const near = await goTo(new pf.goals.GoalNear(water.x, water.y + 1, water.z, 6));
+    if (wasStopped(near)) return near;
+    const filled = await fillWater(true);
+    if (filled.ok || filled.reason !== "not_found") return filled;
+  }
+  return first;
+}
 
 async function pourAll(niche: Niche, wanted: number): Promise<ActionResult> {
   const there = await backTo(niche.from);
@@ -406,7 +436,8 @@ async function pour(bucket: string, hole: Vec3, done: () => boolean): Promise<Ac
 /** Mines the obsidian in the hole, and picks it up: the water in there brings it up to it. */
 async function mineIt(at: Vec3): Promise<ActionResult> {
   const had = count("obsidian");
-  const broken = await breakBlock(at);
+  // (its water is right beside it: that's how it was made)
+  const broken = await breakBlock(at, { intoLiquid: true });
   if (!broken.ok) return broken;
   for (let i = 0; i < 30 && count("obsidian") === had && !isCommandCancelled(); i++) await sleep(100);
   if (count("obsidian") === had && !isCommandCancelled()) await pickupNearbyItems(bot, 4);
