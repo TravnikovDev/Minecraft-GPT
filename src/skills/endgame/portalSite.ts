@@ -314,13 +314,35 @@ export async function secureNetherSide(): Promise<ActionResult> {
   // A chest faces the way it's looked at from: both halves looked at from
   // the room, toward their wall, so they face the same way and are one
   const { placeBlockAt } = await import("../../core/primitives");
-  const placeChest = async (c: P3): Promise<boolean> => {
+  const lookFor = (c: P3): Vec3 => {
     const off = axis === "x" ? c.z - inner.z : c.x - inner.x;
-    const look = axis === "x" ? new Vec3(0, 0, Math.sign(off)) : new Vec3(Math.sign(off), 0, 0);
+    return axis === "x" ? new Vec3(0, 0, Math.sign(off)) : new Vec3(Math.sign(off), 0, 0);
+  };
+  // (a chest faces back at the one who placed it)
+  const facingFor = (c: P3): string => {
+    const l = lookFor(c);
+    return l.z < 0 ? "south" : l.z > 0 ? "north" : l.x < 0 ? "east" : "west";
+  };
+  const placeChest = async (c: P3): Promise<boolean> => {
+    const look = lookFor(c);
     const stand = v(c).minus(look);
     await goTo(new pf.goals.GoalNear(stand.x, stand.y, stand.z, 1));
     return (await placeBlockAt("chest", v(c), { against: new Vec3(0, -1, 0), look })).ok;
   };
+  // A chest of a pair facing another way doesn't join it: out, and in again the right way
+  const { pickupNearbyItems } = await import("../../actions/pickup");
+  for (const pair of base.chests) {
+    if (gone()) break;
+    for (const c of pair) {
+      const b = knownBlock(v(c));
+      if (b?.name !== "chest" || b.getProperties()["facing"] === facingFor(c)) continue;
+      console.log(`Nether: the chest at ${v(c)} faces ${String(b.getProperties()["facing"])}, not ${facingFor(c)}: placing it again.`);
+      if ((await breakBlockAtResult(c.x, c.y, c.z)).ok) {
+        await pickupNearbyItems(bot, 4);
+        await placeChest(c);
+      }
+    }
+  }
   await doubleChests(base.chests, gone, placeChest);
   if (knownBlock(v(base.table))?.name !== "crafting_table" && count("crafting_table") > 0) await place(base.table, "crafting_table");
   for (const t of base.torches) if (!gone() && !/torch/.test(knownBlock(v(t))?.name ?? "") && count("torch") > 0) await place(t, "torch");
