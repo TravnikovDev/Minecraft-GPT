@@ -1,7 +1,7 @@
 // Path: src/skills/bridge.ts
 // Bridges over the water round its house, one at a time, a low-priority job.
-// Once a game day, till it has MOST_BRIDGES, it looks over the land within
-// BRIDGE_RADIUS of its house for the next place where one helps (skills/crossings says where) and
+// Once a game day it looks over the land within BRIDGE_RADIUS of its house
+// for the next place where one helps, BRIDGES_APART from all its others (skills/crossings says where) and
 // writes it down, so it knows of it wherever it is.
 // How: straight from bank to bank at the banks' height, two blocks to walk on
 // and a railing on each side, posts with lights at both ends and every
@@ -46,8 +46,8 @@ const MARGIN = 48;
 const SWIMS_WANTED = 2;
 const SAME_SWIM = 12;
 export const LIGHT_EVERY = 12;
-/** How many bridges it builds in all: past that it only mends them. */
-export const MOST_BRIDGES = 4;
+/** The least distance between two of its bridges, from any part of one to any part of the other. */
+export const BRIDGES_APART = 50;
 // Swims closer together in time than this are one swim
 const SWIM_GAP_MS = 30_000;
 const SWIMS_KEPT = 60;
@@ -119,8 +119,19 @@ const planOf = (p: Place): BridgePlan | null => (p.details?.["plan"] as BridgePl
 const lookOf = (p: Place): Look | null => (p.details?.["look"] as Look | undefined) ?? null;
 const tornOf = (p: Place): number => Number(p.details?.["torn"] ?? 0);
 const built = (): Place[] => getPlaces("bridge").filter((p) => planOf(p) !== null && p.dimension.endsWith("overworld"));
-const enoughBridges = (): boolean => built().length >= MOST_BRIDGES;
-const nextPlan = (): BridgePlan | null => (enoughBridges() ? null : ((bridges().next?.plan as unknown as BridgePlan | undefined) ?? null));
+/** The cells of a bridge's deck, from bank to bank. Pure. */
+const deckOf = (plan: BridgePlan): P2[] => Array.from({ length: plan.span }, (_, k) => ({ x: plan.start.x + plan.step.dx * k, z: plan.start.z + plan.step.dz * k }));
+/** True when `plan` is at least BRIDGES_APART from every bridge it has. */
+const farFromOthers = (plan: BridgePlan): boolean =>
+  built().every((p) => {
+    const other = deckOf(planOf(p)!);
+    return deckOf(plan).every((a) => other.every((b) => apart(a, b) >= BRIDGES_APART));
+  });
+const nextPlan = (): BridgePlan | null => {
+  const plan = (bridges().next?.plan as unknown as BridgePlan | undefined) ?? null;
+  // (one begun is finished)
+  return plan && (bridges().next?.look || farFromOthers(plan)) ? plan : null;
+};
 
 /** Its bridges, the one being built too, are off limits to walks and collecting (like its shelter's walls). */
 export function protectBridge(): void {
@@ -180,8 +191,9 @@ function oftenSwum(): P2[] {
 
 // --- Where the next one goes -----------------------------------------------------------
 
-/** True where a bridge can go: from natural ground to natural ground, with room over it, and off all that's built or kept. */
+/** True where a bridge can go: BRIDGES_APART from its others, from natural ground to natural ground, with room over it, and off all that's built or kept. */
 function mayBuild(plan: BridgePlan): boolean {
+  if (!farFromOthers(plan)) return false;
   const kept = (p: Vec3): boolean => isProtected(p) || forbiddenAt(p) !== null || inField(p) || nearMyHouses(p, OFF_HOUSES) || nearMonument(p);
   const natural = (p: Vec3): boolean => {
     const b = knownBlock(p);
@@ -211,7 +223,7 @@ function inSight(home: P3): boolean {
 /** Finds where the next one helps, and writes it down. */
 async function lookForNext(): Promise<void> {
   const home = centre();
-  if (!home || enoughBridges() || nextPlan() || bridges().looked === gameDay() || !inSight(home)) return;
+  if (!home || nextPlan() || bridges().looked === gameDay() || !inSight(home)) return;
   const day = gameDay();
   const goOn = (): boolean => Boolean(bot.entity) && dimensionNow() === "overworld";
   const map = await readLand(home, BRIDGE_RADIUS + MARGIN, goOn, (x, z) => inField({ x, z }));
