@@ -86,8 +86,10 @@ function cellsOf(c: { at: P3; side: P3 }): { dig: P3[]; shell: P3[] } {
     for (let dy = 0; dy <= 2; dy++) dig.push(add(cell, { x: 0, y: dy, z: 0 }));
     shell.push(add(cell, { x: 0, y: -1, z: 0 }), add(cell, { x: 0, y: 3, z: 0 }));
   }
-  for (let dy = 0; dy <= 2; dy++) shell.push(add(add(c.at, c.side, -1), { x: 0, y: dy, z: 0 }), add(add(c.at, c.side, 2), { x: 0, y: dy, z: 0 }));
-  return { dig, shell };
+  // Its walls, on a block of their own (over open air one needs something under it)
+  for (let dy = -1; dy <= 2; dy++) shell.push(add(add(c.at, c.side, -1), { x: 0, y: dy, z: 0 }), add(add(c.at, c.side, 2), { x: 0, y: dy, z: 0 }));
+  // (from the bottom up: each block on the one under it)
+  return { dig, shell: shell.sort((a, b) => a.y - b.y) };
 }
 
 /**
@@ -100,7 +102,7 @@ export async function digTunnel(turnBack: () => string | null): Promise<boolean>
   const stretches = tunnelTo(e.netherPortal, e.netherAxis, e.fortress);
   const length = total(stretches);
   let k = e.netherTunnel?.dug ?? 0;
-  if (k >= length) return true;
+  if (k >= length) return e.netherTunnel?.whole ? true : await makeWhole(stretches, length);
   const { placeBlockResult } = await import("../../actions/blockPlacing");
   const { breakBlockAtResult } = await import("../../actions/blockBreaking");
   const { tossStack } = await import("../../core/primitives");
@@ -133,7 +135,7 @@ export async function digTunnel(turnBack: () => string | null): Promise<boolean>
     for (const p of dig) {
       if (isOpenCell(p)) continue;
       if (/nether_brick/.test(nameAt(p))) {
-        await noteEndgame({ netherTunnel: { dug: length } });
+        await noteEndgame({ netherTunnel: { dug: length, whole: false } });
         report("My tunnel has come to the fortress.");
         return true;
       }
@@ -155,12 +157,32 @@ export async function digTunnel(turnBack: () => string | null): Promise<boolean>
     }
     // On into it
     await goTo(new pf.goals.GoalBlock(col.at.x, col.at.y, col.at.z));
-    await noteEndgame({ netherTunnel: { dug: k + 1 } });
+    await noteEndgame({ netherTunnel: { dug: k + 1, whole: false } });
     if (k % LOOK_EVERY === 0) await lookRound();
     for (const item of bot.inventory.items().filter((i) => /^(netherrack|soul_sand|soul_soil|gravel)$/.test(i.name))) await tossStack(item, item.count);
   }
   report("My tunnel to the fortress is finished.");
-  return true;
+  return makeWhole(stretches, length);
+}
+
+/** Along its tunnel once more: any gap in its floor, walls or roof filled. True once there's none left. */
+async function makeWhole(stretches: Stretch[], length: number): Promise<boolean> {
+  const { placeBlockResult } = await import("../../actions/blockPlacing");
+  let gaps = 0;
+  for (let k = 0; k < length; k++) {
+    if (isCommandCancelled() || dimensionNow() !== "the_nether") return false;
+    const col = columnAt(stretches, k)!;
+    const open = cellsOf(col).shell.filter((p) => !solid(p));
+    if (open.length === 0) continue;
+    await goTo(new pf.goals.GoalBlock(col.at.x, col.at.y, col.at.z));
+    for (const p of open) {
+      const b = block();
+      if (b === null || !(await placeBlockResult(b, p.x, p.y, p.z)).ok) gaps++;
+    }
+  }
+  await noteEndgame({ netherTunnel: { dug: length, whole: gaps === 0 } });
+  if (gaps > 0) console.log(`Nether tunnel: ${gaps} gaps in its walls left; next time.`);
+  return gaps === 0;
 }
 
 /** What's round it, written down: bastions (their gilded blackstone) and the biomes it passes. */
@@ -188,7 +210,7 @@ async function lookRound(): Promise<void> {
 export function tunnelDue(): boolean {
   const e = endgame();
   if (!e.netherPortal || !e.netherAxis || !e.fortress || (e.netherBaseVersion ?? 0) < BASE_VERSION || dimensionNow() !== "overworld") return false;
-  return (e.netherTunnel?.dug ?? 0) < total(tunnelTo(e.netherPortal, e.netherAxis, e.fortress));
+  return (e.netherTunnel?.dug ?? 0) < total(tunnelTo(e.netherPortal, e.netherAxis, e.fortress)) || !e.netherTunnel?.whole;
 }
 
 /** A trip of its own to dig on at its tunnel. */
