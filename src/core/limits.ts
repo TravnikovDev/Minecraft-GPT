@@ -64,6 +64,8 @@ export const STOP_COLLECTING = {
   reserves: { iron_ingot: 128, diamond: 64 },
   /** Obsidian it makes from lava (skills/endgame/lavaObsidian), on it and in its chests. */
   obsidian: 10,
+  /** Blaze rods from the fortress's spawner (skills/endgame/blazes), on it and in its chests: 6 for 12 eyes of ender, 1 for a brewing stand, 1 spare. */
+  blazeRods: 8,
   /** In its chests, all kinds of wood together. */
   logs: 256,
   planks: 128,

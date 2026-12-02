@@ -12,6 +12,8 @@ import { bot } from "../../core/body";
 import { storedNear } from "../../actions/storage";
 import { eyesNeeded } from "./geometry";
 import { portalWaits } from "./obsidianTrip";
+import { rodsOwned } from "./blazes";
+import { STOP_COLLECTING } from "../../core/limits";
 import { count, /* dimensionNow, */ endgame, goToDimension, type Endgame } from "./state";
 
 /**
@@ -118,8 +120,20 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     done: () => Boolean(endgame().fortress),
     achieve: async () => (await import("./nether")).findFortress(),
   },
+  // Blaze rods from the fortress's spawner, by its way down (./blazes): a
+  // trip of its own with its diamond sword and golden food to heal by
+  {
+    id: "blaze_rods",
+    title: "blaze rods",
+    tier: 4,
+    dimension: "any",
+    requires: ["fortress"],
+    done: () => rodsOwned() >= STOP_COLLECTING.blazeRods,
+    waits: () => (endgame().netherWay?.open ? null : "my way down to the fortress isn't open yet"),
+    achieve: async () => (await import("./blazes")).blazeTrip(),
+  },
   // Off for now, till what comes before them works well: everything after
-  // the fortress
+  // the blaze rods
   // {
   //   id: "nether",
   //   title: "a trip to the Nether",
@@ -129,15 +143,6 @@ export const ENDGAME_MILESTONES: Milestone[] = [
   //   requires: ["nether_portal", "shield", "diamond_sword", "diamond_chestplate"],
   //   done: () => Boolean(endgame().netherVisited),
   //   achieve: () => goToDimension("the_nether"),
-  // },
-  // {
-  //   id: "blaze_rods",
-  //   title: "blaze rods",
-  //   tier: 4,
-  //   dimension: "any",
-  //   requires: ["fortress"],
-  //   done: () => count("blaze_rod") * 2 + count("blaze_powder") + count("ender_eye") >= eyesWanted(),
-  //   achieve: async () => (await import("./nether")).getBlazeRods(rodsWanted(count("ender_eye"), count("blaze_powder"), eyesWanted())),
   // },
   // {
   //   id: "ender_pearls",
