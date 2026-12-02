@@ -398,6 +398,28 @@ async function intoShaft(q: P3): Promise<boolean> {
   return Math.floor(bot.entity.position.x) === q.x && Math.floor(bot.entity.position.z) === q.z;
 }
 
+/** Down its way to the fortress's bridge (its walkway, then its ladder): true once it's out on the bridge. */
+export async function downToTheFortress(): Promise<boolean> {
+  const plan = endgame().netherWay;
+  if (!plan?.open) return false;
+  const exit = plan.exit as P3;
+  const there = (): boolean => bot.entity.position.distanceTo(v(exit).offset(0.5, 0, 0.5)) < 3;
+  if (there()) return true;
+  const path = plan.path as P3[];
+  const entrance = path[path.length - 1] ?? (plan.start as P3);
+  await goTo(new pf.goals.GoalBlock(entrance.x, entrance.y, entrance.z));
+  if (isCommandCancelled()) return false;
+  try {
+    if (!(await intoShaft({ x: plan.shaft.x, y: plan.shaft.top, z: plan.shaft.z }))) return false;
+    if (!(await slideTo(plan.shaft.bottom))) return false;
+  } finally {
+    setControl("sneak", false);
+    setControl("forward", false);
+  }
+  await goTo(new pf.goals.GoalBlock(exit.x, exit.y, exit.z));
+  return there();
+}
+
 /**
  * Builds on at its way down to the fortress (see planWayDown) till it's
  * open, `turnBack()` says or it's out of blocks or ladders. True once open.

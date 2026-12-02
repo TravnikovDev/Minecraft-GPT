@@ -18,7 +18,7 @@ import { setStepRule } from "../../core/movements";
 import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
-import { storeItems } from "../../actions/storage";
+import { storeItems, storedNear } from "../../actions/storage";
 import { wornArmor } from "../../actions/armor";
 import { CLIMB, fromMyChests, IRON, keepSome, leaveTheRest, myChestsHere, takeGearBack, wearIron } from "../tripGear";
 import { count, dimensionNow, endgame, goToDimension } from "./state";
@@ -48,6 +48,12 @@ const CHESTS = 2;
 const DOORS = 8;
 // For its way down to the fortress (a ladder all down its shaft)
 const LADDERS = 16;
+// Golden food for a fight with blazes: this many golden apples and golden
+// carrots, and no trip with fewer than MIN_APPLES apples (or one and MIN_CARROTS carrots)
+const GOLDEN_APPLES = 4;
+const GOLDEN_CARROTS = 16;
+const MIN_APPLES = 3;
+const MIN_CARROTS = 8;
 // Gold it wears there, so piglins leave it alone: two pieces, the ones that
 // cost it least against iron first (a gold helmet is as good as iron, boots
 // one point worse, a chestplate and leggings one and two worse), those it
@@ -135,12 +141,24 @@ async function leaveReserve(): Promise<void> {
 }
 
 /** True when it should turn back: hurt with nothing to eat, out of food, or out too long. */
-function timeToGoBack(since: number): string | null {
+/** What a trip is for, where packing and turning back differ: `blazes`, a fight by their spawner (its diamond sword, golden food to heal). */
+export type TripFor = { blazes?: boolean };
+
+// Fighting blazes, it heals with golden food: it goes home only this hurt
+// with no golden apple left (or hurt as usual with no golden food at all)
+const BLAZE_BACK_HEALTH = 6;
+const GOLDEN = ["golden_apple", "enchanted_golden_apple", "golden_carrot"];
+
+function timeToGoBack(since: number, trip: TripFor = {}): string | null {
   const food = bot.inventory.items().filter((i) => catalog().isFood(i.name)).reduce((n, i) => n + i.count, 0);
   if (Date.now() - since > NETHER_MS) return "it's time to go home";
   // (what it digs there comes home with it, for building)
   if (bagNearlyFull()) return "my bag is full";
   if (food === 0) return "I'm out of food";
+  if (trip.blazes && count(...GOLDEN) > 0) {
+    if (bot.health <= BLAZE_BACK_HEALTH && count("golden_apple", "enchanted_golden_apple") === 0) return "I'm hurt and out of golden apples";
+    return null;
+  }
   if (bot.health < BACK_HEALTH && bot.food >= 18) return "I'm hurt";
   return null;
 }
@@ -169,7 +187,7 @@ async function dress(wanted: [string, "head" | "torso" | "legs" | "feet"][]): Pr
 }
 
 /** Packed at home for the Nether: two pieces of gold armour and iron, its other gear in its chests. */
-async function packForTheNether(): Promise<ActionResult> {
+async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   const { comeHome } = await import("../choreTurns");
   const home = await comeHome();
   if (!home.ok) return home;
@@ -180,6 +198,21 @@ async function packForTheNether(): Promise<ActionResult> {
   for (const [piece] of GOLD) if (GOLD.filter(([p]) => count(p) > 0).length < GOLD_PIECES && count(piece) === 0) await fromMyChests(piece, 1);
   for (const piece of GOLD_MADE) if (GOLD.filter(([p]) => count(p) > 0).length < GOLD_PIECES && count(piece) === 0) await acquire(piece, 1, liveWorld);
   const gold = GOLD.filter(([p]) => count(p) > 0).slice(0, GOLD_PIECES);
+  // For blazes: its diamond sword, and golden food to heal by (golden carrots made at home from its gold)
+  if (trip.blazes) {
+    if (count("diamond_sword") === 0) await fromMyChests("diamond_sword", 1);
+    // Golden apples (regeneration and extra hearts) from its apples and gold, then golden carrots where it has carrots
+    for (const g of ["golden_apple", "enchanted_golden_apple"]) await fromMyChests(g, 64);
+    if (count("golden_apple") < GOLDEN_APPLES && !isCommandCancelled()) {
+      const made = await acquire("golden_apple", GOLDEN_APPLES, liveWorld);
+      // Its gold still in a furnace: the trip waits for it (no failure)
+      if (!made.ok && made.reason === "smelting" && count("golden_apple", "enchanted_golden_apple") < MIN_APPLES) return made;
+    }
+    if (count("golden_carrot") < GOLDEN_CARROTS) await fromMyChests("golden_carrot", GOLDEN_CARROTS - count("golden_carrot"));
+    if (count("golden_carrot") < GOLDEN_CARROTS && count("carrot") + storedNear("carrot") > 0 && !isCommandCancelled()) await acquire("golden_carrot", GOLDEN_CARROTS, liveWorld);
+    const apples = count("golden_apple", "enchanted_golden_apple");
+    if (apples < MIN_APPLES && !(apples >= 1 && count("golden_carrot") >= MIN_CARROTS)) return fail("missing_items", `I have only ${apples} golden apples and ${count("golden_carrot")} golden carrots to heal by against blazes`);
+  }
   // Never in with less gold than that: piglins go for it
   if (gold.length < GOLD_PIECES) return fail("missing_items", `I have only ${gold.length} of the ${GOLD_PIECES} pieces of gold armour I wear in the Nether`);
   // Iron on the rest, made when it has none (it burned with it once)
@@ -237,6 +270,7 @@ async function packForTheNether(): Promise<ActionResult> {
   const keep = new Map<string, number>([["flint_and_steel", 1], ["shield", 1], ["bow", 1], ["arrow", ARROWS]]);
   for (const pick of bot.inventory.items().filter((i) => c.toolKind(i.name) === "pickaxe" && c.toolTier(i.name) < c.toolTier("diamond_pickaxe")).sort((a, b) => c.toolTier(b.name) - c.toolTier(a.name)).slice(0, PICKAXES)) keep.set(pick.name, (keep.get(pick.name) ?? 0) + 1);
   keep.set("iron_sword", 1);
+  if (trip.blazes) for (const it of ["diamond_sword", ...GOLDEN]) if (count(it) > 0) keep.set(it, count(it));
   keepSome(keep, CLIMB, blocks);
   keepSome(keep, foods(), FOOD);
   keep.set("chest", Math.min(CHESTS, count("chest")));
@@ -267,7 +301,7 @@ async function packForTheNether(): Promise<ActionResult> {
   // opened in between, a piece put on can come off again), put right
   let wrong = await dress(dressFor);
   // Anything good it has on it again by now goes back too
-  const isPrecious = (name: string): boolean => /^(diamond|netherite)/.test(name);
+  const isPrecious = (name: string): boolean => /^(diamond|netherite)/.test(name) && !(trip.blazes && name === "diamond_sword");
   if (bot.inventory.items().some((i) => isPrecious(i.name))) {
     console.log(`Nether: my good gear is on me again after packing (${bot.inventory.items().filter((i) => isPrecious(i.name)).map((i) => i.name).join(", ")}; wearing ${wornArmor().join(", ")}); putting it away once more.`);
     const again = await leaveTheRest(keep);
@@ -288,9 +322,9 @@ async function packForTheNether(): Promise<ActionResult> {
  * done, it goes home): packed at home, through its portal, the safe spot
  * there, then `job` on safe walks, and home again with its gear back.
  */
-export async function netherTrip(job: (turnBack: () => string | null) => Promise<boolean>): Promise<ActionResult> {
+export async function netherTrip(job: (turnBack: () => string | null) => Promise<boolean>, trip: TripFor = {}): Promise<ActionResult> {
   if (dimensionNow() === "overworld") {
-    const packed = await packForTheNether();
+    const packed = await packForTheNether(trip);
     if (!packed.ok) return packed;
     const went = await goToDimension("the_nether");
     if (!went.ok) return went;
@@ -310,7 +344,7 @@ export async function netherTrip(job: (turnBack: () => string | null) => Promise
     await leaveReserve();
     since = Date.now(); // (its time out there starts once its base stands)
     keepSafeInTheNether(true);
-    done = await job(() => (why = timeToGoBack(since)));
+    done = await job(() => (why = timeToGoBack(since, trip)));
   } finally {
     keepSafeInTheNether(false);
     clearInterval(timer);
