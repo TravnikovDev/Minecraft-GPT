@@ -10,6 +10,7 @@
 // on it for good), with a chest, a crafting table and light.
 
 import { Vec3 } from "vec3";
+import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
 import { breathe } from "../../core/chunks";
 import { byACliff } from "../../core/cliffs";
@@ -18,7 +19,7 @@ import { forbiddenAt } from "../../core/forbidden";
 import { nearMonument } from "../../core/monuments";
 import { isProtected, protectCells } from "../../core/movements";
 import { isUpTop } from "../../core/overGround";
-import { knownBlock } from "../../core/primitives";
+import { goTo, knownBlock } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { nearMyHouses } from "../../building/myHouse";
 import { getPlaces } from "../../managers/persistenceManager";
@@ -63,7 +64,7 @@ export function supportsOf(inner: P3, axis: Axis): P3[] {
  * 2 wide and 2 high in the wall in front; a chest, a crafting table and two
  * torches in its corners. Pure.
  */
-export function netherBase(inner: P3, axis: Axis): { room: P3[]; floor: P3[]; shell: P3[]; chest: P3; table: P3; torches: P3[] } {
+export function netherBase(inner: P3, axis: Axis): { room: P3[]; floor: P3[]; shell: P3[]; chests: P3[][]; table: P3; torches: P3[] } {
   const { frame, inside } = portalFrame(inner, axis);
   const portal = new Set([...frame, ...inside].map((c) => `${c.x},${c.y},${c.z}`));
   const notPortal = (c: P3): boolean => !portal.has(`${c.x},${c.y},${c.z}`);
@@ -84,7 +85,10 @@ export function netherBase(inner: P3, axis: Axis): { room: P3[]; floor: P3[]; sh
     room: room.filter(notPortal),
     floor: floor.filter(notPortal),
     shell,
-    chest: cell(inner, axis, -3, -3, 0),
+    // Double chests only, side by side along its back wall, then its front
+    // wall but for in front of its door: the first, then one more each time
+    // they're half full
+    chests: [[-3, -3], [-1, -3], [1, -3], [-2, 3], [2, 3]].map(([i, j]) => [cell(inner, axis, i!, j!, 0), cell(inner, axis, i! + 1, j!, 0)]),
     table: cell(inner, axis, 4, -3, 0),
     torches: [cell(inner, axis, -3, 3, 0), cell(inner, axis, 4, 3, 0)],
   };
@@ -180,9 +184,55 @@ const solidAt = (p: P3): boolean => knownBlock(v(p))?.boundingBox === "block";
 // What its base isn't left of: it burns, blows out or gives way
 const WEAK = /^(netherrack|magma_block|soul_sand|soul_soil|gravel|nether_wart_block|warped_wart_block|crimson_nylium|warped_nylium|nether_gold_ore|nether_quartz_ore|glowstone|shroomlight)$/;
 /** What its base's shell has to be, to be finished: the version that's built now. */
-export const BASE_VERSION = 2;
+export const BASE_VERSION = 3;
 // How many times it goes over what's left (a platform out over a drop grows a block a time)
 const PASSES = 4;
+
+const isChestAt = (p: P3): boolean => knownBlock(v(p))?.name === "chest";
+// A double chest holds this many stacks
+const DOUBLE_SLOTS = 54;
+
+/** How full the double chests that stand are, from what it saw in them (0 to 1); null when it hasn't looked in one yet. */
+async function howFull(pairs: P3[][]): Promise<number | null> {
+  const { loadChests } = await import("../../core/session");
+  const known = loadChests().filter((c) => /nether/.test(c.dimension));
+  let used = 0;
+  for (const pair of pairs) {
+    const seen = known.find((c) => pair.some((p) => p.x === c.x && p.y === c.y && p.z === c.z));
+    if (!seen || seen.contents === null) return null;
+    used += Object.values(seen.contents).reduce((n, k) => n + Math.ceil(k / 64), 0);
+  }
+  return pairs.length === 0 ? 0 : used / (pairs.length * DOUBLE_SLOTS);
+}
+
+/**
+ * Its chests in its base: double chests only. A half one is made whole; with
+ * none standing the first goes in, and another once those are half full.
+ */
+async function doubleChests(pairs: P3[][], gone: () => boolean, place: (p: P3) => Promise<boolean>): Promise<void> {
+  for (const pair of pairs) {
+    if (gone()) return;
+    // (the half it has, made whole)
+    if (pair.some(isChestAt) && !pair.every(isChestAt)) for (const c of pair) if (!isChestAt(c) && count("chest") > 0) await place(c);
+  }
+  const standing = pairs.filter((pair) => pair.every(isChestAt));
+  const next = pairs.find((pair) => !pair.some(isChestAt));
+  if (!next || count("chest") < 2) return;
+  if (standing.length > 0) {
+    let full = await howFull(standing);
+    if (full === null) {
+      const { lookInChest } = await import("../../actions/storage");
+      for (const pair of standing) {
+        const block = bot.blockAt(v(pair[0]!));
+        if (block) await lookInChest(block);
+      }
+      full = await howFull(standing);
+    }
+    if (full === null || full < 0.5) return;
+    console.log(`Nether: my chests here are ${Math.round(full * 100)}% full; another double chest.`);
+  }
+  for (const c of next) if (!gone()) await place(c);
+}
 
 /**
  * Its base round its portal in the Nether, once it's there (netherBase):
@@ -206,7 +256,7 @@ export async function secureNetherSide(): Promise<ActionResult> {
   const biome = String(here?.name || (here?.id !== undefined ? biomes[here.id]?.name : "") || "").replace(/^minecraft:/, "");
   const base = netherBase(inner, axis);
   // (its chest, table and torches stand in the room: they're never dug out)
-  const furniture = new Set([base.chest, base.table, ...base.torches].map((c) => `${c.x},${c.y},${c.z}`));
+  const furniture = new Set([base.table, ...base.torches].map((c) => `${c.x},${c.y},${c.z}`));
   const toDig = base.room.filter((c) => !furniture.has(`${c.x},${c.y},${c.z}`));
   console.log(`Nether: my base round my portal at ${inner} (${biome || "biome unknown"}).`);
   const { placeBlockResult } = await import("../../actions/blockPlacing");
@@ -254,11 +304,24 @@ export async function secureNetherSide(): Promise<ActionResult> {
       console.log("Nether: out of strong blocks for my base; the rest next time.");
       break;
     }
+    // (not from on top of it: off it first, or it stays)
+    const { fallsWith } = await import("../../actions/blockBreaking");
+    if ((await fallsWith(v(p))) > 0) continue;
     const broken = await breakBlockAtResult(p.x, p.y, p.z);
     if (broken.ok) await place(p);
   }
   // A chest, a crafting table and light
-  if (!/chest/.test(knownBlock(v(base.chest))?.name ?? "") && count("chest") > 0) await place(base.chest, "chest");
+  // A chest faces the way it's looked at from: both halves looked at from
+  // the room, toward their wall, so they face the same way and are one
+  const { placeBlockAt } = await import("../../core/primitives");
+  const placeChest = async (c: P3): Promise<boolean> => {
+    const off = axis === "x" ? c.z - inner.z : c.x - inner.x;
+    const look = axis === "x" ? new Vec3(0, 0, Math.sign(off)) : new Vec3(Math.sign(off), 0, 0);
+    const stand = v(c).minus(look);
+    await goTo(new pf.goals.GoalNear(stand.x, stand.y, stand.z, 1));
+    return (await placeBlockAt("chest", v(c), { against: new Vec3(0, -1, 0), look })).ok;
+  };
+  await doubleChests(base.chests, gone, placeChest);
   if (knownBlock(v(base.table))?.name !== "crafting_table" && count("crafting_table") > 0) await place(base.table, "crafting_table");
   for (const t of base.torches) if (!gone() && !/torch/.test(knownBlock(v(t))?.name ?? "") && count("torch") > 0) await place(t, "torch");
   } finally {

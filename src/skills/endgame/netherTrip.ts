@@ -40,6 +40,7 @@ const BASE_BLOCKS = 256;
 const BASE_TORCHES = 4;
 const ARROWS = 64;
 const PICKAXES = 2;
+const CHESTS = 2;
 
 const LAVA = /^(lava|magma_block|fire|soul_fire)$/;
 const isLavaAt = (x: number, y: number, z: number): boolean => LAVA.test(bot.blockAt(new Vec3(x, y, z))?.name ?? "");
@@ -125,16 +126,16 @@ async function packForTheNether(): Promise<ActionResult> {
   if (pickaxes() < PICKAXES) await fromMyChests("iron_pickaxe", PICKAXES - pickaxes());
   for (let n = pickaxes(); n < PICKAXES && !isCommandCancelled(); n++) await acquire("iron_pickaxe", count("iron_pickaxe") + 1, liveWorld);
   if (count("arrow") < ARROWS) await fromMyChests("arrow", ARROWS - count("arrow"));
+  // A double chest's two chests, for its base there (another one when those are half full)
+  if (count("chest") < CHESTS) await fromMyChests("chest", CHESTS - count("chest"));
+  if (count("chest") < CHESTS) await acquire("chest", CHESTS, liveWorld);
   const forBase = (endgame().netherBaseVersion ?? 0) < BASE_VERSION;
   const blocks = forBase ? BASE_BLOCKS : BLOCKS;
   if (count(...CLIMB) < blocks) await fromMyChests("cobblestone", blocks - count(...CLIMB));
   if (count(...CLIMB) < blocks) await fromMyChests("cobbled_deepslate", blocks - count(...CLIMB));
   if (forBase) {
-    for (const item of ["chest", "crafting_table"]) {
-      if (count(item) > 0) continue;
-      await fromMyChests(item, 1);
-      if (count(item) === 0) await acquire(item, 1, liveWorld);
-    }
+    if (count("crafting_table") === 0) await fromMyChests("crafting_table", 1);
+    if (count("crafting_table") === 0) await acquire("crafting_table", 1, liveWorld);
     if (count("torch") < BASE_TORCHES) await fromMyChests("torch", BASE_TORCHES - count("torch"));
   }
   const foods = (): string[] => [...new Set(bot.inventory.items().map((i) => i.name))].filter((n) => catalog().isFood(n));
@@ -153,7 +154,8 @@ async function packForTheNether(): Promise<ActionResult> {
   keep.set("iron_sword", 1);
   keepSome(keep, CLIMB, blocks);
   keepSome(keep, foods(), FOOD);
-  if (forBase) for (const [item, n] of [["chest", 1], ["crafting_table", 1], ["torch", BASE_TORCHES]] as const) keep.set(item, Math.min(n, count(item)));
+  keep.set("chest", Math.min(CHESTS, count("chest")));
+  if (forBase) for (const [item, n] of [["crafting_table", 1], ["torch", BASE_TORCHES]] as const) keep.set(item, Math.min(n, count(item)));
   const left = await leaveTheRest(keep);
   if (!left.ok) return left;
   const precious = bot.inventory.items().find((i) => /^(diamond|netherite)/.test(i.name));
