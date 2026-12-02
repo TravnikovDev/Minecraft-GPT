@@ -18,7 +18,8 @@ import { on } from "../core/events";
 import { keepOutside } from "../core/overGround";
 import { fighting, pathing, takeOverBody } from "../core/plugins";
 import { areReflexesMuted, asReflex, registerReflexStopper, setReflexActive } from "../core/reflexes";
-import { bestMeleeWeapon, getPriorityTargets, isPatrol } from "./combat";
+import { bestMeleeWeapon, getPriorityTargets, isCaptain, isPatrol } from "./combat";
+import { hitTheOwner, ownerAttackers, ownerEntity, watchOwnerAttackers } from "./ownerAttackers";
 import { downOrWet } from "./edges";
 import { canSeePoint, type SightWorld } from "./sight";
 import { isSheltered } from "../core/sheltered";
@@ -74,6 +75,39 @@ const isFast = (e: Entity): boolean => FAST.has(e.name ?? "") || (BABIES.has(e.n
 const STAND_MS = 6_000;
 let standUntil = 0;
 let counted: number | null = null; // the mob last counted as gone
+
+// The owner is defended from whatever attacks them, whatever the bot was
+// doing: what hit them lately within this far of it (gone after this far
+// too), and a hostile mob this close to them, about to hit them
+const DEFEND_RANGE = 24;
+const BY_OWNER = 3;
+
+/** True for a mob it fights for the owner: one that hit them lately, or a hostile one right by them. */
+const forOwner = (e: Entity): boolean => {
+  if (hitTheOwner(e)) return true;
+  const owner = ownerEntity();
+  return owner !== null && e.position.distanceTo(owner.position) <= BY_OWNER;
+};
+
+/** The mob attacking the owner it should fight now, if any (never a flyer, a patrol's captain or one it can't get at). */
+function ownerThreat(): Entity | null {
+  if (bot.health <= RETREAT_HEALTH) return null;
+  const now = Date.now();
+  const owner = ownerEntity();
+  const usable = (e: Entity): boolean => isAlive(e) && !FLYING.has(e.name ?? "") && !isCaptain(e) && canFight(e) && (ignored.get(e.id) ?? 0) < now;
+  const attacker = ownerAttackers(DEFEND_RANGE).find(usable);
+  if (attacker || !owner) return attacker ?? null;
+  return getPriorityTargets(DEFEND_RANGE).find((e) => e.position.distanceTo(owner.position) <= BY_OWNER && usable(e) && !outOfItsWay(e)) ?? null;
+}
+
+/** Fights for the owner when something attacks them; true when it does. */
+function defendOwner(): boolean {
+  const mob = ownerThreat();
+  if (!mob) return false;
+  console.log(`Combat reflex: defending the owner from ${mob.name} ${distanceTo(mob).toFixed(1)} blocks from me.`);
+  engage(mob);
+  return true;
+}
 
 /** One of a patrol this far off is never gone after, only hit back close by (it keeps away: see patrolReflex). */
 const outOfItsWay = (e: Entity): boolean => isPatrol(e) && distanceTo(e) > HIT_BACK_RANGE;
@@ -360,7 +394,8 @@ function tick(): void {
   }
   if (target) {
     // Gone behind a wall or ground (or it's shut in and the mob is outside): let it be
-    const over = !isAlive(target) ? "gone" : outOfItsWay(target) ? "left alone, further off" : distanceTo(target) > GIVE_UP_RANGE ? "far off" : downOrWet(target) ? "down there, in the water or in a cave" : !canFight(target) ? "out of sight" : null;
+    const mine = forOwner(target);
+    const over = !isAlive(target) ? "gone" : outOfItsWay(target) && !mine ? "left alone, further off" : distanceTo(target) > (mine ? DEFEND_RANGE : GIVE_UP_RANGE) ? "far off" : downOrWet(target) ? "down there, in the water or in a cave" : !canFight(target) ? "out of sight" : null;
     if (Date.now() - startedAt > MAX_FIGHT_MS) {
       ignored.set(target.id, Date.now() + IGNORE_MS);
       finish(`gave up on ${target.name} (couldn't finish it)`);
@@ -386,6 +421,7 @@ function tick(): void {
       engage(next);
       return;
     }
+    if (!areReflexesMuted() && defendOwner()) return;
     // It may be back in a moment: ready where it stands, not after it
     if (over !== "gone" && !isSheltered() && !isPatrol(target)) {
       lostAt ??= Date.now();
@@ -401,6 +437,7 @@ function tick(): void {
   if (areReflexesMuted()) return; // the owner said stop: leave nearby mobs alone
   const mob = pickTarget(isNight() ? NIGHT_RANGE : MELEE_RANGE);
   if (mob) engage(mob);
+  else defendOwner();
 }
 
 /**
@@ -426,6 +463,7 @@ export function registerCombatReflex(): void {
   keepOutside("running", false);
   hitBy.clear();
   standUntil = 0;
+  watchOwnerAttackers();
   // (mineflayer-pvp's event, not in mineflayer's event types)
   bot.on("attackedTarget" as never, (() => void fought.swings++) as never);
   bot.on("death", () =>
