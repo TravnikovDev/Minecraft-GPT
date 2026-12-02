@@ -41,6 +41,7 @@ const TORCHES = 16;
 const ARROWS = 64;
 const PICKAXES = 2;
 const CHESTS = 2;
+const DOORS = 8;
 
 const LAVA = /^(lava|magma_block|fire|soul_fire)$/;
 const isLavaAt = (x: number, y: number, z: number): boolean => LAVA.test(bot.blockAt(new Vec3(x, y, z))?.name ?? "");
@@ -139,6 +140,9 @@ async function packForTheNether(): Promise<ActionResult> {
     if (count("crafting_table") === 0) await acquire("crafting_table", 1, liveWorld);
   }
   if (count("torch") < TORCHES) await fromMyChests("torch", TORCHES - count("torch"));
+  // Its base's doors: a double door in each of its four ways out
+  const doors = (): number => bot.inventory.items().filter((i) => /_door$/.test(i.name) && !/iron/.test(i.name)).reduce((n, i) => n + i.count, 0);
+  if (forBase && doors() < DOORS) await acquire("oak_door", DOORS, liveWorld);
   const foods = (): string[] => [...new Set(bot.inventory.items().map((i) => i.name))].filter((n) => catalog().isFood(n));
   const meals = (): number => foods().reduce((n, f) => n + count(f), 0);
   for (const kind of ["bread", "cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "baked_potato"]) if (meals() < FOOD && !isCommandCancelled()) await fromMyChests(kind, FOOD - meals());
@@ -158,6 +162,7 @@ async function packForTheNether(): Promise<ActionResult> {
   keep.set("chest", Math.min(CHESTS, count("chest")));
   keep.set("torch", Math.min(TORCHES, count("torch")));
   if (forBase) keep.set("crafting_table", Math.min(1, count("crafting_table")));
+  for (const door of bot.inventory.items().filter((i) => /_door$/.test(i.name) && !/iron/.test(i.name))) keep.set(door.name, (keep.get(door.name) ?? 0) + door.count);
   const left = await leaveTheRest(keep);
   if (!left.ok) return left;
   const precious = bot.inventory.items().find((i) => /^(diamond|netherite)/.test(i.name));
