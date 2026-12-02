@@ -28,8 +28,8 @@ export type Endgame = {
   netherTunnel?: { dug: number; whole?: boolean };
   /** Its sleeve from that tunnel's end into the fortress (worked out once), and its tunnel out looking for a fortress. */
   netherSleeve?: { stretches: unknown[]; dug: number; whole?: boolean; open?: boolean; opening?: P3[] };
-  /** Its way down from its tunnel to the fortress's bridge: a walkway, then a shaft with a ladder; `done` walkway blocks and `levels` of the shaft made. */
-  netherWay?: { start: P3; path: P3[]; shaft: { x: number; z: number; top: number; bottom: number }; exit: P3; done: number; levels: number; open?: boolean };
+  /** Its way down from its tunnel to the fortress's bridge: a walkway, then a shaft with a ladder; `done` walkway blocks and `levels` of the shaft made; `wide` once its straight part is as wide as the tunnel, `signed` once its "Fortress" sign is up. */
+  netherWay?: { start: P3; path: P3[]; shaft: { x: number; z: number; top: number; bottom: number }; exit: P3; done: number; levels: number; open?: boolean; wide?: boolean; signed?: boolean };
   netherExplore?: { dug: number; whole?: boolean };
   /** What its tunnels passed: the Nether's biomes, and a bastion. */
   netherBiomes?: string[];
