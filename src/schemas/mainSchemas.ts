@@ -93,6 +93,8 @@ export const MemorySchema = z.object({
       tries: z.number().optional(),
       // Under ground, with no way to just walk out
       under: z.boolean().optional(),
+      // Died in lava: what it dropped burned
+      burned: z.boolean().optional(),
       // What it had on it, bag and worn
       items: z.record(z.string(), z.number()).optional(),
     })

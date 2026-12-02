@@ -79,6 +79,9 @@ const isOpenCell = (p: P3): boolean => knownBlock(v(p))?.boundingBox === "empty"
 const block = (): string | null => STRONG.find((n) => count(n) > 0) ?? null;
 const blocksLeft = (): number => STRONG.reduce((n, b) => n + count(b), 0);
 
+// Going on with a tunnel, the columns this far back are made whole first
+const FILL_BACK = 12;
+
 /** What a column is: the cells dug (2 wide, 3 high; a stair 4, to step down into the next), and its floor, walls and roof. */
 function cellsOf(c: { at: P3; side: P3; dir?: P3; stair?: boolean }): { dig: P3[]; shell: P3[] } {
   const dig: P3[] = [];
@@ -134,7 +137,14 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
   };
   // To where it got to, through what it has dug
   const start = columnAt(stretches, Math.max(0, k - 1));
-  if (k > 0 && start) await goTo(new pf.goals.GoalBlock(start.at.x, start.at.y, start.at.z));
+  if (k > 0 && start) {
+    // What's open behind where it got to first: steps dug over open air
+    // without their floor can't be walked down
+    const gaps = await fillShells(stretches, Math.max(0, k - FILL_BACK), k);
+    if (gaps === null) return null;
+    if (gaps > 0) console.log(`Nether tunnel: ${gaps} gaps behind where I got to; going on.`);
+    await goTo(new pf.goals.GoalBlock(start.at.x, start.at.y, start.at.z));
+  }
   report(k === 0 ? `I'm starting my ${TITLE[which]}.` : `On with my ${TITLE[which]} (${k} of ${length} blocks dug).`);
   for (; k < length; k++) {
     if (isCommandCancelled() || dimensionNow() !== "the_nether") return null;
@@ -187,22 +197,34 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
 
 /** Along one of its tunnels once more: any gap in its floor, walls or roof filled. True once there's none left. */
 async function makeWhole(which: Which, stretches: Stretch[], length: number): Promise<boolean> {
+  const gaps = await fillShells(stretches, 0, length);
+  if (gaps === null) return false;
+  await keep(which, { dug: length, whole: gaps === 0 });
+  if (gaps > 0) console.log(`Nether tunnel: ${gaps} gaps in its walls left; next time.`);
+  return gaps === 0;
+}
+
+/**
+ * The open floor, walls and roof of columns `from` to `to` - 1 filled, each
+ * from the column before it (a step over open air has nothing to stand on
+ * till it's done). How many it couldn't fill; null when stopped.
+ */
+async function fillShells(stretches: Stretch[], from: number, to: number): Promise<number | null> {
   const { placeBlockResult } = await import("../../actions/blockPlacing");
   let gaps = 0;
-  for (let k = 0; k < length; k++) {
-    if (isCommandCancelled() || dimensionNow() !== "the_nether") return false;
+  for (let k = from; k < to; k++) {
+    if (isCommandCancelled() || dimensionNow() !== "the_nether") return null;
     const col = columnAt(stretches, k)!;
     const open = cellsOf(col).shell.filter((p) => !solid(p));
     if (open.length === 0) continue;
-    await goTo(new pf.goals.GoalBlock(col.at.x, col.at.y, col.at.z));
+    const stand = columnAt(stretches, Math.max(0, k - 1))!.at;
+    await goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z));
     for (const p of open) {
       const b = block();
       if (b === null || !(await placeBlockResult(b, p.x, p.y, p.z)).ok) gaps++;
     }
   }
-  await keep(which, { dug: length, whole: gaps === 0 });
-  if (gaps > 0) console.log(`Nether tunnel: ${gaps} gaps in its walls left; next time.`);
-  return gaps === 0;
+  return gaps;
 }
 
 /** Its tunnel to the fortress, then the sleeve into it; true once the way in is open. */
