@@ -143,6 +143,26 @@ function timeToGoBack(since: number): string | null {
   return null;
 }
 
+// Where each piece is worn, in its inventory's slots
+const ARMOUR_SLOT: Record<"head" | "torso" | "legs" | "feet", number> = { head: 5, torso: 6, legs: 7, feet: 8 };
+const DRESS_TRIES = 3;
+// The server's word on its last moves comes in this long after
+const DRESS_WAIT_MS = 600;
+const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** Puts on what's in `wanted` where it isn't worn yet, looking again each time; what's still not on. */
+async function dress(wanted: [string, "head" | "torso" | "legs" | "feet"][]): Promise<string[]> {
+  const off = (): [string, "head" | "torso" | "legs" | "feet"][] => wanted.filter(([piece, slot]) => bot.inventory.slots[ARMOUR_SLOT[slot]]?.name !== piece);
+  for (let round = 0; round < DRESS_TRIES && !isCommandCancelled(); round++) {
+    await pause(DRESS_WAIT_MS);
+    const wrong = off();
+    if (wrong.length === 0) return [];
+    for (const [piece, slot] of wrong) if (count(piece) > 0) await equipItem(piece, slot);
+  }
+  await pause(DRESS_WAIT_MS);
+  return off().map(([piece]) => piece);
+}
+
 /** Packed at home for the Nether: two pieces of gold armour and iron, its other gear in its chests. */
 async function packForTheNether(): Promise<ActionResult> {
   const { comeHome } = await import("../choreTurns");
@@ -164,6 +184,8 @@ async function packForTheNether(): Promise<ActionResult> {
     await fromMyChests(piece, 1);
     if (count(piece) === 0 && !isCommandCancelled()) await acquire(piece, 1, liveWorld);
   }
+  // What it's to wear there, slot by slot: never put away while it packs
+  const dressFor: [string, "head" | "torso" | "legs" | "feet"][] = [...gold, ...IRON.filter(([piece, slot]) => !goldSlots.includes(slot) && count(piece) > 0).map(([piece, slot]) => [piece, slot] as [string, "head" | "torso" | "legs" | "feet"])];
   for (const item of ["iron_sword", "flint_and_steel"]) {
     if (count(item) > 0) continue;
     await fromMyChests(item, 1);
@@ -207,9 +229,10 @@ async function packForTheNether(): Promise<ActionResult> {
   keep.set("torch", Math.min(TORCHES, count("torch")));
   if (forBase) keep.set("crafting_table", Math.min(1, count("crafting_table")));
   for (const door of bot.inventory.items().filter((i) => /_door$/.test(i.name) && !/iron/.test(i.name))) keep.set(door.name, (keep.get(door.name) ?? 0) + door.count);
+  for (const [piece] of dressFor) keep.set(piece, 1);
   // What it doesn't take is put away first: with a full bag the armour it
   // wears now can't come off for the iron
-  const first = await leaveTheRest(new Map([...keep, ...IRON.map(([piece]) => [piece, 1] as [string, number]), ...gold.map(([piece]) => [piece, 1] as [string, number])]));
+  const first = await leaveTheRest(keep);
   if (!first.ok) return first;
   // Its armour: iron, and its gold where that goes
   const worn = await wearIron(IRON.filter(([piece, slot]) => !goldSlots.includes(slot) && (count(piece) > 0 || piece !== "iron_helmet")).map(([piece]) => piece));
@@ -224,15 +247,22 @@ async function packForTheNether(): Promise<ActionResult> {
   // Its blocks once more: taken out with a full bag, they may be short
   if (count(...CLIMB) < blocks) await fromMyChests("cobblestone", blocks - count(...CLIMB));
   if (count(...CLIMB) < blocks) await fromMyChests("cobbled_deepslate", blocks - count(...CLIMB));
-  // Anything good it has on it again by now (the walk for blocks went past its chests) goes back too
+  // What it wears, by the server's word once it has caught up (with chests
+  // opened in between, a piece put on can come off again), put right
+  let wrong = await dress(dressFor);
+  // Anything good it has on it again by now goes back too
   const isPrecious = (name: string): boolean => /^(diamond|netherite)/.test(name);
   if (bot.inventory.items().some((i) => isPrecious(i.name))) {
     console.log(`Nether: my good gear is on me again after packing (${bot.inventory.items().filter((i) => isPrecious(i.name)).map((i) => i.name).join(", ")}; wearing ${wornArmor().join(", ")}); putting it away once more.`);
     const again = await leaveTheRest(keep);
     if (!again.ok) return again;
+    wrong = await dress(dressFor);
   }
   const precious = bot.inventory.items().find((i) => isPrecious(i.name));
   if (precious) return fail("full", `there's no room in my chests for my ${precious.name.replace(/_/g, " ")}`);
+  const goldOn = gold.filter(([piece, slot]) => bot.inventory.slots[ARMOUR_SLOT[slot]]?.name === piece).length;
+  if (goldOn < GOLD_PIECES) return fail("missing_items", `my gold armour won't stay on (wearing ${wornArmor().join(", ") || "nothing"})`);
+  if (wrong.length > 0) console.log(`Nether: not wearing my ${wrong.join(", ")} as planned (wearing ${wornArmor().join(", ")}).`);
   console.log(`Nether: packed ${bot.inventory.items().map((i) => `${i.count} ${i.name}`).join(", ")}.`);
   return ok();
 }
