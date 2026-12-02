@@ -72,6 +72,11 @@ export async function execute(): Promise<void> {
   }
   const p = death.position;
   const where = `${Math.floor(p.x)}, ${Math.floor(p.y)}, ${Math.floor(p.z)}`;
+  if (death.burned) {
+    tellOwner(`I died in lava at ${where}: everything I had there burned, so there's nothing to go back for.`);
+    clearLastDeath();
+    return;
+  }
   if (byMonument(death)) {
     tellOwner(`My things are at ${where}, by an ocean monument: I don't go near its guardians.`);
     return;

@@ -29,6 +29,8 @@ export interface DeathRecord {
   tries?: number;
   /** Under ground with no way to just walk out; undefined: not known (a death from before this was kept). */
   under?: boolean;
+  /** Died in lava: what it dropped burned at once, there's nothing to go back for. */
+  burned?: boolean;
 }
 
 let lastDeath: DeathRecord | null = null;
@@ -51,12 +53,23 @@ function sameWorld(): void {
 }
 let recoveryPending = false;
 
+/** True when the bot is in lava (feet or head). */
+function inLava(): boolean {
+  const pos = bot.entity?.position;
+  if (!pos) return false;
+  if ((bot.entity as { isInLava?: boolean }).isInLava) return true;
+  return [0, 1].some((up) => bot.blockAt(pos.offset(0, up, 0))?.name === "lava");
+}
+
 /** Called on the 'death' event: remember where and when. */
 export function recordDeath(): void {
   const pos = bot.entity?.position;
   if (!pos) return;
   sameWorld();
-  const items = itemsAtDeath();
+  const had = itemsAtDeath();
+  // In lava what it drops burns: nothing of it is left to get
+  const burned = inLava();
+  const items = burned ? {} : had;
   const before = getLastDeath();
   newest = {
     position: pos.clone(),
@@ -65,6 +78,7 @@ export function recordDeath(): void {
     itemCount: Object.values(items).reduce((n, k) => n + k, 0),
     items,
     under: shutUnderground(pos),
+    ...(burned ? { burned: true } : {}),
   };
   // An earlier death's things not got back yet, and worth more: still those
   // it goes for (till it has died too often on the way: then this one's)
@@ -74,14 +88,14 @@ export function recordDeath(): void {
   readyAfter = 0;
   loadedFromSession = true;
   void saveDeath(savedOf(lastDeath));
-  void logDeath({ x: pos.x, y: pos.y, z: pos.z, dimension: newest.dimension, at: newest.at, items });
+  void logDeath({ x: pos.x, y: pos.y, z: pos.z, dimension: newest.dimension, at: newest.at, items: had });
   void noteItemsDropped();
-  console.log(`Recorded death at ${pos.floored()} with ${newest.itemCount} items${keeps ? `; what I dropped at ${before.position.floored()} is worth more, so that's still what I go for` : ""}.`);
+  console.log(`Recorded death at ${pos.floored()} with ${newest.itemCount} items${burned ? " (in lava: everything I had burned)" : ""}${keeps ? `; what I dropped at ${before.position.floored()} is worth more, so that's still what I go for` : ""}.`);
 }
 
 const savedOf = (d: DeathRecord): NonNullable<ReturnType<typeof loadDeath>> => ({
   x: d.position.x, y: d.position.y, z: d.position.z, dimension: d.dimension, at: d.at, itemCount: d.itemCount,
-  ...(d.items ? { items: d.items } : {}), ...(d.under !== undefined ? { under: d.under } : {}), ...(d.tries ? { tries: d.tries } : {}),
+  ...(d.items ? { items: d.items } : {}), ...(d.under !== undefined ? { under: d.under } : {}), ...(d.tries ? { tries: d.tries } : {}), ...(d.burned ? { burned: true } : {}),
 });
 
 // Died this often going back for the same things: no more by itself (an order still goes)
@@ -114,7 +128,7 @@ export const waitsToBeReady = (): boolean => Date.now() < readyAfter;
  * it's safe: up in the open, and not where it died shortly before.
  */
 export function worthGoingBack(death: DeathRecord): boolean {
-  if ((death.tries ?? 0) >= MOST_TRIES || byMonument(death)) return false;
+  if ((death.tries ?? 0) >= MOST_TRIES || byMonument(death) || death.burned) return false;
   if (lootWorth(death.items) >= VALUABLE) return true;
   const p = death.position;
   const home = shelter();
@@ -155,6 +169,7 @@ export function getLastDeath(): DeathRecord | null {
         tries: saved.tries,
         items: saved.items,
         under: saved.under,
+        ...(saved.burned ? { burned: true } : {}),
       };
     }
   }
