@@ -64,7 +64,7 @@ export function supportsOf(inner: P3, axis: Axis): P3[] {
  * 2 wide and 2 high in the wall in front; a chest, a crafting table and two
  * torches in its corners. Pure.
  */
-export function netherBase(inner: P3, axis: Axis): { room: P3[]; floor: P3[]; shell: P3[]; chests: P3[][]; table: P3; torches: P3[] } {
+export function netherBase(inner: P3, axis: Axis): { room: P3[]; floor: P3[]; shell: P3[]; chests: P3[][]; table: P3; torches: P3[]; doors: { at: P3; out: P3 }[] } {
   const { frame, inside } = portalFrame(inner, axis);
   const portal = new Set([...frame, ...inside].map((c) => `${c.x},${c.y},${c.z}`));
   const notPortal = (c: P3): boolean => !portal.has(`${c.x},${c.y},${c.z}`);
@@ -78,21 +78,32 @@ export function netherBase(inner: P3, axis: Axis): { room: P3[]; floor: P3[]; sh
       shell.push(cell(inner, axis, i, j, 4));
       for (let dy = 0; dy <= 3; dy++) {
         if (!wall) room.push(cell(inner, axis, i, j, dy));
-        else if (!(j === 4 && (i === 0 || i === 1) && dy <= 1)) shell.push(cell(inner, axis, i, j, dy));
+        else if (!(dy <= 1 && doorAt(i, j))) shell.push(cell(inner, axis, i, j, dy));
       }
     }
+  // Its four ways out, a double door in the middle of each wall
+  const outOf = (i: number, j: number): P3 => {
+    const d = cell({ x: 0, y: 0, z: 0 }, axis, i === -4 ? -1 : i === 5 ? 1 : 0, j === -4 ? -1 : j === 4 ? 1 : 0, 0);
+    return d;
+  };
+  const doors: { at: P3; out: P3 }[] = DOOR_CELLS.map(([i, j]) => ({ at: cell(inner, axis, i, j, 0), out: outOf(i, j) }));
   return {
     room: room.filter(notPortal),
     floor: floor.filter(notPortal),
     shell,
-    // Double chests only, side by side along its back wall, then its front
-    // wall but for in front of its door: the first, then one more each time
-    // they're half full
-    chests: [[-3, -3], [-1, -3], [1, -3], [-2, 3], [2, 3]].map(([i, j]) => [cell(inner, axis, i!, j!, 0), cell(inner, axis, i! + 1, j!, 0)]),
+    // Double chests only, in its corners along its back and front walls,
+    // never in front of a door: the first, then one more each time they're
+    // half full
+    chests: [[-3, -3], [2, -3], [2, 3], [-3, 3]].map(([i, j]) => [cell(inner, axis, i!, j!, 0), cell(inner, axis, i! + 1, j!, 0)]),
     table: cell(inner, axis, 4, -3, 0),
     torches: [cell(inner, axis, -3, 3, 0), cell(inner, axis, 4, 3, 0)],
+    doors,
   };
 }
+
+// Its doors' cells (2 wide, in the middle of each wall), as (along the portal, across it)
+const DOOR_CELLS: [number, number][] = [[0, 4], [1, 4], [0, -4], [1, -4], [-4, 0], [-4, 1], [5, 0], [5, 1]];
+const doorAt = (i: number, j: number): boolean => DOOR_CELLS.some(([a, b]) => a === i && b === j);
 
 const isOpen = (p: P3): boolean => {
   const b = knownBlock(v(p));
@@ -179,18 +190,20 @@ export function buildingBlock(biome: string): string | null {
 }
 
 // What it leaves where it stands in its room: its portal's corners, and what an iron pickaxe can't dig
-const UNDUG = /^(obsidian|crying_obsidian|ancient_debris|bedrock|respawn_anchor|chest|crafting_table)$/;
+const UNDUG = /^(obsidian|crying_obsidian|ancient_debris|bedrock|respawn_anchor|chest|crafting_table|.*_door)$/;
 const solidAt = (p: P3): boolean => knownBlock(v(p))?.boundingBox === "block";
 // What its base isn't left of: it burns, blows out or gives way
 const WEAK = /^(netherrack|magma_block|soul_sand|soul_soil|gravel|nether_wart_block|warped_wart_block|crimson_nylium|warped_nylium|nether_gold_ore|nether_quartz_ore|glowstone|shroomlight)$/;
 /** What its base's shell has to be, to be finished: the version that's built now. */
-export const BASE_VERSION = 3;
+export const BASE_VERSION = 4;
 // How many times it goes over what's left (a platform out over a drop grows a block a time)
 const PASSES = 4;
 
 const isChestAt = (p: P3): boolean => knownBlock(v(p))?.name === "chest";
 // A double chest holds this many stacks
 const DOUBLE_SLOTS = 54;
+// How many times a pair of chests is placed again to make it one
+const JOIN_TRIES = 3;
 
 /** How full the double chests that stand are, from what it saw in them (0 to 1); null when it hasn't looked in one yet. */
 async function howFull(pairs: P3[][]): Promise<number | null> {
@@ -344,6 +357,31 @@ export async function secureNetherSide(): Promise<ActionResult> {
     }
   }
   await doubleChests(base.chests, gone, placeChest);
+  // Two chests side by side are only one when the game makes them one: if
+  // they're still two, both out and in again, a few times at most
+  const kind = (c: P3): string => String(knownBlock(v(c))?.getProperties()["type"] ?? "");
+  for (const pair of base.chests) {
+    for (let go = 0; go < JOIN_TRIES && !gone() && pair.every(isChestAt) && pair.some((c) => kind(c) === "single"); go++) {
+      console.log(`Nether: the chests at ${v(pair[0]!)} aren't one double chest; placing them again.`);
+      for (const c of pair) await breakBlockAtResult(c.x, c.y, c.z);
+      await pickupNearbyItems(bot, 4);
+      for (const c of pair) await placeChest(c);
+    }
+    if (pair.every(isChestAt) && pair.every((c) => kind(c) !== "single")) continue;
+    if (pair.every(isChestAt)) console.log(`Nether: the chests at ${v(pair[0]!)} are still two after ${JOIN_TRIES} tries.`);
+  }
+  // Its doors, a wooden double door in each way out
+  for (const d of base.doors) {
+    if (gone()) break;
+    const here = knownBlock(v(d.at));
+    if (/_door$/.test(here?.name ?? "")) continue;
+    const door = bot.inventory.items().find((i) => /_door$/.test(i.name) && !/iron/.test(i.name));
+    if (!door) break;
+    if (here && here.boundingBox === "block") await breakBlockAtResult(d.at.x, d.at.y, d.at.z);
+    const inside = v(d.at).minus(v(d.out));
+    await goTo(new pf.goals.GoalNear(inside.x, inside.y, inside.z, 1));
+    await placeBlockAt(door.name, v(d.at), { against: new Vec3(0, -1, 0), look: v(d.out) });
+  }
   if (knownBlock(v(base.table))?.name !== "crafting_table" && count("crafting_table") > 0) await place(base.table, "crafting_table");
   for (const t of base.torches) if (!gone() && !/torch/.test(knownBlock(v(t))?.name ?? "") && count("torch") > 0) await place(t, "torch");
   } finally {
@@ -352,7 +390,7 @@ export async function secureNetherSide(): Promise<ActionResult> {
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (dimensionNow() !== "the_nether") return fail("interrupted", "I left the Nether in the middle of it");
   protectPortals();
-  const missing = [...base.floor, ...base.shell].filter((p) => !solidAt(p) || WEAK.test(knownBlock(v(p))?.name ?? "")).length + toDig.filter((p) => !isOpen(p) && !UNDUG.test(knownBlock(v(p))?.name ?? "")).length;
+  const missing = [...base.floor, ...base.shell].filter((p) => !solidAt(p) || WEAK.test(knownBlock(v(p))?.name ?? "")).length + base.doors.filter((d) => !/_door$/.test(knownBlock(v(d.at))?.name ?? "")).length + toDig.filter((p) => !isOpen(p) && !UNDUG.test(knownBlock(v(p))?.name ?? "")).length;
   if (missing > 0) return fail("missing_items", `${missing} blocks of my base round my portal aren't done yet`);
   await noteEndgame({ netherBase: true, netherBaseVersion: BASE_VERSION });
   console.log(`Nether: my base round my portal at ${inner} stands.`);
