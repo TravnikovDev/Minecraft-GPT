@@ -106,8 +106,20 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     waits: () => portalWaits(),
     achieve: async () => (await import("./portal")).buildNetherPortal(),
   },
-  // Off for now, till what comes before them works well: its own trips into
-  // the Nether and all after them
+  // A Nether fortress, on a trip of its own (./netherTrip): iron armour and a
+  // gold helmet, its diamond gear left at home, within NETHER_LEASH of its
+  // portal, back when hurt, out of food or after a while
+  {
+    id: "fortress",
+    title: "a Nether fortress",
+    tier: 4,
+    dimension: "any",
+    requires: ["nether_portal", "shield"],
+    done: () => Boolean(endgame().fortress),
+    achieve: async () => (await import("./nether")).findFortress(),
+  },
+  // Off for now, till what comes before them works well: everything after
+  // the fortress
   // {
   //   id: "nether",
   //   title: "a trip to the Nether",
@@ -117,15 +129,6 @@ export const ENDGAME_MILESTONES: Milestone[] = [
   //   requires: ["nether_portal", "shield", "diamond_sword", "diamond_chestplate"],
   //   done: () => Boolean(endgame().netherVisited),
   //   achieve: () => goToDimension("the_nether"),
-  // },
-  // {
-  //   id: "fortress",
-  //   title: "a Nether fortress",
-  //   tier: 4,
-  //   dimension: "any",
-  //   requires: ["nether"],
-  //   done: () => Boolean(endgame().fortress),
-  //   achieve: async () => (await import("./nether")).findFortress(),
   // },
   // {
   //   id: "blaze_rods",
