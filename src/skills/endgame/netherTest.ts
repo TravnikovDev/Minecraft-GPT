@@ -1,0 +1,59 @@
+// Path: src/skills/endgame/netherTest.ts
+// Its first time through its portal: once, on its own, with its gear left
+// at home (what's lost in the Nether is gone): in, the safe spot round its
+// portal there, and straight back; then its gear on again.
+
+import { bot } from "../../core/body";
+import { catalog } from "../../core/catalog";
+import { isCommandCancelled } from "../../core/commandContext";
+import { report } from "../../core/narrator";
+import { unequipSlot, type EquipSlot } from "../../core/primitives";
+import { describeFailure, fail, ok, type ActionResult } from "../../core/result";
+import { CLIMB, fromMyChests, keepSome, leaveTheRest, takeGearBack } from "../tripGear";
+import { count, dimensionNow, endgame, goToDimension, noteEndgame } from "./state";
+
+// Blocks it takes for the safe spot (its floor and walls take up to about 80)
+const BLOCKS = 96;
+// Food it takes along
+const FOOD = 16;
+const ARMOUR: EquipSlot[] = ["head", "torso", "legs", "feet"];
+
+/** True while its first trip through its portal is still to be made. */
+export const netherTestDue = (): boolean => Boolean(endgame().overworldPortal) && !endgame().netherTested && dimensionNow() === "overworld";
+
+/** In without its gear, the safe spot there, and back: once. */
+export async function netherTestTrip(): Promise<ActionResult> {
+  // (once, even when it's cut short)
+  await noteEndgame({ netherTested: Date.now() });
+  report("I'm trying my Nether portal: in without my gear, a safe spot round my portal there, and straight back.");
+  const { comeHome } = await import("../choreTurns");
+  const home = await comeHome();
+  if (!home.ok) return home;
+  // What it takes: flint and steel (to light the way home again), blocks and some food
+  if (count("flint_and_steel") === 0) await fromMyChests("flint_and_steel", 1);
+  if (count(...CLIMB) < BLOCKS) await fromMyChests("cobblestone", BLOCKS - count(...CLIMB));
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  for (const slot of ARMOUR) await unequipSlot(slot);
+  const keep = new Map<string, number>([["flint_and_steel", 1]]);
+  keepSome(keep, CLIMB, BLOCKS);
+  keepSome(keep, [...new Set(bot.inventory.items().map((i) => i.name))].filter((n) => catalog().isFood(n)), FOOD);
+  const left = await leaveTheRest(keep);
+  if (!left.ok) return left;
+  console.log(`Nether test: taking ${bot.inventory.items().map((i) => `${i.count} ${i.name}`).join(", ")}.`);
+  const went = await goToDimension("the_nether");
+  let safe: ActionResult | null = null;
+  if (went.ok) safe = await (await import("./portalSite")).secureNetherSide();
+  const back = dimensionNow() === "the_nether" ? await goToDimension("overworld") : ok();
+  const gear = dimensionNow() === "overworld" ? await takeGearBack() : false;
+  const { wearBestArmor } = await import("../../actions/armor");
+  if (gear) await wearBestArmor();
+  report(
+    !went.ok
+      ? `My portal didn't take me to the Nether: ${describeFailure(went)}.`
+      : back.ok
+        ? `I've been to the Nether and back. ${safe?.ok ? "My portal there has a floor and walls round it now." : `The safe spot there isn't finished: ${safe ? describeFailure(safe) : "no time"}.`}${gear ? "" : " My gear is still in my chests."}`
+        : `I'm still in the Nether: ${describeFailure(back)}.`
+  );
+  if (!went.ok) return went;
+  return back;
+}
