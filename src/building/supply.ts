@@ -148,12 +148,13 @@ export function useDepot(chests: P3[]): void {
 const elsewhere = (c: KnownChest): boolean => !depot.some((p) => isChestAt(c, { ...p, dimension: c.dimension })) && !isDeep(c);
 
 /** Takes up to `n` more of an item out of its chests, from one after another; `within`: how far off they may be. `toDepot`: not out of its store. */
-export async function fromChests(item: string, n: number, within: number, toDepot = false): Promise<number> {
+export async function fromChests(item: string, n: number, within: number, toDepot = false, notDeep = false): Promise<number> {
   const had = carried(item);
+  const which = (c: KnownChest): boolean => (!toDepot || elsewhere(c)) && (!notDeep || !isDeep(c));
   for (let tries = 0; tries < 8 && carried(item) < had + n && !isCommandCancelled(); tries++) {
-    if (storedNear(item, within, toDepot ? elsewhere : undefined) <= 0) break;
+    if (storedNear(item, within, which) <= 0) break;
     const before = carried(item);
-    const took = await takeItems([{ name: item, count: had + n - before }], true, undefined, within, false, toDepot ? loadChests().filter((c) => !elsewhere(c)).map((c) => new Vec3(c.x, c.y, c.z)) : []);
+    const took = await takeItems([{ name: item, count: had + n - before }], true, undefined, within, false, toDepot || notDeep ? loadChests().filter((c) => !which(c)).map((c) => new Vec3(c.x, c.y, c.z)) : []);
     if (!took || took.full || (carried(item) <= before && took.taken.size === 0)) break;
   }
   return carried(item) - had;
@@ -172,8 +173,9 @@ export function useLandOf(site: P3 | null): void {
 async function gather(item: string, n: number): Promise<string | null> {
   const had = carried(item);
   const short = (): number => n - (carried(item) - had);
-  // Deep in its mine there may be more of it
-  if (storedNear(item) > 0) await fromChests(item, n, Infinity);
+  // Its chests near home first, never the deep ones in its mine: the walk
+  // down to those went through the caves beside it (falls, creepers)
+  if (storedNear(item, HOME_CHESTS, (c) => !isDeep(c)) > 0) await fromChests(item, n, HOME_CHESTS, false, true);
   if (short() <= 0 || isCommandCancelled()) return null;
   if (catalog().isLog(item)) {
     const { gatherWood } = await import("../actions/gatherWood");
