@@ -54,6 +54,8 @@ const GOLDEN_APPLES = 4;
 const GOLDEN_CARROTS = 16;
 const MIN_APPLES = 3;
 const MIN_CARROTS = 8;
+// No trip for blazes with fewer arrows than this
+const MIN_ARROWS = 16;
 // Gold it wears there, so piglins leave it alone: two pieces, the ones that
 // cost it least against iron first (a gold helmet is as good as iron, boots
 // one point worse, a chestplate and leggings one and two worse), those it
@@ -212,6 +214,12 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
     if (count("golden_carrot") < GOLDEN_CARROTS && count("carrot") + storedNear("carrot") > 0 && !isCommandCancelled()) await acquire("golden_carrot", GOLDEN_CARROTS, liveWorld);
     const apples = count("golden_apple", "enchanted_golden_apple");
     if (apples < MIN_APPLES && !(apples >= 1 && count("golden_carrot") >= MIN_CARROTS)) return fail("missing_items", `I have only ${apples} golden apples and ${count("golden_carrot")} golden carrots to heal by against blazes`);
+    // A bow and arrows: a blaze that flies off out of its sword's reach is shot
+    if (count("bow") === 0) await fromMyChests("bow", 1);
+    if (count("bow") === 0 && !isCommandCancelled()) await acquire("bow", 1, liveWorld);
+    if (count("arrow") < ARROWS) await fromMyChests("arrow", ARROWS - count("arrow"));
+    if (count("arrow") < ARROWS && !isCommandCancelled()) await acquire("arrow", ARROWS, liveWorld);
+    if (count("bow") === 0 || count("arrow") < MIN_ARROWS) return fail("missing_items", `I have ${count("bow") === 0 ? "no bow" : `only ${count("arrow")} arrows`} for the blazes that fly off`);
   }
   // Never in with less gold than that: piglins go for it
   if (gold.length < GOLD_PIECES) return fail("missing_items", `I have only ${gold.length} of the ${GOLD_PIECES} pieces of gold armour I wear in the Nether`);
@@ -270,7 +278,7 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   const keep = new Map<string, number>([["flint_and_steel", 1], ["shield", 1], ["bow", 1], ["arrow", ARROWS]]);
   for (const pick of bot.inventory.items().filter((i) => c.toolKind(i.name) === "pickaxe" && c.toolTier(i.name) < c.toolTier("diamond_pickaxe")).sort((a, b) => c.toolTier(b.name) - c.toolTier(a.name)).slice(0, PICKAXES)) keep.set(pick.name, (keep.get(pick.name) ?? 0) + 1);
   keep.set("iron_sword", 1);
-  if (trip.blazes) for (const it of ["diamond_sword", ...GOLDEN]) if (count(it) > 0) keep.set(it, count(it));
+  if (trip.blazes) for (const it of ["diamond_sword", ...GOLDEN, "arrow"]) if (count(it) > 0) keep.set(it, count(it));
   keepSome(keep, CLIMB, blocks);
   keepSome(keep, foods(), FOOD);
   keep.set("chest", Math.min(CHESTS, count("chest")));

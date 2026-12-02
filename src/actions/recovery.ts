@@ -129,6 +129,10 @@ export const waitsToBeReady = (): boolean => Date.now() < readyAfter;
  */
 export function worthGoingBack(death: DeathRecord): boolean {
   if ((death.tries ?? 0) >= MOST_TRIES || byMonument(death) || death.burned) return false;
+  // In the Nether it never just walks back: that way skips its packing for
+  // there (gold, golden apples); its next trip there picks up what lies by
+  // where it works (skills/endgame/blazes)
+  if (/nether/.test(death.dimension)) return false;
   if (lootWorth(death.items) >= VALUABLE) return true;
   const p = death.position;
   const home = shelter();
