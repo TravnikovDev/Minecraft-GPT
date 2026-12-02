@@ -11,7 +11,7 @@ import { fail, ok, type ActionResult } from "../../core/result";
 import { bot } from "../../core/body";
 import { storedNear } from "../../actions/storage";
 import { eyesNeeded } from "./geometry";
-// import { portalWaits } from "./obsidianTrip"; // (for the goals that are off below)
+import { portalWaits } from "./obsidianTrip";
 import { count, /* dimensionNow, */ endgame, goToDimension, type Endgame } from "./state";
 
 /**
@@ -94,18 +94,20 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     done: () => owns("flint_and_steel") || storedNear("flint_and_steel") > 0 || Boolean(endgame().overworldPortal),
     achieve: () => acquireOne("flint_and_steel"),
   },
-  // Off for now, till what comes before them works well: the Nether portal
-  // (its obsidian is what the trips to the ruined portals are for) and all after it
-  // {
-  //   id: "nether_portal",
-  //   title: "a Nether portal",
-  //   tier: 4,
-  //   dimension: "any",
-  //   requires: ["diamond_pickaxe", "bucket", "flint_and_steel"],
-  //   done: () => Boolean(endgame().overworldPortal),
-  //   waits: () => portalWaits(),
-  //   achieve: async () => (await import("./portal")).buildNetherPortal(),
-  // },
+  // The Nether portal near its home (skills/endgame/portalSite), built from
+  // the obsidian in its chests; it goes through it only when it's told to
+  {
+    id: "nether_portal",
+    title: "a Nether portal",
+    tier: 4,
+    dimension: "overworld",
+    requires: ["diamond_pickaxe", "bucket", "flint_and_steel"],
+    done: () => Boolean(endgame().overworldPortal),
+    waits: () => portalWaits(),
+    achieve: async () => (await import("./portal")).buildNetherPortal(),
+  },
+  // Off for now, till what comes before them works well: its own trips into
+  // the Nether and all after them
   // {
   //   id: "nether",
   //   title: "a trip to the Nether",

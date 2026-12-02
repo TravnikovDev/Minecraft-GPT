@@ -697,3 +697,10 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [x] With 64 diamonds, it goes for 10 obsidian: home first, in iron armour with its diamond gear in its chests ("My diamond gear stays in my chests"), then down to its deepest floor; "Lava: my way to it starts at ..."; it digs that way, fills its buckets one hole at a time, closes each, and closes the way off at its tunnel ("Lava: 10 of 10 buckets full; my way to it is closed off")
 - [x] Then, with its diamond gear back: a niche by its first floor's tunnel, water in one hole, lava into the other turns to obsidian at once, 10 times ("Obsidian: made 10 of 10; the place I made it in is closed off"), its water back in its bucket
 - [ ] Nothing it dug for the lava or the obsidian is left open beside lava or water, and its tunnels look as before
+
+## Nether portal
+- [ ] With 10 obsidian and flint and steel in its chests, it builds its portal 10 to 30 blocks from its shelter ("Portal: it goes at ..."): a cobblestone floor of 4 by 5 first, then the frame on cobblestone supports, lit ("My Nether portal is lit at ..."), the supports taken down again; nothing of its fields, houses or paths is touched
+- [ ] "go to the Nether": it packs (flint and steel, blocks), walks in and comes out in the Nether; there a floor and walls 3 high round its portal, with a way out ("My portal here has a floor and walls round it now")
+- [ ] In the Nether, "go home" or "back to the overworld": back through its portal
+- [ ] "follow me", then a step into a portal by the one it follows: "Coming after you through the portal!", and it comes out by them on the other side
+- [ ] It never sets out for ruined portals, and it doesn't go into the Nether on its own

@@ -14,8 +14,13 @@ import type { P3 } from "./geometry";
 
 export type Dimension = "overworld" | "the_nether" | "the_end";
 export type Endgame = {
+  /** Its portals: the lower-left cell inside each, and which way each faces. */
   overworldPortal?: P3;
+  overworldAxis?: "x" | "z";
   netherPortal?: P3;
+  netherAxis?: "x" | "z";
+  /** The safe spot round its portal in the Nether stands (skills/endgame/portalSite). */
+  netherSafe?: boolean;
   fortress?: P3;
   stronghold?: P3;
   endPortal?: P3;

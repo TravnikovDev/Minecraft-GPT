@@ -93,15 +93,21 @@ function somewhereToGo(): boolean {
 /** How many meals it's short of for the trip. */
 const mealsShort = (): number => Math.max(0, FOOD - MEALS.reduce((n, name) => n + have(name), 0));
 
-/** Why its portal waits (its obsidian comes from this trip), or null. */
+// Its trips to the ruined portals are off: its portal's obsidian comes from
+// lava under its mine (skills/endgame/lavaObsidian, the obsidian milestone)
+const RUIN_TRIPS = false;
+
+/** Why its portal waits (for the obsidian it's short of), or null. */
 export const portalWaits = (): string | null =>
-  !endgame().overworldPortal && obsidianShort() > 0 && dimensionNow() === "overworld" && somewhereToGo()
-    ? `it waits for ${obsidianShort()} more obsidian, from my trip to the ruined portals: I set out in the morning, after a night's sleep${mealsShort() > 0 ? `, once I have ${mealsShort()} more cooked meat or bread` : ""}`
+  !endgame().overworldPortal && obsidianShort() > 0 && dimensionNow() === "overworld"
+    ? RUIN_TRIPS && somewhereToGo()
+      ? `it waits for ${obsidianShort()} more obsidian, from my trip to the ruined portals: I set out in the morning, after a night's sleep${mealsShort() > 0 ? `, once I have ${mealsShort()} more cooked meat or bread` : ""}`
+      : `it waits for ${obsidianShort()} more obsidian, from lava under my mine`
     : null;
 
 /** True when it wants to make the trip, the portal being what comes next (`next`). */
 function wanted(next: boolean): boolean {
-  return next && portalWaits() !== null && mealsShort() === 0 && toolTier("pickaxe") >= TIER.diamond && toolTier("sword") >= TIER.diamond && gameDay() >= (trip().notBefore ?? 0);
+  return RUIN_TRIPS && next && portalWaits() !== null && mealsShort() === 0 && toolTier("pickaxe") >= TIER.diamond && toolTier("sword") >= TIER.diamond && gameDay() >= (trip().notBefore ?? 0);
 }
 
 let sleptAt = 0;

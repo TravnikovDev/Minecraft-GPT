@@ -25,6 +25,9 @@ const SUFFIX = String.raw`[\s,]*(?:please)?[\s!.?]*$`;
 const STOP = new RegExp(`${PREFIX}(?:stop|halt|freeze|stand still)(?:\\s+(?:it|now|everything))?${SUFFIX}`, "i");
 const COME = new RegExp(`${PREFIX}(?:come(?:\\s+(?:here|to me|back))?)${SUFFIX}`, "i");
 const FOLLOW = new RegExp(`${PREFIX}(?:follow me)${SUFFIX}`, "i");
+// Through its Nether portal: in, and back out (said in the Nether)
+const TO_NETHER = new RegExp(`${PREFIX}(?:(?:let'?s )?go (?:to|into|through to) (?:the )?nether|(?:take me|come) (?:to|into) (?:the )?nether)${SUFFIX}`, "i");
+const FROM_NETHER = new RegExp(`${PREFIX}(?:(?:let'?s )?go (?:back )?(?:home|to the overworld)|(?:go|come) back (?:home|to the overworld)|back to the overworld|leave the nether)${SUFFIX}`, "i");
 const STATUS = new RegExp(`${PREFIX}(?:status|what are you doing|what're you doing|whats up|what's up)${SUFFIX}`, "i");
 // Questions about its day, its plan and its spending: answered in code, so
 // they still work when this month's model budget is spent
@@ -150,6 +153,15 @@ async function tryFastPath(message: string): Promise<boolean> {
     console.log("Fast path: stop");
     await stopEverything();
     await executeTool(BotCommands.Stop, {});
+    return true;
+  }
+
+  const { dimensionNow } = await import("../skills/endgame/state");
+  const through = TO_NETHER.test(message) ? "the_nether" : FROM_NETHER.test(message) && dimensionNow() === "the_nether" ? "overworld" : null;
+  if (through) {
+    console.log(`Fast path: through the portal to ${through}`);
+    queueCommand({ id: crypto.randomUUID(), command: BotCommands.UseNetherPortal, priority: 1, retryCount: 0, args: { to: through } });
+    reply(through === "the_nether" ? "To the Nether!" : "Back to the overworld!");
     return true;
   }
 
