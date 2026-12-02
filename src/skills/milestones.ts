@@ -23,7 +23,7 @@ import { ENDGAME_MILESTONES } from "./endgame/milestones";
 import { homeLit, homeLitSeen, lightUpHome } from "./lighting";
 import { bakeBread, farmRipe, FIELDS_WANTED, makeFarm, myFarm, myFarms, nextFieldWaits, tendFarm } from "./farm";
 import { reinforceShelter, shelterSeen, shelterWeakCells } from "./reinforce";
-import { dimensionNow } from "./endgame/state";
+import { dimensionNow, endgame } from "./endgame/state";
 import { goTo, knownBlock, someoneIn } from "../core/primitives";
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
@@ -1059,7 +1059,8 @@ export const MILESTONES: Milestone[] = [
     tier: 3,
     optional: true,
     requires: ["diamond_reserve"],
-    done: () => owned(["obsidian"]) >= STOP_COLLECTING.obsidian,
+    // (what went into its portal counts: that's what it was for)
+    done: () => owned(["obsidian"]) >= STOP_COLLECTING.obsidian || Boolean(endgame().overworldPortal),
     achieve: async () => (await import("./endgame/lavaObsidian")).makeObsidian(STOP_COLLECTING.obsidian - owned(["obsidian"])),
   },
   // Phase 9: the Nether and the End (skills/endgame)
