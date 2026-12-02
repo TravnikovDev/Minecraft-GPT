@@ -2,11 +2,12 @@
 // Blaze rods from the spawner of the fortress its way down leads to, on a
 // trip of its own (./netherTrip, packed for blazes: its diamond sword and
 // golden food). Down its ladder onto the fortress's bridge, to the spawner
-// found a chunk at a time, and there it stands right by it: near their
-// spawner blazes hover low, in reach of a sword. It hits those within reach
-// with its shield up in between (their fireballs), heals with golden food,
-// and picks up rods only close by. It never breaks the spawner (nothing it
-// walks with digs what isn't natural).
+// found a chunk at a time, lit up with torches first (no swarm from it), and
+// there it stands right by it: it hits blazes within reach with its sword and
+// shoots those further off, its shield up in between (their fireballs),
+// heals with golden food, and picks up rods only close by. It never breaks
+// the spawner (nothing it walks with digs what isn't natural). After a death
+// there a trip only picks up its things and goes home to heal.
 
 import pf from "mineflayer-pathfinder";
 import type { Entity } from "prismarine-entity";
@@ -37,11 +38,12 @@ const SWING_MS = 650;
 const SHOOT_RANGE = 16;
 // A bow drawn this long shoots at full power
 const DRAW_MS = 1_100;
-// A golden apple once this hurt (a burst of fireballs and the burning take
-// 10 in a few seconds: at 8 the apple was eaten too late); golden carrots
-// while it isn't full; other food mid-fight only with no golden apples left
-const EAT_AT = 14;
-const APPLE_AT = 12;
+// A golden apple below 8 hearts (eating takes a while, and a burst of
+// fireballs and the burning take 10 in a few seconds: at 4 hearts the apple
+// was eaten too late); golden carrots while it isn't full; other food
+// mid-fight only with no golden apples left
+const EAT_AT = 15;
+const APPLE_AT = 15;
 // This hurt with fewer golden apples than this, it leaves the blazes
 const LEAVE_AT = 12;
 const LEAVE_APPLES = 2;
@@ -50,9 +52,16 @@ const LEAVE_APPLES = 2;
 // death there) this far
 const PICK_UP = 4;
 const PICK_UP_ARRIVING = 6;
-// Torches put round the spawner once it has its rods: blazes come only where
-// block light is 11 or less, a torch gives 14, one less a block
+// Its things from a death this near the spawner are walked to on the way
+const DROPS_BY_SPAWNER = 16;
+// Torches put on and round the spawner as soon as it gets there: blazes come
+// only where block light is 11 or less, a torch gives 14, one less a block.
+// With it lit, no swarm comes from it; those the fortress makes in its dark
+// parts still come by, a few at a time
 const TORCH_RING = 3;
+// It sets off for blazes only this well (healed at home first)
+const SET_OFF_HEALTH = 18;
+const HEAL_MS = 90_000;
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -68,11 +77,27 @@ export const blazesDue = (): boolean => Boolean(endgame().netherWay?.open) && ro
 /** A trip to the fortress's blaze spawner for its rods. */
 export async function blazeTrip(): Promise<ActionResult> {
   if (!endgame().netherWay?.open) return fail("not_ready", "my way down to the fortress isn't open yet");
+  if (dimensionNow() === "overworld" && !(await healFirst())) return fail("refused", `I'm not healed yet (health ${Math.round(bot.health)} of 20)`);
   const goal = STOP_COLLECTING.blazeRods;
   const { netherTrip } = await import("./netherTrip");
   const went = await netherTrip((turnBack) => blazeJob(turnBack, goal), { blazes: true });
   if (rodsOwned() >= goal) return ok();
   return went.ok ? fail("partial", `${rodsOwned()} of ${goal} blaze rods`) : went;
+}
+
+/** At home before a trip: eats if it isn't full and waits to heal, up to HEAL_MS; true once it's well. */
+async function healFirst(): Promise<boolean> {
+  if (bot.health >= SET_OFF_HEALTH) return true;
+  report("Healing up before I go for the blazes.");
+  const { holdPosition } = await import("../../managers/stuckWatch");
+  const until = Date.now() + HEAL_MS;
+  while (Date.now() < until && bot.health < SET_OFF_HEALTH && !isCommandCancelled()) {
+    holdPosition(5_000); // healing on purpose
+    const meal = bot.inventory.items().find((i) => catalog().isFood(i.name) && !/golden|rotten|spider_eye|poisonous|pufferfish/.test(i.name))?.name;
+    if ((bot.food ?? 20) < 20 && meal) await consumeItem(meal);
+    await sleep(1_000);
+  }
+  return bot.health >= SET_OFF_HEALTH;
 }
 
 /** The spawner by the fortress, found once from the bottom of its shaft and kept. */
@@ -182,10 +207,28 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
   const { holdPosition } = await import("../../managers/stuckWatch");
   const { pickupNearbyItems } = await import("../../actions/pickup");
   const { bestMeleeWeapon } = await import("../../actions/combat");
-  // What lies round it first: its own things, from a death here
-  if (itemsNear(PICK_UP_ARRIVING)) {
+  // After a death there: only its things picked up, then home to heal and
+  // set off again whole (never straight on into the fight it lost)
+  const { getLastDeath, clearLastDeath } = await import("../../actions/recovery");
+  const death = getLastDeath();
+  const diedHere = death && /nether/.test(death.dimension) && !death.burned && death.position.distanceTo(spawner) <= DROPS_BY_SPAWNER ? death.position : null;
+  const dropped = endgame().netherDropped ?? diedHere;
+  if (dropped) {
+    const at = new Vec3(dropped.x, dropped.y, dropped.z);
+    if (at.distanceTo(spawner) <= DROPS_BY_SPAWNER) await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 1));
     await pickupNearbyItems(bot, PICK_UP_ARRIVING);
+    await noteEndgame({ netherDropped: undefined });
+    if (diedHere) clearLastDeath();
+    report("I have my things back from where I died; home to heal before I try the blazes again.");
+    return false;
+  }
+  // No swarm from it: the spawner lit up first
+  if (!endgame().blazeSpawnerLit) {
+    if (itemsNear(PICK_UP_ARRIVING)) await pickupNearbyItems(bot, PICK_UP_ARRIVING);
     await toPost();
+    const lit = await lightUp(spawner);
+    if (lit > 0) await noteEndgame({ blazeSpawnerLit: true });
+    report(`I've put ${lit} torches on and round the blaze spawner, so no swarm comes from it.`);
   }
   let lastSwing = 0;
   while (!isCommandCancelled() && dimensionNow() === "the_nether" && rodsOwned() < goal) {
@@ -234,13 +277,6 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
   stopUsingItem();
   if (rodsNear()) await pickupNearbyItems(bot, PICK_UP);
   const have = rodsOwned();
-  if (have >= goal) {
-    report(`I have ${have} blaze rods.`);
-    // No more blazes from it: its way to the fortress is safer after
-    await toPost();
-    const lit = await lightUp(spawner);
-    await noteEndgame({ blazeSpawnerLit: true });
-    report(`I've put ${lit} torches round the blaze spawner: no more blazes come from it.`);
-  }
+  if (have >= goal) report(`I have ${have} blaze rods.`);
   return have >= goal;
 }
