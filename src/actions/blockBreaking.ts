@@ -69,12 +69,15 @@ const SAFE_FALL = 3;
 const MOST_FALL = 40;
 // Half its width
 const HALF = 0.3;
+// How high a hop takes it
+const HOP = 1.3;
 
 const isSolid = (x: number, y: number, z: number): boolean => bot.blockAt(new Vec3(x, y, z))?.boundingBox === "block";
 
 /** How many blocks it would fall with the block at `p` gone; 0 when it doesn't stand on that one, or on others too. Pure over `solid`. */
 export function fallWithout(p: { x: number; y: number; z: number }, me: { x: number; y: number; z: number }, solid: (x: number, y: number, z: number) => boolean): number {
-  if (Math.abs(me.y - (p.y + 1)) > 0.1) return 0;
+  // (on it, or a hop above it: it lands on it again)
+  if (me.y - (p.y + 1) < -0.1 || me.y - (p.y + 1) > HOP) return 0;
   const under: { x: number; z: number }[] = [];
   for (const x of new Set([Math.floor(me.x - HALF), Math.floor(me.x + HALF)])) for (const z of new Set([Math.floor(me.z - HALF), Math.floor(me.z + HALF)])) under.push({ x, z });
   if (!under.some((c) => c.x === p.x && c.z === p.z)) return 0;
