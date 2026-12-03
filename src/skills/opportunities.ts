@@ -10,6 +10,7 @@
 import { oreCapped } from "./oreCaps";
 import type { Block } from "prismarine-block";
 import { Vec3 } from "vec3";
+import { downInAHole } from "../core/pits";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import pf from "mineflayer-pathfinder";
@@ -124,6 +125,8 @@ export function bestOreInSight(): Block | null {
     .filter((b) => catalog().canHarvest(b.name, pickaxe))
     .filter((b) => (failed.get(keyOf(b)) ?? 0) < now && !forbiddenAt(b.position) && tunnelBlocked(b.position) === null && mayWanderTo(b.position))
     .filter((b) => allowedNow(b))
+    // Never down in an open hole (a ravine): it would fall in and lose all
+    .filter((b) => !downInAHole(b.position, (q) => bot.blockAt(new Vec3(q.x, q.y, q.z))?.boundingBox === "empty"))
     // Plenty of it already (core/limits)
     .filter((b) => !oreCapped(b.name))
     // Down in its mine, only ore its own tunnels opened up (the floor's

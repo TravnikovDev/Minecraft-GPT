@@ -11,6 +11,7 @@
 // has seen.
 
 import { Vec3 } from "vec3";
+import { downInAHole } from "../core/pits";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
@@ -237,9 +238,14 @@ async function oreInView(): Promise<Ore[]> {
   return out;
 }
 
-/** Ore it may dig: not in anything it keeps, or must keep out of, and with no water or lava behind it. */
+/** Ore it may dig: not in anything it keeps, or must keep out of, with no water or lava behind it, and not down in an open hole. */
 const mayTake = (p: Vec3): boolean =>
-  oreOf(bot.blockAt(p)?.name) !== null && !isProtected(p) && !forbiddenAt(p) && !liquidBehind(p, (x, y, z) => bot.blockAt(new Vec3(x, y, z))?.name ?? null);
+  oreOf(bot.blockAt(p)?.name) !== null &&
+  !isProtected(p) &&
+  !forbiddenAt(p) &&
+  !liquidBehind(p, (x, y, z) => bot.blockAt(new Vec3(x, y, z))?.name ?? null) &&
+  // (never down in an open hole, a ravine: it would fall in and lose all)
+  !downInAHole(p, (q) => bot.blockAt(new Vec3(q.x, q.y, q.z))?.boundingBox === "empty");
 
 /** In the part of the world a look from here reads. */
 function inView(p: P3): boolean {
