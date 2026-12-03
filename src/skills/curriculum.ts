@@ -468,16 +468,32 @@ function nightTask(): TaskSpec {
  * Called when a task ends, on spawn and every few seconds: proposes the night
  * routine or the next milestone when it's free to live its own life.
  */
+// A part of the choice between tasks that takes this long is logged (the
+// bot froze for seconds between tasks: which part)
+const SLOW_PART_MS = 300;
+const lapTimer = (): ((what: string) => void) => {
+  let last = performance.now();
+  return (what) => {
+    const now = performance.now();
+    if (now - last > SLOW_PART_MS) console.log(`Between tasks: ${what} took ${Math.round(now - last)} ms.`);
+    last = now;
+  };
+};
+
 export async function considerNextStep(): Promise<void> {
   // Offline (the world closed): nothing to start until it's back
   if (!bot.entity || !isOnline() || !autonomyOn() || areChoresMuted()) return;
+  const lap = lapTimer();
   await announce();
+  lap("announce");
   clearDoneFailures();
   // Dusk: tomorrow is planned now, busy or not (the night routine starts at
   // dusk and runs till dawn: checked after it, this never fired)
   await planAtDusk();
+  lap("planning at dusk");
   // How long its chores have waited (counted busy or not)
   await lookAtChores();
+  lap("looking at chores");
   // Night comes first: it cuts in on a milestone (upkeep outranks "self"),
   // but waits for the owner's commands
   // The world's day (it moves on when someone sleeps; the age doesn't)
@@ -502,6 +518,7 @@ export async function considerNextStep(): Promise<void> {
     }
   }
   await backToMyHouse();
+  lap("back to its house");
   if (busyWith(Bucket.Self)) return;
   // A house it has begun, shift after shift, before all the rest of its own:
   // the sooner it's done, the shorter its store stands out in the open
@@ -530,12 +547,14 @@ export async function considerNextStep(): Promise<void> {
   }
   // Bad Omen, and a cow close by
   const milk = !isNight() && basicsFine() ? milkTask() : null;
+  lap("checks up to milk");
   if (milk) {
     propose(milk);
     return;
   }
   // Its saplings, planted near its home
   const planting = !isNight() && basicsFine() ? plantingTask(autonomyOn) : null;
+  lap("planting");
   if (planting) {
     propose(planting);
     return;
@@ -543,12 +562,14 @@ export async function considerNextStep(): Promise<void> {
   // A chore that has waited days for its turn goes before the plan's next
   // step, or between two plans (skills/choreTurns)
   if (!isNight() && (await choreProposed())) return;
+  lap("chore");
   // A house to start, or one that waits for something (building/project)
   if (!isNight() && buildingProposed()) return;
   // To find ore outside, in the morning, while it has little: after all of
   // that, with no house begun. (After its plan's steps it would never go:
   // there's always a next one.)
   const oreTrip = isNight() || busyWith(Bucket.Upkeep) || portalTripFirst(portalNext()) || houseBegun() ? null : newOreTrip(autonomyOn);
+  lap("ore trip");
   if (oreTrip) {
     propose(oreTrip);
     return;
@@ -556,7 +577,9 @@ export async function considerNextStep(): Promise<void> {
   // Past its first day the day plan decides what's next (Phase 7); with no
   // plan step to do (not made yet, the model unavailable, the money spent)
   // the next milestone below is the fallback
-  if (await planStepProposed()) return;
+  const planned = await planStepProposed();
+  lap("plan step");
+  if (planned) return;
   // At night only work underground, and only once it's home (the night
   // routine ran: in through the shelter, doors shut): in the mine day and
   // night are the same, it only needs torches (owner)
