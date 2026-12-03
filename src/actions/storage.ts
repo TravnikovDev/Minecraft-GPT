@@ -26,6 +26,8 @@ import { shelter } from "../skills/capabilities";
 import { KEEP } from "../core/limits";
 import { limitKey, roomUnderLimit } from "../core/stockLimits";
 import { itemMatcher } from "./inventory";
+import { getPlaces } from "../managers/persistenceManager";
+import { kindOfOld } from "../building/kinds";
 import { countList } from "./hunting";
 
 // --- What to store (pure) -------------------------------------------------------
@@ -549,6 +551,16 @@ function nextOf(places: Vec3[], used: Vec3[]): Block | null {
 export async function storeItems(mode: StoreMode, wanted: Wanted[] = [], keep: string[] = [], into?: Vec3[]): Promise<StoreResult> {
   let todo = depositsNow(mode, wanted, keep);
   const stored = new Map<string, number>();
+  // Its valuables into its treasury (the castle) first, where it has one
+  const vault = into ? [] : treasuryChests();
+  const valuables = todo.filter((d) => VALUABLE.test(d.stack.name));
+  if (vault.length > 0 && valuables.length > 0) {
+    const put = await storeItems("items", valuables.map((d) => ({ name: d.stack.name, count: d.count })), keep, vault);
+    for (const [name, n] of put?.stored ?? []) stored.set(name, (stored.get(name) ?? 0) + n);
+    if (put && put.stored.size > 0) console.log(`Storage: put ${[...put.stored].map(([name, n]) => `${n} ${pretty(name)}`).join(", ")} in my treasury.`);
+    if (isCommandCancelled()) return put;
+    todo = depositsNow(mode, wanted, keep);
+  }
   let leftOver = new Map<string, number>();
   // (the owner's own order tries every chest)
   const full = BY_ITSELF.has(mode) && !into ? fullChests() : [];
@@ -592,6 +604,25 @@ export async function storeItems(mode: StoreMode, wanted: Wanted[] = [], keep: s
   leftOver = tally(todo.map((d) => ({ name: d.stack.name, count: d.count })));
   if (leftOver.size > 0) console.log(`No room in my chests for ${[...leftOver].map(([name, k]) => `${k} ${pretty(name)}`).join(", ")}.`);
   return { stored, leftOver, chestAt: at(first?.position ?? full[0]!), ...(problem && stored.size === 0 ? { problem } : {}) };
+}
+
+// What's kept in its treasury: the most valuable things it has
+const VALUABLE = /^(diamond|diamond_block|emerald|emerald_block|netherite_(ingot|scrap|block)|ancient_debris|ender_pearl|blaze_rod|nether_star|totem_of_undying|enchanted_golden_apple|enchanted_book|(diamond|netherite)_(sword|pickaxe|axe|shovel|hoe|helmet|chestplate|leggings|boots))$/;
+// Its treasury is used from this near (from its home, not from far off)
+const TREASURY_NEAR = 96;
+
+/** The chests in its treasury (the castle among its buildings), the nearest first; none without one or far from it. */
+function treasuryChests(): Vec3[] {
+  const me = bot.entity?.position;
+  if (!me) return [];
+  const castles = getPlaces("house").filter((p) => p.dimension === dimension() && String(p.details?.["kind"] ?? kindOfOld(String(p.details?.["description"] ?? ""))) === "castle");
+  const inIt = (c: KnownChest): boolean =>
+    castles.some((h) => c.x >= h.x && c.x < h.x + Number(h.details?.["width"] ?? 0) && c.z >= h.z && c.z < h.z + Number(h.details?.["depth"] ?? 0) && c.y >= h.y && c.y < h.y + Number(h.details?.["height"] ?? 0));
+  return loadChests()
+    .filter((c) => ownChest(c) && c.dimension === dimension() && inIt(c))
+    .map((c) => new Vec3(c.x, c.y, c.z))
+    .filter((c) => c.distanceTo(me) <= TREASURY_NEAR)
+    .sort((a, b) => a.distanceTo(me) - b.distanceTo(me));
 }
 
 /**
