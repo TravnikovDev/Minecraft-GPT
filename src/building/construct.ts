@@ -453,10 +453,10 @@ export function groundLeft(site: Site, house: House, mending = false): { empty: 
       if (b === null || isAir(b) || /^(water|lava)$/.test(b.name) || isThere(p, b.name) || isTheirs(worldOf(site, p))) return false;
       // (its scaffolding where a block goes comes out when that goes in)
       if (isOwnScaffold(worldOf(site, p))) return !house.cells.has(key(p));
-      // Vines grow back: only where a block of the house goes are they in the
-      // way (it went back for one or two on the tree by its site, shift
-      // after shift)
-      if (REGROWS.test(b.name)) return house.cells.has(key(p));
+      // Vines are left as they are: they're fine there, they grow back (it
+      // went back for one or two on the tree by its site, shift after shift),
+      // and a block goes in where one hangs
+      if (REGROWS.test(b.name)) return false;
       return PLANT.test(b.name) || GROWTH.test(b.name) || isNatural(b.name);
     }
   );
