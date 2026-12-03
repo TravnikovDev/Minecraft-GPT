@@ -12,6 +12,7 @@ import { catalog } from "../core/catalog";
 import { oreCapped } from "./oreCaps";
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
+import type { Block } from "prismarine-block";
 import { bot } from "../core/body";
 import { byOwnPassage, diggingOnly, inOwnPassage, isNatural, protectCells, setNoDig, setOwnPassages, setStepRule, whileGathering } from "../core/movements";
 import { isAnyReflexActive } from "../core/reflexes";
@@ -4893,10 +4894,26 @@ const noSignOn = new Set<number>();
 
 /** True when a floor has no sign, with all of its room in sight and a place for one. */
 function lacksSign(rec: MineRecord, level: number): boolean {
+  if (noSignOn.has(level)) return false;
+  // (one that says something else, "8th floor" from before floors were numbered: as good as none)
+  const old = signInRoom(rec, level);
+  if (old) return !saysName(old, level);
+  return freeSignPlaces(rec, level).length > 0;
+}
+
+/** The sign in a floor's room, or null. */
+function signInRoom(rec: MineRecord, level: number): Block | null {
   const hub = roomAt(rec, level);
   const arrive = dirAt(rec.direction, hubStep(level), rec.turns);
-  const room = ROOM_CELLS.map((c) => bot.blockAt(roomCell(hub, arrive, c).offset(0, 1, 0)));
-  return !noSignOn.has(level) && room.every((b) => b && !b.name.endsWith("_sign")) && freeSignPlaces(rec, level).length > 0;
+  return ROOM_CELLS.map((c) => bot.blockAt(roomCell(hub, arrive, c).offset(0, 1, 0))).find((b): b is Block => b !== null && b.name.endsWith("_sign")) ?? null;
+}
+
+/** True when a sign says the floor's name as it is now (floor 8.2). */
+function saysName(sign: Block, level: number): boolean {
+  const text = (sign as unknown as { getSignText?: () => string[] }).getSignText?.()?.[0] ?? null;
+  // (what it can't read, or reads as nothing, is left as it is)
+  if (text === null || text.trim() === "") return true;
+  return text.replace(/\s+/g, " ").trim().toLowerCase() === floorName(level).toLowerCase();
 }
 
 /** True when a floor lacks its sign, and it has one on it or the wood for it. */
@@ -4913,6 +4930,16 @@ export async function putFloorSign(level: number): Promise<boolean> {
   const rec = mineRecord();
   if (!rec || !lacksSign(rec, level)) return true;
   const hub = roomAt(rec, level);
+  // One that says something else comes down first: a new one goes up in its place
+  const old = signInRoom(rec, level);
+  if (old) {
+    if (!(await goToStep(hub)).ok) return true;
+    const { breakBlock } = await import("../core/primitives");
+    if (!(await breakBlock(old.position)).ok) return true;
+    const { pickupNearbyItems } = await import("../actions/pickup");
+    await pickupNearbyItems(bot, 4);
+    console.log(`Mine: took down the old sign of ${floorName(level)}.`);
+  }
   const planks = bot.inventory.items().filter((i) => i.name.endsWith("_planks")).sort((a, b) => b.count - a.count)[0];
   const log = bot.inventory.items().filter((i) => /_(log|stem)$/.test(i.name)).sort((a, b) => b.count - a.count)[0];
   // Planks enough for one (6, and 2 more for its stick), else of its logs' wood
