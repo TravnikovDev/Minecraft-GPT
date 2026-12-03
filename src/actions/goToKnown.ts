@@ -12,7 +12,6 @@ import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { currentSignal, isCommandCancelled } from "../core/commandContext";
 import { pathing } from "../core/plugins";
-import { goTo } from "../core/primitives";
 import { fail, ok, wasStopped, type ActionResult, type Failed } from "../core/result";
 import { workingTime } from "../core/daylight";
 import { currentDimension } from "./perception";
@@ -197,13 +196,13 @@ async function upOutOfTheGround(): Promise<ActionResult> {
 
 async function route(at: Vec3, from: Area, to: Area): Promise<ActionResult> {
   const { downIntoTheMine } = await import("../skills/mine");
-  const inMine = (): Promise<ActionResult> => pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 3)));
   if (to === "mine") {
     if (from !== "mine" && !(await downIntoTheMine(at, true))) return fail("unreachable", "I can't get into my mine");
     // Stairs it once closed off for nothing are opened first: what it's going for may be behind them
-    const { mineRecord, openSeals } = await import("../skills/mine");
+    const { mineRecord, openSeals, walkInMine } = await import("../skills/mine");
     if ((mineRecord()?.reopen.length ?? 0) > 0) await openSeals();
-    return inMine();
+    // (along its mine: a plain walk to a deep chest went by a flooded cave)
+    return walkInMine(at);
   }
   if (to === "shelter") return (await import("./building")).walkIntoShelter();
   const { travelToResult } = await import("./movement");
