@@ -48,6 +48,11 @@ const EYES = 1.62;
 const ENDER_HEAD = 2.55;
 // Where it walks to look for more: this far round home
 const WANDER = 24;
+// The evening it may set off in (game ticks of the day: dusk to before dawn),
+// and how long it waits for the mobs to come out
+const EVENING_FROM = 11_500;
+const EVENING_TO = 22_000;
+const WAIT_FOR_DARK_MS = 2 * 60_000;
 
 const SKELETONS = new Set(["skeleton", "stray"]);
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -77,7 +82,9 @@ function quarry(): { skeletons: boolean; endermen: boolean } {
 export function huntDue(): boolean {
   if (!(getMemory().milestones ?? {})["iron_armor"]) return false;
   if (!/overworld/.test(String((bot.game as { dimension?: string }).dimension ?? "overworld"))) return false;
-  if (!mobsOut() || gameDay() - (getMemory().nightHunt?.day ?? -Infinity) < EVERY_DAYS) return false;
+  // (its night routine starts at dusk, before mobs are out: the evening counts)
+  const t = bot.time?.timeOfDay ?? 0;
+  if (t < EVENING_FROM || t > EVENING_TO || gameDay() - (getMemory().nightHunt?.day ?? -Infinity) < EVERY_DAYS) return false;
   const q = quarry();
   if (!q.skeletons && !q.endermen) return false;
   if (bot.health < START_HEALTH || (bot.food ?? 0) < START_FOOD) return false;
@@ -150,6 +157,12 @@ export async function huntTonight(): Promise<void> {
   const home = at ? new Vec3(at.x, at.y, at.z) : bot.entity.position.clone();
   const before = { arrows: count("arrow"), bows: count("bow"), pearls: count("ender_pearl") };
   const { holdPosition } = await import("../managers/stuckWatch");
+  // Dusk: it waits for the mobs to come out
+  const dark = Date.now() + WAIT_FOR_DARK_MS;
+  while (!mobsOut() && Date.now() < dark && !isCommandCancelled()) {
+    holdPosition(5_000);
+    await sleep(2_000);
+  }
   const until = Date.now() + HUNT_MS;
   keepOutside("nightHunt", true);
   try {
