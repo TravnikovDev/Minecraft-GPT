@@ -260,7 +260,7 @@ export const fighting = {
     // for up to a second, when what it hit fires back)
     if (!shieldInHand() || (bot.usingHeldItem && Date.now() - guardedAt < GUARD_EVERY_MS)) return;
     guardedAt = Date.now();
-    bot.activateItem(true);
+    raiseShield();
   },
   /**
    * Gets pvp's attack timer going again if it's stuck. It counts down to a
@@ -293,6 +293,14 @@ const AFTER_ITS_SWING_MS = 500;
 const NO_SWING_MS = 2_000;
 let itSwungAt = 0;
 let iSwungAt = 0;
+// When it last raised the shield (for the log: it blocks only 5 ticks after)
+let raisedAt = 0;
+const raiseShield = (): void => {
+  raisedAt = Date.now();
+  bot.activateItem(true);
+};
+// Its own entity data: a living entity's hand flags (1: using an item, 2: the off hand)
+const HAND_FLAGS = 8;
 // The mob it blocks now: a new one starts with the shield up, its first
 // swing waited for (or NO_SWING_MS), never a swing of its own at once
 let blockingOff: number | null = null;
@@ -313,7 +321,7 @@ function blockTick(): void {
   if (open) return;
   // (pvp swings when its timer goes below zero: it's kept at one till then)
   if (pvp.timeToNextAttack >= 0 && pvp.timeToNextAttack <= 1) pvp.timeToNextAttack = 1;
-  if (!bot.usingHeldItem) bot.activateItem(true);
+  if (!bot.usingHeldItem) raiseShield();
   // (a shield blocks what's in front of it)
   if (!bot.pathfinder?.isMoving()) void bot.lookAt(mob.position.offset(0, (mob.height ?? 1.8) * 0.85, 0), true).catch(() => {});
 }
@@ -321,7 +329,9 @@ function blockTick(): void {
 /** For the log when it's hit: its shield up or not, and how far off its facing `from` is (degrees, 0 straight ahead). */
 export function shieldState(from: Entity | null): string {
   if (!shieldInHand()) return "no shield";
-  const up = bot.usingHeldItem ? "shield up" : "shield down";
+  const flags = Number((bot.entity?.metadata as unknown as unknown[] | undefined)?.[HAND_FLAGS] ?? 0);
+  const server = (flags & 1) === 1 ? `the server sees it using its ${(flags & 2) === 2 ? "off" : "main"} hand` : "the server sees no hand in use";
+  const up = `${bot.usingHeldItem ? "shield up" : "shield down"} (raised ${raisedAt ? `${((Date.now() - raisedAt) / 1000).toFixed(2)} s ago` : "never"}; ${server})`;
   if (!from || !bot.entity) return up;
   const dx = from.position.x - bot.entity.position.x;
   const dz = from.position.z - bot.entity.position.z;
