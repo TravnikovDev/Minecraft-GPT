@@ -5,7 +5,7 @@
 // by layer. Pure.
 
 import { z } from "zod";
-import { at, DIRS, holds, key, kindOf, NEEDS_FACING, NEEDS_HALF, otherCell, waysToPlace, type P3, type Piece, type Way } from "./pieces";
+import { at, DIRS, fallbackWays, holds, key, kindOf, NEEDS_FACING, NEEDS_HALF, otherCell, waysToPlace, type P3, type Piece, type Way } from "./pieces";
 
 export const MIN_SIDE = 7;
 export const MAX_SIDE = 16;
@@ -226,8 +226,8 @@ export function readFurnishing(f: Furnishing, house: House, known: (block: strin
 }
 
 /** The way a piece can go in, with these cells filled already (the floor layer stands on the ground), or null. */
-export function wayNow(p: P3, piece: Piece, filled: (p: P3) => boolean): Way | null {
-  return waysToPlace(piece).find((w) => filled(at(p, w.against))) ?? null;
+export function wayNow(p: P3, piece: Piece, filled: (p: P3) => boolean, loose = false): Way | null {
+  return (loose ? fallbackWays(piece) : waysToPlace(piece)).find((w) => filled(at(p, w.against))) ?? null;
 }
 
 /**
@@ -237,9 +237,9 @@ export function wayNow(p: P3, piece: Piece, filled: (p: P3) => boolean): Way | n
  * next layer) goes in with the layer that holds it. `standing`: what's there
  * already (a building, for what goes in it). Where neither has anything in
  * the floor's layer, the ground is. `stuck`: what never has anything to go
- * against.
+ * against. `loose`: a log with nothing at either end may go in another way.
  */
-export function buildOrder(house: House, standing?: House): { order: string[]; layers: string[][]; stuck: string[] } {
+export function buildOrder(house: House, standing?: House, loose = true): { order: string[]; layers: string[][]; stuck: string[] } {
   type Cell = { k: string; p: P3; piece: Piece };
   const filled = new Set<string>();
   const there = (k: string): Piece | undefined => standing?.cells.get(k) ?? (filled.has(k) ? house.cells.get(k) : undefined);
@@ -271,6 +271,17 @@ export function buildOrder(house: House, standing?: House): { order: string[]; l
           cost = far;
         }
       }
+      if (best < 0 && loose) {
+        // Nothing can go in its own way: one goes in another way (fallbackWays), what's under it first
+        for (const [i, c] of todo.entries()) {
+          const way = wayNow(c.p, c.piece, holding, true);
+          const rank = way ? SIDES_RANK.indexOf(way.against) * 1000 + Math.abs(c.p.x - last.x) + Math.abs(c.p.z - last.z) : Infinity;
+          if (rank < cost) {
+            best = i;
+            cost = rank;
+          }
+        }
+      }
       if (best < 0) break;
       const [c] = todo.splice(best, 1);
       filled.add(c!.k);
@@ -282,6 +293,9 @@ export function buildOrder(house: House, standing?: House): { order: string[]; l
   }
   return { order: layers.flat(), layers, stuck: waiting.map((c) => c.k) };
 }
+
+// Which side a piece going in another way is best put against: what's under it first
+const SIDES_RANK = ["down", "north", "south", "east", "west", "up"];
 
 /** The layer it's on, the lowest one with anything still to place (`left`), and what that is; null when there's none. Pure. */
 export function layerNow(layers: string[][], left: string[]): { layer: number; cells: string[] } | null {

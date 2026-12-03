@@ -32,7 +32,7 @@ import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, mayDesign, type Brief, type FurnishingBrief } from "./architect";
-import { brokenIn, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, stillToPlace, takeOut, toLevel, worldOf, type Site } from "./construct";
+import { clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, stillToPlace, takeOut, toLevel, toMend, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, type Design, type Furnishing, type House } from "./design";
 import { billFor, countPieces, suppliesAfter } from "./materials";
 import { fullBlocks, key as cellKey, kindOf, type Piece } from "./pieces";
@@ -139,7 +139,17 @@ function landBlock(site: Site): string | null {
 const stands = (j: Job): boolean => j.mending !== undefined || j.renewing === true;
 
 /** What's still to place: of one being mended, only what an explosion broke; of one brought up to date, what's gone or takes the place of something old. Null when some of it is out of sight. */
-const leftOf = (j: Job, house: House, order: string[]): string[] | null => (j.mending !== undefined ? brokenIn : stands(j) ? goneFrom : stillToPlace)(j.site, house, order);
+const leftOf = (j: Job, house: House, order: string[]): string[] | null =>
+  j.mending !== undefined ? toMend(j.site, house, order, ofBuilding(j.design)) : (stands(j) ? goneFrom : stillToPlace)(j.site, house, order);
+
+/** True for a cell of the building itself (not what goes in it), by its drawing. Pure. */
+const ofBuilding =
+  (design: Record<string, unknown>) =>
+  (k: string): boolean => {
+    const p = cellOf(k);
+    const c = (design["layers"] as string[][] | undefined)?.[p.y]?.[p.z]?.[p.x];
+    return c !== undefined && c !== ".";
+  };
 
 let read: { of: Job; whole: Whole } | null = null;
 const NOTHING: Whole = { house: { width: 0, depth: 0, height: 0, cells: new Map() }, order: [], layers: [], walls: 0, stuck: [], problems: [] };
@@ -544,7 +554,7 @@ function houseToMend(): Job | null {
     const whole = wholeAt(p);
     if (!design.success || !whole) continue;
     const { house, order } = whole;
-    const gone = brokenIn(site, house, order);
+    const gone = toMend(site, house, order, ofBuilding(design.data as unknown as Record<string, unknown>));
     if (!gone) continue;
     // What still stands wasn't broken after all, or is back: changed later, it stays changed
     const still = new Set(gone.map((k) => `${worldOf(site, cellOf(k))}`));
