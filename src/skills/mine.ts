@@ -405,8 +405,19 @@ function pastParts(rec: MineRecord): PastParts {
     });
   }
   pastKept = { key, savedAt: rec.savedAt, parts };
+  console.log(`Mine: worked out the ${rec.past.length} ways down I went on from.`);
   return parts;
 }
+
+/** `fn`, with a log line when it took long (what over its whole mine freezes the bot). */
+function timed<T>(what: string, fn: () => T): T {
+  const t = performance.now();
+  const out = fn();
+  const ms = performance.now() - t;
+  if (ms > SLOW_MS) console.log(`Mine: ${what} took ${Math.round(ms)} ms.`);
+  return out;
+}
+const SLOW_MS = 100;
 
 /** Each cell once. Pure. */
 const once = (cells: Vec3[]): Vec3[] => {
@@ -1242,7 +1253,15 @@ export const roomBeside = (level: number, sideFrom: number): boolean => level >=
  * steps themselves are its own passage: a stall there never sends it round
  * through the caves. The doorway (step 0) is the shelter's.
  */
+/** Its mine's protection set up again from its record (see protectMineUntimed). */
 export async function protectMine(): Promise<void> {
+  const t = performance.now();
+  await protectMineUntimed();
+  const ms = performance.now() - t;
+  if (ms > SLOW_MS) console.log(`Mine: protecting it took ${Math.round(ms)} ms.`);
+}
+
+async function protectMineUntimed(): Promise<void> {
   const rec = mineRecord();
   if (!rec) {
     protectCells([], "mine");
@@ -1628,7 +1647,7 @@ const LOOK_AFTER_RANGE = 96;
 export function mineSpace(rec: MineRecord): Vec3[] {
   const key = rec.savedAt !== undefined ? `${rec.savedAt}` : null;
   if (key !== null && spaceKept?.key === key) return spaceKept.cells;
-  const cells = once([...pastParts(rec).space, ...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk, ...floorsAsDug(rec)]);
+  const cells = timed("its space", () => once([...pastParts(rec).space, ...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk, ...floorsAsDug(rec)]));
   if (key !== null) spaceKept = { key, cells };
   return cells;
 }
@@ -1643,10 +1662,16 @@ let gridKept: { cells: Vec3[]; own: Set<string>; grid: Map<string, Vec3[]> } | n
 function spaceGrid(rec: MineRecord): { cells: Vec3[]; own: Set<string>; grid: Map<string, Vec3[]> } {
   const cells = mineSpace(rec);
   if (gridKept?.cells === cells) return gridKept;
+  return timed("its grid", () => gridOf(cells));
+}
+
+function gridOf(cells: Vec3[]): { cells: Vec3[]; own: Set<string>; grid: Map<string, Vec3[]> } {
   const grid = new Map<string, Vec3[]>();
   for (const c of cells) {
     const k = `${Math.floor(c.x / GRID)},${Math.floor(c.y / GRID)},${Math.floor(c.z / GRID)}`;
-    grid.set(k, [...(grid.get(k) ?? []), c]);
+    const cube = grid.get(k);
+    if (cube) cube.push(c);
+    else grid.set(k, [c]);
   }
   gridKept = { cells, own: new Set(cells.map((c) => c.toString())), grid };
   return gridKept;
@@ -1779,6 +1804,10 @@ function floorsAsDug(rec: MineRecord, unknown = POKE_LENGTH): Vec3[] {
 export function ownCells(rec: MineRecord): Set<string> {
   // (worked out once a save and as much ore mined: it's asked for over and over)
   if (ownKept && rec.savedAt !== undefined && ownKept.savedAt === rec.savedAt && ownKept.mined === minedOre.size) return ownKept.cells;
+  return timed("its own cells", () => ownCellsNow(rec));
+}
+
+function ownCellsNow(rec: MineRecord): Set<string> {
   // (every way down it ever took: none of it is a cave to close off)
   const own = new Set<string>([...floorsAsDug(rec, 0), ...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk].map((c) => c.toString()));
   for (const k of pastParts(rec).own) own.add(k);
