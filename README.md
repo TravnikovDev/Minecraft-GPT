@@ -54,7 +54,7 @@ Still in testing: the road through the Nether to the End (`src/skills/endgame/`)
 
     ```sh
     OPENAI_API_KEY=your_openai_api_key
-    OWNER_USERNAME=YourMinecraftName   # the only player the bot obeys
+    OWNER_USERNAME=YourName            # your Minecraft name: the only player the bot obeys
     BOT_USERNAME=MinecraftGPT
     SERVER_HOST=localhost
     SERVER_PORT=25565

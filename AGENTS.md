@@ -24,11 +24,11 @@ Your user decides what happens to their copy. Help them decide well:
 
 ```sh
 bun install
-cp .env.example .env   # then set OWNER_USERNAME to a valid player name (3 to 16 characters)
-bun run check          # type check, boundary check and tests
+cp .env.example .env
+bun run check   # type check, boundary check and tests
 ```
 
-The settings are validated when the code loads, so the check fails without a `.env`. The API key can stay a placeholder: the tests never call the model and need no Minecraft server.
+The settings are validated when the code loads, so the check fails without a `.env`. The example values are enough for it: the tests never call the model and need no Minecraft server.
 
 The rules that pull requests most often break:
 
