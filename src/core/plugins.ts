@@ -291,6 +291,9 @@ const AFTER_ITS_SWING_MS = 500;
 const NO_SWING_MS = 2_000;
 let itSwungAt = 0;
 let iSwungAt = 0;
+// The mob it blocks now: a new one starts with the shield up, its first
+// swing waited for (or NO_SWING_MS), never a swing of its own at once
+let blockingOff: number | null = null;
 
 /** Each tick: the shield up facing the mob in reach, and pvp's swing held till the mob has swung. */
 function blockTick(): void {
@@ -299,6 +302,11 @@ function blockTick(): void {
   if (!pvp || !mob || !bot.entity || !SWINGERS.has(mob.name ?? "") || !shieldInHand()) return;
   if (mob.position.distanceTo(bot.entity.position) > BLOCK_REACH) return;
   const now = Date.now();
+  if (blockingOff !== mob.id) {
+    blockingOff = mob.id;
+    itSwungAt = 0;
+    iSwungAt = now;
+  }
   const open = now - itSwungAt < AFTER_ITS_SWING_MS || now - Math.max(itSwungAt, iSwungAt) > NO_SWING_MS;
   if (open) return;
   // (pvp swings when its timer goes below zero: it's kept at one till then)
@@ -326,6 +334,7 @@ export function shieldState(from: Entity | null): string {
 export function watchBlocking(): void {
   itSwungAt = 0;
   iSwungAt = 0;
+  blockingOff = null;
   bot.on("entitySwingArm", (e: Entity) => {
     if (e.id === (bot.pvp?.target as Entity | undefined)?.id) itSwungAt = Date.now();
   });
