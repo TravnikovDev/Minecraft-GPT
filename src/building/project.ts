@@ -38,7 +38,7 @@ import { billFor, countPieces, suppliesAfter } from "./materials";
 import { fullBlocks, key as cellKey, kindOf, type Piece } from "./pieces";
 import { biomesRound, cutGrowth, groundRound, lookRound, takeGround } from "./land";
 import { bestSite, biggestPlot, homeCentre, inAMountain, levelled, liveGround, SITE_RANGE } from "./site";
-import { bring, emptyIntoDepot, everything, gatherAll, haul, inDepot, recipes, suppliesNow, usable, useDepot, useLandOf, worthHauling } from "./supply";
+import { bring, emptyIntoDepot, everything, gatherAll, haul, inDepot, isDeep, recipes, suppliesNow, usable, useDepot, useLandOf, worthHauling } from "./supply";
 import { COVER_BLOCKS, coverDepot, depotStands, putUpDepot, takeCoverDown, takeDownDepot } from "./depot";
 import { fillHoles, holesToFill } from "./holes";
 import { darkRound, lightRound, torchesRound } from "./lights";
@@ -1260,7 +1260,7 @@ const FILL = ["cobblestone", "cobbled_deepslate", "dirt"];
 const fillCarried = (): number => FILL.reduce((n, b) => n + carried(b), 0);
 /** Which of cobblestone and cobbled deepslate to fetch: the one it has more of, on it and in its chests near home. */
 function fillKind(): string {
-  const have = (b: string): number => carried(b) + storedNear(b, HOME_FILL);
+  const have = (b: string): number => carried(b) + storedNear(b, HOME_FILL, (c) => !isDeep(c));
   return have("cobbled_deepslate") > have("cobblestone") ? "cobbled_deepslate" : "cobblestone";
 }
 const HOME_FILL = 96;

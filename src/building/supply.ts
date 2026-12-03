@@ -148,7 +148,9 @@ export function useDepot(chests: P3[]): void {
 const elsewhere = (c: KnownChest): boolean => !depot.some((p) => isChestAt(c, { ...p, dimension: c.dimension })) && !isDeep(c);
 
 /** Takes up to `n` more of an item out of its chests, from one after another; `within`: how far off they may be. `toDepot`: not out of its store. */
-export async function fromChests(item: string, n: number, within: number, toDepot = false, notDeep = false): Promise<number> {
+// (never the deep chests in its mine, for anything a house takes: the way
+// down to them led through the caves beside it, or nowhere at all)
+export async function fromChests(item: string, n: number, within: number, toDepot = false, notDeep = true): Promise<number> {
   const had = carried(item);
   const which = (c: KnownChest): boolean => (!toDepot || elsewhere(c)) && (!notDeep || !isDeep(c));
   for (let tries = 0; tries < 8 && carried(item) < had + n && !isCommandCancelled(); tries++) {
@@ -446,7 +448,8 @@ export async function bring(wanted: Map<string, number>, wood: string): Promise<
   for (const [item, n] of bill.uses) {
     if (isCommandCancelled()) return load;
     const short = n - carried(item);
-    if (short > 0) await (here ? fromDepot(depot, item, short + spare(item)) : fromChests(item, short + spare(item), HOME_CHESTS));
+    // (never from the deep chests in its mine: the way down to them led through caves, or nowhere)
+    if (short > 0) await (here ? fromDepot(depot, item, short + spare(item)) : fromChests(item, short + spare(item), HOME_CHESTS, false, true));
   }
 
   await settle();
@@ -506,7 +509,7 @@ export async function bring(wanted: Map<string, number>, wood: string): Promise<
   return load;
 }
 
-function isDeep(c: { y: number }): boolean {
+export function isDeep(c: { y: number }): boolean {
   const home = shelter();
   return home !== null && c.y < home.y - 10;
 }
