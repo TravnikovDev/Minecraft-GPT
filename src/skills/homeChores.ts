@@ -160,12 +160,18 @@ async function lookAfterChests(leftOver: number, store: () => Promise<StoreResul
  */
 async function putSpareGearAway(): Promise<string | null> {
   const { spareGear, storeItems } = await import("../actions/storage");
-  const worn = bot.inventory.slots.slice(5, 9).filter((i): i is NonNullable<typeof i> => i !== null).map((i) => i.name);
-  // Its good armour on the armor stands in its house, where it has any
-  const { displayArmour } = await import("./armorStands");
-  const good = spareGear(bot.inventory.items(), worn).filter((w) => /^(netherite|diamond|iron|golden)_(helmet|chestplate|leggings|boots)$/.test(w.name));
+  const worn = (): string[] => bot.inventory.slots.slice(5, 9).filter((i): i is NonNullable<typeof i> => i !== null).map((i) => i.name);
+  // Its better armour back off its stands first (left there for a trip), then
+  // its good armour on the armor stands in its house, where it has any
+  const { betterOnStands, displayArmour, takeFromStands } = await import("./armorStands");
+  const better = betterOnStands();
+  if (better.length > 0 && (await takeFromStands(better)).length > 0) {
+    const { wearBestArmor } = await import("../actions/armor");
+    await wearBestArmor();
+  }
+  const good = spareGear(bot.inventory.items(), worn()).filter((w) => /^(netherite|diamond|iron|golden)_(helmet|chestplate|leggings|boots)$/.test(w.name));
   if (good.length > 0) await displayArmour(good.map((w) => w.name));
-  const spare = spareGear(bot.inventory.items(), worn);
+  const spare = spareGear(bot.inventory.items(), worn());
   if (spare.length === 0) return null;
   const put = await storeItems("items", spare);
   if (put?.problem) return put.problem;

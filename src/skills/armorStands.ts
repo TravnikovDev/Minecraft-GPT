@@ -8,6 +8,7 @@
 
 import pf from "mineflayer-pathfinder";
 import type { Entity } from "prismarine-entity";
+import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
 import { carried, dressStand, goTo, onStand, type ArmourSlot } from "../core/primitives";
@@ -106,9 +107,15 @@ export async function takeFromStands(names: string[]): Promise<string[]> {
   for (const record of kept()) {
     const wanted = record.pieces.filter((p) => names.includes(p) && !got.includes(p));
     if (wanted.length === 0 || isCommandCancelled()) continue;
-    const stand = myStands().find((s) => keyOf(s.position) === keyOf(record));
+    const find = (): Entity | undefined => myStands().find((s) => keyOf(s.position) === keyOf(record));
+    if (!find()) {
+      // Out of sight from here (its shelter can be a way off): to where it stands, as to anything it knows
+      const { goToKnown } = await import("../actions/goToKnown");
+      await goToKnown(new Vec3(record.x, record.y, record.z));
+    }
+    const stand = find();
     if (!stand) {
-      console.log(`Armor stands: the one at ${keyOf(record)} isn't in sight.`);
+      console.log(`Armor stands: the one at ${keyOf(record)} isn't there or I couldn't get to it.`);
       continue;
     }
     if (!(await goUpTo(stand))) continue;
@@ -130,4 +137,18 @@ export async function takeFromStands(names: string[]): Promise<string[]> {
   }
   if (got.length > 0) console.log(`Armor stands: took my ${got.map((p) => p.replace(/_/g, " ")).join(", ")} off my armor stands.`);
   return got;
+}
+
+// How good a piece of armour is, by what it's made of
+const RANK = ["leather", "golden", "chainmail", "iron", "diamond", "netherite"];
+const rankOf = (name: string | undefined): number => (name ? RANK.indexOf(materialOf(name)) : -1);
+// Where its armour is worn in its own slots
+const WORN: Record<ArmourSlot, number> = { head: 5, torso: 6, legs: 7, feet: 8 };
+
+/** What it put on its stands that's better than what it wears in that slot (back from a trip, it wears worse). */
+export function betterOnStands(): string[] {
+  return [...new Set(kept().flatMap((s) => s.pieces))].filter((piece) => {
+    const slot = slotOf(piece);
+    return slot !== null && rankOf(piece) > rankOf(bot.inventory.slots[WORN[slot]]?.name);
+  });
 }
