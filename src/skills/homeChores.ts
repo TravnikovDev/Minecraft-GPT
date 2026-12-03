@@ -161,6 +161,10 @@ async function lookAfterChests(leftOver: number, store: () => Promise<StoreResul
 async function putSpareGearAway(): Promise<string | null> {
   const { spareGear, storeItems } = await import("../actions/storage");
   const worn = bot.inventory.slots.slice(5, 9).filter((i): i is NonNullable<typeof i> => i !== null).map((i) => i.name);
+  // Its good armour on the armor stands in its house, where it has any
+  const { displayArmour } = await import("./armorStands");
+  const good = spareGear(bot.inventory.items(), worn).filter((w) => /^(netherite|diamond|iron|golden)_(helmet|chestplate|leggings|boots)$/.test(w.name));
+  if (good.length > 0) await displayArmour(good.map((w) => w.name));
   const spare = spareGear(bot.inventory.items(), worn);
   if (spare.length === 0) return null;
   const put = await storeItems("items", spare);

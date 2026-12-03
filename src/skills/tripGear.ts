@@ -22,6 +22,7 @@ import { loadChests } from "../core/session";
 import { holdAutoArmor, isArmorPiece, wearBestArmor, wornArmor } from "../actions/armor";
 import { goToKnown } from "../actions/goToKnown";
 import { gearKind, otherHalf, ownChestsWith, storedNear, storeItems, takeItems } from "../actions/storage";
+import { displayArmour, onMyStands, slotOf, takeFromStands } from "./armorStands";
 import { shelter } from "./capabilities";
 import { count, endgame, noteEndgame } from "./endgame/state";
 
@@ -46,6 +47,8 @@ export const gearIsLeft = (): boolean => Object.keys(leftGear()).length > 0;
 /** Takes `n` of an item out of its own chests, from one after another; how much it got. */
 export async function fromMyChests(name: string, n: number): Promise<number> {
   const before = count(name);
+  // Armour it put on a stand in its house comes off that first
+  if (slotOf(name) && onMyStands(name) > 0) await takeFromStands([name]);
   for (let got = -1; n > count(name) - before && count(name) - before > got && storedNear(name) > 0 && !isCommandCancelled(); ) {
     got = count(name) - before;
     await takeItems([{ name, count: n - got }], true, undefined, Infinity);
@@ -54,6 +57,9 @@ export async function fromMyChests(name: string, n: number): Promise<number> {
 }
 
 /** What it works with every day (materials come out of its chests when they're wanted). */
+// The armour worth a stand of its own
+const SHOWN = /^(netherite|diamond|iron|golden)_(helmet|chestplate|leggings|boots)$/;
+
 const isGear = (name: string): boolean => gearKind(name) !== null || isArmorPiece(name) || /^(torch|arrow|crafting_table|bucket|.*_bed)$/.test(name);
 
 /**
@@ -126,6 +132,13 @@ export async function wearIron(only: string[] = IRON.map(([piece]) => piece)): P
 
 /** Everything it carries but `keep` (how many of each stays on it) in its chests near home. Its gear is written down first. */
 export async function leaveTheRest(keep: Map<string, number>): Promise<ActionResult> {
+  // Its good armour on the stands in its house, where it has any (a piece left there is gear left too)
+  const shown = await displayArmour(bot.inventory.items().filter((i) => SHOWN.test(i.name) && count(i.name) > (keep.get(i.name) ?? 0)).map((i) => i.name));
+  if (shown.length > 0) {
+    const left = { ...leftGear() };
+    for (const name of shown) left[name] = (left[name] ?? 0) + 1;
+    await keepNote({ left });
+  }
   const all = new Map<string, number>();
   for (const i of bot.inventory.items()) all.set(i.name, (all.get(i.name) ?? 0) + i.count);
   const put = [...all].map(([name, n]) => ({ name, count: n - (keep.get(name) ?? 0) })).filter((w) => w.count > 0);
@@ -175,6 +188,15 @@ async function leaveOutWhatItHas(): Promise<void> {
  */
 export async function takeGearBack(): Promise<boolean> {
   await leaveOutWhatItHas();
+  // Off its armor stands first
+  const onStands = Object.keys(kept().left ?? {}).filter((name) => onMyStands(name) > 0);
+  if (onStands.length > 0) {
+    // (its iron and gold off to make room: they go on the stands after)
+    const off = await takeFromStands(onStands);
+    const left = { ...kept().left };
+    for (const name of off) if (left[name] !== undefined && --left[name]! <= 0) delete left[name];
+    await keepNote({ left });
+  }
   const started = { ...kept().left };
   const names = Object.keys(started).sort().map((name) => name.replace(/_/g, " ")).join(", ");
   if (names && names !== saidFor) report(`I'm looking in my chests for the gear I left for my trip: ${names}.`);
@@ -233,7 +255,9 @@ export async function takeGearBack(): Promise<boolean> {
   if (still.length > 0) console.log(`Trip: ${still.join(", ")} isn't in any chest I put my gear in.`);
   if (Object.keys(started).length > 0) console.log("Trip: I have my gear back.");
   await keepNote({ left: undefined, chests: undefined, looked: undefined });
-  // The iron armour it wore goes away again
+  // The iron armour it wore goes away again: on its armor stands (and its
+  // gold on another), else in its chests
+  await displayArmour(bot.inventory.items().filter((i) => /^(iron|golden)_/.test(i.name) && slotOf(i.name)).map((i) => i.name));
   const iron = IRON.filter(([piece]) => count(piece) > 0).map(([name]) => ({ name, count: null }));
   if (iron.length > 0 && !isCommandCancelled()) await putInMine(iron);
   return true;
