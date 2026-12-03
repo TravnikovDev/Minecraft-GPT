@@ -1434,6 +1434,67 @@ async function combineToolsNow(a: Item, b: Item): Promise<ActionResult<number>> 
   return ok(mended?.maxDurability !== undefined ? mended.maxDurability - (mended.durabilityUsed ?? 0) : 0);
 }
 
+export type ArmourSlot = "head" | "torso" | "legs" | "feet";
+// An armor stand's armour: where the game keeps each piece (its equipment
+// slots), and the height on the stand a bare-handed click takes it off at
+const ON_STAND: Record<ArmourSlot, { index: number; y: number }> = {
+  feet: { index: 2, y: 0.3 },
+  legs: { index: 3, y: 0.75 },
+  torso: { index: 4, y: 1.3 },
+  head: { index: 5, y: 1.8 },
+};
+// A stand is worked from this near
+const STAND_REACH = 3.5;
+
+/** What an armor stand wears in a slot (as the server last sent it), or null. */
+export function onStand(stand: Entity, slot: ArmourSlot): string | null {
+  return (stand.equipment?.[ON_STAND[slot].index] as Item | null | undefined)?.name ?? null;
+}
+
+/**
+ * Puts `piece` from its bag on an armor stand (its slot must be empty), or
+ * with null takes off what the stand wears in `slot`. Checked by the
+ * stand's equipment and its bag.
+ */
+async function dressStandNow(stand: Entity, slot: ArmourSlot, piece: string | null): Promise<ActionResult> {
+  if (!stand.isValid) return fail("not_found", "the armor stand is gone");
+  if (stand.position.distanceTo(bot.entity.position) > STAND_REACH) return fail("unreachable", "the armor stand is out of my reach");
+  const there = onStand(stand, slot);
+  if (piece !== null && there !== null) return fail("occupied", `the armor stand already wears ${there.replace(/_/g, " ")}`);
+  if (piece === null && there === null) return ok();
+  const before = carried(piece ?? there!);
+  if (piece !== null) {
+    const item = bot.inventory.items().find((i) => i.name === piece);
+    if (!item) return fail("missing_items", `no ${piece}`);
+    const held = await guarded(`holding my ${piece}`, () => bot.equip(item, "hand"), { timeoutMs: EQUIP_TIMEOUT_MS });
+    if (!held.ok) return held;
+  } else if (bot.heldItem) {
+    // A bare hand takes off; holding something, the stand would get it
+    const empty = [36, 37, 38, 39, 40, 41, 42, 43, 44].find((s) => !bot.inventory.slots[s]);
+    if (empty !== undefined) bot.setQuickBarSlot(empty - 36);
+    else {
+      if (bot.inventory.emptySlotCount() === 0) return fail("full", "no room in my bag");
+      const bare = await guarded("emptying my hand", () => bot.unequip("hand"), { timeoutMs: EQUIP_TIMEOUT_MS });
+      if (!bare.ok) return bare;
+    }
+    if (!(await until(() => !bot.heldItem, CONFIRM_MS))) return fail("refused", "my hand isn't empty");
+  }
+  const at = stand.position.offset(0, ON_STAND[slot].y, 0);
+  await bot.lookAt(at, true).catch(() => {});
+  const used = await guarded("using the armor stand", () => bot.activateEntityAt(stand, at), { timeoutMs: CONFIRM_MS });
+  if (!used.ok) return used;
+  const done = await until(() => onStand(stand, slot) === piece, CONFIRM_MS);
+  await syncInventory().catch(() => {});
+  if (!done) return fail("refused", piece ? `the armor stand didn't take my ${piece.replace(/_/g, " ")}` : "nothing came off the armor stand");
+  if (piece === null && carried(there!) <= before) return fail("refused", `the ${there!.replace(/_/g, " ")} didn't come into my bag`);
+  return ok();
+}
+
+/** dressStand, waiting its turn while a reflex or a borrower has the body (core/leases). */
+export function dressStand(stand: Entity, slot: ArmourSlot, piece: string | null): Promise<ActionResult> {
+  return using(["hands"], () => dressStandNow(stand, slot, piece));
+}
+
 /** combineTools, waiting its turn while a reflex or a borrower has the body (core/leases). */
 export function combineTools(a: Item, b: Item): Promise<ActionResult<number>> {
   return using(["hands"], () => combineToolsNow(a, b));

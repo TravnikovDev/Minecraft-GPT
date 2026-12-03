@@ -1,0 +1,133 @@
+// Path: src/skills/armorStands.ts
+// The armor stands in its houses hold the armour it isn't wearing: going on
+// a trip in iron (and gold in the Nether), its diamond armour goes on a
+// stand; back home, the diamond comes off and the iron goes on one stand,
+// the gold on another. Only with a stand in one of its own houses (else its
+// chests as ever), and only what it put on a stand itself (`endgame.stands`)
+// is ever taken off one: the rest is someone's.
+
+import pf from "mineflayer-pathfinder";
+import type { Entity } from "prismarine-entity";
+import { bot } from "../core/body";
+import { isCommandCancelled } from "../core/commandContext";
+import { carried, dressStand, goTo, onStand, type ArmourSlot } from "../core/primitives";
+import { describeFailure } from "../core/result";
+import { currentDimension } from "../actions/perception";
+import { getPlaces } from "../managers/persistenceManager";
+import { endgame, noteEndgame } from "./endgame/state";
+
+// Its stands this near are used (they're in view: what it wears is known)
+const STANDS_NEAR = 48;
+
+type Kept = { x: number; y: number; z: number; pieces: string[] };
+const SLOTS: [RegExp, ArmourSlot][] = [[/_helmet$/, "head"], [/_chestplate$/, "torso"], [/_leggings$/, "legs"], [/_boots$/, "feet"]];
+
+/** The slot an armour piece goes in, or null for anything else. */
+export const slotOf = (name: string): ArmourSlot | null => SLOTS.find(([re]) => re.test(name))?.[1] ?? null;
+const materialOf = (name: string): string => name.slice(0, name.lastIndexOf("_"));
+const keyOf = (p: { x: number; y: number; z: number }): string => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`;
+const kept = (): Kept[] => endgame().stands ?? [];
+const keep = (stands: Kept[]): Promise<void> => noteEndgame({ stands: stands.filter((s) => s.pieces.length > 0) });
+
+/** True when `p` is inside one of its houses here. */
+function inAHouse(p: { x: number; y: number; z: number }): boolean {
+  return getPlaces("house").some((h) => {
+    if (h.dimension !== currentDimension()) return false;
+    const size = (k: string): number => Number(h.details?.[k] ?? 0);
+    return p.x >= h.x && p.x < h.x + size("width") && p.z >= h.z && p.z < h.z + size("depth") && p.y >= h.y && p.y < h.y + size("height");
+  });
+}
+
+/** The armor stands in its houses near by, the nearest first. */
+export function myStands(): Entity[] {
+  const me = bot.entity?.position;
+  if (!me) return [];
+  return Object.values(bot.entities)
+    .filter((e) => e.name === "armor_stand" && e.isValid && e.position.distanceTo(me) <= STANDS_NEAR && inAHouse(e.position))
+    .sort((a, b) => a.position.distanceTo(me) - b.position.distanceTo(me));
+}
+
+/** How many of `name` it put on its stands and left there. */
+export const onMyStands = (name: string): number => kept().reduce((n, s) => n + s.pieces.filter((p) => p === name).length, 0);
+
+/** Walks up to a stand; true once it's in reach. */
+async function goUpTo(stand: Entity): Promise<boolean> {
+  const p = stand.position;
+  if (p.distanceTo(bot.entity.position) <= 3) return true;
+  await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 2));
+  return stand.isValid && p.distanceTo(bot.entity.position) <= 3.4;
+}
+
+/**
+ * Puts these armour pieces from its bag on its stands, a material to a stand
+ * (one with those slots free); what it put on. Nothing without a stand.
+ */
+export async function displayArmour(names: string[]): Promise<string[]> {
+  const pieces = [...new Set(names)].filter((n) => slotOf(n) && carried(n) > 0);
+  const stands = myStands();
+  if (pieces.length === 0 || stands.length === 0) return [];
+  const put: string[] = [];
+  const used = new Set<number>();
+  for (const material of [...new Set(pieces.map(materialOf))]) {
+    const set = pieces.filter((p) => materialOf(p) === material);
+    // (a stand with all those slots free, one it hasn't dressed in another material just now)
+    const stand = stands.find((s) => !used.has(s.id) && set.every((p) => onStand(s, slotOf(p)!) === null));
+    if (!stand || isCommandCancelled()) continue;
+    if (!(await goUpTo(stand))) {
+      console.log(`Armor stands: couldn't get to the one at ${keyOf(stand.position)}.`);
+      continue;
+    }
+    used.add(stand.id);
+    for (const piece of set) {
+      if (isCommandCancelled()) break;
+      const done = await dressStand(stand, slotOf(piece)!, piece);
+      if (!done.ok) {
+        console.log(`Armor stands: my ${piece.replace(/_/g, " ")} didn't go on (${describeFailure(done)}).`);
+        continue;
+      }
+      put.push(piece);
+      const all = kept();
+      const at = all.find((s) => keyOf(s) === keyOf(stand.position));
+      if (at) at.pieces.push(piece);
+      else all.push({ x: Math.floor(stand.position.x), y: Math.floor(stand.position.y), z: Math.floor(stand.position.z), pieces: [piece] });
+      await keep(all);
+    }
+  }
+  if (put.length > 0) console.log(`Armor stands: put my ${put.map((p) => p.replace(/_/g, " ")).join(", ")} on my armor stands.`);
+  return put;
+}
+
+/**
+ * Takes these pieces back off the stands it put them on; what it got. A
+ * piece no longer on its stand (someone took it) is forgotten.
+ */
+export async function takeFromStands(names: string[]): Promise<string[]> {
+  const got: string[] = [];
+  for (const record of kept()) {
+    const wanted = record.pieces.filter((p) => names.includes(p) && !got.includes(p));
+    if (wanted.length === 0 || isCommandCancelled()) continue;
+    const stand = myStands().find((s) => keyOf(s.position) === keyOf(record));
+    if (!stand) {
+      console.log(`Armor stands: the one at ${keyOf(record)} isn't in sight.`);
+      continue;
+    }
+    if (!(await goUpTo(stand))) continue;
+    for (const piece of wanted) {
+      if (isCommandCancelled()) break;
+      const still = onStand(stand, slotOf(piece)!) === piece;
+      const done = still ? await dressStand(stand, slotOf(piece)!, null) : null;
+      if (done && !done.ok) {
+        console.log(`Armor stands: my ${piece.replace(/_/g, " ")} didn't come off (${describeFailure(done)}).`);
+        continue;
+      }
+      if (still) got.push(piece);
+      // (taken off, or gone from it: no longer its there)
+      const all = kept();
+      const at = all.find((s) => keyOf(s) === keyOf(record));
+      if (at) at.pieces = at.pieces.filter((p, i) => p !== piece || at.pieces.indexOf(p) !== i);
+      await keep(all);
+    }
+  }
+  if (got.length > 0) console.log(`Armor stands: took my ${got.map((p) => p.replace(/_/g, " ")).join(", ")} off my armor stands.`);
+  return got;
+}

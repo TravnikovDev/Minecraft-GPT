@@ -63,6 +63,11 @@ export type Endgame = {
    * went to bed early for it. `left` and `chests` are those of its ore
    * trips too (skills/tripGear).
    */
+  /**
+   * The armour it put on the armor stands in its houses (skills/armorStands),
+   * by where each stand is: only that is ever taken off them again.
+   */
+  stands?: { x: number; y: number; z: number; pieces: string[] }[];
   obsidianTrip?: { out?: number; givenUp?: number; left?: Record<string, number>; chests?: { x: number; y: number; z: number }[]; looked?: string[]; notBefore?: number; bedOn?: number };
   /**
    * Its way to lava under its mine (skills/endgame/lavaWay), kept so a trip
