@@ -52,8 +52,24 @@ const soft = (p: P): boolean => {
   const hole = holeItIsIn();
   if (hole && near(p, hole.at, OUT_OF_A_HOLE) && (!hole.bamboo || isBamboo(p))) return true;
   const at = new Vec3(p.x, p.y, p.z);
-  return mayBreakOverGround(bot.blockAt(at)?.name ?? "", isOwnScaffold(at));
+  const name = bot.blockAt(at)?.name ?? "";
+  // Leaves high in a tree, over nothing: broken, they're a drop for whatever
+  // stands on or by them (it broke its way down through a jungle's leaves and
+  // fell 12 blocks, then 8, and died)
+  if (/_leaves$/.test(name) && !groundUnder(at)) return false;
+  return mayBreakOverGround(name, isOwnScaffold(at));
 };
+
+// Leaves are only broken with solid ground this near under them
+const LEAVES_OVER_GROUND = 3;
+/** True with solid ground (not more leaves) within LEAVES_OVER_GROUND under `at`. */
+function groundUnder(at: Vec3): boolean {
+  for (let d = 1; d <= LEAVES_OVER_GROUND; d++) {
+    const b = bot.blockAt(at.offset(0, -d, 0));
+    if (b && b.boundingBox === "block" && !/_leaves$/.test(b.name)) return true;
+  }
+  return false;
+}
 
 // Where it stands is looked at this often
 const CAVE_MS = 500;
