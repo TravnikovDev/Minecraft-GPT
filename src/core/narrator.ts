@@ -99,6 +99,13 @@ export function onLineSent(hook: (text: string, to: string | null) => void): voi
   sentHooks.push(hook);
 }
 
+const saidHooks: Array<(text: string, kind: Kind, task: AbortSignal | undefined) => void> = [];
+
+/** Runs for every line said, right away, with the task that said it (the diary). */
+export function onSaid(hook: (text: string, kind: Kind, task: AbortSignal | undefined) => void): void {
+  saidHooks.push(hook);
+}
+
 /** Says something. Default: a report, whispered to the owner. */
 export function say(text: string, options: SayOptions = {}): void {
   // One line per message: a newline would make mineflayer send unpaced extra packets
@@ -108,6 +115,7 @@ export function say(text: string, options: SayOptions = {}): void {
   const task = currentSignal();
   // Work that was stopped says nothing more (no late "failed" after "stop")
   if (kind !== "reply" && task?.aborted) return;
+  for (const hook of saidHooks) hook(clean, kind, task);
   const line: Line = {
     text: clean,
     kind,

@@ -7,6 +7,7 @@
 import { bot, listen } from "../core/body";
 import { Bucket, isGivenUp, onTaskEnd } from "../core/arbiter";
 import { on } from "../core/events";
+import { onSaid } from "../core/narrator";
 import { catalog } from "../core/catalog";
 import { note, noteGain, resetDayCount, tickDayCount } from "./diary";
 
@@ -45,9 +46,17 @@ export function registerDiary(): void {
   if (registered) return;
   registered = true;
 
+  // The last thing each owner's order said (its outcome, in its own words)
+  const lastSaid = new WeakMap<AbortSignal, string>();
+  onSaid((text, kind, task) => {
+    if (task && kind !== "chatter") lastSaid.set(task, text);
+  });
   onTaskEnd((task, outcome) => {
     const line = taskLine(task, outcome, String(task.signal.reason ?? ""));
-    if (line) void note(line);
+    // With what it told them: a give with nothing to give ends "done" too
+    const said = task.bucket === Bucket.Owner ? lastSaid.get(task.signal) : undefined;
+    const told = said ? ` (I told them: "${said.length > 100 ? `${said.slice(0, 97)}...` : said}").` : null;
+    if (line) void note(told ? line.replace(/\.$/, told) : line);
   });
 
   on("bot:died", ({ position }) => {
