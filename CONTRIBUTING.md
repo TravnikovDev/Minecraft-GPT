@@ -42,7 +42,7 @@ Pull requests are held to the design the bot already has:
     bun run check
     ```
 
-    The settings are validated when the code loads, so the check needs a `.env`. Set `OWNER_USERNAME` in it to any valid player name (3 to 16 letters, digits or `_`). The API key can stay as it is: the tests never call the model and need no Minecraft server.
+    The settings are validated when the code loads, so the check needs a `.env`. The example values are enough for it: the tests never call the model and need no Minecraft server.
 
 3. If the change affects what the bot does in the world, try it in a real game. [docs/real-game-checklist.md](docs/real-game-checklist.md) has the steps. If you couldn't try it, say so in the pull request and add a line to [docs/testing-backlog.md](docs/testing-backlog.md).
 4. Keep one change to a pull request. Say what the bot does now and how to check it.
