@@ -991,6 +991,8 @@ export async function restoreStairsUp(): Promise<boolean> {
   if (i0 === null || i0 < 1) return false;
   const { walk } = mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom);
   const tunnels = hubTunnelCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom);
+  // (where its stairs meet another way down of its own: that's no hole in their walls)
+  for (const k of spaceGrid(rec).own) tunnels.add(k);
   const walkSet = new Set(walk.map((c) => c.toString()));
   const keepClear = (p: Vec3): boolean => walkSet.has(p.toString()) || tunnels.has(p.toString());
   report(`My stairs home are broken; putting them back as planned, from step ${i0} up.`);
@@ -3385,6 +3387,8 @@ async function mendNewStep(i: number): Promise<void> {
 }
 
 const STAIRS_FILL = ["cobblestone", "cobbled_deepslate", "dirt", "coarse_dirt", "netherrack"];
+// A seal is this near its floor's room (its first step down)
+const SEAL_FROM_HUB = 6;
 const SIDES6 = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, -1, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
 
 /**
@@ -5273,12 +5277,21 @@ export async function openSeals(): Promise<number> {
       await done(p);
       continue;
     }
-    // Along its own mine only, to the step just above it (never a walk that
-    // finds its own way: that went through the caves beside its mine)
-    const own = spaceGrid(mineRecord() ?? rec).own;
-    const above = [new Vec3(1, 1, 0), new Vec3(-1, 1, 0), new Vec3(0, 1, 1), new Vec3(0, 1, -1)].map((d) => c.plus(d)).find((n) => own.has(n.toString()));
-    if (!above) continue;
-    const near = await goToStep(above);
+    // Along its own mine only, to the room of the floor its stairs went down
+    // from (never a walk that finds its own way: that went through the caves
+    // beside its mine); the seal is its first step down, in reach from there
+    const now = mineRecord() ?? rec;
+    const hub = overPaths(now, (p) => dugRooms(p).map((l) => stepAt(p.start, p.direction, hubStep(l), p.turns)))
+      .filter((h) => Math.abs(h.y - c.y) <= STAIR_HEADROOM + 1 && h.distanceTo(c) <= SEAL_FROM_HUB)
+      .sort((a, b) => a.distanceTo(c) - b.distanceTo(c))[0];
+    if (!hub) continue;
+    let near = await goToStep(hub);
+    if (near.ok && bot.entity.position.distanceTo(c) > 4.5) {
+      // (from its room's last flat step, right by it)
+      const own = spaceGrid(now).own;
+      const step = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)].map((d) => new Vec3(c.x, hub.y, c.z).plus(d)).find((n) => own.has(n.toString()));
+      if (step) near = await goToStep(step);
+    }
     if (!near.ok || bot.entity.position.distanceTo(c) > 4.5) {
       // (the one over it first: the walk there is shut till then)
       if (!near.ok) console.log(`Mine: can't get to my old seal at ${c} yet (${near.detail ?? near.reason}).`);
