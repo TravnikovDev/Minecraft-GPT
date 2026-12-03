@@ -418,6 +418,27 @@ async function coalFor(n: number): Promise<void> {
 }
 
 /**
+ * What it carries of `inputs` (raw ore, in that order) put in the furnaces
+ * right here, with fuel (coal from a chest this near when it carries too
+ * little), and what's done in them taken out first; it leaves them to it
+ * and takes what's done another time. How many it put in.
+ */
+export async function smeltHere(inputs: string[]): Promise<number> {
+  let put = 0;
+  for (const input of inputs) {
+    const n = count(input);
+    if (n === 0 || isCommandCancelled()) continue;
+    await coalFor(n);
+    if (!pickFuel(1, input)) {
+      console.log(`Furnaces: no fuel for my ${input.replace(/_/g, " ")}.`);
+      break;
+    }
+    put += (await loadFurnaces(input, n)).loaded;
+  }
+  return put;
+}
+
+/**
  * Smelts up to `n` of `input` in the furnaces near it (or one it carries,
  * put down), where `need` of what it makes will do. Ok with how many came
  * out; "smelting" when it left them to it (its own work), with when they're
