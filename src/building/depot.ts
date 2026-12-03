@@ -45,7 +45,8 @@ type Place = { row: P3[]; front: P3 };
 
 // What's put round it, and how high. Its roof is a block over the chests:
 // they don't open with one right on them
-const COVER = "cobblestone";
+// (cobbled deepslate does as well: its deep floors give nothing else, and nobody sees it behind the store)
+const COVERS = ["cobblestone", "cobbled_deepslate"];
 const ROOF = 2;
 /** How many blocks go round it. */
 export const COVER_BLOCKS = 24;
@@ -161,6 +162,9 @@ export async function coverDepot(d: Depot, goOn: () => boolean, save: (cover: P3
   };
   const todo = coverCells([...d.chests, d.table], front).filter(open);
   if (todo.length === 0) return { put: 0, short: false };
+  // The kind it has the most of, on it and in its store
+  const stock = depotStock(d.chests);
+  const COVER = [...COVERS].sort((a, b) => carried(b) + (stock.get(b) ?? 0) - (carried(a) + (stock.get(a) ?? 0)))[0]!;
   if (carried(COVER) < todo.length) await fromDepot(d.chests, COVER, todo.length - carried(COVER));
   if (carried(COVER) < todo.length || !goOn()) return { put: 0, short: true };
   const there = await overGround(() => goTo(inFront(d, front)));
@@ -184,13 +188,13 @@ export async function coverDepot(d: Depot, goOn: () => boolean, save: (cover: P3
     if (!cover.some((c) => vec(c).equals(vec(p)))) cover.push(p);
     await save([...cover]);
   }
-  console.log(`Building: ${put} of ${todo.length} blocks of cobblestone up round my store.`);
+  console.log(`Building: ${put} of ${todo.length} blocks of ${COVER.replace(/_/g, " ")} up round my store.`);
   return { put, short: false };
 }
 
 /** Takes its cover away, from the top: only the blocks it put there. True when all of them are gone. */
 export async function takeCoverDown(d: Depot, goOn: () => boolean): Promise<boolean> {
-  const up = (): P3[] => (d.cover ?? []).filter((p) => knownBlock(vec(p))?.name === COVER).sort((a, b) => b.y - a.y);
+  const up = (): P3[] => (d.cover ?? []).filter((p) => COVERS.includes(knownBlock(vec(p))?.name ?? "")).sort((a, b) => b.y - a.y);
   if (!d.front || up().length === 0) return true;
   await overGround(() => goTo(inFront(d, d.front!)));
   for (const p of up()) {

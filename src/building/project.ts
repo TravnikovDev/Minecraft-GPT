@@ -26,7 +26,7 @@ import { loadChests } from "../core/session";
 import { addPlace, getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { pickupNearbyItems } from "../actions/pickup";
-import { noteChest, ownChest, slotsOf, slotsUsed } from "../actions/storage";
+import { noteChest, ownChest, slotsOf, slotsUsed, storedNear } from "../actions/storage";
 import { gameDay, note, renderDay, rawDays, summaries } from "../planner/diary";
 import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
@@ -1151,7 +1151,7 @@ async function buildOn(): Promise<number> {
         .slice(at.layer)
         .map((cells) => countPieces(cells.filter((k) => missing.has(k)).map((k) => house.cells.get(k)!)))
         .filter((layer) => layer.size > 0);
-      const extra = new Map([["cobblestone", 2 * SCAFFOLD + (covered ? 0 : COVER_BLOCKS)]]);
+      const extra = new Map([[fillKind(), 2 * SCAFFOLD + (covered ? 0 : COVER_BLOCKS)]]);
       if (now.depot && at.layer !== hauledFor && rest[0] && !inDepot(rest[0], now.wood) && worthHauling(rest, extra, now.wood)) {
         gathering = true;
         if (!(await down(now.site, house))) break;
@@ -1253,6 +1253,18 @@ async function buildOn(): Promise<number> {
   return ground.moved + placed;
 }
 
+// Its building blocks to climb and fill with: cobblestone, cobbled deepslate
+// (all its deep floors give: asked for cobblestone, it went down for it,
+// came up with deepslate and went down again) and dirt alike
+const FILL = ["cobblestone", "cobbled_deepslate", "dirt"];
+const fillCarried = (): number => FILL.reduce((n, b) => n + carried(b), 0);
+/** Which of cobblestone and cobbled deepslate to fetch: the one it has more of, on it and in its chests near home. */
+function fillKind(): string {
+  const have = (b: string): number => carried(b) + storedNear(b, HOME_FILL);
+  return have("cobbled_deepslate") > have("cobblestone") ? "cobbled_deepslate" : "cobblestone";
+}
+const HOME_FILL = 96;
+
 /**
  * All of its ground first, as its fields are made: cleared from the top,
  * then filled. Only then comes the first layer. Not `ready` when it can't
@@ -1260,9 +1272,9 @@ async function buildOn(): Promise<number> {
  */
 async function groundReady(j: Job, goOn: () => boolean): Promise<{ ready: boolean; moved: number }> {
   const { house, order } = houseNow(j);
-  const blocks = (): number => carried("cobblestone") + carried("dirt");
+  const blocks = fillCarried;
   // (with something to climb with)
-  if (blocks() < SCAFFOLD) await bring(new Map([["cobblestone", carried("cobblestone") + SCAFFOLD]]), j.wood);
+  if (blocks() < SCAFFOLD) await bring(new Map([[fillKind(), carried(fillKind()) + SCAFFOLD]]), j.wood);
   let moved = 0;
   while (goOn()) {
     if (!(await goToHouse(j.site, house))) {
@@ -1280,7 +1292,8 @@ async function groundReady(j: Job, goOn: () => boolean): Promise<{ ready: boolea
     const short = Math.min(left.fill.length, MOST_FILL) - blocks();
     if (left.empty.length === 0 && short > 0) {
       const had = blocks();
-      await bring(new Map([["cobblestone", carried("cobblestone") + short]]), j.wood);
+      const kind = fillKind();
+      await bring(new Map([[kind, carried(kind) + short]]), j.wood);
       if (!goOn()) return { ready: false, moved };
       if (blocks() <= had && had === 0) {
         console.log(`Building: nothing to fill the ground with (${left.fill.length} blocks to go).`);
