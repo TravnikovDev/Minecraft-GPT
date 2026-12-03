@@ -278,6 +278,48 @@ export const fighting = {
   },
 };
 
+// Blocking one on one: within reach of a mob that swings to hit, the shield
+// stays up facing it and comes down only for one swing right after the
+// mob's own, about a second before its next. pvp alone lowers it for every
+// swing of its own and raises it after, and a shield blocks only once it's
+// been up a quarter of a second: it was hardly ever up.
+const SWINGERS = new Set(["zombie", "husk", "drowned", "zombie_villager", "zombified_piglin", "piglin", "piglin_brute", "wither_skeleton", "spider", "cave_spider", "enderman", "vindicator", "silverfish", "endermite"]);
+const BLOCK_REACH = 4;
+// Its swing goes in this soon after the mob's
+const AFTER_ITS_SWING_MS = 500;
+// A mob not seen to swing for this long: a hit anyway
+const NO_SWING_MS = 2_000;
+let itSwungAt = 0;
+let iSwungAt = 0;
+
+/** Each tick: the shield up facing the mob in reach, and pvp's swing held till the mob has swung. */
+function blockTick(): void {
+  const pvp = bot.pvp as unknown as { target?: Entity; timeToNextAttack: number } | undefined;
+  const mob = pvp?.target;
+  if (!pvp || !mob || !bot.entity || !SWINGERS.has(mob.name ?? "") || !shieldInHand()) return;
+  if (mob.position.distanceTo(bot.entity.position) > BLOCK_REACH) return;
+  const now = Date.now();
+  const open = now - itSwungAt < AFTER_ITS_SWING_MS || now - Math.max(itSwungAt, iSwungAt) > NO_SWING_MS;
+  if (open) return;
+  // (pvp swings when its timer goes below zero: it's kept at one till then)
+  if (pvp.timeToNextAttack >= 0 && pvp.timeToNextAttack <= 1) pvp.timeToNextAttack = 1;
+  if (!bot.usingHeldItem) bot.activateItem(true);
+  // (a shield blocks what's in front of it)
+  if (!bot.pathfinder?.isMoving()) void bot.lookAt(mob.position.offset(0, (mob.height ?? 1.8) * 0.85, 0), true).catch(() => {});
+}
+
+/** Starts blocking with the shield in melee fights (see SWINGERS), for this connection. */
+export function watchBlocking(): void {
+  itSwungAt = 0;
+  iSwungAt = 0;
+  bot.on("entitySwingArm", (e: Entity) => {
+    if (e.id === (bot.pvp?.target as Entity | undefined)?.id) itSwungAt = Date.now();
+  });
+  // (mineflayer-pvp's event, not in mineflayer's event types)
+  bot.on("attackedTarget" as never, (() => void (iSwungAt = Date.now())) as never);
+  bot.on("physicsTick", blockTick);
+}
+
 /** Picking the right tool (mineflayer-tool). */
 export const tools = {
   equipForBlock(block: Block): Promise<void> {

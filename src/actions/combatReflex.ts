@@ -16,7 +16,7 @@ import { report } from "../core/narrator";
 import { equipItem, hitEntity, lookAt } from "../core/primitives";
 import { on } from "../core/events";
 import { keepOutside } from "../core/overGround";
-import { fighting, pathing, takeOverBody } from "../core/plugins";
+import { fighting, pathing, takeOverBody, watchBlocking } from "../core/plugins";
 import { areReflexesMuted, asReflex, registerReflexStopper, setReflexActive } from "../core/reflexes";
 import { bestMeleeWeapon, getPriorityTargets, isCaptain, isPatrol } from "./combat";
 import { hitTheOwner, ownerAttackers, ownerEntity, watchOwnerAttackers } from "./ownerAttackers";
@@ -464,6 +464,7 @@ export function registerCombatReflex(): void {
   hitBy.clear();
   standUntil = 0;
   watchOwnerAttackers();
+  watchBlocking();
   // (mineflayer-pvp's event, not in mineflayer's event types)
   bot.on("attackedTarget" as never, (() => void fought.swings++) as never);
   bot.on("death", () =>
