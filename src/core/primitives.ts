@@ -305,6 +305,29 @@ export async function climbDownTree(): Promise<boolean> {
 }
 
 /**
+ * A step two blocks straight ahead across an open gap (nothing under the
+ * block between): a jump the walk plans and never takes (it stood on its
+ * own scaffolding by a terracotta slope for minutes, again and again). The
+ * gap's floor gets one of its building blocks, as a player would do, and
+ * it's a plain step next time.
+ */
+async function fillGapBefore(step: Vec3): Promise<void> {
+  const me = bot.entity?.position.floored();
+  if (!me || !bot.blockAt) return;
+  const dx = step.x - me.x;
+  const dz = step.z - me.z;
+  if (!((Math.abs(dx) === 2 && dz === 0) || (Math.abs(dz) === 2 && dx === 0)) || step.y - me.y > 1 || step.y < me.y) return;
+  const mid = me.offset(Math.sign(dx), 0, Math.sign(dz));
+  const floor = mid.offset(0, -1, 0);
+  const open = (p: Vec3): boolean => bot.blockAt(p)?.boundingBox === "empty" && !/water|lava/.test(bot.blockAt(p)?.name ?? "");
+  if (!open(mid) || !open(mid.offset(0, 1, 0)) || !open(floor)) return;
+  const block = ["cobblestone", "cobbled_deepslate", "dirt"].find((n) => carried(n) > 0);
+  if (!block) return;
+  const put = await placeBlockAtNow(block, floor);
+  console.log(`Gap before ${step}: ${put.ok ? `filled at ${floor} with ${block}` : `couldn't fill it (${describeFailure(put)})`}.`);
+}
+
+/**
  * A step it keeps failing to enter though its map says it's open: likely a
  * "ghost" (the server put back a block it dug and the bot never heard; it
  * pushed against a step of its own stairs for minutes, fresh-world test).
@@ -687,6 +710,7 @@ async function walkTo(goal: Goal, options: { timeoutMs?: number } = {}): Promise
         const next = new Vec3(Math.floor(stuckOn.x), Math.floor(stuckOn.y), Math.floor(stuckOn.z));
         await resyncStep(next);
         await headroomForStep(next);
+        await fillGapBefore(next);
         avoidStep(stuckOn);
       }
       return walked;
