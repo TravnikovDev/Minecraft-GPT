@@ -2,6 +2,7 @@
 // Entry point: loads data, registers the bot's behavior on the Body (the
 // connection owner in core/body.ts), connects, and runs the command loop.
 
+import { VERSION } from "./version";
 import { attackedTonight, daylight, noteAttacked, recallAttacked } from "./core/daylight";
 import { catalog } from "./core/catalog";
 import mineflayer from "mineflayer";
@@ -192,7 +193,7 @@ onConnectionReady((currentBot) => {
   everyWhileConnected(currentBot, 5_000, considerOpportunities); // ores in sight go on the task list at their priority (skills/opportunities)
   everyWhileConnected(currentBot, 5_000, considerFood); // starving: food now; low: a restock by day (skills/foodWatch)
 
-  console.log(`Bot spawned and initialized successfully (Minecraft ${currentBot.version})`);
+  console.log(`Bot spawned and initialized successfully (Minecraft ${currentBot.version}, MinecraftGPT ${VERSION})`);
   // Hello to the owner; its own life starts after 30 seconds with no order (owner)
   greetOwner();
 

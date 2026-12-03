@@ -1,4 +1,6 @@
 {
+  "name": "minecraft-gpt",
+  "version": "0.1.0",
   "scripts": {
     "start": "bun run src/index.ts",
     "tsc": "tsc --noEmit",
