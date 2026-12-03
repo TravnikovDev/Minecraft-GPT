@@ -565,6 +565,7 @@ export async function considerNextStep(): Promise<void> {
   lap("chore");
   // A house to start, or one that waits for something (building/project)
   if (!isNight() && buildingProposed()) return;
+  lap("houses");
   // To find ore outside, in the morning, while it has little: after all of
   // that, with no house begun. (After its plan's steps it would never go:
   // there's always a next one.)
