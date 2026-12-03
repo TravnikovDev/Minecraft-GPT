@@ -4,6 +4,12 @@ Each version of the bot: what it does that it didn't before, and what was fixed.
 
 Numbers: the middle one goes up with new things the bot does, the last one with fixes only.
 
+## 0.1.1
+
+- **Ore trips go where ore lies open:** mountains first (worth more for coal, iron, copper and emeralds), badlands for gold, open land for ore on cliffs and slopes. Never into forests, jungles or swamps, nor along a way mostly through them; ore remembered from before is gone back to only once it's seen again.
+- **No height limit on ore:** ore trips go for ore at any height; they still build no more than 8 blocks up to it.
+- **No walks through the dark:** every walk that sets out up on the ground keeps out of unlit caves, but for its own passages, a target in there itself, or when it's in the dark already.
+
 ## 0.1.0
 
 The first version with a number. What the bot does at this point, in short:
