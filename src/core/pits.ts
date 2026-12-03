@@ -97,3 +97,21 @@ export function inAPit(p: P, top: (x: number, z: number) => number | null = grou
   }
   return high >= PIT_WALLS;
 }
+
+/**
+ * True for ore (or any block) down in an open hole, a ravine or a sinkhole:
+ * the open space beside it is in a pit. Never gone for: one slip in there
+ * and it falls, and loses all it has. Ore up a cliff or a wall above the
+ * land isn't in one (the ground round it isn't higher on most sides), and
+ * it may climb for that. Pure over `open` and `top`.
+ */
+export function downInAHole(p: P, open: (q: P) => boolean, top: (x: number, z: number) => number | null = groundTop): boolean {
+  const beside: P[] = [
+    { x: p.x + 1, y: p.y, z: p.z },
+    { x: p.x - 1, y: p.y, z: p.z },
+    { x: p.x, y: p.y, z: p.z + 1 },
+    { x: p.x, y: p.y, z: p.z - 1 },
+    { x: p.x, y: p.y + 1, z: p.z },
+  ];
+  return beside.some((q) => open(q) && inAPit(q, top));
+}
