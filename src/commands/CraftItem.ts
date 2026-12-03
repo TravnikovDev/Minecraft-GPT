@@ -79,6 +79,8 @@ function isUnusualMatch(requested: string, item: string): boolean {
 
 // The owner said yes to getting what's missing: the next try (within 5
 // minutes) gets it all with the planner, along the progression tree
+// Its chests this near are used for dyeing
+const DYE_CHESTS = 96;
 const GATHER_APPROVAL_MS = 5 * 60 * 1000;
 const gatherApproved = new Map<string, number>();
 const listOf = (items: CraftStep[]): string => items.map((m) => `${m.count} ${pretty(m.name)}`).join(", ");
@@ -149,6 +151,30 @@ export async function execute(args: any): Promise<void> {
       });
     });
     return;
+  }
+
+  // A colour (brown wool, a dye): dyed from what it has and its chests near by
+  const { colourable, dye } = await import("../skills/dyeing");
+  if (colourable(item)) {
+    const { storedNear, takeItems } = await import("../actions/storage");
+    const { carried } = await import("../core/primitives");
+    const made = await dye(item, count, {
+      stored: (name) => storedNear(name, DYE_CHESTS),
+      fetch: async (name, n) => {
+        const before = carried(name);
+        await takeItems([{ name, count: n }], true, undefined, DYE_CHESTS);
+        return carried(name) - before;
+      },
+    });
+    if (isCommandCancelled()) return;
+    if (made >= count) {
+      reply(`Made ${made} ${pretty(item)}.`);
+      return;
+    }
+    if (made > 0) {
+      reply(`Made only ${made} of ${count} ${pretty(item)}: I've nothing more to make it from.`);
+      return;
+    }
   }
 
   const plan = planCraft(item, count);

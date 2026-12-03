@@ -18,6 +18,7 @@ import { ownChest, storedNear, takeItems } from "../actions/storage";
 import { acquire } from "../skills/acquire";
 import { shelter } from "../skills/capabilities";
 import { myMine } from "../skills/mine";
+import { colourable, dye, type Stores } from "../skills/dyeing";
 import { liveWorld } from "../skills/world";
 import { billFor, recipesOf, type Bill, type RecipeOf, type Supplies } from "./materials";
 import { depotStock, fromDepot } from "./depot";
@@ -162,6 +163,12 @@ export async function fromChests(item: string, n: number, within: number, toDepo
   return carried(item) - had;
 }
 
+/** Its chests near home, never the deep ones in its mine, for dyeing. */
+const homeStores: Stores = {
+  stored: (item) => storedNear(item, HOME_CHESTS, (c) => !isDeep(c)),
+  fetch: (item, n) => fromChests(item, n, HOME_CHESTS, false, true),
+};
+
 // What the ground is made of in one biome or another
 const GROUND = /^(dirt|(red_)?sand|([a-z]+_)*terracotta|mud|moss_block|gravel)$/;
 
@@ -179,6 +186,11 @@ async function gather(item: string, n: number): Promise<string | null> {
   // down to those went through the caves beside it (falls, creepers)
   if (storedNear(item, HOME_CHESTS, (c) => !isDeep(c)) > 0) await fromChests(item, n, HOME_CHESTS, false, true);
   if (short() <= 0 || isCommandCancelled()) return null;
+  // A block of a colour (or a dye): dyed from its plain kind, with what it has and its chests near home
+  if (colourable(item)) {
+    await dye(item, short(), homeStores);
+    if (short() <= 0 || isCommandCancelled()) return null;
+  }
   if (catalog().isLog(item)) {
     const { gatherWood } = await import("../actions/gatherWood");
     await gatherWood(short(), SIGHT, item);
@@ -192,11 +204,10 @@ async function gather(item: string, n: number): Promise<string | null> {
     const clay = item === "clay_ball"; // (4 in a block)
     await takeFromGround(clay ? "clay" : item, () => (clay ? Math.ceil(short() / 4) : short()), SIGHT);
   } else if (/_wool$/.test(item) && item !== "white_wool") {
-    // Wool of a colour only by dyeing white wool: hunting sheep brings white
+    // Wool of a colour only by dyeing (above): hunting sheep brings white
     // wool, and it walked hundreds of blocks after them, into the night, for
     // one brown block (what can't be had is put in from something else)
-    const made = await craftNow(item, short());
-    if (!made.ok) return short() <= 0 ? null : `${item.replace(/_/g, " ")} only by dyeing, and I have no dye for it`;
+    return `${item.replace(/_/g, " ")} only by dyeing, and I have nothing to dye it with`;
   } else {
     const got = await acquire(item, carried(item) + short(), liveWorld);
     if (!got.ok) return short() <= 0 ? null : describeFailure(got);
