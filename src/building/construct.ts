@@ -423,6 +423,8 @@ export function groundWork(house: House, solid: (p: P3) => boolean, clears: (p: 
   return { empty, fill };
 }
 
+// What grows back on its own where it was cut
+const REGROWS = /^(vine|glow_lichen|cave_vines|cave_vines_plant|weeping_vines|weeping_vines_plant|twisting_vines|twisting_vines_plant)$/;
 // What's under a house, where nobody sees it
 const FILLERS = ["cobblestone", "cobbled_deepslate", "dirt"];
 const PICK_UP_EVERY = 24;
@@ -450,7 +452,12 @@ export function groundLeft(site: Site, house: House, mending = false): { empty: 
       const b = look(p);
       if (b === null || isAir(b) || /^(water|lava)$/.test(b.name) || isThere(p, b.name) || isTheirs(worldOf(site, p))) return false;
       // (its scaffolding where a block goes comes out when that goes in)
-      return isOwnScaffold(worldOf(site, p)) ? !house.cells.has(key(p)) : PLANT.test(b.name) || GROWTH.test(b.name) || isNatural(b.name);
+      if (isOwnScaffold(worldOf(site, p))) return !house.cells.has(key(p));
+      // Vines grow back: only where a block of the house goes are they in the
+      // way (it went back for one or two on the tree by its site, shift
+      // after shift)
+      if (REGROWS.test(b.name)) return house.cells.has(key(p));
+      return PLANT.test(b.name) || GROWTH.test(b.name) || isNatural(b.name);
     }
   );
   if (unseen) return null;
