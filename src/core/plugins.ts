@@ -308,6 +308,20 @@ function blockTick(): void {
   if (!bot.pathfinder?.isMoving()) void bot.lookAt(mob.position.offset(0, (mob.height ?? 1.8) * 0.85, 0), true).catch(() => {});
 }
 
+/** For the log when it's hit: its shield up or not, and how far off its facing `from` is (degrees, 0 straight ahead). */
+export function shieldState(from: Entity | null): string {
+  if (!shieldInHand()) return "no shield";
+  const up = bot.usingHeldItem ? "shield up" : "shield down";
+  if (!from || !bot.entity) return up;
+  const dx = from.position.x - bot.entity.position.x;
+  const dz = from.position.z - bot.entity.position.z;
+  // (mineflayer's yaw: 0 faces -z, growing toward -x)
+  const facing = { x: -Math.sin(bot.entity.yaw), z: -Math.cos(bot.entity.yaw) };
+  const len = Math.hypot(dx, dz) || 1;
+  const angle = (Math.acos(Math.max(-1, Math.min(1, (facing.x * dx + facing.z * dz) / len))) * 180) / Math.PI;
+  return `${up}, ${Math.round(angle)}° off its facing, its swing ${itSwungAt ? `${((Date.now() - itSwungAt) / 1000).toFixed(1)} s ago` : "not seen"}`;
+}
+
 /** Starts blocking with the shield in melee fights (see SWINGERS), for this connection. */
 export function watchBlocking(): void {
   itSwungAt = 0;
