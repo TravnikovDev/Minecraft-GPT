@@ -17,9 +17,11 @@ import { isCommandCancelled } from "../core/commandContext";
 import { workingTime } from "../core/daylight";
 import { report } from "../core/narrator";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
-import { getMemory, updateMemory } from "../managers/persistenceManager";
+import { getMemory, getPlaces, updateMemory } from "../managers/persistenceManager";
 import { enterShelter } from "../actions/building";
-import { CARRIED_LOGS, storeItems, takeItems } from "../actions/storage";
+import { CARRIED_LOGS, lookInto, storeItems, takeItems } from "../actions/storage";
+import { houseGrounds } from "../building/project";
+import { loadChests, type KnownChest } from "../core/session";
 import { catalog } from "../core/catalog";
 import { gameDay, note } from "../planner/diary";
 import { scaffoldsLeft, tidyScaffolds } from "../building/tidy";
@@ -277,7 +279,53 @@ export const CHORES: Chore[] = [
   { id: "clearing", title: "clearing the trees and other plants round my home", batch: 4, left: treeLogsLeft, run: clearAroundHome },
   // Worn tools of a kind in its chests put together (skills/mergeTools)
   { id: "worn_tools", title: "putting my worn tools together", batch: 1, left: () => kindsToLookAt().length, run: mergeToolsInChests },
+  // Every chest of its home looked into once a week: what it plans by is what's really there
+  { id: "home_chests", title: "looking into all my chests at home", batch: 1, left: () => (gameDay() - (getMemory().chestsChecked ?? 0) >= CHESTS_EVERY ? homeChests().length : 0), run: checkHomeChests },
 ];
+
+// Its chests at home are all looked into this often (game days)
+const CHESTS_EVERY = 7;
+// Its shelter's chests are this near its shelter; a house's in its ground, this far up or down
+const SHELTER_CHESTS = 8;
+const HOUSE_HEIGHT = 24;
+// One looked into this lately (stored into, taken from) is known already
+const SEEN_LATELY_MS = 20 * 60_000;
+
+/** Its chests at home: its shelter's and those in every house it built (never its mine's), in the overworld. */
+export function homeChests(): KnownChest[] {
+  const home = shelter();
+  const houses = getPlaces("house").filter((p) => p.dimension === "overworld");
+  const grounds = houseGrounds();
+  const inHouse = (c: KnownChest): boolean =>
+    houses.some((h) => {
+      const g = grounds.find((x) => x.x === h.x && x.z === h.z);
+      return g !== undefined && c.x >= g.x && c.x < g.x + g.width && c.z >= g.z && c.z < g.z + g.depth && Math.abs(c.y - h.y) <= HOUSE_HEIGHT;
+    });
+  const byShelter = (c: KnownChest): boolean => home !== null && new Vec3(home.x, home.y, home.z).distanceTo(new Vec3(c.x, c.y, c.z)) <= SHELTER_CHESTS;
+  return loadChests().filter((c) => c.dimension === "overworld" && (byShelter(c) || inHouse(c)));
+}
+
+/** Every chest of its home looked into, the nearest next each time; then not again for a week. */
+async function checkHomeChests(): Promise<ActionResult> {
+  const back = await comeHome();
+  if (!back.ok) return back;
+  let todo = homeChests().filter((c) => Date.now() - (c.seenAt ?? 0) > SEEN_LATELY_MS);
+  let looked = 0;
+  let failed = 0;
+  while (todo.length > 0) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    const me = bot.entity.position;
+    todo.sort((a, b) => me.distanceTo(new Vec3(a.x, a.y, a.z)) - me.distanceTo(new Vec3(b.x, b.y, b.z)));
+    const c = todo.shift()!;
+    // (the other half of a double chest is looked into with it)
+    todo = todo.filter((o) => !(c.half && o.x === c.half.x && o.y === c.half.y && o.z === c.half.z));
+    if (await lookInto(c)) looked++;
+    else failed++;
+  }
+  await updateMemory({ chestsChecked: gameDay() });
+  report(`I've looked into ${looked} of my chests at home${failed > 0 ? ` (${failed} I couldn't get to or are gone)` : ""}: I know what's in all of them again.`);
+  return ok();
+}
 
 /** Up out of its mine by its stairs, and home from further off. */
 export async function comeHome(): Promise<ActionResult> {
