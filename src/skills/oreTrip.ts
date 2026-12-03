@@ -42,7 +42,7 @@ import { shelter, TIER, toolTier } from "./capabilities";
 import { count, dimensionNow } from "./endgame/state";
 import { reachedAt } from "./milestones";
 import { oreCapped } from "./oreCaps";
-import { carriedItems, flat, gained, OVER_HOME, outside, searchForOre, stopsRound } from "./oreSpots";
+import { carriedItems, flat, gained, outside, searchForOre, stopsRound } from "./oreSpots";
 import { boatAlong, CLIMB, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, MEALS, myChestsHere, putInMine, takeGearBack, wearIron } from "./tripGear";
 import { liveWorld, SOURCES } from "./world";
 
@@ -309,7 +309,6 @@ async function look(ring: number): Promise<boolean> {
       // There, and home from there, by the evening
       mayGo: (p) => flat(p, home) <= FURTHEST && homeInTime(timeOfDay(), flat(here(), p) + flat(p, home)),
       climb: CLIMB_UP,
-      highest: home.y + OVER_HOME,
     })
   ));
   if (noWay) console.log("Ore trip: no way to the next stops; that says nothing about the ore out there.");
