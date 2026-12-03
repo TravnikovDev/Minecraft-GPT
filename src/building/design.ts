@@ -25,15 +25,32 @@ const KeySchema = z
   )
   .describe("What each character stands for. The same block facing two ways is two characters.");
 
-export const DesignSchema = z.object({
+const RoomsSchema = z
+  .array(
+    z.object({
+      name: z.string().describe("What it's called: hall, kitchen, bedroom, storeroom, furnace room..."),
+      use: z.string().describe("What it's for, in a few words."),
+      floor: z.number().int().describe("The layer people walk in on its floor (1 for the ground floor)."),
+      where: z.string().describe("Where it is on that floor, in words (the north-west corner, the whole east side...)."),
+    })
+  )
+  .nullable()
+  .describe("Its rooms, each with its own use.");
+
+const DesignBase = z.object({
   width: z.number().int().describe(`Blocks from west to east, from ${MIN_SIDE} up to the room there is (${MAX_SIDE} at most). Decide the size first.`),
   depth: z.number().int().describe(`Blocks from north to south, from ${MIN_SIDE} up to the room there is.`),
   height: z.number().int().describe(`Layers, floor and roof included, from ${MIN_HEIGHT} up to the room there is (${MAX_HEIGHT} at most).`),
-  name: z.string().describe("A short name for the house."),
+  name: z.string().describe("A short name for the building."),
   description: z.string().describe("One or two sentences: its style, what it's built of and what's inside."),
   key: KeySchema,
   layers: z.array(z.array(z.string())).describe("The 3D matrix: layers from the bottom (0, the floor) up; in each, `depth` rows from north to south; in each, `width` characters from west to east."),
 });
+
+/** A design as it's kept (those from before rooms were named have none). */
+export const DesignSchema = DesignBase.extend({ rooms: RoomsSchema.optional() });
+/** What the architect answers with: its rooms named. */
+export const ArchitectSchema = DesignBase.extend({ rooms: RoomsSchema });
 export type Design = z.infer<typeof DesignSchema>;
 
 /** What goes in a building once it stands, drawn over its own matrix. */
@@ -208,10 +225,12 @@ export const floorSpace = (house: House): number =>
  * what's drawn anywhere else is left out, and told in `problems`.
  */
 export function readFurnishing(f: Furnishing, house: House, known: (block: string) => boolean): { cells: Map<string, Piece>; problems: string[] } {
-  const { house: drawn, problems } = readDesign({ width: house.width, depth: house.depth, height: house.height, name: "", description: "", key: f.key, layers: f.layers }, known);
+  const { house: drawn, problems } = readDesign({ width: house.width, depth: house.depth, height: house.height, name: "", description: "", key: f.key, layers: f.layers, rooms: null }, known);
   const free = (p: P3): boolean => inBox(house, p) && !house.cells.has(key(p));
+  const clear = stairsKeptClear(house);
   const cells = new Map<string, Piece>();
   const taken: string[] = [];
+  const onStairs: string[] = [];
   for (const [k, piece] of drawn.cells) {
     if (piece.part) continue;
     const other = otherCell(cellOf(k), piece);
@@ -219,10 +238,52 @@ export function readFurnishing(f: Furnishing, house: House, known: (block: strin
       taken.push(`${piece.block} at ${spot(cellOf(k))}`);
       continue;
     }
+    // Nothing on the way up and down: the steps, their landings and the room over them
+    if (clear.has(k) || (other && clear.has(key(other.cell)))) {
+      onStairs.push(`${piece.block} at ${spot(cellOf(k))}`);
+      continue;
+    }
     cells.set(k, piece);
     if (other) cells.set(key(other.cell), other.piece);
   }
-  return { cells, problems: [...problems, ...some("Drawn where the building is", taken)] };
+  return { cells, problems: [...problems, ...some("Drawn where the building is", taken), ...some("Drawn on the way up or down", onStairs)] };
+}
+
+/**
+ * The cells its way up and down a floor takes: where the walk through the
+ * building (walkable) steps up or down, at both ends, and the room over each
+ * (2 high and the cell over the head when stepping up). Nothing is put there.
+ * Pure.
+ */
+export function stairsKeptClear(house: House): Set<string> {
+  const fits = (p: P3): boolean => open(house, p) && open(house, at(p, "up")) && inBox(house, p);
+  const stands = (p: P3): boolean => fits(p) && p.y > 0 && floorIn(house, at(p, "down"));
+  const doors = [...house.cells].filter(([k, piece]) => kindOf(piece.block) === "door" && !piece.part && cellOf(k).y === 1).map(([k]) => cellOf(k));
+  const out = new Set<string>();
+  const keep = (p: P3): void => {
+    for (let dy = 0; dy <= 2; dy++) if (inBox(house, { ...p, y: p.y + dy })) out.add(key({ ...p, y: p.y + dy }));
+  };
+  const seen = new Set(doors.map(key));
+  const queue: P3[] = [...doors];
+  for (let i = 0; i < queue.length; i++) {
+    const p = queue[i]!;
+    for (const d of DIRS) {
+      const n = at(p, d);
+      const up = open(house, at(at(p, "up"), "up")) ? at(n, "up") : null;
+      const down = open(house, at(n, "up")) && open(house, n) ? at(n, "down") : null;
+      for (const [m, step] of [[n, false], [up, true], [down, true]] as const) {
+        if (!m || !stands(m)) continue;
+        if (step) {
+          keep(p);
+          keep(m);
+        }
+        if (seen.has(key(m))) continue;
+        seen.add(key(m));
+        queue.push(m);
+      }
+    }
+  }
+  return out;
 }
 
 /** The way a piece can go in, with these cells filled already (the floor layer stands on the ground), or null. */
