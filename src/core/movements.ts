@@ -127,14 +127,16 @@ export function nearOwnPassage(p: { x: number; y: number; z: number }): boolean 
  * way is mended, see skills/mine).
  */
 export function wallsMine(p: { x: number; y: number; z: number }): boolean {
-  const cells = ownPassages.get("mine");
-  if (!cells || cells.size === 0) return false;
+  const now = ownPassages.get("mine");
+  const past = ownPassages.get("mine past");
+  if ((!now || now.size === 0) && (!past || past.size === 0)) return false;
+  const has = (k: string): boolean => (now?.has(k) ?? false) || (past?.has(k) ?? false);
   const x = Math.floor(p.x);
   const y = Math.floor(p.y);
   const z = Math.floor(p.z);
-  if (cells.has(`${x},${y},${z}`)) return false;
+  if (has(`${x},${y},${z}`)) return false;
   for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
-    if (cells.has(`${x + dx},${y + dy},${z + dz}`)) return true;
+    if (has(`${x + dx},${y + dy},${z + dz}`)) return true;
   }
   return false;
 }
@@ -228,7 +230,10 @@ export function walksMayDig(p: { x: number; y: number; z: number }): boolean {
 }
 
 /** True for a cell of its mine's own passages. */
-export const inMinePassage = (p: { x: number; y: number; z: number }): boolean => ownPassages.get("mine")?.has(`${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`) ?? false;
+export const inMinePassage = (p: { x: number; y: number; z: number }): boolean => {
+  const k = `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`;
+  return (ownPassages.get("mine")?.has(k) ?? false) || (ownPassages.get("mine past")?.has(k) ?? false);
+};
 
 /** True in its own passages, or within `r` of one. */
 export function byOwnPassage(p: { x: number; y: number; z: number }, r: number): boolean {

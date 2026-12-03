@@ -379,7 +379,7 @@ export function overPaths<T>(rec: MineRecord, fn: (path: MineRecord) => T[]): T[
 }
 
 /** What the ways down it went on from add to its mine, worked out once for as long as they stay the same (they rarely change). */
-type PastParts = { space: Vec3[]; own: string[]; keep: Vec3[]; walk: Vec3[]; passages: Vec3[]; kept: Vec3[]; unknown: Vec3[] };
+type PastParts = { space: Vec3[]; spaceSet: Set<string>; grid: Map<string, Vec3[]>; own: Set<string>; unknown: Vec3[] };
 let pastKept: { key: string; savedAt?: number; parts: PastParts } | null = null;
 function pastParts(rec: MineRecord): PastParts {
   // (by the save first: comparing all of them is slow, and it's asked for all the time)
@@ -389,21 +389,32 @@ function pastParts(rec: MineRecord): PastParts {
     pastKept.savedAt = rec.savedAt;
     return pastKept.parts;
   }
-  const parts: PastParts = { space: [], own: [], keep: [], walk: [], passages: [], kept: [], unknown: [] };
+  const space: Vec3[] = [];
+  const own: string[] = [];
+  const keep: Vec3[] = [];
+  const walk: Vec3[] = [];
+  const passages: Vec3[] = [];
+  const kept: Vec3[] = [];
+  const unknown: Vec3[] = [];
   for (const path of pathsOf(rec).slice(0, -1)) {
     withShortFlights(path.shortFlights, () => {
       const stairs = mineStairCells(path.start, path.direction, path.stairs, path.level, path.turns, path.sideFrom);
-      const floors = floorsAsDug(path);
-      parts.space.push(...stairs.walk, ...floors);
-      parts.own.push(...[...floorsAsDug(path, 0), ...stairs.walk, ...dugRooms(path).flatMap((l) => nicheCells(path, l))].map((c) => c.toString()));
-      parts.keep.push(...stairs.keep);
-      parts.walk.push(...stairs.walk);
+      space.push(...stairs.walk, ...floorsAsDug(path));
+      own.push(...[...floorsAsDug(path, 0), ...stairs.walk, ...dugRooms(path).flatMap((l) => nicheCells(path, l))].map((c) => c.toString()));
+      keep.push(...stairs.keep);
+      walk.push(...stairs.walk);
       const stairFloors = stairFloorCells(path.start, path.direction, path.stairs, path.turns);
-      parts.passages.push(...passageCells(path).filter((c) => !stairFloors.has(c.toString())));
-      parts.kept.push(...keptOnPath(path));
-      parts.unknown.push(...unknownOnPath(path));
+      passages.push(...passageCells(path).filter((c) => !stairFloors.has(c.toString())));
+      kept.push(...keptOnPath(path));
+      unknown.push(...unknownOnPath(path));
     });
   }
+  const unique = once(space);
+  const parts: PastParts = { space: unique, spaceSet: new Set(unique.map((c) => c.toString())), grid: gridOf(unique).grid, own: new Set(own), unknown };
+  // Kept, walked and kept open for good, set once (each save sets only the way it takes now)
+  protectCells(keep, "mine past");
+  setOwnPassages([...walk, ...passages], "mine past");
+  setKeptOpen(kept, true);
   pastKept = { key, savedAt: rec.savedAt, parts };
   console.log(`Mine: worked out the ${rec.past.length} ways down I went on from.`);
   return parts;
@@ -418,6 +429,26 @@ function timed<T>(what: string, fn: () => T): T {
   return out;
 }
 const SLOW_MS = 100;
+
+/** A set with another one it reads through (the ways down it went on from, kept apart: not copied every time). */
+export class JoinedSet extends Set<string> {
+  constructor(base: Iterable<string>, private readonly also: ReadonlySet<string>) {
+    super(base);
+  }
+  override has(k: string): boolean {
+    return super.has(k) || this.also.has(k);
+  }
+  override get size(): number {
+    return super.size + this.also.size;
+  }
+  override *[Symbol.iterator](): SetIterator<string> {
+    yield* super.values();
+    for (const k of this.also) if (!super.has(k)) yield k;
+  }
+  override values(): SetIterator<string> {
+    return this[Symbol.iterator]();
+  }
+}
 
 /** Each cell once. Pure. */
 const once = (cells: Vec3[]): Vec3[] => {
@@ -706,14 +737,14 @@ export function minePlace(p: Vec3): MinePlace | null {
   const rec = mineRecord();
   if (!rec || rec.stairs < 2) return null;
   const feet = p.floored();
-  const { cells, own, grid } = spaceGrid(rec);
+  const { cells, own, grids } = spaceGrid(rec);
   if (own.has(feet.toString())) return { where: "in", off: 0 };
   // The nearest of it: by the grid round it first, all of it only when that's empty
   let off = Infinity;
   const g = (n: number): number => Math.floor(n / GRID);
   for (let dx = -1; dx <= 1; dx++)
     for (let dy = -1; dy <= 1; dy++)
-      for (let dz = -1; dz <= 1; dz++) for (const c of grid.get(`${g(p.x) + dx},${g(p.y) + dy},${g(p.z) + dz}`) ?? []) off = Math.min(off, c.distanceTo(p));
+      for (let dz = -1; dz <= 1; dz++) for (const grid of grids) for (const c of grid.get(`${g(p.x) + dx},${g(p.y) + dy},${g(p.z) + dz}`) ?? []) off = Math.min(off, c.distanceTo(p));
   if (off > GRID) for (const c of cells) off = Math.min(off, c.distanceTo(p));
   return { where: p.y <= rec.start.y - 3 && shutUnderground(feet) ? "under" : "out", off };
 }
@@ -1006,9 +1037,8 @@ export async function restoreStairsUp(): Promise<boolean> {
   const i0 = floorHere !== null ? hubStep(floorHere) : nearestStairStep(here, rec.start, rec.direction, rec.stairs, rec.turns);
   if (i0 === null || i0 < 1) return false;
   const { walk } = mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom);
-  const tunnels = hubTunnelCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom);
   // (where its stairs meet another way down of its own: that's no hole in their walls)
-  for (const k of spaceGrid(rec).own) tunnels.add(k);
+  const tunnels = new JoinedSet(hubTunnelCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom), spaceGrid(rec).own);
   const walkSet = new Set(walk.map((c) => c.toString()));
   const keepClear = (p: Vec3): boolean => walkSet.has(p.toString()) || tunnels.has(p.toString());
   report(`My stairs home are broken; putting them back as planned, from step ${i0} up.`);
@@ -1284,14 +1314,14 @@ async function protectMineUntimed(): Promise<void> {
   setNoDig(mineGroundBand(shallow, surface + 3), "mine");
   // Its caps over stairs it gave up (blocked going down): never dug through
   const seals = rec.seals.map((p) => new Vec3(p.x, p.y, p.z));
-  // (the stairs of every way down it took, the ones it went on from too)
-  const past = pastParts(rec);
-  protectCells([...keep, ...past.keep, ...above, ...seals], "mine");
+  // (the ways down it went on from are set apart, once: pastParts)
+  pastParts(rec);
+  protectCells([...keep, ...above, ...seals], "mine");
   // Its floors' rooms, sleeves and pokeholes are its passages too: no block
   // is put down in them on a walk (owner: dirt and cobblestone left standing
   // in the tunnels, footholds from digging the 3-high pokeholes)
   const stairFloors = stairFloorCells(rec.start, rec.direction, rec.stairs, rec.turns);
-  setOwnPassages([...walk, ...past.walk, ...past.passages, ...passageCells(rec).filter((c) => !stairFloors.has(c.toString()))], "mine");
+  setOwnPassages([...walk, ...passageCells(rec).filter((c) => !stairFloors.has(c.toString()))], "mine");
 }
 
 /**
@@ -1321,7 +1351,9 @@ export function passageCells(rec: MineRecord): Vec3[] {
  * at caves. Pure.
  */
 export function keptMineCells(rec: MineRecord): Vec3[] {
-  return [...pastParts(rec).kept, ...keptOnPath(rec)];
+  // (the ways down it went on from are kept open apart, once: pastParts)
+  pastParts(rec);
+  return keptOnPath(rec);
 }
 
 function keptOnPath(rec: MineRecord): Vec3[] {
@@ -1647,7 +1679,8 @@ const LOOK_AFTER_RANGE = 96;
 export function mineSpace(rec: MineRecord): Vec3[] {
   const key = rec.savedAt !== undefined ? `${rec.savedAt}` : null;
   if (key !== null && spaceKept?.key === key) return spaceKept.cells;
-  const cells = timed("its space", () => once([...pastParts(rec).space, ...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk, ...floorsAsDug(rec)]));
+  const past = pastParts(rec);
+  const cells = timed("its space", () => past.space.concat(once([...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk, ...floorsAsDug(rec)]).filter((c) => !past.spaceSet.has(c.toString()))));
   if (key !== null) spaceKept = { key, cells };
   return cells;
 }
@@ -1656,16 +1689,20 @@ let spaceKept: { key: string; cells: Vec3[] } | null = null;
 
 // Its mine's space in cubes this big, for what's near a place
 const GRID = 8;
-let gridKept: { cells: Vec3[]; own: Set<string>; grid: Map<string, Vec3[]> } | null = null;
+let gridKept: { cells: Vec3[]; own: Set<string>; grids: Map<string, Vec3[]>[] } | null = null;
 
 /** Its mine's space (mineSpace) as a set and in cubes of GRID, worked out once for each. */
-function spaceGrid(rec: MineRecord): { cells: Vec3[]; own: Set<string>; grid: Map<string, Vec3[]> } {
+function spaceGrid(rec: MineRecord): { cells: Vec3[]; own: Set<string>; grids: Map<string, Vec3[]>[] } {
   const cells = mineSpace(rec);
   if (gridKept?.cells === cells) return gridKept;
-  return timed("its grid", () => gridOf(cells));
+  // (the ways down it went on from have theirs already: only the way it takes now's is made)
+  const past = pastParts(rec);
+  const now = cells.slice(past.space.length);
+  gridKept = timed("its grid", () => ({ cells, own: new JoinedSet(now.map((c) => c.toString()), past.spaceSet), grids: [gridOf(now).grid, past.grid] }));
+  return gridKept;
 }
 
-function gridOf(cells: Vec3[]): { cells: Vec3[]; own: Set<string>; grid: Map<string, Vec3[]> } {
+function gridOf(cells: Vec3[]): { grid: Map<string, Vec3[]> } {
   const grid = new Map<string, Vec3[]>();
   for (const c of cells) {
     const k = `${Math.floor(c.x / GRID)},${Math.floor(c.y / GRID)},${Math.floor(c.z / GRID)}`;
@@ -1673,8 +1710,7 @@ function gridOf(cells: Vec3[]): { cells: Vec3[]; own: Set<string>; grid: Map<str
     if (cube) cube.push(c);
     else grid.set(k, [c]);
   }
-  gridKept = { cells, own: new Set(cells.map((c) => c.toString())), grid };
-  return gridKept;
+  return { grid };
 }
 
 /** Everything that's planned on the floors it has no record of, with the stairs' space across their rooms: any of it may be its own. Pure. */
@@ -1809,8 +1845,7 @@ export function ownCells(rec: MineRecord): Set<string> {
 
 function ownCellsNow(rec: MineRecord): Set<string> {
   // (every way down it ever took: none of it is a cave to close off)
-  const own = new Set<string>([...floorsAsDug(rec, 0), ...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk].map((c) => c.toString()));
-  for (const k of pastParts(rec).own) own.add(k);
+  const own = new JoinedSet([...floorsAsDug(rec, 0), ...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk].map((c) => c.toString()), pastParts(rec).own);
   for (const level of dugRooms(rec)) for (const c of nicheCells(rec, level)) own.add(c.toString());
   for (const k of minedOre) own.add(k);
   if (rec.savedAt !== undefined) ownKept = { savedAt: rec.savedAt, mined: minedOre.size, cells: own };
@@ -3259,7 +3294,8 @@ export async function lookAfterStairs(): Promise<number> {
   if (!rec) return 0;
   const { lightSpot } = await import("../actions/digging");
   const { walk } = mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom);
-  const tunnels = hubTunnelCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom);
+  // (where its stairs meet another way down of its own: that's no hole in their walls)
+  const tunnels = new JoinedSet(hubTunnelCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom), spaceGrid(rec).own);
   const walkSet = new Set(walk.map((c) => c.toString()));
   // Enough to build with for every hole first (it came down with 7
   // cobblestone and left a cavern's worth of steps open)
@@ -3412,7 +3448,8 @@ async function mendNewStep(i: number): Promise<void> {
   if (!rec0 || isCommandCancelled()) return;
   const rec = { ...rec0, stairs: Math.max(rec0.stairs, i + 1) };
   const { walk } = mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom);
-  const tunnels = hubTunnelCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom);
+  // (where its stairs meet another way down of its own: that's no hole in their walls)
+  const tunnels = new JoinedSet(hubTunnelCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom), spaceGrid(rec).own);
   const walkSet = new Set(walk.map((c) => c.toString()));
   const holes = shellHoles(rec, i, walkSet, tunnels);
   if (holes.length === 0) return;

@@ -14,15 +14,18 @@ type Pos = { x: number; y: number; z: number };
 
 const key = (p: Pos): string => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`;
 let kept = new Set<string>();
+// (the ways down it went on from: set once, as they rarely change)
+let keptPast = new Set<string>();
 let planned = 0;
 
-/** The cells kept open from now on (replaces the ones before). */
-export function setKeptOpen(cells: Pos[]): void {
-  kept = new Set(cells.map(key));
+/** The cells kept open from now on (replaces the ones before); `past`: those of the ways down it went on from. */
+export function setKeptOpen(cells: Pos[], past = false): void {
+  if (past) keptPast = new Set(cells.map(key));
+  else kept = new Set(cells.map(key));
 }
 
 /** True for a cell of its mine that's kept open. */
-export const isKeptOpen = (p: Pos): boolean => kept.has(key(p));
+export const isKeptOpen = (p: Pos): boolean => kept.has(key(p)) || keptPast.has(key(p));
 
 /** Runs `fn`, which places something planned inside its mine. */
 export async function plannedInMine<T>(fn: () => Promise<T>): Promise<T> {
