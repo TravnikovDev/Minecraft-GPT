@@ -762,7 +762,18 @@ export function whereInMine(p: Vec3): string | null {
   const rec = mineRecord();
   if (!rec || rec.stairs < 2) return null;
   const feet = p.floored();
-  // (on whichever way down it's by, the one it takes now if it's on both)
+  const best = pathBy(rec, feet);
+  if (!best || best.off > JUST_OFF || (best.off > 0 && !shutUnderground(feet))) return null;
+  const { path, cell, off } = best;
+  return `${withShortFlights(path.shortFlights, () => partOfMine(path, cell))}${off > 0 ? ", just beside it" : ""}`;
+}
+
+/**
+ * The way down of its mine `feet` is on or nearest (the one it takes now
+ * where it's on both), with its nearest cell and how far that is. Pure over
+ * the record.
+ */
+export function pathBy(rec: MineRecord, feet: Vec3): { path: MineRecord; cell: Vec3; off: number } | null {
   let best: { path: MineRecord; cell: Vec3; off: number } | null = null;
   for (const path of [...pathsOf(rec)].reverse()) {
     for (const c of withShortFlights(path.shortFlights, () => [...mineStairCells(path.start, path.direction, path.stairs, path.level, path.turns, path.sideFrom).walk, ...floorsAsDug(path)])) {
@@ -770,9 +781,17 @@ export function whereInMine(p: Vec3): string | null {
       if (!best || d < best.off) best = { path, cell: c, off: d };
     }
   }
-  if (!best || best.off > JUST_OFF || (best.off > 0 && !shutUnderground(feet))) return null;
-  const { path, cell, off } = best;
-  return `${withShortFlights(path.shortFlights, () => partOfMine(path, cell))}${off > 0 ? ", just beside it" : ""}`;
+  return best;
+}
+
+/** The last step two ways down of its mine share (each with its own flights). Pure. */
+export function waysMeet(a: MineRecord, b: MineRecord): number {
+  const n = Math.min(a.stairs, b.stairs);
+  const steps = (r: MineRecord): string[] => withShortFlights(r.shortFlights, () => Array.from({ length: n }, (_, i) => stepAt(r.start, r.direction, i, r.turns).toString()));
+  const [sa, sb] = [steps(a), steps(b)];
+  let i = 0;
+  while (i + 1 < n && sa[i + 1] === sb[i + 1]) i++;
+  return i;
 }
 
 /** Which part of its mine a cell of it is, in words. Pure over the record. */
@@ -914,6 +933,17 @@ export async function climbMineStairs(): Promise<boolean> {
   // Off its mine (trapped in a cave): to its closest part first
   if (isTrapped(here)) {
     if (!(await backToMyMine())) return false;
+    here = bot.entity.position;
+  }
+  // On a way down it went on from: up that one first, along its own mine,
+  // to where it meets the way it takes now (the steps and floors below are
+  // only the current way's: a staircase dug up from there toward them went
+  // through rock)
+  const by = pathBy(rec, here.floored());
+  if (by && by.path !== rec && by.off <= JUST_OFF) {
+    const meet = waysMeet(by.path, rec);
+    console.log(`Home by my mine's stairs: up the way down I went on from, to step ${meet}.`);
+    if (!(await goToStep(stepAt(rec.start, rec.direction, meet, rec.turns))).ok) return false;
     here = bot.entity.position;
   }
   // On one of its floors (in its tunnels), the way to the stairs is that
@@ -3924,6 +3954,23 @@ const goToStep = async (cell: Vec3): Promise<ActionResult> => {
     setStepRule("along my mine", null);
   }
 };
+/**
+ * A walk in its mine to near `at` (a chest, a furnace on a floor): along
+ * its mine only, like a walk to a step, never by the caves beside it (a
+ * plain walk to a deep chest went through a flooded cave and lost it off
+ * its mine). Only what's fallen into its passages is dug.
+ */
+export async function walkInMine(at: Vec3, range = 3): Promise<ActionResult> {
+  const from = bot.entity.position.floored();
+  const goal = new pf.goals.GoalNear(at.x, at.y, at.z, range);
+  setStepRule("along my mine", alongMyMine([from, at.floored()]));
+  try {
+    return await diggingOnly((p) => inOwnPassage(p), () => goTo(goal));
+  } finally {
+    setStepRule("along my mine", null);
+  }
+}
+
 // How far off its passages a hole where ore was can be
 const IN_A_HOLE = 3;
 // A walk along its mine keeps this near its passages, but for this far round both its ends
