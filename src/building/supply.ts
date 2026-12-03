@@ -97,7 +97,7 @@ function findsHere(land: Map<string, number>): Map<string, number> {
   // (not every tree can be got to, and there are more further on)
   for (const [name, n] of logs) if (n >= 12) out.set(name, Math.min(MOST_LOGS, n));
   for (const [name, n] of count(FLOWERS, 200)) if (n >= 2) out.set(name, Math.min(12, n));
-  for (const [, n] of count(["clay"], 40)) out.set("clay_ball", Math.min(24, n * 4));
+  // (no clay: what shows of it is mostly under water, where it can't dig; bricks come only from the clay it has)
   // For paintings and carpets: one from each sheep close by
   const sheep = knownAnimals(SIGHT).filter((a) => a.name === "sheep").length;
   if (sheep > 0) out.set("wool", Math.min(7, sheep));

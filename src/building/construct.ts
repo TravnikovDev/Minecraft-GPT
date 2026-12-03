@@ -20,9 +20,9 @@ import { isOwnScaffold, ownScaffolds } from "../core/scaffold";
 import { isCommandCancelled } from "../core/commandContext";
 import { pickupNearbyItems } from "../actions/pickup";
 import { takeDownScaffolding } from "../actions/scaffolding";
-import { cellOf, walkable, type House } from "./design";
+import { buildOrder, cellOf, walkable, type House } from "./design";
 import { fillersFor, groundRound } from "./land";
-import { at, flowerOf, holds, isEntityPiece, isPiece, itemOf, key, kindOf, OFFSET, otherCell, waysToPlace, type P3, type Piece, type Side } from "./pieces";
+import { at, fallbackWays, flowerOf, holds, isEntityPiece, isPiece, itemOf, key, kindOf, OFFSET, otherCell, waysToPlace, type P3, type Piece, type Side } from "./pieces";
 
 /** Where a house stands: its north-west corner, at the level of its floor. */
 export type Site = P3;
@@ -83,6 +83,27 @@ export function goneFrom(site: Site, house: House, order: string[]): string[] | 
 
 /** What's gone from a house that stands, where an explosion broke it: whatever else is gone or different, someone changed. */
 export const brokenIn = (site: Site, house: House, order: string[]): string[] | null => goneFrom(site, house, order)?.filter((k) => isBlasted(worldOf(site, cellOf(k)))) ?? null;
+
+/**
+ * What's missing of a house that stands because it could never go in: a log
+ * with nothing at either end (a roof's ridge), left out before such a log
+ * could go in another way. Never built, so nobody changed it.
+ */
+export function neverBuilt(site: Site, house: House, order: string[], building: (k: string) => boolean): string[] | null {
+  const gone = goneFrom(site, house, order);
+  if (!gone) return null;
+  // (what goes in now that a log may go in another way: the rest still can't, and its furniture stays as it is)
+  const stuck = new Set(buildOrder(house, undefined, false).stuck);
+  const now = new Set(buildOrder(house).stuck);
+  return gone.filter((k) => stuck.has(k) && !now.has(k) && building(k));
+}
+
+/** What a house that stands is to get back: what an explosion broke, and what could never go in before. */
+export function toMend(site: Site, house: House, order: string[], building: (k: string) => boolean): string[] | null {
+  const broken = brokenIn(site, house, order);
+  const owed = neverBuilt(site, house, order, building);
+  return broken === null || owed === null ? null : [...new Set([...broken, ...owed])];
+}
 
 /** Keeps a house from its own walks and digging (`name`: whose cells they are), what's still to be built too. */
 export function keepHouse(site: Site, house: House, name: string): void {
@@ -339,7 +360,7 @@ export async function putIn(site: Site, house: House, k: string): Promise<Action
     }
   }
   let last: ActionResult = fail("no_support", `nothing to put the ${piece.block} at ${target} against yet`);
-  for (const way of waysToPlace(piece)) {
+  for (const way of [...waysToPlace(piece), ...fallbackWays(piece)]) {
     if (isCommandCancelled()) return fail("aborted", "stopped");
     const near = worldOf(site, at(p, way.against));
     const support = knownBlock(near);

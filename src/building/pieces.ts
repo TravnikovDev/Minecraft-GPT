@@ -161,6 +161,18 @@ export function waysToPlace(piece: Piece): Way[] {
   }
 }
 
+/**
+ * Ways a piece may go in when none of its own ways has anything there and
+ * nothing else in its layer can go in first: a log lying along a row with
+ * nothing at either end (a roof's ridge) goes in upright on what's under it,
+ * and the rest of the row then lies along it. Best first.
+ */
+export function fallbackWays(piece: Piece): Way[] {
+  if (kindOf(piece.block) !== "pillar") return [];
+  const own = new Set(waysToPlace(piece).map((w) => w.against));
+  return SIDES.filter((s) => !own.has(s)).map((against) => ({ against }));
+}
+
 /** The cell a two-cell piece also fills (a door's top, a bed's head), or null. */
 export function otherCell(p: P3, piece: Piece): { cell: P3; piece: Piece } | null {
   const kind = kindOf(piece.block);
@@ -180,7 +192,7 @@ export function isPiece(piece: Piece, name: string, props: Record<string, unknow
   if (piece.block === "bamboo" && name === "bamboo_sapling") return true;
   if (kind === "bed" ? !name.endsWith("_bed") : name !== piece.block) return false;
   if (piece.facing && NEEDS_FACING.has(kind!) && props["facing"] !== piece.facing) return false;
-  if (kind === "pillar" && props["axis"] !== (piece.axis ?? "y")) return false;
+  // (a log is in whichever way it lies: one with nothing at either end goes in another way, fallbackWays)
   if (kind === "slab") return props["type"] === (piece.half ?? "bottom");
   if (kind === "lantern") return String(props["hanging"]) === String(piece.half === "top");
   if (kind === "stairs" || kind === "trapdoor") return props["half"] === (piece.half ?? "bottom");

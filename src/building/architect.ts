@@ -124,6 +124,21 @@ function suppliesText(b: Pick<Brief, "supplies" | "farStock">): string[] {
 
 const inOne = (parts: string[]): string => parts.filter(Boolean).join("\n\n");
 
+/**
+ * What it can't get more of, at the end of both requests, worked out from
+ * its stock. Clay: the bot can't swim or dig under water, where most clay is,
+ * so bricks come only from the clay it has (a clay ball smelts into a brick).
+ */
+export function limitsText(stock: Map<string, number>): string {
+  const n = (item: string): number => stock.get(item) ?? 0;
+  const bricks = n("brick") + n("clay_ball") + 4 * n("clay");
+  const blocks = n("bricks") + Math.floor(bricks / 4);
+  const clay = bricks === 0 && n("bricks") === 0
+    ? "There are no bricks and no clay: no brick blocks, brick stairs, slabs or walls, flower pots or terracotta made from clay (only terracotta the land round there has)."
+    : `Bricks only from the clay it has: ${bricks} bricks in all${n("bricks") > 0 ? ` and ${n("bricks")} brick blocks` : ""}, so at most ${blocks} brick blocks (4 bricks each; stairs, slabs and walls take as many blocks as said above), or ${Math.floor(bricks / 3)} flower pots (3 bricks each), not both. Count what you draw of them against that.`;
+  return `LIMITS (keep to these):\n- Clay: the bot can't swim or dig under water, where most clay is, so it has only what's in stock. ${clay}`;
+}
+
 /** How grown up its houses are by now, with so many built before. Pure. */
 const grownTo = (built: number): string =>
   built === 0 ? "It's the bot's first house: a small one." : built === 1 ? "It's the bot's second house: bigger than its first." : "It has built a few by now: this one can use all the room there is.";
@@ -141,6 +156,7 @@ export function briefText(b: Brief): string {
     `Full blocks that can be built with, where there's what they're made of: ${b.blocks}.`,
     b.before.length > 0 ? `It has built before: ${b.before.join("; ")}. Surprise it with something new.` : "",
     b.history.length > 0 ? `What the bot has been doing lately:\n${b.history.join("\n")}` : "",
+    limitsText(b.supplies.stock),
   ]);
 }
 
@@ -164,6 +180,7 @@ export function furnishingText(b: FurnishingBrief, d: Design, livedIn = false): 
     `Full blocks that can be used, where there's what they're made of: ${b.blocks}.`,
     `The bed's wool is seen to apart from these lists: always draw the bed. Paintings and carpets only as far as the wool in the lists goes, none without any. Wool of any colour does for paintings; carpets are of a colour there is. "wool" in the lists is any colour.`,
     b.history.length > 0 ? `What the bot has been doing lately (its home can show it):\n${b.history.join("\n")}` : "",
+    limitsText(b.supplies.stock),
   ]);
 }
 
