@@ -187,6 +187,27 @@ const itemsNear = (range: number): boolean => Object.values(bot.entities).some((
 /** By the spawner till it has `goal` rods or `turnBack()` says; true once it has them. */
 async function blazeJob(turnBack: () => string | null, goal: number): Promise<boolean> {
   if (dimensionNow() !== "the_nether") return false;
+  // Its things where it died in the Nether (not in lava: those burned),
+  // anywhere on its ways there: picked up first, then home with them to heal
+  // and set off again whole. By the spawner, that's done once it's there.
+  const { getLastDeath, clearLastDeath } = await import("../../actions/recovery");
+  const death = getLastDeath();
+  const diedThere = death && /nether/.test(death.dimension) && !death.burned ? death.position : null;
+  const lying = endgame().netherDropped ?? diedThere;
+  const known = endgame().blazeSpawner;
+  if (lying && !(known && new Vec3(known.x, known.y, known.z).distanceTo(new Vec3(lying.x, lying.y, lying.z)) <= DROPS_BY_SPAWNER)) {
+    const at = new Vec3(lying.x, lying.y, lying.z);
+    report(`Going for my things where I died, at ${at.floored()}, first.`);
+    const went = await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 1));
+    if (isCommandCancelled()) return false;
+    const { pickupNearbyItems } = await import("../../actions/pickup");
+    await pickupNearbyItems(bot, PICK_UP_ARRIVING);
+    // (one go: a way there that isn't there doesn't hold up every trip)
+    await noteEndgame({ netherDropped: undefined });
+    if (diedThere) clearLastDeath();
+    report(went.ok ? "I have my things back from where I died; home with them before I try the blazes again." : `I couldn't get to my things where I died (${went.detail ?? went.reason}); on to the blazes next time.`);
+    return false;
+  }
   const { downToTheFortress } = await import("./netherTunnels");
   if (!(await downToTheFortress())) {
     console.log("Blazes: couldn't get down my way to the fortress.");
@@ -209,9 +230,8 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
   const { bestMeleeWeapon } = await import("../../actions/combat");
   // After a death there: only its things picked up, then home to heal and
   // set off again whole (never straight on into the fight it lost)
-  const { getLastDeath, clearLastDeath } = await import("../../actions/recovery");
-  const death = getLastDeath();
-  const diedHere = death && /nether/.test(death.dimension) && !death.burned && death.position.distanceTo(spawner) <= DROPS_BY_SPAWNER ? death.position : null;
+  const lastDeath = getLastDeath();
+  const diedHere = lastDeath && /nether/.test(lastDeath.dimension) && !lastDeath.burned && lastDeath.position.distanceTo(spawner) <= DROPS_BY_SPAWNER ? lastDeath.position : null;
   const dropped = endgame().netherDropped ?? diedHere;
   if (dropped) {
     const at = new Vec3(dropped.x, dropped.y, dropped.z);
