@@ -120,7 +120,8 @@ function homeTableSpot(): Vec3 | null {
 
 export async function craftRecipe(
   incomingItemName: string,
-  num = 1
+  num = 1,
+  pick?: (recipe: Recipe) => boolean
 ): Promise<boolean> {
   // Stopped (its task was cut off): nothing more is crafted. Without this a
   // cut-off craft of planks tried a table, whose own planks tried a table,
@@ -202,7 +203,7 @@ export async function craftRecipe(
       // Opening the table only works within reach; don't wait 20 s on a
       // window that can't open
       if (!withinReach(craftingTable.position)) return false;
-      const recipes = bot.recipesFor(itemId, null, 1, craftingTable);
+      const recipes = (bot.recipesFor(itemId, null, 1, craftingTable) ?? []).filter((r) => !pick || pick(r));
       return await attemptCraft(recipes, craftingTable);
     } catch (err) {
       console.log(`Using the crafting table failed: ${(err as Error).message}`);
@@ -299,7 +300,8 @@ export async function craftRecipe(
 
   // Step 1: by hand (its own 2x2 grid), when a recipe fits what it carries
   console.log(`Step 1: Try to craft without a crafting table`);
-  const byHand = bot.recipesFor(itemId, null, 1, null) ?? [];
+  // (`pick`: only the recipes it allows, e.g. white wool for dyeing, never another colour)
+  const byHand = (bot.recipesFor(itemId, null, 1, null) ?? []).filter((r) => !pick || pick(r));
   // A recipe that fits by hand gains nothing from a table, so a craft of it
   // that failed (stopped, timed out) ends here. Going on to a table made
   // planks ask for a table, whose own planks asked for a table, without end
@@ -308,7 +310,7 @@ export async function craftRecipe(
   // Step 2: a crafting table, only when a table is what's missing. Planks,
   // sticks and the table itself have no recipe that needs one, so making a
   // table can never start making another
-  if (!hasTableRecipe(bot.recipesAll(itemId, null, true))) {
+  if (!hasTableRecipe(bot.recipesAll(itemId, null, true).filter((r) => !pick || pick(r)))) {
     const carried = bot.inventory.items().map((i) => `${i.count} ${i.name}`).join(", ");
     console.log(`Nothing I carry makes ${itemName}, and a crafting table wouldn't help. Carrying: ${carried || "nothing"}.`);
     return false;
