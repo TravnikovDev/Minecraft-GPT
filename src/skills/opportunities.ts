@@ -230,7 +230,8 @@ let mergeTriedAt = 0;
 
 /** Two worn tools of a kind on it: put together at once (a few clicks in its own crafting grid). True when it's on it. */
 async function mergeNow(): Promise<boolean> {
-  const onIt = (name: string): boolean => name === MERGE_TOOLS;
+  // (the chore that does it with its chests' tools too: never cut off by this)
+  const onIt = (name: string): boolean => name === MERGE_TOOLS || name.endsWith(`: ${MERGE_TOOLS}`);
   if ((currentTask() && onIt(currentTask()!.name)) || pendingTasks().some((t) => onIt(t.name))) return true;
   if (Date.now() - mergeTriedAt < MERGE_AGAIN_MS) return false;
   const { wornPairOnMe, mergeWornTools } = await import("./mergeTools");
