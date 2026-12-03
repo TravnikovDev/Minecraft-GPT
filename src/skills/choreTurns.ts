@@ -25,6 +25,7 @@ import { gameDay, note } from "../planner/diary";
 import { scaffoldsLeft, tidyScaffolds } from "../building/tidy";
 import { acquire } from "./acquire";
 import { bridgeLeft, buildBridge } from "./bridge";
+import { buildRoads, roadsLeft } from "./roads";
 import { foodPoints, shelter, TIER, toolTier } from "./capabilities";
 import { clearAroundHome, treeLogsLeft } from "./clearing";
 import { dimensionNow } from "./endgame/state";
@@ -265,6 +266,7 @@ export const CHORES: Chore[] = [
   lighting("lit_home_3", "the lights three times as far round my home", [2]),
   { id: "logs", title: `the stock of ${STOP_COLLECTING.logs} logs and ${STOP_COLLECTING.planks} planks in my chests`, batch: LOGS, left: woodLeft, run: stockWood },
   { id: "bridge", title: "the bridges round my home", batch: 1, left: bridgeLeft, run: buildBridge },
+  { id: "roads", title: "the roads between my buildings", batch: 16, left: roadsLeft, run: buildRoads },
   {
     id: "scaffolding",
     title: "taking down my scaffolding round home",

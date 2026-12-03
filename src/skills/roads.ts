@@ -1,0 +1,438 @@
+// Path: src/skills/roads.ts
+// Paved roads between the entrances of its settlement: each building's door,
+// its shelter's door (the way to its mine), the opening of each field, its
+// portal and the ends of its bridges. The first entrance it finds joins all
+// the others one at a time, each by the cheapest way to the roads there are
+// by then, so they make one network. A way is worked out on a map of the land
+// from above (readLand): a block up or down costs UP_DOWN, never more than
+// one at a step, never through water, lava, a building, a field or a tree,
+// never by a cliff. It's paved a stretch at a time as a low-priority chore:
+// the top of the ground swapped for road blocks at the same height (no
+// holes, nothing raised), deepslate bricks down the middle and cobbled
+// deepslate at the sides, made from what's in its chests, slabs where the
+// ground goes up a block, and a lamp post every POST_EVERY. What's left to
+// do is in `memory.roads`, never in where it is.
+
+import pf from "mineflayer-pathfinder";
+import { Vec3 } from "vec3";
+import { bot } from "../core/body";
+import { isCommandCancelled } from "../core/commandContext";
+import { report } from "../core/narrator";
+import { isProtected } from "../core/movements";
+import { breakBlock, carried, goTo, knownBlock } from "../core/primitives";
+import { fail, ok, type ActionResult } from "../core/result";
+import { workingTime } from "../core/daylight";
+import { byACliff } from "../core/cliffs";
+import { groundTop } from "../core/pits";
+import { getMemory, getPlaces, updateMemory } from "../managers/persistenceManager";
+import { currentDimension } from "../actions/perception";
+import { shelter } from "./capabilities";
+
+type XZ = { x: number; z: number };
+type P3 = { x: number; y: number; z: number };
+export type Segment = { cells: [number, number][]; width: number; done: number; posts?: number };
+
+// How far round its home roads go (as its bridges)
+const ROAD_RADIUS = 90;
+// A block up or down costs this much, along the ground (core/walkCost's)
+const UP_DOWN = 3;
+// A road cell already there costs this (the network grows along it)
+const ON_ROAD = 0.5;
+// Under leaves costs this much more (they're cleared)
+const UNDER_LEAVES = 2;
+// An entrance is joined with a road this near it
+const JOINED = 2;
+// Paved at a go (centre cells)
+const STRETCH = 16;
+// A lamp post every this many centre cells
+const POST_EVERY = 12;
+// The search gives up after this many cells looked at
+const MOST_LOOKED = 60_000;
+// Main roads are this wide; a way to a field, a bridge or the portal less
+const MAIN = 3;
+const SIDE = 2;
+
+const MIDDLE = "deepslate_bricks";
+const EDGE = "cobbled_deepslate";
+const STEP_SLAB = "cobbled_deepslate_slab";
+const POST = "cobbled_deepslate_wall";
+
+// The top of the ground it paves over (anything else stays as it is)
+const PAVED_OVER = /^(grass_block|dirt|coarse_dirt|podzol|rooted_dirt|mycelium|sand|red_sand|gravel|mud|moss_block|dirt_path|snow_block|clay|stone|andesite|diorite|granite|tuff|sandstone|red_sandstone|terracotta)$/;
+const ROAD_BLOCKS = new Set([MIDDLE, EDGE, STEP_SLAB, "polished_deepslate", "deepslate_tiles"]);
+// What's cleared off a road: plants and leaves, never vines or saplings
+const CLEARED = /^(short_grass|grass|tall_grass|fern|large_fern|dead_bush|dandelion|poppy|blue_orchid|allium|azure_bluet|[a-z]+_tulip|oxeye_daisy|cornflower|lily_of_the_valley|sweet_berry_bush|snow|[a-z_]+_leaves)$/;
+const TREE = /_(log|wood|stem)$|^(bamboo|cactus|[a-z_]*_sapling)$/;
+
+const key = (p: XZ): string => `${p.x},${p.z}`;
+const roads = (): Segment[] => getMemory().roads?.segments ?? [];
+const saveRoads = (segments: Segment[]): Promise<void> => updateMemory({ roads: { ...getMemory().roads, segments } });
+
+// --- Where they go ------------------------------------------------------------------
+
+/** An entrance a road goes to: the cell in front of it, and whether a main road goes there. */
+export type Entrance = { at: P3; name: string; main: boolean };
+
+const STEP: Record<string, XZ> = { north: { x: 0, z: -1 }, south: { x: 0, z: 1 }, east: { x: 1, z: 0 }, west: { x: -1, z: 0 } };
+
+/** Every entrance of its settlement here (see the file's header). */
+export async function entrances(): Promise<Entrance[]> {
+  const dim = currentDimension();
+  const out: Entrance[] = [];
+  // Its buildings' doors, two out in front of them (the way in looks the door's way)
+  const { readDesign } = await import("../building/design");
+  const { kindOf } = await import("../building/pieces");
+  for (const h of getPlaces("house").filter((p) => p.dimension === dim)) {
+    const design = h.details?.["design"];
+    if (!design) continue;
+    const { house } = readDesign(design as Parameters<typeof readDesign>[0], () => true);
+    for (const [k, piece] of house.cells) {
+      if (kindOf(piece.block) !== "door" || piece.part || !piece.facing) continue;
+      const [x, y, z] = k.split(",").map(Number) as [number, number, number];
+      if (y !== 1) continue;
+      const f = STEP[piece.facing]!;
+      const at = { x: h.x + x - 2 * f.x, y: h.y + 1, z: h.z + z - 2 * f.z };
+      // (only a door out of it: one into its courtyard has no road)
+      const w = Number(h.details?.["width"] ?? 0);
+      const d = Number(h.details?.["depth"] ?? 0);
+      if (at.x >= h.x - 1 && at.x <= h.x + w && at.z >= h.z - 1 && at.z <= h.z + d) continue;
+      out.push({ at, name: `the door of "${h.name ?? "my house"}"`, main: true });
+    }
+  }
+  // Its shelter's door (the way down its mine)
+  const { shelterEntrance } = await import("../actions/building");
+  const door = shelterEntrance();
+  if (door) out.push({ at: { x: door.x + 2 * door.away.x, y: door.y, z: door.z + 2 * door.away.z }, name: "my shelter's door", main: true });
+  // Its fields' openings
+  const home = shelter();
+  if (home) {
+    const { fenceRing } = await import("./farm");
+    for (const f of getPlaces("farm").filter((p) => p.dimension === dim)) {
+      const reserve = Number(f.details?.["reserve"] ?? f.details?.["half"] ?? 4);
+      const { gate } = fenceRing({ x: f.x, y: f.y, z: f.z }, reserve, home);
+      const out1 = { x: Math.sign(gate.x - f.x), z: Math.sign(gate.z - f.z) };
+      out.push({ at: { x: gate.x + 2 * out1.x, y: f.y + 1, z: gate.z + 2 * out1.z }, name: "the opening of my field", main: false });
+    }
+  }
+  // Its bridges' ends, a step off them on the land
+  for (const b of getPlaces("bridge").filter((p) => p.dimension === dim)) {
+    const plan = b.details?.["plan"] as { start: P3; step: { dx: number; dz: number }; span: number } | undefined;
+    if (!plan) continue;
+    out.push({ at: { x: plan.start.x - plan.step.dx, y: plan.start.y, z: plan.start.z - plan.step.dz }, name: "a bridge's end", main: false });
+    out.push({ at: { x: plan.start.x + plan.step.dx * plan.span, y: plan.start.y, z: plan.start.z + plan.step.dz * plan.span }, name: "a bridge's end", main: false });
+  }
+  // Its portal
+  const portal = getMemory().endgame?.overworldPortal;
+  if (portal && dim === "overworld") out.push({ at: { x: portal.x, y: portal.y, z: portal.z }, name: "my portal", main: false });
+  return out;
+}
+
+/** True when a road there is near enough to an entrance. Pure. */
+export function joined(at: XZ, cells: Set<string>): boolean {
+  for (let dx = -JOINED; dx <= JOINED; dx++) for (let dz = -JOINED; dz <= JOINED; dz++) if (cells.has(key({ x: at.x + dx, z: at.z + dz }))) return true;
+  return false;
+}
+
+// --- The way --------------------------------------------------------------------------
+
+/** The land as the way is worked out over it: its height, and what a cell costs (Infinity: never). */
+export type Ground = { top: (x: number, z: number) => number | null; cost: (x: number, z: number) => number };
+
+/**
+ * The cheapest way over `ground` from `from` to any cell `to` says is the
+ * end: 4 ways round each cell, a block up or down at most at a step, up or
+ * down costing UP_DOWN more. Its centre cells, from `from` on; null with no
+ * way. Pure.
+ */
+export function wayOver(ground: Ground, from: XZ, to: (p: XZ) => boolean, aim: XZ): XZ[] | null {
+  const start = ground.top(from.x, from.z);
+  if (start === null) return null;
+  const dist = new Map<string, number>([[key(from), 0]]);
+  const back = new Map<string, string>();
+  const h = (p: XZ): number => Math.abs(p.x - aim.x) + Math.abs(p.z - aim.z);
+  // A small binary heap of [f, x, z]
+  const heap: Array<[number, number, number]> = [[h(from), from.x, from.z]];
+  const push = (e: [number, number, number]): void => {
+    heap.push(e);
+    for (let i = heap.length - 1; i > 0; ) {
+      const j = (i - 1) >> 1;
+      if (heap[j]![0] <= heap[i]![0]) break;
+      [heap[i], heap[j]] = [heap[j]!, heap[i]!];
+      i = j;
+    }
+  };
+  const pop = (): [number, number, number] => {
+    const top = heap[0]!;
+    const last = heap.pop()!;
+    if (heap.length > 0) {
+      heap[0] = last;
+      for (let i = 0; ; ) {
+        const l = 2 * i + 1;
+        const r = l + 1;
+        let m = i;
+        if (l < heap.length && heap[l]![0] < heap[m]![0]) m = l;
+        if (r < heap.length && heap[r]![0] < heap[m]![0]) m = r;
+        if (m === i) break;
+        [heap[i], heap[m]] = [heap[m]!, heap[i]!];
+        i = m;
+      }
+    }
+    return top;
+  };
+  let looked = 0;
+  while (heap.length > 0 && looked++ < MOST_LOOKED) {
+    const [, x, z] = pop();
+    const here = { x, z };
+    const g = dist.get(key(here))!;
+    if (to(here)) {
+      const path: XZ[] = [here];
+      for (let k = key(here); back.has(k); ) {
+        k = back.get(k)!;
+        const [px, pz] = k.split(",").map(Number) as [number, number];
+        path.push({ x: px, z: pz });
+      }
+      return path.reverse();
+    }
+    const y = ground.top(x, z)!;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const n = { x: x + dx, z: z + dz };
+      const ny = ground.top(n.x, n.z);
+      if (ny === null || Math.abs(ny - y) > 1) continue;
+      const c = ground.cost(n.x, n.z);
+      if (!Number.isFinite(c)) continue;
+      const ng = g + c + UP_DOWN * Math.abs(ny - y);
+      if (ng >= (dist.get(key(n)) ?? Infinity)) continue;
+      dist.set(key(n), ng);
+      back.set(key(n), key(here));
+      push([ng + h(n), n.x, n.z]);
+    }
+  }
+  return null;
+}
+
+/** Cells no road goes over: its buildings (one round them too), its fields and their fences. */
+function keptOff(): Set<string> {
+  const out = new Set<string>();
+  const dim = currentDimension();
+  for (const h of getPlaces("house").filter((p) => p.dimension === dim)) {
+    const w = Number(h.details?.["width"] ?? 0);
+    const d = Number(h.details?.["depth"] ?? 0);
+    for (let x = h.x - 1; x <= h.x + w; x++) for (let z = h.z - 1; z <= h.z + d; z++) out.add(key({ x, z }));
+  }
+  for (const f of getPlaces("farm").filter((p) => p.dimension === dim)) {
+    const r = Number(f.details?.["reserve"] ?? f.details?.["half"] ?? 4) + 1;
+    for (let x = f.x - r; x <= f.x + r; x++) for (let z = f.z - r; z <= f.z + r; z++) out.add(key({ x, z }));
+  }
+  return out;
+}
+
+/** The land round its home as the way is worked out over it, from the map from above and what stands on it. */
+async function groundRound(centre: P3, goOn: () => boolean): Promise<Ground | null> {
+  const { readLand, LAND } = await import("./crossings");
+  const map = await readLand(centre, ROAD_RADIUS, goOn, () => false);
+  if (!map) return null;
+  const idx = (x: number, z: number): number => (x < map.x0 || z < map.z0 || x >= map.x0 + map.size || z >= map.z0 + map.size ? -1 : (z - map.z0) * map.size + (x - map.x0));
+  const off = keptOff();
+  const onRoad = new Set(roads().flatMap((s) => s.cells.map(([x, z]) => `${x},${z}`)));
+  return {
+    top: (x, z) => {
+      const i = idx(x, z);
+      return i < 0 || map.kind[i] !== LAND ? null : map.top[i]!;
+    },
+    cost: (x, z) => {
+      if (off.has(`${x},${z}`)) return Infinity;
+      if (onRoad.has(`${x},${z}`)) return ON_ROAD;
+      const y = map.top[idx(x, z)]!;
+      // A tree's trunk, a cactus, a sapling: round it
+      const over = [1, 2].map((dy) => knownBlock(new Vec3(x, y + dy, z))?.name ?? "");
+      if (over.some((n) => TREE.test(n))) return Infinity;
+      if (byACliff(x, z, y)) return Infinity;
+      return 1 + (over.some((n) => /_leaves$/.test(n)) ? UNDER_LEAVES : 0);
+    },
+  };
+}
+
+/**
+ * The next way to work out: the first entrance (a main one, its home's
+ * first) starts the network; then the entrance nearest to it joins it. Null
+ * when they're all joined. A way it found none to is left for a game day.
+ */
+async function planNext(goOn: () => boolean): Promise<Segment | null> {
+  const all = await entrances();
+  const cells = new Set(roads().flatMap((s) => s.cells.map(([x, z]) => `${x},${z}`)));
+  const tried = getMemory().roads?.noWay ?? {};
+  const { gameDay } = await import("../planner/diary");
+  const open = all.filter((e) => !joined(e.at, cells) && tried[key(e.at)] !== gameDay());
+  if (open.length === 0) return null;
+  const home = shelter();
+  if (!home) return null;
+  const ground = await groundRound({ x: home.x, y: home.y, z: home.z }, goOn);
+  if (!ground || !goOn()) return null;
+  const byNetwork = (e: Entrance): number => (cells.size === 0 ? 0 : Math.min(...[...cells].map((k) => {
+    const [x, z] = k.split(",").map(Number) as [number, number];
+    return Math.abs(x - e.at.x) + Math.abs(z - e.at.z);
+  })));
+  // The first: from a main entrance to the nearest other one; then the nearest to the roads
+  if (cells.size === 0) {
+    const first = open.find((e) => e.main) ?? open[0]!;
+    const rest = open.filter((e) => e !== first).sort((a, b) => Math.abs(a.at.x - first.at.x) + Math.abs(a.at.z - first.at.z) - (Math.abs(b.at.x - first.at.x) + Math.abs(b.at.z - first.at.z)));
+    const to = rest[0];
+    if (!to) return null;
+    const path = wayOver(ground, first.at, (p) => Math.abs(p.x - to.at.x) <= 1 && Math.abs(p.z - to.at.z) <= 1, to.at);
+    if (!path) return noWay(to, tried, gameDay());
+    return { cells: path.map((p) => [p.x, p.z]), width: first.main && to.main ? MAIN : SIDE, done: 0 };
+  }
+  const next = [...open].sort((a, b) => byNetwork(a) - byNetwork(b))[0]!;
+  const nearest = [...cells].map((k) => k.split(",").map(Number) as [number, number]).sort((a, b) => Math.abs(a[0] - next.at.x) + Math.abs(a[1] - next.at.z) - (Math.abs(b[0] - next.at.x) + Math.abs(b[1] - next.at.z)))[0]!;
+  const path = wayOver(ground, next.at, (p) => cells.has(key(p)), { x: nearest[0], z: nearest[1] });
+  if (!path) return noWay(next, tried, gameDay());
+  return { cells: path.map((p) => [p.x, p.z]), width: next.main ? MAIN : SIDE, done: 0 };
+}
+
+async function noWay(e: Entrance, tried: Record<string, number>, day: number): Promise<null> {
+  console.log(`Roads: no way for a road to ${e.name} at ${e.at.x}, ${e.at.z}; another day.`);
+  await updateMemory({ roads: { ...getMemory().roads, segments: roads(), noWay: { ...tried, [key(e.at)]: day } } });
+  return null;
+}
+
+// --- Paving ---------------------------------------------------------------------------
+
+/** The cells across a road at centre cell `i` (its middle first), as (x, z). Pure. */
+export function across(cells: [number, number][], i: number, width: number): XZ[] {
+  const [x, z] = cells[i]!;
+  const [nx, nz] = cells[Math.min(i + 1, cells.length - 1)] ?? cells[i]!;
+  const [px, pz] = cells[Math.max(i - 1, 0)]!;
+  const dx = Math.sign(nx - px);
+  const dz = Math.sign(nz - pz);
+  // Across: square to the way along
+  const side = { x: -dz, z: dx };
+  const offs = width >= 3 ? [0, -1, 1] : [0, 1];
+  return offs.map((o) => ({ x: x + side.x * o, z: z + side.z * o }));
+}
+
+// A building, field or bridge this far from all its roads has none to it yet
+const UNJOINED = 12;
+
+/** How many centre cells are still to pave, on all its roads; with a place it has no road to yet (and a way tried for it not today), one more. */
+export function roadsLeft(): number | null {
+  if (!shelter()) return null;
+  const left = roads().reduce((n, s) => n + Math.max(0, s.cells.length - s.done), 0);
+  const cells = roads().flatMap((s) => s.cells);
+  const dim = currentDimension();
+  const places = getPlaces().filter((p) => p.dimension === dim && (p.kind === "house" || p.kind === "farm" || p.kind === "bridge"));
+  const far = places.some((p) => !cells.some(([x, z]) => Math.abs(x - p.x) + Math.abs(z - p.z) <= UNJOINED + Number(p.details?.["width"] ?? 0)));
+  const triedToday = Object.values(getMemory().roads?.noWay ?? {}).length > 0 && left === 0 && cells.length > 0;
+  return left + (far && !triedToday ? 1 : 0);
+}
+
+/** What it takes for `n` centre cells of a road `width` wide, carried before it goes. */
+async function stockUp(n: number, width: number): Promise<boolean> {
+  const { fromMyChests } = await import("./tripGear");
+  const { craftNow } = await import("../actions/craftPlanner");
+  const middles = n;
+  const edges = n * (width - 1) + n; // (and its slabs and posts)
+  if (carried(EDGE) < edges + middles) await fromMyChests(EDGE, edges + middles - carried(EDGE));
+  if (carried(MIDDLE) < middles) await craftNow(MIDDLE, middles - carried(MIDDLE));
+  return carried(EDGE) + carried(MIDDLE) > 0;
+}
+
+/** Puts `block` where the top of the ground is at (x, z): the ground there out first. True once it's there. */
+async function paveCell(x: number, z: number, block: string): Promise<boolean> {
+  const y = groundTop(x, z);
+  if (y === null) return false;
+  const at = new Vec3(x, y, z);
+  const now = knownBlock(at);
+  if (!now || ROAD_BLOCKS.has(now.name)) return true;
+  if (!PAVED_OVER.test(now.name) || isProtected(at)) return false;
+  // What grows on it off first (never vines or saplings)
+  for (const dy of [1, 2]) {
+    const up = knownBlock(at.offset(0, dy, 0));
+    if (up && CLEARED.test(up.name)) await breakBlock(up.position);
+  }
+  if (carried(block) === 0) return false;
+  if (!(await breakBlock(at)).ok) return false;
+  const { placeBlockResult } = await import("../actions/blockPlacing");
+  return (await placeBlockResult(block, x, y, z)).ok;
+}
+
+/** A lamp post beside the road at (x, z): a post 3 high with a lantern hanging from its arm over the road's edge, or a torch on it. */
+async function lampPost(post: XZ, edge: XZ): Promise<void> {
+  const y = groundTop(post.x, post.z);
+  if (y === null || !PAVED_OVER.test(knownBlock(new Vec3(post.x, y, post.z))?.name ?? "")) return;
+  const { placeBlockResult } = await import("../actions/blockPlacing");
+  const { craftNow } = await import("../actions/craftPlanner");
+  if (carried(POST) < 3) await craftNow(POST, 3 - carried(POST));
+  for (let dy = 1; dy <= 3; dy++) if (!(await placeBlockResult(POST, post.x, y + dy, post.z)).ok) return;
+  if (carried("lantern") === 0) await craftNow("lantern", 1);
+  if (carried("lantern") > 0 && carried(EDGE) >= 2) {
+    await placeBlockResult(EDGE, post.x, y + 4, post.z);
+    const arm = await placeBlockResult(EDGE, edge.x, y + 4, edge.z, "side");
+    if (arm.ok) await placeBlockResult("lantern", edge.x, y + 3, edge.z, "top");
+    return;
+  }
+  if (carried("torch") > 0) await placeBlockResult("torch", post.x, y + 4, post.z);
+}
+
+/** Paves the next stretch of a road (see the file's header). */
+async function paveStretch(i: number, goOn: () => boolean): Promise<number> {
+  const all = roads();
+  const seg = all[i]!;
+  const end = Math.min(seg.cells.length, seg.done + STRETCH);
+  if (!(await stockUp(end - seg.done, seg.width))) return 0;
+  let done = seg.done;
+  for (; done < end && goOn(); done++) {
+    const [x, z] = seg.cells[done]!;
+    const y = groundTop(x, z);
+    if (y !== null && bot.entity.position.distanceTo(new Vec3(x, y, z)) > 4) {
+      const there = await goTo(new pf.goals.GoalNear(x, y + 1, z, 2));
+      if (!there.ok && bot.entity.position.distanceTo(new Vec3(x, y, z)) > 5) break;
+    }
+    const cells = across(seg.cells, done, seg.width);
+    for (const [k, c] of cells.entries()) await paveCell(c.x, c.z, k === 0 ? MIDDLE : EDGE);
+    // A block up to the next: a slab on this one, so it's walked up smoothly
+    const next = seg.cells[done + 1];
+    const ny = next ? groundTop(next[0], next[1]) : null;
+    if (y !== null && ny !== null && ny === y + 1) {
+      const { placeBlockResult } = await import("../actions/blockPlacing");
+      for (const c of cells) if (knownBlock(new Vec3(c.x, y + 1, c.z))?.boundingBox === "empty") await placeBlockResult(STEP_SLAB, c.x, y + 1, c.z);
+    }
+    // A lamp post now and then, on one side and then the other
+    if (done > 0 && done % POST_EVERY === 0) {
+      const side = (done / POST_EVERY) % 2 === 0 ? 1 : -1;
+      // Just off the road, its arm over the road's edge (a road 2 wide is on one side of its centre)
+      const [postOff, edgeOff] = seg.width >= 3 ? [2 * side, side] : side === 1 ? [2, 1] : [-1, 0];
+      const [px, pz] = seg.cells[Math.max(done - 1, 0)]!;
+      const sq = { x: -Math.sign(z - pz), z: Math.sign(x - px) };
+      await lampPost({ x: x + sq.x * postOff, z: z + sq.z * postOff }, { x: x + sq.x * edgeOff, z: z + sq.z * edgeOff });
+    }
+    if (isCommandCancelled()) break;
+  }
+  const now = roads();
+  if (now[i]) now[i] = { ...now[i]!, done };
+  await saveRoads(now);
+  return done - seg.done;
+}
+
+/**
+ * The chore: a way worked out for the next entrance where there's none to
+ * pave, else the next stretch paved.
+ */
+export async function buildRoads(): Promise<ActionResult> {
+  const until = Date.now() + 10 * 60_000;
+  const goOn = (): boolean => !isCommandCancelled() && Date.now() < until && workingTime();
+  let i = roads().findIndex((s) => s.done < s.cells.length);
+  if (i < 0) {
+    const seg = await planNext(goOn);
+    if (!seg) return ok();
+    await saveRoads([...roads(), seg]);
+    console.log(`Roads: a road ${seg.width} wide, ${seg.cells.length} long, from ${seg.cells[0]!.join(", ")} to ${seg.cells.at(-1)!.join(", ")}.`);
+    i = roads().length - 1;
+  }
+  const { comeHome } = await import("./choreTurns");
+  await comeHome();
+  if (!goOn()) return isCommandCancelled() ? fail("aborted", "stopped") : ok();
+  const paved = await paveStretch(i, goOn);
+  const seg = roads()[i];
+  if (seg && seg.done >= seg.cells.length) report(`A road is paved: ${seg.cells.length} blocks long, from ${seg.cells[0]!.join(", ")} to ${seg.cells.at(-1)!.join(", ")}.`);
+  return paved > 0 ? ok() : fail("missing_items", "nothing to pave the road with, or no way to it");
+}
