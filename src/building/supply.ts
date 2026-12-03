@@ -191,6 +191,12 @@ async function gather(item: string, n: number): Promise<string | null> {
     await (await import("../skills/mine")).upFromTheMine();
     const clay = item === "clay_ball"; // (4 in a block)
     await takeFromGround(clay ? "clay" : item, () => (clay ? Math.ceil(short() / 4) : short()), SIGHT);
+  } else if (/_wool$/.test(item) && item !== "white_wool") {
+    // Wool of a colour only by dyeing white wool: hunting sheep brings white
+    // wool, and it walked hundreds of blocks after them, into the night, for
+    // one brown block (what can't be had is put in from something else)
+    const made = await craftNow(item, short());
+    if (!made.ok) return short() <= 0 ? null : `${item.replace(/_/g, " ")} only by dyeing, and I have no dye for it`;
   } else {
     const got = await acquire(item, carried(item) + short(), liveWorld);
     if (!got.ok) return short() <= 0 ? null : describeFailure(got);
