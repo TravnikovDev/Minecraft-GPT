@@ -68,10 +68,10 @@ const OFF_FIELDS = 2;
 /**
  * The plants to clear round its home besides the trees, each by its lowest
  * block, the nearest to the bot first. Never in its fields, gardens and
- * houses, nor what it planted. Vines (`vines`) go with the rest, but they're
- * back in no time, so they're no reason to start.
+ * houses, nor what it planted. Vines are left alone (they're fine where
+ * they are, and back in no time): `vines` only for a look that counts them.
  */
-export function growthNearHome(vines = true): Vec3[] {
+export function growthNearHome(vines = false): Vec3[] {
   const centre = homeCentre();
   if (!centre || !bot.entity) return [];
   const nameAt = (p: Vec3): string => bot.blockAt(p)?.name ?? "";
@@ -99,7 +99,7 @@ async function clearGrowth(): Promise<number> {
   let cut = 0;
   let failed = 0;
   // (looked for once: cutting one only takes what stands on it)
-  const todo = growthNearHome();
+  const todo = growthNearHome(false);
   const { roomFor } = await import("../building/land");
   const kinds = new Set<string>(); // of what's cut since it last picked up
   const pickUp = async (): Promise<void> => {
