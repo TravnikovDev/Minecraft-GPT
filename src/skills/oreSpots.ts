@@ -14,6 +14,7 @@ import { Vec3 } from "vec3";
 import { downInAHole } from "../core/pits";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
+import { biomeAt, biomeBonus, mountainBiome, oreBiome, wayThroughWoods } from "../core/oreBiomes";
 import { catalog } from "../core/catalog";
 import { breathe, columnAt, findStates, statesOf } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
@@ -202,7 +203,7 @@ export type SeenSpot = NonNullable<MemoryType["oreSeen"]>[number];
  * what's there now (`seen`), of the rest what it knew. `missed`: that ore
  * couldn't be got at now. Pure.
  */
-export function rememberSpots(known: SeenSpot[], seen: Ore[], inView: (p: P3) => boolean, missed: (o: Ore) => boolean, day: number): SeenSpot[] {
+export function rememberSpots(known: SeenSpot[], seen: Ore[], inView: (p: P3) => boolean, missed: (o: Ore) => boolean, day: number, biomeOf: (p: P3) => string | null = () => null): SeenSpot[] {
   const now = oreSpots(seen).map((spot): SeenSpot => {
     const ores: Record<string, number> = {};
     for (const o of spot) ores[o.kind] = (ores[o.kind] ?? 0) + 1;
@@ -210,7 +211,8 @@ export function rememberSpots(known: SeenSpot[], seen: Ore[], inView: (p: P3) =>
     // (what it took of it is gone: what's left of it that it tried for can't be had)
     const day0 = spot.some(missed) ? day : before?.missed;
     const { x, y, z } = spot[0]!;
-    return { x, y, z, ores, ...(day0 !== undefined ? { missed: day0 } : {}) };
+    const biome = biomeOf(spot[0]!);
+    return { x, y, z, ores, ...(day0 !== undefined ? { missed: day0 } : {}), ...(biome ? { biome } : {}) };
   });
   return [...known.filter((k) => !inView(k)), ...now];
 }
@@ -233,10 +235,14 @@ async function oreInView(): Promise<Ore[]> {
   for (const [i, { at, state }] of (found ?? []).entries()) {
     if (i % A_TURN === 0) await breathe();
     if (!bot.entity || isCommandCancelled()) break;
-    if (openToSky(at, look, OUTSIDE_LIGHT) && mayTake(at)) out.push({ x: at.x, y: at.y, z: at.z, kind: kinds.get(state)! });
+    // (never in a forest, a jungle or a swamp: oreBiomes)
+    if (openToSky(at, look, OUTSIDE_LIGHT) && mayTake(at) && oreBiome(biomeAt(at))) out.push({ x: at.x, y: at.y, z: at.z, kind: kinds.get(state)! });
   }
   return out;
 }
+
+// Up on a mountain, ore this much higher than over its home is still gone for (its climb limit stays)
+const MOUNTAIN_UP = 30;
 
 /** Ore it may dig: not in anything it keeps, or must keep out of, with no water or lava behind it, and not down in an open hole. */
 const mayTake = (p: Vec3): boolean =>
@@ -423,7 +429,10 @@ export async function searchForOre(s: OreSearch): Promise<number> {
   };
   // (what its pickaxes can't mine isn't worth going back to yet)
   const canMine = (kind: string): boolean => catalog().bestToolFor(`${kind}_ore`, pickaxe()) !== null;
-  const note = (seen: Ore[]): Promise<void> => updateMemory({ oreSeen: rememberSpots(known(), seen, inView, (o) => left.has(key(o)), gameDay()) });
+  const note = (seen: Ore[]): Promise<void> => updateMemory({ oreSeen: rememberSpots(known(), seen, inView, (o) => left.has(key(o)), gameDay(), biomeAt) });
+  // Up on a mountain, ore higher than over its home is fine; and never a way mostly through the woods
+  const notTooHigh = (p: P3): boolean => p.y <= s.highest || (mountainBiome(biomeAt(p)) && p.y <= s.highest + MOUNTAIN_UP);
+  const mayGo = (p: Flat): boolean => s.mayGo(p) && !wayThroughWoods(bot.entity.position, { x: p.x, y: bot.entity.position.y, z: p.z });
   // How far off it is, with what it's up counted too
   const awayFrom = (at: P3): number => flat(at, bot.entity.position) + UP_COST * Math.max(0, at.y - bot.entity.position.y - s.climb);
   const near = (c: { at: P3 }): boolean => flat(c.at, bot.entity.position) <= 2 * IN_SIGHT;
@@ -455,16 +464,17 @@ export async function searchForOre(s: OreSearch): Promise<number> {
     const day = gameDay();
     const alone = known().filter((k) => leftAlone(k, day));
     type Choice = Goal & { at: P3; ores: Ore[] | null };
-    const inSight: Choice[] = oreSpots(seen.filter((o) => !left.has(key(o)) && o.y <= s.highest && s.worth(o.kind) > 0 && wants(new Vec3(o.x, o.y, o.z))))
+    const inSight: Choice[] = oreSpots(seen.filter((o) => !left.has(key(o)) && notTooHigh(o) && s.worth(o.kind) > 0 && wants(new Vec3(o.x, o.y, o.z))))
       .filter((ores) => !alone.some((k) => ores.some((o) => apart(o, k) <= ONE_SPOT)))
       .map((ores) => {
         const at = [...ores].sort((a, b) => flat(a, me) - flat(b, me))[0]!;
-        return { at, ores, away: awayFrom(at), value: ores.reduce((n, o) => n + s.worth(o.kind), 0) };
+        return { at, ores, away: awayFrom(at), value: ores.reduce((n, o) => n + s.worth(o.kind), 0) * biomeBonus(biomeAt(at), ores.map((o) => o.kind)) };
       });
+    // (what it saw before it kept biomes is gone back to only once it's seen again: it may be in the woods)
     const remembered: Choice[] = known()
-      .filter((k) => !inView(k) && k.y <= s.highest && !leftAlone(k, day) && !been.has(key(k)))
-      .map((k) => ({ at: k, ores: null, away: awayFrom(k), value: Object.entries(k.ores).reduce((n, [kind, many]) => n + (canMine(kind) ? many * s.worth(kind) : 0), 0) }));
-    let choices = [...inSight, ...remembered].filter((c) => s.mayGo(c.at));
+      .filter((k) => !inView(k) && k.biome !== undefined && oreBiome(k.biome) && (k.y <= s.highest || (mountainBiome(k.biome) && k.y <= s.highest + MOUNTAIN_UP)) && !leftAlone(k, day) && !been.has(key(k)))
+      .map((k) => ({ at: k, ores: null, away: awayFrom(k), value: Object.entries(k.ores).reduce((n, [kind, many]) => n + (canMine(kind) ? many * s.worth(kind) : 0), 0) * biomeBonus(k.biome ?? null, Object.keys(k.ores)) }));
+    let choices = [...inSight, ...remembered].filter((c) => mayGo(c.at));
     let next = bestGoal(choices);
     // What's cut off from all the land round it (up on a cliff) is passed over
     while (next?.ores && s.goOn()) {
@@ -503,11 +513,13 @@ export async function searchForOre(s: OreSearch): Promise<number> {
       continue;
     }
     let stop = s.nextStop();
-    for (let n = 0; n < STOPS && stop && groundAt(stop.x, stop.z) === "water"; n++) {
+    // (a stop out on the water, or one the way to runs mostly through the woods, is passed over)
+    const woods = (p: Flat): boolean => wayThroughWoods(bot.entity.position, { x: p.x, y: bot.entity.position.y, z: p.z });
+    for (let n = 0; n < STOPS && stop && (groundAt(stop.x, stop.z) === "water" || woods(stop)); n++) {
       s.stopDone();
       stop = s.nextStop();
     }
-    if (!stop || !s.mayGo(stop)) break;
+    if (!stop || !s.mayGo(stop) || woods(stop)) break;
     const to = stop;
     const { walked, on } = await onTheWay(to, 8);
     if (on) continue;
