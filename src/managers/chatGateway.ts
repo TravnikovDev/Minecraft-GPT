@@ -3,6 +3,7 @@
 // most common commands (stop, come, follow, status) are handled by code with
 // no LLM call, so they work instantly and even when OpenAI is unreachable.
 
+import { VERSION } from "../version";
 import { noteOwnerSaid } from "../planner/diaryHooks";
 import { bot } from "../core/body";
 import { OWNER_USERNAME } from "../config/env";
@@ -98,6 +99,8 @@ export function statusMessage(): string {
   const next = waitingTasks.length > 0 ? `; next: ${pretty(waitingTasks[0]!.name)}${waitingTasks.length > 1 ? ` (+${waitingTasks.length - 1} more)` : ""}` : "";
 
   const parts: string[] = [`${doing}${next}.`];
+  // (last, at the end: which version of me this is)
+  const version = `MinecraftGPT ${VERSION}.`;
   const v = vitals();
   if (v.known) parts.push(`Health ${v.value.health}/20, food ${v.value.food}/20.`);
   const s = sky();
@@ -115,6 +118,7 @@ export function statusMessage(): string {
   }
   const pos = bot.entity?.position;
   if (pos) parts.push(`I'm at ${Math.floor(pos.x)}, ${Math.floor(pos.y)}, ${Math.floor(pos.z)}.`);
+  parts.push(version);
   return parts.join(" ");
 }
 
