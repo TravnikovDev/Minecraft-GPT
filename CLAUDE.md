@@ -185,7 +185,7 @@ declare module 'mineflayer-example-plugin' {
 2. Ensure proper TypeScript typing and validation
 3. Add new commands to `src/commands/all.ts` (one line)
 4. Test functionality in-game with natural language commands
-5. Document changes in code comments
+5. Document changes in code comments; a batch of changes ends in a new version (`version` in `package.json`, read by `src/version.ts`; an entry in `CHANGELOG.md`; a git tag `vX.Y.Z`): the middle number for new things it does, the last for fixes only
 6. In a clone or fork, changes go back to the home repository as pull requests (`CONTRIBUTING.md`, `AGENTS.md`)
 
 ## Best Practices
