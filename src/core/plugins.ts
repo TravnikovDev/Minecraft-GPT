@@ -309,6 +309,8 @@ const usingItem = (e: Entity): boolean => (Number((e.metadata as unknown as unkn
 // The mob it blocks now: a new one starts with the shield up, its first
 // swing waited for (or NO_SWING_MS), never a swing of its own at once
 let blockingOff: number | null = null;
+// Whether the archer it blocks was drawing its bow on the last tick
+let wasDrawing = false;
 
 /** Each tick: the shield up facing the mob in reach, and pvp's swing held till the mob has swung. */
 function blockTick(): void {
@@ -322,8 +324,18 @@ function blockTick(): void {
     blockingOff = mob.id;
     itSwungAt = 0;
     iSwungAt = now;
+    wasDrawing = false;
   }
-  const open = archer ? !usingItem(mob) : now - itSwungAt < AFTER_ITS_SWING_MS || now - Math.max(itSwungAt, iSwungAt) > NO_SWING_MS;
+  // (an archer: right after it loosed an arrow, a second before its next;
+  // one not seen to shoot for a while, while it isn't drawing)
+  if (archer) {
+    const drawing = usingItem(mob);
+    if (wasDrawing && !drawing) itSwungAt = now;
+    wasDrawing = drawing;
+  }
+  const open = archer
+    ? !usingItem(mob) && (now - itSwungAt < AFTER_ITS_SWING_MS || now - Math.max(itSwungAt, iSwungAt) > NO_SWING_MS)
+    : now - itSwungAt < AFTER_ITS_SWING_MS || now - Math.max(itSwungAt, iSwungAt) > NO_SWING_MS;
   if (open) return;
   // (pvp swings when its timer goes below zero: it's kept at one till then)
   if (pvp.timeToNextAttack >= 0 && pvp.timeToNextAttack <= 1) pvp.timeToNextAttack = 1;
