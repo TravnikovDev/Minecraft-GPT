@@ -15,6 +15,7 @@ import { longTripsWait, NEAR_TRIP } from "../actions/goToKnown";
 import { storedInReach, storedNear } from "../actions/storage";
 import { pickaxeFor, smeltedFrom, STANDS_IN_FOR } from "./techTree";
 import { workingTime } from "../core/daylight";
+import { ovensNear } from "../actions/furnaces";
 
 /** True when every recipe for the item needs a crafting table (3x3). */
 function needsTable(item: string): boolean {
@@ -241,9 +242,9 @@ export const SOURCES: Source[] = [
 
 /** A furnace carried or within 24 blocks. */
 function furnaceNear(): boolean {
-  if (carried("furnace") > 0) return true;
-  const id = bot.registry.blocksByName["furnace"]?.id;
-  return id !== undefined && bot.findBlock({ matching: id, maxDistance: 24 }) !== null;
+  // (the furnaces smelting uses, by the same rule: one on another floor of
+  // its mine isn't near, or it went on without one and smelted nothing)
+  return carried("furnace") > 0 || ovensNear(["furnace"]).length > 0;
 }
 
 /** How many smelts the fuel it carries (other than `input`) is good for. */
