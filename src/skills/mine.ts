@@ -227,8 +227,15 @@ function chestSpots(rec: Ways, level: number): Vec3[] {
 export function floorChests(rec: MineRecord, level: number, range = IN_ROOM): KnownChest[] {
   const hub = stepAt(rec.start, rec.direction, hubStep(level), rec.turns);
   const dim = currentDimension();
-  return loadChests().filter((c) => c.own && c.dimension === dim && Math.abs(c.y - hub.y) <= 1 && Math.hypot(c.x - hub.x, c.z - hub.z) <= range);
+  const on = loadChests().filter((c) => c.own && c.dimension === dim && Math.abs(c.y - hub.y) <= 1 && Math.hypot(c.x - hub.x, c.z - hub.z) <= range);
+  // Further out than its room, only those by its own passages: one left by a
+  // dig of its own at that height off its mine was gone to over the land
+  if (range <= IN_ROOM) return on;
+  const space = on.length > 0 ? mineSpace(rec) : [];
+  return on.filter((c) => space.some((cell) => Math.abs(cell.x - c.x) + Math.abs(cell.y - c.y) + Math.abs(cell.z - c.z) <= BY_PASSAGE));
 }
+// A chest of a floor's is this near its passages (in a niche beside one)
+const BY_PASSAGE = 2;
 
 /** How many chests a floor is still to get. */
 export const chestsMissing = (rec: MineRecord, level: number): number => Math.max(0, chestSpots(rec, level).length - floorChests(rec, level).length);
