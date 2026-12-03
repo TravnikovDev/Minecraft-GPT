@@ -5042,7 +5042,7 @@ async function clearWay(rec: MineRecord, level: number): Promise<DirectionType |
  * The stairs down from a floor: the first of its four ways that looks clear,
  * looked along before it's dug; one that turns out blocked is closed off and
  * the next is tried. From a floor with others under it (all done): those are
- * closed off first. Null when there's a new floor, or no way is left (its
+ * left open, never closed off (only danger is), and another way is taken. Null when there's a new floor, or no way is left (its
  * floor above is next); else why the trip ends.
  */
 async function goDown(level: number): Promise<ActionResult | null> {
@@ -5059,18 +5059,24 @@ async function goDown(level: number): Promise<ActionResult | null> {
     // Looked along from its floor, so it's all loaded
     const atHub = await goToStep(stepAt(rec.start, rec.direction, h, rec.turns));
     if (!atHub.ok) return atHub;
-    // What's dug under this floor is closed off only for a clear way instead
-    if (used && taken !== null && (await clearWay({ ...rec, ...withoutWay(rec, level, taken) }, level)) === null) return null;
-    if (taken !== null && (rec.deepest || used)) {
+    // What's dug under this floor is left for a clear way instead, never closed
+    // off: it's all done, and nothing there is a danger (only stairs that ran
+    // into one are closed off, below)
+    if (used && taken !== null) {
+      if ((await clearWay({ ...rec, ...withoutWay(rec, level, taken) }, level)) === null) return null;
+      console.log(`Mine: everything under my stairs going ${wayName(rec, level, taken)} from the ${floorName(level)} is done; on with another way, leaving them open.`);
+      await patchMine((now) => withoutWay(now, level, taken));
+      continue;
+    }
+    if (taken !== null && rec.deepest) {
       const closed = await closeWay(rec, level);
       if (!closed.ok) {
         if (wasStopped(closed)) return closed;
         // Left for now: its other floors are worked on meanwhile
         stairsBlockedUntil = Date.now() + STAIRS_RETRY_MS;
-        if (!used) return null;
-        return fail("not_ready", `I can't close off my old stairs yet (${closed.detail})`);
+        return null;
       }
-      report(`I closed off my stairs going ${wayName(rec, level, taken)} from the ${floorName(level)} (${used ? "everything down there is done" : "they're blocked"}).`);
+      report(`I closed off my stairs going ${wayName(rec, level, taken)} from the ${floorName(level)} (they're blocked).`);
       await patchMine((now) => ({ ...withoutWay(now, level, taken), seals: [...now.seals, ...closed.value] }));
       continue;
     }
