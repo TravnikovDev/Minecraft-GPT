@@ -19,8 +19,9 @@ import { pathing, shieldInHand, tools } from "./plugins";
 import { adrift, inEmergency, inWater, MOST_WATER, nearestLand, swamTooFar } from "./water";
 import { landLoaded, waitForLand } from "./chunks";
 import { tooNear } from "./monuments";
-import { couldNotGetOff, isCutOff, offTheLedge, wayOffTo } from "./overGround";
-import { avoidStep, byOwnPassage, isNatural, isProtected, liquidBehind, setWalledIn, walksMayDig, walledIn } from "./movements";
+import { couldNotGetOff, isCutOff, keepOutside, offTheLedge, wayOffTo } from "./overGround";
+import { inACave, underRock } from "./underRock";
+import { avoidStep, byOwnPassage, inMinePassage, inOwnPassage, isNatural, isProtected, liquidBehind, setWalledIn, walksMayDig, walledIn } from "./movements";
 import { isAnyReflexActive } from "./reflexes";
 import { placeKey, recentFailure } from "./failures";
 import { forbiddenAt, noteRevert } from "./forbidden";
@@ -478,13 +479,33 @@ export async function goTo(goal: Goal, options: GoOptions = {}): Promise<ActionR
   // From out in the water, to land first; a way on through it would go on and on
   const may = (): boolean => !options.ashore && !isAnyReflexActive() && !currentSignal()?.aborted;
   if (may() && adrift()) await toLand();
-  const result = await goThere(goal, options);
+  const result = await darkKeptOut(goal, () => goThere(goal, options));
   if (result.ok || !may()) return result;
   if (adrift()) await toLand();
   // In the water with no way on: its banks are too steep, or what it has swum
   // already leaves too little for the way out. To land first, then once more
   else if (result.reason === "unreachable" && bot.entity && typeof bot.blockAt === "function" && inWater() && (await toLand("with no way on")) && may()) return goThere(goal, options);
   return result;
+}
+
+/**
+ * `walk`, keeping out of what isn't lit (a dark cave: rock over it and little
+ * light) when it sets out up on the ground: never into the dark on the way,
+ * but for its own passages. Not when it goes into the dark on purpose (what's
+ * there is what it's after) or is in it already (it gets out the nearest way).
+ */
+async function darkKeptOut(goal: Goal, walk: () => Promise<ActionResult>): Promise<ActionResult> {
+  const at = goal as unknown as { x?: number; y?: number; z?: number };
+  const me = bot.entity?.position;
+  const overworld = /overworld$/.test(String(bot.game?.dimension ?? ""));
+  if (!me || !overworld || typeof bot.blockAt !== "function" || underRock(me.offset(0, 0.5, 0))) return walk();
+  if (at.x !== undefined && at.y !== undefined && at.z !== undefined && inACave(new Vec3(at.x, at.y, at.z))) return walk();
+  keepOutside("walk", true, (p) => inOwnPassage(p) || inMinePassage(p));
+  try {
+    return await walk();
+  } finally {
+    keepOutside("walk", false);
+  }
 }
 
 /** Why it doesn't go there. */

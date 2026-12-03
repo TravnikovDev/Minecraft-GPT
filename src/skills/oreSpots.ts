@@ -14,7 +14,7 @@ import { Vec3 } from "vec3";
 import { downInAHole } from "../core/pits";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
-import { biomeAt, biomeBonus, mountainBiome, oreBiome, wayThroughWoods } from "../core/oreBiomes";
+import { biomeAt, biomeBonus, oreBiome, wayThroughWoods } from "../core/oreBiomes";
 import { catalog } from "../core/catalog";
 import { breathe, columnAt, findStates, statesOf } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
@@ -115,9 +115,6 @@ export function bestGoal<T extends Goal>(goals: T[]): T | null {
   const near = good.filter((g) => g.away <= NEAR_FIRST).sort((a, b) => a.away - b.away);
   return near[0] ?? good.sort((a, b) => worth(b) - worth(a))[0] ?? null;
 }
-
-/** How far over its home ore may be. */
-export const OVER_HOME = 30;
 
 /** Where it stops on its way round `home`, from the one nearest to `from` on. Pure. */
 export function stopsRound(home: P3, radius: number, from: Flat): Flat[] {
@@ -240,9 +237,6 @@ async function oreInView(): Promise<Ore[]> {
   }
   return out;
 }
-
-// Up on a mountain, ore this much higher than over its home is still gone for (its climb limit stays)
-const MOUNTAIN_UP = 30;
 
 /** Ore it may dig: not in anything it keeps, or must keep out of, with no water or lava behind it, and not down in an open hole. */
 const mayTake = (p: Vec3): boolean =>
@@ -399,8 +393,6 @@ export type OreSearch = {
   noWay: () => void;
   /** How high it climbs for ore, on blocks it takes down again. */
   climb: number;
-  /** Ore higher up than this is left: that's up on a mountain, and the way up it costs more than the ore is worth. */
-  highest: number;
 };
 
 /**
@@ -430,8 +422,7 @@ export async function searchForOre(s: OreSearch): Promise<number> {
   // (what its pickaxes can't mine isn't worth going back to yet)
   const canMine = (kind: string): boolean => catalog().bestToolFor(`${kind}_ore`, pickaxe()) !== null;
   const note = (seen: Ore[]): Promise<void> => updateMemory({ oreSeen: rememberSpots(known(), seen, inView, (o) => left.has(key(o)), gameDay(), biomeAt) });
-  // Up on a mountain, ore higher than over its home is fine; and never a way mostly through the woods
-  const notTooHigh = (p: P3): boolean => p.y <= s.highest || (mountainBiome(biomeAt(p)) && p.y <= s.highest + MOUNTAIN_UP);
+  // Never a way mostly through the woods
   const mayGo = (p: Flat): boolean => s.mayGo(p) && !wayThroughWoods(bot.entity.position, { x: p.x, y: bot.entity.position.y, z: p.z });
   // How far off it is, with what it's up counted too
   const awayFrom = (at: P3): number => flat(at, bot.entity.position) + UP_COST * Math.max(0, at.y - bot.entity.position.y - s.climb);
@@ -464,7 +455,7 @@ export async function searchForOre(s: OreSearch): Promise<number> {
     const day = gameDay();
     const alone = known().filter((k) => leftAlone(k, day));
     type Choice = Goal & { at: P3; ores: Ore[] | null };
-    const inSight: Choice[] = oreSpots(seen.filter((o) => !left.has(key(o)) && notTooHigh(o) && s.worth(o.kind) > 0 && wants(new Vec3(o.x, o.y, o.z))))
+    const inSight: Choice[] = oreSpots(seen.filter((o) => !left.has(key(o)) && s.worth(o.kind) > 0 && wants(new Vec3(o.x, o.y, o.z))))
       .filter((ores) => !alone.some((k) => ores.some((o) => apart(o, k) <= ONE_SPOT)))
       .map((ores) => {
         const at = [...ores].sort((a, b) => flat(a, me) - flat(b, me))[0]!;
@@ -472,7 +463,7 @@ export async function searchForOre(s: OreSearch): Promise<number> {
       });
     // (what it saw before it kept biomes is gone back to only once it's seen again: it may be in the woods)
     const remembered: Choice[] = known()
-      .filter((k) => !inView(k) && k.biome !== undefined && oreBiome(k.biome) && (k.y <= s.highest || (mountainBiome(k.biome) && k.y <= s.highest + MOUNTAIN_UP)) && !leftAlone(k, day) && !been.has(key(k)))
+      .filter((k) => !inView(k) && k.biome !== undefined && oreBiome(k.biome) && !leftAlone(k, day) && !been.has(key(k)))
       .map((k) => ({ at: k, ores: null, away: awayFrom(k), value: Object.entries(k.ores).reduce((n, [kind, many]) => n + (canMine(kind) ? many * s.worth(kind) : 0), 0) * biomeBonus(k.biome ?? null, Object.keys(k.ores)) }));
     let choices = [...inSight, ...remembered].filter((c) => mayGo(c.at));
     let next = bestGoal(choices);
