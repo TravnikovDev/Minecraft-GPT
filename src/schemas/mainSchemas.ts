@@ -266,6 +266,8 @@ export const MemorySchema = z.object({
     .record(z.string(), z.object({ day: z.number(), waited: z.number(), left: z.number().optional(), tried: z.number().optional(), failed: z.boolean().optional() }))
     .optional(),
   choreTurn: z.object({ day: z.number() }).optional(),
+  // The game day it last looked into every chest of its home (skills/choreTurns)
+  chestsChecked: z.number().optional(),
   // The house it's building (building/project): as the model drew it, where
   // it goes, the wood it's of, the blocks changed for others ("": left out),
   // the cells given up, and how often each thing couldn't be had

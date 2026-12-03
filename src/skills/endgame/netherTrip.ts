@@ -42,7 +42,8 @@ const RESERVE = 128;
 const BASE_BLOCKS = 256 + RESERVE;
 // Torches: its base's two, and one every 12 blocks of its tunnels
 const TORCHES = 16;
-const ARROWS = 64;
+// (blazes are few by a lit spawner: a craft makes 4, so 32)
+const ARROWS = 32;
 const PICKAXES = 2;
 const CHESTS = 2;
 const DOORS = 8;

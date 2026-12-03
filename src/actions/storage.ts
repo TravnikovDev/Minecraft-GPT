@@ -479,6 +479,23 @@ export async function chooseChest(
 }
 
 /**
+ * A chest it knows looked into: walked to, opened and closed, so what's in
+ * it now is what it remembers; one that's gone is forgotten. True when it
+ * looked in.
+ */
+export async function lookInto(c: KnownChest): Promise<boolean> {
+  const block = await stillThere(c, true);
+  if (!block || isCommandCancelled()) return false;
+  try {
+    await withChest(block, async () => undefined);
+    return true;
+  } catch (error) {
+    console.log(`Storage: couldn't look into the chest at ${at(c)}: ${explain(error)}.`);
+    return false;
+  }
+}
+
+/**
  * True when `a` and `b` are the same chest: the same block, or side by side
  * on one level (a double chest's two halves, remembered one by one). Pure.
  */
