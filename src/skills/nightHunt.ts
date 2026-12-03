@@ -13,7 +13,7 @@ import type { Entity } from "prismarine-entity";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
-import { mobsOut } from "../core/daylight";
+import { mobsOut, workingTime } from "../core/daylight";
 import { STOP_COLLECTING } from "../core/limits";
 import { report } from "../core/narrator";
 import { keepOutside } from "../core/overGround";
@@ -81,6 +81,8 @@ function quarry(): { skeletons: boolean; endermen: boolean } {
 /** True when tonight is a night to hunt (see the file's header). */
 export function huntDue(): boolean {
   if (!(getMemory().milestones ?? {})["iron_armor"]) return false;
+  // (like all its work by night: not once something has attacked it tonight)
+  if (!workingTime()) return false;
   if (!/overworld/.test(String((bot.game as { dimension?: string }).dimension ?? "overworld"))) return false;
   // (its night routine starts at dusk, before mobs are out: the evening counts)
   const t = bot.time?.timeOfDay ?? 0;
