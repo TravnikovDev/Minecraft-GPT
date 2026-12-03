@@ -380,10 +380,15 @@ export function overPaths<T>(rec: MineRecord, fn: (path: MineRecord) => T[]): T[
 
 /** What the ways down it went on from add to its mine, worked out once for as long as they stay the same (they rarely change). */
 type PastParts = { space: Vec3[]; own: string[]; keep: Vec3[]; walk: Vec3[]; passages: Vec3[]; kept: Vec3[]; unknown: Vec3[] };
-let pastKept: { key: string; parts: PastParts } | null = null;
+let pastKept: { key: string; savedAt?: number; parts: PastParts } | null = null;
 function pastParts(rec: MineRecord): PastParts {
+  // (by the save first: comparing all of them is slow, and it's asked for all the time)
+  if (pastKept && rec.savedAt !== undefined && pastKept.savedAt === rec.savedAt) return pastKept.parts;
   const key = JSON.stringify(rec.past);
-  if (pastKept?.key === key) return pastKept.parts;
+  if (pastKept?.key === key) {
+    pastKept.savedAt = rec.savedAt;
+    return pastKept.parts;
+  }
   const parts: PastParts = { space: [], own: [], keep: [], walk: [], passages: [], kept: [], unknown: [] };
   for (const path of pathsOf(rec).slice(0, -1)) {
     withShortFlights(path.shortFlights, () => {
@@ -399,7 +404,7 @@ function pastParts(rec: MineRecord): PastParts {
       parts.unknown.push(...unknownOnPath(path));
     });
   }
-  pastKept = { key, parts };
+  pastKept = { key, savedAt: rec.savedAt, parts };
   return parts;
 }
 
@@ -1772,13 +1777,17 @@ function floorsAsDug(rec: MineRecord, unknown = POKE_LENGTH): Vec3[] {
  * chests' niches and the ore it mined out.
  */
 export function ownCells(rec: MineRecord): Set<string> {
+  // (worked out once a save and as much ore mined: it's asked for over and over)
+  if (ownKept && rec.savedAt !== undefined && ownKept.savedAt === rec.savedAt && ownKept.mined === minedOre.size) return ownKept.cells;
   // (every way down it ever took: none of it is a cave to close off)
   const own = new Set<string>([...floorsAsDug(rec, 0), ...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk].map((c) => c.toString()));
   for (const k of pastParts(rec).own) own.add(k);
   for (const level of dugRooms(rec)) for (const c of nicheCells(rec, level)) own.add(c.toString());
   for (const k of minedOre) own.add(k);
+  if (rec.savedAt !== undefined) ownKept = { savedAt: rec.savedAt, mined: minedOre.size, cells: own };
   return own;
 }
+let ownKept: { savedAt: number; mined: number; cells: Set<string> } | null = null;
 
 /**
  * How many blocks long each pokehole was really dug: by sleeve ("level
