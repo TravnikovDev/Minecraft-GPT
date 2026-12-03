@@ -278,10 +278,25 @@ export function sleeveBase(hub: Vec3, arrive: DirectionType, arm: ArmName): Vec3
 export const POKE_SIDES: ReadonlyArray<1 | -1> = [1, -1];
 
 /** "1st floor", "2nd floor"... for a level (0 is the 1st). Pure. */
-export function floorName(level: number): string {
-  const n = level + 1;
-  const tail = n % 100 >= 11 && n % 100 <= 13 ? "th" : n % 10 === 1 ? "st" : n % 10 === 2 ? "nd" : n % 10 === 3 ? "rd" : "th";
-  return `${n}${tail} floor`;
+export function floorName(level: number, path?: MineRecord): string {
+  const rec = mineRecord();
+  return `floor ${level + 1}.${rec ? floorNumber(rec, path ?? rec, level) : 1}`;
+}
+
+/**
+ * Which one of its floors at that depth a floor is, counted from 1 in the
+ * order they were dug, whichever way down they're on (floor 7.1, 7.2...):
+ * every floor keeps its number for good. Pure over the record.
+ */
+export function floorNumber(rec: MineRecord, path: MineRecord, level: number): number {
+  const at = (p: MineRecord): string | null => withShortFlights(p.shortFlights, () => (level <= p.level && hubStep(level) < p.stairs ? stepAt(p.start, p.direction, hubStep(level), p.turns).toString() : null));
+  const all: string[] = [];
+  for (const p of pathsOf(rec)) {
+    const k = at(p);
+    if (k !== null && !all.includes(k)) all.push(k);
+  }
+  const mine = at(path);
+  return mine === null ? all.length + 1 : all.indexOf(mine) + 1;
 }
 
 // The stairs cross each floor's room flat (its middle and its front side),
@@ -343,7 +358,25 @@ const stairsToFirstFloor = (): number => firstFloorAt + 1;
 // Stairs blocked (water, lava) this deep or deeper: the mine just ends there
 const SHALLOWEST_MINE = 3;
 
-export type MineRecord = { start: Pos; direction: DirectionType; stairs: number; branches: number; bottom: Vec3 | null; level: number; arms: Arms; deepest: boolean; turns: Turn[]; tried: Record<string, DirectionType[]>; seals: Pos[]; exhausted: boolean; sidesDone: number; roomsDone: number; sideFrom: number; cavePlugs: Pos[]; floorsDug: FloorsDug; floorArms: Record<string, Arms>; pokesDug?: PokesDug; repairs: Pos[]; blocksShort: number; shortFlights: number };
+export type MineRecord = { start: Pos; direction: DirectionType; stairs: number; branches: number; bottom: Vec3 | null; level: number; arms: Arms; deepest: boolean; turns: Turn[]; tried: Record<string, DirectionType[]>; seals: Pos[]; exhausted: boolean; sidesDone: number; roomsDone: number; sideFrom: number; cavePlugs: Pos[]; floorsDug: FloorsDug; floorArms: Record<string, Arms>; pokesDug?: PokesDug; repairs: Pos[]; blocksShort: number; shortFlights: number; past: Branch[]; reopen: Pos[]; savedAt?: number };
+
+/**
+ * A way down it took and then went on from another way: everything dug under
+ * it (its stairs, floors, sleeves and pokeholes) is still its mine, for good.
+ * As its record was when it went another way.
+ */
+export type Branch = Pick<MineRecord, "stairs" | "level" | "turns" | "floorsDug" | "floorArms" | "arms" | "pokesDug" | "roomsDone" | "shortFlights" | "cavePlugs" | "sideFrom">;
+
+/** A branch of its record as it is now: what goes on the way it takes now. */
+export const branchOf = (rec: MineRecord): Branch => ({ stairs: rec.stairs, level: rec.level, turns: rec.turns, floorsDug: floorsAfter(rec, rec.level), floorArms: { ...rec.floorArms, [String(rec.level)]: armsAt(rec, rec.level) }, arms: rec.arms, pokesDug: rec.pokesDug ?? {}, roomsDone: rec.roomsDone, shortFlights: rec.shortFlights, cavePlugs: rec.cavePlugs, sideFrom: rec.sideFrom });
+
+/** All the ways down of its mine, each as a whole record: the ones it left first, the one it takes now last. Pure. */
+export const pathsOf = (rec: MineRecord): MineRecord[] => [...rec.past.map((b) => ({ ...rec, ...b, past: [] })), rec];
+
+/** `fn` over every way down of its mine (each with its own flights), all of it together. */
+export function overPaths<T>(rec: MineRecord, fn: (path: MineRecord) => T[]): T[] {
+  return pathsOf(rec).flatMap((path) => withShortFlights(path.shortFlights, () => fn(path)));
+}
 
 /** How far each sleeve of a floor was dug, by floor (its level). */
 export type FloorsDug = Record<string, Record<ArmName, number>>;
@@ -623,13 +656,15 @@ export function minePlace(p: Vec3): MinePlace | null {
   const rec = mineRecord();
   if (!rec || rec.stairs < 2) return null;
   const feet = p.floored();
+  const { cells, own, grid } = spaceGrid(rec);
+  if (own.has(feet.toString())) return { where: "in", off: 0 };
+  // The nearest of it: by the grid round it first, all of it only when that's empty
   let off = Infinity;
-  let inside = false;
-  for (const c of mineSpace(rec)) {
-    if (c.x === feet.x && c.y === feet.y && c.z === feet.z) inside = true;
-    off = Math.min(off, c.distanceTo(p));
-  }
-  if (inside) return { where: "in", off: 0 };
+  const g = (n: number): number => Math.floor(n / GRID);
+  for (let dx = -1; dx <= 1; dx++)
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dz = -1; dz <= 1; dz++) for (const c of grid.get(`${g(p.x) + dx},${g(p.y) + dy},${g(p.z) + dz}`) ?? []) off = Math.min(off, c.distanceTo(p));
+  if (off > GRID) for (const c of cells) off = Math.min(off, c.distanceTo(p));
   return { where: p.y <= rec.start.y - 3 && shutUnderground(feet) ? "under" : "out", off };
 }
 
@@ -645,14 +680,17 @@ export function whereInMine(p: Vec3): string | null {
   const rec = mineRecord();
   if (!rec || rec.stairs < 2) return null;
   const feet = p.floored();
-  let cell: Vec3 | null = null;
-  let off = Infinity;
-  for (const c of mineSpace(rec)) {
-    const d = c.distanceTo(feet);
-    if (d < off) [cell, off] = [c, d];
+  // (on whichever way down it's by, the one it takes now if it's on both)
+  let best: { path: MineRecord; cell: Vec3; off: number } | null = null;
+  for (const path of [...pathsOf(rec)].reverse()) {
+    for (const c of withShortFlights(path.shortFlights, () => [...mineStairCells(path.start, path.direction, path.stairs, path.level, path.turns, path.sideFrom).walk, ...floorsAsDug(path)])) {
+      const d = c.distanceTo(feet);
+      if (!best || d < best.off) best = { path, cell: c, off: d };
+    }
   }
-  if (!cell || off > JUST_OFF || (off > 0 && !shutUnderground(feet))) return null;
-  return `${partOfMine(rec, cell)}${off > 0 ? ", just beside it" : ""}`;
+  if (!best || best.off > JUST_OFF || (best.off > 0 && !shutUnderground(feet))) return null;
+  const { path, cell, off } = best;
+  return `${withShortFlights(path.shortFlights, () => partOfMine(path, cell))}${off > 0 ? ", just beside it" : ""}`;
 }
 
 /** Which part of its mine a cell of it is, in words. Pure over the record. */
@@ -662,7 +700,7 @@ export function partOfMine(rec: MineRecord, cell: Vec3): string {
     const hub = roomAt(rec, level);
     if (cell.y < hub.y || cell.y >= hub.y + ROOM_HEIGHT) continue;
     const arrive = dirAt(rec.direction, hubStep(level), rec.turns);
-    const floor = `on the ${floorName(level)} of my mine`;
+    const floor = `on ${floorName(level, rec)} of my mine`;
     if (ROOM_CELLS.some(([a, b]) => roomCell(hub, arrive, [a, b]).offset(0, cell.y - hub.y, 0).equals(cell))) return `${floor}, in its room`;
     const sleeves = sleevesKnown(rec, level);
     const arms = ARMS.map((arm) => {
@@ -677,8 +715,8 @@ export function partOfMine(rec: MineRecord, cell: Vec3): string {
   }
   const step = nearestStairStep(cell, rec.start, rec.direction, rec.stairs, rec.turns) ?? 0;
   const below = dugRooms(rec).find((l) => hubStep(l) >= step);
-  if (below === undefined) return `on my mine's stairs, under the ${floorName(rec.level)}`;
-  return below === 0 ? "on my mine's stairs down to the 1st floor" : `on my mine's stairs, between the ${floorName(below - 1)} and the ${floorName(below)}`;
+  if (below === undefined) return `on my mine's stairs, under ${floorName(rec.level, rec)}`;
+  return below === 0 ? `on my mine's stairs down to ${floorName(0, rec)}` : `on my mine's stairs, between ${floorName(below - 1, rec)} and ${floorName(below, rec)}`;
 }
 
 /** True when `p` is down in its mine or under ground by its stairs (not up at its top). */
@@ -1107,7 +1145,7 @@ export function mineRecord(): MineRecord | null {
     shortFlights = 0;
     return null;
   }
-  const d = (mine.details ?? {}) as { direction?: DirectionType; stairs?: number; depth?: number; branches?: number; endsAt?: Pos; done?: boolean; level?: number; arms?: Arms; deepest?: boolean; turns?: Turn[]; tried?: Record<string, DirectionType[]>; seals?: Pos[]; cavePlugs?: Pos[]; exhausted?: boolean; sidesDone?: number; roomsDone?: number; sideFrom?: number; floorsDug?: FloorsDug; floorArms?: Record<string, Arms>; pokesDug?: PokesDug; repairs?: Pos[]; blocksShort?: number; shortFlights?: number };
+  const d = (mine.details ?? {}) as { direction?: DirectionType; stairs?: number; depth?: number; branches?: number; endsAt?: Pos; done?: boolean; level?: number; arms?: Arms; deepest?: boolean; turns?: Turn[]; tried?: Record<string, DirectionType[]>; seals?: Pos[]; cavePlugs?: Pos[]; exhausted?: boolean; sidesDone?: number; roomsDone?: number; sideFrom?: number; floorsDug?: FloorsDug; floorArms?: Record<string, Arms>; pokesDug?: PokesDug; repairs?: Pos[]; blocksShort?: number; shortFlights?: number; past?: Branch[]; reopen?: Pos[] };
   if (!d.direction) return null;
   // Its first floor where it was dug (10 before the owner's 20)
   firstFloorAt = d.depth ?? MINE_DEPTH;
@@ -1147,6 +1185,9 @@ export function mineRecord(): MineRecord | null {
     // floors already dug keep the room round the stairs
     sideFrom: d.sideFrom ?? (d.roomsDone ?? -1) + 1,
     shortFlights,
+    past: d.past ?? [],
+    reopen: d.reopen ?? [],
+    savedAt: mine.at,
   };
 }
 
@@ -1183,12 +1224,17 @@ export async function protectMine(): Promise<void> {
   setNoDig(mineGroundBand(shallow, surface + 3), "mine");
   // Its caps over stairs it gave up (blocked going down): never dug through
   const seals = rec.seals.map((p) => new Vec3(p.x, p.y, p.z));
-  protectCells([...keep, ...above, ...seals], "mine");
+  // (the stairs of every way down it took, the ones it went on from too)
+  const pastStairs = overPaths({ ...rec, past: rec.past }, (p) => (p === rec ? [] : [mineStairCells(p.start, p.direction, p.stairs, p.level, p.turns, p.sideFrom)]));
+  protectCells([...keep, ...pastStairs.flatMap((c) => c.keep), ...above, ...seals], "mine");
   // Its floors' rooms, sleeves and pokeholes are its passages too: no block
   // is put down in them on a walk (owner: dirt and cobblestone left standing
   // in the tunnels, footholds from digging the 3-high pokeholes)
-  const stairFloors = stairFloorCells(rec.start, rec.direction, rec.stairs, rec.turns);
-  setOwnPassages([...walk, ...passageCells(rec).filter((c) => !stairFloors.has(c.toString()))], "mine");
+  const passages = overPaths(rec, (p) => {
+    const stairFloors = stairFloorCells(p.start, p.direction, p.stairs, p.turns);
+    return passageCells(p).filter((c) => !stairFloors.has(c.toString()));
+  });
+  setOwnPassages([...walk, ...pastStairs.flatMap((c) => c.walk), ...passages], "mine");
 }
 
 /**
@@ -1217,7 +1263,11 @@ export function passageCells(rec: MineRecord): Vec3[] {
  * floor under its steps is never one. Pokeholes aren't kept: they're plugged
  * at caves. Pure.
  */
-export function keptMineCells(rec: MineRecord): Vec3[] {
+export function keptMineCells(all: MineRecord): Vec3[] {
+  return overPaths(all, keptOnPath);
+}
+
+function keptOnPath(rec: MineRecord): Vec3[] {
   const out: Vec3[] = [];
   for (let i = 1; i < rec.stairs; i++) {
     const s = stepAt(rec.start, rec.direction, i, rec.turns);
@@ -1536,16 +1586,44 @@ const SEAL_TIME_MS = 4 * 60_000;
 // How far from it the floors are gone over (the whole floor, its sleeves 50 long)
 const LOOK_AFTER_RANGE = 96;
 
-/** All its mine's space: its stairs and its floors as dug, however far off. */
-export const mineSpace = (rec: MineRecord): Vec3[] =>
-  [...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk, ...floorsAsDug(rec)];
+/** All its mine's space: its stairs and its floors as dug, however far off, on every way down it ever took. */
+export function mineSpace(rec: MineRecord): Vec3[] {
+  const key = rec.savedAt !== undefined ? `${rec.savedAt}` : null;
+  if (key !== null && spaceKept?.key === key) return spaceKept.cells;
+  const seen = new Set<string>();
+  const cells = overPaths(rec, (path) => [...mineStairCells(path.start, path.direction, path.stairs, path.level, path.turns, path.sideFrom).walk, ...floorsAsDug(path)]).filter((c) => {
+    const k = c.toString();
+    return seen.has(k) ? false : (seen.add(k), true);
+  });
+  if (key !== null) spaceKept = { key, cells };
+  return cells;
+}
+// (worked out once a save: it's asked for all the time, and every way down makes it longer)
+let spaceKept: { key: string; cells: Vec3[] } | null = null;
+
+// Its mine's space in cubes this big, for what's near a place
+const GRID = 8;
+let gridKept: { cells: Vec3[]; own: Set<string>; grid: Map<string, Vec3[]> } | null = null;
+
+/** Its mine's space (mineSpace) as a set and in cubes of GRID, worked out once for each. */
+function spaceGrid(rec: MineRecord): { cells: Vec3[]; own: Set<string>; grid: Map<string, Vec3[]> } {
+  const cells = mineSpace(rec);
+  if (gridKept?.cells === cells) return gridKept;
+  const grid = new Map<string, Vec3[]>();
+  for (const c of cells) {
+    const k = `${Math.floor(c.x / GRID)},${Math.floor(c.y / GRID)},${Math.floor(c.z / GRID)}`;
+    grid.set(k, [...(grid.get(k) ?? []), c]);
+  }
+  gridKept = { cells, own: new Set(cells.map((c) => c.toString())), grid };
+  return gridKept;
+}
 
 /** Everything that's planned on the floors it has no record of, with the stairs' space across their rooms: any of it may be its own. Pure. */
-export function unknownFloorCells(rec: MineRecord): Vec3[] {
-  return dugRooms(rec).filter((l) => !sleevesKnown(rec, l)).flatMap((l) => [
+export function unknownFloorCells(all: MineRecord): Vec3[] {
+  return overPaths(all, (rec) => dugRooms(rec).filter((l) => !sleevesKnown(rec, l)).flatMap((l) => [
     ...floorCells(stepAt(rec.start, rec.direction, hubStep(l), rec.turns), dirAt(rec.direction, hubStep(l), rec.turns), l),
     ...roomSpace(rec.start, rec.direction, rec.stairs, l, rec.turns),
-  ]);
+  ]));
 }
 
 /**
@@ -1660,9 +1738,10 @@ function floorsAsDug(rec: MineRecord, unknown = POKE_LENGTH): Vec3[] {
  * have dug (no planned pokehole, which may lie in a cave), its stairs, its
  * chests' niches and the ore it mined out.
  */
-export function ownCells(rec: MineRecord): Set<string> {
-  const own = new Set<string>([...floorsAsDug(rec, 0), ...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk].map((c) => c.toString()));
-  for (const level of dugRooms(rec)) for (const c of nicheCells(rec, level)) own.add(c.toString());
+export function ownCells(all: MineRecord): Set<string> {
+  // (every way down it ever took: none of it is a cave to close off)
+  const own = new Set<string>(overPaths(all, (rec) => [...floorsAsDug(rec, 0), ...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk]).map((c) => c.toString()));
+  for (const c of overPaths(all, (rec) => dugRooms(rec).flatMap((level) => nicheCells(rec, level)))) own.add(c.toString());
   for (const k of minedOre) own.add(k);
   return own;
 }
@@ -3523,7 +3602,7 @@ export async function patchMine(change: (now: MineRecord) => Partial<Omit<MineRe
   const now = mineRecord();
   if (!now) return;
   const diff = change(now);
-  const { start, direction, stairs, branches, bottom, sideFrom: _kept, ...rest } = { ...now, ...diff };
+  const { start, direction, stairs, branches, bottom, sideFrom: _kept, savedAt: _at, ...rest } = { ...now, ...diff };
   await saveMine(start, direction, stairs, branches, bottom, { ...rest, floorsDug: { ...floorsAfter(now, rest.level), ...diff.floorsDug } });
 }
 
@@ -3572,7 +3651,7 @@ export function armsAt(rec: MineRecord, level: number): Arms {
   return { forward: arm(dug.forward), right: arm(dug.right), left: arm(dug.left), back: arm(dug.back) };
 }
 
-async function saveMine(start: Pos, direction: DirectionType, stairs: number, branches: number, bottom: Vec3 | null, levels?: { level: number; arms: Arms; deepest: boolean; turns?: Turn[]; tried?: Record<string, DirectionType[]>; seals?: Pos[]; cavePlugs?: Pos[]; exhausted?: boolean; sidesDone?: number; roomsDone?: number; floorsDug?: FloorsDug; floorArms?: Record<string, Arms>; pokesDug?: PokesDug; repairs?: Pos[]; blocksShort?: number; shortFlights?: number }): Promise<void> {
+async function saveMine(start: Pos, direction: DirectionType, stairs: number, branches: number, bottom: Vec3 | null, levels?: { level: number; arms: Arms; deepest: boolean; turns?: Turn[]; tried?: Record<string, DirectionType[]>; seals?: Pos[]; cavePlugs?: Pos[]; exhausted?: boolean; sidesDone?: number; roomsDone?: number; floorsDug?: FloorsDug; floorArms?: Record<string, Arms>; pokesDug?: PokesDug; repairs?: Pos[]; blocksShort?: number; shortFlights?: number; past?: Branch[]; reopen?: Pos[] }): Promise<void> {
   const endsAt = bottom ?? mineBottom(start, direction);
   const rec0 = mineRecord();
   const keep = {
@@ -3593,6 +3672,10 @@ async function saveMine(start: Pos, direction: DirectionType, stairs: number, br
     repairs: levels?.repairs ?? rec0?.repairs ?? [],
     blocksShort: levels?.blocksShort ?? rec0?.blocksShort ?? 0,
     shortFlights: levels?.shortFlights ?? rec0?.shortFlights ?? 0,
+    // Every way down it took before, whole: never forgotten
+    past: levels?.past ?? rec0?.past ?? [],
+    // Its stairs closed off with nothing dangerous behind them: to be opened again (openSeals)
+    reopen: levels?.reopen ?? rec0?.reopen ?? [],
   };
   shortFlights = keep.shortFlights; // where its floors are goes by it, just below too
   await addPlace({
@@ -4234,6 +4317,8 @@ export async function tendMine(): Promise<ActionResult> {
     if (unloaded) return unloaded;
     const left = await lookAfterStairs();
     if (isCommandCancelled()) return fail("aborted", "stopped");
+    await openSeals();
+    if (isCommandCancelled()) return fail("aborted", "stopped");
     const open = await roomsClosed();
     if (open) return open;
     await (await import("./mineBag")).seeToFloorChests();
@@ -4729,7 +4814,7 @@ export async function putFloorSign(level: number): Promise<boolean> {
     if (isCommandCancelled()) return false;
     if (!(await placeBlockResult(have, spot.x, spot.y, spot.z, wall)).ok) continue;
     const { writeSign } = await import("../core/primitives");
-    const wrote = await writeSign(spot, floorName(level));
+    const wrote = await writeSign(spot, floorName(level).replace(/^f/, "F"));
     if (wrote.ok) chatter(`The ${floorName(level)} of my mine has its sign.`, "mining");
     return true;
   }
@@ -5065,7 +5150,8 @@ async function goDown(level: number): Promise<ActionResult | null> {
     if (used && taken !== null) {
       if ((await clearWay({ ...rec, ...withoutWay(rec, level, taken) }, level)) === null) return null;
       console.log(`Mine: everything under my stairs going ${wayName(rec, level, taken)} from the ${floorName(level)} is done; on with another way, leaving them open.`);
-      await patchMine((now) => withoutWay(now, level, taken));
+      // (all of it kept: its floors, sleeves and chests stay its mine)
+      await patchMine((now) => ({ ...withoutWay(now, level, taken), past: [...now.past, branchOf(now)] }));
       continue;
     }
     if (taken !== null && rec.deepest) {
@@ -5124,6 +5210,45 @@ async function goDown(level: number): Promise<ActionResult | null> {
     console.log(`Mine: my stairs going ${wayName(rec, level, way)} from the ${floorName(level)} are blocked (${dug.detail}).`);
     await giveUp(way);
   }
+}
+
+/**
+ * Its stairs it once closed off with nothing dangerous behind them (all the
+ * floors under them were done): opened again, so all of its mine can be got
+ * to. Never where water or lava is beside a block. How many it opened.
+ */
+export async function openSeals(): Promise<number> {
+  const rec = mineRecord();
+  if (!rec || rec.reopen.length === 0) return 0;
+  const { breakBlock } = await import("../core/primitives");
+  const same = (a: Pos, b: Pos): boolean => a.x === b.x && a.y === b.y && a.z === b.z;
+  const done = (p: Pos): Promise<void> => patchMine((now) => ({ reopen: now.reopen.filter((q) => !same(q, p)) }));
+  let opened = 0;
+  // (the top of each first: under it is the next one's way)
+  for (const p of [...rec.reopen].sort((a, b) => b.y - a.y)) {
+    if (isCommandCancelled()) break;
+    const c = new Vec3(p.x, p.y, p.z);
+    const b = bot.blockAt(c);
+    if (!b) continue;
+    if (b.boundingBox !== "block") {
+      await done(p);
+      continue;
+    }
+    if (SIDES6.some((d) => /water|lava/.test(bot.blockAt(c.plus(d))?.name ?? ""))) {
+      console.log(`Mine: not opening my old seal at ${c}: there's water or lava beside it.`);
+      await done(p);
+      continue;
+    }
+    const near = await pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalNear(c.x, c.y, c.z, 3)));
+    if (!near.ok || bot.entity.position.distanceTo(c) > 4.5) continue;
+    const broke = await breakBlock(c);
+    if (broke.ok) {
+      opened++;
+      await done(p);
+    }
+  }
+  if (opened > 0) console.log(`Mine: opened ${opened} blocks of stairs I'd closed off for nothing; all my floors can be got to again.`);
+  return opened;
 }
 
 /**
