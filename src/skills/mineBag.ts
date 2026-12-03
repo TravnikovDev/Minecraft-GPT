@@ -65,10 +65,33 @@ async function throwFrom(level: number, what: Array<{ name: string; count: numbe
   return throwAway(what);
 }
 
-/** One floor: what it has too much of thrown away, its bag into the chests there, another one if there's a place for it. How many things it put in chests. */
+// Raw ore goes in the floor's furnace before anything goes in its chests,
+// the most precious first; a furnace with room left gets more from the
+// floor's chests (raw ore stood in them and was never smelted)
+const RAW_ORE = ["raw_gold", "raw_iron", "raw_copper"];
+const FURNACE_HOLDS = 64;
+const FLOOR_CHESTS_NEAR = 8;
+
+/** The raw ore it carries into the furnace on this floor (with fuel), and more from the floor's chests while it has room. */
+async function smeltOnFloor(): Promise<void> {
+  const { ovensNear, smeltHere } = await import("../actions/furnaces");
+  if (ovensNear(["furnace"]).length === 0) return;
+  let put = await smeltHere(RAW_ORE);
+  const { storedNear, takeItems } = await import("../actions/storage");
+  for (const raw of RAW_ORE) {
+    if (put >= FURNACE_HOLDS || isCommandCancelled()) break;
+    if (storedNear(raw, FLOOR_CHESTS_NEAR) <= 0) continue;
+    await takeItems([{ name: raw, count: FURNACE_HOLDS - put }], true, undefined, FLOOR_CHESTS_NEAR);
+    put += await smeltHere([raw]);
+  }
+  if (put > 0) console.log(`Mine: ${put} raw ore smelting in the furnace on this floor.`);
+}
+
+/** One floor: what it has too much of thrown away, its raw ore in the floor's furnace, its bag into the chests there, another one if there's a place for it. How many things it put in chests. */
 async function emptyAt(level: number, keep: string[], enough: number): Promise<number> {
   if (!(await goToRoom(level)).ok || isCommandCancelled()) return 0;
   await mendFloorOf(level);
+  await smeltOnFloor();
   const thrown = await throwFrom(level, toThrow(keep));
   if (thrown.length > 0) console.log(`Mine: threw away ${thrown.map((t) => `${t.count} ${t.name.replace(/_/g, " ")}`).join(", ")}.`);
   const chests = (): KnownChest[] => {
