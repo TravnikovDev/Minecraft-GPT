@@ -302,7 +302,9 @@ async function startRecovery(currentBot: mineflayer.Bot): Promise<void> {
   const goes = death !== null && worthGoingBack(death);
   if (death && !goes) {
     const p = death.position.floored();
-    report(`I'm not going back for my things at ${p.x}, ${p.y}, ${p.z}: ${byMonument(death) ? "there's an ocean monument there" : `${(death.tries ?? 0) >= MOST_TRIES ? "I keep dying on the way" : "they're cheap, and it's dangerous there"}. Tell me to if you want them`}.`);
+    if (death.burned) report(`My things at ${p.x}, ${p.y}, ${p.z} burned in the lava.`);
+    else if (/nether/.test(death.dimension) && (death.tries ?? 0) < MOST_TRIES) report(`I died in the Nether at ${p.x}, ${p.y}, ${p.z}: my next trip there picks up my things first.`);
+    else report(`I'm not going back for my things at ${p.x}, ${p.y}, ${p.z}: ${byMonument(death) ? "there's an ocean monument there" : `${(death.tries ?? 0) >= MOST_TRIES ? "I keep dying on the way" : "they're cheap, and it's dangerous there"}. Tell me to if you want them`}.`);
   }
   const steps: Array<{ command: BotCommands; args: object }> = goes ? [{ command: BotCommands.RecoverItems, args: {} }] : [];
   // Living its own life, its milestones get the gear back; otherwise a starter kit
