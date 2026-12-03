@@ -35,7 +35,7 @@ import { askForFurnishing, askForHouse, mayDesign, type Brief, type FurnishingBr
 import { kindById, kindOfOld, nextKind, type Kind, type Needs } from "./kinds";
 import { clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, takeOut, toLevel, toMend, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, type Design, type Furnishing, type House } from "./design";
-import { billFor, countPieces, suppliesAfter } from "./materials";
+import { billFor, billItem, countPieces, suppliesAfter, type RecipeOf } from "./materials";
 import { fullBlocks, key as cellKey, kindOf, type Piece } from "./pieces";
 import { biomesRound, cutGrowth, groundRound, lookRound, takeGround } from "./land";
 import { bestSite, biggestPlot, homeCentre, inAMountain, levelled, liveGround, SITE_RANGE } from "./site";
@@ -129,6 +129,42 @@ export function insteadOf(piece: Piece, wood: string, others: string[] = [], lan
   const swap = { cube: "cobblestone", pillar: "cobblestone", stairs: "cobblestone_stairs", slab: "cobblestone_slab", wall: "cobblestone_wall", fence: `${wood}_fence`, door: `${wood}_door` }[kind as string] ?? null;
   return swap === piece.block ? null : swap;
 }
+
+// What of a building may come from outside its stock (the rest is changed for what's in stock)
+const FROM_OUTSIDE = 0.1;
+
+/**
+ * At least 90% of a building out of what's in stock: the kinds of block it
+ * would have to gather, the most-used first, changed for what the rest of it
+ * is made of (insteadOf) while they're over 10% of its blocks. What it
+ * changes, by block. Of the building only, never its furniture. Pure over
+ * what it's given.
+ */
+export function fromStock(house: House, wood: string, stock: Map<string, number>, recipeOf: RecipeOf, exists: (block: string) => boolean = () => true): Record<string, string> {
+  const pieces = new Map<string, Piece>();
+  const counts = new Map<string, number>();
+  for (const piece of house.cells.values()) {
+    if (piece.part || !BUILT_WITH.has(kindOf(piece.block)!)) continue;
+    pieces.set(piece.block, piece);
+    counts.set(piece.block, (counts.get(piece.block) ?? 0) + 1);
+  }
+  const total = [...counts.values()].reduce((a, b) => a + b, 0);
+  const outside = (block: string): boolean => billFor(new Map([[billItem(block), counts.get(block)!]]), recipeOf, stock).raw.size > 0;
+  const out = [...counts.keys()].filter(outside).sort((a, b) => counts.get(b)! - counts.get(a)!);
+  const inStock = [...counts.keys()].filter((b) => !out.includes(b)).sort((a, b) => counts.get(b)! - counts.get(a)!);
+  let over = out.reduce((n, b) => n + counts.get(b)!, 0);
+  const swaps: Record<string, string> = {};
+  for (const block of out) {
+    if (over <= total * FROM_OUTSIDE) break;
+    const instead = insteadOf(pieces.get(block)!, wood, inStock, null, exists);
+    if (!instead || instead === block || outside(instead)) continue;
+    swaps[block] = instead;
+    over -= counts.get(block)!;
+  }
+  return swaps;
+}
+// What a building is built of (its furniture apart)
+const BUILT_WITH = new Set(["cube", "pillar", "stairs", "slab", "wall", "fence", "glass", "pane"]);
 
 /** The block of a house its land gives (sand as sandstone), or null. */
 function landBlock(site: Site): string | null {
@@ -531,7 +567,10 @@ async function begin(): Promise<void> {
     return void (await updateMemory({ houseDesign: undefined, housePlace: undefined }));
   }
   noPlace = 0;
-  await updateMemory({ houseDesign: undefined, housePlace: undefined, building: { design: design as unknown as Record<string, unknown>, ...(getMemory().houseDesign?.furnishing ? { furnishing: getMemory().houseDesign!.furnishing } : {}), ...(waiting.kind ? { kind: waiting.kind } : {}), site, wood, day: gameDay(), swaps: {}, skipped: [], short: {} } });
+  // At least 90% of it from what's in stock: what's over that from outside is changed
+  const swaps = fromStock(house, wood, everything().all, recipes(wood), knownToGame);
+  if (Object.keys(swaps).length > 0) console.log(`Building: from stock instead of gathering: ${Object.entries(swaps).map(([a, b]) => `${a} as ${b}`).join(", ")}.`);
+  await updateMemory({ houseDesign: undefined, housePlace: undefined, building: { design: design as unknown as Record<string, unknown>, ...(getMemory().houseDesign?.furnishing ? { furnishing: getMemory().houseDesign!.furnishing } : {}), ...(waiting.kind ? { kind: waiting.kind } : {}), site, wood, day: gameDay(), swaps, skipped: [], short: {} } });
   protectHouses();
   if (stuck.length > 0) console.log(`Building: nothing to place these against: ${stuck.join("; ")}.`);
   report(`I'm going to build "${design.name}": ${house.width} by ${house.depth} and ${house.height} high, ${order.length} blocks in ${layers.length} layers, at ${site.x}, ${site.y}, ${site.z}. ${design.description}`);
