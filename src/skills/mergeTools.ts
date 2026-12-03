@@ -108,10 +108,12 @@ export async function mergeToolsInChests(): Promise<ActionResult> {
     await takeItems([{ name, count: 64 }], true, undefined, HOME_CHESTS, false, deep);
   }
   const mended = await mergeWornTools();
+  const { myChestsHere } = await import("./tripGear");
+  const put = await storeItems("items", kinds.map((name) => ({ name, count: null })), [], myChestsHere());
+  if (mended > 0) console.log(`Tools: put ${mended} pairs of worn tools from my chests together.`);
+  // Looked at only once they're back in its chests (cut off before, it starts over)
+  if (isCommandCancelled() || put?.problem) return isCommandCancelled() ? fail("aborted", "stopped") : fail("full", put!.problem!);
   const today = gameDay();
   await updateMemory({ toolsChecked: { ...(getMemory().toolsChecked ?? {}), ...Object.fromEntries(kinds.map((k) => [k, today])) } });
-  const { myChestsHere } = await import("./tripGear");
-  await storeItems("items", kinds.map((name) => ({ name, count: null })), [], myChestsHere());
-  if (mended > 0) console.log(`Tools: put ${mended} pairs of worn tools from my chests together.`);
   return ok();
 }
