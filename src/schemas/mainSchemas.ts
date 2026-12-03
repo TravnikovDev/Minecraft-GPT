@@ -308,6 +308,15 @@ export const MemorySchema = z.object({
   houseDesign: z.object({ design: z.record(z.string(), z.unknown()), furnishing: z.record(z.string(), z.unknown()).optional(), wood: z.string(), kind: z.string().optional() }).optional(),
   // The place picked for its next house: its north-west corner, how much room
   // there is, and whether what there is round it has been collected
+  // Its roads between its buildings' entrances (skills/roads): each way's
+  // centre cells, how wide it is and how far it's paved; ways it found none
+  // for, by entrance, and the game day
+  roads: z
+    .object({
+      segments: z.array(z.object({ cells: z.array(z.tuple([z.number(), z.number()])), width: z.number(), done: z.number(), posts: z.number().optional() })),
+      noWay: z.record(z.string(), z.number()).optional(),
+    })
+    .optional(),
   housePlace: z.object({ site: z.object({ x: z.number(), y: z.number(), z: z.number() }), side: z.number(), height: z.number(), gathered: z.boolean().optional(), kind: z.string().optional() }).optional(),
   // The day it last looked for a place for a house, asked for one and for its
   // furnishing, and the day it finished its last one
