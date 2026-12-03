@@ -149,7 +149,14 @@ export async function goToKnown(at: Vec3, byOwner = false, home = false): Promis
   if (underway.has(signal)) return fail("unreachable", "I'm on my way somewhere already");
   const held = await tripHeldBack(at, byOwner, home);
   if (held) return held;
-  const { isTrapped } = await import("../skills/mine");
+  const { isTrapped, minePlace } = await import("../skills/mine");
+  // Shut in under ground off its mine (a chest left on a dig of its own):
+  // there's no way there but digging, and nothing tunnels in from outside
+  if (to === "outside" && minePlace(at)?.where === "under") {
+    const why = "it's shut in under ground, off my mine";
+    await noteCouldNot(at, why);
+    return fail("unreachable", why);
+  }
   const down = to !== "mine" && (from === "mine" || isTrapped(me));
   if (down && !byOwner && Date.now() < stuckDownUntil) return fail("unreachable", NOT_UP);
   underway.add(signal);
