@@ -20,7 +20,7 @@ import { equipItem, goTo, syncInventory } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
 import { storeItems, storedNear } from "../../actions/storage";
 import { wornArmor } from "../../actions/armor";
-import { CLIMB, fromMyChests, IRON, keepSome, leaveTheRest, myChestsHere, takeGearBack, wearIron } from "../tripGear";
+import { CLIMB, filling, fromMyChests, IRON, keepSome, leaveTheRest, myChestsHere, saturation, takeGearBack, wearIron } from "../tripGear";
 import { count, dimensionNow, endgame, goToDimension } from "./state";
 import { BASE_VERSION } from "./portalSite";
 
@@ -273,9 +273,10 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   // Its base's doors: a double door in each of its four ways out
   const doors = (): number => bot.inventory.items().filter((i) => /_door$/.test(i.name) && !/iron/.test(i.name)).reduce((n, i) => n + i.count, 0);
   if (forBase && doors() < DOORS) await acquire("oak_door", DOORS, liveWorld);
-  const foods = (): string[] => [...new Set(bot.inventory.items().map((i) => i.name))].filter((n) => catalog().isFood(n));
+  // (filling food only, the most filling first: melon slices hardly heal it)
+  const foods = (): string[] => [...new Set(bot.inventory.items().map((i) => i.name))].filter((n) => catalog().isFood(n) && filling(n)).sort((a, b) => saturation(b) - saturation(a));
   const meals = (): number => foods().reduce((n, f) => n + count(f), 0);
-  for (const kind of ["bread", "cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "baked_potato"]) if (meals() < FOOD && !isCommandCancelled()) await fromMyChests(kind, FOOD - meals());
+  for (const kind of ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_salmon", "cooked_chicken", "bread", "baked_potato"]) if (meals() < FOOD && !isCommandCancelled()) await fromMyChests(kind, FOOD - meals());
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (count("flint_and_steel") === 0) return fail("missing_items", "I have no flint and steel to light my way home again");
   if (meals() < FOOD / 2) return fail("missing_items", "I have too little food for the Nether");

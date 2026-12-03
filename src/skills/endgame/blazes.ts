@@ -24,6 +24,7 @@ import { canSeePoint, type SightWorld } from "../../actions/sight";
 import { type ActionResult, fail, ok } from "../../core/result";
 import { getMemory } from "../../managers/persistenceManager";
 import { count, dimensionNow, endgame, noteEndgame } from "./state";
+import { CLIMB, filling, saturation } from "../tripGear";
 
 // How far round the bottom of its shaft it looks for the spawner (chunks)
 const SPAWNER_ROUND = 5;
@@ -112,14 +113,18 @@ async function findSpawner(): Promise<Vec3 | null> {
   return at;
 }
 
-/** Eats to heal when it can: a golden apple when hurt, a golden carrot (else, with no apple left, its other food) while it isn't full. */
+/** The most filling food it carries, golden carrots first; null with none. */
+const bestMeal = (): string | null =>
+  [...new Set(bot.inventory.items().map((i) => i.name))].filter(filling).sort((a, b) => saturation(b) - saturation(a))[0] ?? null;
+
+/** Eats to heal when it can: a golden apple when badly hurt, else its most filling food while it isn't full (with no blaze about, or hurt). */
 async function heal(): Promise<void> {
   const apple = ["enchanted_golden_apple", "golden_apple"].find((a) => count(a) > 0);
   const food = bot.food ?? 20;
-  // (not full: a golden carrot, else, with no golden apple left, what else it has, so it goes on healing by itself)
-  const other = apple ? null : bot.inventory.items().find((i) => catalog().isFood(i.name) && !/golden|rotten|spider_eye|poisonous|pufferfish/.test(i.name))?.name ?? null;
-  const meal = count("golden_carrot") > 0 ? "golden_carrot" : other;
-  const what = bot.health <= APPLE_AT && apple ? apple : bot.health <= EAT_AT && food < 20 ? meal : null;
+  const meal = bestMeal();
+  // (full, it heals by itself: eating with no blaze about keeps it full)
+  const quiet = blazeWithin(SHOOT_RANGE) === null;
+  const what = bot.health <= APPLE_AT && apple ? apple : food < 20 && meal && (bot.health <= EAT_AT || quiet) ? meal : null;
   if (!what) return;
   // (the shield down: nothing else is used while it's up)
   fighting.stop();
@@ -128,15 +133,32 @@ async function heal(): Promise<void> {
   if (ate.ok) console.log(`Blazes: ate a ${what.replace(/_/g, " ")} (health ${bot.health.toFixed(0)}).`);
 }
 
-/** The blaze nearest it within `range` (in sight, past its sword's reach). */
-function blazeWithin(range: number): Entity | null {
+/** The blazes within `range` (in sight, past its sword's reach), nearest first. */
+function blazesWithin(range: number): Entity[] {
   const me = bot.entity.position;
   const eyes = me.offset(0, 1.62, 0);
-  return (
-    Object.values(bot.entities)
-      .filter((e) => e.name === "blaze" && e.isValid && e.position.distanceTo(me) <= range && (e.position.distanceTo(me) <= REACH || canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, 0.9, 0), range + 1)))
-      .sort((a, b) => a.position.distanceTo(me) - b.position.distanceTo(me))[0] ?? null
-  );
+  return Object.values(bot.entities)
+    .filter((e) => e.name === "blaze" && e.isValid && e.position.distanceTo(me) <= range && (e.position.distanceTo(me) <= REACH || canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, 0.9, 0), range + 1)))
+    .sort((a, b) => a.position.distanceTo(me) - b.position.distanceTo(me));
+}
+/** The blaze nearest it within `range` (in sight, past its sword's reach). */
+const blazeWithin = (range: number): Entity | null => blazesWithin(range)[0] ?? null;
+
+// A blaze about to fire glows: the first bit of its flags (entity data 16)
+const FLAGS = 16;
+const charging = (e: Entity): boolean => (Number((e.metadata as unknown as unknown[])[FLAGS] ?? 0) & 1) === 1;
+/** A blaze in sight about to fire at it, if any. */
+const chargingBlaze = (): Entity | null => blazesWithin(SHOOT_RANGE).find(charging) ?? null;
+
+/**
+ * Its shield up, turned toward the blaze about to fire (else the nearest
+ * one): a shield only stops what comes at its front, and a blocked fireball
+ * doesn't set it alight.
+ */
+function guardFrom(): void {
+  const toward = chargingBlaze() ?? blazeWithin(SHOOT_RANGE);
+  if (toward) void lookAt(toward.position.offset(0, (toward.height ?? 1.8) / 2, 0)).catch(() => {});
+  fighting.guard();
 }
 
 /** One full-power arrow at a blaze, aimed over it for the drop (a full-power arrow falls about d²/360 blocks over d). */
@@ -184,6 +206,46 @@ const rodsNear = (): boolean =>
 /** Anything lying within `range`. */
 const itemsNear = (range: number): boolean => Object.values(bot.entities).some((e) => e.name === "item" && e.position.distanceTo(bot.entity.position) <= range);
 
+/** Its stomach filled with its most filling food before the fight: full, it heals by itself. */
+async function fillUp(): Promise<void> {
+  for (let k = 0; k < 4 && (bot.food ?? 20) < 20 && !isCommandCancelled(); k++) {
+    const meal = bestMeal();
+    if (!meal || !(await consumeItem(meal)).ok) break;
+  }
+}
+
+/**
+ * Its spot by the spawner walled in: blazes fire at what they see, so with
+ * both sides, its back (feet and head high) and a roof of its blocks, they
+ * come only from the front, where its shield is. Only into air: nothing of
+ * the fortress is broken. Kept (endgame.blazePost), and made whole again on
+ * every trip. Where it stands is its spot the first time.
+ */
+async function walledIn(spawner: Vec3): Promise<void> {
+  const kept = endgame().blazePost;
+  const stand = kept ? new Vec3(kept.x, kept.y, kept.z) : bot.entity.position.floored();
+  const air = (p: Vec3): boolean => /air$/.test(knownBlock(p)?.name ?? "");
+  if (!kept && (knownBlock(stand.offset(0, -1, 0))?.boundingBox !== "block" || !air(stand.offset(0, 1, 0)))) return;
+  const dx = spawner.x - stand.x;
+  const dz = spawner.z - stand.z;
+  const front = Math.abs(dx) >= Math.abs(dz) ? new Vec3(Math.sign(dx) || 1, 0, 0) : new Vec3(0, 0, Math.sign(dz) || 1);
+  const sides = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)].filter((d) => !d.equals(front));
+  const back = front.scaled(-1);
+  // Walls bottom up, then a block over its back wall and the roof against it
+  const cells = [...sides.map((d) => stand.plus(d)), ...sides.map((d) => stand.plus(d).offset(0, 1, 0)), stand.plus(back).offset(0, 2, 0), stand.offset(0, 2, 0)];
+  if (!kept) await noteEndgame({ blazePost: { x: stand.x, y: stand.y, z: stand.z } });
+  const { placeBlockResult } = await import("../../actions/blockPlacing");
+  let put = 0;
+  for (const c of cells) {
+    if (isCommandCancelled()) break;
+    if (!air(c)) continue;
+    const block = CLIMB.find((n) => count(n) > 0);
+    if (!block) break;
+    if ((await placeBlockResult(block, c.x, c.y, c.z, "side")).ok) put++;
+  }
+  if (put > 0) report(`I've walled in my spot by the blaze spawner (${put} blocks): blazes can only come at me from the front, where my shield is.`);
+}
+
 /** By the spawner till it has `goal` rods or `turnBack()` says; true once it has them. */
 async function blazeJob(turnBack: () => string | null, goal: number): Promise<boolean> {
   if (dimensionNow() !== "the_nether") return false;
@@ -218,7 +280,11 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     report("I can't find the blaze spawner near my way down to the fortress.");
     return false;
   }
-  const toPost = (): Promise<unknown> => goTo(new pf.goals.GoalNear(spawner.x, spawner.y, spawner.z, POST));
+  // (its walled-in spot once there is one)
+  const toPost = (): Promise<unknown> => {
+    const post = endgame().blazePost;
+    return post ? goTo(new pf.goals.GoalBlock(post.x, post.y, post.z)) : goTo(new pf.goals.GoalNear(spawner.x, spawner.y, spawner.z, POST));
+  };
   await toPost();
   if (bot.entity.position.distanceTo(spawner.offset(0.5, 0.5, 0.5)) > POST + 2) {
     report("I couldn't get to the blaze spawner.");
@@ -250,6 +316,9 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     if (lit > 0) await noteEndgame({ blazeSpawnerLit: true });
     report(`I've put ${lit} torches on and round the blaze spawner, so no swarm comes from it.`);
   }
+  await walledIn(spawner);
+  await toPost();
+  await fillUp();
   let lastSwing = 0;
   while (!isCommandCancelled() && dimensionNow() === "the_nether" && rodsOwned() < goal) {
     const why = turnBack();
@@ -267,8 +336,9 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     const blaze = blazeWithin(SHOOT_RANGE);
     // Out of its sword's reach (flown off): the bow
     if (blaze && blaze.position.distanceTo(bot.entity.position) > REACH) {
-      if (count("bow") > 0 && count("arrow") > 0) await shoot(blaze);
-      else fighting.guard();
+      // (never a bow drawn while one is about to fire: the shield goes its way)
+      if (count("bow") > 0 && count("arrow") > 0 && !chargingBlaze()) await shoot(blaze);
+      else guardFrom();
       await sleep(100);
       continue;
     }
@@ -281,11 +351,11 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
         hitEntity(blaze);
         lastSwing = Date.now();
       }
-      fighting.guard(); // shield up again against its fireballs
+      guardFrom(); // shield up again against its fireballs
       await sleep(100);
       continue;
     }
-    fighting.guard();
+    guardFrom();
     if (rodsNear()) {
       await pickupNearbyItems(bot, PICK_UP);
       await toPost();

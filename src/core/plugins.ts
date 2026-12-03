@@ -256,7 +256,9 @@ export const fighting = {
   },
   /** The shield up on the way to a mob that shoots (pvp lowers it for its swings, and raises it after each). */
   guard(): void {
-    if (!shieldInHand() || Date.now() - guardedAt < GUARD_EVERY_MS) return;
+    // (down after a swing of its own: up again at once, or it stayed down
+    // for up to a second, when what it hit fires back)
+    if (!shieldInHand() || (bot.usingHeldItem && Date.now() - guardedAt < GUARD_EVERY_MS)) return;
     guardedAt = Date.now();
     bot.activateItem(true);
   },

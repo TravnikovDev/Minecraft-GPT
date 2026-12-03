@@ -33,6 +33,8 @@ export type Endgame = {
   blazeSpawner?: P3;
   /** Torches put on and round it: no swarm comes from it. */
   blazeSpawnerLit?: boolean;
+  /** Its spot by the spawner, walled in but for the side facing it (skills/endgame/blazes). */
+  blazePost?: P3;
   /** Where it died in the Nether: its next trip there picks its things up there first, then goes home to heal. */
   netherDropped?: P3;
   netherWay?: { start: P3; path: P3[]; shaft: { x: number; z: number; top: number; bottom: number }; exit: P3; done: number; levels: number; open?: boolean; wide?: boolean; signed?: boolean };

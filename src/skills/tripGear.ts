@@ -29,6 +29,15 @@ import { count, endgame, noteEndgame } from "./endgame/state";
 export const IRON: [string, EquipSlot][] = [["iron_helmet", "head"], ["iron_chestplate", "torso"], ["iron_leggings", "legs"], ["iron_boots", "feet"]];
 /** Cooked meat first, then bread. */
 export const MEALS = ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "cooked_rabbit", "cooked_salmon", "cooked_cod", "bread"];
+// Food it heals by: this much saturation or more (bread 6, cooked meat 7 to
+// 12.8, golden carrots 14.4). Full and with saturation, it heals about a
+// heart a second by itself; melon slices (1.2) hardly heal at all
+const FILLING = 6;
+/** How much saturation a food gives (0 for what isn't food). */
+export const saturation = (name: string): number => (bot.registry.foodsByName as Record<string, { saturation?: number } | undefined>)[name]?.saturation ?? 0;
+/** True for food that keeps it healing (golden apples aside: those are for when it's badly hurt). */
+export const filling = (name: string): boolean => saturation(name) >= FILLING && !/golden_apple/.test(name);
+
 /** Blocks to climb with. */
 export const CLIMB = ["cobblestone", "cobbled_deepslate"];
 // Its chests for its gear: this near, no deeper than this under its home, so many at a time
