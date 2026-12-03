@@ -177,7 +177,7 @@ function holeAt(feet: Vec3): { at: Vec3; bamboo: boolean } | null {
   return inAHole(feet) ? { at: feet, bamboo: !inAHole(feet, noBamboo) } : null;
 }
 // The roofs of what it built aren't rock over it
-const builtOver = (c: Vec3): Look => (protectedBy(c) !== null && protectedBy(c) !== "mine" ? null : bot.blockAt(c));
+const builtOver = (c: Vec3): Look => (protectedBy(c) !== null && !/^mine/.test(protectedBy(c) ?? "") ? null : bot.blockAt(c));
 
 /** True when it's up on the ground at `p`: not in its mine, not shut in under rock. */
 export const isUpTop = (p: P): boolean => !inMinePassage(p) && (!underRock(p, builtOver) || !shutUnderground(p));
