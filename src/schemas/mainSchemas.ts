@@ -272,6 +272,8 @@ export const MemorySchema = z.object({
   building: z
     .object({
       design: z.record(z.string(), z.unknown()),
+      // The kind of building it is (building/kinds)
+      kind: z.string().optional(),
       // What goes in it once it stands (asked for apart)
       furnishing: z.record(z.string(), z.unknown()).optional(),
       site: z.object({ x: z.number(), y: z.number(), z: z.number() }),
@@ -303,10 +305,10 @@ export const MemorySchema = z.object({
     })
     .optional(),
   // A house designed and not begun yet (its place is picked by its home)
-  houseDesign: z.object({ design: z.record(z.string(), z.unknown()), furnishing: z.record(z.string(), z.unknown()).optional(), wood: z.string() }).optional(),
+  houseDesign: z.object({ design: z.record(z.string(), z.unknown()), furnishing: z.record(z.string(), z.unknown()).optional(), wood: z.string(), kind: z.string().optional() }).optional(),
   // The place picked for its next house: its north-west corner, how much room
   // there is, and whether what there is round it has been collected
-  housePlace: z.object({ site: z.object({ x: z.number(), y: z.number(), z: z.number() }), side: z.number(), height: z.number(), gathered: z.boolean().optional() }).optional(),
+  housePlace: z.object({ site: z.object({ x: z.number(), y: z.number(), z: z.number() }), side: z.number(), height: z.number(), gathered: z.boolean().optional(), kind: z.string().optional() }).optional(),
   // The day it last looked for a place for a house, asked for one and for its
   // furnishing, and the day it finished its last one
   houseDays: z.object({ asked: z.number().optional(), designed: z.number().optional(), furnished: z.number().optional(), done: z.number().optional() }).optional(),

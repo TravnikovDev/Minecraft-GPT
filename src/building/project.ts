@@ -32,6 +32,7 @@ import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, mayDesign, type Brief, type FurnishingBrief } from "./architect";
+import { kindById, kindOfOld, nextKind, type Kind, type Needs } from "./kinds";
 import { clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, takeOut, toLevel, toMend, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, type Design, type Furnishing, type House } from "./design";
 import { billFor, countPieces, suppliesAfter } from "./materials";
@@ -60,9 +61,10 @@ const SHIFT_MS = 12 * 60_000;
 
 /** How full its chests and barrels have to be, all of them together. */
 export const FULL_ENOUGH = 0.5;
-// Game days before its first house (from its first day in this world), and
-// twice as many again after each one it finishes (10, 20, 40, 80...)
+// Game days before its first building (from its first day in this world),
+// and after each one it finishes
 const FIRST_WAIT_DAYS = 10;
+const WAIT_DAYS = 20;
 
 /**
  * How full its own chests and barrels are, all of them together: in its
@@ -75,8 +77,8 @@ export function chestsFull(): number {
   return slots === 0 ? 0 : own.reduce((n, c) => n + slotsUsed(c.contents!), 0) / slots;
 }
 
-/** How many game days it waits for its next house, with `built` finished. Pure. */
-export const waitDays = (built: number): number => FIRST_WAIT_DAYS * 2 ** built;
+/** How many game days it waits for its next building, with `built` finished. Pure. */
+export const waitDays = (built: number): number => (built === 0 ? FIRST_WAIT_DAYS : WAIT_DAYS);
 
 /**
  * True when it's time for a new house: full chests, one try a game day, and
@@ -308,11 +310,32 @@ export function sizeOfNext(before: Size[]): Size {
 }
 const GROWN_AT = 3;
 
-const housesBefore = (): Size[] =>
-  getPlaces("house").map((p) => {
-    const n = (k: string): number => Number(p.details?.[k] ?? 0);
-    return { side: Math.max(n("width"), n("depth")), height: n("height") };
-  });
+/** The kinds of the buildings it has built, in order (those from before kinds were kept guessed). */
+function kindsBuilt(): string[] {
+  return getPlaces("house").map((p) => String(p.details?.["kind"] ?? kindOfOld(String(p.details?.["description"] ?? ""))));
+}
+
+/** What its settlement needs now, from its memory. */
+function needsNow(): Needs {
+  return { full: chestsFull(), fields: getPlaces("farm").length, furnaces: (getMemory().ovens ?? []).length };
+}
+
+/** Where a kind of building goes: by its fields, by its shelter, or by the house it lives in. */
+async function centreFor(kind: Kind): Promise<Site | null> {
+  if (kind.near === "fields") {
+    const farms = getPlaces("farm").filter((f) => f.dimension === currentDimension());
+    if (farms.length > 0) {
+      const at = (k: "x" | "y" | "z"): number => Math.round(farms.reduce((n, f) => n + f[k], 0) / farms.length);
+      return { x: at("x"), y: at("y"), z: at("z") };
+    }
+  }
+  if (kind.near === "home") {
+    const h = myHouse();
+    const n = (k: string): number => Number(h?.details?.[k] ?? 0);
+    if (h) return { x: h.x + Math.floor(n("width") / 2), y: h.y, z: h.z + Math.floor(n("depth") / 2) };
+  }
+  return homeCentre();
+}
 
 /** What there is at a place and to build with there, and what it's been doing; null while it can't see the land there. */
 async function aboutPlace(site: Site): Promise<{ brief: FurnishingBrief; wood: string } | null> {
@@ -337,18 +360,20 @@ async function pickPlace(): Promise<void> {
   if (top) await goTo(new pf.goals.GoalNear(top.x, top.y, top.z, 2));
   if (isCommandCancelled()) return;
   await updateMemory({ houseDays: { ...getMemory().houseDays, asked: gameDay() } });
-  const size = sizeOfNext(housesBefore());
-  const centre = await homeCentre();
+  // What it builds next, its size by its kind, and near what it serves
+  const home0 = await homeCentre();
+  const kind = nextKind(kindsBuilt(), home0 ? biomesRound(home0) : "", needsNow());
+  const centre = (await centreFor(kind)) ?? home0;
   const ground = centre && liveGround(centre);
-  const side = centre && ground ? biggestPlot(MIN_SIDE, size.side, centre, SITE_RANGE, ground) : 0;
+  const side = centre && ground ? biggestPlot(Math.max(MIN_SIDE, kind.side[0]), kind.side[1], centre, SITE_RANGE, ground) : 0;
   const site = centre && ground && side > 0 ? bestSite(side, side, centre, SITE_RANGE, ground) : null;
   if (!site) {
-    report("My chests are full enough to build a house, but I found no ground for one near my home.");
+    report(`My chests are full enough to build a ${kind.name}, but I found no ground for one near where it goes.`);
     return;
   }
-  await updateMemory({ housePlace: { site, side, height: size.height } });
-  console.log(`Building: a place for a house up to ${side} by ${side} and ${size.height} high at ${atSite(site)}. ${biomesRound(middleOf({ site, side, height: size.height }))}`);
-  report(`My chests are ${Math.round(chestsFull() * 100)}% full: time to build a house! I found a place for it at ${site.x}, ${site.y}, ${site.z}. First I'm collecting some of what there is round there.`);
+  await updateMemory({ housePlace: { site, side, height: kind.height, kind: kind.id } });
+  console.log(`Building: a place for a ${kind.name} up to ${side} by ${side} and ${kind.height} high at ${atSite(site)}. ${biomesRound(middleOf({ site, side, height: kind.height }))}`);
+  report(`Next I'm building a ${kind.name}: ${kind.job.toLowerCase()} I found a place for it at ${site.x}, ${site.y}, ${site.z}. First I'm collecting some of what there is round there.`);
 }
 
 // Slots of its bag left free, and this many tries to get there
@@ -410,7 +435,8 @@ async function askForOne(place: HousePlace): Promise<void> {
   if (!about) return console.log("Building: I can't see the land round my house's place; I'll ask another day.");
   const before = getPlaces("house").map((p) => `${p.name ?? "a house"}: ${String(p.details?.["description"] ?? "")}`);
   const { wood } = about;
-  const brief: Brief = { ...about.brief, size: { side: place.side, height: place.height }, before };
+  const kind = kindById(place.kind) ?? nextKind(kindsBuilt(), about.brief.biomes, needsNow());
+  const brief: Brief = { ...about.brief, size: { side: place.side, height: place.height }, before, kind };
   console.log(`Building: a house up to ${place.side} by ${place.side} and ${place.height} high. ${brief.biomes} Finds ${JSON.stringify([...brief.supplies.finds])}.`);
   report("I'm having a house designed for its place, out of what I've got and what there is round there.");
   asking = true;
@@ -451,7 +477,7 @@ async function furnishTheOneThatStands(j: Job): Promise<void> {
   if (furnishing || !mayDesign() || getMemory().houseDays?.furnished === gameDay()) return;
   const design = DesignSchema.safeParse(j.design);
   const about = design.success ? await aboutPlace(j.site) : null;
-  if (design.success && about) await askToFurnish(design.data, j.wood, about.brief, []);
+  if (design.success && about) await askToFurnish(design.data, j.wood, { ...about.brief, kind: kindById(j.kind) }, []);
 }
 
 /** A furnishing kept (it's paid for), with the building it's for. */
@@ -470,8 +496,9 @@ async function furnishWith(design: Design, answer: Furnishing): Promise<void> {
 
 /** A design kept (it's paid for: a restart doesn't lose it), and begun. */
 async function designed(design: Design | null, wood: string, brief: FurnishingBrief): Promise<void> {
-  if (!design) return report("I didn't get a house design. I'll ask again tomorrow.");
-  await updateMemory({ houseDesign: { design: design as unknown as Record<string, unknown>, wood } });
+  if (!design) return report("I didn't get a design for my building. I'll ask again tomorrow.");
+  const kind = getMemory().housePlace?.kind;
+  await updateMemory({ houseDesign: { design: design as unknown as Record<string, unknown>, wood, ...(kind ? { kind } : {}) } });
   await begin();
   // (its own request: the building is begun meanwhile)
   const whole = wholeOf({ design });
@@ -504,7 +531,7 @@ async function begin(): Promise<void> {
     return void (await updateMemory({ houseDesign: undefined, housePlace: undefined }));
   }
   noPlace = 0;
-  await updateMemory({ houseDesign: undefined, housePlace: undefined, building: { design: design as unknown as Record<string, unknown>, ...(getMemory().houseDesign?.furnishing ? { furnishing: getMemory().houseDesign!.furnishing } : {}), site, wood, day: gameDay(), swaps: {}, skipped: [], short: {} } });
+  await updateMemory({ houseDesign: undefined, housePlace: undefined, building: { design: design as unknown as Record<string, unknown>, ...(getMemory().houseDesign?.furnishing ? { furnishing: getMemory().houseDesign!.furnishing } : {}), ...(waiting.kind ? { kind: waiting.kind } : {}), site, wood, day: gameDay(), swaps: {}, skipped: [], short: {} } });
   protectHouses();
   if (stuck.length > 0) console.log(`Building: nothing to place these against: ${stuck.join("; ")}.`);
   report(`I'm going to build "${design.name}": ${house.width} by ${house.depth} and ${house.height} high, ${order.length} blocks in ${layers.length} layers, at ${site.x}, ${site.y}, ${site.z}. ${design.description}`);
@@ -1048,7 +1075,7 @@ async function toAnotherPlace(j: Job): Promise<boolean> {
   const { width, depth } = sizeOf(j.design);
   if (width === 0 || !inAMountain(j.site, width, depth)) return false;
   console.log(`Building: ${atSite(j.site)} is inside a mountain; picking another place for "${String(j.design["name"])}".`);
-  await updateMemory({ building: undefined, houseDesign: { design: j.design, ...(j.furnishing ? { furnishing: j.furnishing } : {}), wood: j.wood } });
+  await updateMemory({ building: undefined, houseDesign: { design: j.design, ...(j.furnishing ? { furnishing: j.furnishing } : {}), wood: j.wood, ...(j.kind ? { kind: j.kind } : {}) } });
   protectCells([], "house");
   report(`The place I picked for "${String(j.design["name"])}" is inside a mountain. I'm picking another one, with the same plan.`);
   return true;
@@ -1433,7 +1460,7 @@ async function finish(j: Job, house: House): Promise<void> {
     kind: "house",
     name: design.name,
     ...j.site,
-    details: { width: house.width, depth: house.depth, height: house.height, description: design.description, design: j.design, furnishing: j.furnishing, wood: j.wood, swaps: j.swaps, skipped: j.skipped },
+    details: { width: house.width, depth: house.depth, height: house.height, description: design.description, design: j.design, furnishing: j.furnishing, wood: j.wood, swaps: j.swaps, skipped: j.skipped, kind: j.kind ?? kindOfOld(design.description) },
   });
   for (const [k, piece] of house.cells) {
     if (!["chest", "barrel"].includes(kindOf(piece.block)!)) continue;
