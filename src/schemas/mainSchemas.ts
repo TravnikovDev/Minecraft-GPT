@@ -173,7 +173,7 @@ export const MemorySchema = z.object({
   // Ore it has seen showing outside and not taken (skills/oreSpots): a spot, how
   // much of each ore shows there, and the game day it couldn't get at it
   oreSeen: z
-    .array(z.object({ x: z.number(), y: z.number(), z: z.number(), ores: z.record(z.string(), z.number()), missed: z.number().optional() }))
+    .array(z.object({ x: z.number(), y: z.number(), z: z.number(), ores: z.record(z.string(), z.number()), missed: z.number().optional(), biome: z.string().optional() }))
     .optional(),
   // Geodes it has met by its mine (skills/geode): the middle of each, the floor
   // it's by, the game day it couldn't get in or had to leave it alone,
