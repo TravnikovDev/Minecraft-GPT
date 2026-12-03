@@ -378,6 +378,40 @@ export function overPaths<T>(rec: MineRecord, fn: (path: MineRecord) => T[]): T[
   return pathsOf(rec).flatMap((path) => withShortFlights(path.shortFlights, () => fn(path)));
 }
 
+/** What the ways down it went on from add to its mine, worked out once for as long as they stay the same (they rarely change). */
+type PastParts = { space: Vec3[]; own: string[]; keep: Vec3[]; walk: Vec3[]; passages: Vec3[]; kept: Vec3[]; unknown: Vec3[] };
+let pastKept: { key: string; parts: PastParts } | null = null;
+function pastParts(rec: MineRecord): PastParts {
+  const key = JSON.stringify(rec.past);
+  if (pastKept?.key === key) return pastKept.parts;
+  const parts: PastParts = { space: [], own: [], keep: [], walk: [], passages: [], kept: [], unknown: [] };
+  for (const path of pathsOf(rec).slice(0, -1)) {
+    withShortFlights(path.shortFlights, () => {
+      const stairs = mineStairCells(path.start, path.direction, path.stairs, path.level, path.turns, path.sideFrom);
+      const floors = floorsAsDug(path);
+      parts.space.push(...stairs.walk, ...floors);
+      parts.own.push(...[...floorsAsDug(path, 0), ...stairs.walk, ...dugRooms(path).flatMap((l) => nicheCells(path, l))].map((c) => c.toString()));
+      parts.keep.push(...stairs.keep);
+      parts.walk.push(...stairs.walk);
+      const stairFloors = stairFloorCells(path.start, path.direction, path.stairs, path.turns);
+      parts.passages.push(...passageCells(path).filter((c) => !stairFloors.has(c.toString())));
+      parts.kept.push(...keptOnPath(path));
+      parts.unknown.push(...unknownOnPath(path));
+    });
+  }
+  pastKept = { key, parts };
+  return parts;
+}
+
+/** Each cell once. Pure. */
+const once = (cells: Vec3[]): Vec3[] => {
+  const seen = new Set<string>();
+  return cells.filter((c) => {
+    const k = c.toString();
+    return seen.has(k) ? false : (seen.add(k), true);
+  });
+};
+
 /** How far each sleeve of a floor was dug, by floor (its level). */
 export type FloorsDug = Record<string, Record<ArmName, number>>;
 
@@ -1225,16 +1259,13 @@ export async function protectMine(): Promise<void> {
   // Its caps over stairs it gave up (blocked going down): never dug through
   const seals = rec.seals.map((p) => new Vec3(p.x, p.y, p.z));
   // (the stairs of every way down it took, the ones it went on from too)
-  const pastStairs = overPaths({ ...rec, past: rec.past }, (p) => (p === rec ? [] : [mineStairCells(p.start, p.direction, p.stairs, p.level, p.turns, p.sideFrom)]));
-  protectCells([...keep, ...pastStairs.flatMap((c) => c.keep), ...above, ...seals], "mine");
+  const past = pastParts(rec);
+  protectCells([...keep, ...past.keep, ...above, ...seals], "mine");
   // Its floors' rooms, sleeves and pokeholes are its passages too: no block
   // is put down in them on a walk (owner: dirt and cobblestone left standing
   // in the tunnels, footholds from digging the 3-high pokeholes)
-  const passages = overPaths(rec, (p) => {
-    const stairFloors = stairFloorCells(p.start, p.direction, p.stairs, p.turns);
-    return passageCells(p).filter((c) => !stairFloors.has(c.toString()));
-  });
-  setOwnPassages([...walk, ...pastStairs.flatMap((c) => c.walk), ...passages], "mine");
+  const stairFloors = stairFloorCells(rec.start, rec.direction, rec.stairs, rec.turns);
+  setOwnPassages([...walk, ...past.walk, ...past.passages, ...passageCells(rec).filter((c) => !stairFloors.has(c.toString()))], "mine");
 }
 
 /**
@@ -1263,8 +1294,8 @@ export function passageCells(rec: MineRecord): Vec3[] {
  * floor under its steps is never one. Pokeholes aren't kept: they're plugged
  * at caves. Pure.
  */
-export function keptMineCells(all: MineRecord): Vec3[] {
-  return overPaths(all, keptOnPath);
+export function keptMineCells(rec: MineRecord): Vec3[] {
+  return [...pastParts(rec).kept, ...keptOnPath(rec)];
 }
 
 function keptOnPath(rec: MineRecord): Vec3[] {
@@ -1590,11 +1621,7 @@ const LOOK_AFTER_RANGE = 96;
 export function mineSpace(rec: MineRecord): Vec3[] {
   const key = rec.savedAt !== undefined ? `${rec.savedAt}` : null;
   if (key !== null && spaceKept?.key === key) return spaceKept.cells;
-  const seen = new Set<string>();
-  const cells = overPaths(rec, (path) => [...mineStairCells(path.start, path.direction, path.stairs, path.level, path.turns, path.sideFrom).walk, ...floorsAsDug(path)]).filter((c) => {
-    const k = c.toString();
-    return seen.has(k) ? false : (seen.add(k), true);
-  });
+  const cells = once([...pastParts(rec).space, ...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk, ...floorsAsDug(rec)]);
   if (key !== null) spaceKept = { key, cells };
   return cells;
 }
@@ -1620,10 +1647,14 @@ function spaceGrid(rec: MineRecord): { cells: Vec3[]; own: Set<string>; grid: Ma
 
 /** Everything that's planned on the floors it has no record of, with the stairs' space across their rooms: any of it may be its own. Pure. */
 export function unknownFloorCells(all: MineRecord): Vec3[] {
-  return overPaths(all, (rec) => dugRooms(rec).filter((l) => !sleevesKnown(rec, l)).flatMap((l) => [
+  return [...pastParts(all).unknown, ...unknownOnPath(all)];
+}
+
+function unknownOnPath(rec: MineRecord): Vec3[] {
+  return dugRooms(rec).filter((l) => !sleevesKnown(rec, l)).flatMap((l) => [
     ...floorCells(stepAt(rec.start, rec.direction, hubStep(l), rec.turns), dirAt(rec.direction, hubStep(l), rec.turns), l),
     ...roomSpace(rec.start, rec.direction, rec.stairs, l, rec.turns),
-  ]));
+  ]);
 }
 
 /**
@@ -1738,10 +1769,11 @@ function floorsAsDug(rec: MineRecord, unknown = POKE_LENGTH): Vec3[] {
  * have dug (no planned pokehole, which may lie in a cave), its stairs, its
  * chests' niches and the ore it mined out.
  */
-export function ownCells(all: MineRecord): Set<string> {
+export function ownCells(rec: MineRecord): Set<string> {
   // (every way down it ever took: none of it is a cave to close off)
-  const own = new Set<string>(overPaths(all, (rec) => [...floorsAsDug(rec, 0), ...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk]).map((c) => c.toString()));
-  for (const c of overPaths(all, (rec) => dugRooms(rec).flatMap((level) => nicheCells(rec, level)))) own.add(c.toString());
+  const own = new Set<string>([...floorsAsDug(rec, 0), ...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk].map((c) => c.toString()));
+  for (const k of pastParts(rec).own) own.add(k);
+  for (const level of dugRooms(rec)) for (const c of nicheCells(rec, level)) own.add(c.toString());
   for (const k of minedOre) own.add(k);
   return own;
 }
