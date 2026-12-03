@@ -81,6 +81,10 @@ export async function checkLost(): Promise<void> {
   const task = currentTask();
   const at = trip && task && bot.entity ? minePlace(bot.entity.position) : null;
   if (!trip || !task || !at) return timer.reset();
+  // A house shift goes down its mine for what the house takes and then on to
+  // its site, 45 blocks and more off, on purpose: it isn't lost (it was
+  // stopped and sent back to the stairs, again and again)
+  if (task.name.startsWith("building")) return timer.reset();
   if (at.where === "in") trip.beenIn = true;
   // On the way there it isn't lost
   if (!trip.beenIn) return timer.reset();
