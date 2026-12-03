@@ -32,7 +32,7 @@ import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, mayDesign, type Brief, type FurnishingBrief } from "./architect";
-import { clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, stillToPlace, takeOut, toLevel, toMend, worldOf, type Site } from "./construct";
+import { clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, takeOut, toLevel, toMend, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, type Design, type Furnishing, type House } from "./design";
 import { billFor, countPieces, suppliesAfter } from "./materials";
 import { fullBlocks, key as cellKey, kindOf, type Piece } from "./pieces";
@@ -534,6 +534,12 @@ const UNDER_HOUSE = 4;
 /** True when an explosion broke some of the house it's mending. */
 const blastedIn = (j: Job): boolean => (getMemory().blasted ?? []).length > 0 && [...houseNow(j).house.cells.keys()].some((k) => isBlasted(worldOf(j.site, cellOf(k))));
 
+/** True when some of its building never went in and still can (a roof's ridge of logs: construct's neverBuilt). */
+const owedIn = (j: Job): boolean => {
+  const { house, order } = houseNow(j);
+  return (neverBuilt(j.site, house, order, ofBuilding(j.design)) ?? []).length > 0;
+};
+
 /** The wood a design is made with (its recipes' planks). */
 const woodOf = (design: Design): string => design.key.map((k) => k.block.match(/^(dark_oak|oak|spruce|birch|jungle|acacia|mangrove|cherry)_/)?.[1]).find((w) => w !== undefined) ?? "oak";
 
@@ -941,7 +947,7 @@ async function shift(): Promise<void> {
   gathering = false;
   try {
     const j = job();
-    if (j?.mending !== undefined && !blastedIn(j)) {
+    if (j?.mending !== undefined && !blastedIn(j) && !owedIn(j)) {
       // Nothing of it was broken: someone changed it, and it stays that way
       await updateMemory({ building: undefined });
       protectHouses();
