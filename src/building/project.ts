@@ -875,14 +875,29 @@ async function isRenewed(j: Job, house: House): Promise<void> {
 }
 
 /** The next thing to do about a house, as a task; null when there's none. */
+// A check here that takes this long is logged (the bot froze for seconds between tasks)
+const SLOW_CHECK_MS = 200;
+const lapTimer = (): ((what: string) => void) => {
+  let last = performance.now();
+  return (what) => {
+    const now = performance.now();
+    if (now - last > SLOW_CHECK_MS) console.log(`Houses: looking at ${what} took ${Math.round(now - last)} ms.`);
+    last = now;
+  };
+};
+
 export function buildingTask(goOn: () => boolean): TaskSpec | null {
   if (!basicsFine() || asking) return null;
+  const lap = lapTimer();
   // (one it has begun comes before the odd jobs)
   const j = job();
+  lap("its job");
   if (j && buildingFirst()) return buildTask(j, goOn);
   if (holesToFill()) return task("filling in a hole", fillHoles, goOn);
+  lap("holes");
   // (short, and what spawns by its home comes for it whatever it builds)
   const dark = houseToLight();
+  lap("light");
   if (dark) return task(`lighting the ground round ${dark.name ?? "my house"}`, () => lightHouse(dark), goOn);
   if (j && smelting()) return null;
   if (j && standsEmpty && !j.furnishing) {
@@ -892,8 +907,10 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
   }
   if (j) return buildTask(j, goOn);
   const newHome = toMoveInto();
+  lap("moving in");
   if (newHome) return task(`moving into ${newHome.name ?? "my house"}`, () => moveInto(newHome), goOn);
   const broken = houseToMend();
+  lap("mending");
   if (broken)
     return task(`mending ${String(broken.design["name"])}`, async () => {
       if (!job()) {
@@ -903,10 +920,13 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
       await shift();
     }, goOn);
   const untidy = houseToTidy();
+  lap("tidying");
   if (untidy) return task(`tidying up round ${untidy.name ?? "my house"}`, () => tidyUp(untidy), goOn);
   const tight = houseToClear();
+  lap("clearing");
   if (tight) return task(`clearing ${SPACE} blocks round ${tight.name ?? "my house"}`, () => clearRound(tight), goOn);
   const old = houseToRenew();
+  lap("renewing");
   if (old?.details?.["renewal"]) return task(`renewing ${old.name ?? "my house"}`, () => startRenewing(old), goOn);
   if (old) return task(`planning new furniture for ${old.name ?? "my house"}`, () => planRenewal(old), goOn);
   if (getMemory().houseDesign)
