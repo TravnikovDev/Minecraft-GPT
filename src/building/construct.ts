@@ -92,10 +92,20 @@ export const brokenIn = (site: Site, house: House, order: string[]): string[] | 
 export function neverBuilt(site: Site, house: House, order: string[], building: (k: string) => boolean): string[] | null {
   const gone = goneFrom(site, house, order);
   if (!gone) return null;
+  if (gone.length === 0) return [];
   // (what goes in now that a log may go in another way: the rest still can't, and its furniture stays as it is)
-  const stuck = new Set(buildOrder(house, undefined, false).stuck);
-  const now = new Set(buildOrder(house).stuck);
+  const { stuck, now } = stuckOf(house);
   return gone.filter((k) => stuck.has(k) && !now.has(k) && building(k));
+}
+
+// What could never go in of a plan, before and now: working it out goes
+// over its whole building order twice, and finished houses are looked at
+// every minute (seconds each time). Kept for as long as the plan is the same.
+const stuckCells = new WeakMap<House, { stuck: Set<string>; now: Set<string> }>();
+function stuckOf(house: House): { stuck: Set<string>; now: Set<string> } {
+  let known = stuckCells.get(house);
+  if (!known) stuckCells.set(house, (known = { stuck: new Set(buildOrder(house, undefined, false).stuck), now: new Set(buildOrder(house).stuck) }));
+  return known;
 }
 
 /** What a house that stands is to get back: what an explosion broke, and what could never go in before. */
