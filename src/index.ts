@@ -40,7 +40,7 @@ import { handleChat, isOwner } from "./managers/chatGateway";
 import { reply, report } from "./core/narrator";
 import { registerCombatReflex } from "./actions/combatReflex";
 import { resetReflexes } from "./core/reflexes";
-import { pathing } from "./core/plugins";
+import { pathing, shieldState } from "./core/plugins";
 import { eatWhenHungry } from "./actions/upkeep";
 import { lightTheWay } from "./actions/caveLighting";
 import { checkPlacesNearby, resetPlaceChecks } from "./actions/placeCheck";
@@ -223,7 +223,7 @@ on("bot:damaged", ({ amount, health }) => {
   const nearest = bot.nearestEntity((e) => e.type !== "object" && e !== bot.entity && e.position.distanceTo(bot.entity.position) < 8);
   const near = nearest ? `${nearest.name ?? nearest.username ?? nearest.type} ${nearest.position.distanceTo(bot.entity.position).toFixed(1)}m away` : "nothing near";
   const block = bot.blockAt(bot.entity.position)?.name ?? "?";
-  const line = `Took ${amount.toFixed(1)} damage (health ${health.toFixed(1)}) at ${bot.entity.position.floored()} in ${block}, ${near}, falling ${bot.entity.velocity.y.toFixed(2)}`;
+  const line = `Took ${amount.toFixed(1)} damage (health ${health.toFixed(1)}) at ${bot.entity.position.floored()} in ${block}, ${near}, falling ${bot.entity.velocity.y.toFixed(2)}; ${shieldState(nearest)}`;
   console.log(line);
   // Hurt by a mob (or its arrow) at night: work's over for the night, off
   // to its shelter (owner, 2026-11-28; core/daylight)
