@@ -2902,7 +2902,9 @@ async function recheckCavePlugs(): Promise<number> {
   // it, and this pass would have sealed the stairs again), and it's no
   // longer a plug at all
   const tunnels = new Set(floorsAsDug(rec, 0).map((c) => c.toString()));
-  const stairs = new Set(mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk.map((c) => c.toString()));
+  // (every way down's stairs: a pokehole closed into the stairs of one it
+  // went on from, before that was in its record, isn't a plug either)
+  const stairs = new Set(overPaths(rec, (p) => mineStairCells(p.start, p.direction, p.stairs, p.level, p.turns, p.sideFrom).walk).map((c) => c.toString()));
   const plugs = plugsOutsideStairs(rec.cavePlugs, stairs);
   if (plugs.length < rec.cavePlugs.length) {
     console.log(`Mine: ${rec.cavePlugs.length - plugs.length} cave plug(s) now in my stairs; not plugs any more.`);
@@ -5361,6 +5363,8 @@ export async function openSeals(): Promise<number> {
   const rec = mineRecord();
   if (!rec || rec.reopen.length === 0) return 0;
   const { breakBlock } = await import("../core/primitives");
+  const cleared = await clearStepsDown();
+  if (cleared > 0) console.log(`Mine: took ${cleared} blocks out of my old stairs' steps.`);
   const same = (a: Pos, b: Pos): boolean => a.x === b.x && a.y === b.y && a.z === b.z;
   const done = (p: Pos): Promise<void> => patchMine((now) => ({ reopen: now.reopen.filter((q) => !same(q, p)) }));
   let opened = 0;
@@ -5405,8 +5409,55 @@ export async function openSeals(): Promise<number> {
       await done(p);
     }
   }
-  if (opened > 0) console.log(`Mine: opened ${opened} blocks of stairs I'd closed off for nothing; all my floors can be got to again.`);
+  // (what's in the steps under the ones it opened: now that it can get to them)
+  if (opened > 0) {
+    const under = await clearStepsDown();
+    if (under > 0) console.log(`Mine: took ${under} blocks out of my old stairs' steps.`);
+  }
+  const left = mineRecord()?.reopen.length ?? 0;
+  if (opened > 0) console.log(`Mine: opened ${opened} blocks of stairs I'd closed off for nothing; ${left === 0 ? "all my floors can be got to again" : `${left} still to open`}.`);
   return opened;
+}
+
+/**
+ * Blocks in the steps of every way down of its mine (feet, head and the
+ * jump over them): pokeholes closed off into stairs it had no record of
+ * then, a seal's leftovers. Taken out top down, each from the step above
+ * it, so a walk down them gets through; never a danger seal or one that
+ * holds back water or lava, and a step it can't get to ends the pass on
+ * that way down. How many blocks.
+ */
+// What it put in a step or what fell in, never rock: a way down it has a
+// poorer record of would be dug anew where it never went
+const PUT_IN_STEP = /^(cobblestone|cobbled_deepslate|dirt|gravel|sand|red_sand)$/;
+
+async function clearStepsDown(): Promise<number> {
+  const rec = mineRecord();
+  if (!rec) return 0;
+  const { breakBlock } = await import("../core/primitives");
+  const sealed = new Set(rec.seals.map((p) => `(${p.x}, ${p.y}, ${p.z})`));
+  const seen = new Set<string>();
+  let cleared = 0;
+  for (const path of pathsOf(rec)) {
+    // (the steps first, worked out with this way's own flights)
+    const steps = withShortFlights(path.shortFlights, () =>
+      Array.from({ length: Math.max(0, path.stairs - 2) }, (_, k) => k + 2).map((i) => {
+        const s = stepAt(path.start, path.direction, i, path.turns);
+        const cells = blockedCells(s, i, (p) => bot.blockAt(p)).filter((c) => !sealed.has(c.toString()) && PUT_IN_STEP.test(bot.blockAt(c)?.name ?? ""));
+        return { s, above: stepAt(path.start, path.direction, i - 1, path.turns), cells };
+      }),
+    );
+    for (const { s, above, cells } of steps) {
+      if (isCommandCancelled()) return cleared;
+      if (seen.has(s.toString())) continue;
+      seen.add(s.toString());
+      if (cells.length === 0) continue;
+      if (!(await goToStep(above)).ok) break;
+      for (const c of cells) if (!isCommandCancelled() && (await breakBlock(c)).ok) cleared++;
+      if (cells.some((c) => bot.blockAt(c)?.boundingBox === "block")) break;
+    }
+  }
+  return cleared;
 }
 
 /**
