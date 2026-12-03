@@ -3786,7 +3786,9 @@ const goToStep = async (cell: Vec3): Promise<ActionResult> => {
   // coal trip walked to where the 1st floor's room would be, 15 below, and
   // dug a winding tunnel down to it from outside)
   const rec = mineRecord();
-  if (rec && rec.stairs > 0 && cell.y < stepAt(rec.start, rec.direction, rec.stairs - 1, rec.turns).y - 2) {
+  // (as deep as any of its ways down goes)
+  const deepest = rec && rec.stairs > 0 ? Math.min(...overPaths(rec, (p) => (p.stairs > 0 ? [stepAt(p.start, p.direction, p.stairs - 1, p.turns).y] : []))) : null;
+  if (rec && deepest !== null && cell.y < deepest - 2) {
     return fail("refused", `that part of my mine isn't dug yet (its stairs end at step ${rec.stairs - 1})`);
   }
   // Not in by its door: then not at all (a plain walk there would dig its way in)
@@ -5239,8 +5241,17 @@ export async function openSeals(): Promise<number> {
       await done(p);
       continue;
     }
-    const near = await pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalNear(c.x, c.y, c.z, 3)));
-    if (!near.ok || bot.entity.position.distanceTo(c) > 4.5) continue;
+    // Along its own mine only, to the step just above it (never a walk that
+    // finds its own way: that went through the caves beside its mine)
+    const own = spaceGrid(mineRecord() ?? rec).own;
+    const above = [new Vec3(1, 1, 0), new Vec3(-1, 1, 0), new Vec3(0, 1, 1), new Vec3(0, 1, -1)].map((d) => c.plus(d)).find((n) => own.has(n.toString()));
+    if (!above) continue;
+    const near = await goToStep(above);
+    if (!near.ok || bot.entity.position.distanceTo(c) > 4.5) {
+      // (the one over it first: the walk there is shut till then)
+      if (!near.ok) console.log(`Mine: can't get to my old seal at ${c} yet (${near.detail ?? near.reason}).`);
+      break;
+    }
     const broke = await breakBlock(c);
     if (broke.ok) {
       opened++;
