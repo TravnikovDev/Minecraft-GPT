@@ -272,8 +272,7 @@ export function resetBuilding(lookAfter = LOOK_EVERY_MS): void {
   tooMany = 0;
   hauledFor = -1;
   noDepotUntil = 0;
-  smeltingUntil = smeltFirstSince = 0;
-  gatheredFor = null;
+  smeltingUntil = 0;
   nextSpaceAt = 0;
   useDepot([]);
   resetHome();
@@ -862,8 +861,6 @@ const smelting = (): boolean => Date.now() < smeltingUntil;
 // All it takes is smelted before the first layer, but for this long at most
 // (no coal, no furnace: its layers wait for it then)
 const SMELT_FIRST_MS = 45 * 60_000;
-let smeltFirstSince = 0;
-let gatheredFor: string | null = null; // the site it has gathered for, and only still smelts for
 const SMELT_MS = 10_000; // an item
 let saidFurnishing = false;
 
@@ -880,14 +877,19 @@ export const buildingFirst = (): boolean => job() !== null && !stalled && !stand
  * it goes on with its next shift. False when there's nothing (more) to smelt.
  */
 async function waitForFurnace(): Promise<boolean> {
-  const n = smeltForHouse(() => Infinity)?.count ?? 0;
-  if (n === 0) return false;
+  // Only what it has to smelt, or is smelting: with no clay found, there are
+  // no bricks to wait for (it waited for them shift after shift)
+  const { beingMade } = await import("../actions/furnaces");
+  const has = (input: string): number => everything().all.get(input) ?? 0;
+  const cooking = (): boolean => [...smeltsLeft()].some(([output, count]) => count > 0 && beingMade(output) > 0);
+  const n = smeltForHouse(has)?.count ?? 0;
+  if (n === 0 && !cooking()) return false;
   const did = await (await import("../skills/workshop")).tendFurnace();
   if (isCommandCancelled()) return false;
   // All that's short of something is in its furnaces already, so no more of
   // it goes in: without fetching it from those further off, it would wait
   // for it and never have it
-  const { beingMade, fromFurnaces } = await import("../actions/furnaces");
+  const { fromFurnaces } = await import("../actions/furnaces");
   let elsewhere = 0; // when that's done
   for (const [output, count] of smeltsLeft()) {
     if (count <= 0 || beingMade(output) < count) continue;
@@ -902,8 +904,8 @@ async function waitForFurnace(): Promise<boolean> {
   }
   console.log(`Building: ${n} or more things to smelt first (${did.ok ? did.value || "nothing done" : describeFailure(did)}); the rest of my life goes on meanwhile.`);
   // (what came out just now may be the last of it)
-  const left = smeltForHouse(() => Infinity)?.count ?? 0;
-  if (left === 0) return false;
+  const left = smeltForHouse(has)?.count ?? 0;
+  if (left === 0 && !cooking()) return false;
   // Till the batch in it is done (how long, if it doesn't know, by what's still to smelt)
   const { ovensLeft, OVEN_VISIT_RANGE } = await import("../actions/furnaces");
   const here = bot.entity.position;
@@ -1099,13 +1101,13 @@ async function buildOn(): Promise<number> {
       wanted.set("torch", (wanted.get("torch") ?? 0) + torchesRound({ ...now.site, width: house.width, depth: house.depth, height: house.height }));
       if (!(await down(now.site, house))) break;
       chatter("First I'm gathering what my house still needs.", "building");
-      if (gatheredFor === atSite(now.site) || (await gatherAll(wanted, now.wood, goOn))) {
-        gatheredFor = atSite(now.site);
+      if (now.gathered || (await gatherAll(wanted, now.wood, goOn))) {
+        if (!now.gathered) await saveJob({ gathered: true });
         // And all of it smelted: then it's built without a break
-        smeltFirstSince ||= Date.now();
-        if (Date.now() - smeltFirstSince < SMELT_FIRST_MS && (await waitForFurnace())) break;
+        const since = job()?.smeltFrom ?? Date.now();
+        if (job()?.smeltFrom === undefined) await saveJob({ smeltFrom: since });
+        if (Date.now() - since < SMELT_FIRST_MS && (await waitForFurnace())) break;
         if (!goOn()) break;
-        smeltFirstSince = 0;
         await saveJob({ stocked: true });
       }
       if (!goOn() || !(await goToHouse(now.site, house))) break;

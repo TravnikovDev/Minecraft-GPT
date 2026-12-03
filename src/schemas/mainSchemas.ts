@@ -282,6 +282,9 @@ export const MemorySchema = z.object({
       short: z.record(z.string(), z.number()),
       // What was still to be found for all of it has been gathered
       stocked: z.boolean().optional(),
+      // Gathered for, and since when it waits for its smelting (kept over a restart)
+      gathered: z.boolean().optional(),
+      smeltFrom: z.number().optional(),
       // Its store by it (building/depot), while it's built
       depot: z
         .object({
