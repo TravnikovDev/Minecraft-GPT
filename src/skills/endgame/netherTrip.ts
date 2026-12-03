@@ -219,7 +219,12 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
     if (count("bow") === 0 && !isCommandCancelled()) await acquire("bow", 1, liveWorld);
     if (count("arrow") < ARROWS) await fromMyChests("arrow", ARROWS - count("arrow"));
     if (count("arrow") < ARROWS && !isCommandCancelled()) await acquire("arrow", ARROWS, liveWorld);
-    if (count("bow") === 0 || count("arrow") < MIN_ARROWS) return fail("missing_items", `I have ${count("bow") === 0 ? "no bow" : `only ${count("arrow")} arrows`} for the blazes that fly off`);
+    // (not for a trip that only picks up its things where it died there,
+    // its arrows among them: no blaze is fought on that one)
+    const { getLastDeath } = await import("../../actions/recovery");
+    const died = getLastDeath();
+    const pickUpFirst = Boolean(endgame().netherDropped) || Boolean(died && /nether/.test(died.dimension) && !died.burned);
+    if (!pickUpFirst && (count("bow") === 0 || count("arrow") < MIN_ARROWS)) return fail("missing_items", `I have ${count("bow") === 0 ? "no bow" : `only ${count("arrow")} arrows`} for the blazes that fly off`);
   }
   // Never in with less gold than that: piglins go for it
   if (gold.length < GOLD_PIECES) return fail("missing_items", `I have only ${gold.length} of the ${GOLD_PIECES} pieces of gold armour I wear in the Nether`);
