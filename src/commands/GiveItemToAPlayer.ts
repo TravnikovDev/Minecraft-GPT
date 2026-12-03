@@ -60,6 +60,16 @@ export async function execute(args: any) {
   if (carried === 0 && wornArmor().includes(item_name)) {
     if (await takeOffArmor(item_name)) carried = 1;
   }
+  // Not on it: out of its chests (it may have put it away a moment ago)
+  if (carried === 0) {
+    const { takeItems } = await import("../actions/storage");
+    const got = await takeItems([{ name: item_name, count: fraction ? null : num }], true, undefined, undefined, true);
+    carried = bot.inventory.items().filter((i) => i.name === item_name).reduce((n, i) => n + i.count, 0);
+    if (carried === 0 && got?.problem) {
+      report(`I have ${pretty} in my chest at ${got.chestAt}, but ${got.problem}.`);
+      return;
+    }
+  }
   if (carried === 0) {
     report(`I don't have any ${pretty}.`);
     return;
