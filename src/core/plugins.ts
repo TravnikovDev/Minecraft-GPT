@@ -286,6 +286,9 @@ export const fighting = {
 // swing of its own and raises it after, and a shield blocks only once it's
 // been up a quarter of a second: it was hardly ever up.
 const SWINGERS = new Set(["zombie", "husk", "drowned", "zombie_villager", "zombified_piglin", "piglin", "piglin_brute", "wither_skeleton", "spider", "cave_spider", "enderman", "vindicator", "silverfish", "endermite"]);
+// Archers shoot in reach too: the shield stays up while one draws its bow
+// (its entity data says so), and it swings only while it doesn't
+const ARCHERS = new Set(["skeleton", "stray", "pillager"]);
 const BLOCK_REACH = 4;
 // Its swing goes in this soon after the mob's
 const AFTER_ITS_SWING_MS = 500;
@@ -299,8 +302,10 @@ const raiseShield = (): void => {
   raisedAt = Date.now();
   bot.activateItem(true);
 };
-// Its own entity data: a living entity's hand flags (1: using an item, 2: the off hand)
+// A living entity's hand flags in its entity data (1: using an item, 2: the off hand)
 const HAND_FLAGS = 8;
+/** True while a mob uses what it holds (an archer drawing its bow). */
+const usingItem = (e: Entity): boolean => (Number((e.metadata as unknown as unknown[] | undefined)?.[HAND_FLAGS] ?? 0) & 1) === 1;
 // The mob it blocks now: a new one starts with the shield up, its first
 // swing waited for (or NO_SWING_MS), never a swing of its own at once
 let blockingOff: number | null = null;
@@ -309,7 +314,8 @@ let blockingOff: number | null = null;
 function blockTick(): void {
   const pvp = bot.pvp as unknown as { target?: Entity; timeToNextAttack: number } | undefined;
   const mob = pvp?.target;
-  if (!pvp || !mob || !bot.entity || !SWINGERS.has(mob.name ?? "") || !shieldInHand()) return;
+  const archer = ARCHERS.has(mob?.name ?? "");
+  if (!pvp || !mob || !bot.entity || !(SWINGERS.has(mob.name ?? "") || archer) || !shieldInHand()) return;
   if (mob.position.distanceTo(bot.entity.position) > BLOCK_REACH) return;
   const now = Date.now();
   if (blockingOff !== mob.id) {
@@ -317,7 +323,7 @@ function blockTick(): void {
     itSwungAt = 0;
     iSwungAt = now;
   }
-  const open = now - itSwungAt < AFTER_ITS_SWING_MS || now - Math.max(itSwungAt, iSwungAt) > NO_SWING_MS;
+  const open = archer ? !usingItem(mob) : now - itSwungAt < AFTER_ITS_SWING_MS || now - Math.max(itSwungAt, iSwungAt) > NO_SWING_MS;
   if (open) return;
   // (pvp swings when its timer goes below zero: it's kept at one till then)
   if (pvp.timeToNextAttack >= 0 && pvp.timeToNextAttack <= 1) pvp.timeToNextAttack = 1;
@@ -347,6 +353,12 @@ export function watchBlocking(): void {
   itSwungAt = 0;
   iSwungAt = 0;
   blockingOff = null;
+  // (pvp raises it after each swing of its own too: those count, for the log)
+  const activate = bot.activateItem.bind(bot);
+  bot.activateItem = ((offHand?: boolean) => {
+    if (offHand) raisedAt = Date.now();
+    return activate(offHand);
+  }) as typeof bot.activateItem;
   bot.on("entitySwingArm", (e: Entity) => {
     if (e.id === (bot.pvp?.target as Entity | undefined)?.id) itSwungAt = Date.now();
   });
