@@ -33,6 +33,7 @@ import { darkSpots, lightUpHome } from "./lighting";
 import { fitForTheMine } from "./mine";
 import { owned, reachedAt, REINFORCE_COAL, STARVING_FOOD, tier1Reached } from "./milestones";
 import { reinforceShelter, shelterSeen, shelterWeakCells } from "./reinforce";
+import { kindsToLookAt, mergeToolsInChests } from "./mergeTools";
 import { woodShortNow, woodStored } from "./woodStock";
 import { liveWorld } from "./world";
 
@@ -272,6 +273,8 @@ export const CHORES: Chore[] = [
     run: async () => ((await tidyScaffolds()) > 0 ? ok() : fail("unreachable", "I couldn't get to it")),
   },
   { id: "clearing", title: "clearing the trees and other plants round my home", batch: 4, left: treeLogsLeft, run: clearAroundHome },
+  // Worn tools of a kind in its chests put together (skills/mergeTools)
+  { id: "worn_tools", title: "putting my worn tools together", batch: 1, left: () => kindsToLookAt().length, run: mergeToolsInChests },
 ];
 
 /** Up out of its mine by its stairs, and home from further off. */

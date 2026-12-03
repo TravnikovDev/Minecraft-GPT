@@ -160,6 +160,7 @@ export async function considerOpportunities(): Promise<void> {
   // (nor on a trip of its own, a long way from home)
   const onATrip = endgame().obsidianTrip?.out !== undefined || getMemory().oreTrip?.out !== undefined;
   if (!onATrip && !(await import("../building/project")).inAShift()) {
+    if (await mergeNow()) return;
     if (await toolsNow()) return;
     if (diamondGearNow()) return;
     if (await portalNow()) return;
@@ -219,6 +220,29 @@ async function recoveryAgain(): Promise<boolean> {
 const GEAR_TASK_PREFIX = "making a diamond ";
 // After a try that didn't make the piece (no table, no wood), the next waits this long
 const GEAR_RETRY_MS = 5 * 60_000;
+const MERGE_TOOLS = "putting my worn tools together";
+// After one that went wrong, not again for a while
+const MERGE_AGAIN_MS = 10 * 60_000;
+let mergeTriedAt = 0;
+
+/** Two worn tools of a kind on it: put together at once (a few clicks in its own crafting grid). True when it's on it. */
+async function mergeNow(): Promise<boolean> {
+  const onIt = (name: string): boolean => name === MERGE_TOOLS;
+  if ((currentTask() && onIt(currentTask()!.name)) || pendingTasks().some((t) => onIt(t.name))) return true;
+  if (Date.now() - mergeTriedAt < MERGE_AGAIN_MS) return false;
+  const { wornPairOnMe, mergeWornTools } = await import("./mergeTools");
+  if (!wornPairOnMe()) return false;
+  propose({
+    name: MERGE_TOOLS,
+    bucket: Bucket.Upkeep,
+    run: async () => {
+      mergeTriedAt = Date.now();
+      await mergeWornTools();
+    },
+  });
+  return true;
+}
+
 let gearTriedAt = 0;
 
 /**

@@ -102,7 +102,7 @@ const HURT_FROM = 4.5;
 // Where an enderman's data says it's after someone (its mouth is open then):
 // a calm one's may never have been sent
 const ENDERMAN_ANGRY = 17;
-const isAngry = (e: Entity): boolean => (e.metadata as unknown[] | undefined)?.[ENDERMAN_ANGRY] === true;
+export const isAngry = (e: Entity): boolean => (e.metadata as unknown[] | undefined)?.[ENDERMAN_ANGRY] === true;
 
 /** Remembers the neutral mobs right by the bot when it gets hurt: they're the ones attacking. */
 function watchHurts(): void {

@@ -28,7 +28,7 @@ export const KEEP = {
   storedGear: ["bucket", "water_bucket", "flint_and_steel", "crossbow"],
 
   /** Never thrown away, not even to make room: what only geodes have (taken out of one, it doesn't come back), and its lava for obsidian. */
-  never: ["amethyst_block", "calcite", "lava_bucket"],
+  never: ["amethyst_block", "calcite", "lava_bucket", "ender_pearl"],
   /** No use at all: thrown away to make room. */
   junk: ["poisonous_potato", "dead_bush", "spider_eye"],
   /** Of no use to its houses either: thrown away with its bag full. */
@@ -64,6 +64,8 @@ export const STOP_COLLECTING = {
   reserves: { iron_ingot: 128, diamond: 64 },
   /** Obsidian it makes from lava (skills/endgame/lavaObsidian), on it and in its chests. */
   obsidian: 10,
+  /** Night hunts (skills/nightHunt) go on till it has this many arrows, and with diamond gear this many ender pearls, on it and in its chests. */
+  nightHunt: { arrows: 256, enderPearls: 16 },
   /** Blaze rods from the fortress's spawner (skills/endgame/blazes), on it and in its chests: 6 for 12 eyes of ender, 1 for a brewing stand, 1 spare. */
   blazeRods: 8,
   /** In its chests, all kinds of wood together. */
