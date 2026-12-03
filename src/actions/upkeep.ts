@@ -31,6 +31,8 @@ const CRITICAL_AT = 4;
 export const mustEatNow = (health: number, food: number): boolean => food < 20 && (health <= CRITICAL_AT || food === 0);
 // Only when nothing else is left
 const LAST_RESORT = new Set(["rotten_flesh", "poisonous_potato", "spider_eye", "pufferfish", "suspicious_stew"]);
+// Kept for fights (blazes: skills/endgame/blazes eats them itself), never everyday food but starving
+const KEPT_FOR_FIGHTS = new Set(["golden_apple", "enchanted_golden_apple", "golden_carrot"]);
 
 let eating = false;
 
@@ -52,6 +54,7 @@ function pickFrom(items: { name: string }[], foods: Record<string, { foodPoints?
     const food = foods[name];
     if (!food || options.some((o) => o.name === name)) continue;
     if (LAST_RESORT.has(name) && !starving && !(fleshToo && name === "rotten_flesh")) continue;
+    if (KEPT_FOR_FIGHTS.has(name) && !starving) continue;
     options.push({ name, foodPoints: food.foodPoints ?? 0, saturation: food.saturation ?? 0 });
   }
   options.sort((a, b) => (hurt ? b.saturation - a.saturation : 0) || b.foodPoints - a.foodPoints || b.saturation - a.saturation);
