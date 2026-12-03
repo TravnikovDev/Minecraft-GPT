@@ -33,6 +33,22 @@ export const mustEatNow = (health: number, food: number): boolean => food < 20 &
 const LAST_RESORT = new Set(["rotten_flesh", "poisonous_potato", "spider_eye", "pufferfish", "suspicious_stew"]);
 // Kept for fights (blazes: skills/endgame/blazes eats them itself), never everyday food but starving
 const KEPT_FOR_FIGHTS = new Set(["golden_apple", "enchanted_golden_apple", "golden_carrot"]);
+// Badly hurt (a fight, burning, withering): a golden apple, full or not.
+// Its regeneration and absorption are what outlast fire and the wither;
+// ordinary food does nothing at full hunger
+const GOLDEN_APPLE_AT = 10;
+const APPLES = ["enchanted_golden_apple", "golden_apple"];
+
+/** The golden apple to eat now: badly hurt, not regenerating already. Pure. */
+export function appleNow(items: { name: string }[], health: number, regenerating: boolean): string | null {
+  if (health > GOLDEN_APPLE_AT || regenerating) return null;
+  return APPLES.find((a) => items.some((i) => i.name === a)) ?? null;
+}
+
+const regenerating = (): boolean => {
+  const id = (bot.registry.effectsByName as Record<string, { id: number } | undefined> | undefined)?.["Regeneration"]?.id;
+  return id !== undefined && (bot.entity?.effects as unknown as Record<number, unknown> | undefined)?.[id] !== undefined;
+};
 
 let eating = false;
 
@@ -80,11 +96,13 @@ export const wantsFood = (health: number, food: number): boolean =>
 
 /** Called every couple of seconds: eats when hungry (or hurt), between the task's actions. */
 export async function eatWhenHungry(): Promise<void> {
-  if (eating || !bot.entity || !(bot.health > 0) || bot.food >= 20) return;
+  if (eating || !bot.entity || !(bot.health > 0)) return;
+  const apple = appleNow(bot.inventory.items(), bot.health, regenerating());
+  if (!apple && bot.food >= 20) return;
   const starving = bot.food <= STARVING_AT;
-  const hurt = bot.health <= HURT_AT;
-  if (!wantsFood(bot.health, bot.food)) return;
-  const food = pickFood(bot.inventory.items(), (bot.registry.foodsByName ?? {}) as never, starving, hurt);
+  const hurt = apple !== null || bot.health <= HURT_AT;
+  if (!apple && !wantsFood(bot.health, bot.food)) return;
+  const food = apple ?? pickFood(bot.inventory.items(), (bot.registry.foodsByName ?? {}) as never, starving, hurt);
   if (!food || !catalog().isFood(food)) return;
 
   eating = true;
@@ -96,7 +114,8 @@ export async function eatWhenHungry(): Promise<void> {
   };
   try {
     // Nearly dead: no waiting for a gap at all
-    const done = mustEatNow(bot.health, bot.food) ? null : await borrow(
+    // (a golden apple when badly hurt: at once, it doesn't wait for a gap)
+    const done = apple !== null || mustEatNow(bot.health, bot.food) ? null : await borrow(
       holder,
       ["hands"],
       async () => {
