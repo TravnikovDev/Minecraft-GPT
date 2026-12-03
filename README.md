@@ -100,7 +100,10 @@ Routing OpenAI models through OpenRouter would keep strict mode working. That on
 
 ## Contributing
 
-Contributions are welcome. Please open an issue or a pull request on GitHub.
+Fixes and features are welcome here, as pull requests. A fork is the way to send one; please don't keep a separate version of the bot when the change would help everyone. The code changes fast, and a separate copy falls behind quickly.
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): what fits, and how to send a change.
+- [AGENTS.md](AGENTS.md): the same for AI models working on this code.
 
 ## License
 
