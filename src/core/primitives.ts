@@ -1367,6 +1367,54 @@ async function mergeStacksNow(): Promise<ActionResult<number>> {
 }
 const MOST_MERGES = 36;
 
+/**
+ * Puts two worn tools of the same kind together in its inventory's crafting
+ * grid: the game makes one of them, with what's left of both and 5% more.
+ * Enchantments go with it, so give only plain ones. Ok with the uses the
+ * mended one has left.
+ */
+async function combineToolsNow(a: Item, b: Item): Promise<ActionResult<number>> {
+  if (bot.currentWindow) return fail("occupied", "a window is open");
+  if (a.name !== b.name || a.slot === b.slot) return fail("refused", "not two of the same tool");
+  if ([0, 1, 2, 3, 4].some((s) => bot.inventory.slots[s])) return fail("occupied", "my crafting grid isn't empty");
+  const before = carried(a.name);
+  // What's left in the grid goes back into the bag
+  const clearGrid = async (): Promise<void> => {
+    for (const s of [0, 1, 2, 3, 4]) {
+      if (!bot.inventory.slots[s]) continue;
+      const free = bot.inventory.firstEmptyInventorySlot();
+      if (free !== null) await guarded("emptying my crafting grid", () => bot.moveSlotItem(s, free), { timeoutMs: CONFIRM_MS });
+    }
+    await syncInventory();
+  };
+  const put = await guarded(`putting my two ${a.name} in my crafting grid`, async () => {
+    await bot.moveSlotItem(a.slot, 1);
+    await bot.moveSlotItem(b.slot, 2);
+  }, { timeoutMs: CONFIRM_MS * 2 });
+  if (!put.ok) {
+    await clearGrid();
+    return put;
+  }
+  if (!(await until(() => bot.inventory.slots[0]?.name === a.name, CONFIRM_MS))) {
+    await clearGrid();
+    return fail("refused", `the game made nothing of my two ${a.name}`);
+  }
+  // Shift-click: the mended one into the bag, the two worn ones used up
+  const took = await guarded(`taking my mended ${a.name}`, () => bot.clickWindow(0, 0, 1), { timeoutMs: CONFIRM_MS });
+  await syncInventory();
+  if (!took.ok || carried(a.name) !== before - 1) {
+    await clearGrid();
+    return fail("refused", `my two ${a.name} weren't put together`);
+  }
+  const mended = bot.inventory.items().filter((i) => i.name === a.name).sort((x, y) => (x.durabilityUsed ?? 0) - (y.durabilityUsed ?? 0))[0];
+  return ok(mended?.maxDurability !== undefined ? mended.maxDurability - (mended.durabilityUsed ?? 0) : 0);
+}
+
+/** combineTools, waiting its turn while a reflex or a borrower has the body (core/leases). */
+export function combineTools(a: Item, b: Item): Promise<ActionResult<number>> {
+  return using(["hands"], () => combineToolsNow(a, b));
+}
+
 /** mergeStacks, waiting its turn while a reflex or a borrower has the body (core/leases). */
 export function mergeStacks(): Promise<ActionResult<number>> {
   return using(["hands"], () => mergeStacksNow());

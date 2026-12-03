@@ -256,6 +256,10 @@ export const MemorySchema = z.object({
   // The bot's own day count (the world clock moves with /time set and stands
   // still in the Nether)
   dayCount: z.object({ day: z.number() }).optional(),
+  // Its last night hunt (skills/nightHunt): the game day
+  nightHunt: z.object({ day: z.number() }).optional(),
+  // Worn tools of a kind looked at in its chests (skills/mergeTools): the game day, by name
+  toolsChecked: z.record(z.string(), z.number()).optional(),
   // How long each chore has waited for its turn (skills/choreTurns), and the
   // last day a raised one had one
   choreWaits: z

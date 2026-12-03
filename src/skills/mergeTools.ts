@@ -1,0 +1,117 @@
+// Path: src/skills/mergeTools.ts
+// Two worn tools of the same kind made into one in its inventory's crafting
+// grid (bows from skeletons, its old pickaxes, armour): the game keeps what's
+// left of both and adds 5%. Only plain ones (an enchantment or a name would
+// be lost), and only where nothing is wasted: what's left of both fits in one
+// new tool. Those it carries are put together between its jobs; those in its
+// chests near home by a chore that takes them out, puts them together and
+// puts them back.
+
+import { Vec3 } from "vec3";
+import type { Item } from "prismarine-item";
+import { bot } from "../core/body";
+import { isCommandCancelled } from "../core/commandContext";
+import { isPlain } from "../core/commonTools";
+import { combineTools } from "../core/primitives";
+import { fail, ok, type ActionResult } from "../core/result";
+import { loadChests } from "../core/session";
+import { gameDay } from "../planner/diary";
+import { getMemory, updateMemory } from "../managers/persistenceManager";
+import { shelter } from "./capabilities";
+
+/** What wears out and can be mended this way: tools, weapons, bows and armour. */
+export const MENDABLE = /_(pickaxe|axe|shovel|hoe|sword|helmet|chestplate|leggings|boots)$|^(bow|crossbow|shears|fishing_rod|flint_and_steel|shield|carrot_on_a_stick|trident|elytra)$/;
+// Its chests near home: this far from its shelter, and not down its mine
+const HOME_CHESTS = 96;
+const DEEP = 10;
+// A kind looked at in its chests is looked at again after this many game days
+const LOOK_AGAIN_DAYS = 5;
+// At most this many put together at a go
+const MOST = 8;
+
+type Worn = { name: string; maxDurability: number; durabilityUsed: number };
+const left = (t: Worn): number => t.maxDurability - t.durabilityUsed;
+
+/**
+ * Two of a kind to put together: the two most worn of a kind whose uses
+ * left fit in one new tool (nothing wasted); null with none. Pure.
+ */
+export function pairToMerge<T extends Worn>(tools: T[]): [T, T] | null {
+  const byName = new Map<string, T[]>();
+  for (const t of tools) {
+    if (!MENDABLE.test(t.name) || !(t.maxDurability > 0) || !(t.durabilityUsed > 0)) continue;
+    byName.set(t.name, [...(byName.get(t.name) ?? []), t]);
+  }
+  for (const list of byName.values()) {
+    if (list.length < 2) continue;
+    const [a, b] = [...list].sort((x, y) => left(x) - left(y));
+    if (left(a!) + left(b!) <= a!.maxDurability) return [a!, b!];
+  }
+  return null;
+}
+
+/** Its worn tools it may put together: plain ones (no enchantment, no name). */
+const mendable = (): Array<Item & Worn> =>
+  bot.inventory.items().filter((i) => MENDABLE.test(i.name) && isPlain(i) && (i.maxDurability ?? 0) > 0 && (i.durabilityUsed ?? 0) > 0) as Array<Item & Worn>;
+
+/** True when it carries two of a kind to put together. */
+export const wornPairOnMe = (): boolean => pairToMerge(mendable()) !== null;
+
+/** Puts together what it carries, pair by pair; how many it mended. */
+export async function mergeWornTools(): Promise<number> {
+  let done = 0;
+  for (let n = 0; n < MOST && !isCommandCancelled(); n++) {
+    const pair = pairToMerge(mendable());
+    if (!pair) break;
+    const made = await combineTools(pair[0], pair[1]);
+    if (!made.ok) {
+      console.log(`Tools: couldn't put my two ${pair[0].name.replace(/_/g, " ")} together (${made.detail ?? made.reason}).`);
+      break;
+    }
+    done++;
+    console.log(`Tools: put two worn ${pair[0].name.replace(/_/g, " ")} together (${made.value} uses left now).`);
+  }
+  return done;
+}
+
+/** Its chests near home (not down its mine), from its shelter. */
+function homeChests(): Array<{ x: number; y: number; z: number; contents?: Record<string, number> | null }> {
+  const home = shelter();
+  if (!home) return [];
+  const at = new Vec3(home.x, home.y, home.z);
+  return loadChests().filter((c) => at.distanceTo(new Vec3(c.x, c.y, c.z)) <= HOME_CHESTS && c.y >= home.y - DEEP && (!c.dimension || /overworld/.test(c.dimension)));
+}
+
+/** Kinds it has two or more of in its chests near home, not looked at lately. */
+export function kindsToLookAt(): string[] {
+  const looked = getMemory().toolsChecked ?? {};
+  const today = gameDay();
+  const counts = new Map<string, number>();
+  for (const c of homeChests()) for (const [name, n] of Object.entries(c.contents ?? {})) if (MENDABLE.test(name)) counts.set(name, (counts.get(name) ?? 0) + n);
+  return [...counts].filter(([name, n]) => n >= 2 && today - (looked[name] ?? -Infinity) >= LOOK_AGAIN_DAYS).map(([name]) => name);
+}
+
+/**
+ * The chore: the kinds it has two or more of in its chests near home taken
+ * out, put together where that wastes nothing, and put back.
+ */
+export async function mergeToolsInChests(): Promise<ActionResult> {
+  const kinds = kindsToLookAt();
+  if (kinds.length === 0) return ok();
+  const { comeHome } = await import("./choreTurns");
+  const home = await comeHome();
+  if (!home.ok) return home;
+  const { takeItems, storeItems } = await import("../actions/storage");
+  const deep = loadChests().filter((c) => !homeChests().some((h) => h.x === c.x && h.y === c.y && h.z === c.z)).map((c) => new Vec3(c.x, c.y, c.z));
+  for (const name of kinds) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    await takeItems([{ name, count: 64 }], true, undefined, HOME_CHESTS, false, deep);
+  }
+  const mended = await mergeWornTools();
+  const today = gameDay();
+  await updateMemory({ toolsChecked: { ...(getMemory().toolsChecked ?? {}), ...Object.fromEntries(kinds.map((k) => [k, today])) } });
+  const { myChestsHere } = await import("./tripGear");
+  await storeItems("items", kinds.map((name) => ({ name, count: null })), [], myChestsHere());
+  if (mended > 0) console.log(`Tools: put ${mended} pairs of worn tools from my chests together.`);
+  return ok();
+}
