@@ -95,8 +95,9 @@ const BASE_HIGH = 5;
 const FORTRESS_ROUND = 24;
 const SPAWNER_ROUND = 24;
 // Back in from where it found itself off its ways (a fall, a knock back, a
-// way it dug before this rule): this far, digging too, like trapped off its
-// mine (its tunnel's wall may be between)
+// way it dug before this rule): straight to the nearest cell of them, from
+// up to twice this far, digging too, like trapped off its mine (its tunnel's
+// wall may be between)
 const BACK_IN = 8;
 
 let passages: { of: string; cells: Set<string> } | null = null;
@@ -129,18 +130,53 @@ function byMyWays(p: { x: number; y: number; z: number }): boolean {
   if (!me) return false;
   if (inMyWays(ways, me)) {
     offFrom = null;
+    backTo = null;
     return false;
   }
-  offFrom ??= me;
-  return Math.max(Math.abs(p.x - offFrom.x), Math.abs(p.y - offFrom.y), Math.abs(p.z - offFrom.z)) <= BACK_IN;
+  if (!offFrom) {
+    offFrom = me;
+    backTo = nearestOf(ways, me);
+  }
+  return onWayBack(p);
 }
-// Where it found itself off its ways, till it's back on them
+// Where it found itself off its ways, till it's back on them, and the
+// nearest cell of its passages from there
 let offFrom: Vec3 | null = null;
+let backTo: Vec3 | null = null;
+
+/** The cell of its passages nearest `from` (by the most it's off along any axis). */
+function nearestOf(ways: Set<string>, from: Vec3): Vec3 | null {
+  let best: Vec3 | null = null;
+  let d = Infinity;
+  for (const k of ways) {
+    const [x, y, z] = k.split(",").map(Number) as [number, number, number];
+    const off = Math.max(Math.abs(x - from.x), Math.abs(y - from.y), Math.abs(z - from.z));
+    if (off < d) {
+      d = off;
+      best = new Vec3(x, y, z);
+    }
+  }
+  return best;
+}
+
+/**
+ * True on the straight way from where it found itself off its ways to the
+ * nearest cell of them (a block either side, and its head's height), and
+ * only within BACK_IN: allowed all round there, a walk dug where it liked.
+ */
+function onWayBack(p: { x: number; y: number; z: number }): boolean {
+  if (!offFrom || !backTo || offFrom.distanceTo(backTo) > BACK_IN * 2) return false;
+  const a = offFrom;
+  const ab = backTo.minus(a);
+  const len2 = ab.dot(ab);
+  const ap = new Vec3(p.x, p.y, p.z).minus(a);
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ap.dot(ab) / len2));
+  const on = a.plus(ab.scaled(t));
+  return Math.abs(p.x - on.x) <= 1.5 && Math.abs(p.z - on.z) <= 1.5 && p.y - on.y >= -1.5 && p.y - on.y <= 2.5;
+}
 
 /** What its walks there may dig: in its own passages (what fell in), and, off them, the way back in round where it found itself off. */
-const mayDigThere = (p: { x: number; y: number; z: number }): boolean =>
-  passageSet().has(`${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`) ||
-  (offFrom !== null && Math.max(Math.abs(p.x - offFrom.x), Math.abs(p.y - offFrom.y), Math.abs(p.z - offFrom.z)) <= BACK_IN);
+const mayDigThere = (p: { x: number; y: number; z: number }): boolean => passageSet().has(`${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`) || onWayBack(p);
 
 /** True in or right beside its passages, in its base, or on the fortress side of its way down. */
 function inMyWays(ways: Set<string>, p: { x: number; y: number; z: number }): boolean {
@@ -190,6 +226,7 @@ export function keepSafeInTheNether(on: boolean): void {
   setStepRule("nether", on ? rule : null);
   setNetherDig(on ? mayDigThere : null);
   offFrom = null;
+  backTo = null;
 }
 
 const trail: Vec3[] = [];
