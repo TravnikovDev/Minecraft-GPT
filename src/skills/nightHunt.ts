@@ -1,6 +1,7 @@
 // Path: src/skills/nightHunt.ts
 // Night hunts round its home, once its iron armour is done and at most once
-// every EVERY_DAYS game days: skeletons (and strays) for their arrows and
+// every EVERY_DAYS game days (every night while it's short of ender pearls
+// and has the diamond gear for endermen): skeletons (and strays) for their arrows and
 // now and then a bow (worn ones are put together, skills/mergeTools), and
 // with diamond gear endermen for their pearls: one it sees is looked at in
 // the head (that angers it, and it comes) and fought. Only on open ground
@@ -27,8 +28,13 @@ import { shelter } from "./capabilities";
 
 // At most one hunt in this many game days
 const EVERY_DAYS = 5;
-// How long one lasts at most
+// How long one lasts at most (longer for endermen: there are few about)
 const HUNT_MS = 5 * 60_000;
+const PEARL_HUNT_MS = 10 * 60_000;
+// Coming home a little hungry, it eats this many times at most before it sets off
+const BITES = 4;
+// And waits this long at most for its health to come back once it's full
+const HEAL_MS = 40_000;
 // It sets off this well, and goes home this hurt
 const START_HEALTH = 18;
 const START_FOOD = 18;
@@ -86,10 +92,13 @@ export function huntDue(): boolean {
   if (!/overworld/.test(String((bot.game as { dimension?: string }).dimension ?? "overworld"))) return false;
   // (its night routine starts at dusk, before mobs are out: the evening counts)
   const t = bot.time?.timeOfDay ?? 0;
-  if (t < EVENING_FROM || t > EVENING_TO || gameDay() - (getMemory().nightHunt?.day ?? -Infinity) < EVERY_DAYS) return false;
+  if (t < EVENING_FROM || t > EVENING_TO) return false;
   const q = quarry();
   if (!q.skeletons && !q.endermen) return false;
-  if (bot.health < START_HEALTH || (bot.food ?? 0) < START_FOOD) return false;
+  // (endermen every night while short of pearls)
+  if (gameDay() - (getMemory().nightHunt?.day ?? -Infinity) < (q.endermen ? 1 : EVERY_DAYS)) return false;
+  // (a little hungry or hurt is fine: it eats and heals before it sets off)
+  if (bot.health < LEAVE_HEALTH + 2) return false;
   const shield = bot.inventory.slots[45]?.name === "shield" || count("shield") > 0;
   return shield && bot.inventory.items().some((i) => /_sword$/.test(i.name));
 }
@@ -152,6 +161,16 @@ function wanderTo(home: Vec3): Vec3 | null {
 /** Tonight's hunt (see the file's header); home again after. */
 export async function huntTonight(): Promise<void> {
   const q = quarry();
+  // Full first, then well: it came home from work a little hungry most evenings
+  const { eatToHeal } = await import("../actions/upkeep");
+  for (let k = 0; k < BITES && (bot.food ?? 0) < START_FOOD && !isCommandCancelled(); k++) if (!(await eatToHeal())) break;
+  const healed = Date.now() + HEAL_MS;
+  while (bot.health < START_HEALTH && (bot.food ?? 0) >= START_FOOD && Date.now() < healed && !isCommandCancelled()) await sleep(2_000);
+  if (isCommandCancelled()) return;
+  if (bot.health < START_HEALTH || (bot.food ?? 0) < START_FOOD) {
+    console.log(`Night hunt: not well enough tonight (health ${Math.round(bot.health)}, food ${bot.food}).`);
+    return;
+  }
   await updateMemory({ nightHunt: { day: gameDay() } });
   const what = [q.skeletons ? "skeletons for their arrows" : null, q.endermen ? "endermen for their pearls" : null].filter(Boolean).join(" and ");
   report(`I'm out hunting ${what} tonight.`);
@@ -165,7 +184,7 @@ export async function huntTonight(): Promise<void> {
     holdPosition(5_000);
     await sleep(2_000);
   }
-  const until = Date.now() + HUNT_MS;
+  const until = Date.now() + (q.endermen ? PEARL_HUNT_MS : HUNT_MS);
   keepOutside("nightHunt", true);
   try {
     while (!isCommandCancelled() && mobsOut() && Date.now() < until && bot.health > LEAVE_HEALTH) {

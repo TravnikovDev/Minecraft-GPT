@@ -59,8 +59,6 @@ const SHIFT_MS = 12 * 60_000;
 
 // --- When ---------------------------------------------------------------------------
 
-/** How full its chests and barrels have to be, all of them together. */
-export const FULL_ENOUGH = 0.5;
 // Game days before its first building (from its first day in this world),
 // and after each one it finishes
 const FIRST_WAIT_DAYS = 10;
@@ -81,12 +79,13 @@ export function chestsFull(): number {
 export const waitDays = (built: number): number => (built === 0 ? FIRST_WAIT_DAYS : WAIT_DAYS);
 
 /**
- * True when it's time for a new house: full chests, one try a game day, and
- * the wait over. The wait starts when the last one was finished (or brought
- * up to date), for the first one on its first day here (`first`). Pure.
+ * True when it's time for a new building: one try a game day, and the wait
+ * over, however full its chests are. The wait starts when the last one was
+ * finished (or brought up to date), for the first one on its first day here
+ * (`first`). Pure.
  */
-export function timeToBuild(full: number, day: number, days: { asked?: number; done?: number }, built: number, first: number): boolean {
-  return full >= FULL_ENOUGH && days.asked !== day && day - (days.done ?? first) >= waitDays(built);
+export function timeToBuild(day: number, days: { asked?: number; done?: number }, built: number, first: number): boolean {
+  return days.asked !== day && day - (days.done ?? first) >= waitDays(built);
 }
 
 /** Its first day in this world, as far as its diary goes back. */
@@ -1025,7 +1024,7 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
   const place = getMemory().housePlace;
   if (place && !place.gathered) return task("collecting materials for my house", () => collectFor(place), goOn);
   if (place) return mayDesign() && getMemory().houseDays?.designed !== gameDay() ? task("looking at the place for my house", () => askForOne(place), goOn) : null;
-  if (!timeToBuild(chestsFull(), gameDay(), getMemory().houseDays ?? {}, getPlaces("house").length, firstDay()) || !mayDesign()) return null;
+  if (!timeToBuild(gameDay(), getMemory().houseDays ?? {}, getPlaces("house").length, firstDay()) || !mayDesign()) return null;
   return task("looking for a place for a house", pickPlace, goOn);
 }
 
