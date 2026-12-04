@@ -222,10 +222,21 @@ export function setGroundRule(rule: typeof upTop): void {
   upTop = rule;
 }
 
+// On a trip in the Nether: what walks may dig (only in its own passages: a
+// way of its own dug through the netherrack led it across the open Nether).
+// Null: as ever. Set by skills/endgame/netherTrip
+let netherDig: ((p: { x: number; y: number; z: number }) => boolean) | null = null;
+
+/** Sets what walks may dig in the Nether on a trip (null: no such rule). */
+export function setNetherDig(rule: typeof netherDig): void {
+  netherDig = rule;
+}
+
 /** True when a walk may dig the block at `p` now: what diggingOnly allows, else by the rule for where it is. */
 export function walksMayDig(p: { x: number; y: number; z: number }): boolean {
   if (walledIn()) return true;
   if (digOnly !== null) return digOnly(p);
+  if (netherDig !== null) return netherDig(p);
   return digging > 0 || (upTop()?.(p) ?? true);
 }
 

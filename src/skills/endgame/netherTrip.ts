@@ -14,7 +14,7 @@ import { bagNearlyFull } from "../../core/bag";
 import { findStates, statesOf } from "../../core/chunks";
 import { catalog } from "../../core/catalog";
 import { isCommandCancelled } from "../../core/commandContext";
-import { setStepRule } from "../../core/movements";
+import { setNetherDig, setStepRule } from "../../core/movements";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { netherPassageCells } from "./netherTunnels";
 import { report } from "../../core/narrator";
@@ -94,8 +94,10 @@ const BASE_HIGH = 5;
 // shaft's foot, and round the blaze spawner
 const FORTRESS_ROUND = 24;
 const SPAWNER_ROUND = 24;
-// Back in from where it stands (a fall, a knock back): this far
-const BACK_IN = 3;
+// Back in from where it found itself off its ways (a fall, a knock back, a
+// way it dug before this rule): this far, digging too, like trapped off its
+// mine (its tunnel's wall may be between)
+const BACK_IN = 8;
 
 let passages: { of: string; cells: Set<string> } | null = null;
 let passagesAt = 0;
@@ -119,12 +121,26 @@ function byMyWays(p: { x: number; y: number; z: number }): boolean {
   const ways = passageSet();
   if (ways.size === 0 || isAnyReflexActive()) return true;
   if (inMyWays(ways, p)) return true;
-  // (back in from where it stands, only when that's off them: allowed round
-  // it wherever it is, the allowance went along with it, and it walked off
-  // across the open Nether a few blocks at a time)
+  // Off them: back in from where it found itself off them, a few blocks at
+  // most. That spot doesn't move with it: allowed round wherever it stood,
+  // the allowance went along with it, and it walked off across the open
+  // Nether a few blocks at a time
   const me = bot.entity?.position.floored();
-  return me !== undefined && !inMyWays(ways, me) && Math.max(Math.abs(p.x - me.x), Math.abs(p.y - me.y), Math.abs(p.z - me.z)) <= BACK_IN;
+  if (!me) return false;
+  if (inMyWays(ways, me)) {
+    offFrom = null;
+    return false;
+  }
+  offFrom ??= me;
+  return Math.max(Math.abs(p.x - offFrom.x), Math.abs(p.y - offFrom.y), Math.abs(p.z - offFrom.z)) <= BACK_IN;
 }
+// Where it found itself off its ways, till it's back on them
+let offFrom: Vec3 | null = null;
+
+/** What its walks there may dig: in its own passages (what fell in), and, off them, the way back in round where it found itself off. */
+const mayDigThere = (p: { x: number; y: number; z: number }): boolean =>
+  passageSet().has(`${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`) ||
+  (offFrom !== null && Math.max(Math.abs(p.x - offFrom.x), Math.abs(p.y - offFrom.y), Math.abs(p.z - offFrom.z)) <= BACK_IN);
 
 /** True in or right beside its passages, in its base, or on the fortress side of its way down. */
 function inMyWays(ways: Set<string>, p: { x: number; y: number; z: number }): boolean {
@@ -135,14 +151,24 @@ function inMyWays(ways: Set<string>, p: { x: number; y: number; z: number }): bo
   return false;
 }
 
-/** True at the fortress end of its way down (round the way out at its shaft's foot and round the blaze spawner): got to only down its shaft. */
+/**
+ * True at the fortress end of its way down: on the fortress's own bricks
+ * (never the netherrack round it) near the way out at its shaft's foot or
+ * the blaze spawner. Got to only down its shaft.
+ */
 export function onFortressSide(p: { x: number; y: number; z: number }): boolean {
   const e = endgame();
   const exit = e.netherWay?.exit;
-  if (exit && Math.hypot(p.x - exit.x, p.y - exit.y, p.z - exit.z) <= FORTRESS_ROUND) return true;
   const spawner = e.blazeSpawner;
-  return Boolean(spawner && Math.hypot(p.x - spawner.x, p.y - spawner.y, p.z - spawner.z) <= SPAWNER_ROUND);
+  const near = (exit && Math.hypot(p.x - exit.x, p.y - exit.y, p.z - exit.z) <= FORTRESS_ROUND) || (spawner && Math.hypot(p.x - spawner.x, p.y - spawner.y, p.z - spawner.z) <= SPAWNER_ROUND);
+  if (!near) return false;
+  if (exit && Math.abs(p.x - exit.x) <= 1 && Math.abs(p.z - exit.z) <= 1 && Math.abs(p.y - exit.y) <= 2) return true;
+  // (on bricks, or a step above them: a jump, the spawner's cage)
+  const under = (dy: number): string => bot.blockAt(new Vec3(Math.floor(p.x), Math.floor(p.y) - dy, Math.floor(p.z)))?.name ?? "";
+  return FORTRESS.test(under(1)) || FORTRESS.test(under(2)) || under(1) === "spawner";
 }
+// The fortress's own blocks
+const FORTRESS = /nether_brick/;
 
 /** Its walks in the Nether keep off lava, within NETHER_LEASH of its portal, and to the ways it built there (`on` false: no longer). */
 export function keepSafeInTheNether(on: boolean): void {
@@ -162,6 +188,8 @@ export function keepSafeInTheNether(on: boolean): void {
     return !bad;
   };
   setStepRule("nether", on ? rule : null);
+  setNetherDig(on ? mayDigThere : null);
+  offFrom = null;
 }
 
 const trail: Vec3[] = [];
