@@ -30,7 +30,7 @@ import { shelter } from "./capabilities";
 
 type XZ = { x: number; z: number };
 type P3 = { x: number; y: number; z: number };
-export type Segment = { cells: [number, number][]; width: number; done: number; posts?: number };
+export type Segment = { cells: [number, number][]; width: number; done: number; posts?: number; redo?: boolean };
 
 // How far round its home roads go (as its bridges)
 const ROAD_RADIUS = 90;
@@ -304,6 +304,112 @@ async function noWay(e: Entrance, tried: Record<string, number>, day: number): P
   return null;
 }
 
+/**
+ * A road done again (it ran where roads don't go now: along the edge of a
+ * drop): its way worked out again from the same entrance, its first cell,
+ * to the rest of the network; what of the old lanes and lamp posts isn't on
+ * the new way is to be taken up. Left as it was with no new way.
+ */
+async function redo(i: number, goOn: () => boolean): Promise<void> {
+  const all = roads();
+  const old = all[i]!;
+  const others = all.filter((_, k) => k !== i);
+  const cells = new Set(others.flatMap((s) => s.cells.map(([x, z]) => `${x},${z}`)));
+  const home = shelter();
+  const ground = home ? await groundRound({ x: home.x, y: home.y, z: home.z }, goOn) : null;
+  if (!ground || !goOn() || cells.size === 0) return;
+  const [fx, fz] = old.cells[0]!;
+  const nearest = [...cells].map((k) => k.split(",").map(Number) as [number, number]).sort((a, b) => Math.abs(a[0] - fx) + Math.abs(a[1] - fz) - (Math.abs(b[0] - fx) + Math.abs(b[1] - fz)))[0]!;
+  const path = wayOver(ground, { x: fx, z: fz }, (p) => cells.has(key(p)), { x: nearest[0], z: nearest[1] });
+  if (!path) {
+    console.log(`Roads: no new way for the road from ${fx}, ${fz}; it stays as it is.`);
+    all[i] = { ...old, redo: undefined };
+    return saveRoads(all);
+  }
+  const seg: Segment = { cells: path.map((p) => [p.x, p.z]), width: old.width, done: 0 };
+  // (what's on the new way, or on another of its roads, stays)
+  const keep = new Set([seg, ...others].flatMap((s) => laneCells(s.cells, s.width)).map(key));
+  const takeUp = laneCells(old.cells, old.width, old.done).filter((c) => !keep.has(key(c))).map((c): [number, number] => [c.x, c.z]);
+  const posts: [number, number][] = [];
+  for (let k = 0; k < old.done; k++) {
+    const lamp = postAt(old.cells, k, old.width);
+    if (lamp) posts.push([lamp.post.x, lamp.post.z], [lamp.edge.x, lamp.edge.z]);
+  }
+  const r = getMemory().roads;
+  await updateMemory({ roads: { ...r, segments: [...others, seg], takeUp: [...(r?.takeUp ?? []), ...takeUp], oldPosts: [...(r?.oldPosts ?? []), ...posts] } });
+  report(`I'm doing my road from ${fx}, ${fz} again, away from the edge of the drop: ${seg.cells.length} blocks the new way, ${takeUp.length} of the old to take up.`);
+}
+
+/**
+ * The old paving it's taking up, a stretch at a time: its road blocks out,
+ * the ground they took the place of put back (what the ground round there
+ * is), its step slabs and its lamp posts down. How many it took up.
+ */
+async function takeUpStretch(goOn: () => boolean): Promise<number> {
+  const r = getMemory().roads;
+  const cells = [...(r?.takeUp ?? [])];
+  const posts = [...(r?.oldPosts ?? [])];
+  const { groundRound: groundOf, fillersFor, topAt } = await import("../building/land");
+  const { placeBlockResult } = await import("../actions/blockPlacing");
+  const { fromMyChests } = await import("./tripGear");
+  const { acquire } = await import("./acquire");
+  const { liveWorld } = await import("./world");
+  let taken = 0;
+  // (the ground round a cell, its road and the rest of the old one not counted)
+  const old = new Set([...cells, ...posts].map(([x, z]) => `${x},${z}`));
+  const natural = (x: number, z: number, y: number, up?: number, down?: number) => {
+    const t = topAt(x, z, y, up, down);
+    return t && !ROAD_BLOCKS.has(t.name) && !old.has(`${x},${z}`) ? t : null;
+  };
+  // Lamp posts first: a post, its arm and what hangs from it
+  while (posts.length > 0 && goOn()) {
+    const [x, z] = posts[0]!;
+    const y = groundTop(x, z);
+    if (y !== null) {
+      if (bot.entity.position.distanceTo(new Vec3(x, y, z)) > 4) await goTo(new pf.goals.GoalNear(x, y + 1, z, 2));
+      for (let dy = 5; dy >= 1; dy--) {
+        const b = knownBlock(new Vec3(x, y + dy, z));
+        if (b && (b.name === POST || b.name === "lantern" || b.name === "torch" || (b.name === EDGE && dy >= 3))) await breakBlock(b.position);
+      }
+    }
+    posts.shift();
+    await updateMemory({ roads: { ...getMemory().roads, segments: roads(), oldPosts: [...posts] } });
+  }
+  while (cells.length > 0 && taken < STRETCH * 2 && goOn()) {
+    const [x, z] = cells[0]!;
+    const y = groundTop(x, z);
+    if (y !== null) {
+      const at = new Vec3(x, y, z);
+      if (bot.entity.position.distanceTo(at) > 4) {
+        const there = await goTo(new pf.goals.GoalNear(x, y + 1, z, 2));
+        if (!there.ok && bot.entity.position.distanceTo(at) > 5) break;
+      }
+      const slab = knownBlock(at.offset(0, 1, 0));
+      if (slab?.name === STEP_SLAB) await breakBlock(slab.position);
+      const here = knownBlock(at);
+      if (here && ROAD_BLOCKS.has(here.name)) {
+        const fill = fillersFor(groundOf({ x, y, z }, natural));
+        let block = fill.find((f) => carried(f) > 0);
+        if (!block) {
+          for (const f of fill) if (carried(f) === 0) await fromMyChests(f, Math.min(64, cells.length));
+          block = fill.find((f) => carried(f) > 0);
+        }
+        if (!block && fill[0] && /^(dirt|sand|red_sand|gravel)$/.test(fill[0])) {
+          await acquire(fill[0], Math.min(64, cells.length), liveWorld);
+          block = carried(fill[0]) > 0 ? fill[0] : undefined;
+        }
+        if (!block) break; // nothing to put back: another day
+        if ((await breakBlock(at)).ok) await placeBlockResult(block, x, y, z);
+      }
+    }
+    cells.shift();
+    taken++;
+    await updateMemory({ roads: { ...getMemory().roads, segments: roads(), takeUp: [...cells] } });
+  }
+  if (cells.length === 0 && posts.length === 0 && taken > 0) report("I've taken up the old way of my road.");
+  return taken;
+}
+
 // --- Paving ---------------------------------------------------------------------------
 
 /** The cells across a road at centre cell `i` (its middle first), as (x, z). Pure. */
@@ -325,7 +431,8 @@ const UNJOINED = 12;
 /** How many centre cells are still to pave, on all its roads; with a place it has no road to yet (and a way tried for it not today), one more. */
 export function roadsLeft(): number | null {
   if (!shelter()) return null;
-  const left = roads().reduce((n, s) => n + Math.max(0, s.cells.length - s.done), 0);
+  const r = getMemory().roads;
+  const left = roads().reduce((n, s) => n + Math.max(0, s.cells.length - s.done) + (s.redo ? 1 : 0), 0) + (r?.takeUp?.length ?? 0) + (r?.oldPosts?.length ?? 0);
   const cells = roads().flatMap((s) => s.cells);
   const dim = currentDimension();
   const places = getPlaces().filter((p) => p.dimension === dim && (p.kind === "house" || p.kind === "farm" || p.kind === "bridge"));
@@ -362,6 +469,25 @@ async function paveCell(x: number, z: number, block: string): Promise<boolean> {
   if (!(await breakBlock(at)).ok) return false;
   const { placeBlockResult } = await import("../actions/blockPlacing");
   return (await placeBlockResult(block, x, y, z)).ok;
+}
+
+/** Where the lamp post at centre cell `i` of a road stands (one every POST_EVERY, on one side and then the other), and the road's edge its arm is over; null for none there. Pure. */
+export function postAt(cells: [number, number][], i: number, width: number): { post: XZ; edge: XZ } | null {
+  if (i <= 0 || i % POST_EVERY !== 0 || i >= cells.length) return null;
+  const [x, z] = cells[i]!;
+  const side = (i / POST_EVERY) % 2 === 0 ? 1 : -1;
+  // Just off the road, its arm over the road's edge (a road 2 wide is on one side of its centre)
+  const [postOff, edgeOff] = width >= 3 ? [2 * side, side] : side === 1 ? [2, 1] : [-1, 0];
+  const [px, pz] = cells[i - 1]!;
+  const sq = { x: -Math.sign(z - pz), z: Math.sign(x - px) };
+  return { post: { x: x + sq.x * postOff, z: z + sq.z * postOff }, edge: { x: x + sq.x * edgeOff, z: z + sq.z * edgeOff } };
+}
+
+/** Every cell a road's lanes cover, its first `n` centre cells. Pure. */
+export function laneCells(cells: [number, number][], width: number, n = cells.length): XZ[] {
+  const out = new Map<string, XZ>();
+  for (let i = 0; i < Math.min(n, cells.length); i++) for (const c of across(cells, i, width)) out.set(key(c), c);
+  return [...out.values()];
 }
 
 /** A lamp post beside the road at (x, z): a post 3 high with a lantern hanging from its arm over the road's edge, or a torch on it. */
@@ -406,14 +532,8 @@ async function paveStretch(i: number, goOn: () => boolean): Promise<number> {
       for (const c of cells) if (knownBlock(new Vec3(c.x, y + 1, c.z))?.boundingBox === "empty") await placeBlockResult(STEP_SLAB, c.x, y + 1, c.z);
     }
     // A lamp post now and then, on one side and then the other
-    if (done > 0 && done % POST_EVERY === 0) {
-      const side = (done / POST_EVERY) % 2 === 0 ? 1 : -1;
-      // Just off the road, its arm over the road's edge (a road 2 wide is on one side of its centre)
-      const [postOff, edgeOff] = seg.width >= 3 ? [2 * side, side] : side === 1 ? [2, 1] : [-1, 0];
-      const [px, pz] = seg.cells[Math.max(done - 1, 0)]!;
-      const sq = { x: -Math.sign(z - pz), z: Math.sign(x - px) };
-      await lampPost({ x: x + sq.x * postOff, z: z + sq.z * postOff }, { x: x + sq.x * edgeOff, z: z + sq.z * edgeOff });
-    }
+    const lamp = postAt(seg.cells, done, seg.width);
+    if (lamp) await lampPost(lamp.post, lamp.edge);
     if (isCommandCancelled()) break;
   }
   const now = roads();
@@ -429,6 +549,16 @@ async function paveStretch(i: number, goOn: () => boolean): Promise<number> {
 export async function buildRoads(): Promise<ActionResult<{ did: number } | void>> {
   const until = Date.now() + 10 * 60_000;
   const goOn = (): boolean => !isCommandCancelled() && Date.now() < until && workingTime();
+  // A road marked to be done again: its new way first, then the old taken up
+  const again = roads().findIndex((s) => s.redo);
+  if (again >= 0) await redo(again, goOn);
+  if ((getMemory().roads?.takeUp?.length ?? 0) + (getMemory().roads?.oldPosts?.length ?? 0) > 0) {
+    const { comeHome } = await import("./choreTurns");
+    await comeHome();
+    if (!goOn()) return isCommandCancelled() ? fail("aborted", "stopped") : ok();
+    const taken = await takeUpStretch(goOn);
+    if (taken > 0) return ok({ did: taken });
+  }
   let i = roads().findIndex((s) => s.done < s.cells.length);
   if (i < 0) {
     const seg = await planNext(goOn);
