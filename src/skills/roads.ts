@@ -629,7 +629,9 @@ export async function buildRoads(): Promise<ActionResult<{ did: number } | void>
   const { takeDownScaffolding } = await import("../actions/scaffolding");
   await takeDownScaffolding(true);
   // A road that runs where roads don't go now (beside a drop) is done again
-  if (!roads().some((s) => s.redo) && (getMemory().roads?.takeUp?.length ?? 0) === 0) await markByADrop(goOn);
+  // (whatever old paving still waits to be taken up: with that held up for
+  // want of dirt, it went on paving the very road it should have done again)
+  if (!roads().some((s) => s.redo)) await markByADrop(goOn);
   // A road marked to be done again: its new way first, then the old taken up
   const again = roads().findIndex((s) => s.redo);
   if (again >= 0) await redo(again, goOn);
