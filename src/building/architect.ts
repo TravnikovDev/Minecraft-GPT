@@ -55,6 +55,8 @@ export const ARCHITECT = `You're a master Minecraft builder. Design one building
 
 ITS KIND AND SIZE come first: the request says what it is, what it's for, how big and how many floors. Build it at that size: a small building stays small, only the biggest kinds use all the room. Make it look like such a building people built there by hand.
 
+ITS LOOK comes from its kind first: the request says what such a building looks like, and that's what you build. A shed looks like a shed and a barn like a barn, never a castle or a fort: battlements and towers only where the kind says so. The biome gives its materials, colours and details, not its shape.
+
 BUILT AS PEOPLE BUILT. Take your ideas from the houses people built by hand in times past, out of what they had round them, and make one of your own that belongs to this place:
 - A small house of one floor is mostly wood, with some stone; or, where the land gives it, sandstone, terracotta or whatever else the place is made of, instead of the wood.
 - A bigger one, with more floors, stands on a strong ground floor that keeps creepers out: its walls, floor and corners mostly of blocks as hard as stone (stone, cobblestone and deepslate in any of their forms, bricks, copper blocks), not of wood, sandstone, terracotta, wool or glass, and its windows small. The floors above it, its roof and its details are yours to be creative with: anything from round there that suits the biome.
@@ -171,7 +173,7 @@ export function briefText(b: Brief): string {
 /** What a kind of building is to be, in words for the architect. Pure. */
 export function kindText(kind: Kind, size: { side: number; height: number }): string {
   const floors = kind.floors[0] === kind.floors[1] ? `${kind.floors[0]}` : `${kind.floors[0]} or ${kind.floors[1]}`;
-  return `What to build: a ${kind.name}. ${kind.job} About ${kind.side[0]} to ${Math.min(kind.side[1], size.side)} blocks a side, its garden included (at most ${size.side} by ${size.side}), ${floors} floor${kind.floors[1] > 1 ? "s" : ""}, and at most ${Math.min(kind.height, size.height)} layers high, roof included; use what it needs, not all the room there is. Its rooms: ${kind.rooms.join("; ")}.`;
+  return `What to build: a ${kind.name}. ${kind.job} What it looks like: ${kind.look} About ${kind.side[0]} to ${Math.min(kind.side[1], size.side)} blocks a side, its garden included (at most ${size.side} by ${size.side}), ${floors} floor${kind.floors[1] > 1 ? "s" : ""}, and at most ${Math.min(kind.height, size.height)} layers high, roof included; use what it needs, not all the room there is. Its rooms: ${kind.rooms.join("; ")}.`;
 }
 
 /** What the one who furnishes it is told; `supplies`: what's left after the building. */
