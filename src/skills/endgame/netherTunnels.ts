@@ -372,9 +372,41 @@ export function frontOf(p: P3, spawner: P3): P3 {
 }
 
 /**
- * Its own blocks taken out of the front of its covered way's end, toward the
- * spawner (put across it before that side was left open): walled in there
- * it could neither fight nor pick anything up. The footing stays.
+ * Where it walks in its covered way: each step and the cell over it, and
+ * one more where the next or last step is higher (room to step up). Pure.
+ */
+export function wayRoom(path: P3[]): P3[] {
+  return path.flatMap((p, k) => {
+    const higher = [path[k - 1], path[k + 1]].some((q) => q !== undefined && q.y > p.y);
+    return [p, { ...p, y: p.y + 1 }, ...(higher ? [{ ...p, y: p.y + 2 }] : [])];
+  });
+}
+
+const OWN = /^(cobblestone|cobbled_deepslate)$/;
+
+/**
+ * Its own blocks taken out of where it walks in its covered way, within 4
+ * of where it stands (its spot's walls once went across it there). How
+ * many it took out.
+ */
+export async function clearWayBack(): Promise<number> {
+  const path = (endgame().spawnerWay?.path ?? []) as P3[];
+  if (path.length === 0) return 0;
+  const { breakBlockAtResult } = await import("../../actions/blockBreaking");
+  let taken = 0;
+  for (const c of wayRoom(path).filter((c) => v(c).distanceTo(bot.entity.position) <= 4)) {
+    if (OWN.test(nameAt(c)) && (await breakBlockAtResult(c.x, c.y, c.z)).ok) taken++;
+  }
+  return taken;
+}
+
+/**
+ * Its covered way's end made ready for the fight: its own blocks out of
+ * where it walks there (its way back) and out of the front toward the
+ * spawner (put across it before that side was left open: shut in there it
+ * could neither fight nor pick anything up), the footing kept; and where
+ * the front is a step up (the spawner's room), its roof there a block
+ * higher, so it can step up into the room for the rods.
  */
 export async function openFront(spawner: P3): Promise<void> {
   const path = (endgame().spawnerWay?.path ?? []) as P3[];
@@ -382,12 +414,19 @@ export async function openFront(spawner: P3): Promise<void> {
   if (!end) return;
   const f = frontOf(end, spawner);
   const { breakBlockAtResult } = await import("../../actions/blockBreaking");
-  let taken = 0;
-  for (let y = end.y; y <= end.y + 2; y++) {
-    if (!/^(cobblestone|cobbled_deepslate)$/.test(nameAt({ ...f, y }))) continue;
-    if ((await breakBlockAtResult(f.x, y, f.z)).ok) taken++;
+  const { placeBlockResult } = await import("../../actions/blockPlacing");
+  let taken = await clearWayBack();
+  const take = async (c: P3): Promise<void> => {
+    if (OWN.test(nameAt(c)) && (await breakBlockAtResult(c.x, c.y, c.z)).ok) taken++;
+  };
+  for (let y = end.y; y <= end.y + 2; y++) await take({ ...f, y });
+  const roof = { ...end, y: end.y + 2 };
+  const over = { ...end, y: end.y + 3 };
+  if (knownBlock(v(f))?.boundingBox === "block" && OWN.test(nameAt(roof)) && isOpenCell(over)) {
+    const b = block();
+    if (b && (await placeBlockResult(b, over.x, over.y, over.z, "side")).ok) await take(roof);
   }
-  if (taken > 0) console.log(`Covered way: opened its end toward the blaze spawner (${taken} blocks).`);
+  if (taken > 0) console.log(`Covered way: made its end ready by the blaze spawner (${taken} blocks out).`);
 }
 
 /** True right by the foot of its shaft, as high as it takes to get onto its ladder. Pure. */
@@ -685,6 +724,7 @@ export async function upFromTheFortress(): Promise<boolean> {
   // (down there: by the way out, or anywhere along its covered way to the blaze spawner)
   const along = ((endgame().spawnerWay?.path ?? []) as P3[]).some((p) => me().distanceTo(v(p)) <= 4);
   if (me().y > shaft.bottom + 3 || (me().distanceTo(v(exit)) > BY_THE_FOOT && !along)) return true;
+  await clearWayBack();
   if (me().distanceTo(v(exit).offset(0.5, 0, 0.5)) > 1.5) await goTo(new pf.goals.GoalBlock(exit.x, exit.y, exit.z));
   if (isCommandCancelled() || me().distanceTo(v(exit).offset(0.5, 0, 0.5)) > 2) return false;
   const path = plan.path as P3[];
