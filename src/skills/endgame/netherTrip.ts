@@ -43,7 +43,7 @@ const FOOD = 32;
 const RESERVE = 128;
 const BASE_BLOCKS = 256 + RESERVE;
 // Its covered way from the foot of its shaft to the blaze spawner, walls and roof
-const SPAWNER_WAY_BLOCKS = 6 * 64;
+const SPAWNER_WAY_BLOCKS = 10 * 64;
 // Torches: its base's two, and one every 12 blocks of its tunnels
 const TORCHES = 16;
 // (blazes are few by a lit spawner: a craft makes 4, so 32)
@@ -178,7 +178,17 @@ function onWayBack(p: { x: number; y: number; z: number }): boolean {
 }
 
 /** What its walks there may dig: in its own passages (what fell in), and, off them, the way back in round where it found itself off. */
-const mayDigThere = (p: { x: number; y: number; z: number }): boolean => passageSet().has(`${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`) || onWayBack(p);
+const mayDigThere = (p: { x: number; y: number; z: number }): boolean => passageSet().has(`${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`) || onWayBack(p) || atShaftFoot(p);
+
+/** True by the foot of its shaft, as high as it takes to get onto its ladder: what's there (its own block, put there by mistake) may be dug, or it can't climb out. */
+function atShaftFoot(p: { x: number; y: number; z: number }): boolean {
+  const way = endgame().netherWay;
+  if (!way) return false;
+  const exit = way.exit as { x: number; y: number; z: number };
+  const near = (o: { x: number; z: number }): boolean => Math.abs(p.x - o.x) <= 1 && Math.abs(p.z - o.z) <= 1 && p.y >= exit.y - 1 && p.y <= exit.y + 3;
+  if (!near(exit) && !near(way.shaft)) return false;
+  return /^(cobblestone|cobbled_deepslate)$/.test(bot.blockAt(new Vec3(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)))?.name ?? "");
+}
 
 /** True in or right beside its passages, in its base, or on the fortress side of its way down. */
 function inMyWays(ways: Set<string>, p: { x: number; y: number; z: number }): boolean {
@@ -394,7 +404,7 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   if (count("chest") < CHESTS) await acquire("chest", CHESTS, liveWorld);
   const forBase = (endgame().netherBaseVersion ?? 0) < BASE_VERSION;
   // (its base and its tunnels take a lot of them)
-  // (and, for blazes, its covered way to their spawner till it's whole: about 355 blocks)
+  // (and, for blazes, its covered way to their spawner till it's whole: about 600 blocks)
   const blocks = BASE_BLOCKS + (trip.blazes && !endgame().spawnerWay?.whole ? SPAWNER_WAY_BLOCKS : 0);
   if (count(...CLIMB) < blocks) await fromMyChests("cobblestone", blocks - count(...CLIMB));
   if (count(...CLIMB) < blocks) await fromMyChests("cobbled_deepslate", blocks - count(...CLIMB));
