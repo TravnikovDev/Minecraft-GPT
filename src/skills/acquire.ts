@@ -147,6 +147,13 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
 
     for (const m of raw) {
       const source = world.sources.find((s) => !s.last && s.gets(m.name) && !demoted(s, m.name)) ?? lastResort(m.name);
+      // A part nothing gives but a recipe (a bowl for soup, planned as
+      // missing with no planks on it): made first, from what that takes
+      if (!source && m.name !== item && depth < MAX_DEPTH && !world.plan(m.name, m.count).missing.some((x) => x.name === m.name)) {
+        const made = await acquire(m.name, world.have(m.name) + m.count, world, depth + 1);
+        if (!made.ok) return made;
+        continue;
+      }
       if (!source) return orElse(lastFailure ?? fail("missing_items", `I don't know how to get ${m.name.replace(/_/g, " ")}`));
       const underway = (await source.underway?.(m.name, m.count)) ?? null;
       if (isCommandCancelled()) return fail("aborted", "stopped");
