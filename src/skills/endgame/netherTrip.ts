@@ -44,6 +44,8 @@ const RESERVE = 128;
 const BASE_BLOCKS = 256 + RESERVE;
 // Its covered way from the foot of its shaft to the blaze spawner, walls and roof
 const SPAWNER_WAY_BLOCKS = 10 * 64;
+// Its spot by the blaze spawner walled in, and what a fight there breaks
+const POST_BLOCKS = 64;
 // Torches: its base's two, and one every 12 blocks of its tunnels
 const TORCHES = 16;
 // (blazes are few by a lit spawner: a craft makes 4, so 32)
@@ -414,7 +416,7 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   // (its base and its tunnels take a lot of them; a trip for blazes with its
   // base finished only what it leaves there and what's left of its covered
   // way to their spawner: with all of it its bag was full before it set off)
-  const blocks = trip.blazes && !forBase ? RESERVE + spawnerWayLeft(SPAWNER_WAY_BLOCKS) : BASE_BLOCKS + (trip.blazes ? spawnerWayLeft(SPAWNER_WAY_BLOCKS) : 0);
+  const blocks = trip.blazes && !forBase ? RESERVE + POST_BLOCKS + spawnerWayLeft(SPAWNER_WAY_BLOCKS) : BASE_BLOCKS + (trip.blazes ? spawnerWayLeft(SPAWNER_WAY_BLOCKS) : 0);
   if (count(...CLIMB) < blocks) await fromMyChests("cobblestone", blocks - count(...CLIMB));
   if (count(...CLIMB) < blocks) await fromMyChests("cobbled_deepslate", blocks - count(...CLIMB));
   if (forBase) {
