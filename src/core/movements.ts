@@ -445,6 +445,14 @@ export function safeMovements(bot: Bot): pf.Movements {
 
   // Doors read as open air to the path search; the door opener does the rest
   class SafeMovements extends pf.Movements {
+    // A drop never lands on or in pointed dripstone (the steps it takes are
+    // looked at; where a drop lands wasn't, and it fell onto the points)
+    getLandingBlock(...args: Parameters<pf.Movements["getLandingBlock"]>): ReturnType<pf.Movements["getLandingBlock"]> {
+      const land = super.getLandingBlock(...args);
+      if (land && (land as unknown as { position?: Vec3 }).position && onAPoint(land as unknown as { position: Vec3 }) > 0) return null as unknown as ReturnType<pf.Movements["getLandingBlock"]>;
+      return land;
+    }
+
     getBlock(...args: Parameters<pf.Movements["getBlock"]>): ReturnType<pf.Movements["getBlock"]> {
       const block = super.getBlock(...args);
       if (block && doorIds.has(block.type) && !solidDoors.has(posKey(block.position))) {
