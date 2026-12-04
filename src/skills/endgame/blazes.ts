@@ -26,6 +26,7 @@ import { getMemory } from "../../managers/persistenceManager";
 import { count, dimensionNow, endgame, noteEndgame } from "./state";
 import { CLIMB, filling, saturation } from "../tripGear";
 import { regenerating } from "../../actions/upkeep";
+import type { P3 } from "./geometry";
 
 // How far round the bottom of its shaft it looks for the spawner (chunks)
 const SPAWNER_ROUND = 5;
@@ -54,6 +55,14 @@ const LEAVE_APPLES = 2;
 // death there) this far
 const PICK_UP = 4;
 const PICK_UP_ARRIVING = 6;
+// Its spot in its covered way this many steps back from the end at least,
+// at most (see trapSpot)
+const TRAP_MIN = 3;
+const TRAP_MAX = 8;
+// No blaze in sight this long: out to the rods lying by the end of its way
+// and in the spawner's room (this far from that end), and back
+const QUIET_MS = 8_000;
+const RODS_ROUND = 10;
 // Its things from a death this near the spawner are walked to on the way
 const DROPS_BY_SPAWNER = 16;
 // Torches put on and round the spawner as soon as it gets there: blazes come
@@ -214,6 +223,32 @@ async function lightUp(spawner: Vec3): Promise<number> {
 }
 
 /** Rods lying close by. */
+/**
+ * Where it waits for blazes: a few steps back along its covered way from its
+ * end, the first round its last turn, out of sight of the spawner's room.
+ * At the open end three of them could fire at it at once and their rods fell
+ * by the spawner; in its way they come in to it one at a time, close, for its
+ * sword, and drop their rods where it stands.
+ */
+function trapSpot(spawner: Vec3): P3 | null {
+  const path = (endgame().spawnerWay?.path ?? []) as P3[];
+  if (path.length === 0) return null;
+  const end = path.length - 1;
+  const room = spawner.offset(0.5, 0.5, 0.5);
+  for (let k = end - TRAP_MIN; k >= Math.max(0, end - TRAP_MAX); k--) {
+    const p = path[k]!;
+    const eyes = new Vec3(p.x + 0.5, p.y + 1.62, p.z + 0.5);
+    if (!canSeePoint(bot.world as unknown as SightWorld, eyes, room, eyes.distanceTo(room) + 1)) return p;
+  }
+  return path[Math.max(0, end - TRAP_MIN)]!;
+}
+
+/** Blaze rods lying within `range` of `at`, nearest it first. */
+const rodsLying = (at: Vec3, range: number): Entity[] =>
+  Object.values(bot.entities)
+    .filter((e) => e.name === "item" && e.position.distanceTo(at) <= range && (e.getDroppedItem?.()?.name ?? "") === "blaze_rod")
+    .sort((a, b) => a.position.distanceTo(at) - b.position.distanceTo(at));
+
 const rodsNear = (): boolean =>
   Object.values(bot.entities).some((e) => e.name === "item" && e.position.distanceTo(bot.entity.position) <= PICK_UP && (e.getDroppedItem?.()?.name ?? "") === "blaze_rod");
 /** Anything lying within `range`. */
@@ -345,9 +380,17 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     report(`I've put ${lit} torches on and round the blaze spawner, so no swarm comes from it.`);
   }
   await walledIn(spawner);
-  await toPost();
+  // Then back round its last turn, to wait for them in its way
+  const trap = trapSpot(spawner) ?? wayEnd ?? null;
+  const toTrap = async (): Promise<void> => {
+    if (trap) await goTo(new pf.goals.GoalBlock(trap.x, trap.y, trap.z));
+    else await toPost();
+  };
+  await toTrap();
+  if (trap) console.log(`Blazes: waiting for them in my covered way at ${trap.x}, ${trap.y}, ${trap.z}.`);
   await fillUp();
   let lastSwing = 0;
+  let blazeSeenAt = Date.now();
   while (!isCommandCancelled() && dimensionNow() === "the_nether" && rodsOwned() < goal) {
     const why = turnBack();
     if (why) {
@@ -364,6 +407,7 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
       break;
     }
     const blaze = blazeWithin(SHOOT_RANGE);
+    if (blaze) blazeSeenAt = Date.now();
     // Out of its sword's reach (flown off): the bow
     if (blaze && blaze.position.distanceTo(bot.entity.position) > REACH) {
       // (never a bow drawn while one is about to fire: the shield goes its way)
@@ -388,8 +432,22 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     guardFrom();
     if (rodsNear()) {
       await pickupNearbyItems(bot, PICK_UP);
-      await toPost();
+      await toTrap();
       chatter(`${count("blaze_rod")} blaze rods so far.`, "blazes");
+      continue;
+    }
+    // Quiet a while: out to the rods by the end of its way and back
+    const end = wayEnd ? new Vec3(wayEnd.x, wayEnd.y, wayEnd.z) : null;
+    if (end && Date.now() - blazeSeenAt > QUIET_MS && rodsLying(end, RODS_ROUND).length > 0) {
+      const had = count("blaze_rod");
+      for (const rod of rodsLying(end, RODS_ROUND)) {
+        if (isCommandCancelled() || blazeWithin(SHOOT_RANGE)) break;
+        await goTo(new pf.goals.GoalNear(rod.position.x, rod.position.y, rod.position.z, 1), { timeoutMs: 8_000 });
+        await pickupNearbyItems(bot, PICK_UP);
+      }
+      await toTrap();
+      if (count("blaze_rod") > had) chatter(`${count("blaze_rod")} blaze rods so far.`, "blazes");
+      blazeSeenAt = Date.now();
       continue;
     }
     await sleep(250);
