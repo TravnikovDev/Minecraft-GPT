@@ -478,22 +478,23 @@ export async function chooseChest(
   return spot ? bot.blockAt(spot) : null;
 }
 
-/**
- * A chest it knows looked into: walked to, opened and closed, so what's in
- * it now is what it remembers; one that's gone is forgotten. True when it
- * looked in.
- */
-export async function lookInto(c: KnownChest): Promise<boolean> {
-  const block = await stillThere(c, true);
-  if (!block || isCommandCancelled()) return false;
+/** The chest or barrel at `p` looked into, walked to first (one it placed and never opened, too): what's in it is remembered. True when it looked in. */
+export async function lookIntoAt(p: Vec3): Promise<boolean> {
+  if (!bot.blockAt(p)) await goToKnown(p);
+  const block = bot.blockAt(p);
+  if (!block || !STORAGE_BLOCKS.has(block.name) || isCommandCancelled()) return false;
+  return openAndClose(block);
+}
+
+const openAndClose = async (block: Block): Promise<boolean> => {
   try {
     await withChest(block, async () => undefined);
     return true;
   } catch (error) {
-    console.log(`Storage: couldn't look into the chest at ${at(c)}: ${explain(error)}.`);
+    console.log(`Storage: couldn't look into the ${block.name} at ${at(block.position)}: ${explain(error)}.`);
     return false;
   }
-}
+};
 
 /**
  * True when `a` and `b` are the same chest: the same block, or side by side
