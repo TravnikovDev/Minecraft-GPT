@@ -451,6 +451,7 @@ export async function smeltHere(inputs: string[]): Promise<number> {
  * waits and every furnace is busy with something else.
  */
 export async function smeltIn(input: string, n: number, need: number, fallback: (oven: Block) => Promise<number>): Promise<ActionResult<number>> {
+  if (neverSmelts(input)) return fail("missing_items", `${input.replace(/_/g, " ")} never smelts`);
   const oven = ovensNear(["furnace"])[0] ?? (await placeOven(["furnace"]));
   if (!oven || !pickFuel(1, input)) return fail("missing_items", "no furnace or no fuel");
   await coalFor(n);

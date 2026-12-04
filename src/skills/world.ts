@@ -204,7 +204,8 @@ export const SOURCES: Source[] = [
       const before = carried(out);
       if (input === "logs") {
         // The log type it has most of; a log of it made into planks for fuel
-        const logs = bot.inventory.items().filter((i) => catalog().isLog(i.name)).sort((a, b) => b.count - a.count);
+        // (only logs that burn into charcoal: never bamboo blocks or the Nether's stems)
+        const logs = bot.inventory.items().filter((i) => catalog().makesCharcoal(i.name)).sort((a, b) => b.count - a.count);
         if (!logs[0]) return fail("missing_items", "no logs to make charcoal");
         input = logs[0].name;
         const planks = catalog().planksFor(input);
@@ -259,7 +260,7 @@ function fuelSmelts(input: string): number {
 
 /** Fuel it carries other than `input` itself: coal, charcoal, planks, or a different log. */
 function hasFuel(input: string): boolean {
-  return bot.inventory.items().some((i) => i.name !== input && (/^(coal|charcoal)$/.test(i.name) || catalog().isPlanks(i.name) || (input !== "logs" && catalog().isLog(i.name))));
+  return bot.inventory.items().some((i) => i.name !== input && (/^(coal|charcoal)$/.test(i.name) || ((catalog().isPlanks(i.name) || (input !== "logs" && catalog().isLog(i.name))) && catalog().burns(i.name))));
 }
 
 /** acquire() in the live game. */
