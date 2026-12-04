@@ -452,7 +452,13 @@ export function safeMovements(bot: Bot): pf.Movements {
     // looked at; where a drop lands wasn't, and it fell onto the points)
     getLandingBlock(...args: Parameters<pf.Movements["getLandingBlock"]>): ReturnType<pf.Movements["getLandingBlock"]> {
       const land = super.getLandingBlock(...args);
-      if (land && (land as unknown as { position?: Vec3 }).position && onAPoint(land as unknown as { position: Vec3 }) > 0) return null as unknown as ReturnType<pf.Movements["getLandingBlock"]>;
+      const none = null as unknown as ReturnType<pf.Movements["getLandingBlock"]>;
+      const at = (land as unknown as { position?: Vec3; liquid?: boolean } | null)?.position;
+      if (land && at && onAPoint(land as unknown as { position: Vec3 }) > 0) return none;
+      // Into water no further than onto land, digging straight down too (and
+      // never into a whirlpool: whirlpool, below)
+      const from = args[0] as unknown as { y: number };
+      if (land && at && (land as unknown as { liquid?: boolean }).liquid && (from.y - at.y > this.maxDropDown || whirlpool({ position: at }) > 0)) return none;
       return land;
     }
 
@@ -542,6 +548,10 @@ export function safeMovements(bot: Bot): pf.Movements {
   const bamboo = bot.registry.blocksByName["bamboo"]?.id;
   if (bamboo !== undefined) moves.fences.add(bamboo);
   moves.canDig = true; // natural terrain only (see above)
+  // Into water no deeper a drop than onto land: a walk dropped 23 blocks
+  // into water with a whirlpool under it, and following its owner it
+  // dropped 31 blocks at a pool, drifted past it as it fell and hit the ground
+  moves.infiniteLiquidDropdownDistance = false;
   // Never through a sweet berry bush (they hurt: 7 health on one walk, then
   // a zombie finished it, fresh-world test); walking right next to one is
   // fine (owner: avoid them, but only by the one block)
