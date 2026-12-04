@@ -30,6 +30,7 @@ import { shelter } from "./capabilities";
 
 type XZ = { x: number; z: number };
 type P3 = { x: number; y: number; z: number };
+/** A road. `redone`: worked out with drops kept off (or done again for one), so it stays as it is. */
 export type Segment = { cells: [number, number][]; width: number; done: number; posts?: number; redo?: boolean; redone?: boolean };
 
 // How far round its home roads go (as its bridges)
@@ -329,13 +330,13 @@ async function planNext(goOn: () => boolean): Promise<Segment | null> {
     if (!to) return null;
     const path = wayOver(ground, first.at, (p) => Math.abs(p.x - to.at.x) <= 1 && Math.abs(p.z - to.at.z) <= 1, to.at);
     if (!path) return noWay(to, tried, gameDay());
-    return { cells: path.map((p) => [p.x, p.z]), width: first.main && to.main ? MAIN : SIDE, done: 0 };
+    return { cells: path.map((p) => [p.x, p.z]), width: first.main && to.main ? MAIN : SIDE, done: 0, redone: true };
   }
   const next = [...open].sort((a, b) => byNetwork(a) - byNetwork(b))[0]!;
   const nearest = [...cells].map((k) => k.split(",").map(Number) as [number, number]).sort((a, b) => Math.abs(a[0] - next.at.x) + Math.abs(a[1] - next.at.z) - (Math.abs(b[0] - next.at.x) + Math.abs(b[1] - next.at.z)))[0]!;
   const path = wayOver(ground, next.at, (p) => cells.has(key(p)), { x: nearest[0], z: nearest[1] });
   if (!path) return noWay(next, tried, gameDay());
-  return { cells: path.map((p) => [p.x, p.z]), width: next.main ? MAIN : SIDE, done: 0 };
+  return { cells: path.map((p) => [p.x, p.z]), width: next.main ? MAIN : SIDE, done: 0, redone: true };
 }
 
 async function noWay(e: Entrance, tried: Record<string, number>, day: number): Promise<null> {
@@ -354,10 +355,12 @@ async function markByADrop(goOn: () => boolean): Promise<void> {
   const home = shelter();
   const ground = home ? await groundRound({ x: home.x, y: home.y, z: home.z }, goOn) : null;
   if (!ground) return;
-  // (one done again already stays: never the same road over and over)
+  // (only a road from before drops were kept off: one worked out since, or
+  // done again already, stays, never the same road over and over)
   const i = all.findIndex((s, k) => k > 0 && !s.redone && s.cells.slice(ENDS, Math.min(s.done, s.cells.length - ENDS)).some(([x, z]) => ground.byADrop(x, z)));
   if (i < 0) return;
-  console.log(`Roads: the road from ${all[i]!.cells[0]!.join(", ")} runs beside a drop; doing it again.`);
+  const at = all[i]!.cells.slice(ENDS, Math.min(all[i]!.done, all[i]!.cells.length - ENDS)).find(([x, z]) => ground.byADrop(x, z))!;
+  console.log(`Roads: the road from ${all[i]!.cells[0]!.join(", ")} runs beside a drop (at ${at.join(", ")}, its ground at ${ground.top(at[0], at[1])}); doing it again.`);
   all[i] = { ...all[i]!, redo: true };
   await saveRoads(all);
 }
