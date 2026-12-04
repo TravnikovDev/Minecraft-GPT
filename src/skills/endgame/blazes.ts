@@ -260,8 +260,13 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
   if (lying && !(known && new Vec3(known.x, known.y, known.z).distanceTo(new Vec3(lying.x, lying.y, lying.z)) <= DROPS_BY_SPAWNER)) {
     const at = new Vec3(lying.x, lying.y, lying.z);
     report(`Going for my things where I died, at ${at.floored()}, first.`);
-    // (from its tunnel beside it: its walks there keep to its own ways)
-    const went = await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 3));
+    // On the fortress side: down its tunnel and its ladder first (its walks
+    // there keep to its own ways, and a walk can't plan down its ladder)
+    const { onFortressSide } = await import("./netherTrip");
+    const { downToTheFortress } = await import("./netherTunnels");
+    const down = !onFortressSide(at) || (await downToTheFortress());
+    // (from its tunnel or the bridge beside it)
+    const went = down ? await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 3)) : fail("unreachable", "I couldn't get down my way to the fortress");
     if (isCommandCancelled()) return false;
     const { pickupNearbyItems } = await import("../../actions/pickup");
     await pickupNearbyItems(bot, PICK_UP_ARRIVING);
