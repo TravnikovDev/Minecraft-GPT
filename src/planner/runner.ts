@@ -18,6 +18,7 @@ import { failureKey, goesOn, isWait, noteDone, noteFailure, noteProgress, waitsF
 import { goalNamed, policy, worksInTheMine } from "./goals";
 import { PLAN_PREFIX, stepAllowedNow } from "./names";
 import { currentPlan, currentPlanId, markDoneIfNext, markStep, stepStatusAfter } from "./plan";
+import { NETHER_TRIPS, NETHER_TRIP_MAX_MS } from "../skills/endgame/milestones";
 
 // A give-up by the stuck watcher this recent is this step's
 const GIVE_UP_FRESH_MS = 30_000;
@@ -55,7 +56,7 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
   return {
     name: `${PLAN_PREFIX}${what}`,
     bucket: Bucket.Self,
-    maxMs: STEP_MAX_MS,
+    maxMs: step.goal === "reachMilestone" && NETHER_TRIPS.has(String(step.args["milestone"])) ? NETHER_TRIP_MAX_MS : STEP_MAX_MS,
     run: async () => {
       if (currentPlanId() !== planId) return; // replaced while it waited
       const allowed = policy(step.goal, step.args);

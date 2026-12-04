@@ -16,6 +16,7 @@ import { catalog } from "../../core/catalog";
 import { isCommandCancelled } from "../../core/commandContext";
 import { setNetherDig, setStepRule } from "../../core/movements";
 import { isAnyReflexActive } from "../../core/reflexes";
+import { shieldInHand } from "../../core/plugins";
 import { netherPassageCells, spawnerWayLeft, upFromTheFortress } from "./netherTunnels";
 import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory } from "../../core/primitives";
@@ -50,6 +51,8 @@ const POST_BLOCKS = 64;
 const TORCHES = 16;
 // (blazes are few by a lit spawner: a craft makes 4, so 32)
 const ARROWS = 32;
+// Shields for a fight with blazes: the one in its hand and a spare
+const SHIELDS = 2;
 const PICKAXES = 2;
 const CHESTS = 2;
 const DOORS = 8;
@@ -317,6 +320,7 @@ function timeToGoBack(since: number, trip: TripFor = {}): string | null {
   // (what it digs there comes home with it, for building)
   if (bagNearlyFull()) return "my bag is full";
   if (food === 0) return "I'm out of food";
+  if (trip.blazes && !shieldInHand() && count("shield") === 0) return "my shield broke";
   if (trip.blazes && count(...GOLDEN) > 0) {
     if (bot.health <= BLAZE_BACK_HEALTH && count("golden_apple", "enchanted_golden_apple") === 0) return "I'm hurt and out of golden apples";
     return null;
@@ -442,9 +446,16 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   for (const kind of ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_salmon", "cooked_chicken", "bread", "baked_potato"]) if (meals() < FOOD && !isCommandCancelled()) await fromMyChests(kind, FOOD - meals());
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (count("flint_and_steel") === 0) return fail("missing_items", "I have no flint and steel to light my way home again");
+  // For blazes a spare shield (its fireballs wore through the one it had,
+  // and it fought on with none): from its chests, else made
+  if (trip.blazes && !isCommandCancelled()) {
+    const shields = (): number => count("shield") + (shieldInHand() ? 1 : 0);
+    if (shields() < SHIELDS) await fromMyChests("shield", SHIELDS - shields());
+    if (shields() < SHIELDS && !isCommandCancelled()) await acquire("shield", count("shield") + SHIELDS - shields(), liveWorld);
+  }
   if (meals() < FOOD / 2) return fail("missing_items", "I have too little food for the Nether");
   const c = catalog();
-  const keep = new Map<string, number>([["flint_and_steel", 1], ["shield", 1], ["bow", 1], ["arrow", ARROWS]]);
+  const keep = new Map<string, number>([["flint_and_steel", 1], ["shield", trip.blazes ? SHIELDS : 1], ["bow", 1], ["arrow", ARROWS]]);
   for (const pick of bot.inventory.items().filter((i) => c.toolKind(i.name) === "pickaxe" && c.toolTier(i.name) < c.toolTier("diamond_pickaxe")).sort((a, b) => c.toolTier(b.name) - c.toolTier(a.name)).slice(0, PICKAXES)) keep.set(pick.name, (keep.get(pick.name) ?? 0) + 1);
   keep.set("iron_sword", 1);
   if (trip.blazes) for (const it of ["diamond_sword", ...GOLDEN, "arrow"]) if (count(it) > 0) keep.set(it, count(it));
