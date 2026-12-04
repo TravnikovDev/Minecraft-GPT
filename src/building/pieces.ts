@@ -39,7 +39,7 @@ export const key = (p: P3): string => `${p.x},${p.y},${p.z}`;
 // Full blocks it can make or dig, in any biome (none that falls, or needs
 // more than being put down)
 const CUBE =
-  /^([a-z_]+_planks|bamboo_mosaic|(?!.*glazed)([a-z]+_)*terracotta|(cut_|smooth_|chiseled_)?red_sandstone|mossy_(cobblestone|stone_bricks)|moss_block|mud|packed_mud|mud_bricks|snow_block|copper_block|cut_copper|lapis_block|coal_block|[a-z_]+_stained_glass|cobblestone|cobbled_deepslate|stone|smooth_stone|(chiseled_)?stone_bricks|(polished_)?(andesite|diorite|granite)|tuff|calcite|smooth_basalt|amethyst_block|dirt|polished_deepslate|deepslate_(bricks|tiles)|chiseled_deepslate|bricks|glass|(cut_|smooth_|chiseled_)?sandstone|[a-z_]+_wool)$/;
+  /^([a-z_]+_planks|bamboo_mosaic|(?!.*glazed)([a-z]+_)*terracotta|(cut_|smooth_|chiseled_)?red_sandstone|mossy_(cobblestone|stone_bricks)|moss_block|mud|packed_mud|mud_bricks|snow_block|copper_block|cut_copper|lapis_block|coal_block|[a-z_]+_stained_glass|cobblestone|cobbled_deepslate|stone|smooth_stone|(chiseled_)?stone_bricks|(polished_)?(andesite|diorite|granite)|tuff|calcite|smooth_basalt|amethyst_block|dirt|polished_deepslate|deepslate_(bricks|tiles)|chiseled_deepslate|bricks|glass|(cut_|smooth_|chiseled_)?sandstone|[a-z_]+_wool|bookshelf)$/;
 const WOOD = "(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|bamboo)";
 const KINDS: Array<[RegExp, Kind]> = [
   [new RegExp(`^(${WOOD}_log|bamboo_block|hay_block|bone_block)$`), "pillar"],
@@ -55,9 +55,10 @@ const KINDS: Array<[RegExp, Kind]> = [
   [/^[a-z_]+_bed$/, "bed"],
   [/^chest$/, "chest"],
   [/^barrel$/, "barrel"],
-  [/^furnace$/, "furnace"],
-  // (clicked, they open or take something too)
-  [/^(crafting_table|smithing_table|cauldron|composter)$/, "table"],
+  // (a front, faced like a furnace)
+  [/^(furnace|smoker|blast_furnace|lectern|loom|stonecutter)$/, "furnace"],
+  // (clicked, they open or take something too; no front to face)
+  [/^(crafting_table|smithing_table|cauldron|composter|cartography_table|fletching_table|brewing_stand|enchanting_table|anvil)$/, "table"],
   [/^torch$/, "torch"],
   [/^wall_torch$/, "wall_torch"],
   [/^lantern$/, "lantern"],

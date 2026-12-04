@@ -59,7 +59,7 @@ ITS LOOK comes from its kind first: the request says what such a building looks 
 
 BUILT AS PEOPLE BUILT. Take your ideas from the houses people built by hand in times past, out of what they had round them, and make one of your own that belongs to this place:
 - A small house of one floor is mostly wood, with some stone; or, where the land gives it, sandstone, terracotta or whatever else the place is made of, instead of the wood.
-- A bigger one, with more floors, stands on a strong ground floor that keeps creepers out: its walls, floor and corners mostly of blocks as hard as stone (stone, cobblestone and deepslate in any of their forms, bricks, copper blocks), not of wood, sandstone, terracotta, wool or glass, and its windows small. The floors above it, its roof and its details are yours to be creative with: anything from round there that suits the biome.
+- A bigger one, with more floors, stands on a strong base that keeps creepers out: its floor and the lowest 2 layers of its walls and corners of blocks as hard as stone (stone, cobblestone and deepslate in any of their forms, bricks, copper blocks), not of wood, sandstone, terracotta, wool or glass. Only those 2 layers: above them its walls, the floors over it, its roof and its details are yours to be creative with, anything from round there that suits the biome and its kind.
 
 MOSTLY WHAT'S IN STOCK. The bot's chests come first: most of the building is made of what it has. What it can gather round there is for the local touch, the details and what the stock lacks.
 
@@ -95,7 +95,7 @@ export const FURNISHER = `You're a master Minecraft interior designer. A buildin
 You get the building's 3D matrix, its key and its rooms with their uses. Find its doors, windows, steps and ceilings first, floor by floor, then furnish each room for its use. Then draw what you put in on a matrix of exactly the same size, lined up cell for cell with the building's. Only cells that are '.' in the building can be used; what's drawn on one of its blocks is left out. The building itself isn't changed.
 
 What it needs:
-- A home: a bed, a crafting table and two furnaces, each easy to get to; in the main bedroom a double bed: two beds side by side, the same facing. A building to work in: what its job takes (a smelting house a row of furnaces with chests for fuel, ore and what comes out; a workshop crafting tables and a smithing table; a farm building chests and barrels for crops and seeds, and composters; a storehouse rows of double chests and barrels), and a crafting table. The castle: an armoury with armour stands, and storerooms full of chests for its valuables.
+- What its kind takes: the request says what goes in it, and that's what shows what it's for (a field shed's hay and composters, a smithy's anvil, a library's bookshelves). A home: a bed, a crafting table and two furnaces, each easy to get to; in the main bedroom a double bed: two beds side by side, the same facing. Any other building has no bed at all.
 - Lots of storage, neatly along the walls: the bot keeps everything it gathers. A big building (12 by 12 or more) has at least four double chests and four barrels, a smaller one about half of that. Two chests side by side with the same facing make a double chest; never three in a row.
 - The ways stay clear, 2 high: doors and doorways with the 2 cells on both sides of them, the steps with the cells over them and at both their ends (the upper end is on the next floor, where one comes off the last step), and on each floor a way at least 1 wide that joins them all with the bed, the storage and the furnaces. Where there's no room for both, leave the furniture out. Nothing is ever put on the steps, over them or in the opening above them: it's left out. At the end, walk through your drawing from the front door to every room and floor, and move whatever is in the way.
 - It's lit well enough that no mobs appear: every room, and any roof one can stand on.
@@ -116,7 +116,7 @@ ${DRAWN}
 - Plants outside go in layer 1, on the ground where the building's layer 0 is '.', or on a block you put there. Flowers and bamboo grow on dirt or grass, bamboo on sand as well. A cactus stands on sand, so only where the ground is sand already, with nothing beside it.
 - It goes in layer by layer, from the bottom up.
 
-You can use, as block ids: chest, barrel, furnace, crafting_table, smithing_table, cauldron, composter, beds (white_bed...), armor_stand, painting, lantern, torch, wall_torch, carpets, wool, flower_pot and potted_<plant>, any small flower, bamboo, cactus, dirt, ladder; fences, fence gates and trapdoors; glass and panes; the full blocks you're given the names of, and their stairs, slabs and walls. Stay within what's left in stock, what can be gathered near by, and what those make. ${MADE} 8 planks make a chest; 6 planks and 2 wooden slabs a barrel; 4 planks a crafting table; 8 cobblestone a furnace; 4 planks and 2 iron_ingot a smithing_table; 7 iron_ingot a cauldron; 7 wooden slabs a composter; 8 sticks and 1 wool a painting; 6 sticks and 1 smooth_stone_slab an armor_stand; 1 torch and 8 iron nuggets (an ingot is 9) a lantern; 1 coal and 1 stick 4 torches; 3 bricks a pot; 2 wool 3 carpets.`;
+You can use, as block ids: chest, barrel, furnace, smoker, blast_furnace, crafting_table, smithing_table, cartography_table, fletching_table, stonecutter, loom, lectern, anvil, brewing_stand, enchanting_table, bookshelf, hay_block, cauldron, composter, beds (white_bed..., homes only), armor_stand, painting, lantern, torch, wall_torch, carpets, wool, flower_pot and potted_<plant>, any small flower, bamboo, cactus, dirt, ladder; fences, fence gates and trapdoors; glass and panes; the full blocks you're given the names of, and their stairs, slabs and walls. Stay within what's left in stock, what can be gathered near by, and what those make. ${MADE} 8 planks make a chest; 6 planks and 2 wooden slabs a barrel; 4 planks a crafting table; 8 cobblestone a furnace; 4 planks and 2 iron_ingot a smithing_table; 7 iron_ingot a cauldron; 7 wooden slabs a composter; 8 sticks and 1 wool a painting; 6 sticks and 1 smooth_stone_slab an armor_stand; 1 torch and 8 iron nuggets (an ingot is 9) a lantern; 1 coal and 1 stick 4 torches; 3 bricks a pot; 2 wool 3 carpets.`;
 
 const list = (m: Map<string, number>): string => [...m].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([item, n]) => `${n} ${item}`).join(", ") || "nothing";
 
@@ -190,7 +190,7 @@ export function furnishingText(b: FurnishingBrief, d: Design, livedIn = false): 
   return inOne([
     versionText(b.version),
     `The building: "${d.name}", ${d.width} wide, ${d.depth} deep, ${d.height} layers. ${d.description}`,
-    b.kind ? `It's a ${b.kind.name}: ${b.kind.job}` : "",
+    b.kind ? `It's a ${b.kind.name}: ${b.kind.job} It looks like this: ${b.kind.look}\nWhat goes in it: ${b.kind.inside}` : "",
     d.rooms && d.rooms.length > 0 ? `Its rooms:\n${d.rooms.map((r) => `- ${r.name} (floor at layer ${r.floor}, ${r.where}): ${r.use}`).join("\n")}` : "",
     livedIn ? LIVED_IN : "",
     `Its key:\n${key.join("\n")}`,
