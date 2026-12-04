@@ -16,6 +16,7 @@ import type { Block } from "prismarine-block";
 import { bot } from "../core/body";
 import { byOwnPassage, diggingOnly, inOwnPassage, isNatural, protectCells, setNoDig, setOwnPassages, setStepRule, whileGathering } from "../core/movements";
 import { isAnyReflexActive } from "../core/reflexes";
+import { holdingOn } from "../core/arbiter";
 import { goTo, withinReach } from "../core/primitives";
 import { breathe } from "../core/chunks";
 import { plannedInMine, setKeptOpen } from "../core/keptOpen";
@@ -2147,7 +2148,7 @@ export const SMALL_POCKET = 100;
  * as big. Openings into one pocket share its size. Pure over `nameAt`.
  */
 export function openingsToPlug(holes: Pos[], own: Set<string>, nameAt: (p: Pos) => string | null, limit = SMALL_POCKET): Pos[] {
-  return airPockets(holes, own, nameAt, limit).filter((p) => p.big).flatMap((p) => p.holes);
+  return toPlug(airPockets(holes, own, nameAt, limit), own, nameAt);
 }
 
 /** An air pocket behind cave openings: its openings, its air cells (all of them when small) and whether it's big. */
@@ -2195,6 +2196,43 @@ export function airPockets(holes: Pos[], own: Set<string>, nameAt: (p: Pos) => s
   return out;
 }
 
+// A fall this far from where it stands hurts, and the pathfinder walks
+// along its tunnels by what it knows of them: an opening that drops this far
+// is closed off however small the pocket behind it is
+export const DROP_DEPTH = 3;
+
+/**
+ * The openings one could fall through: beside or under one of its own cells
+ * (`own`), with open air under them down DROP_DEPTH blocks or more from where
+ * it would stand (or down to what it doesn't know). Water at the bottom
+ * breaks a fall. Pure over `nameAt`.
+ */
+export function dropOpenings(holes: Pos[], own: Set<string>, nameAt: (p: Pos) => string | null): Pos[] {
+  const key = (p: Pos): string => `(${p.x}, ${p.y}, ${p.z})`;
+  const air = (p: Pos): boolean | null => {
+    const n = nameAt(p);
+    return n === null ? null : /^(air|cave_air)$/.test(n) || /torch/.test(n);
+  };
+  return holes.filter((h) => {
+    const over = own.has(key({ x: h.x, y: h.y + 1, z: h.z }));
+    const beside = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => own.has(key({ x: h.x + dx!, y: h.y, z: h.z + dz! })));
+    if (!over && !beside) return false;
+    const stand = over ? h.y + 1 : h.y;
+    // Open from the opening down to DROP_DEPTH under where it stands: it'd fall that far
+    for (let y = h.y; y >= stand - DROP_DEPTH; y--) {
+      const open = air({ x: h.x, y, z: h.z });
+      if (open === null) return true;
+      if (!open) return false;
+    }
+    return true;
+  });
+}
+
+/** The openings of these pockets to plug: all of a big one's, and those of a small one one could fall through. */
+function toPlug(pockets: AirPocket[], own: Set<string>, nameAt: (p: Pos) => string | null): Pos[] {
+  return pockets.flatMap((p) => (p.big ? p.holes : dropOpenings(p.holes, own, nameAt)));
+}
+
 // Small pockets it left open lately, and the holes of the ore it just mined:
 // the ore in their walls is mined next
 let pocketsLeft: Pos[] = [];
@@ -2202,14 +2240,17 @@ let pocketsLeft: Pos[] = [];
 /** The openings to plug, live: small pockets left open (logged). */
 function bigCaveOpenings(holes: Pos[], own: Set<string>): Pos[] {
   if (holes.length === 0) return holes;
-  const pockets = airPockets(holes, own, (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null);
+  const nameAt = (p: Pos): string | null => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null;
+  const pockets = airPockets(holes, own, nameAt);
+  const plug = toPlug(pockets, own, nameAt);
   const small = pockets.filter((p) => !p.big);
   if (small.length > 0) {
-    console.log(`Mine: ${small.reduce((n, p) => n + p.holes.length, 0)} opening(s) into a small air pocket (under ${SMALL_POCKET} blocks) left open.`);
+    const left = small.reduce((n, p) => n + p.holes.length, 0) - toPlug(small, own, nameAt).length;
+    if (left > 0) console.log(`Mine: ${left} opening(s) into a small air pocket (under ${SMALL_POCKET} blocks) left open.`);
     // Its ore is mined next (owner: "if there is the ore, mine it")
     pocketsLeft.push(...small.flatMap((p) => p.cells));
   }
-  return [...new Map(pockets.filter((p) => p.big).flatMap((p) => p.holes).map((h) => [`${h.x},${h.y},${h.z}`, h])).values()];
+  return [...new Map(plug.map((h) => [`${h.x},${h.y},${h.z}`, h])).values()];
 }
 
 // Ore in pockets it found no way to (until it's restarted)
@@ -2319,8 +2360,24 @@ export async function sealTunnelCaves(only?: (c: Vec3) => boolean): Promise<numb
   const rec = mineRecord();
   if (!rec || !bot.entity) return 0;
   const own = ownCells(rec);
-  const cells = tunnelCells(rec).filter((c) => (only ? only(c) : bot.entity.position.distanceTo(c) <= LOOK_AFTER_RANGE));
+  const all = tunnelCells(rec);
+  const inRange = (c: Vec3): boolean => (only ? only(c) : bot.entity.position.distanceTo(c) <= LOOK_AFTER_RANGE);
+  let cells = all.filter(inRange);
   const holes = bigCaveOpenings(notKept(caveOpenings(cells, own, openAir)), own);
+  if (!only) {
+    // Openings one could fall through anywhere in its mine, its stairs too:
+    // its walks go all over it
+    const far = [...all.filter((c) => !inRange(c)), ...overPaths(rec, (p) => mineStairCells(p.start, p.direction, p.stairs, p.level, p.turns, p.sideFrom).walk)];
+    const nameAt = (p: Pos): string | null => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null;
+    const seen = new Set(holes.map((h) => `${h.x},${h.y},${h.z}`));
+    const drops = dropOpenings(notKept(caveOpenings(far, own, openAir)), own, nameAt).filter((h) => !seen.has(`${h.x},${h.y},${h.z}`));
+    if (drops.length > 0) {
+      console.log(`Mine: ${drops.length} opening(s) one could fall through further along my mine.`);
+      holes.push(...drops);
+      cells = [...cells, ...far];
+    }
+  }
+  noteHolesLeft(holes);
   if (holes.length === 0) return 0;
   if (tooManyOpenings(holes.length, "my tunnels", only ? TOO_MANY_OPENINGS : TOO_MANY_TUNNEL_OPENINGS)) {
     sealIdleUntil = Date.now() + SEAL_RETRY_MS;
@@ -2346,7 +2403,8 @@ function pokeOpensOut(cell: Vec3, across: Vec3): boolean {
   const its = new Set(pokeColumn(cell, across, 0, POKE_LENGTH).map((c) => c.toString()));
   const cells = tunnelCells(rec).filter((c) => its.has(c.toString()));
   const holes = notKept(caveOpenings(cells, own, openAir));
-  return airPockets(holes, own, (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null).some((p) => p.big);
+  const nameAt = (p: Pos): string | null => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null;
+  return toPlug(airPockets(holes, own, nameAt), own, nameAt).length > 0;
 }
 
 /** A pokehole's cells from its `from`th block to its `to`th (0: the sleeve's own column). Pure. */
@@ -2374,6 +2432,10 @@ export async function backTo(cell: Vec3): Promise<ActionResult> {
  * when it's closed.
  */
 async function closePoke(level: number, arm: ArmName, k: number, sd: 1 | -1, cell: Vec3, across: Vec3): Promise<boolean> {
+  return holdingOn(() => closePokeNow(level, arm, k, sd, cell, across));
+}
+
+async function closePokeNow(level: number, arm: ArmName, k: number, sd: 1 | -1, cell: Vec3, across: Vec3): Promise<boolean> {
   const its = new Set(pokeColumn(cell, across, 0, POKE_LENGTH).map((c) => c.toString()));
   for (let go = 0; go < CLOSE_TRIES && !isCommandCancelled() && pokeOpensOut(cell, across); go++) await sealTunnelCaves((c) => its.has(c.toString()));
   if (isCommandCancelled() || !pokeOpensOut(cell, across)) return !isCommandCancelled();
@@ -2562,6 +2624,11 @@ export function plugStands(hole: Pos, columns: Map<string, number>, standable: (
  * goes in one).
  */
 async function plugFromInside(allHoles: Pos[], from0: Vec3[], why: string, own: Set<string>): Promise<number> {
+  noteHolesLeft(allHoles);
+  return holdingOn(() => plugFromInsideNow(allHoles, from0, why, own));
+}
+
+async function plugFromInsideNow(allHoles: Pos[], from0: Vec3[], why: string, own: Set<string>): Promise<number> {
   // The nearest ones; the rest another time
   const from = bot.entity.position;
   const holes = [...allHoles].sort((a, b) => from.distanceTo(new Vec3(a.x, a.y, a.z)) - from.distanceTo(new Vec3(b.x, b.y, b.z))).slice(0, PLUGS_AT_ONCE);
@@ -2889,6 +2956,32 @@ async function oreFromTheOpening(): Promise<number> {
   return got;
 }
 
+// Openings into a big cave or one could fall through that it has found and
+// not closed yet: walks from its tunnels never step into one (the pathfinder
+// goes by what it knows, and a block that fell away under a step it planned
+// dropped it 9 blocks into a cave). Plugged, they're forgotten.
+const holesLeft = new Map<string, Vec3>();
+
+/** Remembers these openings as open until they're plugged (see holesLeft). */
+function noteHolesLeft(holes: Pos[]): void {
+  for (const h of holes) holesLeft.set(`${h.x},${h.y},${h.z}`, new Vec3(h.x, h.y, h.z));
+}
+
+setStepRule("mineHoles", (block) => {
+  if (holesLeft.size === 0) return true;
+  const p = block.position;
+  const k = `${p.x},${p.y},${p.z}`;
+  const h = holesLeft.get(k);
+  if (!h) return true;
+  if (bot.blockAt(h)?.boundingBox === "block") {
+    holesLeft.delete(k);
+    return true;
+  }
+  // Out in the cave already (fallen in): its way back leads through one
+  const feet = bot.entity?.position.floored();
+  return !feet || !ownNow().has(feet.toString());
+});
+
 /** Its own cells now (see ownCells); none without a mine. */
 const ownNow = (): Set<string> => {
   const rec = mineRecord();
@@ -2897,6 +2990,11 @@ const ownNow = (): Set<string> => {
 
 /** Fills a cave's openings with cobblestone (no support for one in `own`, its own cells) and remembers each plug (put back if it's broken). */
 async function plugCave(cells: Pos[], own: Set<string>, why: string): Promise<number> {
+  noteHolesLeft(cells);
+  return holdingOn(() => plugCaveNow(cells, own, why));
+}
+
+async function plugCaveNow(cells: Pos[], own: Set<string>, why: string): Promise<number> {
   let plugged = 0;
   const placed: Pos[] = [];
   for (const p of cells) {

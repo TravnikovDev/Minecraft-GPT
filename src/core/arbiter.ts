@@ -132,6 +132,22 @@ function ordered(): Entry[] {
   return pending.map((e, i) => ({ e, i })).sort((a, b) => a.e.spec.bucket - b.e.spec.bucket || a.i - b.i).map((x) => x.e);
 }
 
+// Work that mustn't be left half done (a cave being closed off: left open,
+// the next walk along its tunnel went in): meanwhile only survival, threats
+// and the owner cut in
+let holding = 0;
+
+/** Runs `fn` with only survival, threats and owner commands cutting in on the task meanwhile. */
+export async function holdingOn<T>(fn: () => Promise<T>): Promise<T> {
+  holding++;
+  try {
+    return await fn();
+  } finally {
+    holding--;
+    if (holding === 0 && pending.length > 0) void schedule();
+  }
+}
+
 /** Whether `next` may cut in on `current`. */
 function cutsIn(next: TaskSpec, current: TaskSpec): boolean {
   return next.bucket < current.bucket || (next.bucket === current.bucket && Boolean(next.interrupts || current.yields));
@@ -160,6 +176,7 @@ async function step(): Promise<void> {
   const startedIn = epoch;
   if (running) {
     if (!cutsIn(next.spec, running.spec)) return;
+    if (holding > 0 && next.spec.bucket > Bucket.Owner) return;
     await cancelRunning(`${next.spec.name} cut in`, true, CLEANUP_MS, { name: next.spec.name, bucket: next.spec.bucket });
     if (epoch !== startedIn) return; // the owner said stop meanwhile
     // The task that cut in goes first (the one it cut off waits at the front
