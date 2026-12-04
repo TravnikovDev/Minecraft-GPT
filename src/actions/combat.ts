@@ -91,6 +91,17 @@ export const isGuardian = (e: { name?: string }): boolean => e.name === "guardia
 /** True for one of a pillager patrol, its captain too: left alone, and only hit back (see patrolReflex). */
 export const isPatrol = (e: Entity): boolean => e.name === "pillager" || isCaptain(e);
 
+// Till when a patrol that kept it from its way is fought like any hostile mob
+let fightPatrolsUntil = 0;
+
+/** Fights pillager patrols for `ms` from now (0: leaves them alone again): one stood in its way and wouldn't go. */
+export function fightPatrols(ms: number): void {
+  fightPatrolsUntil = ms > 0 ? Date.now() + ms : 0;
+}
+
+/** True while it's clearing a patrol out of its way. */
+export const fightingPatrols = (): boolean => Date.now() < fightPatrolsUntil;
+
 // Neutral mobs (and patrols) that hurt the bot lately (id -> until when): those it fights back
 const provoked = new Map<number, number>();
 const PROVOKED_MS = 15_000;
@@ -161,7 +172,7 @@ export function getPriorityTargets(range = 16, { patrols = false } = {}): Entity
       mobCanReachMe(entity) &&
       mayAttackFirst(entity.name ?? "", night, (provoked.get(entity.id) ?? 0) > now, dark) &&
       // A patrol is only hit back
-      (patrols || !isPatrol(entity) || (provoked.get(entity.id) ?? 0) > now)
+      (patrols || fightingPatrols() || !isPatrol(entity) || (provoked.get(entity.id) ?? 0) > now)
   );
 
   // Sort by threat level (high to low) and then by distance (close to far)
