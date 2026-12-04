@@ -7,7 +7,7 @@
 import { bot, onConnectionEnd } from "../core/body";
 import { Vec3 } from "vec3";
 import { lookToward, setControl } from "../core/primitives";
-import { avoidStep } from "../core/movements";
+import { avoidStep, pullsDown } from "../core/movements";
 import { pathing, takeOverBody } from "../core/plugins";
 import { asReflex, isAnyReflexActive, setReflexActive } from "../core/reflexes";
 import { isLavaReflexActive } from "./lavaReflex";
@@ -136,6 +136,43 @@ function waterCellAt(x: number, y: number, z: number): WaterCell {
   const level = b.name === "water" ? Number(props.level ?? 0) : 0;
   const hot = b.name === "lava" || b.name === "fire" || b.name === "magma_block";
   return { water, open: !water && !hot && b.boundingBox === "empty", level, solid: b.boundingBox === "block" && b.name !== "magma_block" };
+}
+
+/**
+ * True when a bubble column that pulls down holds it (its feet in one, or in
+ * water on magma): swimming up does nothing there, and on the magma at its
+ * bottom it burns. It swims out sideways instead, else breaks the magma.
+ */
+function inWhirlpool(): boolean {
+  const feet = bot.entity.position.floored();
+  for (const dy of [0, 1]) {
+    const b = bot.blockAt(feet.offset(0, dy, 0));
+    if (b?.name === "bubble_column" && pullsDown(b.getProperties())) return true;
+  }
+  const under = bot.blockAt(feet.offset(0, -1, 0));
+  return under?.name === "magma_block" && isWaterAt(0.2);
+}
+
+/** The air search's view, with columns that pull down as walls (the way out is sideways). */
+function outOfWhirlpool(x: number, y: number, z: number): WaterCell {
+  const b = bot.blockAt(new Vec3(x, y, z));
+  if (b?.name === "bubble_column" && pullsDown(b.getProperties())) return { water: false, open: false, level: 0, solid: true };
+  return waterCellAt(x, y, z);
+}
+
+let breakingMagma = false;
+/** The magma under it broken: its column stops pulling, and it stops burning. */
+async function breakMagma(feet: Vec3): Promise<void> {
+  const cell = feet.offset(0, -1, 0);
+  if (breakingMagma || bot.blockAt(cell)?.name !== "magma_block") return;
+  breakingMagma = true;
+  try {
+    const { breakBlock } = await import("../core/primitives");
+    const broken = await asReflex("drowning", () => breakBlock(cell, { allowWithoutHarvest: true, intoLiquid: true }));
+    console.log(broken.ok ? `Drowning reflex: broke the magma under me at ${cell}; the water stops pulling me down.` : `Drowning reflex: couldn't break the magma under me (${broken.detail}).`);
+  } finally {
+    breakingMagma = false;
+  }
 }
 
 /** The drop check at the spot 0.8 ahead of where it faces. */
@@ -295,10 +332,12 @@ function tick(): void {
   else if (floating) setControl("jump", false);
   floating = shouldFloat;
 
+  const whirlpool = inWhirlpool();
   if (!active) {
-    if (!underwater || (air > LOW_AIR && !longUnderwater)) return;
+    if (!whirlpool && (!underwater || (air > LOW_AIR && !longUnderwater))) return;
     floating = false;
     active = true;
+    if (whirlpool) console.log(`Drowning reflex: a bubble column is pulling me down at ${bot.entity.position.floored()}; out of it sideways.`);
     const at = (dy: number): string => bot.blockAt(bot.entity.position.offset(0, dy, 0))?.name ?? "?";
     console.log(
       `Drowning reflex: underwater with ${Math.round(air / 15)}/20 air, swimming up ` +
@@ -315,7 +354,7 @@ function tick(): void {
     takeOverBody(); // take over movement from whatever task is running
   }
 
-  if (!underwater && air >= SAFE_AIR) {
+  if (!whirlpool && !underwater && air >= SAFE_AIR) {
     finish();
     return;
   }
@@ -323,7 +362,9 @@ function tick(): void {
   // the side and pushing forward takes it out from under a ceiling. With no
   // way found, up and forward as before (never off a drop)
   const feet = bot.entity.position.floored();
-  const path = wayToAir({ x: feet.x, y: feet.y, z: feet.z }, waterCellAt);
+  const path = wayToAir({ x: feet.x, y: feet.y, z: feet.z }, whirlpool ? outOfWhirlpool : waterCellAt);
+  // Walled in at a whirlpool's bottom: the magma that makes it goes
+  if (whirlpool && !path) void breakMagma(feet);
   const aside = path?.find((c) => c.x !== feet.x || c.z !== feet.z);
   const next = path?.[1];
   if (aside) {

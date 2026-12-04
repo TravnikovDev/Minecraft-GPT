@@ -304,6 +304,9 @@ export function liquidBehind(p: { x: number; y: number; z: number }, look: (x: n
   return OPEN_TO.some(([dx, dy, dz]) => LIQUID.test(look(p.x + dx, p.y + dy, p.z + dz) ?? ""));
 }
 
+/** True for a bubble column's state that pulls down (over magma; up over soul sand). */
+export const pullsDown = (props: Record<string, unknown>): boolean => props["drag"] === true || props["drag"] === "true";
+
 // Out of the water, a walk never goes under it (owner: again and again it
 // walked into water on its way and drowned; a cost of 6 still let a walk
 // through a flooded canyon). A ban (the pathfinder drops any move over 100).
@@ -569,7 +572,17 @@ export function safeMovements(bot: Bot): pf.Movements {
     const { x, y, z } = block.position;
     return [0, -1].some((dy) => bot.blockAt(new Vec3(x, y + dy, z), false)?.name === "pointed_dripstone") ? 10_000 : 0;
   };
-  moves.exclusionAreasStep = [stuckStep, submergedStep(bot), outOfBounds, onAPoint] as unknown as typeof moves.exclusionAreasStep;
+  // Never into a bubble column that pulls down (a magma block under its
+  // water): held down on the magma, it can't swim up, and it burned to death
+  // in its diamond gear at the bottom of one a walk dropped it into
+  const whirlpool = (block: { position?: { x: number; y: number; z: number } }): number => {
+    if (!block.position) return 0;
+    const { x, y, z } = block.position;
+    const b = bot.blockAt(new Vec3(x, y, z), false);
+    if (b?.name === "bubble_column" && pullsDown(b.getProperties())) return 10_000;
+    return (b?.name === "water" || b?.name === "bubble_column") && bot.blockAt(new Vec3(x, y - 1, z), false)?.name === "magma_block" ? 10_000 : 0;
+  };
+  moves.exclusionAreasStep = [stuckStep, submergedStep(bot), outOfBounds, onAPoint, whirlpool] as unknown as typeof moves.exclusionAreasStep;
   // Never a block with water or lava behind it (owner: its own way dug
   // through a flooded dripstone cave let the water in, and it nearly drowned)
   const look = (x: number, y: number, z: number): string | null => bot.blockAt(new Vec3(x, y, z))?.name ?? null;
