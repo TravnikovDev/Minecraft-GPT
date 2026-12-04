@@ -923,11 +923,12 @@ async function sowPlot(middle: P3, seed: string, half = FARM_HALF): Promise<numb
 
 /** Its torches round the plot, those it has (a missing one put back when tended). How many it placed. */
 /**
- * The fence round a field (owner: fences round it, torches on top): every
- * cell of the ring just outside the ground kept for it, and the gate, the
- * middle of the side facing home. Columns only (x, z). Pure.
+ * The fence round a field: every cell of the ring just outside the ground
+ * kept for it but its two openings, one block each: its gate, the middle of
+ * the side facing home, and its way out the back, the middle of the side
+ * across from it. Columns only (x, z). Pure.
  */
-export function fenceRing(middle: P3, reserve: number, home: { x: number; z: number }): { posts: Array<{ x: number; z: number }>; gate: { x: number; z: number } } {
+export function fenceRing(middle: P3, reserve: number, home: { x: number; z: number }): { posts: Array<{ x: number; z: number }>; gate: { x: number; z: number }; back: { x: number; z: number } } {
   const d = reserve + 1;
   const posts: Array<{ x: number; z: number }> = [];
   for (let dx = -d; dx <= d; dx++) for (let dz = -d; dz <= d; dz++) if (Math.max(Math.abs(dx), Math.abs(dz)) === d) posts.push({ x: middle.x + dx, z: middle.z + dz });
@@ -935,7 +936,9 @@ export function fenceRing(middle: P3, reserve: number, home: { x: number; z: num
   const ax = home.x - middle.x;
   const az = home.z - middle.z;
   const gate = Math.abs(ax) >= Math.abs(az) ? { x: middle.x + Math.sign(ax || 1) * d, z: middle.z } : { x: middle.x, z: middle.z + Math.sign(az) * d };
-  return { posts: posts.filter((p) => p.x !== gate.x || p.z !== gate.z), gate };
+  const back = { x: 2 * middle.x - gate.x, z: 2 * middle.z - gate.z };
+  const opening = (p: { x: number; z: number }): boolean => (p.x === gate.x && p.z === gate.z) || (p.x === back.x && p.z === back.z);
+  return { posts: posts.filter((p) => !opening(p)), gate, back };
 }
 
 /** The wood it builds fences from: the planks it carries most of ("spruce"), or null. */
@@ -969,13 +972,13 @@ async function fenceField(middle: P3, reserve: number): Promise<number> {
   const wood = fenceWood();
   if (!home || !wood) return lightFarm(middle, reserve);
   const fence = `${wood}_fence`;
-  const { posts, gate } = fenceRing(middle, reserve, home);
+  const { posts, gate, back } = fenceRing(middle, reserve, home);
   const cells = posts.map((p) => postCell(p.x, p.z, middle.y + 1)).filter((c): c is Vec3 => c !== null);
   const missing = cells.filter((c) => !/_fence$/.test(knownBlock(c)?.name ?? ""));
   const { acquire } = await import("./acquire");
   const { liveWorld } = await import("./world");
   if (missing.length > 0 && count(fence) < missing.length) await acquire(fence, missing.length, liveWorld);
-  const gateCell = postCell(gate.x, gate.z, middle.y + 1);
+  const openings = [gate, back].map((o) => postCell(o.x, o.z, middle.y + 1)).filter((c): c is Vec3 => c !== null);
   const { placeBlockResult } = await import("../actions/blockPlacing");
   const { breakBlock } = await import("../core/primitives");
   let placed = 0;
@@ -989,14 +992,15 @@ async function fenceField(middle: P3, reserve: number): Promise<number> {
     if ((await placeBlockResult(name, at.x, at.y, at.z, "bottom")).ok) placed++;
   };
   for (const c of missing) await put(fence, c);
-  // No gate: an opening (owner: the bot couldn't get through its gate, so
-  // none at all); a gate from before is taken out, a fence post there too
-  if (gateCell && /_fence(_gate)?$/.test(knownBlock(gateCell)?.name ?? "") && !isCommandCancelled()) {
-    await fieldWalk(new pf.goals.GoalNear(gateCell.x, gateCell.y, gateCell.z, 3));
-    if ((await breakBlock(gateCell)).ok) {
+  // No gates (the bot couldn't get through one): two openings, in front and
+  // at the back; a gate or a fence post from before where one goes is taken out
+  for (const cell of openings) {
+    if (isCommandCancelled() || !/_fence(_gate)?$/.test(knownBlock(cell)?.name ?? "")) continue;
+    await fieldWalk(new pf.goals.GoalNear(cell.x, cell.y, cell.z, 3));
+    if ((await breakBlock(cell)).ok) {
       const { pickupNearbyItems } = await import("../actions/pickup");
       await pickupNearbyItems(bot, 4);
-      console.log(`Farm: the gate of the field at ${middle.x}, ${middle.z} taken out; an opening there instead.`);
+      console.log(`Farm: an opening in the fence of the field at ${middle.x}, ${middle.z}, at ${cell.x}, ${cell.z}.`);
     }
   }
   if (placed > 0) console.log(`Farm: ${placed} fence posts round the field at ${middle.x}, ${middle.z}.`);
