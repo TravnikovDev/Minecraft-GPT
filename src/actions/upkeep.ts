@@ -94,6 +94,27 @@ export async function eatToHeal(): Promise<boolean> {
 export const wantsFood = (health: number, food: number): boolean =>
   food < 20 && (food <= HUNGRY_AT || health <= HURT_AT || (health < NOT_WHOLE && food < FOOD_TO_HEAL));
 
+/** The golden apple it would eat now (badly hurt, not regenerating already), if any. */
+export const goldenAppleDue = (): string | null => (bot.entity ? appleNow(bot.inventory.items(), bot.health, regenerating()) : null);
+
+/**
+ * That golden apple eaten now, by a reflex that holds its body (a fight):
+ * eating otherwise waits for its hands, and a fight keeps them (it died with
+ * six golden apples in its bag). True when it ate one.
+ */
+export async function eatGoldenApple(): Promise<boolean> {
+  const apple = goldenAppleDue();
+  if (!apple || eating) return false;
+  eating = true;
+  try {
+    const result = await consumeItem(apple);
+    console.log(result.ok ? `Ate a ${apple.replace(/_/g, " ")} in a fight (health ${Math.round(bot.health)}/20).` : `Couldn't eat a ${apple.replace(/_/g, " ")} in a fight: ${describeFailure(result)}`);
+    return result.ok;
+  } finally {
+    eating = false;
+  }
+}
+
 /** Called every couple of seconds: eats when hungry (or hurt), between the task's actions. */
 export async function eatWhenHungry(): Promise<void> {
   if (eating || !bot.entity || !(bot.health > 0)) return;

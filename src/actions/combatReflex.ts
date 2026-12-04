@@ -26,6 +26,7 @@ import { isSheltered } from "../core/sheltered";
 import { isCreeperReflexActive } from "./creeperReflex";
 import { isDrowningReflexActive } from "./drowningReflex";
 import { isLavaReflexActive } from "./lavaReflex";
+import { eatGoldenApple, goldenAppleDue } from "./upkeep";
 import { mobsOut } from "../core/daylight";
 
 const CHECK_MS = 300;
@@ -327,6 +328,9 @@ function threatsWithin(range: number): Entity[] {
     .sort((a, b) => distanceTo(a) - distanceTo(b));
 }
 
+// Eating a golden apple mid-fight (see tick)
+let eatingInFight = false;
+
 function tick(): void {
   if (!bot.entity || !(bot.health > 0)) return;
   if (bot.vehicle) return; // no melee from a boat (and rowing owns movement)
@@ -340,6 +344,17 @@ function tick(): void {
   if ((isCreeperReflexActive() && !onMeNow) || isDrowningReflexActive() || isLavaReflexActive()) {
     finish("stepping aside for another reflex");
     stopRetreat("stepping aside for another reflex");
+    return;
+  }
+
+  // Badly hurt in a fight: a golden apple now, from here, before fighting
+  // on or backing off (eating otherwise waits for its hands, which the
+  // fight keeps: it died with six in its bag)
+  if (eatingInFight) return;
+  if ((target || fleeing) && goldenAppleDue()) {
+    eatingInFight = true;
+    if (fighting.target()) fighting.stop();
+    void eatGoldenApple().finally(() => (eatingInFight = false));
     return;
   }
 
@@ -453,6 +468,7 @@ function watchFlyers(): void {
 /** Starts the reflex for the current bot instance. */
 export function registerCombatReflex(): void {
   target = null; // fresh state for this connection
+  eatingInFight = false;
   ignored.clear();
   setReflexActive("combat", false);
   // Its moves run as the combat reflex: they never wait for the task it paused
