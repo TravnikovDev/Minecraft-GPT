@@ -162,6 +162,9 @@ function tick(): void {
 }
 
 /** Starts it for the current bot instance. */
+/** True while it keeps off a pillager patrol: where it was going waits. */
+export const keepingOffAPatrol = (): boolean => away !== null;
+
 export function registerPatrolReflex(): void {
   patrol = [];
   away = null;

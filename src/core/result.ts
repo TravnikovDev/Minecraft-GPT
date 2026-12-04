@@ -25,6 +25,7 @@ export type FailReason =
   | "missing_items" // not enough materials
   | "not_ready" // its mine isn't fit to work in yet (a room open to a cave, its stairs not whole, no blocks to build with): nothing to do with what it went for
   | "partial" // it brought part of what it went for: the same job again goes on with the rest
+  | "held_back" // kept off by what it mustn't go near (a pillager patrol on its way): a wait, never counted
   | "smelting" // it's in its furnaces (`until`: when it's done): the same job goes on with it then, and something else is done meanwhile
   | "error"; // anything else (logged)
 
@@ -74,6 +75,7 @@ const SAY: Record<FailReason, string> = {
   missing_items: "I don't have what I need",
   not_ready: "my mine isn't ready",
   partial: "I got part of it",
+  held_back: "I'm keeping away from something on my way",
   smelting: "it's still in my furnaces",
   error: "something went wrong",
 };
