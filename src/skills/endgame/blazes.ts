@@ -18,13 +18,14 @@ import { findStates, statesOf } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
 import { STOP_COLLECTING } from "../../core/limits";
 import { chatter, report } from "../../core/narrator";
-import { fighting } from "../../core/plugins";
+import { fighting, shieldInHand } from "../../core/plugins";
 import { consumeItem, equipItem, goTo, hitEntity, knownBlock, lookAt, stopUsingItem, useHeldItemToward } from "../../core/primitives";
 import { canSeePoint, type SightWorld } from "../../actions/sight";
 import { type ActionResult, fail, ok } from "../../core/result";
 import { getMemory } from "../../managers/persistenceManager";
 import { count, dimensionNow, endgame, noteEndgame } from "./state";
 import { CLIMB, filling, saturation } from "../tripGear";
+import { regenerating } from "../../actions/upkeep";
 
 // How far round the bottom of its shaft it looks for the spawner (chunks)
 const SPAWNER_ROUND = 5;
@@ -119,7 +120,8 @@ const bestMeal = (): string | null =>
 
 /** Eats to heal when it can: a golden apple when badly hurt, else its most filling food while it isn't full (with no blaze about, or hurt). */
 async function heal(): Promise<void> {
-  const apple = ["enchanted_golden_apple", "golden_apple"].find((a) => count(a) > 0);
+  // (none while one is still at work: two went in two seconds, the second for nothing)
+  const apple = regenerating() ? undefined : ["enchanted_golden_apple", "golden_apple"].find((a) => count(a) > 0);
   const food = bot.food ?? 20;
   const meal = bestMeal();
   // (full, it heals by itself: eating with no blaze about keeps it full)
@@ -353,6 +355,8 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
       break;
     }
     holdPosition(5_000); // waiting for blazes by their spawner is standing still on purpose
+    // (its shield broke: the spare up at once)
+    if (!shieldInHand() && count("shield") > 0) await equipItem("shield", "off-hand");
     await heal();
     const apples = count("golden_apple", "enchanted_golden_apple");
     if (bot.health <= LEAVE_AT && apples < LEAVE_APPLES) {

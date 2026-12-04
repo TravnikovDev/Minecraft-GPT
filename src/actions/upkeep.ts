@@ -45,7 +45,7 @@ export function appleNow(items: { name: string }[], health: number, regenerating
   return APPLES.find((a) => items.some((i) => i.name === a)) ?? null;
 }
 
-const regenerating = (): boolean => {
+export const regenerating = (): boolean => {
   const id = (bot.registry.effectsByName as Record<string, { id: number } | undefined> | undefined)?.["Regeneration"]?.id;
   return id !== undefined && (bot.entity?.effects as unknown as Record<number, unknown> | undefined)?.[id] !== undefined;
 };

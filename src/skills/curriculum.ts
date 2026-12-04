@@ -14,7 +14,7 @@ import { note } from "../planner/diary";
 import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planner/diaryHooks";
 import { failureKey, goesOn, heldForFurnace, heldForMine, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
-import { ENDGAME_NIGHT_OK } from "./endgame/milestones";
+import { ENDGAME_NIGHT_OK, NETHER_TRIPS, NETHER_TRIP_MAX_MS } from "./endgame/milestones";
 import { isTripTask, obsidianTripTask, portalTripFirst } from "./endgame/obsidianTrip";
 import { isOreTrip, newOreTrip, oreTripOn } from "./oreTrip";
 import { needsDaylight, PLAN_PREFIX, setMilestoneAside, setStepGate, stepAllowedNow, worksInTheMine } from "../planner/names";
@@ -177,7 +177,7 @@ function milestoneTask(m: Milestone): TaskSpec {
   const spec: TaskSpec = {
     name: `${MILESTONE_PREFIX}${m.title}`,
     bucket: Bucket.Self,
-    maxMs: MILESTONE_MAX_MS,
+    maxMs: NETHER_TRIPS.has(m.id) ? NETHER_TRIP_MAX_MS : MILESTONE_MAX_MS,
     run: async () => {
       // Work up top (fields, lighting, the shelter, food) from down in its
       // mine: up its own stairs first (game test: from 50 blocks down, the
