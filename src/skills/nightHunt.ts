@@ -80,7 +80,8 @@ function diamondGear(): boolean {
 function quarry(): { skeletons: boolean; endermen: boolean } {
   return {
     skeletons: owned("arrow") < STOP_COLLECTING.nightHunt.arrows,
-    endermen: diamondGear() && owned("ender_pearl") < STOP_COLLECTING.nightHunt.enderPearls,
+    // (an eye of ender is a pearl made into one: it counts)
+    endermen: diamondGear() && owned("ender_pearl") + owned("ender_eye") < STOP_COLLECTING.nightHunt.enderPearls,
   };
 }
 

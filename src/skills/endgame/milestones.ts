@@ -14,6 +14,7 @@ import { eyesNeeded } from "./geometry";
 import { portalWaits } from "./obsidianTrip";
 import { rodsOwned } from "./blazes";
 import { STOP_COLLECTING } from "../../core/limits";
+import { getMemory } from "../../managers/persistenceManager";
 import { count, /* dimensionNow, */ endgame, goToDimension, type Endgame } from "./state";
 
 /**
@@ -33,6 +34,17 @@ export function eyesWanted(e: Pick<Endgame, "endVisited" | "endPortalOpened" | "
  * milestone's work, which waits for this one. Pure over its input.
  */
 export const endPortalDone = (e: Pick<Endgame, "endVisited" | "endPortalOpened"> = endgame()): boolean => Boolean(e.endPortalOpened || e.endVisited);
+
+/** How many of `name` it has, carried and in all its chests (as last seen). */
+const ownedAll = (name: string): number =>
+  count(name) + (getMemory().chests ?? []).reduce((n, c) => n + ((c.contents as Record<string, number> | null)?.[name] ?? 0), 0);
+
+/**
+ * Why the eyes of ender wait, or null: a pearl for each eye it still needs
+ * (its night hunts get them, skills/nightHunt). Pure over its inputs.
+ */
+export const eyesWait = (pearls: number, eyes: number, wanted: number): string | null =>
+  pearls + eyes >= wanted ? null : `I have ${pearls + eyes} of the ${wanted} ender pearls my eyes of ender take; my night hunts get the rest`;
 
 // Arrows for the end crystals on the pillars (they heal the dragon): eight
 // of the ten can be shot from the ground, and not every arrow lands
@@ -134,8 +146,49 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     waits: () => (!endgame().netherWay?.open ? "my way down to the fortress isn't open yet" : null),
     achieve: async () => (await import("./blazes")).blazeTrip(),
   },
-  // Off for now, till what comes before them works well: everything after
-  // the blaze rods
+  // Eyes of ender from the pearls its night hunts bring (skills/nightHunt:
+  // endermen every night while it's short) and its blaze rods' powder
+  {
+    id: "ender_eyes",
+    title: "eyes of ender",
+    tier: 5,
+    dimension: "any",
+    requires: ["blaze_rods", "diamond_armor"],
+    done: () => ownedAll("ender_eye") >= eyesWanted(),
+    waits: () => eyesWait(ownedAll("ender_pearl"), ownedAll("ender_eye"), eyesWanted()),
+    achieve: async () => {
+      const back = await goToDimension("overworld");
+      if (!back.ok) return back;
+      // (its pearls, rods and eyes are in its chests at home)
+      const { fromMyChests } = await import("../tripGear");
+      const want = eyesWanted();
+      await fromMyChests("ender_eye", want);
+      if (count("ender_eye") < want) {
+        await fromMyChests("ender_pearl", want - count("ender_eye"));
+        await fromMyChests("blaze_rod", Math.ceil((want - count("ender_eye") - count("blaze_powder")) / 2));
+      }
+      return (await import("./pearls")).craftEyes(want);
+    },
+  },
+  // The stronghold: its eyes thrown show the way, and its portal room found
+  {
+    id: "stronghold",
+    title: "the stronghold",
+    tier: 5,
+    dimension: "any",
+    requires: ["ender_eyes"],
+    done: () => Boolean(endgame().endPortal),
+    achieve: async () => {
+      const back = await goToDimension("overworld");
+      if (!back.ok) return back;
+      const { fromMyChests } = await import("../tripGear");
+      await fromMyChests("ender_eye", eyesWanted());
+      const s = await import("./stronghold");
+      const located = await s.locateStronghold();
+      return located.ok ? s.findPortalRoom() : located;
+    },
+  },
+  // Off for now: everything after the stronghold
   // {
   //   id: "nether",
   //   title: "a trip to the Nether",
@@ -163,32 +216,6 @@ export const ENDGAME_MILESTONES: Milestone[] = [
   //   dimension: "any",
   //   done: () => archeryDone(owns("bow") ? 1 : 0, count("arrow"), dimensionNow(), Boolean(endgame().dragonDefeated)),
   //   achieve: makeBowAndArrows,
-  // },
-  // {
-  //   id: "ender_eyes",
-  //   title: "eyes of ender",
-  //   tier: 5,
-  //   dimension: "any",
-  //   requires: ["blaze_rods", "ender_pearls"],
-  //   done: () => count("ender_eye") >= eyesWanted(),
-  //   achieve: async () => {
-  //     const back = await goToDimension("overworld");
-  //     if (!back.ok) return back;
-  //     return (await import("./pearls")).craftEyes(eyesWanted());
-  //   },
-  // },
-  // {
-  //   id: "stronghold",
-  //   title: "the stronghold",
-  //   tier: 5,
-  //   dimension: "any",
-  //   requires: ["ender_eyes"],
-  //   done: () => Boolean(endgame().endPortal),
-  //   achieve: async () => {
-  //     const s = await import("./stronghold");
-  //     const located = await s.locateStronghold();
-  //     return located.ok ? s.findPortalRoom() : located;
-  //   },
   // },
   // {
   //   id: "end_portal",
