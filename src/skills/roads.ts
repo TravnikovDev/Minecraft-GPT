@@ -417,7 +417,7 @@ async function paveStretch(i: number, goOn: () => boolean): Promise<number> {
  * The chore: a way worked out for the next entrance where there's none to
  * pave, else the next stretch paved.
  */
-export async function buildRoads(): Promise<ActionResult> {
+export async function buildRoads(): Promise<ActionResult<{ did: number } | void>> {
   const until = Date.now() + 10 * 60_000;
   const goOn = (): boolean => !isCommandCancelled() && Date.now() < until && workingTime();
   let i = roads().findIndex((s) => s.done < s.cells.length);
@@ -434,5 +434,5 @@ export async function buildRoads(): Promise<ActionResult> {
   const paved = await paveStretch(i, goOn);
   const seg = roads()[i];
   if (seg && seg.done >= seg.cells.length) report(`A road is paved: ${seg.cells.length} blocks long, from ${seg.cells[0]!.join(", ")} to ${seg.cells.at(-1)!.join(", ")}.`);
-  return paved > 0 ? ok() : fail("missing_items", "nothing to pave the road with, or no way to it");
+  return paved > 0 ? ok({ did: paved }) : fail("missing_items", "nothing to pave the road with, or no way to it");
 }
