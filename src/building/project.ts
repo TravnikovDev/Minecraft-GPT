@@ -32,7 +32,7 @@ import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, mayDesign, type Brief, type FurnishingBrief } from "./architect";
-import { kindById, kindOfOld, nextKind, type Kind, type Needs } from "./kinds";
+import { hasBeds, kindById, kindOfOld, nextKind, withoutBeds, type Kind, type Needs } from "./kinds";
 import { clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, takeOut, toLevel, toMend, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, type Design, type Furnishing, type House } from "./design";
 import { billFor, billItem, countPieces, suppliesAfter, type RecipeOf } from "./materials";
@@ -548,8 +548,10 @@ async function furnishTheOneThatStands(j: Job): Promise<void> {
 
 /** A furnishing kept (it's paid for), with the building it's for. */
 async function furnishWith(design: Design, answer: Furnishing): Promise<void> {
-  const plan = answer as unknown as Record<string, unknown>;
   const [waiting, j] = [getMemory().houseDesign, job()];
+  // (no bed but in a home, whatever the plan says)
+  const kind = j?.kind ?? waiting?.kind;
+  const plan = kind && !hasBeds(kind) ? withoutBeds(answer as unknown as Record<string, unknown>) : (answer as unknown as Record<string, unknown>);
   const isIts = (d: Record<string, unknown> | undefined): boolean => d?.["name"] === design.name;
   if (j && !stands(j) && isIts(j.design)) await saveJob({ furnishing: plan });
   else if (waiting && isIts(waiting.design)) await updateMemory({ houseDesign: { ...waiting, furnishing: plan } });
@@ -638,6 +640,29 @@ const owedIn = (j: Job): boolean => {
 
 /** The wood a design is made with (its recipes' planks). */
 const woodOf = (design: Design): string => design.key.map((k) => k.block.match(/^(dark_oak|oak|spruce|birch|jungle|acacia|mangrove|cherry)_/)?.[1]).find((w) => w !== undefined) ?? "oak";
+
+/** A finished building that isn't a home with a bed in its plan (only homes have beds); null when there's none. */
+function houseWithABed(): Place | null {
+  return getPlaces("house").find((p) => p.dimension === currentDimension() && p.details?.["kind"] !== undefined && !hasBeds(String(p.details["kind"])) && withoutBeds((p.details["furnishing"] as Record<string, unknown>) ?? {}) !== p.details["furnishing"]) ?? null;
+}
+
+/** Its bed taken out of a building that isn't a home, and out of its plan, so it isn't put back. */
+async function bedOut(p: Place): Promise<void> {
+  const whole = wholeAt(p);
+  if (whole) {
+    for (const [k, piece] of whole.house.cells) {
+      if (isCommandCancelled()) return;
+      if (kindOf(piece.block) !== "bed") continue;
+      const b = knownBlock(worldOf(p, cellOf(k)));
+      if (b && b.name.endsWith("_bed")) await takeOut(p, k, b.name);
+    }
+  }
+  if (isCommandCancelled()) return;
+  const furnishing = withoutBeds((p.details?.["furnishing"] as Record<string, unknown>) ?? {});
+  await addPlace({ ...p, details: { ...p.details, furnishing } });
+  protectHouses();
+  report(`I took the bed out of "${p.name ?? "my building"}": nobody sleeps there.`);
+}
 
 /**
  * A finished house of its own that an explosion broke (a creeper's hole), as
@@ -951,6 +976,8 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
       }
       await shift();
     }, goOn);
+  const strayBed = houseWithABed();
+  if (strayBed) return task(`taking the bed out of ${strayBed.name ?? "my building"}`, () => bedOut(strayBed), goOn);
   const untidy = houseToTidy();
   lap("tidying");
   if (untidy) return task(`tidying up round ${untidy.name ?? "my house"}`, () => tidyUp(untidy), goOn);
