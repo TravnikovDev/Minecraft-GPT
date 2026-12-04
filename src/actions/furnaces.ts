@@ -40,10 +40,13 @@ export const RAW_FOODS: Record<string, string> = {
   kelp: "dried_kelp",
 };
 
+/** Wood a furnace never smelts (bamboo blocks, the Nether's stems): it only sits there. */
+const neverSmelts = (input: string): boolean => catalog().isLog(input) && !catalog().makesCharcoal(input);
+
 /** What a furnace makes of `input`, or null. */
 export function madeOf(input: string): string | null {
   if (RAW_FOODS[input]) return RAW_FOODS[input]!;
-  if (catalog().isLog(input)) return "charcoal";
+  if (catalog().makesCharcoal(input)) return "charcoal";
   return Object.entries(SMELTING).find(([, from]) => from === input)?.[0] ?? null;
 }
 
@@ -210,7 +213,9 @@ async function emptyOven(o: LeftOven): Promise<number | null> {
         let n = 0;
         if (out && (await windowStep("taking out what's done", () => window.takeOutput())).ok) n = out.count - (window.outputItem()?.count ?? 0);
         const input = window.inputItem();
-        if (input && (await fuelFor(window, input.count, input.name)) === 0 && !(await burning(window))) {
+        // What smelts into nothing comes out at once; with nothing to burn, the rest too
+        if (input && neverSmelts(input.name)) await windowStep(`taking out the ${input.name.replace(/_/g, " ")} that never smelts`, () => window.takeInput());
+        else if (input && (await fuelFor(window, input.count, input.name)) === 0 && !(await burning(window))) {
           await windowStep("taking out what its fuel didn't do", () => window.takeInput());
         }
         const left = window.inputItem();
@@ -297,8 +302,8 @@ async function loadOne(block: Block, input: string, want: number): Promise<{ put
       if (out.name === madeOf(input)) took = out.count;
     }
     if (inIt && inIt.name !== input) {
-      // Out of fuel, it never gets done: that comes out
-      if ((await burning(window)) || !(await windowStep(`taking out the ${inIt.name.replace(/_/g, " ")} left in it`, () => window.takeInput())).ok) return { put: null, took };
+      // Out of fuel, it never gets done: that comes out (and what smelts into nothing, at once)
+      if ((!neverSmelts(inIt.name) && (await burning(window))) || !(await windowStep(`taking out the ${inIt.name.replace(/_/g, " ")} left in it`, () => window.takeInput())).ok) return { put: null, took };
     }
     const already = inIt?.name === input ? inIt.count : 0;
     const asked = Math.min(want, SLOT - already, count(input));

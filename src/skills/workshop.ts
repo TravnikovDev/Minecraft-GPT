@@ -316,7 +316,7 @@ async function tendOne(furnace: Block, wanted: boolean, open: number): Promise<A
       const { takeItems } = await import("../actions/storage");
       await takeItems([{ name: "logs", count: short + Math.max(0, CARRIED_LOGS - carriedLogs()) }], true);
     }
-    const kinds = [...new Set(bot.inventory.items().filter((i) => isLog(i.name)).map((i) => i.name))].sort((a, b) => carried(b) - carried(a));
+    const kinds = [...new Set(bot.inventory.items().filter((i) => catalog().makesCharcoal(i.name)).map((i) => i.name))].sort((a, b) => carried(b) - carried(a));
     if (!kinds[0]) return ok(done.concat("no spare logs for charcoal").join("; "));
     job = { ...job, input: kinds[0] };
   } else if (storedInReach(job.input) > 0) await fetchSpare(job.input, job.count);

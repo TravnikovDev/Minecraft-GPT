@@ -31,8 +31,8 @@ export function fuelOrder(plenty: boolean): Array<keyof typeof SMELTS_PER> {
 
 /** Matches an item to a fuel kind. */
 export function isFuelKind(name: string, kind: keyof typeof SMELTS_PER): boolean {
-  if (kind === "planks") return catalog().isPlanks(name);
-  if (kind === "logs") return catalog().isLog(name);
+  if (kind === "planks") return catalog().isPlanks(name) && catalog().burns(name);
+  if (kind === "logs") return catalog().isLog(name) && catalog().burns(name);
   return name === kind;
 }
 
@@ -68,6 +68,7 @@ export function planksToBurn(
   const logs = new Map<string, number>();
   const add = (to: Map<string, number>, kind: string, n: number): void => void to.set(kind, (to.get(kind) ?? 0) + n);
   for (const i of items) {
+    if (!c.burns(i.name)) continue;
     const kind = c.isLog(i.name) ? c.planksFor(i.name) : null;
     if (kind) add(logs, kind, i.count);
     else if (c.isPlanks(i.name)) add(planks, i.name, i.count);

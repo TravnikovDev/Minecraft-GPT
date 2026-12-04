@@ -62,6 +62,10 @@ export interface Catalog {
   woodTypes(): string[];
   /** Logs, stems, wood and hyphae (stripped too) and bamboo blocks: anything that makes planks. */
   isLog(name: string): boolean;
+  /** Logs a furnace turns into charcoal: not bamboo blocks, nor the Nether's stems and hyphae. */
+  makesCharcoal(name: string): boolean;
+  /** Wood that burns as furnace fuel (the Nether's crimson and warped wood doesn't). */
+  burns(name: string): boolean;
   logs(): string[];
   /** Logs and stems as they grow on trees (not stripped, not bark blocks): what wood gathering cuts. */
   isTreeLog(name: string): boolean;
@@ -208,6 +212,9 @@ export function createCatalog(registry: Registry): Catalog {
     return planks in items ? planks : null;
   };
   const isLog = (name: string): boolean => planksFor(name) !== null && (name in items || name in blocks);
+  // The game's logs_that_burn: crimson and warped wood never burns, and bamboo blocks smelt into nothing
+  const burns = (name: string): boolean => !/^(?:stripped_)?(?:crimson|warped)_/.test(name);
+  const makesCharcoal = (name: string): boolean => isLog(name) && burns(name) && !name.endsWith("bamboo_block");
 
   const toolKind = (name: string): ToolKind | null => {
     const match = /^[a-z]+_(pickaxe|axe|shovel|hoe|sword)$/.exec(name);
@@ -273,6 +280,8 @@ export function createCatalog(registry: Registry): Catalog {
     resolveLoose,
     woodTypes,
     isLog,
+    makesCharcoal,
+    burns,
     logs: () => Object.keys(items).filter(isLog),
     isTreeLog: (name) => /^(?!stripped_)[a-z_]+_(log|stem)$/.test(name) && planksFor(name) !== null,
     isPlanks: (name) => name.endsWith("_planks") && name in items,
