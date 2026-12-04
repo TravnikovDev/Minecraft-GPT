@@ -89,6 +89,12 @@ const CELLS_MS = 3_000;
 const cells = new Map<string, boolean>();
 let cellsFrom = 0;
 
+/** Forgets what it knew of lava by its walks (once it has filled some in). */
+export function forgetLavaCells(): void {
+  cells.clear();
+  cellsFrom = Date.now();
+}
+
 // Its base round its portal: this far across and up or down
 const BASE_ROUND = 8;
 const BASE_HIGH = 5;
