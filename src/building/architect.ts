@@ -172,8 +172,10 @@ export function briefText(b: Brief): string {
 
 /** What a kind of building is to be, in words for the architect. Pure. */
 export function kindText(kind: Kind, size: { side: number; height: number }): string {
-  const floors = kind.floors[0] === kind.floors[1] ? `${kind.floors[0]}` : `${kind.floors[0]} or ${kind.floors[1]}`;
-  return `What to build: a ${kind.name}. ${kind.job} What it looks like: ${kind.look} About ${kind.side[0]} to ${Math.min(kind.side[1], size.side)} blocks a side, its garden included (at most ${size.side} by ${size.side}), ${floors} floor${kind.floors[1] > 1 ? "s" : ""}, and at most ${Math.min(kind.height, size.height)} layers high, roof included; use what it needs, not all the room there is. Its rooms: ${kind.rooms.join("; ")}.`;
+  const range = ([a, b]: [number, number]): string => (a === b ? `${a}` : `${a} to ${b}`);
+  const side: [number, number] = [Math.min(kind.side[0], size.side), Math.min(kind.side[1], size.side)];
+  const high: [number, number] = [Math.min(kind.height[0], size.height), Math.min(kind.height[1], size.height)];
+  return `What to build: a ${kind.name}. ${kind.job} What it looks like: ${kind.look} Its size: ${range(side)} blocks a side, its garden included (at most ${size.side} by ${size.side}), ${range(kind.floors)} floor${kind.floors[1] > 1 ? "s" : ""}, ${range(high)} layers high, roof included; use what it needs, not all the room there is. Its rooms: ${kind.rooms.join("; ")}.`;
 }
 
 /** What the one who furnishes it is told; `supplies`: what's left after the building. */

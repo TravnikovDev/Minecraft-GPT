@@ -437,8 +437,8 @@ async function pickPlace(): Promise<void> {
     report(`My chests are full enough to build a ${kind.name}, but I found no ground for one near where it goes.`);
     return;
   }
-  await updateMemory({ housePlace: { site, side, height: kind.height, kind: kind.id } });
-  console.log(`Building: a place for a ${kind.name} up to ${side} by ${side} and ${kind.height} high at ${atSite(site)}. ${biomesRound(middleOf({ site, side, height: kind.height }))}`);
+  await updateMemory({ housePlace: { site, side, height: kind.height[1], kind: kind.id } });
+  console.log(`Building: a place for a ${kind.name} up to ${side} by ${side} and ${kind.height[1]} high at ${atSite(site)}. ${biomesRound(middleOf({ site, side, height: kind.height[1] }))}`);
   report(`Next I'm building a ${kind.name}: ${kind.job.toLowerCase()} I found a place for it at ${site.x}, ${site.y}, ${site.z}. First I'm collecting some of what there is round there.`);
 }
 
