@@ -19,7 +19,7 @@ import { report } from "../core/narrator";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { enterShelter } from "../actions/building";
-import { CARRIED_LOGS, lookIntoAt, storeItems, takeItems } from "../actions/storage";
+import { CARRIED_LOGS, lookIntoAt, storedNear, storeItems, takeItems } from "../actions/storage";
 import { houseChestCells } from "../building/project";
 import { isChestAt, loadChests, type KnownChest } from "../core/session";
 import { catalog } from "../core/catalog";
@@ -279,9 +279,34 @@ export const CHORES: Chore[] = [
   { id: "clearing", title: "clearing the trees and other plants round my home", batch: 4, left: treeLogsLeft, run: clearAroundHome },
   // Worn tools of a kind in its chests put together (skills/mergeTools)
   { id: "worn_tools", title: "putting my worn tools together", batch: 1, left: () => kindsToLookAt().length, run: mergeToolsInChests },
+  // Fish from open water near home, by day, till it has its stock of them (skills/fishing)
+  {
+    id: "fishing",
+    title: "fishing",
+    batch: 6,
+    left: fishLeft,
+    missing: () => (carried(["fishing_rod"]) + storedNear("fishing_rod") > 0 || carried(["string"]) + storedNear("string") >= 2 ? null : "a fishing rod (2 string)"),
+    get: async () => acquire("fishing_rod", 1, liveWorld),
+    run: async () => {
+      const { fishingTrip } = await import("./fishing");
+      return (await fishingTrip()) > 0 ? ok() : fail("not_found", "caught no fish (no open water near home with a shore, it got dark, or mobs came close)");
+    },
+  },
   // Every chest of its home looked into once a week, and one it has never opened at once: what it plans by is what's really there
   { id: "home_chests", title: "looking into my chests at home", batch: 1, left: () => chestsDue().length, run: checkHomeChests },
 ];
+
+// Fish it keeps, raw and cooked; with no water near home, it looks again after this many game days
+const FISH = ["cod", "salmon", "cooked_cod", "cooked_salmon"];
+const NO_WATER_DAYS = 7;
+
+/** Fish still to catch for its stock; 0 with no open water near its home (looked for lately). */
+function fishLeft(): number {
+  const known = getMemory().fishing;
+  if (known?.none !== undefined && gameDay() - known.none < NO_WATER_DAYS) return 0;
+  const have = FISH.reduce((n, f) => n + carried([f]) + storedNear(f), 0);
+  return Math.max(0, STOP_COLLECTING.fish - have);
+}
 
 // Its chests at home are all looked into this often (game days)
 const CHESTS_EVERY = 7;

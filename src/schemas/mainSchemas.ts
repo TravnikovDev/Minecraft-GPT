@@ -268,6 +268,8 @@ export const MemorySchema = z.object({
   choreTurn: z.object({ day: z.number() }).optional(),
   // The game day it last looked into every chest of its home (skills/choreTurns)
   chestsChecked: z.number().optional(),
+  // Its place to fish from near home (skills/fishing): the water and where it stands; or the game day it found none
+  fishing: z.object({ water: z.object({ x: z.number(), y: z.number(), z: z.number() }).optional(), stand: z.object({ x: z.number(), y: z.number(), z: z.number() }).optional(), none: z.number().optional() }).optional(),
   // The house it's building (building/project): as the model drew it, where
   // it goes, the wood it's of, the blocks changed for others ("": left out),
   // the cells given up, and how often each thing couldn't be had
