@@ -19,6 +19,7 @@ import { recordSighting } from "./perception";
 import { tunnelTo } from "./digging";
 import { makeRoom } from "./overflow";
 import { bagNearlyFull } from "../core/bag";
+import { isUpTop } from "../core/overGround";
 
 // Walking prefers to go around (digCost 6); a miner expects to dig
 const MINING_DIG_COST = 1;
@@ -177,7 +178,10 @@ export async function collectBlock(
     }
 
     // seenOnly: blocks it can see from here, never a tunnel to a buried one
-    const target = chooseTarget(blocks, blockType, options.seenOnly || (inMine && !blocks.some((b) => c.isOre(b.name))));
+    // (up top too, but for an order: a tunnel 11 blocks down beside a house
+    // for a bit of gravel leaves a trench by its road)
+    const upTop = !options.byOwner && isUpTop(bot.entity.position.floored());
+    const target = chooseTarget(blocks, blockType, options.seenOnly || upTop || (inMine && !blocks.some((b) => c.isOre(b.name))));
     if (!target) break;
     const { block, seen } = target;
 
