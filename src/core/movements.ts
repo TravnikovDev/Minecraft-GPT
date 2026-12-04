@@ -553,7 +553,11 @@ export function safeMovements(bot: Bot): pf.Movements {
   // plan, every block round it walled some tunnel and it had no move at all)
   const mineShell = (block: { position?: { x: number; y: number; z: number }; name?: string }): number =>
     block.position && gathering === 0 && !walledIn() && wallsMine(block.position) ? 10_000 : 0;
-  moves.exclusionAreasStep = [stuckStep, submergedStep(bot), outOfBounds] as unknown as typeof moves.exclusionAreasStep;
+  // Never a step onto the point of pointed dripstone: a fall onto one hurts
+  // twice over, and a walk out from home dropped onto them again and again
+  const onAPoint = (block: { position?: { x: number; y: number; z: number } }): number =>
+    block.position && bot.blockAt(new Vec3(block.position.x, block.position.y - 1, block.position.z), false)?.name === "pointed_dripstone" ? 10_000 : 0;
+  moves.exclusionAreasStep = [stuckStep, submergedStep(bot), outOfBounds, onAPoint] as unknown as typeof moves.exclusionAreasStep;
   // Never a block with water or lava behind it (owner: its own way dug
   // through a flooded dripstone cave let the water in, and it nearly drowned)
   const look = (x: number, y: number, z: number): string | null => bot.blockAt(new Vec3(x, y, z))?.name ?? null;
