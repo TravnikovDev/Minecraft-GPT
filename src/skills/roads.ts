@@ -40,6 +40,8 @@ const UP_DOWN = 3;
 const ON_ROAD = 0.5;
 // Under leaves costs this much more (they're cleared)
 const UNDER_LEAVES = 2;
+// No road cell beside a drop this high (its lanes all on one level, give or take a step)
+const EDGE_DROP = 2;
 // An entrance is joined with a road this near it
 const JOINED = 2;
 // Paved at a go (centre cells)
@@ -247,6 +249,13 @@ async function groundRound(centre: P3, goOn: () => boolean): Promise<Ground | nu
       const over = [1, 2].map((dy) => knownBlock(new Vec3(x, y + dy, z))?.name ?? "");
       if (over.some((n) => TREE.test(n))) return Infinity;
       if (byACliff(x, z, y)) return Infinity;
+      // Never along the edge of a drop of 2 or more: its centre kept to a
+      // block up or down, but the lane beside it went down the drop, and
+      // where the levels met was a twisting stair one block wide
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const i = idx(x + dx, z + dz);
+        if (i >= 0 && map.kind[i] === LAND && Math.abs(map.top[i]! - y) >= EDGE_DROP) return Infinity;
+      }
       return 1 + (over.some((n) => /_leaves$/.test(n)) ? UNDER_LEAVES : 0);
     },
   };
