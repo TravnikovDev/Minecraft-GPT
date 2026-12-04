@@ -21,6 +21,8 @@ export type Kind = {
   rooms: string[];
   /** What it's for, in a sentence for the architect. */
   job: string;
+  /** What such a building looks like, as people built them: told to the architect first, before the biome's materials. */
+  look: string;
   /** The biomes it suits best (by their names). */
   suits?: RegExp;
   /** Where it goes: by its fields, by its shelter (its mine and workshop), or by its home. */
@@ -28,16 +30,66 @@ export type Kind = {
 };
 
 export const KINDS: Kind[] = [
-  { id: "cottage", name: "cottage", group: "home", side: [7, 9], floors: [1, 1], height: 9, near: "home", rooms: ["main room with a hearth and a kitchen corner", "bedroom"], job: "A small home of one floor and an attic." },
-  { id: "farmhouse", name: "farmhouse", group: "home", side: [9, 11], floors: [2, 2], height: 12, near: "fields", suits: /plains|meadow|sunflower|forest/, rooms: ["kitchen", "main room", "pantry", "bedrooms upstairs"], job: "A home by its fields, of two floors." },
-  { id: "stilt_house", name: "stilt house", group: "home", side: [7, 11], floors: [1, 2], height: 12, near: "home", suits: /jungle|swamp|mangrove|river|beach/, rooms: ["main room", "kitchen", "bedroom", "a porch round it"], job: "A home standing on legs three or four blocks above the ground, with steps up to it." },
-  { id: "adobe_house", name: "adobe house", group: "home", side: [9, 11], floors: [1, 2], height: 10, near: "home", suits: /desert|savanna|badlands/, rooms: ["main room or a small courtyard", "kitchen", "bedroom", "storeroom"], job: "A home with thick walls and a flat roof to stand on." },
-  { id: "smelting_house", name: "smelting house", group: "work", side: [9, 11], floors: [1, 2], height: 10, near: "shelter", rooms: ["furnace room with a row of 4 to 6 furnaces", "store for fuel and ore", "a room above"], job: "Where it smelts: a row of furnaces with chests for fuel, ore and what comes out." },
-  { id: "workshop", name: "workshop", group: "work", side: [9, 11], floors: [1, 2], height: 10, near: "shelter", rooms: ["workshop with crafting tables and a smithing table", "tool storeroom", "a room above"], job: "Where it crafts and mends its tools and gear." },
-  { id: "farm_building", name: "farm building", group: "work", side: [9, 13], floors: [1, 2], height: 11, near: "fields", suits: /plains|meadow|sunflower|savanna|forest/, rooms: ["crop and seed storeroom", "composter corner", "a hay loft"], job: "By its fields: where its harvest and seeds are kept." },
-  { id: "storehouse", name: "storehouse", group: "work", side: [9, 13], floors: [2, 2], height: 12, near: "home", rooms: ["big storeroom with rows of double chests and barrels", "a second storeroom upstairs", "small office"], job: "Where its everyday goods are kept: wood, stone, food." },
-  { id: "watchtower", name: "watchtower", group: "work", side: [5, 7], floors: [4, 5], height: 18, near: "home", suits: /hill|mountain|peak|slope|plateau|windswept/, rooms: ["guard room", "bunk room", "storeroom", "a lookout on top"], job: "A tall tower to look out over its settlement, lit all round." },
-  { id: "castle", name: "castle", group: "treasury", side: [15, 16], floors: [2, 3], height: 18, near: "home", suits: /meadow|plains|hill|mountain|forest/, rooms: ["great hall", "kitchen", "armoury with armour stands", "treasury storerooms", "bedrooms", "a courtyard"], job: "Its treasury: where its most valuable things are kept (diamonds, gold, enchanted gear, ender pearls, blaze rods)." },
+  {
+    id: "cottage", name: "cottage", group: "home", side: [7, 9], floors: [1, 1], height: 9, near: "home",
+    rooms: ["main room with a hearth and a kitchen corner", "bedroom"],
+    job: "A small home of one floor and an attic.",
+    look: "A small cottage: a low stone footing, a timber frame with plank walls between its posts, a steep gable roof of stairs that comes down low over the walls, a chimney, small windows with shutters, and a little porch over its door.",
+  },
+  {
+    id: "farmhouse", name: "farmhouse", group: "home", side: [9, 11], floors: [2, 2], height: 12, near: "fields", suits: /plains|meadow|sunflower|forest/,
+    rooms: ["kitchen", "main room", "pantry", "bedrooms upstairs"],
+    job: "A home by its fields, of two floors.",
+    look: "A two-storey farmhouse: a stone ground floor, a timber upper floor that juts out a little over it, a big gable roof with a dormer or two, a chimney, and a porch facing its fields.",
+  },
+  {
+    id: "stilt_house", name: "stilt house", group: "home", side: [7, 11], floors: [1, 2], height: 12, near: "home", suits: /jungle|swamp|mangrove|river|beach/,
+    rooms: ["main room", "kitchen", "bedroom", "a porch round it"],
+    job: "A home standing on legs three or four blocks above the ground, with steps up to it.",
+    look: "A wooden house on stilts: log legs three or four blocks high, a plank deck with a railing all round, steps up to it, plank walls with wide open windows, and a steep roof with deep eaves against the rain.",
+  },
+  {
+    id: "adobe_house", name: "adobe house", group: "home", side: [9, 11], floors: [1, 2], height: 10, near: "home", suits: /desert|savanna|badlands/,
+    rooms: ["main room or a small courtyard", "kitchen", "bedroom", "storeroom"],
+    job: "A home with thick walls and a flat roof to stand on.",
+    look: "An adobe house: thick earthen walls (terracotta, sandstone or mud bricks), a flat roof with a low wall round it to stand on, wooden beams sticking out under the roof's edge, small deep windows, and a shaded porch or courtyard.",
+  },
+  {
+    id: "smelting_house", name: "smelting house", group: "work", side: [9, 11], floors: [1, 2], height: 10, near: "shelter",
+    rooms: ["furnace room with a row of 4 to 6 furnaces", "store for fuel and ore", "a room above"],
+    job: "Where it smelts: a row of furnaces with chests for fuel, ore and what comes out.",
+    look: "A smelting house: a stone-built hall with a wide chimney over its furnaces, a big open doorway to carry ore in, a lean-to fuel shed on one side, few windows, and a heavy roof of stone stairs.",
+  },
+  {
+    id: "workshop", name: "workshop", group: "work", side: [9, 11], floors: [1, 2], height: 10, near: "shelter",
+    rooms: ["workshop with crafting tables and a smithing table", "tool storeroom", "a room above"],
+    job: "Where it crafts and mends its tools and gear.",
+    look: "A workshop: a stone ground floor with wide doors, timber above, a gable roof, a workbench under an awning outside, and a chimney for its forge.",
+  },
+  {
+    id: "farm_building", name: "field shed", group: "work", side: [7, 8], floors: [1, 1], height: 6, near: "fields", suits: /plains|meadow|sunflower|savanna|desert|forest/,
+    rooms: ["a closed crop and seed store", "an open-sided work bay under the roof, with composters and hay"],
+    job: "By its fields: where its harvest and seeds are kept, and where it works in the shade.",
+    look: "A small field shed, as farmers build them: one roof on posts of logs over a closed store at one end and an open work bay at the other, a low pitched roof with wide eaves for shade, walls of whatever the land gives (planks, or sandstone and terracotta in dry country).",
+  },
+  {
+    id: "storehouse", name: "storehouse", group: "work", side: [9, 13], floors: [2, 2], height: 12, near: "home",
+    rooms: ["big storeroom with rows of double chests and barrels", "a second storeroom upstairs", "small office"],
+    job: "Where its everyday goods are kept: wood, stone, food.",
+    look: "A storehouse: a long sturdy hall, stone below and timber above, a big gable roof, wide double doors in its gable end, small high windows, and a loading door high in the gable.",
+  },
+  {
+    id: "watchtower", name: "watchtower", group: "work", side: [5, 7], floors: [4, 5], height: 18, near: "home", suits: /hill|mountain|peak|slope|plateau|windswept/,
+    rooms: ["guard room", "bunk room", "storeroom", "a lookout on top"],
+    job: "A tall tower to look out over its settlement, lit all round.",
+    look: "A watchtower: a narrow tall tower of stone, a little wider at its foot, a ladder or a stair winding up inside, narrow windows, and a roofed lookout on top with a railing and lanterns all round.",
+  },
+  {
+    id: "castle", name: "castle", group: "treasury", side: [15, 16], floors: [2, 3], height: 18, near: "home", suits: /meadow|plains|hill|mountain|forest/,
+    rooms: ["great hall", "kitchen", "armoury with armour stands", "treasury storerooms", "bedrooms", "a courtyard"],
+    job: "Its treasury: where its most valuable things are kept (diamonds, gold, enchanted gear, ender pearls, blaze rods).",
+    look: "A castle keep: thick stone walls with battlements, towers at its corners, a gatehouse with a heavy door, and a courtyard inside: the biggest and strongest building it has, the only one with battlements.",
+  },
 ];
 
 export const kindById = (id: string | undefined): Kind | undefined => KINDS.find((k) => k.id === id);
