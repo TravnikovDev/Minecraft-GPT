@@ -23,7 +23,7 @@ import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../
 import { storeItems, storedNear } from "../../actions/storage";
 import { wornArmor } from "../../actions/armor";
 import { CLIMB, filling, fromMyChests, IRON, keepSome, leaveTheRest, myChestsHere, saturation, takeGearBack, wearIron } from "../tripGear";
-import { count, dimensionNow, endgame, goToDimension } from "./state";
+import { count, dimensionNow, endgame, goToDimension, portalHeldBack } from "./state";
 import { BASE_VERSION } from "./portalSite";
 
 /** How far from its portal its walks in the Nether go. */
@@ -504,7 +504,7 @@ export async function netherTrip(job: (turnBack: () => string | null) => Promise
     // (a pillager patrol by its portal: later, with nothing packed for it now)
     const portal = endgame().overworldPortal;
     const { patrolBy } = await import("../../actions/patrolReflex");
-    if (portal && patrolBy(portal)) return fail("held_back", `a pillager patrol is by my portal at ${portal.x}, ${portal.y}, ${portal.z}`);
+    if (portal && (patrolBy(portal) || portalHeldBack())) return fail("held_back", `a pillager patrol is by my portal at ${portal.x}, ${portal.y}, ${portal.z}`);
     const packed = await packForTheNether(trip);
     if (!packed.ok) return packed;
     const went = await goToDimension("the_nether");
