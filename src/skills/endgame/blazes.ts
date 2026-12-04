@@ -289,9 +289,11 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
   // Its way there walled in and roofed first: never along the open bridge
   const { coverWayToSpawner } = await import("./netherTunnels");
   if (!(await coverWayToSpawner(spawner, turnBack))) return false;
-  // (its walled-in spot once there is one)
+  // (its walled-in spot once there is one, else the end of its covered way,
+  // walled already: it goes nowhere off that)
+  const wayEnd = (endgame().spawnerWay?.path ?? []).at(-1);
   const toPost = (): Promise<unknown> => {
-    const post = endgame().blazePost;
+    const post = endgame().blazePost ?? wayEnd;
     return post ? goTo(new pf.goals.GoalBlock(post.x, post.y, post.z)) : goTo(new pf.goals.GoalNear(spawner.x, spawner.y, spawner.z, POST));
   };
   await toPost();

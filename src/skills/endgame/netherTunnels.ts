@@ -653,7 +653,9 @@ export async function upFromTheFortress(): Promise<boolean> {
   const exit = plan.exit as P3;
   const { shaft } = plan;
   const me = (): Vec3 => bot.entity.position;
-  if (me().y > shaft.bottom + 3 || me().distanceTo(v(exit)) > BY_THE_FOOT) return true;
+  // (down there: by the way out, or anywhere along its covered way to the blaze spawner)
+  const along = ((endgame().spawnerWay?.path ?? []) as P3[]).some((p) => me().distanceTo(v(p)) <= 4);
+  if (me().y > shaft.bottom + 3 || (me().distanceTo(v(exit)) > BY_THE_FOOT && !along)) return true;
   if (me().distanceTo(v(exit).offset(0.5, 0, 0.5)) > 1.5) await goTo(new pf.goals.GoalBlock(exit.x, exit.y, exit.z));
   if (isCommandCancelled() || me().distanceTo(v(exit).offset(0.5, 0, 0.5)) > 2) return false;
   const path = plan.path as P3[];
