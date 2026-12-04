@@ -122,6 +122,16 @@ export function statusMessage(): string {
   return parts.join(" ");
 }
 
+// The Russian keyboard layout over the English one, key for key
+const RU = "йцукенгшщзхъфывапролджэячсмитьбю";
+const EN = "qwertyuiop[]asdfghjkl;'zxcvbnm,.";
+
+/** A message typed with the keyboard on Russian, as the English keys it was meant for; null when it has no Russian letters. Pure. */
+export function fromRussianLayout(text: string): string | null {
+  if (!/[а-яё]/i.test(text)) return null;
+  return [...text.toLowerCase()].map((ch) => (ch === "ё" ? "`" : RU.includes(ch) ? EN[RU.indexOf(ch)]! : ch)).join("");
+}
+
 /** Handles the owner's simple commands. Returns true if the message was handled. */
 async function tryFastPath(message: string): Promise<boolean> {
   // Answers to a question the bot asked ("Should I go get the wool?")
@@ -258,6 +268,9 @@ export async function handleChat(username: string, message: string, channel: "ch
   await withOwnerChannel(channel, async () => {
     try {
       if (await tryFastPath(text)) return;
+      // (typed with the keyboard on Russian: "ыефегы" is "status")
+      const latin = fromRussianLayout(text);
+      if (latin !== null && (await tryFastPath(latin))) return;
       await initiateActionFromAI(username, text);
     } catch (error) {
       console.error("Error handling owner chat:", error);

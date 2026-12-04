@@ -31,6 +31,15 @@ export async function execute(args: any) {
 
   const { x, y, z } = parsed.data;
   const distance = Math.hypot(bot.entity.position.x - x, bot.entity.position.z - z);
+  // In the Nether, never a walk far off its portal (lava everywhere, and an
+  // overworld place's numbers taken for the Nether's led it out across it)
+  const { dimensionNow, endgame } = await import("../skills/endgame/state");
+  const { NETHER_LEASH } = await import("../skills/endgame/netherTrip");
+  const portal = endgame().netherPortal;
+  if (dimensionNow() === "the_nether" && portal && Math.hypot(portal.x - x, portal.z - z) > NETHER_LEASH) {
+    tellOwner(`${x}, ${y}, ${z} is over ${NETHER_LEASH} blocks from my portal here in the Nether; I don't walk that far through it. If you meant a place in the overworld, tell me "go home" first.`);
+    return;
+  }
 
   // Short trips: one path search. Long trips: legs with progress updates.
   if (distance <= LONG_TRIP_BLOCKS) {
