@@ -98,7 +98,8 @@ type Chore = {
   left: () => number | null;
   /** How much of it done counts as a turn's work. */
   batch: number;
-  run: () => Promise<ActionResult>;
+  /** Its turn's work. Ok with `{ did }`: how much of it got done, when that says more than what's left (the next road planned at once). */
+  run: () => Promise<ActionResult<unknown>>;
   /** What it lacks, in words ("40 of 64 coal"); null when it can start. From memory: the same wherever it stands. */
   missing?: () => string | null;
   /** Gets what's missing. */
@@ -501,12 +502,19 @@ async function takeTurn(c: Chore): Promise<void> {
   const result = await c.run();
   if (isCommandCancelled()) return;
   if (await look(c)) return done();
+  // (what it says it did: what's left counts the next road too, planned as soon as one is paved)
+  const did = result.ok ? Number((result.value as { did?: number } | undefined)?.did ?? 0) : 0;
+  if (did >= c.batch) {
+    const left = leftNow(c);
+    await setWait(c.id, { day, waited: 0, ...(left !== null ? { left } : {}) });
+    return done();
+  }
   if (await inFurnaces(c, result, tried)) return;
   await failed(c, result.ok ? "not enough of it got done" : describeFailure(result));
 }
 
 /** True when what a chore takes is still in its furnaces: that was no turn (`tried`: its last one), it has it once that's done. */
-async function inFurnaces(c: Chore, result: ActionResult, tried: number | undefined): Promise<boolean> {
+async function inFurnaces(c: Chore, result: ActionResult<unknown>, tried: number | undefined): Promise<boolean> {
   if (result.ok || result.reason !== "smelting") return false;
   furnacesUntil.set(c.id, result.until ?? Date.now() + 60_000);
   await change(c.id, { tried, failed: undefined });
