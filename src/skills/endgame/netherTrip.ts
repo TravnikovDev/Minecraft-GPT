@@ -259,7 +259,8 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
       if (!made.ok && made.reason === "smelting" && count("golden_apple", "enchanted_golden_apple") < MIN_APPLES) return made;
     }
     if (count("golden_carrot") < GOLDEN_CARROTS) await fromMyChests("golden_carrot", GOLDEN_CARROTS - count("golden_carrot"));
-    if (count("golden_carrot") < GOLDEN_CARROTS && count("carrot") + storedNear("carrot") > 0 && !isCommandCancelled()) await acquire("golden_carrot", GOLDEN_CARROTS, liveWorld);
+    // (made only when it's short of golden apples: their gold came from its mine, a trip down and back while packing)
+    if (count("golden_apple", "enchanted_golden_apple") < GOLDEN_APPLES && count("golden_carrot") < GOLDEN_CARROTS && count("carrot") + storedNear("carrot") > 0 && !isCommandCancelled()) await acquire("golden_carrot", GOLDEN_CARROTS, liveWorld);
     const apples = count("golden_apple", "enchanted_golden_apple");
     if (apples < MIN_APPLES && !(apples >= 1 && count("golden_carrot") >= MIN_CARROTS)) return fail("missing_items", `I have only ${apples} golden apples and ${count("golden_carrot")} golden carrots to heal by against blazes`);
     // A bow and arrows: a blaze that flies off out of its sword's reach is shot
