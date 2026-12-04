@@ -7,10 +7,10 @@
 import { z } from "zod";
 import { at, DIRS, fallbackWays, holds, key, kindOf, NEEDS_FACING, NEEDS_HALF, otherCell, waysToPlace, type P3, type Piece, type Way } from "./pieces";
 
-export const MIN_SIDE = 7;
+export const MIN_SIDE = 5;
 export const MAX_SIDE = 16;
 // A floor and a roof
-export const MIN_HEIGHT = 6;
+export const MIN_HEIGHT = 5;
 export const MAX_HEIGHT = 18;
 
 const KeySchema = z
