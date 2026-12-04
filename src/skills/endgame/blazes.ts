@@ -287,8 +287,9 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     return false;
   }
   // Its way there walled in and roofed first: never along the open bridge
-  const { coverWayToSpawner } = await import("./netherTunnels");
+  const { coverWayToSpawner, openFront } = await import("./netherTunnels");
   if (!(await coverWayToSpawner(spawner, turnBack))) return false;
+  await openFront(spawner);
   // (its walled-in spot once there is one, else the end of its covered way,
   // walled already: it goes nowhere off that)
   const wayEnd = (endgame().spawnerWay?.path ?? []).at(-1);
