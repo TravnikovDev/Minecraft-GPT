@@ -338,7 +338,7 @@ export function planSpawnerWay(from: P3, to: P3, w: Looks = { name: nameAt, open
  * (a block higher where the way steps up), and a roof over it. Never a cell
  * of the way itself. Pure.
  */
-export function coverOf(path: P3[], k: number): P3[] {
+export function coverOf(path: P3[], k: number, foot?: P3): P3[] {
   const p = path[k]!;
   const column = new Map<string, number[]>();
   for (const q of path) column.set(`${q.x},${q.z}`, [...(column.get(`${q.x},${q.z}`) ?? []), q.y]);
@@ -349,11 +349,20 @@ export function coverOf(path: P3[], k: number): P3[] {
     const side = { x: p.x + d.x, z: p.z + d.z };
     // (the way goes on there: no wall across it)
     if ((column.get(`${side.x},${side.z}`) ?? []).some((y) => Math.abs(y - p.y) <= 1)) continue;
-    for (let y = p.y; y < top; y++) out.push({ ...side, y });
+    // A footing under it first (over the bridge's edge there's only air to
+    // put it against), then the wall up to the roof's height, so the roof has
+    // something beside it
+    out.push({ ...side, y: p.y - 1 });
+    for (let y = p.y; y <= top; y++) out.push({ ...side, y });
   }
   out.push({ x: p.x, y: top, z: p.z });
-  return out;
+  // Never at the foot of its shaft: a roof over the way out kept it from
+  // jumping onto its ladder, and it couldn't climb out
+  return foot ? out.filter((c) => !nearFoot(c, foot)) : out;
 }
+
+/** True right by the foot of its shaft, as high as it takes to get onto its ladder. Pure. */
+export const nearFoot = (c: P3, foot: P3): boolean => Math.abs(c.x - foot.x) <= 1 && Math.abs(c.z - foot.z) <= 1 && c.y >= foot.y - 1 && c.y <= foot.y + 3;
 
 /** The cells of its covered way: where it walks in it. */
 export function spawnerWayCells(): P3[] {
@@ -396,8 +405,12 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
       report(`I couldn't get along my way to the blaze spawner (step ${k} of ${path.length}).`);
       return false;
     }
+    // (the way out at its shaft's foot, and the shaft's own cell beside it, kept clear)
+    const foot = endgame().netherWay?.exit as P3 | undefined;
+    const shaft = endgame().netherWay?.shaft;
+    const clear = (c: P3): boolean => (foot !== undefined && nearFoot(c, foot)) || (shaft !== undefined && Math.abs(c.x - shaft.x) <= 1 && Math.abs(c.z - shaft.z) <= 1 && c.y >= shaft.bottom - 1);
     for (const c of coverOf(path, k)) {
-      if (!empty(c) || isCommandCancelled()) continue;
+      if (!empty(c) || isCommandCancelled() || clear(c)) continue;
       const b = block();
       if (!b) {
         report(`I've run out of blocks for my covered way to the blaze spawner (${k} of ${path.length} steps); more next time.`);
