@@ -14,7 +14,7 @@ import { STOP_COLLECTING } from "../core/limits";
 import { bot } from "../core/body";
 import { Bucket, type TaskSpec } from "../core/arbiter";
 import { isCommandCancelled } from "../core/commandContext";
-import { workingTime } from "../core/daylight";
+import { daylightFor, workingTime } from "../core/daylight";
 import { report } from "../core/narrator";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
@@ -105,6 +105,8 @@ type Chore = {
   missing?: () => string | null;
   /** Gets what's missing. */
   get?: () => Promise<ActionResult>;
+  /** False when now is no time for it (fishing too near dusk): it waits, and its turn isn't used. */
+  now?: () => boolean;
 };
 
 const WALLS = 8; // blocks of its shelter
@@ -297,6 +299,8 @@ export const CHORES: Chore[] = [
     left: fishLeft,
     missing: () => (carried(["fishing_rod"]) + storedNear("fishing_rod") > 0 || carried(["string"]) + storedNear("string") >= 2 ? null : "a fishing rod (2 string)"),
     get: async () => acquire("fishing_rod", 1, liveWorld),
+    // (with time to get there and fish before dusk: set off just before, it cast once and went home)
+    now: () => bot.time?.timeOfDay === undefined || daylightFor(bot.time.timeOfDay, FISHING_TICKS),
     run: async () => {
       const { fishingTrip } = await import("./fishing");
       return (await fishingTrip()) > 0 ? ok() : fail("not_found", "caught no fish (no open water near home with a shore, it got dark, or mobs came close)");
@@ -308,6 +312,8 @@ export const CHORES: Chore[] = [
 
 // Fish it keeps, raw and cooked; with no water near home, it looks again after this many game days
 const FISH = ["cod", "salmon", "cooked_cod", "cooked_salmon"];
+// Daylight a fishing turn wants left when it sets off (ticks: 4 minutes)
+const FISHING_TICKS = 4_800;
 const NO_WATER_DAYS = 7;
 
 /** Fish still to catch for its stock; 0 with no open water near its home (looked for lately). */
@@ -453,6 +459,7 @@ export function choreTurn(between: boolean, goOn: () => boolean): TaskSpec | nul
   const waiting = CHORES.flatMap((c) => {
     const wait = getMemory().choreWaits?.[c.id];
     if ((furnacesUntil.get(c.id) ?? 0) > Date.now()) return []; // what it takes is in its furnaces
+    if (c.now && !c.now()) return [];
     return wait && levelOf(wait.waited) !== "low" ? [{ id: c.id, wait, missing: (c.missing?.() ?? null) !== null }] : [];
   });
   const id = whoseTurn(waiting, gameDay(), between);
