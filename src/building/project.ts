@@ -26,7 +26,7 @@ import { loadChests } from "../core/session";
 import { addPlace, getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { pickupNearbyItems } from "../actions/pickup";
-import { noteChest, ownChest, slotsOf, slotsUsed, storedNear } from "../actions/storage";
+import { lookIntoAt, noteChest, ownChest, sameChest, slotsOf, slotsUsed, storedNear } from "../actions/storage";
 import { gameDay, note, renderDay, rawDays, summaries } from "../planner/diary";
 import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
@@ -226,6 +226,36 @@ export function protectHouses(): void {
     const whole = p.dimension === currentDimension() ? wholeAt(p) : null;
     if (whole) keepHouse(p, whole.house, `house ${p.x},${p.z}`);
   }
+}
+
+const STORES = ["chest", "barrel"];
+
+/** Where the chests and barrels of a house's plan stand. */
+const chestCellsOf = (site: Site, house: House): Vec3[] =>
+  [...house.cells].filter(([, piece]) => !piece.part && STORES.includes(kindOf(piece.block)!)).map(([k]) => worldOf(site, cellOf(k)));
+
+/** Where the chests and barrels of all its finished houses here stand, by their plans. */
+export function houseChestCells(): Vec3[] {
+  return getPlaces("house").flatMap((p) => {
+    const whole = p.dimension === currentDimension() ? wholeAt(p) : null;
+    return whole ? chestCellsOf(p, whole.house) : [];
+  });
+}
+
+/**
+ * Every chest and barrel of a house looked into once it's built, furnished,
+ * mended or renewed: one only placed was never opened, so it didn't know
+ * what's in it, and filled other chests while those stood empty.
+ */
+async function lookIntoChests(site: Site, house: House): Promise<void> {
+  const done: Vec3[] = [];
+  for (const p of chestCellsOf(site, house)) {
+    if (isCommandCancelled()) return;
+    // (both halves of a double chest are one)
+    if (done.some((q) => q.equals(p) || (knownBlock(p)?.name === "chest" && sameChest(q, p)))) continue;
+    if (await lookIntoAt(p)) done.push(p);
+  }
+  if (done.length > 0) console.log(`Building: looked into the ${done.length} chests and barrels of the house at ${site.x}, ${site.y}, ${site.z}.`);
 }
 
 // Where a house's beds go (looked at often: worked out once)
@@ -654,6 +684,7 @@ async function mended(j: Job, house: House): Promise<void> {
     const b = ["chest", "barrel"].includes(kindOf(piece.block)!) ? knownBlock(worldOf(j.site, cellOf(k))) : null;
     if (b) await noteChest(b, "placed");
   }
+  await lookIntoChests(j.site, house);
   await updateMemory({ building: undefined });
   protectHouses();
   failedIn.clear();
@@ -861,6 +892,7 @@ async function isRenewed(j: Job, house: House): Promise<void> {
     const b = ["chest", "barrel"].includes(kindOf(piece.block)!) ? knownBlock(worldOf(j.site, cellOf(k))) : null;
     if (b) await noteChest(b, "placed");
   }
+  await lookIntoChests(j.site, house);
   const place = getPlaces("house").find((p) => atSite(p) === atSite(j.site));
   const { renewal: _done, ...details } = place?.details ?? {};
   const description = `${String(details["description"] ?? "")} ${String(j.furnishing?.["description"] ?? "")}`.trim();
@@ -1526,6 +1558,7 @@ async function finish(j: Job, house: House): Promise<void> {
     const b = knownBlock(worldOf(j.site, cellOf(k)));
     if (b) await noteChest(b, "placed");
   }
+  await lookIntoChests(j.site, house);
   await updateMemory({ building: undefined, houseDays: { ...getMemory().houseDays, done: gameDay() } });
   protectHouses();
   failedIn.clear();
