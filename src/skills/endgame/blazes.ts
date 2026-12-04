@@ -260,7 +260,8 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
   if (lying && !(known && new Vec3(known.x, known.y, known.z).distanceTo(new Vec3(lying.x, lying.y, lying.z)) <= DROPS_BY_SPAWNER)) {
     const at = new Vec3(lying.x, lying.y, lying.z);
     report(`Going for my things where I died, at ${at.floored()}, first.`);
-    const went = await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 1));
+    // (from its tunnel beside it: its walks there keep to its own ways)
+    const went = await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 3));
     if (isCommandCancelled()) return false;
     const { pickupNearbyItems } = await import("../../actions/pickup");
     await pickupNearbyItems(bot, PICK_UP_ARRIVING);
