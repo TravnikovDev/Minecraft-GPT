@@ -42,6 +42,23 @@ export async function execute(args: any = {}) {
   
   if (player_name) {
     targetPlayer = bot.players[player_name]?.entity;
+    // In the Nether and they're not in sight: home through its portal first
+    // (where they were is a place in the overworld; walking to its numbers
+    // in the Nether led it out across the open Nether)
+    if (!targetPlayer && bot.players[player_name]) {
+      const { dimensionNow } = await import("../skills/endgame/state");
+      if (dimensionNow() === "the_nether") {
+        tellOwner("I can't see you here in the Nether; I'm going back through my portal to find you.");
+        const { homeFromTheNether } = await import("../skills/endgame/netherTrip");
+        const back = await homeFromTheNether();
+        if (isCommandCancelled()) return;
+        if (!back.ok || dimensionNow() === "the_nether") {
+          tellOwner("I couldn't get back through my portal.");
+          return;
+        }
+        targetPlayer = bot.players[player_name]?.entity;
+      }
+    }
     if (!targetPlayer) {
       const known = lastKnownOwnerPosition();
       if (bot.players[player_name] && known) {

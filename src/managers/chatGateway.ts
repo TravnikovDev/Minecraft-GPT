@@ -27,6 +27,8 @@ const STOP = new RegExp(`${PREFIX}(?:stop|halt|freeze|stand still)(?:\\s+(?:it|n
 const COME = new RegExp(`${PREFIX}(?:come(?:\\s+(?:here|to me|back))?)${SUFFIX}`, "i");
 const FOLLOW = new RegExp(`${PREFIX}(?:follow me)${SUFFIX}`, "i");
 // Through its Nether portal: in, and back out (said in the Nether)
+// "go for blaze rods", "get some blaze rods", "farm blazes": its blaze trip, packed (never just through its portal)
+const BLAZE = new RegExp(`${PREFIX}(?:(?:go |let'?s go )?(?:for|get|collect|farm|fetch|hunt|kill)(?: some| me)? (?:blaze rods?|blazes))${SUFFIX}`, "i");
 const TO_NETHER = new RegExp(`${PREFIX}(?:(?:let'?s )?go (?:to|into|through to) (?:the )?nether|(?:take me|come) (?:to|into) (?:the )?nether)${SUFFIX}`, "i");
 const FROM_NETHER = new RegExp(`${PREFIX}(?:(?:let'?s )?go (?:back )?(?:home|to the overworld)|(?:go|come) back (?:home|to the overworld)|back to the overworld|leave the nether)${SUFFIX}`, "i");
 const STATUS = new RegExp(`${PREFIX}(?:status|what are you doing|what're you doing|whats up|what's up)${SUFFIX}`, "i");
@@ -172,6 +174,13 @@ async function tryFastPath(message: string): Promise<boolean> {
 
   const { dimensionNow } = await import("../skills/endgame/state");
   const through = TO_NETHER.test(message) ? "the_nether" : FROM_NETHER.test(message) && dimensionNow() === "the_nether" ? "overworld" : null;
+  if (BLAZE.test(message)) {
+    console.log("Fast path: blaze rods");
+    queueCommand({ id: crypto.randomUUID(), command: BotCommands.GetBlazeRods, priority: 2, retryCount: 0, args: {} });
+    reply("Off for blaze rods: packing at home first.");
+    return true;
+  }
+
   if (through) {
     console.log(`Fast path: through the portal to ${through}`);
     queueCommand({ id: crypto.randomUUID(), command: BotCommands.UseNetherPortal, priority: 1, retryCount: 0, args: { to: through } });

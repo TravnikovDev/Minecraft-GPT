@@ -17,6 +17,9 @@ export const parameters = z.object({});
 export async function execute(): Promise<void> {
   const death = getLastDeath();
   clearLastDeath();
+  // (its things lying in the Nether too: its next trip there doesn't go for them)
+  const { endgame, noteEndgame } = await import("../skills/endgame/state");
+  if (endgame().netherDropped) await noteEndgame({ netherDropped: undefined });
   await dropCommand("recoverItems", "the owner has my things");
   if (!death) return reply("Okay! I wasn't missing anything to go back for.");
   const p = death.position.floored();
