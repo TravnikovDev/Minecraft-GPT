@@ -18,7 +18,7 @@ import { on } from "../core/events";
 import { keepOutside } from "../core/overGround";
 import { fighting, pathing, takeOverBody, watchBlocking } from "../core/plugins";
 import { areReflexesMuted, asReflex, registerReflexStopper, setReflexActive } from "../core/reflexes";
-import { bestMeleeWeapon, getPriorityTargets, isCaptain, isPatrol } from "./combat";
+import { bestMeleeWeapon, fightingPatrols, getPriorityTargets, isCaptain, isPatrol } from "./combat";
 import { hitTheOwner, ownerAttackers, ownerEntity, watchOwnerAttackers } from "./ownerAttackers";
 import { downOrWet } from "./edges";
 import { canSeePoint, type SightWorld } from "./sight";
@@ -111,7 +111,7 @@ function defendOwner(): boolean {
 }
 
 /** One of a patrol this far off is never gone after, only hit back close by (it keeps away: see patrolReflex). */
-const outOfItsWay = (e: Entity): boolean => isPatrol(e) && distanceTo(e) > HIT_BACK_RANGE;
+const outOfItsWay = (e: Entity): boolean => isPatrol(e) && !fightingPatrols() && distanceTo(e) > HIT_BACK_RANGE;
 
 /** True for an archer (or a fast mob) close enough to fight rather than run from (not one it gave up on reaching). */
 function chargeArcher(e: Entity | null): boolean {

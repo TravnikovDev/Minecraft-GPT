@@ -503,8 +503,11 @@ export async function netherTrip(job: (turnBack: () => string | null) => Promise
   if (dimensionNow() === "overworld") {
     // (a pillager patrol by its portal: later, with nothing packed for it now)
     const portal = endgame().overworldPortal;
-    const { patrolBy } = await import("../../actions/patrolReflex");
-    if (portal && (patrolBy(portal) || portalHeldBack())) return fail("held_back", `a pillager patrol is by my portal at ${portal.x}, ${portal.y}, ${portal.z}`);
+    const { blockedByPatrol, patrolBy } = await import("../../actions/patrolReflex");
+    if (portal && (patrolBy(portal) || portalHeldBack())) {
+      blockedByPatrol();
+      return fail("held_back", `a pillager patrol is by my portal at ${portal.x}, ${portal.y}, ${portal.z}`);
+    }
     const packed = await packForTheNether(trip);
     if (!packed.ok) return packed;
     const went = await goToDimension("the_nether");

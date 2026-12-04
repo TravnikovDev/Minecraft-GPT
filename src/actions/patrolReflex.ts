@@ -14,7 +14,8 @@
 import type { Entity } from "prismarine-entity";
 import pf from "mineflayer-pathfinder";
 import type { Vec3 } from "vec3";
-import { Bucket, currentTask } from "../core/arbiter";
+import { Bucket, currentTask, propose } from "../core/arbiter";
+import { isCommandCancelled } from "../core/commandContext";
 import { bot, onConnectionEnd } from "../core/body";
 import { inOwnPassage, setStepRule } from "../core/movements";
 import { chatter } from "../core/narrator";
@@ -22,7 +23,7 @@ import { isUpTop, keepOutside } from "../core/overGround";
 import { pathing, takeOverBody } from "../core/plugins";
 import { areReflexesMuted, asReflex, registerReflexStopper, setReflexActive } from "../core/reflexes";
 import { inMyHouse } from "../building/myHouse";
-import { isPatrol } from "./combat";
+import { fightPatrols, fightingPatrols, isCaptain, isPatrol } from "./combat";
 import { combatHasBody } from "./combatReflex";
 import { isCreeperReflexActive } from "./creeperReflex";
 import { isDrowningReflexActive } from "./drowningReflex";
@@ -58,6 +59,14 @@ let patrol: Vec3[] = [];
 // trip packed, set off, met them again and unpacked, every few minutes
 let seen: { at: Vec3[]; when: number } = { at: [], when: 0 };
 const SEEN_FOR_MS = 10 * 60_000;
+// Kept from its way by them this long (stepping off again and again, or a
+// trip held back), they're fought after all, as long as it's fit for it
+const BLOCKED_MS = 60_000;
+const FIGHT_MS = 3 * 60_000;
+const FIGHT_FROM_HEALTH = 14;
+// No patrol in view this long: whatever kept it from its way is over
+const CLEAR_AFTER_MS = 2 * 60_000;
+let blockedSince: number | null = null;
 let away: { since: number; wayAt: number; keep: number } | null = null;
 let notBefore = 0;
 
@@ -110,7 +119,7 @@ function noWay(): void {
 /** True while patrols matter: out in the open, on work of its own. */
 function minds(): boolean {
   const task = currentTask();
-  if (bot.isSleeping || bot.vehicle || areReflexesMuted()) return false;
+  if (bot.isSleeping || bot.vehicle || areReflexesMuted() || fightingPatrols()) return false;
   if (task && (task.bucket <= Bucket.Owner || TO_BED.test(task.name) || /guard/.test(task.name))) return false;
   const feet = bot.entity.position.offset(0, 0.5, 0).floored();
   return !inOwnPassage(feet) && !inMyHouse(feet) && isUpTop(feet);
@@ -140,6 +149,8 @@ function tick(): void {
     .filter((e: Entity) => isPatrol(e) && apart(e.position, me) <= KNOWN)
     .map((e) => e.position.clone());
   if (patrol.length > 0) seen = { at: patrol, when: Date.now() };
+  if (blockedSince !== null && Date.now() - seen.when > CLEAR_AFTER_MS) blockedSince = null;
+  if (patrol.length > 0 && blockedSince !== null && Date.now() - blockedSince > BLOCKED_MS && !fightingPatrols() && fitToFight()) clearTheWay();
   const on = patrol.length > 0 && minds();
   // (a fight may go nearer)
   // (its own walks a few blocks further off than it steps in at: walking
@@ -153,6 +164,7 @@ function tick(): void {
   if (!away) {
     if (off >= KEEP_OFF || now < notBefore || otherReflex()) return;
     away = { since: now, wayAt: 0, keep: KEEP_OFF };
+    blockedSince ??= now;
     setReflexActive("patrol", true);
     takeOverBody(); // its task waits, and goes on after
     keepOutside("patrol-away", true);
@@ -173,6 +185,50 @@ function tick(): void {
 /** Starts it for the current bot instance. */
 /** True while it keeps off a pillager patrol: where it was going waits. */
 export const keepingOffAPatrol = (): boolean => away !== null;
+
+/** A patrol kept it from where it was going (a trip held back at its portal): that counts toward fighting them. */
+export function blockedByPatrol(): void {
+  blockedSince ??= Date.now();
+}
+
+/** True when it's fit to take on a patrol: well, a sword, and not in the middle of something more urgent. */
+function fitToFight(): boolean {
+  const sword = bot.inventory.items().some((i) => i.name.endsWith("_sword"));
+  return bot.health >= FIGHT_FROM_HEALTH && sword && !otherReflex();
+}
+
+/**
+ * The patrol has stood in its way over a minute: it's fought like any
+ * hostile mob for a while (its captain last), and it walks up to them so
+ * the fight starts; they're left alone again once that's over.
+ */
+function clearTheWay(): void {
+  fightPatrols(FIGHT_MS);
+  blockedSince = null;
+  end("they've kept me from my way over a minute", true);
+  console.log(`Patrol: ${patrol.length} of them in my way for over a minute; clearing them out.`);
+  chatter("A pillager patrol has blocked my way for over a minute: I'm clearing it out.", "patrol");
+  propose({
+    name: "clearing a pillager patrol out of my way",
+    bucket: Bucket.Threat,
+    run: async () => {
+      const { goTo } = await import("../core/primitives");
+      while (fightingPatrols() && bot.entity && !isCommandCancelled()) {
+        const me = bot.entity.position;
+        const left = Object.values(bot.entities).filter((e: Entity) => isPatrol(e) && e.isValid !== false && apart(e.position, me) <= KNOWN);
+        if (left.length === 0) break;
+        // (its captain last: killing it brings Bad Omen)
+        const next = left.sort((a, b) => Number(isCaptain(a)) - Number(isCaptain(b)) || apart(a.position, me) - apart(b.position, me))[0]!;
+        await goTo(new pf.goals.GoalFollow(next, 4), { timeoutMs: 8_000 });
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      const gone = !Object.values(bot.entities).some((e: Entity) => isPatrol(e) && bot.entity && apart(e.position, bot.entity.position) <= KNOWN);
+      fightPatrols(0);
+      console.log(`Patrol: ${gone ? "cleared out of my way" : "done fighting them for now"}.`);
+      if (gone) chatter("The pillager patrol is gone from my way.", "patrol");
+    },
+  });
+}
 
 /** True with a pillager patrol in view (within KNOWN). */
 export const patrolAbout = (): boolean => patrol.length > 0;
