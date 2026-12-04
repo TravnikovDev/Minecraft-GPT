@@ -555,8 +555,12 @@ export function safeMovements(bot: Bot): pf.Movements {
     block.position && gathering === 0 && !walledIn() && wallsMine(block.position) ? 10_000 : 0;
   // Never a step onto the point of pointed dripstone: a fall onto one hurts
   // twice over, and a walk out from home dropped onto them again and again
-  const onAPoint = (block: { position?: { x: number; y: number; z: number } }): number =>
-    block.position && bot.blockAt(new Vec3(block.position.x, block.position.y - 1, block.position.z), false)?.name === "pointed_dripstone" ? 10_000 : 0;
+  // (in the step's own cell, a stalagmite, or the one under it)
+  const onAPoint = (block: { position?: { x: number; y: number; z: number } }): number => {
+    if (!block.position) return 0;
+    const { x, y, z } = block.position;
+    return [0, -1].some((dy) => bot.blockAt(new Vec3(x, y + dy, z), false)?.name === "pointed_dripstone") ? 10_000 : 0;
+  };
   moves.exclusionAreasStep = [stuckStep, submergedStep(bot), outOfBounds, onAPoint] as unknown as typeof moves.exclusionAreasStep;
   // Never a block with water or lava behind it (owner: its own way dug
   // through a flooded dripstone cave let the water in, and it nearly drowned)
