@@ -136,6 +136,13 @@ async function relight(cell: P3): Promise<void> {
   console.log(`Relit the portal at ${cell.x}, ${cell.y}, ${cell.z}: ${bot.blockAt(new Vec3(cell.x, cell.y, cell.z))?.name}.`);
 }
 
+// When a pillager patrol last kept it from its portal
+let heldBackAt = 0;
+const HELD_BACK_MS = 10 * 60_000;
+
+/** True for a while after a pillager patrol kept it from its portal: a trip doesn't pack and set off again into them. */
+export const portalHeldBack = (): boolean => Date.now() - heldBackAt < HELD_BACK_MS;
+
 /** Walks into the portal whose inside cell is `cell` and waits to come out in `to`. */
 export async function throughPortal(cell: P3, to: Dimension): Promise<ActionResult> {
   // Standing in a portal already (just came through it): it won't take it
@@ -147,7 +154,10 @@ export async function throughPortal(cell: P3, to: Dimension): Promise<ActionResu
   // (a pillager patrol by it: it keeps off them, and goes later; walking on
   // to it, each time it was let go it came back within reach of them)
   const { keepingOffAPatrol, patrolAbout, patrolBy } = await import("../../actions/patrolReflex");
-  const patrol = (): Failed => fail("held_back", `a pillager patrol is by my portal at ${cell.x}, ${cell.y}, ${cell.z}`);
+  const patrol = (): Failed => {
+    heldBackAt = Date.now();
+    return fail("held_back", `a pillager patrol is by my portal at ${cell.x}, ${cell.y}, ${cell.z}`);
+  };
   if (patrolBy(cell)) return patrol();
   await relight(cell);
   const walked = await goTo(new pf.goals.GoalBlock(cell.x, cell.y, cell.z));

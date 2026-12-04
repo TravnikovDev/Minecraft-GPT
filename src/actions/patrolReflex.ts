@@ -54,6 +54,10 @@ const KNOWN = 64;
 const TO_BED = /^night:|^going to sleep/;
 
 let patrol: Vec3[] = [];
+// Where it last saw one, and when: out of view from inside its house, a
+// trip packed, set off, met them again and unpacked, every few minutes
+let seen: { at: Vec3[]; when: number } = { at: [], when: 0 };
+const SEEN_FOR_MS = 10 * 60_000;
 let away: { since: number; wayAt: number; keep: number } | null = null;
 let notBefore = 0;
 
@@ -135,6 +139,7 @@ function tick(): void {
   patrol = Object.values(bot.entities)
     .filter((e: Entity) => isPatrol(e) && apart(e.position, me) <= KNOWN)
     .map((e) => e.position.clone());
+  if (patrol.length > 0) seen = { at: patrol, when: Date.now() };
   const on = patrol.length > 0 && minds();
   // (a fight may go nearer)
   // (its own walks a few blocks further off than it steps in at: walking
@@ -173,7 +178,10 @@ export const keepingOffAPatrol = (): boolean => away !== null;
 export const patrolAbout = (): boolean => patrol.length > 0;
 
 /** True when a pillager patrol it knows of is within `within` of `p`: going there waits. */
-export const patrolBy = (p: Pos, within = KEEP_OFF + 8): boolean => nearest(p) < within;
+export const patrolBy = (p: Pos, within = KEEP_OFF + 8): boolean => {
+  const at = patrol.length > 0 ? patrol : Date.now() - seen.when < SEEN_FOR_MS ? seen.at : [];
+  return at.some((q) => apart(q, p) < within);
+};
 
 export function registerPatrolReflex(): void {
   patrol = [];
