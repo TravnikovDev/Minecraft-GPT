@@ -46,6 +46,7 @@ export * as Progress from "./Progress";
 export * as DescribeSurroundings from "./DescribeSurroundings";
 export * as RecoverItems from "./RecoverItems";
 export * as ForgetLostThings from "./ForgetLostThings";
+export * as GetBlazeRods from "./GetBlazeRods";
 export * as StarterKit from "./StarterKit";
 export * as Sleep from "./Sleep";
 export * as PlaceItem from "./PlaceItem";
