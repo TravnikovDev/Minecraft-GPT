@@ -304,7 +304,8 @@ export const CHORES: Chore[] = [
     now: () => bot.time?.timeOfDay === undefined || daylightFor(bot.time.timeOfDay, FISHING_TICKS),
     run: async () => {
       const { fishingTrip } = await import("./fishing");
-      return (await fishingTrip()) > 0 ? ok() : fail("not_found", "caught no fish (no open water near home with a shore, it got dark, or mobs came close)");
+      const caught = await fishingTrip();
+      return caught > 0 ? ok({ did: caught }) : fail("not_found", "caught no fish (no open water near home with a shore, it got dark, or mobs came close)");
     },
   },
   // Every chest of its home looked into once a week, and one it has never opened at once: what it plans by is what's really there
@@ -516,11 +517,15 @@ async function takeTurn(c: Chore): Promise<void> {
   const nothing = leftNow(c) === 0;
   if (nothing) await setWait(c.id, { day, waited: 0, left: 0 });
   if (before || nothing) return updateMemory({ choreTurn: undefined });
+  const leftBefore = leftNow(c);
   const result = await c.run();
   if (isCommandCancelled()) return;
   if (await look(c)) return done();
-  // (what it says it did: what's left counts the next road too, planned as soon as one is paved)
-  const did = result.ok ? Number((result.value as { did?: number } | undefined)?.did ?? 0) : 0;
+  // (what it says it did: what's left counts the next road too, planned as soon as one is paved;
+  // or what's left now against before: the count between tasks may have taken it in already)
+  const said = result.ok ? Number((result.value as { did?: number } | undefined)?.did ?? 0) : 0;
+  const leftAfter = leftNow(c);
+  const did = Math.max(said, leftBefore !== null && leftAfter !== null ? leftBefore - leftAfter : 0);
   if (did >= c.batch) {
     const left = leftNow(c);
     await setWait(c.id, { day, waited: 0, ...(left !== null ? { left } : {}) });
