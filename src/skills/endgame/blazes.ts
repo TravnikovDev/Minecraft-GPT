@@ -236,9 +236,12 @@ async function walledIn(spawner: Vec3): Promise<void> {
   if (!kept) await noteEndgame({ blazePost: { x: stand.x, y: stand.y, z: stand.z } });
   const { placeBlockResult } = await import("../../actions/blockPlacing");
   let put = 0;
+  // (never where it walks in its covered way: its way back)
+  const { wayRoom } = await import("./netherTunnels");
+  const way = new Set(wayRoom((endgame().spawnerWay?.path ?? []) as { x: number; y: number; z: number }[]).map((c) => `${c.x},${c.y},${c.z}`));
   for (const c of cells) {
     if (isCommandCancelled()) break;
-    if (!air(c)) continue;
+    if (!air(c) || way.has(`${c.x},${c.y},${c.z}`)) continue;
     const block = CLIMB.find((n) => count(n) > 0);
     if (!block) break;
     if ((await placeBlockResult(block, c.x, c.y, c.z, "side")).ok) put++;
