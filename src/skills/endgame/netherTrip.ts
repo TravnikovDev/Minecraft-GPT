@@ -118,17 +118,30 @@ function passageSet(): Set<string> {
 function byMyWays(p: { x: number; y: number; z: number }): boolean {
   const ways = passageSet();
   if (ways.size === 0 || isAnyReflexActive()) return true;
-  const e = endgame();
-  const portal = e.netherPortal;
+  if (inMyWays(ways, p)) return true;
+  // (back in from where it stands, only when that's off them: allowed round
+  // it wherever it is, the allowance went along with it, and it walked off
+  // across the open Nether a few blocks at a time)
+  const me = bot.entity?.position.floored();
+  return me !== undefined && !inMyWays(ways, me) && Math.max(Math.abs(p.x - me.x), Math.abs(p.y - me.y), Math.abs(p.z - me.z)) <= BACK_IN;
+}
+
+/** True in or right beside its passages, in its base, or on the fortress side of its way down. */
+function inMyWays(ways: Set<string>, p: { x: number; y: number; z: number }): boolean {
+  const portal = endgame().netherPortal;
   if (portal && Math.max(Math.abs(p.x - portal.x), Math.abs(p.z - portal.z)) <= BASE_ROUND && Math.abs(p.y - portal.y) <= BASE_HIGH) return true;
+  if (onFortressSide(p)) return true;
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) if (ways.has(`${p.x + dx},${p.y + dy},${p.z + dz}`)) return true;
+  return false;
+}
+
+/** True at the fortress end of its way down (round the way out at its shaft's foot and round the blaze spawner): got to only down its shaft. */
+export function onFortressSide(p: { x: number; y: number; z: number }): boolean {
+  const e = endgame();
   const exit = e.netherWay?.exit;
   if (exit && Math.hypot(p.x - exit.x, p.y - exit.y, p.z - exit.z) <= FORTRESS_ROUND) return true;
   const spawner = e.blazeSpawner;
-  if (spawner && Math.hypot(p.x - spawner.x, p.y - spawner.y, p.z - spawner.z) <= SPAWNER_ROUND) return true;
-  const me = bot.entity?.position;
-  if (me && Math.max(Math.abs(p.x - me.x), Math.abs(p.y - me.y), Math.abs(p.z - me.z)) <= BACK_IN) return true;
-  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) if (ways.has(`${p.x + dx},${p.y + dy},${p.z + dz}`)) return true;
-  return false;
+  return Boolean(spawner && Math.hypot(p.x - spawner.x, p.y - spawner.y, p.z - spawner.z) <= SPAWNER_ROUND);
 }
 
 /** Its walks in the Nether keep off lava, within NETHER_LEASH of its portal, and to the ways it built there (`on` false: no longer). */
