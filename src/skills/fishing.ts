@@ -19,6 +19,8 @@ import { daylight } from "../core/daylight";
 // How far it looks for water, and how long it fishes at most
 const WATER_RANGE = 24;
 const MAX_MS = 4 * 60_000;
+// A cast waits up to this long for a bite (the game's longest wait, and a bit)
+const CAST_HOLD_MS = 50_000;
 const ENOUGH = 6;
 // Nothing hostile this close (it stands still, eyes on the float)
 const SAFE_RANGE = 12;
@@ -187,6 +189,10 @@ async function fishAt(water: Block): Promise<number> {
     if (count(["fishing_rod"]) === 0 || !(await equipItem("fishing_rod")).ok) break; // the rod broke
     // Eyes on the water a couple of blocks out from the shore
     await lookAt(water.position.offset(0.5, 1, 0.5));
+    // (standing still on purpose: taken for stuck, it was nudged aside every
+    // 45 seconds, each cast reeled in and its spot lost)
+    const { holdPosition } = await import("../managers/stuckWatch");
+    holdPosition(CAST_HOLD_MS);
     casts++;
     const caught = await fishOnce();
     // No bite in time, or the cast cancelled (the float reeled in, a reflex
