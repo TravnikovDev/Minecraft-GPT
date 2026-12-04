@@ -170,7 +170,18 @@ async function shoot(blaze: Entity): Promise<void> {
   if (bot.heldItem?.name !== "bow" && !(await equipItem("bow", "hand")).ok) return;
   stopUsingItem(); // (the shield down: the bow is drawn instead)
   if (!(await useHeldItemToward(aim())).ok) return;
-  await sleep(DRAW_MS);
+  // A blaze charging while it draws (a draw takes over a second, time enough
+  // to charge and fire): the bow let go at once and the shield up toward it
+  // (drawing, it took every fireball with its shield down)
+  const until = Date.now() + DRAW_MS;
+  while (Date.now() < until) {
+    if (chargingBlaze()) {
+      stopUsingItem();
+      guardFrom();
+      return;
+    }
+    await sleep(50);
+  }
   // It has moved: aimed again just before it lets go
   if (blaze.isValid) await lookAt(aim()).catch(() => {});
   stopUsingItem();
