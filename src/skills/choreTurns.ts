@@ -37,6 +37,7 @@ import { fitForTheMine } from "./mine";
 import { owned, reachedAt, REINFORCE_COAL, STARVING_FOOD, tier1Reached } from "./milestones";
 import { reinforceShelter, shelterSeen, shelterWeakCells } from "./reinforce";
 import { kindsToLookAt, mergeToolsInChests } from "./mergeTools";
+import { cookAtHome, kitchenLeft } from "./kitchen";
 import { woodShortNow, woodStored } from "./woodStock";
 import { liveWorld } from "./world";
 
@@ -280,6 +281,14 @@ export const CHORES: Chore[] = [
   { id: "clearing", title: "clearing the trees and other plants round my home", batch: 4, left: treeLogsLeft, run: clearAroundHome },
   // Worn tools of a kind in its chests put together (skills/mergeTools)
   { id: "worn_tools", title: "putting my worn tools together", batch: 1, left: () => kindsToLookAt().length, run: mergeToolsInChests },
+  // Its raw food cooked, its beetroot made into soup, its wheat into bread (skills/kitchen)
+  {
+    id: "kitchen",
+    title: "cooking at home",
+    batch: 6,
+    left: kitchenLeft,
+    run: cookAtHome,
+  },
   // Fish from open water near home, by day, till it has its stock of them (skills/fishing)
   {
     id: "fishing",
