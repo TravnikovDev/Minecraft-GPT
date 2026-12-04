@@ -16,7 +16,7 @@ import { catalog } from "../../core/catalog";
 import { isCommandCancelled } from "../../core/commandContext";
 import { setNetherDig, setStepRule } from "../../core/movements";
 import { isAnyReflexActive } from "../../core/reflexes";
-import { netherPassageCells, upFromTheFortress } from "./netherTunnels";
+import { netherPassageCells, spawnerWayLeft, upFromTheFortress } from "./netherTunnels";
 import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
@@ -405,9 +405,10 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   if (count("chest") < CHESTS) await fromMyChests("chest", CHESTS - count("chest"));
   if (count("chest") < CHESTS) await acquire("chest", CHESTS, liveWorld);
   const forBase = (endgame().netherBaseVersion ?? 0) < BASE_VERSION;
-  // (its base and its tunnels take a lot of them)
-  // (and, for blazes, its covered way to their spawner till it's whole: about 600 blocks)
-  const blocks = BASE_BLOCKS + (trip.blazes && !endgame().spawnerWay?.whole ? SPAWNER_WAY_BLOCKS : 0);
+  // (its base and its tunnels take a lot of them; a trip for blazes with its
+  // base finished only what it leaves there and what's left of its covered
+  // way to their spawner: with all of it its bag was full before it set off)
+  const blocks = trip.blazes && !forBase ? RESERVE + spawnerWayLeft(SPAWNER_WAY_BLOCKS) : BASE_BLOCKS + (trip.blazes ? spawnerWayLeft(SPAWNER_WAY_BLOCKS) : 0);
   if (count(...CLIMB) < blocks) await fromMyChests("cobblestone", blocks - count(...CLIMB));
   if (count(...CLIMB) < blocks) await fromMyChests("cobbled_deepslate", blocks - count(...CLIMB));
   if (forBase) {

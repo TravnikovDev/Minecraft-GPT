@@ -364,6 +364,21 @@ export function coverOf(path: P3[], k: number, foot?: P3): P3[] {
 /** True right by the foot of its shaft, as high as it takes to get onto its ladder. Pure. */
 export const nearFoot = (c: P3, foot: P3): boolean => Math.abs(c.x - foot.x) <= 1 && Math.abs(c.z - foot.z) <= 1 && c.y >= foot.y - 1 && c.y <= foot.y + 3;
 
+/**
+ * About how many blocks what's left of its covered way takes (every cell of
+ * its steps still to do, solid or not: an upper bound), or `unknown` before
+ * the way is planned. 0 once it's whole.
+ */
+export function spawnerWayLeft(unknown: number): number {
+  const way = endgame().spawnerWay;
+  if (way?.whole) return 0;
+  if (!way) return unknown;
+  const path = way.path as P3[];
+  let n = 0;
+  for (let k = way.done; k < path.length; k++) n += coverOf(path, k).length;
+  return Math.min(n, unknown);
+}
+
 /** The cells of its covered way: where it walks in it. */
 export function spawnerWayCells(): P3[] {
   return ((endgame().spawnerWay?.path ?? []) as P3[]).flatMap((p) => [p, up(p)]);
