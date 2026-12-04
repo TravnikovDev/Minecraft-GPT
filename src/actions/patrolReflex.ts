@@ -64,6 +64,9 @@ const SEEN_FOR_MS = 10 * 60_000;
 const BLOCKED_MS = 60_000;
 const FIGHT_MS = 3 * 60_000;
 const FIGHT_FROM_HEALTH = 14;
+// Each of them fought this long at most at a time, and none of it below this health
+const PER_ONE_MS = 20_000;
+const RETREAT_AT = 8;
 // No patrol in view this long: whatever kept it from its way is over
 const CLEAR_AFTER_MS = 2 * 60_000;
 let blockedSince: number | null = null;
@@ -219,8 +222,28 @@ function clearTheWay(): void {
         if (left.length === 0) break;
         // (its captain last: killing it brings Bad Omen)
         const next = left.sort((a, b) => Number(isCaptain(a)) - Number(isCaptain(b)) || apart(a.position, me) - apart(b.position, me))[0]!;
-        await goTo(new pf.goals.GoalFollow(next, 4), { timeoutMs: 8_000 });
-        await new Promise((r) => setTimeout(r, 500));
+        // At it itself, like an order to attack: left to the combat reflex,
+        // it walked up to them and stood there being shot (they were never
+        // one it would go after: a little below it, out of its plain sight)
+        const { attackEntity } = await import("./combat");
+        const { fighting } = await import("../core/plugins");
+        console.log(`Patrol: at the ${isCaptain(next) ? "captain" : next.name} ${apart(next.position, me).toFixed(1)} blocks off (it at ${next.position.floored()}, me at ${me.floored()}).`);
+        await attackEntity(next, false);
+        const until = Date.now() + PER_ONE_MS;
+        const { eatGoldenApple, goldenAppleDue } = await import("./upkeep");
+        while (Date.now() < until && fightingPatrols() && bot.entities[next.id] && bot.health > RETREAT_AT && !isCommandCancelled()) {
+          // (badly hurt: a golden apple, then on with it)
+          if (goldenAppleDue()) {
+            fighting.stop();
+            await eatGoldenApple();
+            await attackEntity(next, false);
+          }
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        fighting.stop();
+        if (bot.health <= RETREAT_AT) break;
+        // (out of reach for its swings, or gone: a walk toward the next)
+        if (bot.entities[next.id]) await goTo(new pf.goals.GoalFollow(next, 2), { timeoutMs: 8_000 });
       }
       const gone = !Object.values(bot.entities).some((e: Entity) => isPatrol(e) && bot.entity && apart(e.position, bot.entity.position) <= KNOWN);
       fightPatrols(0);
