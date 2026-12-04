@@ -229,22 +229,57 @@ function keptOff(): Set<string> {
 }
 
 /** The land round its home as the way is worked out over it, from the map from above and what stands on it. */
-async function groundRound(centre: P3, goOn: () => boolean): Promise<Ground | null> {
+async function groundRound(centre: P3, goOn: () => boolean, besides: Segment[] = roads()): Promise<(Ground & { byADrop: (x: number, z: number) => boolean }) | null> {
   const { readLand, LAND } = await import("./crossings");
   const map = await readLand(centre, ROAD_RADIUS, goOn, () => false);
   if (!map) return null;
   const idx = (x: number, z: number): number => (x < map.x0 || z < map.z0 || x >= map.x0 + map.size || z >= map.z0 + map.size ? -1 : (z - map.z0) * map.size + (x - map.x0));
   const off = keptOff();
-  const onRoad = new Set(roads().flatMap((s) => s.cells.map(([x, z]) => `${x},${z}`)));
+  const { isOwnScaffold } = await import("../core/scaffold");
+  // The ground under its own scaffolding (left standing, the way went round
+  // it as if it were a bump in the land, and a road by it looked to run
+  // beside a drop)
+  const topOf = (i: number, x: number, z: number): number => {
+    let y = map.top[i]!;
+    while (isOwnScaffold(new Vec3(x, y, z))) y--;
+    return y;
+  };
+  // (the roads it joins are cheap to go along; one being done again isn't one of them)
+  const onRoad = new Set(besides.flatMap((s) => s.cells.map(([x, z]) => `${x},${z}`)));
+  const byADrop = (x: number, z: number): boolean => {
+    const i = idx(x, z);
+    if (i < 0 || map.kind[i] !== LAND) return false;
+    const y = topOf(i, x, z);
+    const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+    return sides.some(([dx, dz]) => {
+      const nx = x + dx;
+      const nz = z + dz;
+      const n = idx(nx, nz);
+      if (n < 0 || map.kind[n] !== LAND) return false;
+      const ny = topOf(n, nx, nz);
+      if (Math.abs(ny - y) < EDGE_DROP) return false;
+      // A terrace (the land goes on at that level, on two sides of it at
+      // least), not a small pit or a lone post: a pit two blocks long by
+      // the road shut a short way out
+      return (
+        sides.filter(([ex, ez]) => {
+          if (ex === -dx && ez === -dz) return false;
+          const m = idx(nx + ex, nz + ez);
+          return m >= 0 && map.kind[m] === LAND && Math.abs(topOf(m, nx + ex, nz + ez) - ny) <= 1;
+        }).length >= 2
+      );
+    });
+  };
   return {
+    byADrop,
     top: (x, z) => {
       const i = idx(x, z);
-      return i < 0 || map.kind[i] !== LAND ? null : map.top[i]!;
+      return i < 0 || map.kind[i] !== LAND ? null : topOf(i, x, z);
     },
     cost: (x, z) => {
       if (off.has(`${x},${z}`)) return Infinity;
       if (onRoad.has(`${x},${z}`)) return ON_ROAD;
-      const y = map.top[idx(x, z)]!;
+      const y = topOf(idx(x, z), x, z);
       // A tree's trunk, a cactus, a sapling: round it
       const over = [1, 2].map((dy) => knownBlock(new Vec3(x, y + dy, z))?.name ?? "");
       if (over.some((n) => TREE.test(n))) return Infinity;
@@ -252,10 +287,7 @@ async function groundRound(centre: P3, goOn: () => boolean): Promise<Ground | nu
       // Never along the edge of a drop of 2 or more: its centre kept to a
       // block up or down, but the lane beside it went down the drop, and
       // where the levels met was a twisting stair one block wide
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const i = idx(x + dx, z + dz);
-        if (i >= 0 && map.kind[i] === LAND && Math.abs(map.top[i]! - y) >= EDGE_DROP) return Infinity;
-      }
+      if (byADrop(x, z)) return Infinity;
       return 1 + (over.some((n) => /_leaves$/.test(n)) ? UNDER_LEAVES : 0);
     },
   };
@@ -304,6 +336,23 @@ async function noWay(e: Entrance, tried: Record<string, number>, day: number): P
   return null;
 }
 
+// Its first and last cells this many aren't looked at (a door's step, where it joins another road)
+const ENDS = 2;
+
+/** Marks the first of its roads (not the first of the network) that runs beside a drop, to be done again. */
+async function markByADrop(goOn: () => boolean): Promise<void> {
+  const all = roads();
+  if (all.length < 2) return;
+  const home = shelter();
+  const ground = home ? await groundRound({ x: home.x, y: home.y, z: home.z }, goOn) : null;
+  if (!ground) return;
+  const i = all.findIndex((s, k) => k > 0 && s.cells.slice(ENDS, Math.min(s.done, s.cells.length - ENDS)).some(([x, z]) => ground.byADrop(x, z)));
+  if (i < 0) return;
+  console.log(`Roads: the road from ${all[i]!.cells[0]!.join(", ")} runs beside a drop; doing it again.`);
+  all[i] = { ...all[i]!, redo: true };
+  await saveRoads(all);
+}
+
 /**
  * A road done again (it ran where roads don't go now: along the edge of a
  * drop): its way worked out again from the same entrance, its first cell,
@@ -316,7 +365,7 @@ async function redo(i: number, goOn: () => boolean): Promise<void> {
   const others = all.filter((_, k) => k !== i);
   const cells = new Set(others.flatMap((s) => s.cells.map(([x, z]) => `${x},${z}`)));
   const home = shelter();
-  const ground = home ? await groundRound({ x: home.x, y: home.y, z: home.z }, goOn) : null;
+  const ground = home ? await groundRound({ x: home.x, y: home.y, z: home.z }, goOn, others) : null;
   if (!ground || !goOn() || cells.size === 0) return;
   const [fx, fz] = old.cells[0]!;
   const nearest = [...cells].map((k) => k.split(",").map(Number) as [number, number]).sort((a, b) => Math.abs(a[0] - fx) + Math.abs(a[1] - fz) - (Math.abs(b[0] - fx) + Math.abs(b[1] - fz)))[0]!;
@@ -367,23 +416,26 @@ async function takeUpStretch(goOn: () => boolean): Promise<number> {
     const y = groundTop(x, z);
     if (y !== null) {
       if (bot.entity.position.distanceTo(new Vec3(x, y, z)) > 4) await goTo(new pf.goals.GoalNear(x, y + 1, z, 2));
-      for (let dy = 5; dy >= 1; dy--) {
-        const b = knownBlock(new Vec3(x, y + dy, z));
-        if (b && (b.name === POST || b.name === "lantern" || b.name === "torch" || (b.name === EDGE && dy >= 3))) await breakBlock(b.position);
-      }
+      await clearLamp(x, z);
     }
     posts.shift();
     await updateMemory({ roads: { ...getMemory().roads, segments: roads(), oldPosts: [...posts] } });
   }
   while (cells.length > 0 && taken < STRETCH * 2 && goOn()) {
     const [x, z] = cells[0]!;
-    const y = groundTop(x, z);
+    const top = groundTop(x, z);
+    if (top !== null && bot.entity.position.distanceTo(new Vec3(x, top, z)) > 4) {
+      const there = await goTo(new pf.goals.GoalNear(x, top + 1, z, 2));
+      if (!there.ok && bot.entity.position.distanceTo(new Vec3(x, top, z)) > 5) break;
+    }
+    let y = await clearLamp(x, z);
+    // (a step slab on it, taken for the top: off, and the road block under it)
+    if (y !== null && knownBlock(new Vec3(x, y, z))?.name === STEP_SLAB) {
+      await breakBlock(new Vec3(x, y, z));
+      y--;
+    }
     if (y !== null) {
       const at = new Vec3(x, y, z);
-      if (bot.entity.position.distanceTo(at) > 4) {
-        const there = await goTo(new pf.goals.GoalNear(x, y + 1, z, 2));
-        if (!there.ok && bot.entity.position.distanceTo(at) > 5) break;
-      }
       const slab = knownBlock(at.offset(0, 1, 0));
       if (slab?.name === STEP_SLAB) await breakBlock(slab.position);
       const here = knownBlock(at);
@@ -452,9 +504,32 @@ async function stockUp(n: number, width: number): Promise<boolean> {
   return carried(EDGE) + carried(MIDDLE) > 0;
 }
 
+/** True for a block of one of its lamp posts at `b` (`under`: the block under it): a post, its cap, a torch or lantern, an arm over the road. */
+const lampPart = (b: { name: string; boundingBox: string }, under: { name: string; boundingBox: string } | null): boolean =>
+  b.name === POST || b.name === "lantern" || b.name === "torch" || (b.name === EDGE && (!under || under.boundingBox === "empty" || under.name === POST || under.name === "lantern"));
+
+/**
+ * Its own lamp post's blocks over (x, z) taken out (a post counts as the
+ * top of the ground, so taking up or paving under one stopped at its top);
+ * the top of the ground under them after, or null where that isn't known.
+ */
+async function clearLamp(x: number, z: number): Promise<number | null> {
+  let y = groundTop(x, z);
+  if (y === null) return null;
+  for (let k = 0; k < 8; k++) {
+    const b = knownBlock(new Vec3(x, y, z));
+    if (!b) return null;
+    const under = knownBlock(new Vec3(x, y - 1, z));
+    if (b.boundingBox !== "empty" && !lampPart(b, under)) return y;
+    if (b.boundingBox !== "empty") await breakBlock(b.position);
+    y--;
+  }
+  return y;
+}
+
 /** Puts `block` where the top of the ground is at (x, z): the ground there out first. True once it's there. */
 async function paveCell(x: number, z: number, block: string): Promise<boolean> {
-  const y = groundTop(x, z);
+  const y = await clearLamp(x, z);
   if (y === null) return false;
   const at = new Vec3(x, y, z);
   const now = knownBlock(at);
@@ -549,6 +624,12 @@ async function paveStretch(i: number, goOn: () => boolean): Promise<number> {
 export async function buildRoads(): Promise<ActionResult<{ did: number } | void>> {
   const until = Date.now() + 10 * 60_000;
   const goOn = (): boolean => !isCommandCancelled() && Date.now() < until && workingTime();
+  // Its scaffolding (up to a lamp post) down first: left standing, a new way
+  // was worked out round it as if it were the ground
+  const { takeDownScaffolding } = await import("../actions/scaffolding");
+  await takeDownScaffolding(true);
+  // A road that runs where roads don't go now (beside a drop) is done again
+  if (!roads().some((s) => s.redo) && (getMemory().roads?.takeUp?.length ?? 0) === 0) await markByADrop(goOn);
   // A road marked to be done again: its new way first, then the old taken up
   const again = roads().findIndex((s) => s.redo);
   if (again >= 0) await redo(again, goOn);
@@ -557,6 +638,7 @@ export async function buildRoads(): Promise<ActionResult<{ did: number } | void>
     await comeHome();
     if (!goOn()) return isCommandCancelled() ? fail("aborted", "stopped") : ok();
     const taken = await takeUpStretch(goOn);
+    await takeDownScaffolding();
     if (taken > 0) return ok({ did: taken });
   }
   let i = roads().findIndex((s) => s.done < s.cells.length);
@@ -571,6 +653,7 @@ export async function buildRoads(): Promise<ActionResult<{ did: number } | void>
   await comeHome();
   if (!goOn()) return isCommandCancelled() ? fail("aborted", "stopped") : ok();
   const paved = await paveStretch(i, goOn);
+  await takeDownScaffolding();
   const seg = roads()[i];
   if (seg && seg.done >= seg.cells.length) report(`A road is paved: ${seg.cells.length} blocks long, from ${seg.cells[0]!.join(", ")} to ${seg.cells.at(-1)!.join(", ")}.`);
   return paved > 0 ? ok({ did: paved }) : fail("missing_items", "nothing to pave the road with, or no way to it");
