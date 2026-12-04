@@ -129,7 +129,9 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     dimension: "any",
     requires: ["fortress"],
     done: () => rodsOwned() >= STOP_COLLECTING.blazeRods,
-    waits: () => (!endgame().netherWay?.open ? "my way down to the fortress isn't open yet" : bot.health < 18 ? "I'm healing before I go for the blazes" : null),
+    // (not its health now: the trip heals at home first, and a plan made
+    // while it was hurt left the blazes out for the day)
+    waits: () => (!endgame().netherWay?.open ? "my way down to the fortress isn't open yet" : null),
     achieve: async () => (await import("./blazes")).blazeTrip(),
   },
   // Off for now, till what comes before them works well: everything after
