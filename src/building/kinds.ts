@@ -121,13 +121,25 @@ export const KINDS: Kind[] = [
   // --- Its treasury ---
   {
     id: "castle", name: "castle", group: "treasury", side: [15, 16], floors: [2, 3], height: [14, 18], near: "home", suits: /meadow|plains|hill|mountain|forest/,
-    rooms: ["great hall", "kitchen", "armoury with armour stands", "treasury storerooms", "bedrooms", "a courtyard"],
+    rooms: ["great hall", "kitchen", "armoury with armour stands", "treasury storerooms", "a guard room", "a courtyard"],
     job: "Its treasury: where its most valuable things are kept (diamonds, gold, enchanted gear, ender pearls, blaze rods).",
     look: "A castle keep: thick stone walls with battlements, towers at its corners, a gatehouse with a heavy door, and a courtyard inside: the biggest and strongest building it has, the only one with battlements.",
   },
 ];
 
 export const kindById = (id: string | undefined): Kind | undefined => KINDS.find((k) => k.id === id);
+
+/** True for a kind of building people sleep in: only homes have beds. */
+export const hasBeds = (id: string | undefined): boolean => kindById(id)?.group === "home";
+
+/** A furnishing plan with its beds taken out (for a building that isn't a home). Pure. */
+export function withoutBeds(f: Record<string, unknown>): Record<string, unknown> {
+  const key = (f["key"] as { symbol: string; block: string }[] | undefined) ?? [];
+  const beds = new Set(key.filter((k) => /_bed$/.test(k.block)).map((k) => k.symbol));
+  if (beds.size === 0) return f;
+  const layers = (f["layers"] as string[][] | undefined) ?? [];
+  return { ...f, key: key.filter((k) => !beds.has(k.symbol)), layers: layers.map((rows) => rows.map((r) => [...r].map((ch) => (beds.has(ch) ? "." : ch)).join(""))) };
+}
 
 /** What its settlement needs, as seen from its memory. */
 export type Needs = {

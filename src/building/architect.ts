@@ -198,7 +198,10 @@ export function furnishingText(b: FurnishingBrief, d: Design, livedIn = false): 
     `The place. ${b.biomes}`,
     ...suppliesText(b),
     `Full blocks that can be used, where there's what they're made of: ${b.blocks}.`,
-    `The bed's wool is seen to apart from these lists: always draw the bed. Paintings and carpets only as far as the wool in the lists goes, none without any. Wool of any colour does for paintings; carpets are of a colour there is. "wool" in the lists is any colour.`,
+    // (beds only in homes: a field shed came out with one)
+    b.kind && b.kind.group !== "home"
+      ? `No bed anywhere: it isn't a home, nobody sleeps in it. Paintings and carpets only as far as the wool in the lists goes, none without any. Wool of any colour does for paintings; carpets are of a colour there is. "wool" in the lists is any colour.`
+      : `The bed's wool is seen to apart from these lists: always draw the bed. Paintings and carpets only as far as the wool in the lists goes, none without any. Wool of any colour does for paintings; carpets are of a colour there is. "wool" in the lists is any colour.`,
     b.history.length > 0 ? `What the bot has been doing lately (its home can show it):\n${b.history.join("\n")}` : "",
     limitsText(b.supplies.stock),
   ]);
