@@ -18,7 +18,7 @@ import { daylight } from "../core/daylight";
 
 // How far it looks for water, and how long it fishes at most
 const WATER_RANGE = 24;
-const MAX_MS = 4 * 60_000;
+const MAX_MS = 6 * 60_000;
 // A cast waits up to this long for a bite (the game's longest wait, and a bit)
 const CAST_HOLD_MS = 50_000;
 const ENOUGH = 6;

@@ -295,7 +295,8 @@ export const CHORES: Chore[] = [
   {
     id: "fishing",
     title: "fishing",
-    batch: 6,
+    // (a bite comes every 5 to 30 seconds: 4 fish is a useful turn's work)
+    batch: 4,
     left: fishLeft,
     missing: () => (carried(["fishing_rod"]) + storedNear("fishing_rod") > 0 || carried(["string"]) + storedNear("string") >= 2 ? null : "a fishing rod (2 string)"),
     get: async () => acquire("fishing_rod", 1, liveWorld),
