@@ -78,6 +78,8 @@ export const STOP_COLLECTING = {
   melon_slice: 128,
   /** Fish, raw and cooked, all kinds together, on it and in its chests (skills/fishing). */
   fish: 32,
+  /** Beetroot soup (one a slot), on it and in its chests (skills/kitchen). */
+  beetroot_soup: 8,
   /** Any other block it collects to build with, that has no limit of its own (it never has to have that many). */
   blocks: 640,
   /** All kinds together, on it and in its chests. */
