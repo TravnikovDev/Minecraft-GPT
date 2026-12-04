@@ -338,8 +338,10 @@ export function planSpawnerWay(from: P3, to: P3, w: Looks = { name: nameAt, open
  * (a block higher where the way steps up), and a roof over it. Never a cell
  * of the way itself. Pure.
  */
-export function coverOf(path: P3[], k: number, foot?: P3): P3[] {
+export function coverOf(path: P3[], k: number, foot?: P3, spawner?: P3): P3[] {
   const p = path[k]!;
+  // (its last step's side toward the spawner stays open: its spot faces it)
+  const front = spawner && k === path.length - 1 ? frontOf(p, spawner) : null;
   const column = new Map<string, number[]>();
   for (const q of path) column.set(`${q.x},${q.z}`, [...(column.get(`${q.x},${q.z}`) ?? []), q.y]);
   const higher = [path[k - 1], path[k + 1]].some((q) => q !== undefined && q.y > p.y);
@@ -347,6 +349,7 @@ export function coverOf(path: P3[], k: number, foot?: P3): P3[] {
   const out: P3[] = [];
   for (const d of AROUND) {
     const side = { x: p.x + d.x, z: p.z + d.z };
+    if (front && side.x === front.x && side.z === front.z) continue;
     // (the way goes on there: no wall across it)
     if ((column.get(`${side.x},${side.z}`) ?? []).some((y) => Math.abs(y - p.y) <= 1)) continue;
     // A footing under it first (over the bridge's edge there's only air to
@@ -359,6 +362,32 @@ export function coverOf(path: P3[], k: number, foot?: P3): P3[] {
   // Never at the foot of its shaft: a roof over the way out kept it from
   // jumping onto its ladder, and it couldn't climb out
   return foot ? out.filter((c) => !nearFoot(c, foot)) : out;
+}
+
+/** The cell beside `p` toward the spawner, along the axis it's further off on. Pure. */
+export function frontOf(p: P3, spawner: P3): P3 {
+  const dx = spawner.x - p.x;
+  const dz = spawner.z - p.z;
+  return Math.abs(dx) >= Math.abs(dz) ? { x: p.x + (Math.sign(dx) || 1), y: p.y, z: p.z } : { x: p.x, y: p.y, z: p.z + (Math.sign(dz) || 1) };
+}
+
+/**
+ * Its own blocks taken out of the front of its covered way's end, toward the
+ * spawner (put across it before that side was left open): walled in there
+ * it could neither fight nor pick anything up. The footing stays.
+ */
+export async function openFront(spawner: P3): Promise<void> {
+  const path = (endgame().spawnerWay?.path ?? []) as P3[];
+  const end = path.at(-1);
+  if (!end) return;
+  const f = frontOf(end, spawner);
+  const { breakBlockAtResult } = await import("../../actions/blockBreaking");
+  let taken = 0;
+  for (let y = end.y; y <= end.y + 2; y++) {
+    if (!/^(cobblestone|cobbled_deepslate)$/.test(nameAt({ ...f, y }))) continue;
+    if ((await breakBlockAtResult(f.x, y, f.z)).ok) taken++;
+  }
+  if (taken > 0) console.log(`Covered way: opened its end toward the blaze spawner (${taken} blocks).`);
 }
 
 /** True right by the foot of its shaft, as high as it takes to get onto its ladder. Pure. */
@@ -438,7 +467,7 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
     const foot = endgame().netherWay?.exit as P3 | undefined;
     const shaft = endgame().netherWay?.shaft;
     const clear = (c: P3): boolean => (foot !== undefined && nearFoot(c, foot)) || (shaft !== undefined && Math.abs(c.x - shaft.x) <= 1 && Math.abs(c.z - shaft.z) <= 1 && c.y >= shaft.bottom - 1);
-    for (const c of coverOf(path, k)) {
+    for (const c of coverOf(path, k, undefined, spawner)) {
       if (!empty(c) || isCommandCancelled() || clear(c)) continue;
       const b = block();
       if (!b) {
