@@ -107,6 +107,8 @@ type Chore = {
   get?: () => Promise<ActionResult>;
   /** False when now is no time for it (fishing too near dusk): it waits, and its turn isn't used. */
   now?: () => boolean;
+  /** A turn of its own every game day with work left, besides the day's one chore (the roads). */
+  daily?: boolean;
 };
 
 const WALLS = 8; // blocks of its shelter
@@ -272,7 +274,7 @@ export const CHORES: Chore[] = [
   lighting("lit_home_3", "the lights three times as far round my home", [2]),
   { id: "logs", title: `the stock of ${STOP_COLLECTING.logs} logs and ${STOP_COLLECTING.planks} planks in my chests`, batch: LOGS, left: woodLeft, run: stockWood },
   { id: "bridge", title: "the bridges round my home", batch: 1, left: bridgeLeft, run: buildBridge },
-  { id: "roads", title: "the roads between my buildings", batch: 16, left: roadsLeft, run: buildRoads },
+  { id: "roads", title: "the roads between my buildings", batch: 16, left: roadsLeft, run: buildRoads, daily: true },
   {
     id: "scaffolding",
     title: "taking down my scaffolding round home",
@@ -457,6 +459,8 @@ export function basicsFine(): boolean {
 /** The chore whose turn it is now, as a task; null when there's none. `between`: no plan step is left to do. */
 export function choreTurn(between: boolean, goOn: () => boolean): TaskSpec | null {
   for (const [id, until] of furnacesUntil) if (Date.now() > until + FURNACES_FORGET_MS) furnacesUntil.delete(id);
+  const daily = dailyTurn(goOn);
+  if (daily) return daily;
   if (!mayHaveTurn()) return null;
   const waiting = CHORES.flatMap((c) => {
     const wait = getMemory().choreWaits?.[c.id];
@@ -467,6 +471,17 @@ export function choreTurn(between: boolean, goOn: () => boolean): TaskSpec | nul
   const id = whoseTurn(waiting, gameDay(), between);
   const chore = CHORES.find((c) => c.id === id);
   return chore ? turnTask(chore, goOn) : null;
+}
+
+/** A daily chore with work left that hasn't had today's turn, as a task; null when there's none. */
+function dailyTurn(goOn: () => boolean): TaskSpec | null {
+  if (!basicsFine()) return null;
+  const day = gameDay();
+  const c = CHORES.find((k) => {
+    const wait = getMemory().choreWaits?.[k.id];
+    return k.daily && (wait?.left ?? 0) > 0 && wait?.tried !== day && (!k.now || k.now()) && (k.missing?.() ?? null) === null;
+  });
+  return c ? turnTask(c, goOn) : null;
 }
 
 // Chores whose things are in its furnaces, and until when
@@ -480,7 +495,7 @@ function turnTask(c: Chore, goOn: () => boolean): TaskSpec {
     maxMs: TURN_MAX_MS,
     run: () => takeTurn(c),
     // Cut off by something more urgent: on with it afterwards
-    resume: () => (goOn() && workingTime() && (getMemory().choreWaits?.[c.id]?.waited ?? 0) >= RAISE_AFTER ? turnTask(c, goOn) : null),
+    resume: () => (goOn() && workingTime() && (c.daily || (getMemory().choreWaits?.[c.id]?.waited ?? 0) >= RAISE_AFTER) ? turnTask(c, goOn) : null),
   };
 }
 
@@ -488,12 +503,13 @@ async function takeTurn(c: Chore): Promise<void> {
   const day = gameDay();
   const { waited = 0, tried } = getMemory().choreWaits?.[c.id] ?? {};
   // Its day's turn, failed until it's done: cut short (stuck, too long), it waits for another day
-  await updateMemory({ choreTurn: { day } });
+  // (a daily one's turn is its own: the day's one chore still goes)
+  if (!c.daily) await updateMemory({ choreTurn: { day } });
   await change(c.id, { tried: day, failed: true });
   // (cut off and on with it now: said already)
-  if (tried !== day && !furnacesUntil.has(c.id)) report(`${capital(c.title)}: waited ${waited} days, so that's next.`);
+  if (tried !== day && !furnacesUntil.has(c.id)) report(c.daily ? `${capital(c.title)}: today's turn.` : `${capital(c.title)}: waited ${waited} days, so that's next.`);
   const done = async (): Promise<void> => {
-    report(`Done for now: ${c.title}. It's low priority again.`);
+    report(c.daily ? `Done for today: ${c.title}.` : `Done for now: ${c.title}. It's low priority again.`);
     await note(`Did a chore that had waited ${waited} days: ${c.title}.`);
   };
 
@@ -516,7 +532,7 @@ async function takeTurn(c: Chore): Promise<void> {
   const before = await look(c);
   const nothing = leftNow(c) === 0;
   if (nothing) await setWait(c.id, { day, waited: 0, left: 0 });
-  if (before || nothing) return updateMemory({ choreTurn: undefined });
+  if (before || nothing) return c.daily ? undefined : updateMemory({ choreTurn: undefined });
   const leftBefore = leftNow(c);
   const result = await c.run();
   if (isCommandCancelled()) return;

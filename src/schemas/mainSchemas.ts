@@ -317,7 +317,7 @@ export const MemorySchema = z.object({
   // for, by entrance, and the game day
   roads: z
     .object({
-      segments: z.array(z.object({ cells: z.array(z.tuple([z.number(), z.number()])), width: z.number(), done: z.number(), posts: z.number().optional(), redo: z.boolean().optional() })),
+      segments: z.array(z.object({ cells: z.array(z.tuple([z.number(), z.number()])), width: z.number(), done: z.number(), posts: z.number().optional(), redo: z.boolean().optional(), redone: z.boolean().optional() })),
       noWay: z.record(z.string(), z.number()).optional(),
       // Its old paving to take up (a road done again a new way), and where its old lamp posts stand
       takeUp: z.array(z.tuple([z.number(), z.number()])).optional(),

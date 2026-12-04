@@ -30,7 +30,7 @@ import { shelter } from "./capabilities";
 
 type XZ = { x: number; z: number };
 type P3 = { x: number; y: number; z: number };
-export type Segment = { cells: [number, number][]; width: number; done: number; posts?: number; redo?: boolean };
+export type Segment = { cells: [number, number][]; width: number; done: number; posts?: number; redo?: boolean; redone?: boolean };
 
 // How far round its home roads go (as its bridges)
 const ROAD_RADIUS = 90;
@@ -239,9 +239,17 @@ async function groundRound(centre: P3, goOn: () => boolean, besides: Segment[] =
   // The ground under its own scaffolding (left standing, the way went round
   // it as if it were a bump in the land, and a road by it looked to run
   // beside a drop)
+  // Its own lamp posts aren't the ground either: a lamp's arm over the road
+  // made the road under it look like it ran beside a drop, and the road
+  // was done again, and again with each new post
   const topOf = (i: number, x: number, z: number): number => {
     let y = map.top[i]!;
-    while (isOwnScaffold(new Vec3(x, y, z))) y--;
+    for (let k = 0; k < 8; k++) {
+      const at = new Vec3(x, y, z);
+      const b = knownBlock(at);
+      if (!isOwnScaffold(at) && !(b && lampPart(b, knownBlock(at.offset(0, -1, 0))))) break;
+      y--;
+    }
     return y;
   };
   // (the roads it joins are cheap to go along; one being done again isn't one of them)
@@ -346,7 +354,8 @@ async function markByADrop(goOn: () => boolean): Promise<void> {
   const home = shelter();
   const ground = home ? await groundRound({ x: home.x, y: home.y, z: home.z }, goOn) : null;
   if (!ground) return;
-  const i = all.findIndex((s, k) => k > 0 && s.cells.slice(ENDS, Math.min(s.done, s.cells.length - ENDS)).some(([x, z]) => ground.byADrop(x, z)));
+  // (one done again already stays: never the same road over and over)
+  const i = all.findIndex((s, k) => k > 0 && !s.redone && s.cells.slice(ENDS, Math.min(s.done, s.cells.length - ENDS)).some(([x, z]) => ground.byADrop(x, z)));
   if (i < 0) return;
   console.log(`Roads: the road from ${all[i]!.cells[0]!.join(", ")} runs beside a drop; doing it again.`);
   all[i] = { ...all[i]!, redo: true };
@@ -375,7 +384,7 @@ async function redo(i: number, goOn: () => boolean): Promise<void> {
     all[i] = { ...old, redo: undefined };
     return saveRoads(all);
   }
-  const seg: Segment = { cells: path.map((p) => [p.x, p.z]), width: old.width, done: 0 };
+  const seg: Segment = { cells: path.map((p) => [p.x, p.z]), width: old.width, done: 0, redone: true };
   // (what's on the new way, or on another of its roads, stays)
   const keep = new Set([seg, ...others].flatMap((s) => laneCells(s.cells, s.width)).map(key));
   const takeUp = laneCells(old.cells, old.width, old.done).filter((c) => !keep.has(key(c))).map((c): [number, number] => [c.x, c.z]);
@@ -635,28 +644,41 @@ export async function buildRoads(): Promise<ActionResult<{ did: number } | void>
   // A road marked to be done again: its new way first, then the old taken up
   const again = roads().findIndex((s) => s.redo);
   if (again >= 0) await redo(again, goOn);
-  if ((getMemory().roads?.takeUp?.length ?? 0) + (getMemory().roads?.oldPosts?.length ?? 0) > 0) {
-    const { comeHome } = await import("./choreTurns");
-    await comeHome();
-    if (!goOn()) return isCommandCancelled() ? fail("aborted", "stopped") : ok();
-    const taken = await takeUpStretch(goOn);
-    await takeDownScaffolding();
-    if (taken > 0) return ok({ did: taken });
-  }
-  let i = roads().findIndex((s) => s.done < s.cells.length);
-  if (i < 0) {
-    const seg = await planNext(goOn);
-    if (!seg) return ok();
-    await saveRoads([...roads(), seg]);
-    console.log(`Roads: a road ${seg.width} wide, ${seg.cells.length} long, from ${seg.cells[0]!.join(", ")} to ${seg.cells.at(-1)!.join(", ")}.`);
-    i = roads().length - 1;
-  }
   const { comeHome } = await import("./choreTurns");
-  await comeHome();
-  if (!goOn()) return isCommandCancelled() ? fail("aborted", "stopped") : ok();
-  const paved = await paveStretch(i, goOn);
-  await takeDownScaffolding();
-  const seg = roads()[i];
-  if (seg && seg.done >= seg.cells.length) report(`A road is paved: ${seg.cells.length} blocks long, from ${seg.cells[0]!.join(", ")} to ${seg.cells.at(-1)!.join(", ")}.`);
-  return paved > 0 ? ok({ did: paved }) : fail("missing_items", "nothing to pave the road with, or no way to it");
+  // Stretch after stretch, the whole of its turn: old paving taken up, the
+  // next road worked out as soon as one is paved
+  let did = 0;
+  let allDone = false;
+  while (goOn()) {
+    if ((getMemory().roads?.takeUp?.length ?? 0) + (getMemory().roads?.oldPosts?.length ?? 0) > 0) {
+      await comeHome();
+      if (!goOn()) break;
+      const taken = await takeUpStretch(goOn);
+      await takeDownScaffolding();
+      did += taken;
+      if (taken > 0) continue;
+    }
+    let i = roads().findIndex((s) => s.done < s.cells.length);
+    if (i < 0) {
+      const seg = await planNext(goOn);
+      if (!seg) {
+        allDone = goOn();
+        break;
+      }
+      await saveRoads([...roads(), seg]);
+      console.log(`Roads: a road ${seg.width} wide, ${seg.cells.length} long, from ${seg.cells[0]!.join(", ")} to ${seg.cells.at(-1)!.join(", ")}.`);
+      i = roads().length - 1;
+    }
+    await comeHome();
+    if (!goOn()) break;
+    const paved = await paveStretch(i, goOn);
+    await takeDownScaffolding();
+    const seg = roads()[i];
+    if (seg && seg.done >= seg.cells.length) report(`A road is paved: ${seg.cells.length} blocks long, from ${seg.cells[0]!.join(", ")} to ${seg.cells.at(-1)!.join(", ")}.`);
+    if (paved === 0) break;
+    did += paved;
+  }
+  if (did > 0) return ok({ did });
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  return allDone || !workingTime() ? ok() : fail("missing_items", "nothing to pave the road with, or no way to it");
 }
