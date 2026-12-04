@@ -87,7 +87,7 @@ export function failureKey(goal: string, args: Record<string, unknown>): string 
  * refused because it isn't working time (night after an attack). The same test the curriculum's set-aside uses. Pure.
  */
 export function isWait(f: { reason: string; unfit: boolean; workingTime: boolean }): boolean {
-  return f.unfit || f.reason === "smelting" || (f.reason === "refused" && !f.workingTime);
+  return f.unfit || f.reason === "smelting" || f.reason === "held_back" || (f.reason === "refused" && !f.workingTime);
 }
 
 /** The list with one more stop of the job `f.key` (counted, the newest reason kept, newest last). Pure. */
