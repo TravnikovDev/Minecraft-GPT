@@ -49,8 +49,22 @@ export async function wearBestArmor(): Promise<string[]> {
     const result = await equipItem(best.name, slot);
     if (!result.ok) console.log(`Putting on ${best.name} failed: ${describeFailure(result)}`);
   }
+  if (shieldToHold()) {
+    const result = await equipItem("shield", "off-hand");
+    if (!result.ok) console.log(`Taking up my shield failed: ${describeFailure(result)}`);
+  }
   return wornArmor();
 }
+
+/**
+ * True when it carries a shield and hasn't one in its off hand (where a totem
+ * stays): after a death it came back into its bag, nothing took it up again,
+ * and it fought without it.
+ */
+const shieldToHold = (): boolean => {
+  const held = bot.inventory.slots[SLOT_INDEX["off-hand"]]?.name;
+  return held !== "shield" && held !== "totem_of_undying" && bot.inventory.items().some((i) => i.name === "shield");
+};
 
 const SLOT_FOR: Record<string, "head" | "torso" | "legs" | "feet"> = {
   helmet: "head",
@@ -84,9 +98,11 @@ export async function takeOffArmor(name: string): Promise<boolean> {
  */
 export async function autoWearArmor(): Promise<void> {
   if (Date.now() < noAutoWearUntil || bot.currentWindow) return;
-  if (!bot.inventory.items().some((i) => isArmorPiece(i.name))) return;
+  if (!bot.inventory.items().some((i) => isArmorPiece(i.name)) && !shieldToHold()) return;
   const before = wornArmor().join(",");
+  const heldBefore = bot.inventory.slots[SLOT_INDEX["off-hand"]]?.name;
   // Between the task's actions, never in the middle of one
   const after = (await borrow({ name: "wearing armor", bucket: 4 }, ["hands"], wearBestArmor, 5_000, bodyAtRest)) ?? wornArmor();
   if (after.join(",") !== before) console.log(`Put on armor: now wearing ${after.join(", ")}.`);
+  if (heldBefore !== "shield" && bot.inventory.slots[SLOT_INDEX["off-hand"]]?.name === "shield") console.log("Shield: took it up in my off hand.");
 }
