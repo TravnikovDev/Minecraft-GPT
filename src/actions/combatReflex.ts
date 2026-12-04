@@ -331,6 +331,12 @@ function threatsWithin(range: number): Entity[] {
 // Eating a golden apple mid-fight (see tick)
 let eatingInFight = false;
 
+/** True while it has the Wither effect (a wither skeleton's hit). */
+function witheredNow(): boolean {
+  const id = (bot.registry.effectsByName as Record<string, { id: number } | undefined> | undefined)?.["Wither"]?.id;
+  return id !== undefined && (bot.entity?.effects as unknown as Record<number, unknown> | undefined)?.[id] !== undefined;
+}
+
 function tick(): void {
   if (!bot.entity || !(bot.health > 0)) return;
   if (bot.vehicle) return; // no melee from a boat (and rowing owns movement)
@@ -357,13 +363,21 @@ function tick(): void {
     void eatGoldenApple().finally(() => (eatingInFight = false));
     return;
   }
+  // Withered by a wither skeleton (it can't heal while that lasts): it backs
+  // off, never fights it out; its trip there turns back home
+  if (target?.name === "wither_skeleton" && !fleeing && witheredNow()) {
+    report("A wither skeleton withered me: backing off.");
+    retreat(target);
+    return;
+  }
 
   // Running from a fight it was losing
   if (fleeing) {
     const threats = threatsWithin(FLEE_DISTANCE);
     const nearest = threats[0];
     const threat = threats.find((e) => e.id === fleeing!.id && distanceTo(e) < distanceTo(nearest!) + NEARER) ?? nearest;
-    if (!threat || bot.health >= SAFE_HEALTH) return stopRetreat(threat ? "healed, fighting again if needed" : "got away");
+    // (withered, it doesn't go back at it however well it is)
+    if (!threat || (bot.health >= SAFE_HEALTH && !witheredNow())) return stopRetreat(threat ? "healed, fighting again if needed" : "got away");
     // An archer close by: at it, not away from it
     const archer = nearestArcher();
     if (chargeArcher(archer)) {

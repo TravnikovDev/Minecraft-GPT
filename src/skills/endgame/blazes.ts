@@ -286,6 +286,9 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     report("I can't find the blaze spawner near my way down to the fortress.");
     return false;
   }
+  // Its way there walled in and roofed first: never along the open bridge
+  const { coverWayToSpawner } = await import("./netherTunnels");
+  if (!(await coverWayToSpawner(spawner, turnBack))) return false;
   // (its walled-in spot once there is one)
   const toPost = (): Promise<unknown> => {
     const post = endgame().blazePost;

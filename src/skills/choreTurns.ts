@@ -301,7 +301,9 @@ export function chestsAtHome(): Array<{ at: Vec3; known: KnownChest | null }> {
   const find = (p: Vec3): KnownChest | null => known.find((c) => isChestAt(c, { x: p.x, y: p.y, z: p.z, dimension: "overworld" })) ?? null;
   const byShelter = home ? known.filter((c) => new Vec3(home.x, home.y, home.z).distanceTo(new Vec3(c.x, c.y, c.z)) <= SHELTER_CHESTS).map((c) => new Vec3(c.x, c.y, c.z)) : [];
   const out: Array<{ at: Vec3; known: KnownChest | null }> = [];
-  for (const p of [...byShelter, ...houseChestCells()]) {
+  // (and its store by the house it's building: things are put in there too)
+  const depot = (getMemory().building?.depot?.chests ?? []).map((c) => new Vec3(c.x, c.y, c.z));
+  for (const p of [...byShelter, ...houseChestCells(), ...depot]) {
     const c = find(p);
     // (a double chest once: by its record, either half)
     if (out.some((o) => o.at.equals(p) || (c !== null && o.known === c))) continue;
