@@ -269,6 +269,7 @@ export function netherPassageCells(): P3[] {
     const side: P3 = e.netherAxis === "x" ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 };
     along([{ from: add(e.netherPortal, out, 5), dir: out, side, length: EXPLORE_LENGTH }], e.netherExplore.dug);
   }
+  cells.push(...spawnerWayCells());
   const way = e.netherWay;
   if (way) {
     for (const p of way.path as P3[]) cells.push(p, up(p), up(p, 2));
@@ -277,6 +278,142 @@ export function netherPassageCells(): P3[] {
     cells.push(exit, up(exit));
   }
   return cells;
+}
+
+// --- Its covered way to the blaze spawner ---------------------------------------
+// From the foot of its shaft to the blaze spawner along the fortress's own
+// floor, walled on both sides and roofed (only where there's air: the
+// bridge's floor and railings stay), so wither skeletons and blazes can't
+// get at it on the way; worked out once and kept (endgame.spawnerWay).
+
+// The way ends this near the spawner (by its spot there)
+const WAY_TO_SPAWNER = 3;
+// It's looked for no further than this round the spawner
+const WAY_ROUND = 48;
+const WAY_NODES = 20_000;
+// A torch every this many steps along it
+const WAY_TORCH_EVERY = 6;
+const keyOf = (p: P3): string => `${p.x},${p.y},${p.z}`;
+const FORTRESS_FLOOR = /nether_brick|spawner/;
+
+/**
+ * The way on the fortress's floor from `from` to within WAY_TO_SPAWNER of
+ * `to`: each step on its bricks, with room to stand, a block up or down at
+ * most; null with none. Pure over `w`.
+ */
+export function planSpawnerWay(from: P3, to: P3, w: Looks = { name: nameAt, open: isOpenCell, solid }): P3[] | null {
+  const stand = (p: P3): boolean => w.open(p) && w.open(up(p)) && FORTRESS_FLOOR.test(w.name(up(p, -1)));
+  const prev = new Map<string, string | null>([[keyOf(from), null]]);
+  const queue: P3[] = [from];
+  let goal: P3 | null = null;
+  while (queue.length > 0 && prev.size < WAY_NODES) {
+    const p = queue.shift()!;
+    if (Math.abs(p.x - to.x) + Math.abs(p.z - to.z) <= WAY_TO_SPAWNER && Math.abs(p.y - to.y) <= 2) {
+      goal = p;
+      break;
+    }
+    for (const d of AROUND) {
+      for (const dy of [0, 1, -1]) {
+        const n = { x: p.x + d.x, y: p.y + dy, z: p.z + d.z };
+        if (prev.has(keyOf(n)) || Math.abs(n.x - to.x) > WAY_ROUND || Math.abs(n.z - to.z) > WAY_ROUND || !stand(n)) continue;
+        // (a step up needs room over where it stands, a step down over where it goes)
+        if ((dy === 1 && !w.open(up(p, 2))) || (dy === -1 && !w.open(up(n, 2)))) continue;
+        prev.set(keyOf(n), keyOf(p));
+        queue.push(n);
+        break;
+      }
+    }
+  }
+  if (!goal) return null;
+  const path: P3[] = [];
+  for (let k: string | null = keyOf(goal); k; k = prev.get(k) ?? null) {
+    const [x, y, z] = k.split(",").map(Number) as [number, number, number];
+    path.unshift({ x, y, z });
+  }
+  return path;
+}
+
+/**
+ * What closes in step `k` of the way: both sides, as high as it walks
+ * (a block higher where the way steps up), and a roof over it. Never a cell
+ * of the way itself. Pure.
+ */
+export function coverOf(path: P3[], k: number): P3[] {
+  const p = path[k]!;
+  const column = new Map<string, number[]>();
+  for (const q of path) column.set(`${q.x},${q.z}`, [...(column.get(`${q.x},${q.z}`) ?? []), q.y]);
+  const higher = [path[k - 1], path[k + 1]].some((q) => q !== undefined && q.y > p.y);
+  const top = p.y + 2 + (higher ? 1 : 0);
+  const out: P3[] = [];
+  for (const d of AROUND) {
+    const side = { x: p.x + d.x, z: p.z + d.z };
+    // (the way goes on there: no wall across it)
+    if ((column.get(`${side.x},${side.z}`) ?? []).some((y) => Math.abs(y - p.y) <= 1)) continue;
+    for (let y = p.y; y < top; y++) out.push({ ...side, y });
+  }
+  out.push({ x: p.x, y: top, z: p.z });
+  return out;
+}
+
+/** The cells of its covered way: where it walks in it. */
+export function spawnerWayCells(): P3[] {
+  return ((endgame().spawnerWay?.path ?? []) as P3[]).flatMap((p) => [p, up(p)]);
+}
+
+/**
+ * Its covered way to the blaze spawner (see above) built on, from the foot
+ * of its shaft, till it's whole, `turnBack()` says or it's out of blocks.
+ * True once it's whole.
+ */
+export async function coverWayToSpawner(spawner: P3, turnBack: () => string | null): Promise<boolean> {
+  let way = endgame().spawnerWay;
+  if (way?.whole) return true;
+  const exit = endgame().netherWay?.exit as P3 | undefined;
+  if (!exit) return false;
+  if (!way) {
+    const path = planSpawnerWay(exit, spawner);
+    if (!path) {
+      report("I found no way along the fortress's floor to the blaze spawner to wall in.");
+      return false;
+    }
+    way = { path, done: 0 };
+    await noteEndgame({ spawnerWay: way });
+    report(`I'm walling in my way to the blaze spawner first: ${path.length} steps along the fortress.`);
+  }
+  const path = way.path as P3[];
+  const { placeBlockResult } = await import("../../actions/blockPlacing");
+  const empty = (p: P3): boolean => knownBlock(v(p))?.boundingBox === "empty" && !isLiquid(p);
+  for (let k = way.done; k < path.length; k++) {
+    if (isCommandCancelled()) return false;
+    const why = turnBack();
+    if (why) {
+      report(`My covered way to the blaze spawner isn't finished (${k} of ${path.length} steps): ${why}.`);
+      return false;
+    }
+    const p = path[k]!;
+    const there = await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
+    if (!there.ok && v(p).distanceTo(bot.entity.position) > 2) {
+      report(`I couldn't get along my way to the blaze spawner (step ${k} of ${path.length}).`);
+      return false;
+    }
+    for (const c of coverOf(path, k)) {
+      if (!empty(c) || isCommandCancelled()) continue;
+      const b = block();
+      if (!b) {
+        report(`I've run out of blocks for my covered way to the blaze spawner (${k} of ${path.length} steps); more next time.`);
+        return false;
+      }
+      await placeBlockResult(b, c.x, c.y, c.z, "side");
+    }
+    // (a torch on the step behind: not where it stands)
+    const back = path[k - 1];
+    if (back && k % WAY_TORCH_EVERY === 0 && count("torch") > 0 && empty(back) && FORTRESS_FLOOR.test(nameAt(up(back, -1)))) await placeBlockResult("torch", back.x, back.y, back.z, "bottom");
+    way = { ...way, done: k + 1 };
+    await noteEndgame({ spawnerWay: way });
+  }
+  await noteEndgame({ spawnerWay: { path, done: path.length, whole: true } });
+  report("My way to the blaze spawner is walled in and roofed.");
+  return true;
 }
 
 /** The four ways along the ground. */

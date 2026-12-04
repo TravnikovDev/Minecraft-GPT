@@ -42,6 +42,8 @@ const FOOD = 32;
 // it leaves in its chests there each trip
 const RESERVE = 128;
 const BASE_BLOCKS = 256 + RESERVE;
+// Its covered way from the foot of its shaft to the blaze spawner, walls and roof
+const SPAWNER_WAY_BLOCKS = 6 * 64;
 // Torches: its base's two, and one every 12 blocks of its tunnels
 const TORCHES = 16;
 // (blazes are few by a lit spawner: a craft makes 4, so 32)
@@ -206,6 +208,15 @@ export function onFortressSide(p: { x: number; y: number; z: number }): boolean 
 // The fortress's own blocks
 const FORTRESS = /nether_brick/;
 
+// Withered on this trip (seen every second while it's out)
+let witheredOnTrip = false;
+
+/** True while it has the Wither effect (a wither skeleton's hit). */
+export function withered(): boolean {
+  const id = (bot.registry.effectsByName as Record<string, { id: number } | undefined> | undefined)?.["Wither"]?.id;
+  return id !== undefined && (bot.entity?.effects as unknown as Record<number, unknown> | undefined)?.[id] !== undefined;
+}
+
 /** Its walks in the Nether keep off lava, within NETHER_LEASH of its portal, and to the ways it built there (`on` false: no longer). */
 export function keepSafeInTheNether(on: boolean): void {
   const portal = endgame().netherPortal;
@@ -279,6 +290,9 @@ const GOLDEN = ["golden_apple", "enchanted_golden_apple", "golden_carrot"];
 
 function timeToGoBack(since: number, trip: TripFor = {}): string | null {
   const food = bot.inventory.items().filter((i) => catalog().isFood(i.name)).reduce((n, i) => n + i.count, 0);
+  // (a wither skeleton's hit: it can't heal while it lasts, golden apples or
+  // not; once on a trip, the trip's over)
+  if (witheredOnTrip || withered()) return "a wither skeleton withered me";
   if (Date.now() - since > NETHER_MS) return "it's time to go home";
   // (what it digs there comes home with it, for building)
   if (bagNearlyFull()) return "my bag is full";
@@ -380,7 +394,8 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   if (count("chest") < CHESTS) await acquire("chest", CHESTS, liveWorld);
   const forBase = (endgame().netherBaseVersion ?? 0) < BASE_VERSION;
   // (its base and its tunnels take a lot of them)
-  const blocks = BASE_BLOCKS;
+  // (and, for blazes, its covered way to their spawner till it's whole: about 355 blocks)
+  const blocks = BASE_BLOCKS + (trip.blazes && !endgame().spawnerWay?.whole ? SPAWNER_WAY_BLOCKS : 0);
   if (count(...CLIMB) < blocks) await fromMyChests("cobblestone", blocks - count(...CLIMB));
   if (count(...CLIMB) < blocks) await fromMyChests("cobbled_deepslate", blocks - count(...CLIMB));
   if (forBase) {
@@ -473,7 +488,9 @@ export async function netherTrip(job: (turnBack: () => string | null) => Promise
   if (dimensionNow() !== "the_nether") return fail("refused", "I'm not in the Nether");
   let since = Date.now();
   trail.length = 0;
+  witheredOnTrip = false;
   const timer = setInterval(() => {
+    if (withered()) witheredOnTrip = true;
     const p = bot.entity?.position;
     if (p && dimensionNow() === "the_nether" && (trail.length === 0 || trail[trail.length - 1]!.distanceTo(p) >= TRAIL_EVERY)) trail.push(p.floored());
   }, 1_000);
