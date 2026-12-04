@@ -18,6 +18,9 @@ const MOBS_FROM = 13_000;
 /** True when `t` (ticks, 0-23999) is working daylight: day or dawn. Pure. */
 export const isDaylight = (t: number): boolean => t < SUNSET || t >= DAWN;
 
+/** True when `t` (ticks) is daylight with at least `ticks` of it left before sunset. Pure. */
+export const daylightFor = (t: number, ticks: number): boolean => t >= DAWN || t < SUNSET - ticks;
+
 /** True when `t` (ticks) is when hostile mobs are out in the open. Pure. */
 export const isMobTime = (t: number): boolean => t >= MOBS_FROM && t < DAWN;
 
