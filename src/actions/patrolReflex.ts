@@ -33,6 +33,7 @@ type Pos = { x: number; y: number; z: number };
 const CHECK_MS = 500;
 // It keeps this far off them, and goes this far when one comes nearer
 export const KEEP_OFF = 20;
+const WALK_MARGIN = 6;
 const FAR = 28;
 // They attack whoever comes this near
 const ATTACKS = 10;
@@ -136,7 +137,10 @@ function tick(): void {
     .map((e) => e.position.clone());
   const on = patrol.length > 0 && minds();
   // (a fight may go nearer)
-  setStepRule("patrol", on ? (b) => combatHasBody() || keepsOff(b.position, bot.entity.position, patrol, away?.keep) : null);
+  // (its own walks a few blocks further off than it steps in at: walking
+  // along at just that distance, a pillager a step nearer had it back off,
+  // then on its way again into the same, over and over)
+  setStepRule("patrol", on ? (b) => combatHasBody() || keepsOff(b.position, bot.entity.position, patrol, away?.keep ?? KEEP_OFF + WALK_MARGIN) : null);
   if (away && otherReflex()) return end("something else is more urgent", false);
   if (!on) return end("no patrol to mind");
   const off = nearest(me);
@@ -164,6 +168,9 @@ function tick(): void {
 /** Starts it for the current bot instance. */
 /** True while it keeps off a pillager patrol: where it was going waits. */
 export const keepingOffAPatrol = (): boolean => away !== null;
+
+/** True with a pillager patrol in view (within KNOWN). */
+export const patrolAbout = (): boolean => patrol.length > 0;
 
 /** True when a pillager patrol it knows of is within `within` of `p`: going there waits. */
 export const patrolBy = (p: Pos, within = KEEP_OFF + 8): boolean => nearest(p) < within;
