@@ -144,11 +144,13 @@ export async function throughPortal(cell: P3, to: Dimension): Promise<ActionResu
     await goTo(new pf.goals.GoalInvert(new pf.goals.GoalNear(cell.x, cell.y, cell.z, 2)));
     await sleep(1_000);
   }
+  // (a pillager patrol by it: it keeps off them, and goes later; walking on
+  // to it, each time it was let go it came back within reach of them)
+  const { keepingOffAPatrol, patrolBy } = await import("../../actions/patrolReflex");
+  const patrol = (): Failed => fail("held_back", `a pillager patrol is by my portal at ${cell.x}, ${cell.y}, ${cell.z}`);
+  if (patrolBy(cell)) return patrol();
   await relight(cell);
   const walked = await goTo(new pf.goals.GoalBlock(cell.x, cell.y, cell.z));
-  // (a pillager patrol by it: it keeps off them, and goes later)
-  const { keepingOffAPatrol } = await import("../../actions/patrolReflex");
-  const patrol = (): Failed => fail("held_back", `a pillager patrol is by my portal at ${cell.x}, ${cell.y}, ${cell.z}`);
   if (!walked.ok && bot.entity.position.distanceTo(new Vec3(cell.x, cell.y, cell.z)) > 1.5) return keepingOffAPatrol() ? patrol() : walked;
   // Standing in the portal: it takes about 4 seconds to go through
   if (await waitForDimension(to)) return ok();
@@ -183,6 +185,9 @@ export async function goToDimension(dim: "overworld" | "the_nether"): Promise<Ac
   if (now === "the_end") return fail("refused", "I can only leave the End through its exit portal once the dragon is dead");
   const portal = dim === "the_nether" ? e.overworldPortal : e.netherPortal;
   if (!portal) return fail("not_found", dim === "the_nether" ? "I have no Nether portal yet" : "I don't know where my portal home is");
+  // (a pillager patrol by its portal: later, and nothing packed for it now)
+  const { patrolBy } = await import("../../actions/patrolReflex");
+  if (patrolBy(portal)) return fail("held_back", `a pillager patrol is by my portal at ${portal.x}, ${portal.y}, ${portal.z}`);
   if (dim === "the_nether") await packNetherKit();
   const went = await throughPortal(portal, dim);
   if (went.ok && dim === "the_nether") {
