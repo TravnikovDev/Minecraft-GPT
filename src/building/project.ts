@@ -355,6 +355,7 @@ export function resetBuilding(lookAfter = LOOK_EVERY_MS): void {
   useDepot([]);
   resetHome();
   nextLookAt = nextLightAt = Date.now() + lookAfter;
+  mendLookedOn = -1;
   noTorchesUntil = 0;
   notToday.clear();
   nextTidyAt = 0;
@@ -620,6 +621,8 @@ const LOOK_EVERY_MS = 60_000;
 const MOST_GONE = 0.5;
 let nextLookAt = 0;
 let nextLightAt = 0;
+// The game day it last looked whether a house needs mending
+let mendLookedOn = -1;
 // Houses something couldn't be put back in, and the game day: again on another
 const notToday = new Map<string, number>();
 const atSite = (p: Site): string => `${p.x},${p.y},${p.z}`;
@@ -692,8 +695,10 @@ async function bedOut(p: Place): Promise<void> {
  * stays (core/changes). Looks once in a while.
  */
 function houseToMend(): Job | null {
-  if (Date.now() < nextLookAt) return null;
-  nextLookAt = Date.now() + LOOK_EVERY_MS;
+  // (once a game day, and not right after joining: it's no hurry, and every
+  // house's plan is put together to look)
+  if (Date.now() < nextLookAt || mendLookedOn === gameDay()) return null;
+  mendLookedOn = gameDay();
   for (const p of getPlaces("house")) {
     const site = { x: p.x, y: p.y, z: p.z };
     if (p.dimension !== currentDimension() || notToday.get(atSite(site)) === gameDay()) continue;
