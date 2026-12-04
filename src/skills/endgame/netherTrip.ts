@@ -15,6 +15,8 @@ import { findStates, statesOf } from "../../core/chunks";
 import { catalog } from "../../core/catalog";
 import { isCommandCancelled } from "../../core/commandContext";
 import { setStepRule } from "../../core/movements";
+import { isAnyReflexActive } from "../../core/reflexes";
+import { netherPassageCells } from "./netherTunnels";
 import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
@@ -85,10 +87,55 @@ const CELLS_MS = 3_000;
 const cells = new Map<string, boolean>();
 let cellsFrom = 0;
 
-/** Its walks in the Nether keep off lava and within NETHER_LEASH of its portal (`on` false: no longer). */
+// Its base round its portal: this far across and up or down
+const BASE_ROUND = 8;
+const BASE_HIGH = 5;
+// At the fortress end of its way down: this far round the way out at the
+// shaft's foot, and round the blaze spawner
+const FORTRESS_ROUND = 24;
+const SPAWNER_ROUND = 24;
+// Back in from where it stands (a fall, a knock back): this far
+const BACK_IN = 3;
+
+let passages: { of: string; cells: Set<string> } | null = null;
+let passagesAt = 0;
+/** The cells of its passages there (see netherPassageCells), worked out again as they grow. */
+function passageSet(): Set<string> {
+  if (passages && Date.now() - passagesAt < CELLS_MS) return passages.cells;
+  passagesAt = Date.now();
+  const e = endgame();
+  const of = JSON.stringify([e.netherTunnel?.dug, e.netherSleeve?.dug, e.netherExplore?.dug, e.netherWay?.done, e.netherWay?.levels, e.fortress]);
+  if (passages?.of !== of) passages = { of, cells: new Set(netherPassageCells().map((p) => `${p.x},${p.y},${p.z}`)) };
+  return passages.cells;
+}
+
+/**
+ * True for a place its walks in the Nether may step: in or right beside the
+ * passages it built, in its base, by the fortress end of its way down, or
+ * just round where it stands (back in). With none built yet, anywhere.
+ * Across the open Nether it would die in between.
+ */
+function byMyWays(p: { x: number; y: number; z: number }): boolean {
+  const ways = passageSet();
+  if (ways.size === 0 || isAnyReflexActive()) return true;
+  const e = endgame();
+  const portal = e.netherPortal;
+  if (portal && Math.max(Math.abs(p.x - portal.x), Math.abs(p.z - portal.z)) <= BASE_ROUND && Math.abs(p.y - portal.y) <= BASE_HIGH) return true;
+  const exit = e.netherWay?.exit;
+  if (exit && Math.hypot(p.x - exit.x, p.y - exit.y, p.z - exit.z) <= FORTRESS_ROUND) return true;
+  const spawner = e.blazeSpawner;
+  if (spawner && Math.hypot(p.x - spawner.x, p.y - spawner.y, p.z - spawner.z) <= SPAWNER_ROUND) return true;
+  const me = bot.entity?.position;
+  if (me && Math.max(Math.abs(p.x - me.x), Math.abs(p.y - me.y), Math.abs(p.z - me.z)) <= BACK_IN) return true;
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) if (ways.has(`${p.x + dx},${p.y + dy},${p.z + dz}`)) return true;
+  return false;
+}
+
+/** Its walks in the Nether keep off lava, within NETHER_LEASH of its portal, and to the ways it built there (`on` false: no longer). */
 export function keepSafeInTheNether(on: boolean): void {
   const portal = endgame().netherPortal;
   const rule = (b: { position: { x: number; y: number; z: number }; boundingBox?: string }): boolean => {
+    if (!byMyWays(b.position)) return false;
     if (b.boundingBox === "block") return true;
     const p = b.position;
     if (portal && Math.hypot(p.x - portal.x, p.z - portal.z) > NETHER_LEASH) return false;

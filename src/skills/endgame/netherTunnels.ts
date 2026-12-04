@@ -242,6 +242,43 @@ export async function digTunnel(turnBack: () => string | null): Promise<boolean>
   return wayDown(stretches, turnBack);
 }
 
+// Past a tunnel's end as it's dug, these columns count as its own too (it steps into each one it digs)
+const DIG_AHEAD = 3;
+
+/**
+ * Every cell it has dug or built to walk in, in the Nether: its tunnels (to
+ * the fortress, the sleeve into it, the one out looking for one) as far as
+ * each is dug, its walkway, its shaft and the way out at its foot. Its walks
+ * there keep to them (netherTrip's keepSafeInTheNether). Pure but for its memory.
+ */
+export function netherPassageCells(): P3[] {
+  const e = endgame();
+  if (!e.netherPortal || !e.netherAxis) return [];
+  const cells: P3[] = [];
+  const along = (stretches: Stretch[], dug: number): void => {
+    for (let k = 0; k < Math.min(dug + DIG_AHEAD, total(stretches)); k++) {
+      const c = columnAt(stretches, k);
+      if (!c) break;
+      cells.push(...cellsOf(c).dig);
+    }
+  };
+  if (e.fortress && (e.netherTunnel?.dug ?? 0) > 0) along(tunnelTo(e.netherPortal, e.netherAxis, e.fortress), e.netherTunnel!.dug);
+  if (e.netherSleeve && e.netherSleeve.dug > 0) along(e.netherSleeve.stretches as Stretch[], e.netherSleeve.dug);
+  if (e.netherExplore && e.netherExplore.dug > 0) {
+    const out: P3 = e.netherAxis === "x" ? { x: 0, y: 0, z: 1 } : { x: 1, y: 0, z: 0 };
+    const side: P3 = e.netherAxis === "x" ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 };
+    along([{ from: add(e.netherPortal, out, 5), dir: out, side, length: EXPLORE_LENGTH }], e.netherExplore.dug);
+  }
+  const way = e.netherWay;
+  if (way) {
+    for (const p of way.path as P3[]) cells.push(p, up(p), up(p, 2));
+    for (let y = way.shaft.bottom; y <= way.shaft.top + 2; y++) cells.push({ x: way.shaft.x, y, z: way.shaft.z });
+    const exit = way.exit as P3;
+    cells.push(exit, up(exit));
+  }
+  return cells;
+}
+
 /** The four ways along the ground. */
 const AROUND: P3[] = [{ x: 1, y: 0, z: 0 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, { x: 0, y: 0, z: -1 }];
 const up = (p: P3, n = 1): P3 => ({ ...p, y: p.y + n });
