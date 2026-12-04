@@ -12,6 +12,7 @@ import type { Entity } from "prismarine-entity";
 import { bot } from "../core/body";
 import { overGround } from "../core/overGround";
 import { breakBlock } from "../core/primitives";
+import { isProtected } from "../core/movements";
 import { isCommandCancelled } from "../core/commandContext";
 import { holdPosition } from "../managers/stuckWatch";
 import { collectDrops, saplingsWanted } from "./pickup";
@@ -57,6 +58,9 @@ export function findTrunk(start: Block, blockAt: BlockAt): Block[] {
  */
 export function isNaturalTree(trunk: Block[], blockAt: BlockAt): boolean {
   if (trunk.length === 0) return false;
+  // Never one of its own (its houses, its shelter): a house's log pillars,
+  // with the leaves of its design round them, were cut down as a jungle tree
+  if (trunk.some((l) => isProtected(l.position))) return false;
   const top = trunk[trunk.length - 1].position;
   for (let dx = -2; dx <= 2; dx++)
     for (let dy = -1; dy <= 2; dy++)
