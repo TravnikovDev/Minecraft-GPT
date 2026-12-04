@@ -349,7 +349,7 @@ export function shieldState(from: Entity | null): string {
   if (!shieldInHand()) return "no shield";
   const flags = Number((bot.entity?.metadata as unknown as unknown[] | undefined)?.[HAND_FLAGS] ?? 0);
   const server = (flags & 1) === 1 ? `the server sees it using its ${(flags & 2) === 2 ? "off" : "main"} hand` : "the server sees no hand in use";
-  const up = `${bot.usingHeldItem ? "shield up" : "shield down"} (raised ${raisedAt ? `${((Date.now() - raisedAt) / 1000).toFixed(2)} s ago` : "never"}; ${server})`;
+  const up = `${bot.usingHeldItem ? "shield up" : "shield down"} (raised ${raisedAt ? `${((Date.now() - raisedAt) / 1000).toFixed(2)} s ago` : "never"}; ${server}; holding ${bot.heldItem?.name ?? "nothing"})`;
   if (!from || !bot.entity) return up;
   const dx = from.position.x - bot.entity.position.x;
   const dz = from.position.z - bot.entity.position.z;
