@@ -16,7 +16,7 @@ import { findStates, statesOf } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
 import { chatter, report } from "../../core/narrator";
 import { goTo, knownBlock, lookAt, setControl } from "../../core/primitives";
-import { fail, ok, type ActionResult } from "../../core/result";
+import { describeFailure, fail, ok, type ActionResult } from "../../core/result";
 import type { Axis, P3 } from "./geometry";
 import { BASE_VERSION } from "./portalSite";
 import { count, dimensionNow, endgame, noteEndgame } from "./state";
@@ -403,6 +403,7 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
     const there = await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
     if (!there.ok && v(p).distanceTo(bot.entity.position) > 2) {
       report(`I couldn't get along my way to the blaze spawner (step ${k} of ${path.length}).`);
+      console.log(`Covered way: step ${k} at (${p.x}, ${p.y}, ${p.z}) from ${bot.entity.position.floored()}: ${describeFailure(there)}.`);
       return false;
     }
     // (the way out at its shaft's foot, and the shaft's own cell beside it, kept clear)
@@ -605,6 +606,40 @@ export async function downToTheFortress(): Promise<boolean> {
   }
   await goTo(new pf.goals.GoalBlock(exit.x, exit.y, exit.z));
   return there();
+}
+
+// How far from the way out at its shaft's foot it counts as down by the fortress
+const BY_THE_FOOT = 40;
+
+/**
+ * Up from the fortress's bridge (its covered way, then its ladder) onto its
+ * walkway: the way down, the other way round. A walk can't plan up its
+ * ladder from the way out beside it (with its own block over the way out,
+ * it waited at the foot with no key down), so it steps onto the ladder and
+ * climbs it itself. True once up there, or when it wasn't down there.
+ */
+export async function upFromTheFortress(): Promise<boolean> {
+  const plan = endgame().netherWay;
+  if (!plan?.open) return true;
+  const exit = plan.exit as P3;
+  const { shaft } = plan;
+  const me = (): Vec3 => bot.entity.position;
+  if (me().y > shaft.bottom + 3 || me().distanceTo(v(exit)) > BY_THE_FOOT) return true;
+  if (me().distanceTo(v(exit).offset(0.5, 0, 0.5)) > 1.5) await goTo(new pf.goals.GoalBlock(exit.x, exit.y, exit.z));
+  if (isCommandCancelled() || me().distanceTo(v(exit).offset(0.5, 0, 0.5)) > 2) return false;
+  const path = plan.path as P3[];
+  const entrance = path[path.length - 1] ?? (plan.start as P3);
+  try {
+    if (!(await intoShaft({ x: shaft.x, y: shaft.bottom, z: shaft.z }))) return false;
+    await outOfShaft(shaft.top, entrance);
+  } finally {
+    setControl("sneak", false);
+    setControl("forward", false);
+    setControl("jump", false);
+  }
+  const up = me().y >= shaft.top - 0.5;
+  console.log(up ? "Nether way: up my ladder." : `Nether way: couldn't get up my ladder (at ${me().floored()}).`);
+  return up;
 }
 
 /**

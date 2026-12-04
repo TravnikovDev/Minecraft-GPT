@@ -16,7 +16,7 @@ import { catalog } from "../../core/catalog";
 import { isCommandCancelled } from "../../core/commandContext";
 import { setNetherDig, setStepRule } from "../../core/movements";
 import { isAnyReflexActive } from "../../core/reflexes";
-import { netherPassageCells } from "./netherTunnels";
+import { netherPassageCells, upFromTheFortress } from "./netherTunnels";
 import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
@@ -255,6 +255,8 @@ const trail: Vec3[] = [];
 /** Back through its portal: straight to it, else by its trail back. */
 async function backThroughThePortal(): Promise<ActionResult> {
   report("Heading back to my portal.");
+  // (down by the fortress: up its ladder first, as it came down)
+  await upFromTheFortress();
   const went = await goToDimension("overworld");
   if (went.ok || wasStopped(went) || dimensionNow() !== "the_nether") return went;
   console.log(`Nether: no way straight to my portal (${describeFailure(went)}); back by my trail.`);
