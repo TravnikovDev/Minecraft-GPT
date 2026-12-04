@@ -249,8 +249,8 @@ const rodsLying = (at: Vec3, range: number): Entity[] =>
     .filter((e) => e.name === "item" && e.position.distanceTo(at) <= range && (e.getDroppedItem?.()?.name ?? "") === "blaze_rod")
     .sort((a, b) => a.position.distanceTo(at) - b.position.distanceTo(at));
 
-const rodsNear = (): boolean =>
-  Object.values(bot.entities).some((e) => e.name === "item" && e.position.distanceTo(bot.entity.position) <= PICK_UP && (e.getDroppedItem?.()?.name ?? "") === "blaze_rod");
+const rodsNear = (left: Set<number> = new Set()): boolean =>
+  Object.values(bot.entities).some((e) => e.name === "item" && !left.has(e.id) && e.position.distanceTo(bot.entity.position) <= PICK_UP && (e.getDroppedItem?.()?.name ?? "") === "blaze_rod");
 /** Anything lying within `range`. */
 const itemsNear = (range: number): boolean => Object.values(bot.entities).some((e) => e.name === "item" && e.position.distanceTo(bot.entity.position) <= range);
 
@@ -391,6 +391,7 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
   await fillUp();
   let lastSwing = 0;
   let blazeSeenAt = Date.now();
+  const outOfReach = new Set<number>();
   while (!isCommandCancelled() && dimensionNow() === "the_nether" && rodsOwned() < goal) {
     const why = turnBack();
     if (why) {
@@ -430,19 +431,25 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
       continue;
     }
     guardFrom();
-    if (rodsNear()) {
+    if (rodsNear(outOfReach)) {
+      const here = rodsLying(bot.entity.position, PICK_UP).filter((r) => !outOfReach.has(r.id));
       await pickupNearbyItems(bot, PICK_UP);
+      // (still there after it tried: behind its way's wall, left)
+      for (const r of here) if (r.isValid && bot.entities[r.id]) outOfReach.add(r.id);
       await toTrap();
       chatter(`${count("blaze_rod")} blaze rods so far.`, "blazes");
       continue;
     }
     // Quiet a while: out to the rods by the end of its way and back
     const end = wayEnd ? new Vec3(wayEnd.x, wayEnd.y, wayEnd.z) : null;
-    if (end && Date.now() - blazeSeenAt > QUIET_MS && rodsLying(end, RODS_ROUND).length > 0) {
+    // (one it found no way to, on top of the spawner or behind its fence, is left)
+    const fetchable = (): Entity[] => (end ? rodsLying(end, RODS_ROUND).filter((r) => !outOfReach.has(r.id)) : []);
+    if (end && Date.now() - blazeSeenAt > QUIET_MS && fetchable().length > 0) {
       const had = count("blaze_rod");
-      for (const rod of rodsLying(end, RODS_ROUND)) {
+      for (const rod of fetchable()) {
         if (isCommandCancelled() || blazeWithin(SHOOT_RANGE)) break;
-        await goTo(new pf.goals.GoalNear(rod.position.x, rod.position.y, rod.position.z, 1), { timeoutMs: 8_000 });
+        const went = await goTo(new pf.goals.GoalNear(rod.position.x, rod.position.y, rod.position.z, 1), { timeoutMs: 8_000 });
+        if (!went.ok && rod.isValid) outOfReach.add(rod.id);
         await pickupNearbyItems(bot, PICK_UP);
       }
       await toTrap();
