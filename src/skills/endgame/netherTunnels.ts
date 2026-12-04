@@ -406,7 +406,17 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
   }
   const path = way.path as P3[];
   const { placeBlockResult } = await import("../../actions/blockPlacing");
-  const empty = (p: P3): boolean => knownBlock(v(p))?.boundingBox === "empty" && !isLiquid(p);
+  const { forgetLavaCells } = await import("./netherTrip");
+  // (lava and water in its walls are filled too: by a lava lake the fortress's
+  // floor ran along it, and its walks keep off a cell with lava beside it)
+  const empty = (p: P3): boolean => knownBlock(v(p))?.boundingBox === "empty" && !/fire/.test(nameAt(p));
+  // A step whose walls still have lava or water in them (from before they
+  // were filled) is built again, and everything after it
+  const from = path.slice(0, way.done).findIndex((_, k) => coverOf(path, k).some(isLiquid));
+  if (from >= 0) {
+    way = { ...way, done: from };
+    console.log(`Covered way: step ${from} still has lava or water beside it; from there again.`);
+  }
   for (let k = way.done; k < path.length; k++) {
     if (isCommandCancelled()) return false;
     const why = turnBack();
@@ -415,10 +425,13 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
       return false;
     }
     const p = path[k]!;
-    const there = await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
-    if (!there.ok && v(p).distanceTo(bot.entity.position) > 2) {
+    // Built from the step before it, which is walled in already: a step by
+    // lava is walked onto only once its walls have closed that off
+    const at = path[k - 1] ?? p;
+    const there = await goTo(new pf.goals.GoalBlock(at.x, at.y, at.z));
+    if (!there.ok && v(at).distanceTo(bot.entity.position) > 2) {
       report(`I couldn't get along my way to the blaze spawner (step ${k} of ${path.length}).`);
-      console.log(`Covered way: step ${k} at (${p.x}, ${p.y}, ${p.z}) from ${bot.entity.position.floored()}: ${describeFailure(there)}.`);
+      console.log(`Covered way: to step ${k - 1} at (${at.x}, ${at.y}, ${at.z}) from ${bot.entity.position.floored()}: ${describeFailure(there)}.`);
       return false;
     }
     // (the way out at its shaft's foot, and the shaft's own cell beside it, kept clear)
@@ -434,9 +447,10 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
       }
       await placeBlockResult(b, c.x, c.y, c.z, "side");
     }
-    // (a torch on the step behind: not where it stands)
-    const back = path[k - 1];
+    // (a torch two steps behind: it stands on the one behind)
+    const back = path[k - 2];
     if (back && k % WAY_TORCH_EVERY === 0 && count("torch") > 0 && empty(back) && FORTRESS_FLOOR.test(nameAt(up(back, -1)))) await placeBlockResult("torch", back.x, back.y, back.z, "bottom");
+    forgetLavaCells();
     way = { ...way, done: k + 1 };
     await noteEndgame({ spawnerWay: way });
   }
