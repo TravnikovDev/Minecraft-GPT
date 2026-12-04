@@ -526,7 +526,8 @@ async function takeTurn(c: Chore): Promise<void> {
   const said = result.ok ? Number((result.value as { did?: number } | undefined)?.did ?? 0) : 0;
   const leftAfter = leftNow(c);
   const did = Math.max(said, leftBefore !== null && leftAfter !== null ? leftBefore - leftAfter : 0);
-  if (did >= c.batch) {
+  // (a turn's work, or all there was: 2 raw beef in its furnaces was all of its kitchen's)
+  if (did >= c.batch || (did > 0 && leftBefore !== null && did >= leftBefore)) {
     const left = leftNow(c);
     await setWait(c.id, { day, waited: 0, ...(left !== null ? { left } : {}) });
     return done();
