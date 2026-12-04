@@ -32,6 +32,8 @@ const SAFE_DISTANCE = 9;
 const HIT_COOLDOWN_MS = 650;
 // Another mob hitting it while the creeper is still this far: that mob first
 const CREEPER_FIRST_WITHIN = 5;
+// ... and while another mob is hitting it
+const CREEPER_FIRST_IN_A_FIGHT = 3;
 const BRAWL_RANGE = 4;
 const GIVE_WAY_MS = 4_000;
 // A creeper it was dealing with stays its target this long after it last saw
@@ -252,8 +254,16 @@ async function tick(): Promise<void> {
   // A mob already hitting it comes first, unless the creeper is close or hissing:
   // the combat reflex fights it (first game test: a zombie killed the bot while
   // this reflex walked toward a creeper 9 blocks away and ignored it)
-  const closeCall = distance <= CREEPER_FIRST_WITHIN || isFusing(creeper);
-  if (!closeCall && (Date.now() < givingWayUntil || brawler())) {
+  // With a mob hitting it, only a hissing creeper or one right by it takes
+  // the body from the fight (running from a fast one only gets it hit in the
+  // back), and once it has given way, a block nearer than where it did: at
+  // one distance for both, a creeper at the edge of it had the two reflexes
+  // take the body in turns twice a second, so it neither fought nor got
+  // away, nor ate
+  const giving = Date.now() < givingWayUntil;
+  const near = (brawler() ? CREEPER_FIRST_IN_A_FIGHT : CREEPER_FIRST_WITHIN) - (giving ? 1 : 0);
+  const closeCall = distance <= near || isFusing(creeper);
+  if (!closeCall && (giving || brawler())) {
     if (Date.now() >= givingWayUntil) givingWayUntil = Date.now() + GIVE_WAY_MS;
     finish("giving way: another mob is attacking");
     return;
