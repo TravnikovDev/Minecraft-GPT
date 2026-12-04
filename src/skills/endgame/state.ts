@@ -146,12 +146,12 @@ export async function throughPortal(cell: P3, to: Dimension): Promise<ActionResu
   }
   // (a pillager patrol by it: it keeps off them, and goes later; walking on
   // to it, each time it was let go it came back within reach of them)
-  const { keepingOffAPatrol, patrolBy } = await import("../../actions/patrolReflex");
+  const { keepingOffAPatrol, patrolAbout, patrolBy } = await import("../../actions/patrolReflex");
   const patrol = (): Failed => fail("held_back", `a pillager patrol is by my portal at ${cell.x}, ${cell.y}, ${cell.z}`);
   if (patrolBy(cell)) return patrol();
   await relight(cell);
   const walked = await goTo(new pf.goals.GoalBlock(cell.x, cell.y, cell.z));
-  if (!walked.ok && bot.entity.position.distanceTo(new Vec3(cell.x, cell.y, cell.z)) > 1.5) return keepingOffAPatrol() ? patrol() : walked;
+  if (!walked.ok && bot.entity.position.distanceTo(new Vec3(cell.x, cell.y, cell.z)) > 1.5) return keepingOffAPatrol() || patrolAbout() ? patrol() : walked;
   // Standing in the portal: it takes about 4 seconds to go through
   if (await waitForDimension(to)) return ok();
   return keepingOffAPatrol() ? patrol() : fail("refused", `the portal at ${cell.x}, ${cell.y}, ${cell.z} didn't take me`);
