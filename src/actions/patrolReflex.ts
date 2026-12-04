@@ -165,6 +165,9 @@ function tick(): void {
 /** True while it keeps off a pillager patrol: where it was going waits. */
 export const keepingOffAPatrol = (): boolean => away !== null;
 
+/** True when a pillager patrol it knows of is within `within` of `p`: going there waits. */
+export const patrolBy = (p: Pos, within = KEEP_OFF + 8): boolean => nearest(p) < within;
+
 export function registerPatrolReflex(): void {
   patrol = [];
   away = null;
