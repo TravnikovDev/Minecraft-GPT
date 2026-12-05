@@ -166,8 +166,11 @@ const REST_EVERY = 2;
 const BED_FROM = 12_542;
 const BED_TO = 23_459;
 
-/** True when it hasn't slept for REST_EVERY game days. */
-const restDue = (): boolean => gameDay() - (getMemory().restedDay ?? -Infinity) >= REST_EVERY;
+/** True when no one else is on the server. */
+const alone = (): boolean => Object.keys(bot.players ?? {}).every((name) => name === bot.username);
+
+/** True when it hasn't slept for REST_EVERY game days; alone on the server, every night (its sleep then skips the night). */
+const restDue = (): boolean => alone() || gameDay() - (getMemory().restedDay ?? -Infinity) >= REST_EVERY;
 
 /** True on a night it goes to bed for: dark enough for a bed, and its rest is due. */
 function restNight(): boolean {
@@ -350,7 +353,7 @@ function nightTask(): TaskSpec {
     run: async () => {
       // Once every few nights, a hunt round home first (skills/nightHunt)
       const { noHuntBecause, huntTonight } = await import("./nightHunt");
-      const noHunt = restDue() ? "to bed first: no sleep for two days" : noHuntBecause();
+      const noHunt = restDue() ? (alone() ? "to bed: alone on the server, I sleep every night" : "to bed first: no sleep for two days") : noHuntBecause();
       if (noHunt === null) await huntTonight();
       else console.log(`Night hunt: not tonight (${noHunt}).`);
       if (isCommandCancelled()) return;
@@ -472,9 +475,8 @@ function nightTask(): TaskSpec {
         // Mine work to do: on through the back door, mining all night (the
         // milestone is proposed as soon as this routine ends)
         // (not after it came back from the mine for bed: it stays, review;
-        // nor on a night its rest is due: with mine work every night it never
-        // slept, and after three days the phantoms come)
-        if (mineWorkTonight() && bedTonight !== (bot.time?.day ?? 0) && !(restDue() && hasBed())) {
+        // nor alone on the server with a bed: then it sleeps every night)
+        if (mineWorkTonight() && bedTonight !== (bot.time?.day ?? 0) && !(alone() && hasBed())) {
           const next = nextNightMilestone();
           const inside = next && !UNDERGROUND.has(next.id);
           chatter(inside ? `Night: ${next.title}, in my shelter.` : "Night: carrying on in my mine.", "night");
