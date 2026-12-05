@@ -142,8 +142,8 @@ function watchHurts(): void {
 }
 
 /**
- * A neutral mob is a target only when it attacked the bot (a piglin it trades
- * with, a zombified piglin it walks past, an enderman: never first; architect
+ * A neutral mob is a target only when it attacked the bot (a piglin or a
+ * zombified piglin it walks past, an enderman: never first; architect
  * review, the reflex started wars in the Nether). Pure over its inputs.
  */
 export function mayAttackFirst(name: string, night: boolean, provokedNow: boolean, dark = false): boolean {
