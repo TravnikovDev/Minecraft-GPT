@@ -18,6 +18,10 @@ import { pickaxeFor, smeltedFrom, STANDS_IN_FOR } from "./techTree";
 import { workingTime } from "../core/daylight";
 import { ovensNear } from "../actions/furnaces";
 
+// A lava trip that found no lava it could get to safely: none again for a game day
+const NO_LAVA_WAIT_MS = 20 * 60_000;
+let noLavaUntil = 0;
+
 /** True when every recipe for the item needs a crafting table (3x3). */
 function needsTable(item: string): boolean {
   const id = bot.registry.itemsByName[item]?.id;
@@ -190,11 +194,16 @@ export const SOURCES: Source[] = [
     // Obsidian (its enchanting table): lava from under its deepest floor,
     // cast in a niche off its tunnels, as for its portal (endgame/lavaObsidian)
     name: "making obsidian",
-    gets: (m) => m === "obsidian",
+    gets: (m) => m === "obsidian" && Date.now() >= noLavaUntil,
     // (no needs: the trip packs its own gear, its diamond pickaxe left at
     // home and taken back out for the obsidian; fetched first, it was put
     // back again at once)
-    run: async (_m, count) => (await import("./endgame/lavaObsidian")).makeObsidian(count),
+    run: async (_m, count) => {
+      const made = await (await import("./endgame/lavaObsidian")).makeObsidian(count);
+      // No lava it can get to safely: not another trip for it for a game day
+      if (!made.ok && made.reason === "not_found") noLavaUntil = Date.now() + NO_LAVA_WAIT_MS;
+      return made;
+    },
   },
   {
     // String for a bow or a fishing rod: spiders drop it. They stay about by
