@@ -1411,6 +1411,7 @@ async function buildOn(): Promise<number> {
     // Placing
     const before = placed;
     let outOfReach = 0; // in a row: it's stuck somewhere
+    const unsupported: string[] = []; // nothing to go against
     for (const k of at.cells) {
       if (!goOn() || outOfReach >= STUCK_AFTER) break;
       if (!itemCarried(house.cells.get(k)!) || (failedIn.get(k) ?? 0) >= TRIES) continue;
@@ -1421,7 +1422,8 @@ async function buildOn(): Promise<number> {
         failedIn.delete(k);
       } else if (wasStopped(put)) break;
       // (nothing to go against yet: its turn comes)
-      else if (put.reason !== "no_support" && put.reason !== "missing_items") {
+      else if (put.reason === "no_support") unsupported.push(k);
+      else if (put.reason !== "missing_items") {
         failedIn.set(k, (failedIn.get(k) ?? 0) + 1);
         outOfReach = put.reason === "unreachable" || put.reason === "timeout" ? outOfReach + 1 : 0;
         console.log(`Building: ${house.cells.get(k)!.block} at ${worldOf(now.site, cellOf(k))} isn't in: ${describeFailure(put)}.`);
@@ -1431,7 +1433,14 @@ async function buildOn(): Promise<number> {
     // Nothing more to bring and nothing more goes in
     if (!(await down(now.site, house))) break;
     if (inFurnace && (await waitForFurnace())) break;
-    if (load.size > 0 || next.length === 0) await giveUp(now, at.cells);
+    // (all that's left of the layer with nothing to go against: with the rest
+    // of it in, nothing ever will be; the layer above waited for it and the
+    // house stood still for good: it's left out now)
+    if (unsupported.length > 0 && unsupported.length === next.length) {
+      console.log(`Building: nothing to put ${unsupported.map((k) => `${house.cells.get(k)!.block} at ${worldOf(now.site, cellOf(k))}`).join("; ")} against.`);
+      for (const k of unsupported) failedIn.set(k, TRIES);
+      await giveUp(now, unsupported);
+    } else if (load.size > 0 || next.length === 0) await giveUp(now, at.cells);
     break;
   }
   // Not left up there for what comes next
