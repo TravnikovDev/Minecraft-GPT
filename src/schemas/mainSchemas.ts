@@ -312,6 +312,8 @@ export const MemorySchema = z.object({
         .optional(),
       // A finished house being mended: how many of its blocks were gone
       mending: z.number().optional(),
+      // The space round its plot made before the first layer (trees, leaves, ground)
+      spaceMade: z.boolean().optional(),
       // One brought up to date, and what may be taken out of it for that
       renewing: z.boolean().optional(),
       was: z.record(z.string(), z.string()).optional(),

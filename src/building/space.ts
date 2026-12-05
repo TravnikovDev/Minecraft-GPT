@@ -147,6 +147,22 @@ async function fellTrees(trees: P3[], goOn: () => boolean): Promise<void> {
   }
 }
 
+/** The leaves and logs left round a house (within SPACE of its walls, from its floor to over its roof), broken. How many. */
+async function clearLeaves(h: Box, goOn: () => boolean, notIn?: (p: P3) => boolean): Promise<number> {
+  let n = 0;
+  for (let y = h.y + h.height + 1; y > h.y; y--)
+    for (let x = h.x - SPACE; x < h.x + h.width + SPACE; x++)
+      for (let z = h.z - SPACE; z < h.z + h.depth + SPACE; z++) {
+        if (!goOn()) return n;
+        const p = new Vec3(x, y, z);
+        const b = knownBlock(p);
+        if (!b || !/_(leaves|log)$/.test(b.name) || isProtected(p) || forbiddenAt(p)) continue;
+        if ((await clearAt(p, h.y, notIn)).ok) n++;
+      }
+  if (n > 0) await overGround(() => pickupNearbyItems(bot, 12));
+  return n;
+}
+
 /** The trees standing on a house's plot (its footprint and a block round it), felled whole before its ground is made ready. */
 export async function fellTreesOn(h: Box, goOn: () => boolean): Promise<void> {
   const logs: P3[] = [];
@@ -269,7 +285,9 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
   if (!(await toSite())) return null;
 
   await fellTrees(first.trees, goOn);
-  let moved = 0;
+  // What's left of trees there (leaves of those further out hanging over it,
+  // as high as the house): taken away too, or they stood in its walls
+  let moved = await clearLeaves(h, goOn, notIn);
   const dig = work();
   for (const [i, p] of inOrder(dig.empty).entries()) {
     if (!goOn()) return { moved, left: 1 };
