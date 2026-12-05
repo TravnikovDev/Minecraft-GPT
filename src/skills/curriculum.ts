@@ -341,6 +341,9 @@ async function cookAtNight(): Promise<void> {
 const ROOM_CHESTS = 16;
 const indoors = <T>(work: () => Promise<T>): Promise<T> => keepNear(ROOM_CHESTS, work);
 
+// How far from where it waits in its shelter its bed there may be
+const NIGHT_BED_RANGE = 24;
+
 function nightTask(): TaskSpec {
   return {
     name: NIGHT_NAME,
@@ -488,13 +491,20 @@ function nightTask(): TaskSpec {
         const { goToBed: sleepInBed, sleepAt } = await import("../commands/Sleep");
         const { findNearestBed } = await import("../actions/placement");
         let lastTry = 0;
+        let toldNoBed = false;
         while (isNight() && !isCommandCancelled()) {
           if (hasBed() && !bot.isSleeping && Date.now() - lastTry > BED_RETRY_MS) {
             lastTry = Date.now();
-            // (its own bed is in its house: the one down here for tonight)
-            const here = myHouse() ? findNearestBed(10) : null;
+            // (its own bed is in its house: the one down here for tonight,
+            // anywhere in its shelter: from the top of its mine stairs the one
+            // in its room was more than 10 off, and it lay awake all night)
+            const here = myHouse() ? findNearestBed(NIGHT_BED_RANGE) : null;
             if (here) await sleepAt(here);
             else if (!myHouse()) await sleepInBed({ newBed: false });
+            else if (!toldNoBed) {
+              toldNoBed = true;
+              console.log(`Night: no bed within ${NIGHT_BED_RANGE} of me in my shelter; awake tonight.`);
+            }
             if (here && bot.isSleeping) noteSleptInShelter();
           }
           await sleep(2_000);
