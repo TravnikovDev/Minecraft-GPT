@@ -13,7 +13,7 @@ import { fixDeathItems, loadDeath, loadDeaths, saveDeath, logDeath } from "../co
 import { allOf, itemsAtDeath, itemsNow, noteItemsDropped } from "../core/ownItems";
 import { shutUnderground, underRock } from "../core/underRock";
 
-/** Dropped items despawn 5 minutes after death. */
+/** Dropped items despawn after 5 minutes in loaded land (the clock stops where no one is near). */
 export const ITEM_DESPAWN_MS = 5 * 60 * 1000;
 /** Rough walking speed for long trips including pathing detours (blocks/s). */
 const TRAVEL_SPEED = 3.5;
@@ -31,6 +31,8 @@ export interface DeathRecord {
   under?: boolean;
   /** Died in lava: what it dropped burned at once, there's nothing to go back for. */
   burned?: boolean;
+  /** How long its spot has been in loaded land while it was here (ms): at 5 minutes, what it dropped is gone. */
+  ticked?: number;
 }
 
 let lastDeath: DeathRecord | null = null;
@@ -96,7 +98,40 @@ export function recordDeath(): void {
 const savedOf = (d: DeathRecord): NonNullable<ReturnType<typeof loadDeath>> => ({
   x: d.position.x, y: d.position.y, z: d.position.z, dimension: d.dimension, at: d.at, itemCount: d.itemCount,
   ...(d.items ? { items: d.items } : {}), ...(d.under !== undefined ? { under: d.under } : {}), ...(d.tries ? { tries: d.tries } : {}), ...(d.burned ? { burned: true } : {}),
+  // (always kept, 0 too: a death saved without it is one from before the clock)
+  ticked: d.ticked ?? 0,
 });
+
+/** True once what a death dropped has lain 5 minutes in loaded land: it has vanished. Pure. */
+export const despawned = (d: Pick<DeathRecord, "ticked">): boolean => (d.ticked ?? 0) >= ITEM_DESPAWN_MS;
+
+// How often the clock of the spot is looked at, and saved
+const TICK_MS = 5_000;
+const SAVE_EVERY = 6;
+let ticks = 0;
+
+/**
+ * The despawn clock of what it dropped: it runs while the spot's chunk is
+ * loaded round it (items only age in loaded land; the spot near its home
+ * was loaded all along, and it went back for its things for half an hour
+ * after they had vanished). At 5 minutes the death is forgotten, and a
+ * trip back for it is stopped. Called every few seconds.
+ */
+export async function despawnClock(): Promise<void> {
+  const d = getLastDeath();
+  if (!d || !bot.entity || d.burned || String(bot.game?.dimension ?? "overworld") !== d.dimension) return;
+  const column = (bot.world as unknown as { getColumnAt?: (p: Vec3) => unknown }).getColumnAt?.(d.position);
+  if (!column) return;
+  d.ticked = (d.ticked ?? 0) + TICK_MS;
+  if (!despawned(d)) {
+    if (++ticks % SAVE_EVERY === 0) await saveDeath(savedOf(d));
+    return;
+  }
+  console.log(`Recovery: what I dropped at ${d.position.floored()} has lain 5 minutes where the land is loaded; it has vanished, so I've given up on it.`);
+  clearLastDeath();
+  const { currentTask, cancelRunning } = await import("../core/arbiter");
+  if (currentTask()?.name === "recoverItems") await cancelRunning("what I dropped has vanished");
+}
 
 // Died this often going back for the same things: no more by itself (an order still goes)
 export const MOST_TRIES = 3;
@@ -128,7 +163,7 @@ export const waitsToBeReady = (): boolean => Date.now() < readyAfter;
  * it's safe: up in the open, and not where it died shortly before.
  */
 export function worthGoingBack(death: DeathRecord): boolean {
-  if ((death.tries ?? 0) >= MOST_TRIES || byMonument(death) || death.burned) return false;
+  if (despawned(death) || (death.tries ?? 0) >= MOST_TRIES || byMonument(death) || death.burned) return false;
   // In the Nether it never just walks back: that way skips its packing for
   // there (gold, golden apples); its next trip there picks up what lies by
   // where it works (skills/endgame/blazes)
@@ -174,6 +209,9 @@ export function getLastDeath(): DeathRecord | null {
         items: saved.items,
         under: saved.under,
         ...(saved.burned ? { burned: true } : {}),
+        // (one saved before the clock was kept: the time since, as the land
+        // round it was loaded nearly all the while it was here)
+        ticked: saved.ticked ?? Date.now() - saved.at,
       };
     }
   }
@@ -211,7 +249,7 @@ export function gotBack(lost: Record<string, number>, before: Record<string, num
  */
 export function needsRecoveryAfterRestart(): boolean {
   const death = getLastDeath();
-  return death !== null && Date.now() - death.at < ITEM_DESPAWN_MS;
+  return death !== null && !despawned(death) && Date.now() - death.at < ITEM_DESPAWN_MS;
 }
 
 /** True once after a death, so the respawn handler starts recovery exactly once. */
