@@ -7,6 +7,10 @@
 // - It digs that way, looking at what's round every block as it is now
 //   before it breaks it, and fills its buckets through one hole at a time,
 //   closed again before the next. The way is closed off at its tunnel.
+// - With no such way (most lava by its mine lies open, at the bottom of the
+//   caves its tunnels were closed off from), it peeks: from its tunnel it
+//   opens a block or two of rock to lava lower than its feet, takes it
+//   through them with its bucket and closes them again (./lavaWay peeksInto).
 // - Home again, and its gear back, it turns the lava to obsidian one bucket
 //   at a time, in a niche of its own off one of its tunnels.
 // Cut off by anything, the next go on it starts from what it has by then:
@@ -36,8 +40,8 @@ import { TIER, toolTier } from "../capabilities";
 import { backTo, floorAtHeight, mineRecord, onErrand, ownCells, patchMine, sealTunnelCaves, tripToFloor, tunnelCells } from "../mine";
 import { CLIMB, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, MEALS, myChestsHere, takeGearBack, wearIron } from "../tripGear";
 import { liveWorld } from "../world";
-import { aimAt, inReach, looksAt, nicheCells, nicheFor, wayToLava, type Blocks, type Hole, type LavaWay, type Niche } from "./lavaWay";
-import { count, endgame, noteEndgame } from "./state";
+import { aimAt, inReach, looksAt, nicheCells, nicheFor, peekSafe, peeksInto, wayToLava, type Blocks, type Hole, type LavaWay, type Niche, type Peek } from "./lavaWay";
+import { count, endgame, LAVA_LOOK, noteEndgame } from "./state";
 
 type Pos = { x: number; y: number; z: number };
 
@@ -83,13 +87,24 @@ function blocksNow(): Blocks | null {
 
 // --- The lava -------------------------------------------------------------------------
 
-/** The way it goes for `wanted` buckets of lava, from what's round it (its deepest floor); null: there's none it can dig safely. */
-async function findLava(wanted: number): Promise<LavaWay | null> {
+/**
+ * How it goes for `wanted` buckets of lava, from what's round it (its
+ * deepest floor): a way under rock to it, else peeks from its tunnels into
+ * the caves by them; null: neither.
+ */
+async function findLava(wanted: number): Promise<{ way: LavaWay } | { peeks: Peek[] } | null> {
   const b = blocksNow();
   if (!b) return null;
   const [state] = [...statesOf(["lava"])]; // (the first one is a source)
   const found = await findStates(bot.entity.position, LOOK_CHUNKS, new Set([state!]), () => !isCommandCancelled(), -Infinity, HIGHEST);
-  return found ? wayToLava(b, found.map((f) => f.at), wanted) : null;
+  if (!found || isCommandCancelled()) return null;
+  const sources = found.map((f) => f.at);
+  const way = await wayToLava(b, sources, wanted);
+  if (way) return { way };
+  if (isCommandCancelled()) return null;
+  const peeks = await peeksInto(b, sources, wanted);
+  console.log(`Lava: ${sources.length} sources round me, no way under rock to them; ${peeks.length} peek holes from my tunnels, ${peeks.reduce((n, p) => n + p.lava.length, 0)} buckets.`);
+  return peeks.length > 0 ? { peeks } : null;
 }
 
 /** Buckets, iron armour and tools, meals, blocks and torches on it, and all the rest in its chests. */
@@ -256,6 +271,69 @@ async function fillAt(hole: Hole, open: Set<string>, wanted: number): Promise<Ac
   return isCommandCancelled() ? fail("aborted", "stopped") : opened.ok || opened.reason === "refused" ? ok() : opened;
 }
 
+/** Fills its buckets through peek holes from its tunnels, one at a time, each closed again before the next. */
+async function fetchThroughPeeks(peeks: Peek[], wanted: number): Promise<ActionResult> {
+  let went: ActionResult = ok();
+  for (const peek of peeks) {
+    if (count("lava_bucket") >= wanted || count("bucket") === 0 || isCommandCancelled()) break;
+    console.log(`Lava: peeking from ${peek.stand} through ${peek.opened.join(" ") || "nothing"} at ${peek.lava.length} sources.`);
+    const there = await backTo(peek.stand);
+    if (!there.ok) {
+      if (wasStopped(there)) return there;
+      went = there;
+      continue;
+    }
+    went = await peekAt(peek, wanted);
+    if (wasStopped(went)) return went;
+  }
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  console.log(`Lava: ${count("lava_bucket")} of ${wanted} buckets full, through peek holes.`);
+  return count("lava_bucket") > 0 ? ok() : went;
+}
+
+/** Opens one peek hole, fills what it can through it, and closes it again, whatever came of it. */
+async function peekAt(peek: Peek, wanted: number): Promise<ActionResult> {
+  const its = new Set([peek.stand, peek.stand.offset(0, 1, 0)].map(String));
+  const stood = await within([peek.stand], () => step(peek.stand));
+  if (!stood.ok) return stood;
+  let opened: ActionResult = ok();
+  try {
+    for (const c of peek.opened) {
+      // (what's round it as it is now: water or lava may have come since)
+      const b = blocksNow();
+      if (!b || !peekSafe(b, peek.opened.filter((o) => !isOpen(o)), peek.stand)) {
+        opened = fail("refused", `what's round ${c} has changed`);
+        break;
+      }
+      if (isOpen(c)) continue;
+      const broken = await breakBlockAtResult(c.x, c.y, c.z);
+      if (!broken.ok) {
+        opened = broken;
+        break;
+      }
+    }
+    for (let missed = 0; opened.ok && missed < MISSES && count("lava_bucket") < wanted && count("bucket") > 0 && !isCommandCancelled(); ) {
+      holdPosition();
+      const eyes = bot.entity.position.offset(0, EYES, 0);
+      const aim = aimAt(eyes, peek.lava.filter(source), 0.8, REACH, (to) => looksAt(eyes, to, SEES, nameAt, source), (hit) => source(hit.cell));
+      if (!aim || !(await equipItem("bucket", "hand")).ok) break;
+      const had = count("lava_bucket");
+      await useHeldItemToward(aim);
+      for (let i = 0; i < 15 && count("lava_bucket") === had; i++) await sleep(100);
+      if (count("lava_bucket") === had) missed++;
+      await sleep(300);
+    }
+  } finally {
+    const shut = await close([...peek.opened].reverse(), its);
+    if (!shut && !isCommandCancelled()) {
+      console.log(`Lava: couldn't close my peek hole at ${peek.opened.join(" ")}; closing off what's open there.`);
+      await sealTunnelCaves((c) => c.distanceTo(peek.stand) <= 4);
+    }
+  }
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  return opened.ok || opened.reason === "refused" ? ok() : opened;
+}
+
 /**
  * `wanted` buckets of lava in all on it or in its chests: packed at home
  * first (what falls in lava is gone), then down to its deepest floor, where
@@ -279,14 +357,19 @@ async function getLava(wanted: number): Promise<ActionResult> {
     went = await tripToFloor(wayBefore() ? (floorAtHeight(rec, wayBefore()!.from.y) ?? rec.level) : rec.level, async () => {
       let way = wayBefore();
       if (!way) {
-        chatter("I'm working out a safe way to the lava under my mine.", "trip");
-        way = await findLava(need);
+        chatter("I'm working out a safe way to the lava by my mine.", "trip");
+        const found = await findLava(need);
         if (isCommandCancelled()) return fail("aborted", "stopped");
-        if (!way) {
+        if (!found) {
           const { gameDay } = await import("../../planner/diary");
-          await noteEndgame({ noLavaDay: gameDay() });
+          await noteEndgame({ noLavaDay: gameDay(), noLavaLook: LAVA_LOOK });
           return fail("not_found", "there's no lava I can get to safely from my mine");
         }
+        if ("peeks" in found) {
+          const { peeks } = found;
+          return onErrand(() => fetchThroughPeeks(peeks, count("lava_bucket") + need));
+        }
+        way = found.way;
         await noteEndgame({ lavaWay: savedWay(way) });
       }
       const now = mineRecord();

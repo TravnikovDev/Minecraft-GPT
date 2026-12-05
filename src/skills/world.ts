@@ -6,7 +6,6 @@
 import { coalFromOutside, mayGoOutForCoal } from "./coalTrip";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
-import { getMemory } from "../managers/persistenceManager";
 import { catalog } from "../core/catalog";
 import { fail, ok, type ActionResult } from "../core/result";
 import { craftNow, planCraft } from "../actions/craftPlanner";
@@ -19,12 +18,7 @@ import { pickaxeFor, smeltedFrom, STANDS_IN_FOR } from "./techTree";
 import { workingTime } from "../core/daylight";
 import { ovensNear } from "../actions/furnaces";
 
-/** True for a few game days after a search found no lava it could get to (endgame.noLavaDay). */
-function noLavaLately(): boolean {
-  const m = getMemory();
-  const none = (m.endgame as { noLavaDay?: number } | undefined)?.noLavaDay;
-  return none !== undefined && (m.dayCount?.day ?? 0) - none < 5;
-}
+import { noLavaLately } from "./endgame/state";
 
 // A lava trip that found no lava it could get to safely: none again for a game day
 const NO_LAVA_WAIT_MS = 20 * 60_000;

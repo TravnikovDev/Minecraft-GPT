@@ -4,17 +4,19 @@
 // and has the diamond gear for endermen): skeletons (and strays) for their arrows and
 // now and then a bow (worn ones are put together, skills/mergeTools), and
 // with diamond gear endermen for their pearls: one it sees is looked at in
-// the head (that angers it, and it comes) and fought. Only on open ground
-// near home (no dark caves, no pits: keepOutside), and home again hurt,
-// after a few minutes or at dawn. What else comes at it the fight reflexes
-// deal with as always.
+// the head (that angers it, and it comes) and fought. Its own land is lit,
+// and hardly anything spawns there: it walks out in legs, away from home,
+// up to FAR_OUT, and waits a little at each stop for what comes. Only on
+// open ground (no dark caves, no pits: keepOutside), and home again hurt,
+// after HUNT_MS or at dawn. A hit doesn't end a hunt (that's what it's out
+// for); what else comes at it the fight reflexes deal with as always.
 
 import pf from "mineflayer-pathfinder";
 import type { Entity } from "prismarine-entity";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
-import { mobsOut, workingTime } from "../core/daylight";
+import { mobsOut } from "../core/daylight";
 import { STOP_COLLECTING } from "../core/limits";
 import { report } from "../core/narrator";
 import { keepOutside } from "../core/overGround";
@@ -28,9 +30,8 @@ import { shelter } from "./capabilities";
 
 // At most one hunt in this many game days
 const EVERY_DAYS = 5;
-// How long one lasts at most (longer for endermen: there are few about)
-const HUNT_MS = 5 * 60_000;
-const PEARL_HUNT_MS = 10 * 60_000;
+// How long one lasts at most: the night (mobs are out for about 8 minutes)
+const HUNT_MS = 9 * 60_000;
 // Coming home a little hungry, it eats this many times at most before it sets off
 const BITES = 4;
 // And waits this long at most for its health to come back once it's full
@@ -39,9 +40,16 @@ const HEAL_MS = 40_000;
 const START_HEALTH = 18;
 const START_FOOD = 18;
 const LEAVE_HEALTH = 10;
-// It hunts within this of its home, and goes for what it sees this near
-const ROUND_HOME = 48;
+// It hunts out to this far from its home, and goes for what it sees this near
+const FAR_OUT = 600;
 const SIGHT = 32;
+// Its lit land round home: it walks out past this before it waits anywhere
+const LIT_ROUND_HOME = 64;
+// It walks out in legs this long, and waits this long at each stop for what comes
+const LEG = 48;
+const WAIT_AT_STOP_MS = 15_000;
+// A stop on land this much higher or lower than where it is isn't one
+const MOST_CLIMB = 16;
 // One fight at most this long (one it can't get at mustn't take the night)
 const FIGHT_MS = 20_000;
 // Endermen: with diamond gear only, seen this near, provoked only this well
@@ -52,8 +60,6 @@ const STARE_MS = 4_000;
 // Its eyes and an enderman's head
 const EYES = 1.62;
 const ENDER_HEAD = 2.55;
-// Where it walks to look for more: this far round home
-const WANDER = 24;
 // The evening it may set off in (game ticks of the day: dusk to before dawn),
 // and how long it waits for the mobs to come out
 const EVENING_FROM = 11_500;
@@ -88,8 +94,6 @@ function quarry(): { skeletons: boolean; endermen: boolean } {
 /** Why tonight is no night to hunt, or null when it is (see the file's header). */
 export function noHuntBecause(): string | null {
   if (!(getMemory().milestones ?? {})["iron_armor"]) return "no iron armour yet";
-  // (like all its work by night: not once something has attacked it tonight)
-  if (!workingTime()) return "something attacked me tonight";
   if (!/overworld/.test(String((bot.game as { dimension?: string }).dimension ?? "overworld"))) return "not in the overworld";
   // (its night routine starts at dusk, before mobs are out: the evening counts)
   const t = bot.time?.timeOfDay ?? 0;
@@ -121,7 +125,7 @@ function inSight(e: Entity, up: number): boolean {
 /** The next one to go for: a skeleton first, else (with diamond gear and well) an enderman; null with none. */
 function nextQuarry(home: Vec3, q: { skeletons: boolean; endermen: boolean }): Entity | null {
   const me = bot.entity.position;
-  const near = Object.values(bot.entities).filter((e) => e.isValid && e.position.distanceTo(home) <= ROUND_HOME);
+  const near = Object.values(bot.entities).filter((e) => e.isValid && flat(e.position, home) <= FAR_OUT + SIGHT);
   const byDistance = (a: Entity, b: Entity): number => a.position.distanceTo(me) - b.position.distanceTo(me);
   const skeleton = q.skeletons ? near.filter((e) => SKELETONS.has(e.name ?? "") && e.position.distanceTo(me) <= SIGHT && inSight(e, 1)).sort(byDistance)[0] : undefined;
   if (skeleton) return skeleton;
@@ -153,15 +157,31 @@ async function fight(mob: Entity): Promise<void> {
   if (!bot.entities[mob.id]) await pickupNearbyItems(bot, 8);
 }
 
-/** A spot on open ground round home to look for more from. */
-function wanderTo(home: Vec3): Vec3 | null {
-  for (let tries = 0; tries < 8; tries++) {
-    const a = Math.random() * 2 * Math.PI;
-    const r = 8 + Math.random() * (WANDER - 8);
-    const x = Math.floor(home.x + r * Math.cos(a));
-    const z = Math.floor(home.z + r * Math.sin(a));
+/** How far apart two places are, along the ground. */
+const flat = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.z - b.z);
+
+// Turns tried from the way it's going, in order (radians)
+const TURNS = [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.2, -2.2, Math.PI];
+
+/**
+ * The next stop out from where it is, a leg on (`bearing`: the way it's
+ * going, in radians), on dry ground within FAR_OUT of home; the way it
+ * went is kept as long as it can be. Null: nowhere.
+ */
+function nextStop(home: Vec3, bearing: number): { at: Vec3; bearing: number } | null {
+  const me = bot.entity.position;
+  // Still in its own lit land: straight out, away from home
+  const out = flat(me, home) < LIT_ROUND_HOME && flat(me, home) > 2 ? Math.atan2(me.z - home.z, me.x - home.x) : bearing;
+  for (const turn of TURNS) {
+    const a = out + turn;
+    const x = Math.floor(me.x + LEG * Math.cos(a));
+    const z = Math.floor(me.z + LEG * Math.sin(a));
+    const at = new Vec3(x, 0, z);
+    if (flat(at, home) > FAR_OUT) continue;
     const top = groundTop(x, z);
-    if (top !== null && Math.abs(top - home.y) < 12) return new Vec3(x, top + 1, z);
+    if (top === null || Math.abs(top - me.y) > MOST_CLIMB) continue;
+    if (/water|lava/.test(bot.blockAt(new Vec3(x, top + 1, z))?.name ?? "")) continue;
+    return { at: new Vec3(x, top + 1, z), bearing: a };
   }
   return null;
 }
@@ -192,7 +212,10 @@ export async function huntTonight(): Promise<void> {
     holdPosition(5_000);
     await sleep(2_000);
   }
-  const until = Date.now() + (q.endermen ? PEARL_HUNT_MS : HUNT_MS);
+  const until = Date.now() + HUNT_MS;
+  let bearing = Math.random() * 2 * Math.PI;
+  let waitedHere = Date.now();
+  let furthest = 0;
   keepOutside("nightHunt", true);
   try {
     while (!isCommandCancelled() && mobsOut() && Date.now() < until && bot.health > LEAVE_HEALTH) {
@@ -200,20 +223,37 @@ export async function huntTonight(): Promise<void> {
       const mob = nextQuarry(home, q);
       if (mob?.name === "enderman") {
         if (await provoke(mob)) await fight(mob);
+        waitedHere = Date.now();
         continue;
       }
       if (mob) {
         await fight(mob);
+        waitedHere = Date.now();
         continue;
       }
-      const spot = wanderTo(home);
-      if (spot) await goTo(new pf.goals.GoalNear(spot.x, spot.y, spot.z, 2));
-      await sleep(1_000);
+      // Nothing here: a while out in the dark land, then on
+      const lit = flat(bot.entity.position, home) < LIT_ROUND_HOME;
+      if (!lit && Date.now() - waitedHere < WAIT_AT_STOP_MS) {
+        await sleep(1_000);
+        continue;
+      }
+      const stop = nextStop(home, bearing);
+      if (!stop) {
+        // (nowhere on from here: back the other way)
+        bearing += Math.PI;
+        await sleep(1_000);
+        continue;
+      }
+      bearing = stop.bearing;
+      const went = await goTo(new pf.goals.GoalNear(stop.at.x, stop.at.y, stop.at.z, 3));
+      if (!went.ok) bearing += Math.PI / 2;
+      furthest = Math.max(furthest, Math.round(flat(bot.entity.position, home)));
+      waitedHere = Date.now();
     }
   } finally {
     keepOutside("nightHunt", false);
     fighting.stop();
   }
   const got = { arrows: count("arrow") - before.arrows, bows: count("bow") - before.bows, pearls: count("ender_pearl") - before.pearls };
-  report(`Back from hunting: ${got.arrows} arrows, ${got.bows} bows${q.endermen ? `, ${got.pearls} ender pearls` : ""}.`);
+  report(`Done hunting, ${furthest} blocks out at most: ${got.arrows} arrows, ${got.bows} bows${q.endermen ? `, ${got.pearls} ender pearls` : ""}.`);
 }

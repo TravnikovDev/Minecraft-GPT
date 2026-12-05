@@ -317,3 +317,141 @@ export function aimAt(eyes: Vec3, cells: Vec3[], height: number, far: number, lo
   }
   return null;
 }
+
+// --- Peek holes ------------------------------------------------------------------------
+// Most lava by its mine lies open, at the bottom of the caves its tunnels
+// were closed off from, with air over it: no rock to stand on over it. From
+// a cell of its tunnel it opens a block or two of rock and takes the lava
+// below through them with its bucket, as players do from a cave's edge; then
+// it closes them again.
+
+/** From `stand` (a cell of its tunnel), the cells it opens (nearest first) to take these lava sources. */
+export type Peek = { stand: Vec3; opened: Vec3[]; lava: Vec3[] };
+
+// At most this many blocks opened for a peek
+const MOST_OPENED = 2;
+// A bucket's reach from its eyes, and where it aims on a source
+const PEEK_REACH = 4.4;
+const EYES_UP = 1.62;
+const AIM_UP = 0.8;
+// Where it aims across a source's top
+const ON_TOP = [0.5, 0.25, 0.75, 0.1, 0.9];
+
+/**
+ * True when these cells can be opened from `stand`: rock it may dig, with
+ * nothing that falls over them, and no water or lava beside or over any of
+ * them (what's under one never rises into it).
+ */
+export function peekSafe(b: Blocks, opened: Vec3[], stand: Vec3): boolean {
+  const its = new Set([...opened, stand, stand.plus(UP)].map(String));
+  return opened.every((c) => {
+    if (!b.mayDig(c) || !rock(b, c)) return false;
+    const over = c.plus(UP);
+    if (!its.has(over.toString()) && FALLS.test(b.nameAt(over) ?? "")) return false;
+    return SIX.every((d) => {
+      const n = c.plus(d);
+      if (d.y < 0 || its.has(n.toString())) return true;
+      const name = b.nameAt(n);
+      return name !== null && !LIQUID.test(name);
+    });
+  });
+}
+
+/** The cells a look from `eyes` to `to` goes through that aren't open, before it comes to the lava at `lava`; null: it comes to other water or lava, or what isn't loaded. */
+function rockAlong(b: Blocks, eyes: Vec3, to: Vec3, lava: Vec3): Vec3[] | null {
+  const far = eyes.distanceTo(to);
+  const way = to.minus(eyes).scaled(1 / far);
+  const out: Vec3[] = [];
+  let last = "";
+  for (let d = 0; d <= far + 0.1; d += STEP) {
+    const at = eyes.plus(way.scaled(d));
+    const cell = at.floored();
+    const name = b.nameAt(cell);
+    if (name === null) return null;
+    // (a fluid only from its top down: a look goes over it above that)
+    if (LIQUID.test(name) && at.y - cell.y > FLUID_TOP) continue;
+    if (cell.equals(lava)) return out;
+    const key = cell.toString();
+    if (key === last) continue;
+    last = key;
+    if (OPEN.test(name) || (b.own.has(key) && !LIQUID.test(name))) continue;
+    if (LIQUID.test(name)) return null;
+    out.push(cell);
+  }
+  return null;
+}
+
+/** The cells to open from `stand` for the lava at `lava`, with a look through them that still comes to it a little off; null: none. */
+function peekFrom(b: Blocks, stand: Vec3, lava: Vec3): Vec3[] | null {
+  const eyes = stand.offset(0.5, EYES_UP, 0.5);
+  for (const dx of ON_TOP) {
+    for (const dz of ON_TOP) {
+      const to = lava.offset(dx, AIM_UP, dz);
+      if (eyes.distanceTo(to) > PEEK_REACH) continue;
+      const opened = rockAlong(b, eyes, to, lava);
+      if (!opened || opened.length > MOST_OPENED || !peekSafe(b, opened, stand)) continue;
+      const gone = new Set(opened.map(String));
+      const view: NameAt = (p) => (gone.has(`(${p.x}, ${p.y}, ${p.z})`) ? "air" : b.nameAt(p));
+      const aim = aimAt(eyes, [lava], AIM_UP, PEEK_REACH, (t) => looksAt(eyes, t, PEEK_REACH + 0.5, view, b.source), (hit) => hit.cell.equals(lava));
+      if (aim) return opened;
+    }
+  }
+  return null;
+}
+
+/**
+ * Peek holes from its tunnels to these lava sources (`lava`), enough for
+ * `wanted` buckets if there are: the ones that give the most first, those
+ * that open the least next; no source counted twice. Each source is lower
+ * than its feet, so nothing can flow to where it stands.
+ */
+export async function peeksInto(blocks: Blocks, lava: Pos[], wanted: number): Promise<Peek[]> {
+  const names = new Map<string, string | null>();
+  const nameAt: NameAt = (p) => {
+    const key = `${p.x},${p.y},${p.z}`;
+    let name = names.get(key);
+    if (name === undefined) names.set(key, (name = blocks.nameAt(p)));
+    return name;
+  };
+  const b = { ...blocks, nameAt };
+  const box = (x: number, y: number, z: number): string => `${x >> 2},${y >> 2},${z >> 2}`;
+  const stands = new Map<string, Vec3[]>();
+  for (const t of b.tunnels) {
+    if (!b.own.has(t.plus(UP).toString()) || !rock(b, t.minus(UP))) continue;
+    const k = box(t.x, t.y, t.z);
+    (stands.get(k) ?? stands.set(k, []).get(k)!).push(t);
+  }
+  const peeks = new Map<string, Peek>();
+  for (let i = 0; i < lava.length; i++) {
+    if (i % 100 === 99) await breathe();
+    const l = new Vec3(lava[i]!.x, lava[i]!.y, lava[i]!.z);
+    if (!b.source(l)) continue;
+    for (let gx = -2; gx <= 2; gx++) {
+      for (let gy = 0; gy <= 2; gy++) {
+        for (let gz = -2; gz <= 2; gz++) {
+          for (const s of stands.get(box(l.x + 4 * gx, l.y + 4 * gy, l.z + 4 * gz)) ?? []) {
+            if (s.y <= l.y || s.offset(0.5, EYES_UP, 0.5).distanceTo(l.offset(0.5, AIM_UP, 0.5)) > PEEK_REACH + 0.6) continue;
+            const opened = peekFrom(b, s, l);
+            if (!opened) continue;
+            const key = `${s}|${opened.join(";")}`;
+            const peek = peeks.get(key) ?? peeks.set(key, { stand: s, opened, lava: [] }).get(key)!;
+            peek.lava.push(l);
+          }
+        }
+      }
+    }
+  }
+  const all = [...peeks.values()].sort((p, q) => q.lava.length - p.lava.length || p.opened.length - q.opened.length);
+  const out: Peek[] = [];
+  const taken = new Set<string>();
+  let got = 0;
+  for (const p of all) {
+    if (got >= wanted) break;
+    const fresh = p.lava.filter((l) => !taken.has(l.toString()));
+    if (fresh.length === 0) continue;
+    for (const l of fresh) taken.add(l.toString());
+    out.push({ ...p, lava: fresh });
+    got += fresh.length;
+  }
+  return out;
+}
