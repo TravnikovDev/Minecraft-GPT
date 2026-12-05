@@ -13,7 +13,7 @@ import type { Item } from "prismarine-item";
 import { bot } from "../core/body";
 import { depositInto, STORAGE_BLOCKS, withdrawFrom, type OpenContainer } from "../core/containers";
 import { goTo, knownBlock } from "../core/primitives";
-import { explain } from "../core/result";
+import { explain, fail, ok, type ActionResult } from "../core/result";
 import { forbiddenAt } from "../core/forbidden";
 import { isCommandCancelled } from "../core/commandContext";
 import { chatter, report } from "../core/narrator";
@@ -493,6 +493,59 @@ export async function careForHouseChests(): Promise<void> {
   if (chests.length === 0 || !(fillingUp(chests, stackOf) || anyToolsOver(chests)) || !(await needCare(which()))) return;
   houseCaredOn = day;
   await careForMineChests(which, throwOutside);
+}
+
+/**
+ * Its buildings' own chests and barrels, a set for each building (but what's
+ * in its shelter, seen to by careForChests): their place's box, its garden
+ * included.
+ */
+function buildingChestSets(): { name: string; chests: () => KnownChest[] }[] {
+  const dim = currentDimension();
+  const atShelter = new Set(homeChests().map(idOf));
+  return getPlaces("house")
+    .filter((h) => h.dimension === dim)
+    .map((h) => {
+      const size = (k: string, d: number): number => Number(h.details?.[k] ?? d);
+      const inIt = (c: { x: number; y: number; z: number }): boolean =>
+        c.x >= h.x && c.x < h.x + size("width", 16) && c.z >= h.z && c.z < h.z + size("depth", 16) && c.y >= h.y - 1 && c.y < h.y + size("height", 18);
+      return { name: h.name ?? "my house", chests: () => loadChests().filter((c) => c.dimension === dim && ownChest(c) && inIt(c) && !atShelter.has(idOf(c))) };
+    })
+    .filter((set) => set.chests().length > 0);
+}
+
+/** True when a set of chests, as remembered, has part stacks to put together or something to throw away. */
+function setNeedsCare(chests: KnownChest[], paving: boolean): boolean {
+  const plan = planCare(seen(chests), stackOf, MOST_STACKS, { tooMany: (name, here, _like, gone) => mineTooManyNow(name, here, gone, paving) });
+  return plan.toss.length > 0 || plan.moves.length > 0;
+}
+
+/** How many of its buildings have chests to tidy (from memory: the weekly look keeps it fresh). */
+export function buildingChestsToTidy(): number {
+  return buildingChestSets().filter((set) => setNeedsCare(set.chests(), false)).length;
+}
+
+/**
+ * The chests of each of its buildings tidied in turn, the same way as its
+ * shelter's and its mine's: looked into first, part stacks put together,
+ * what's over its limits and odds and ends thrown away. It went to its
+ * shelter's chests only, and those of the house it slept in, and the rest
+ * filled up with odd part stacks.
+ */
+export async function tidyBuildingChests(): Promise<ActionResult<{ did: number }>> {
+  const { PAVING } = await import("./mine");
+  let did = 0;
+  for (const set of buildingChestSets()) {
+    if (isCommandCancelled() || !workingTime()) break;
+    if (!setNeedsCare(set.chests(), PAVING)) continue;
+    const first = set.chests()[0]!;
+    if (bot.entity.position.distanceTo(new Vec3(first.x, first.y, first.z)) > 6) await goTo(new pf.goals.GoalNear(first.x, first.y, first.z, 2));
+    if (isCommandCancelled()) break;
+    await careForMineChests(set.chests, throwOutside);
+    console.log(`Chests: tidied the ones in "${set.name}".`);
+    did++;
+  }
+  return did > 0 ? ok({ did }) : isCommandCancelled() ? fail("aborted", "stopped") : fail("refused", "no building's chests needed it, or I couldn't get to them");
 }
 
 /** Slots free in its chests at home, as remembered. */
