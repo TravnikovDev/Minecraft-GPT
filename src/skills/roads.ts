@@ -39,8 +39,10 @@ type P3 = { x: number; y: number; z: number };
 /** A road. `redone`: worked out with drops kept off (or done again for one), so it stays as it is. */
 export type Segment = { cells: [number, number][]; width: number; done: number; posts?: number; redo?: boolean; redone?: boolean; heights?: number[] };
 
-// How far round its home roads go (as its bridges)
+// How far round its home roads go (as its bridges), and further when one of
+// its entrances is (a bridge is up to 90 from its house, not its shelter)
 const ROAD_RADIUS = 90;
+const MOST_RADIUS = 160;
 // A block up or down costs this much, along the ground (core/walkCost's)
 const UP_DOWN = 3;
 // A road cell already there costs this (the network grows along it)
@@ -242,9 +244,9 @@ function keptOff(): Set<string> {
 }
 
 /** The land round its home as the way is worked out over it, from the map from above and what stands on it. */
-async function groundRound(centre: P3, goOn: () => boolean, besides: Segment[] = roads()): Promise<(Ground & { byADrop: (x: number, z: number) => boolean; graded: Land }) | null> {
+async function groundRound(centre: P3, goOn: () => boolean, besides: Segment[] = roads(), radius = ROAD_RADIUS): Promise<(Ground & { byADrop: (x: number, z: number) => boolean; graded: Land }) | null> {
   const { readLand, LAND } = await import("./crossings");
-  const map = await readLand(centre, ROAD_RADIUS, goOn, () => false);
+  const map = await readLand(centre, radius, goOn, () => false);
   if (!map) return null;
   const idx = (x: number, z: number): number => (x < map.x0 || z < map.z0 || x >= map.x0 + map.size || z >= map.z0 + map.size ? -1 : (z - map.z0) * map.size + (x - map.x0));
   const off = keptOff();
@@ -332,7 +334,8 @@ async function planNext(goOn: () => boolean): Promise<Segment | null> {
   if (open.length === 0) return null;
   const home = shelter();
   if (!home) return null;
-  const ground = await groundRound({ x: home.x, y: home.y, z: home.z }, goOn);
+  const reach = Math.max(ROAD_RADIUS, ...open.map((e) => Math.max(Math.abs(e.at.x - home.x), Math.abs(e.at.z - home.z)) + 16));
+  const ground = await groundRound({ x: home.x, y: home.y, z: home.z }, goOn, roads(), Math.min(MOST_RADIUS, reach));
   if (!ground || !goOn()) return null;
   const byNetwork = (e: Entrance): number => (cells.size === 0 ? 0 : Math.min(...[...cells].map((k) => {
     const [x, z] = k.split(",").map(Number) as [number, number];
