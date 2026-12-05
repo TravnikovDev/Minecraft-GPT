@@ -4629,7 +4629,11 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
     if (storedNear("stone_pickaxe", SPARES_NEAR) > 0) await takeItems([{ name: "stone_pickaxe", count: SPARE_PICKAXES - pickaxesForTrip() }], true, undefined, SPARES_NEAR);
     const { acquire } = await import("./acquire");
     const { liveWorld } = await import("./world");
-    const spares = await acquire("stone_pickaxe", SPARE_PICKAXES, liveWorld);
+    // Never by mining stone for them: that's a trip down this mine, which
+    // wants its spares first, and so on without end (no cobblestone in its
+    // bag or its chests). The stone comes with the trip itself
+    const noMining = { ...liveWorld, sources: liveWorld.sources.filter((s) => s.name !== "mining stone") };
+    const spares = await acquire("stone_pickaxe", SPARE_PICKAXES, noMining);
     if (!spares.ok) console.log(`Mine: ${pickaxesForTrip()} pickaxe${pickaxesForTrip() === 1 ? "" : "s"} for the trip (${describeFailure(spares)}).`);
   }
   if (!hasStonePickaxe()) {
