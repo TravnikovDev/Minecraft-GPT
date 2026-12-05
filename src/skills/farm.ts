@@ -740,12 +740,14 @@ export async function makeFarm(): Promise<ActionResult> {
   const n = myFarms().length + 1;
   report(`Making ${n === 1 ? "my first field" : `field ${n}`} (${2 * half + 1} by ${2 * half + 1}, ${STEMS[seed] ? "with free rows between" : "sown all over"}) at ${middle.x}, ${middle.z}: ${seed.replace(/_/g, " ")}${count("water_bucket") > 0 ? ", water in the middle" : "; water in its middle once I have a bucket"}.`);
   if (!(await fieldWalk(new pf.goals.GoalNear(middle.x, middle.y + 1, middle.z, 2))).ok) return fail("unreachable", "I can't get to the field's spot");
-  // Water now if it has it (crops grow without it too, slower; the middle
-  // gets it once it has a bucket): its buckets wait in its chests
-  await waterField(middle);
   // A flat surface first, the whole ground kept for it and its fence's ring
   // (owner: flat with dirt, then the field on it, the fence on it too)
   await levelPlot(middle, reserve);
+  // Then its water, if it has it (crops grow without it too, slower; the
+  // middle gets it once it has a bucket): its buckets wait in its chests.
+  // (poured first, on ground not yet level, it ran over the field and the
+  // levelling filled its hole)
+  await waterField(middle);
   await addPlace({ kind: "farm", name: n === 1 ? "my farm" : `my farm ${n}`, x: middle.x, y: middle.y, z: middle.z, details: { seed, half, reserve, ...(plot.clear ? { space: "wanted" } : {}) } });
   protectFields();
   const cells = sownCells(middle, seed, half).length;
@@ -832,26 +834,31 @@ const isWaterSource = (p: Vec3): boolean => {
 // Further down than this it doesn't go for a field's water (a ravine's)
 const WATER_DOWN = 8;
 // How far from a field's middle its water can land when it's poured wrong
-const SPILL = 3;
+// (all over the field and its fence's ring: spills lay 5 off)
+const SPILL = 5;
+
+/** True while water it spilt lies over a field (a source over its ground). */
+function spillLeft(middle: P3): boolean {
+  for (let dy = 1; dy <= SPILL; dy++)
+    for (let dx = -SPILL; dx <= SPILL; dx++)
+      for (let dz = -SPILL; dz <= SPILL; dz++) if (isWaterSource(new Vec3(middle.x + dx, middle.y + dy, middle.z + dz))) return true;
+  return false;
+}
 
 /** Takes up water poured over a field: it runs over the crops and washes them away. */
 async function takeUpSpill(middle: P3): Promise<void> {
   const { equipItem, useHeldItemToward } = await import("../core/primitives");
   // (its buckets wait in its chests: with water spilt and none on it, the
   // water stayed over its field for good)
-  let spilt = false;
-  for (let dy = 1; dy <= SPILL && !spilt; dy++)
-    for (let dx = -SPILL; dx <= SPILL && !spilt; dx++)
-      for (let dz = -SPILL; dz <= SPILL && !spilt; dz++) spilt = isWaterSource(new Vec3(middle.x + dx, middle.y + dy, middle.z + dz));
-  if (!spilt) return;
+  if (!spillLeft(middle)) return;
   if (count("bucket") === 0) await (await import("./tripGear")).fromMyChests("bucket", 1);
   for (let dy = 1; dy <= SPILL; dy++)
     for (let dx = -SPILL; dx <= SPILL; dx++)
       for (let dz = -SPILL; dz <= SPILL; dz++) {
         const at = new Vec3(middle.x + dx, middle.y + dy, middle.z + dz);
         if (!isWaterSource(at) || count("bucket") === 0 || isCommandCancelled()) continue;
-        if (!(await fieldWalk(new pf.goals.GoalNear(at.x, middle.y + 1, at.z, 2))).ok || !(await equipItem("bucket")).ok) continue;
-        await useHeldItemToward(at.offset(0.5, 0.5, 0.5));
+        if (!(await fieldWalk(new pf.goals.GoalNear(at.x, middle.y + 1, at.z, 1))).ok || !(await equipItem("bucket")).ok) continue;
+        await useHeldItemToward(at.offset(0.5, 0.9, 0.5));
         await new Promise((r) => setTimeout(r, 600));
         console.log(`Farm: water over the field at ${at}: ${isWaterSource(at) ? "I couldn't take it up" : "taken up again"}.`);
       }
@@ -862,6 +869,12 @@ async function waterField(middle: P3): Promise<boolean> {
   const mid = new Vec3(middle.x, middle.y, middle.z);
   await takeUpSpill(middle);
   if (isWaterSource(mid)) return true;
+  // Never while what it spilt still lies over the field: it runs into the hole,
+  // and what's poured lands on the crops again
+  if (spillLeft(middle)) {
+    console.log(`Farm: water still lies over the field at ${mid}; no more poured till it's taken up.`);
+    return false;
+  }
   if (Date.now() - (pourFailed.get(mid.toString()) ?? 0) < POUR_AGAIN_MS) return false;
   // An empty bucket is filled first, from water out in the open nearby (by
   // day: at night it doesn't go out for it); none at all: once it has one
