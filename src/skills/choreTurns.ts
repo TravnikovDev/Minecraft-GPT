@@ -29,6 +29,7 @@ import { acquire } from "./acquire";
 import { bridgeLeft, buildBridge } from "./bridge";
 import { buildRoads, roadsLeft } from "./roads";
 import { addShelves, enchantGear, enchantingLeft, shelvesLeft } from "./enchanting";
+import { buildingChestsToTidy, tidyBuildingChests } from "./chestCare";
 import { foodPoints, shelter, TIER, toolTier } from "./capabilities";
 import { clearAroundHome, treeLogsLeft } from "./clearing";
 import { dimensionNow } from "./endgame/state";
@@ -280,6 +281,8 @@ export const CHORES: Chore[] = [
   // then its gear enchanted whenever it's at level 30 (skills/enchanting)
   { id: "bookshelves", title: "bookshelves round my enchanting table", batch: 3, left: () => shelvesLeft() ?? 0, run: () => addShelves(5), daily: true },
   { id: "enchanting", title: "enchanting my gear", batch: 1, left: enchantingLeft, run: enchantGear },
+  // The chests in each of its buildings, tidied like its shelter's (skills/chestCare)
+  { id: "building_chests", title: "tidying the chests in my buildings", batch: 1, left: buildingChestsToTidy, run: tidyBuildingChests, daily: true },
   {
     id: "scaffolding",
     title: "taking down my scaffolding round home",
