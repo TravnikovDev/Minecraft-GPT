@@ -1607,7 +1607,9 @@ async function freeLeftOut(goOn: () => boolean): Promise<boolean> {
     if (!goOn() || !plan.cells.has(k)) continue;
     const under = worldOf(j.site, cellOf(k)).offset(0, -1, 0);
     const b = knownBlock(under);
-    if (!b || !OWN_OPENERS.test(b.name) || isProtected(under) || plan.cells.has(`${cellOf(k).x},${cellOf(k).y - 1},${cellOf(k).z}`)) continue;
+    // (not one the house has there itself: a table in its floor's place is in the way of that too)
+    const planned = plan.cells.get(`${cellOf(k).x},${cellOf(k).y - 1},${cellOf(k).z}`);
+    if (!b || !OWN_OPENERS.test(b.name) || isProtected(under) || planned?.block === b.name) continue;
     console.log(`Building: my ${b.name.replace(/_/g, " ")} at ${under} is what kept the ${plan.cells.get(k)!.block} out; taking it up.`);
     if ((await clearAt(under, j.site.y + 1)).ok) back.push(k);
   }
