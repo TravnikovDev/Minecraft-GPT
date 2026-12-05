@@ -191,7 +191,9 @@ export const SOURCES: Source[] = [
     // cast in a niche off its tunnels, as for its portal (endgame/lavaObsidian)
     name: "making obsidian",
     gets: (m) => m === "obsidian",
-    needs: () => (toolTier("pickaxe") >= TIER.diamond ? [] : [{ item: "diamond_pickaxe", count: 1 }]),
+    // (no needs: the trip packs its own gear, its diamond pickaxe left at
+    // home and taken back out for the obsidian; fetched first, it was put
+    // back again at once)
     run: async (_m, count) => (await import("./endgame/lavaObsidian")).makeObsidian(count),
   },
   {
