@@ -326,7 +326,7 @@ export const MemorySchema = z.object({
   // for, by entrance, and the game day
   roads: z
     .object({
-      segments: z.array(z.object({ cells: z.array(z.tuple([z.number(), z.number()])), width: z.number(), done: z.number(), posts: z.number().optional(), redo: z.boolean().optional(), redone: z.boolean().optional(), heights: z.array(z.number()).optional() })),
+      segments: z.array(z.object({ cells: z.array(z.tuple([z.number(), z.number()])), width: z.number(), done: z.number(), posts: z.number().optional(), redo: z.boolean().optional(), redone: z.boolean().optional(), heights: z.array(z.number()).optional(), look: z.number().optional() })),
       noWay: z.record(z.string(), z.number()).optional(),
       // The game day it found all its entrances joined
       joinedDay: z.number().optional(),
