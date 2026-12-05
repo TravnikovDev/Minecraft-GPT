@@ -488,7 +488,9 @@ export function groundLeft(site: Site, house: House, mending = false): { empty: 
       // went back for one or two on the tree by its site, shift after shift),
       // and a block goes in where one hangs
       if (REGROWS.test(b.name)) return false;
-      return PLANT.test(b.name) || GROWTH.test(b.name) || isNatural(b.name);
+      // (and what's left of the trees felled on its plot: the branches of a
+      // big oak stayed up in the air where its walls go)
+      return PLANT.test(b.name) || GROWTH.test(b.name) || isNatural(b.name) || /_log$/.test(b.name);
     }
   );
   if (unseen) return null;
