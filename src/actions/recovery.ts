@@ -72,7 +72,6 @@ export function recordDeath(): void {
   // In lava what it drops burns: nothing of it is left to get
   const burned = inLava();
   const items = burned ? {} : had;
-  const before = getLastDeath();
   newest = {
     position: pos.clone(),
     dimension: String(bot.game?.dimension ?? "overworld"),
@@ -82,17 +81,17 @@ export function recordDeath(): void {
     under: shutUnderground(pos),
     ...(burned ? { burned: true } : {}),
   };
-  // An earlier death's things not got back yet, and worth more: still those
-  // it goes for (till it has died too often on the way: then this one's)
-  const keeps = before !== null && keepsEarlier(before, newest);
-  lastDeath = keeps ? { ...before, tries: (before.tries ?? 0) + 1 } : newest;
+  // Always the newest death's things: an earlier death's, worth more, kept it
+  // walking back there while the newest lay by the cliff it had just fallen
+  // from (and what's left of the earlier one may be gone, or picked up)
+  lastDeath = newest;
   recoveryPending = true;
   readyAfter = 0;
   loadedFromSession = true;
   void saveDeath(savedOf(lastDeath));
   void logDeath({ x: pos.x, y: pos.y, z: pos.z, dimension: newest.dimension, at: newest.at, items: had });
   void noteItemsDropped();
-  console.log(`Recorded death at ${pos.floored()} with ${newest.itemCount} items${burned ? " (in lava: everything I had burned)" : ""}${keeps ? `; what I dropped at ${before.position.floored()} is worth more, so that's still what I go for` : ""}.`);
+  console.log(`Recorded death at ${pos.floored()} with ${newest.itemCount} items${burned ? " (in lava: everything I had burned)" : ""}.`);
 }
 
 const savedOf = (d: DeathRecord): NonNullable<ReturnType<typeof loadDeath>> => ({
@@ -135,10 +134,6 @@ export async function despawnClock(): Promise<void> {
 
 // Died this often going back for the same things: no more by itself (an order still goes)
 export const MOST_TRIES = 3;
-
-/** Whether an earlier death is still the one to go back for after a newer one. Pure. */
-export const keepsEarlier = (earlier: Pick<DeathRecord, "items" | "tries">, newer: Pick<DeathRecord, "items">): boolean =>
-  lootWorth(earlier.items) >= VALUABLE && lootWorth(earlier.items) > lootWorth(newer.items) && ((earlier.tries ?? 0) + 1 < MOST_TRIES || lootWorth(newer.items) < VALUABLE);
 
 // This far under its home is deep; another death this near and this lately says it's no safe place
 const DEEP = 16;
