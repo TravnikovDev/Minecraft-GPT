@@ -18,7 +18,7 @@ import { on } from "../core/events";
 import { GROWS_BACK, GROWTH } from "../core/growth";
 import { forgetBlasted, isBlasted, keepTheirs, noteTheirs, someoneReaches } from "../core/changes";
 import { isOwnScaffold } from "../core/scaffold";
-import { protectCells } from "../core/movements";
+import { isProtected, protectCells } from "../core/movements";
 import { overGround } from "../core/overGround";
 import { carried, goTo, knownBlock } from "../core/primitives";
 import { describeFailure, wasStopped } from "../core/result";
@@ -290,6 +290,9 @@ export function houseGrounds(): Array<{ x: number; z: number; width: number; dep
 }
 
 /** True in or right by one of its houses (`round`: this near), built or being built (their lights are in their designs). */
+/** True on a house's plot (floor and all), the one it's building too: nothing of its own goes down there (actions/world keepFreeOf). */
+const onAPlot = (p: { x: number; y: number; z: number }): boolean => byMyHouse({ x: p.x, y: p.y + 1, z: p.z }, 1);
+
 export function byMyHouse(p: { x: number; y: number; z: number }, round = ROUND_HOUSE): boolean {
   const j = job();
   const houses: Array<Site & { width: number; depth: number; height: number }> = [];
@@ -1244,6 +1247,7 @@ async function buildOn(): Promise<number> {
   if (await toAnotherPlace(j)) return 0;
   const ground = await groundReady(j, goOn);
   if (!ground.ready || !goOn()) return ground.moved;
+  await freeLeftOut(goOn);
 
   // Layer by layer: all its blocks are crafted, then all of them placed, and
   // only then comes the next one
@@ -1440,6 +1444,8 @@ async function buildOn(): Promise<number> {
       console.log(`Building: nothing to put ${unsupported.map((k) => `${house.cells.get(k)!.block} at ${worldOf(now.site, cellOf(k))}`).join("; ")} against.`);
       for (const k of unsupported) failedIn.set(k, TRIES);
       await giveUp(now, unsupported);
+      // (unless all that held it up was a thing of its own: then it goes in after all)
+      if (await freeLeftOut(goOn)) continue;
     } else if (load.size > 0 || next.length === 0) await giveUp(now, at.cells);
     break;
   }
@@ -1583,6 +1589,34 @@ async function giveUp(j: Job, left: string[]): Promise<void> {
   await saveJob({ skipped: [...j.skipped, ...out] });
 }
 
+// Its own things a click opens (nothing can go against them)
+const OWN_OPENERS = /^(crafting_table|furnace|blast_furnace|smoker|chest|barrel)$/;
+
+/**
+ * Pieces left out for want of something to go against, where all that was in
+ * the way was a table, furnace or chest of its own under them: that's taken
+ * up, and they go in after all. True when any came back.
+ */
+async function freeLeftOut(goOn: () => boolean): Promise<boolean> {
+  const j = job();
+  if (!j || j.skipped.length === 0) return false;
+  const plan = wholeOf({ ...j, skipped: [] })?.house;
+  if (!plan) return false;
+  const back: string[] = [];
+  for (const k of j.skipped) {
+    if (!goOn() || !plan.cells.has(k)) continue;
+    const under = worldOf(j.site, cellOf(k)).offset(0, -1, 0);
+    const b = knownBlock(under);
+    if (!b || !OWN_OPENERS.test(b.name) || isProtected(under) || plan.cells.has(`${cellOf(k).x},${cellOf(k).y - 1},${cellOf(k).z}`)) continue;
+    console.log(`Building: my ${b.name.replace(/_/g, " ")} at ${under} is what kept the ${plan.cells.get(k)!.block} out; taking it up.`);
+    if ((await clearAt(under, j.site.y + 1)).ok) back.push(k);
+  }
+  if (back.length === 0) return false;
+  await pickupNearbyItems(bot, 6);
+  await saveJob({ skipped: (job()?.skipped ?? []).filter((k) => !back.includes(k)) });
+  return true;
+}
+
 async function afterShift(placed: number): Promise<void> {
   const j = job();
   if (!j || placed === 0) return;
@@ -1638,3 +1672,5 @@ export function houseProgress(): string | null {
   return `${j.mending !== undefined ? "mending" : j.renewing ? "bringing up to date" : "building"} "${String(j.design["name"])}" (${house.width} by ${house.depth}) at ${j.site.x}, ${j.site.y}, ${j.site.z}${left ? `, ${Math.round((100 * (order.length - left.length)) / order.length)}% done` : ""}`;
 }
 
+// Its tables, furnaces and chests never go down on a house's plot
+void import("../actions/world").then(({ keepFreeOf }) => keepFreeOf(onAPlot));
