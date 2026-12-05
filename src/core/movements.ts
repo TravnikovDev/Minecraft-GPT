@@ -557,6 +557,11 @@ export function safeMovements(bot: Bot): pf.Movements {
   // fine (owner: avoid them, but only by the one block)
   const berries = bot.registry.blocksByName["sweet_berry_bush"]?.id;
   if (berries !== undefined) moves.blocksToAvoid.add(berries);
+  // Never into powder snow: it has no shape, so a walk took it for air, but
+  // it sinks in there, hardly moves and freezes. Avoided, a walk goes round
+  // it, no drop lands in it, and a way over it is bridged
+  const powderSnow = bot.registry.blocksByName["powder_snow"]?.id;
+  if (powderSnow !== undefined) moves.blocksToAvoid.add(powderSnow);
   // Never over a bed (game test: every walk out of its shelter planned a way
   // over its new bed and along the table, the server put it back 120 times
   // and it stood wedged on the bed for minutes); the room's aisle is the way
