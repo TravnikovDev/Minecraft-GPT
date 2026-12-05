@@ -43,6 +43,10 @@ export function countPieces(pieces: Iterable<Piece>): Map<string, number> {
 }
 
 export type Step = { how: "get" | "smelt" | "craft"; item: string; count: number };
+
+// What a furnace and stone tools are made of: any of these stones
+const STONE_ANY = /^(furnace|smoker|blast_furnace|stone_(pickaxe|axe|shovel|hoe|sword))$/;
+const STONE_KINDS = ["cobbled_deepslate", "blackstone"];
 /**
  * What it takes to have `wanted` with `stock` to start from: `raw` is what's
  * still to be found, `uses` what comes out of the stock, `smelts` what goes
@@ -56,7 +60,7 @@ export function billFor(wanted: Map<string, number>, recipeOf: RecipeOf, stock: 
   const left = new Map(stock);
   const spare = new Map<string, number>(); // made along the way, over what was needed
   const add = (to: Map<string, number>, item: string, n: number): void => void to.set(item, (to.get(item) ?? 0) + n);
-  const need = (item: string, count: number, depth: number): void => {
+  const need = (item: string, count: number, depth: number, parent = ""): void => {
     let n = count;
     const take = (from: Map<string, number>, used?: Map<string, number>, name = item): void => {
       const k = Math.min(n, from.get(name) ?? 0);
@@ -69,6 +73,10 @@ export function billFor(wanted: Map<string, number>, recipeOf: RecipeOf, stock: 
     take(left, bill.uses);
     // (planks of any kind: those there are of the wood they'd be cut from)
     if (item === "planks") for (const log of Object.keys(recipeOf(item)?.takes ?? {})) take(left, bill.uses, log.replace(/_log$/, "_planks"));
+    // (a furnace or a stone tool takes any stone of the game's: cobbled
+    // deepslate from its mine as well; two furnaces sent it digging a whole
+    // tunnel of deepslate for 16 cobblestone it could never get down there)
+    if (item === "cobblestone" && STONE_ANY.test(parent)) for (const other of STONE_KINDS) take(left, bill.uses, other);
     if (n <= 0) return;
     const input = SMELTING[item];
     if (input && item !== "charcoal" && !RAW.test(item)) {
@@ -84,7 +92,7 @@ export function billFor(wanted: Map<string, number>, recipeOf: RecipeOf, stock: 
       return;
     }
     const times = Math.ceil(n / recipe.makes);
-    for (const [part, k] of Object.entries(recipe.takes)) need(part, k * times, depth + 1);
+    for (const [part, k] of Object.entries(recipe.takes)) need(part, k * times, depth + 1, item);
     add(spare, item, times * recipe.makes - n);
     bill.steps.push({ how: "craft", item, count: times * recipe.makes });
   };
