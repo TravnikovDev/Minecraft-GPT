@@ -173,6 +173,22 @@ export async function lookRound(centre: P3, goOn: () => boolean = () => !isComma
   return { tops, found };
 }
 
+/**
+ * The ground within `radius` of a place and nothing else of it: for taking a
+ * little right there (`takeGround`'s `land`), with no look over all the land.
+ */
+export function landNear(centre: P3, radius: number): Land {
+  const tops = new Map<string, Top>();
+  for (let x = centre.x - radius; x <= centre.x + radius; x++)
+    for (let z = centre.z - radius; z <= centre.z + radius; z++) {
+      const t = topAt(x, z, centre.y, NEAR_UP_DOWN, NEAR_UP_DOWN);
+      if (t) tops.set(columnKey(x, z), t);
+    }
+  return { tops, found: new Map() };
+}
+// How far over and under that place its ground is looked for
+const NEAR_UP_DOWN = 8;
+
 /** A biome's name at a place, or null when it isn't known there. */
 function biomeAt(p: Vec3): string | null {
   // (by its number: the name a block gives its biome can be empty)

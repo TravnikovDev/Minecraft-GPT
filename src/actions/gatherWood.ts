@@ -379,6 +379,22 @@ async function landed(): Promise<void> {
 
 // A trunk this tall or more is felled from its top
 const TOP_DOWN_FROM = 3;
+// From the ground it reaches the logs this far over a trunk's foot
+const REACH_UP = 4;
+// How far round a tree the dirt it climbs on is taken
+const DIRT_ROUND = 12;
+
+/**
+ * Dirt to pillar up on, with none in its bag (its first trees): taken off the
+ * edges of the ground right round the tree, as ground is taken anywhere (no
+ * holes, never by a cliff or on land it keeps). On flat land there's none to
+ * take, and the tree is cut from the ground.
+ */
+async function dirtToClimb(base: Vec3, needs: number): Promise<void> {
+  const { landNear, takeGround } = await import("../building/land");
+  console.log(`Trees: nothing to pillar up on; taking ${needs - pillarBlocks()} dirt round the tree at ${base} first.`);
+  await takeGround("dirt", () => needs - pillarBlocks(), base, () => !isCommandCancelled(), landNear(base, DIRT_ROUND));
+}
 
 /**
  * Whether a trunk is felled from the top: one straight column of logs (not
@@ -403,9 +419,14 @@ export async function fellTree(trunk: Block[]): Promise<boolean> {
   const top = trunk[trunk.length - 1]!.position;
   const at = (p: Vec3) => bot.blockAt(p);
   const crown = crownTop(top, at);
+  const needs = crown + 1 - trunk[0]!.position.y;
+  // A trunk taller than it reaches from the ground, and nothing to pillar up
+  // on: some dirt first, or its top logs and leaves stay up
+  if (fellFromTop(trunk) && pillarBlocks() < needs && top.y > trunk[0]!.position.y + REACH_UP) await dirtToClimb(trunk[0]!.position, needs);
+  if (isCommandCancelled()) return false;
   // Only with blocks to pillar up on (game test: its first tree, empty bag,
   // it worked out a way up for 8 s, stalled, then cut it from the bottom)
-  if (fellFromTop(trunk) && pillarBlocks() >= crown + 1 - trunk[0]!.position.y) {
+  if (fellFromTop(trunk) && pillarBlocks() >= needs) {
     if (await climbBesideCrown(top, crown)) {
       // Down the column: the leaves over the trunk, then log after log
       for (let y = crown; y >= trunk[0]!.position.y; y--) {
@@ -433,11 +454,18 @@ export async function fellTree(trunk: Block[]): Promise<boolean> {
   // that mobs appear under. One that was out of reach may not be once the
   // rest is down
   const left = (): Block[] => stillUp(trunk).filter((l) => !wide || l.position.y <= reach);
+  // One it found no way to is tried again only once another has come down:
+  // with nothing changed there's still no way, and each try costs a search
+  let down = 0;
+  const noWay = new Map<string, number>();
   for (let round = 0; round < ROUNDS && left().length > 0; round++)
     for (const aLog of left()) {
       if (isCommandCancelled()) return false;
+      const key = aLog.position.toString();
+      if (noWay.get(key) === down) continue;
       // Log after log, like a player (each break already waits for the server)
-      await breakBlockAt(aLog.position.x, aLog.position.y, aLog.position.z);
+      if (await breakBlockAt(aLog.position.x, aLog.position.y, aLog.position.z)) down++;
+      else noWay.set(key, down);
     }
   if (left().length > 0) console.log(`Trees: ${left().length} logs of the ${trunk[0]!.name} at ${trunk[0]!.position} are still up: ${left().map((l) => l.position).join("; ")}.`);
   return true;
