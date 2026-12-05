@@ -629,7 +629,8 @@ async function paveGradedWhy(x: number, z: number, h: number, block: string): Pr
     if (!b || (b.boundingBox === "empty" && !CLEARED.test(b.name))) continue;
     if (lampPart(b, knownBlock(at(y - 1)))) continue;
     if (!CUT(b.name) || isProtected(at(y))) return `${b.name} over it, not mine to cut`;
-    if (!(await breakBlock(at(y))).ok) return `couldn't cut the ${b.name}`;
+    const cut = await breakBlock(at(y));
+    if (!cut.ok) return `couldn't cut the ${b.name}: ${cut.detail}`;
   }
   // Fill: from the land up to under the road
   let floor = h - 1;
@@ -645,7 +646,8 @@ async function paveGradedWhy(x: number, z: number, h: number, block: string): Pr
   if (now && ROAD_BLOCKS.has(now.name)) return null;
   if (now && now.boundingBox !== "empty") {
     if (!CUT(now.name) || isProtected(at(h))) return `${now.name} there, not mine to take`;
-    if (!(await breakBlock(at(h))).ok) return `couldn't take the ${now.name}`;
+    const taken = await breakBlock(at(h));
+    if (!taken.ok) return `couldn't take the ${now.name}: ${taken.detail}`;
   } else if (now && CLEARED.test(now.name)) await breakBlock(at(h));
   if (carried(block) === 0) return `no ${block} left`;
   return (await placeBlockResult(block, x, h, z)).ok ? null : `couldn't place the ${block}`;
