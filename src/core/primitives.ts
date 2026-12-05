@@ -224,6 +224,10 @@ export function lastWalkGoal(): Pos | null {
   return lastGoal;
 }
 
+// Off a tree with no other way down: a drop up to this long (blocks), only
+// keeping this much health after it
+const MOST_TREE_DROP = 12;
+const TREE_DROP_HEALTH = 10;
 // Leaves and trunks: what it stands on when it spawned on top of a tree
 const TREE_BLOCK = /_leaves$|_log$|_wood$|_stem$/;
 // Blocks a right-click uses (the pathfinder's own list)
@@ -288,10 +292,20 @@ export async function climbDownTree(): Promise<boolean> {
     if (isProtected(below.position) || isOwnBlock(below.position)) break;
     const p = below.position;
     let drop = 0;
-    while (drop < 5 && bot.blockAt(p.offset(0, -1 - drop, 0))?.boundingBox === "empty") drop++;
+    while (drop < MOST_TREE_DROP && bot.blockAt(p.offset(0, -1 - drop, 0))?.boundingBox === "empty") drop++;
+    // A drop it can take: onto something solid, and well enough for the fall
+    // (a fall of drop + 1 hurts drop - 2): on top of a jungle tree a layer of
+    // leaves is often all there is over a long drop, and with no blocks after
+    // a death it stood up there for good
     if (drop > 3) {
-      console.log(`Breaking the ${below.name} under me would drop me ${drop}+ blocks; stopping here.`);
-      break;
+      const landing = bot.blockAt(p.offset(0, -1 - drop, 0));
+      const hurts = drop - 2;
+      const ok = drop < MOST_TREE_DROP && landing !== null && landing.boundingBox === "block" && !/lava|magma|cactus/.test(landing.name) && bot.health - hurts >= TREE_DROP_HEALTH;
+      if (!ok) {
+        console.log(`Breaking the ${below.name} under me would drop me ${drop}+ blocks; stopping here.`);
+        break;
+      }
+      console.log(`Breaking the ${below.name} under me drops me ${drop} blocks onto ${landing!.name} (health ${Math.round(bot.health)}): the only way down.`);
     }
     const broken = await breakBlock(p, { allowWithoutHarvest: true });
     if (!broken.ok) {

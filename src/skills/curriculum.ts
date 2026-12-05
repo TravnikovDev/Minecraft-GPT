@@ -283,6 +283,10 @@ function milestoneTask(m: Milestone): TaskSpec {
 }
 
 let nightOf = -1; // the day number of the night already handled
+// The night it was sent in for being attacked: a night routine that ran
+// before the attack (at dusk, a rest night with no bed yet) doesn't count,
+// or it worked on outside after the hit, and died
+let attackSentIn = -1;
 let bedTonight = -1; // the night it came back from its mine for bed: it stays in
 
 /** The night routine: shelter, seal, sleep if there's a bed; open up in the morning. */
@@ -538,8 +542,10 @@ export async function considerNextStep(): Promise<void> {
   const day = bot.time?.day ?? 0;
   const retryDue = nightRetryAt > 0 && Date.now() >= nightRetryAt;
   // Attacked at night, in its mine too: up and into its shelter (owner)
-  if (isNight() && !bot.isSleeping && (nightOf !== day || retryDue) && !busyWith(Bucket.Upkeep)) {
+  const hitSince = attackedTonight() && attackSentIn !== day;
+  if (isNight() && !bot.isSleeping && (nightOf !== day || retryDue || hitSince) && !busyWith(Bucket.Upkeep)) {
     nightOf = day;
+    if (attackedTonight()) attackSentIn = day;
     nightRetryAt = 0;
     propose(nightTask());
     return;
