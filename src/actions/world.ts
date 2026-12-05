@@ -10,6 +10,17 @@ import { Item } from "prismarine-item";
 import { bot } from "../core/body";
 import { pathing } from "../core/plugins";
 
+// Where nothing of its own is put down on free ground: the plots of the
+// houses it builds or has built (building/project sets it). A crafting table
+// put down in a doorway's floor while it built held up the door for good
+// (a click on a table opens it: nothing goes against one).
+let keptFree: (p: Vec3) => boolean = () => false;
+
+/** Sets where free ground for its things never is. */
+export function keepFreeOf(rule: (p: Vec3) => boolean): void {
+  keptFree = rule;
+}
+
 export function getNearestFreeSpace(
   size: number = 1,
   distance: number = 8
@@ -47,6 +58,7 @@ export function getNearestFreeSpace(
           occupied(empty_pos[i].offset(x, 0, z)) ||
           // Never in or next to its shelter's stairs, doorways and room, or its mine stairs
           nearOwnPassage(empty_pos[i].offset(x, 0, z)) ||
+          keptFree(empty_pos[i].offset(x, 0, z)) ||
           !bottom ||
           bottom.boundingBox !== "block" ||
           (bottom.drops?.length ?? 0) === 0 ||
