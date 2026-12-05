@@ -1479,8 +1479,18 @@ async function groundReady(j: Job, goOn: () => boolean): Promise<{ ready: boolea
   // (with something to climb with)
   if (blocks() < SCAFFOLD) await bring(new Map([[fillKind(), carried(fillKind()) + SCAFFOLD]]), j.wood);
   let moved = 0;
+  // The space round it first, before any of it goes up (3 blocks on every
+  // side, as high as the house: its trees felled whole, their leaves, ground
+  // too high or too low, its scaffolding); built first, its trees stood
+  // right against its walls
+  const box = { ...j.site, width: house.width, depth: house.depth, height: house.height };
+  if (goOn() && !j.spaceMade) {
+    const room = await makeSpace(box, goOn, () => goToHouse(j.site, house));
+    if (room && room.left === 0) await saveJob({ spaceMade: true });
+    if (!goOn()) return { ready: false, moved };
+  }
   // The trees on its plot, whole, first (its site may stand in a forest)
-  if (goOn() && (await goToHouse(j.site, house))) await fellTreesOn({ ...j.site, width: house.width, depth: house.depth, height: house.height }, goOn);
+  if (goOn() && (await goToHouse(j.site, house))) await fellTreesOn(box, goOn);
   while (goOn()) {
     if (!(await goToHouse(j.site, house))) {
       if (!isCommandCancelled()) console.log(`Building: I can't get to the site at ${j.site.x}, ${j.site.z}.`);
