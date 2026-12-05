@@ -503,7 +503,8 @@ const UNJOINED = 12;
 export function roadsLeft(): number | null {
   if (!shelter()) return null;
   const r = getMemory().roads;
-  const left = roads().reduce((n, s) => n + Math.max(0, s.cells.length - s.done) + (s.redo ? 1 : 0), 0) + (r?.takeUp?.length ?? 0) + (r?.oldPosts?.length ?? 0);
+  // (a road from before they were graded is all to do again: levelled and paved anew)
+  const left = roads().reduce((n, s) => n + (s.heights ? Math.max(0, s.cells.length - s.done) : s.cells.length) + (s.redo ? 1 : 0), 0) + (r?.takeUp?.length ?? 0) + (r?.oldPosts?.length ?? 0);
   const cells = roads().flatMap((s) => s.cells);
   const dim = currentDimension();
   const places = getPlaces().filter((p) => p.dimension === dim && (p.kind === "house" || p.kind === "farm" || p.kind === "bridge"));
