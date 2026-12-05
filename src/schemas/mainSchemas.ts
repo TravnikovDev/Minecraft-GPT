@@ -231,6 +231,8 @@ export const MemorySchema = z.object({
   // found, and when it first did each big thing
   endgame: z
     .object({
+      // The game day it last found no lava it could get to safely (its obsidian waits a few days)
+      noLavaDay: z.number().optional(),
       overworldPortal: z.object({ x: z.number(), y: z.number(), z: z.number() }).optional(),
       netherPortal: z.object({ x: z.number(), y: z.number(), z: z.number() }).optional(),
       fortress: z.object({ x: z.number(), y: z.number(), z: z.number() }).optional(),
