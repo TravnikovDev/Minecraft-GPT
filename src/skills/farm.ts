@@ -852,6 +852,13 @@ async function takeUpSpill(middle: P3): Promise<void> {
   // water stayed over its field for good)
   if (!spillLeft(middle)) return;
   if (count("bucket") === 0) await (await import("./tripGear")).fromMyChests("bucket", 1);
+  // (its one bucket was full of water: it skipped every spill, and said nothing)
+  if (count("bucket") === 0) {
+    const { acquire } = await import("./acquire");
+    const { liveWorld } = await import("./world");
+    const got = await acquire("bucket", 1, liveWorld);
+    if (!got.ok) return console.log(`Farm: water lies over the field at ${middle.x}, ${middle.z}, and I have no empty bucket to take it up.`);
+  }
   for (let dy = 1; dy <= SPILL; dy++)
     for (let dx = -SPILL; dx <= SPILL; dx++)
       for (let dz = -SPILL; dz <= SPILL; dz++) {
