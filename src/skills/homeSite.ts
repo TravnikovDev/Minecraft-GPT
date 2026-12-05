@@ -3,9 +3,11 @@
 // (owner, 2026-11-27: "it just built straight in the bloody cold snow
 // taiga"; the 2024 site check in actions/ensureLocation was never used by
 // its own life). Before its first shelter it checks the place it stands:
-// - the biome: not snowy, icy, frozen, desert, ocean, swamp or badlands
-//   (beaches and mountains are fine);
-// - trees (about 24 logs; it replants) and animals near;
+// - the biome: not snowy, icy, frozen, desert, ocean or badlands
+//   (beaches, swamps and mountains are fine);
+// - trees (about 24 logs; it replants), but not a dense forest (more than
+//   LOGS_MOST round it), and a few animals within ANIMALS_LOOK (only for a
+//   bed's wool and feathers: its food comes from its fields and fishing);
 // - the way down for its mine, the diagonal to the 2nd floor (about 30
 //   blocks), free of water, lava and caves.
 // Not good: it walks on, checking as it goes, as far as it takes (owner),
@@ -26,12 +28,17 @@ import { hubStep, stepAt } from "./mine";
 // Owner's numbers
 export const LOGS_WANTED = 24;
 export const ANIMALS_WANTED = 3;
-const LOOK = 48; // how far round it counts trees and animals
+// More logs than this within LOOK is a dense forest: no place for a home.
+// (A fresh world's save: an ordinary forest had 127 to 1,142 within 48 of a
+// spot, 745 in the middle; plains 0 to 547; so its edges and clearings pass.)
+export const LOGS_MOST = 400;
+const LOOK = 48; // how far round it counts trees
+const ANIMALS_LOOK = 96; // and animals
 // Blocks it walks looking: no limit (owner: it may start in a desert or
 // badlands); it searches by day and, at dusk, settles for the best near
 export const SEARCH_MAX = Infinity;
 const LEG = 48; // blocks per leg of the search
-const BAD_BIOME = /snowy|ice|frozen|desert|ocean|swamp|badlands/;
+const BAD_BIOME = /snowy|ice|frozen|desert|ocean|badlands/;
 
 /** What it found where it stands. */
 export type AreaCheck = { biome: string; goodBiome: boolean; logs: number; animals: number; dryMine: boolean };
@@ -41,12 +48,12 @@ export const goodBiome = (name: string): boolean => !BAD_BIOME.test(name);
 
 /** True when every check passes. Pure. */
 export function areaGood(a: AreaCheck): boolean {
-  return a.goodBiome && a.logs >= LOGS_WANTED && a.animals >= ANIMALS_WANTED && a.dryMine;
+  return a.goodBiome && a.logs >= LOGS_WANTED && a.logs <= LOGS_MOST && a.animals >= ANIMALS_WANTED && a.dryMine;
 }
 
 /** How good a place is, to keep the best seen: the biome and a dry way down first. Pure. */
 export function areaScore(a: AreaCheck): number {
-  return (a.goodBiome ? 100 : 0) + (a.dryMine ? 60 : 0) + Math.min(a.logs, LOGS_WANTED) + Math.min(a.animals, 6) * 4;
+  return (a.goodBiome ? 100 : 0) + (a.dryMine ? 60 : 0) + Math.min(a.logs, LOGS_WANTED) - (a.logs > LOGS_MOST ? 40 : 0) + Math.min(a.animals, 6) * 4;
 }
 
 /** What's wrong with a place, for the owner. Pure. */
@@ -54,6 +61,7 @@ export function areaIssues(a: AreaCheck): string {
   const out: string[] = [];
   if (!a.goodBiome) out.push(`${a.biome.replace(/_/g, " ")} is a hard place to live`);
   if (a.logs < LOGS_WANTED) out.push(`only ${a.logs} logs near`);
+  if (a.logs > LOGS_MOST) out.push(`a dense forest (over ${LOGS_MOST} logs near)`);
   if (a.animals < ANIMALS_WANTED) out.push(`${a.animals} animals near`);
   if (!a.dryMine) out.push("water, lava or a cave on the way down for my mine");
   return out.join(", ");
@@ -143,9 +151,10 @@ function biomeHere(): string {
 /** Looks round where it stands. `dryMine`: whether some shelter spot here has a dry way down. */
 export function checkArea(dryMine: () => boolean): AreaCheck {
   const biome = biomeHere();
-  const logs = bot.findBlocks({ matching: (b) => catalog().isTreeLog(b.name), maxDistance: LOOK, count: LOGS_WANTED }).length;
+  // (one over the most is enough to know it's too many)
+  const logs = bot.findBlocks({ matching: (b) => catalog().isTreeLog(b.name), maxDistance: LOOK, count: LOGS_MOST + 1 }).length;
   const me = bot.entity.position;
-  const animals = Object.values(bot.entities).filter((e) => e !== bot.entity && e.position.distanceTo(me) <= LOOK && isHuntable(e)).length;
+  const animals = Object.values(bot.entities).filter((e) => e !== bot.entity && e.position.distanceTo(me) <= ANIMALS_LOOK && isHuntable(e)).length;
   return { biome, goodBiome: goodBiome(biome), logs, animals, dryMine: dryMine() };
 }
 
