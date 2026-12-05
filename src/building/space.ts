@@ -147,6 +147,17 @@ async function fellTrees(trees: P3[], goOn: () => boolean): Promise<void> {
   }
 }
 
+/** The trees standing on a house's plot (its footprint and a block round it), felled whole before its ground is made ready. */
+export async function fellTreesOn(h: Box, goOn: () => boolean): Promise<void> {
+  const logs: P3[] = [];
+  for (let x = h.x - 1; x <= h.x + h.width; x++)
+    for (let z = h.z - 1; z <= h.z + h.depth; z++)
+      for (let y = h.y - 2; y <= h.y + TALL; y++) if (knownBlock(new Vec3(x, y, z))?.name.endsWith("_log")) logs.push({ x, y, z });
+  if (logs.length === 0) return;
+  console.log(`Building: ${logs.length} logs of trees on the plot at ${h.x}, ${h.z}: felling them first.`);
+  await fellTrees(logs, goOn);
+}
+
 /** Cuts down these of a biome's bigger plants (core/growth), the nearest first, by their lowest block. How many. */
 export async function cutDown(plants: Vec3[], goOn: () => boolean): Promise<number> {
   const nameAt = (p: Vec3): string => knownBlock(p)?.name ?? "";

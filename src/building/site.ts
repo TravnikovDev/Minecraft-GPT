@@ -2,7 +2,8 @@
 // Where a house goes: level ground by its home, or ground it can level with
 // a little digging and filling; never on anything that's there already (its
 // fields, its shelter, the way to its mine, a bridge, whatever anyone
-// built), trees, water or a cave's roof.
+// built), water or a cave's roof. Trees on it are felled first (space.ts
+// fellTreesOn): in a forest every plot has some, and none was ever found.
 
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
@@ -105,8 +106,8 @@ export function liveGround(home: P3): GroundAt {
         if (/torch|_sign$|rail|redstone/.test(b.name)) return null;
         continue;
       }
-      // (bamboo, cactus and the like are cleared away)
-      if (/_leaves$/.test(b.name) || GROWTH.test(b.name)) continue;
+      // (bamboo, cactus and the like are cleared away, and trees felled)
+      if (/_leaves$|_log$/.test(b.name) || GROWTH.test(b.name)) continue;
       // Solid right where it starts looking: inside a mountain, whose ground is higher up
       if (y === home.y + UP || !isNatural(b.name)) return null;
       for (let d = -2; d <= SOLID_UNDER; d++) {

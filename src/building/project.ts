@@ -46,7 +46,7 @@ import { darkRound, lightRound, torchesRound } from "./lights";
 import { goHome, moveInto, resetHome, toMoveInto } from "./home";
 import { myHouse, nearMyHouses, setBedCheck, setNearCheck } from "./myHouse";
 import { litBy, renewed } from "./renew";
-import { makeSpace, SPACE } from "./space";
+import { fellTreesOn, makeSpace, SPACE } from "./space";
 import { resetTidy, takeLeftOvers, tidyScaffolds } from "./tidy";
 import { knownToGame, wholeOf, type Whole } from "./whole";
 
@@ -1464,6 +1464,8 @@ async function groundReady(j: Job, goOn: () => boolean): Promise<{ ready: boolea
   // (with something to climb with)
   if (blocks() < SCAFFOLD) await bring(new Map([[fillKind(), carried(fillKind()) + SCAFFOLD]]), j.wood);
   let moved = 0;
+  // The trees on its plot, whole, first (its site may stand in a forest)
+  if (goOn() && (await goToHouse(j.site, house))) await fellTreesOn({ ...j.site, width: house.width, depth: house.depth, height: house.height }, goOn);
   while (goOn()) {
     if (!(await goToHouse(j.site, house))) {
       if (!isCommandCancelled()) console.log(`Building: I can't get to the site at ${j.site.x}, ${j.site.z}.`);
