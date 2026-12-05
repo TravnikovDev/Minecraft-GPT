@@ -15,7 +15,7 @@ import { portalWaits } from "./obsidianTrip";
 import { rodsOwned } from "./blazes";
 import { STOP_COLLECTING } from "../../core/limits";
 import { getMemory, getPlaces } from "../../managers/persistenceManager";
-import { count, /* dimensionNow, */ endgame, goToDimension, type Endgame } from "./state";
+import { count, /* dimensionNow, */ endgame, goToDimension, noLavaLately, type Endgame } from "./state";
 
 /**
  * Eyes of ender it still needs in all: none once the End portal is open (or
@@ -35,14 +35,6 @@ export function eyesWanted(e: Pick<Endgame, "endVisited" | "endPortalOpened" | "
  */
 export const endPortalDone = (e: Pick<Endgame, "endVisited" | "endPortalOpened"> = endgame()): boolean => Boolean(e.endPortalOpened || e.endVisited);
 
-// Game days it waits after finding no lava it could get to for obsidian
-const NO_LAVA_WAIT_DAYS = 5;
-/** True when it looked for lava lately and found none it could get to. */
-function noLavaLately(): boolean {
-  const day = getMemory().dayCount?.day ?? 0;
-  const none = endgame().noLavaDay;
-  return none !== undefined && day - none < NO_LAVA_WAIT_DAYS;
-}
 /** True when it owns the 4 obsidian its enchanting table takes (or the table itself). */
 const hasObsidianFor = (): boolean => ownedAll("obsidian") >= 4 || ownedAll("enchanting_table") > 0;
 
@@ -168,9 +160,9 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     requires: ["diamond_armor"],
     optional: true,
     done: () => getPlaces("enchanting").length > 0,
-    // (its obsidian comes from lava under its mine: with none found there, a
-    // few days before it looks again, not a trip down and back each plan)
-    waits: () => (noLavaLately() && !hasObsidianFor() ? "no lava I can get to safely from my mine for its obsidian; I'll look again in a few days" : null),
+    // (its obsidian comes from lava by its mine: with none found there, from
+    // the ruined portals (./obsidianTrip), a few days before it looks again)
+    waits: () => (noLavaLately() && !hasObsidianFor() ? "no lava I can get to safely from my mine for its obsidian: I'm getting it from a ruined portal" : null),
     achieve: async () => {
       const back = await goToDimension("overworld");
       if (!back.ok) return back;

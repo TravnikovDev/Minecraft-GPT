@@ -233,6 +233,8 @@ export const MemorySchema = z.object({
     .object({
       // The game day it last found no lava it could get to safely (its obsidian waits a few days)
       noLavaDay: z.number().optional(),
+      // The way it looked then (LAVA_LOOK): a "none" from an older way says nothing now
+      noLavaLook: z.number().optional(),
       overworldPortal: z.object({ x: z.number(), y: z.number(), z: z.number() }).optional(),
       netherPortal: z.object({ x: z.number(), y: z.number(), z: z.number() }).optional(),
       fortress: z.object({ x: z.number(), y: z.number(), z: z.number() }).optional(),

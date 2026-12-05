@@ -16,6 +16,8 @@ export type Dimension = "overworld" | "the_nether" | "the_end";
 export type Endgame = {
   /** The game day it last found no lava it could get to safely from its mine. */
   noLavaDay?: number;
+  /** How it looked then (LAVA_LOOK). */
+  noLavaLook?: number;
   /** Its portals: the lower-left cell inside each, and which way each faces. */
   overworldPortal?: P3;
   overworldAxis?: "x" | "z";
@@ -100,6 +102,19 @@ export async function noteEndgame(patch: Partial<Endgame>): Promise<void> {
 }
 
 /** The dimension it's in ("minecraft:the_nether" and "the_nether" alike). */
+// How lava for obsidian is looked for now (./lavaObsidian): also through a
+// peek hole from its tunnels into the caves beside them. A search before
+// that found less, and its "none" says nothing now.
+export const LAVA_LOOK = 2;
+// Game days it waits after a search found no lava it could get to
+const NO_LAVA_WAIT_DAYS = 5;
+
+/** True for a few game days after a search found no lava it could get to (endgame.noLavaDay). */
+export function noLavaLately(): boolean {
+  const e = endgame();
+  return e.noLavaDay !== undefined && e.noLavaLook === LAVA_LOOK && (getMemory().dayCount?.day ?? 0) - e.noLavaDay < NO_LAVA_WAIT_DAYS;
+}
+
 export function dimensionNow(): Dimension {
   const d = String((bot.game as { dimension?: string }).dimension ?? "overworld").replace(/^minecraft:/, "");
   return d === "the_nether" || d === "the_end" ? d : "overworld";
