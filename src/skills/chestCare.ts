@@ -12,7 +12,8 @@ import pf from "mineflayer-pathfinder";
 import type { Item } from "prismarine-item";
 import { bot } from "../core/body";
 import { depositInto, STORAGE_BLOCKS, withdrawFrom, type OpenContainer } from "../core/containers";
-import { goTo, knownBlock } from "../core/primitives";
+import { breakBlock, goTo, knownBlock } from "../core/primitives";
+import { isNatural } from "../core/movements";
 import { explain, fail, ok, type ActionResult } from "../core/result";
 import { forbiddenAt } from "../core/forbidden";
 import { isCommandCancelled } from "../core/commandContext";
@@ -25,7 +26,7 @@ import { loadChests, type KnownChest } from "../core/session";
 import { getPlaces } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { inMyHouse } from "../building/myHouse";
-import { depositAt, homeChests, lookInChest, ownChest, slotsOf, slotsUsed, stackSize, storeItems, storedLike, storedPlain, toStoreNow, withChest } from "../actions/storage";
+import { depositAt, homeChests, lookInChest, otherHalf, ownChest, slotsOf, slotsUsed, stackSize, storeItems, storedLike, storedPlain, toStoreNow, withChest } from "../actions/storage";
 import { surplusCarried, throwAway } from "../actions/surplus";
 
 // --- What to do (pure) ---------------------------------------------------------
@@ -327,6 +328,7 @@ async function lookAgain(chest: KnownChest): Promise<boolean> {
   if (chest.contents !== null && Date.now() - chest.seenAt < JUST_SEEN_MS) return true;
   const block = knownBlock(new Vec3(chest.x, chest.y, chest.z));
   if (!block || !STORAGE_BLOCKS.has(block.name)) return false;
+  await freeTheLid(block);
   try {
     await lookInChest(block);
     return true;
@@ -336,10 +338,34 @@ async function lookAgain(chest: KnownChest): Promise<boolean> {
   }
 }
 
-/** Looks into each of its chests at home, as they are now. False when it couldn't look into them all. */
+/**
+ * A chest won't open with a solid block on it (either half of a double
+ * chest): one of the land's own there (its shelter was dug round a block it
+ * couldn't reach, and the chest put under it never opened) is broken first.
+ */
+async function freeTheLid(block: NonNullable<ReturnType<typeof knownBlock>>): Promise<void> {
+  if (!/chest$/.test(block.name)) return;
+  const half = otherHalf(block as never);
+  for (const p of [block.position, ...(half ? [new Vec3(half.x, half.y, half.z)] : [])]) {
+    const lid = knownBlock(new Vec3(p.x, p.y + 1, p.z));
+    if (!lid || lid.boundingBox !== "block" || !isNatural(lid.name) || forbiddenAt(lid.position)) continue;
+    console.log(`Chests: the ${lid.name} on the chest at ${p} keeps it shut; breaking it.`);
+    await goTo(new pf.goals.GoalNear(lid.position.x, lid.position.y, lid.position.z, 3));
+    await breakBlock(lid.position, { allowWithoutHarvest: true });
+  }
+}
+
+/**
+ * Looks into each of its chests at home, as they are now. False when it was
+ * stopped; one it couldn't open doesn't keep it from the others (nor from
+ * adding a chest: what's in one never looked into isn't room).
+ */
 export async function lookInHomeChests(): Promise<boolean> {
-  for (const chest of homeChests()) if (isCommandCancelled() || !(await lookAgain(chest))) return false;
-  return true;
+  for (const chest of homeChests()) {
+    if (isCommandCancelled()) return false;
+    await lookAgain(chest);
+  }
+  return !isCommandCancelled();
 }
 
 // At most this many stacks a day, in as many goes as its bag has room for
@@ -550,5 +576,7 @@ export async function tidyBuildingChests(): Promise<ActionResult<{ did: number }
 
 /** Slots free in its chests at home, as remembered. */
 export function homeSlotsFree(): number {
-  return homeChests().reduce((n, c) => n + (c.contents === null ? slotsOf(c) : slotsOf(c) - slotsUsed(c.contents as Record<string, number>)), 0);
+  // (one never looked into isn't counted as room: a chest that wouldn't open
+  // counted as empty, and no chest was ever added with all the rest full)
+  return homeChests().reduce((n, c) => n + (c.contents === null ? 0 : slotsOf(c) - slotsUsed(c.contents as Record<string, number>)), 0);
 }
