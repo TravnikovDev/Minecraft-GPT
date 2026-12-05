@@ -78,7 +78,7 @@ export function tunnelColumns(): number {
  * pickaxe wore out deep in its mine (fresh-world test). `broken`: it's
  * added there, for one look at all of them together if any came back.
  */
-async function digTunnelBlock(p: Vec3, broken?: Broken[]): Promise<boolean> {
+async function digTunnelBlock(p: Vec3, broken?: Broken[], oreEnds = false): Promise<boolean> {
   // A torch already lighting the tunnel (one it put up on an earlier trip): left up
   const was = bot.blockAt(p);
   if (/torch$/.test(was?.name ?? "")) return true;
@@ -93,6 +93,16 @@ async function digTunnelBlock(p: Vec3, broken?: Broken[]): Promise<boolean> {
   if (dug.ok) {
     if (broken && was && !dug.value.alreadyGone) broken.push({ at: p, name: was.name, stateId: was.stateId });
     return true;
+  }
+  // Ore its pickaxes can't mine (redstone with stone ones) in a straight
+  // tunnel: a pickaxe it has makes no difference, so the tunnel ends there, as at water, and the ore
+  // waits for a better one (taken for a worn-out pickaxe, the same tunnel was
+  // gone back to and stopped at it again and again)
+  const pickaxe = bot.inventory.items().some((i) => i.name.endsWith("_pickaxe"));
+  if (oreEnds && dug.reason === "no_tool" && pickaxe && /_ore$/.test(was?.name ?? "")) {
+    lastStop = "blocked";
+    console.log(`Tunnel stopped: ${was!.name} at ${p} that my pickaxes can't mine; this tunnel ends here.`);
+    return false;
   }
   // No tool: the planner makes one; anything else it couldn't dig (out of
   // reach, refused, a keep-out area) is a blocker, never counted as dug
@@ -741,7 +751,7 @@ async function digColumns(direction: "north" | "south" | "east" | "west", length
         if (await intoWater(blockPos)) return false;
         await plugLiquids(blockPos, (p) => inOwnPassage(p) || (keepClear(p) && (p.x - startPosition.x) * offsetX + (p.z - startPosition.z) * offsetZ < i));
         if (stopTunnelAt(blockPos)) return false;
-        if (!(await digTunnelBlock(blockPos, broken))) return false;
+        if (!(await digTunnelBlock(blockPos, broken, true))) return false;
 
         // Ensure foundation under the floor blocks (bridged over a cave; a
         // drop it can't floor stops the tunnel, never counted as dug)
