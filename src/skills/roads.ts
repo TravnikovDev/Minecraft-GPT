@@ -315,6 +315,9 @@ async function groundRound(centre: P3, goOn: () => boolean, besides: Segment[] =
     // ran over a pier's bamboo floor, and those cells stayed unpaved)
     const top = knownBlock(new Vec3(x, y, z))?.name;
     if (!drops && top && !isNatural(top) && !ROAD_BLOCKS.has(top) && top !== STEP_SLAB && !CLEARED.test(top)) return Infinity;
+    // Nor over what it keeps (a bridge of sandstone looked like land, and the
+    // way ran along it, where nothing could be paved)
+    if (!drops && (isProtected(new Vec3(x, y, z)) || isProtected(new Vec3(x, y + 1, z)))) return Infinity;
     return 1 + (over.some((n) => /_leaves$/.test(n)) ? UNDER_LEAVES : 0);
   };
   return { byADrop, top, cost: costOf(true), graded: { top, cost: costOf(false) } };
