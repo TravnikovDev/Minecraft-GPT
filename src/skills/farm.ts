@@ -862,6 +862,7 @@ async function waterField(middle: P3): Promise<boolean> {
   const mid = new Vec3(middle.x, middle.y, middle.z);
   await takeUpSpill(middle);
   if (isWaterSource(mid)) return true;
+  if (Date.now() - (pourFailed.get(mid.toString()) ?? 0) < POUR_AGAIN_MS) return false;
   // An empty bucket is filled first, from water out in the open nearby (by
   // day: at night it doesn't go out for it); none at all: once it has one
   const { daylight } = await import("../core/daylight");
@@ -889,9 +890,26 @@ async function waterField(middle: P3): Promise<boolean> {
   await useHeldItemToward({ x: bot.entity.position.x, y: mid.y, z: bot.entity.position.z });
   await new Promise((r) => setTimeout(r, 500));
   const watered = isWaterSource(mid);
-  console.log(watered ? `Farm: water in the middle of the field at ${mid}.` : `Farm: the water didn't go into the middle of the field at ${mid}.`);
-  return watered;
+  if (watered) {
+    console.log(`Farm: water in the middle of the field at ${mid}.`);
+    return true;
+  }
+  // (what's there now, to see why; then what it spilt taken up again, and the
+  // field left a while: tried at every harvest, it spilt water over its crops
+  // each time)
+  const said = (p: Vec3): string => {
+    const b = knownBlock(p);
+    return b ? `${b.name}${b.name === "water" ? ` ${b.getProperties()["level"]}` : ""}` : "?";
+  };
+  console.log(`Farm: the water didn't go into the middle of the field at ${mid} (there: ${said(mid)}, over it: ${said(mid.offset(0, 1, 0))}, under it: ${said(mid.offset(0, -1, 0))}; I'm at ${bot.entity.position}).`);
+  pourFailed.set(mid.toString(), Date.now());
+  await takeUpSpill(middle);
+  return false;
 }
+
+// A field whose pour failed waits this long before the next
+const POUR_AGAIN_MS = 30 * 60_000;
+const pourFailed = new Map<string, number>();
 
 /** Takes the plants off the free rows between its stems: a melon or a pumpkin only comes where there's nothing. */
 async function clearFreeRows(middle: P3, seed: string, half: number): Promise<void> {
