@@ -58,7 +58,7 @@ import { checkLost, resetLostWatch } from "./managers/lostWatch";
 import { watchOwnItems } from "./core/ownItems";
 import { resetTrips } from "./actions/goToKnown";
 import { waitForLand } from "./core/chunks";
-import { byMonument, getLastDeath, MOST_TRIES, needsRecoveryAfterRestart, noteWhatItKept, recordDeath, takeRecoveryPending, worthGoingBack } from "./actions/recovery";
+import { byMonument, despawnClock, getLastDeath, MOST_TRIES, needsRecoveryAfterRestart, noteWhatItKept, recordDeath, takeRecoveryPending, worthGoingBack } from "./actions/recovery";
 import { BotCommands } from "./commands/types";
 import { autonomyOn, considerNextStep, greetOwner, resetCurriculum } from "./skills/curriculum";
 import { watchItsSleep } from "./skills/endgame/obsidianTrip";
@@ -109,6 +109,8 @@ onConnectionReady((currentBot) => {
 
   // Pillars and bridges it built to get somewhere come down again
   everyWhileConnected(currentBot, 5_000, cleanUpScaffoldingWhenIdle);
+  // What it dropped at its death ages while that land is loaded: gone after 5 minutes of it
+  everyWhileConnected(currentBot, 5_000, despawnClock);
 
   recallAttacked(getMemory().attackedNight ?? null); // a night it was attacked in is over for work outside, after a restart too
   resetReflexes(); // a new connection starts with no reflex running

@@ -95,6 +95,8 @@ export const MemorySchema = z.object({
       under: z.boolean().optional(),
       // Died in lava: what it dropped burned
       burned: z.boolean().optional(),
+      // How long its spot has been in loaded land (ms): at 5 minutes what it dropped is gone
+      ticked: z.number().optional(),
       // What it had on it, bag and worn
       items: z.record(z.string(), z.number()).optional(),
     })
