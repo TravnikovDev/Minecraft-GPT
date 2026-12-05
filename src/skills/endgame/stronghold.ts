@@ -13,7 +13,7 @@ import { isCommandCancelled } from "../../core/commandContext";
 import { equipItem, goTo, lookToward, useBlock, useHeldItem } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { report } from "../../core/narrator";
-import { secondThrowSpot, triangulate } from "./geometry";
+import { triangulate } from "./geometry";
 import { count, endgame, goToDimension, noteEndgame, waitForDimension } from "./state";
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -73,17 +73,41 @@ export function strongholdFromThrows(throws: { x: number; z: number; dx: number;
   return null;
 }
 
+// How far it walks along an eye's way before it throws the next one
+export const LEG = 250;
+// Throws (each a walk of up to LEG) before it goes home and tries another day
+const ROUNDS = 16;
+
 /**
- * Finds the stronghold's place on the map: throws (saved), a second from the
- * side, the crossing, then closer throws until an eye goes down. Saved as
- * found only when an eye went down over it.
+ * Where to throw from next, by the throws so far (as players do it): where
+ * two crossed, else, once an eye has pointed back the way it came, between
+ * the last two, else LEG further along the last one's way. Null with none
+ * yet (it throws where it stands). Pure.
+ */
+export function nextThrowSpot(throws: { x: number; z: number; dx: number; dz: number; down: boolean }[]): { x: number; z: number } | null {
+  const guess = strongholdFromThrows(throws);
+  if (guess) return { x: guess.x, z: guess.z };
+  const last = throws.at(-1);
+  if (!last) return null;
+  const prev = throws.at(-2);
+  // It walked past it: it's between the two throws
+  if (prev && prev.dx * last.dx + prev.dz * last.dz < 0) return { x: (prev.x + last.x) / 2, z: (prev.z + last.z) / 2 };
+  const n = Math.hypot(last.dx, last.dz) || 1;
+  return { x: last.x + (last.dx / n) * LEG, z: last.z + (last.dz / n) * LEG };
+}
+
+/**
+ * Finds the stronghold's place on the map: an eye thrown, a walk of LEG the
+ * way it flew and another throw, until two cross or one points back (then
+ * where they say), and closer throws until one goes down. Saved as found
+ * only when an eye went down over it.
  */
 export async function locateStronghold(): Promise<ActionResult> {
   if (endgame().stronghold) return ok();
   const back = await goToDimension("overworld");
   if (!back.ok) return back;
   const { travelToResult } = await import("../../actions/movement");
-  for (let round = 0; round < 6 && !isCommandCancelled(); round++) {
+  for (let round = 0; round < ROUNDS && !isCommandCancelled(); round++) {
     const throws = endgame().throws ?? [];
     const guess = strongholdFromThrows(throws);
     if (guess?.sure) {
@@ -93,14 +117,10 @@ export async function locateStronghold(): Promise<ActionResult> {
       return ok();
     }
     if (count("ender_eye") === 0) return fail("missing_items", "I've run out of eyes of ender to throw");
-    // Where to throw from next: the crossing (closer), beside the one line it
-    // has, or right here for a first throw
-    if (guess) {
-      await travelToResult(() => ({ x: guess.x, y: null, z: guess.z }), { range: 8 });
-    } else if (throws.length > 0) {
-      const last = throws.at(-1)!;
-      const spot = secondThrowSpot({ x: last.x, z: last.z }, { x: last.dx, z: last.dz }, throws.length > 1 ? 200 : 120);
-      await travelToResult(() => ({ x: spot.x, y: null, z: spot.z }), { range: 8 });
+    const spot = nextThrowSpot(throws);
+    if (spot) {
+      const went = await travelToResult(() => ({ x: spot.x, y: null, z: spot.z }), { range: 8 });
+      if (!went.ok && Math.hypot(bot.entity.position.x - spot.x, bot.entity.position.z - spot.z) > 32) return fail(went.reason, `I couldn't get on toward the stronghold (${went.ok ? "" : went.detail})`);
     }
     const t = await throwEye();
     if (t) await saveThrow(t);
@@ -158,7 +178,25 @@ export async function findPortalRoom(): Promise<ActionResult> {
   const c = frames.reduce((acc, f) => acc.plus(f.position), new Vec3(0, 0, 0)).scaled(1 / frames.length).floored();
   await noteEndgame({ endPortal: { x: c.x, y: frames[0]!.position.y, z: c.z }, framesFilled: frames.filter(hasEye).length });
   report(`Found the End portal room at ${c.x}, ${frames[0]!.position.y}, ${c.z}!`);
+  await breakSilverfishSpawner(c);
   return ok();
+}
+
+/**
+ * The portal room's silverfish spawner broken (every portal room has one,
+ * on its stairs): it would fill the room with silverfish while it works
+ * there and each time it comes back.
+ */
+async function breakSilverfishSpawner(room: Vec3): Promise<void> {
+  const id = bot.registry.blocksByName["spawner"]?.id;
+  if (id === undefined) return;
+  const spawner = bot.findBlocks({ matching: id, maxDistance: 24, count: 4 }).find((p) => p.distanceTo(room) <= 16);
+  if (!spawner) return;
+  if (!(await reach(spawner, 3))) return;
+  const { breakBlock } = await import("../../core/primitives");
+  const broken = await breakBlock(spawner, { allowWithoutHarvest: true });
+  if (broken.ok) report("Broke the silverfish spawner in the End portal room.");
+  else console.log(`Stronghold: couldn't break the silverfish spawner at ${spawner} (${broken.detail}).`);
 }
 
 /**
@@ -183,6 +221,8 @@ async function toPortalRoom(): Promise<ActionResult> {
 export async function lightEndPortal(): Promise<ActionResult> {
   const there = await toPortalRoom();
   if (!there.ok) return there;
+  const room = endgame().endPortal;
+  if (room) await breakSilverfishSpawner(new Vec3(room.x, room.y, room.z));
   const empty = framesInSight(12).filter((f) => !hasEye(f));
   if (empty.length > count("ender_eye")) return fail("missing_items", `the frame needs ${empty.length} eyes and I have ${count("ender_eye")}`);
   for (const frame of empty) {
