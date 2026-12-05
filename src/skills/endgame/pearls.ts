@@ -1,7 +1,6 @@
 // Path: src/skills/endgame/pearls.ts
-// Ender pearls (Phase 9), two ways: trading gold with piglins in the Nether
-// (when it has gold enough), or hunting endermen, which come out on the
-// surface at night. Then the eyes of ender: blaze powder from the rods, an
+// Ender pearls (Phase 9) from endermen, which come out on the surface at
+// night; it never trades with piglins. Then the eyes of ender: blaze powder from the rods, an
 // eye from a pearl and powder.
 
 import pf from "mineflayer-pathfinder";
@@ -13,10 +12,6 @@ import { describeFailure, fail, ok, type ActionResult } from "../../core/result"
 import { count, dimensionNow, goToDimension } from "./state";
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-// Gold worth taking to the piglins: a trade gives pearls about 1 time in 20
-// (some 16 gold per pearl), so 32 gold is a top-up of a pearl or two;
-// endermen are the main source
-const GOLD_FOR_TRADING = 32;
 
 /** Hunts endermen around here (they're out at night): fights each until it drops its pearl. */
 async function huntEndermen(want: number): Promise<ActionResult> {
@@ -41,19 +36,10 @@ async function huntEndermen(want: number): Promise<ActionResult> {
   return count("ender_pearl") >= want ? ok() : fail("missing_items", `only ${count("ender_pearl")} of ${want} ender pearls`);
 }
 
-/** Ender pearls: by trading gold in the Nether when it has plenty, else hunting endermen. */
+/** Ender pearls: hunting endermen. */
 export async function getEnderPearls(want: number): Promise<ActionResult> {
   const have = (): number => count("ender_pearl") + count("ender_eye");
   if (have() >= want) return ok();
-  if (count("gold_ingot") >= GOLD_FOR_TRADING) {
-    const went = await goToDimension("the_nether");
-    if (went.ok) {
-      const { barterForPearls } = await import("./nether");
-      const traded = await barterForPearls(want - count("ender_eye"));
-      if (traded.ok || have() >= want) return ok();
-      console.log(`Pearls: trading topped up to ${count("ender_pearl")} (${describeFailure(traded)}); hunting endermen for the rest.`);
-    }
-  }
   // Endermen: on the surface, best at night
   if (dimensionNow() !== "overworld") {
     const back = await goToDimension("overworld");

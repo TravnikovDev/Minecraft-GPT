@@ -63,7 +63,7 @@ After diamonds, living its own life, it goes on to the Nether and the End. Best 
 - [ ] Into the Nether with flint and steel, a gold helmet on (it stays on there), blocks; the portal on the Nether side remembered; a portal blasted out is relit on the way home
 - [ ] Zombified piglins and piglins left alone unless they attack; endermen never first
 - [ ] A fortress found by walking out in legs; by the spawner it waits for blazes (no "I'm stuck" while it waits), backs off and eats when hurt; rods up to what the eyes need
-- [ ] Pearls from endermen at night (and a top-up from piglins with 32+ gold)
+- [ ] Pearls from endermen at night
 - [ ] Eyes crafted at home; throws saved (worlds/<id>.json "endgame.throws"); a second throw from the side; "My eye of ender went down: the stronghold is under ..." (check with `/locate structure stronghold`)
 - [ ] Digging down, following stone bricks to the portal room; an eye in every empty frame; up onto a frame and into the End
 - [ ] The frame filled → "The End portal is open!" and "the End portal" counts as reached; the next milestone is the trip through it, also after a restart or a night at home (it walks back to the portal room first); no trip back to the Nether for a spare eye
