@@ -17,7 +17,7 @@ import { fail, ok, describeFailure, wasStopped, type ActionResult } from "../cor
 import { isCommandCancelled } from "../core/commandContext";
 import { workingTime } from "../core/daylight";
 import { chatter, report } from "../core/narrator";
-import { isProtected, nearOwnPassage, protectCells, protectedBy } from "../core/movements";
+import { isProtected, liquidBehind, nearOwnPassage, protectCells, protectedBy } from "../core/movements";
 import { overGround } from "../core/overGround";
 import { pathing } from "../core/plugins";
 import { forbiddenAt } from "../core/forbidden";
@@ -837,6 +837,14 @@ const SPILL = 3;
 /** Takes up water poured over a field: it runs over the crops and washes them away. */
 async function takeUpSpill(middle: P3): Promise<void> {
   const { equipItem, useHeldItemToward } = await import("../core/primitives");
+  // (its buckets wait in its chests: with water spilt and none on it, the
+  // water stayed over its field for good)
+  let spilt = false;
+  for (let dy = 1; dy <= SPILL && !spilt; dy++)
+    for (let dx = -SPILL; dx <= SPILL && !spilt; dx++)
+      for (let dz = -SPILL; dz <= SPILL && !spilt; dz++) spilt = isWaterSource(new Vec3(middle.x + dx, middle.y + dy, middle.z + dz));
+  if (!spilt) return;
+  if (count("bucket") === 0) await (await import("./tripGear")).fromMyChests("bucket", 1);
   for (let dy = 1; dy <= SPILL; dy++)
     for (let dx = -SPILL; dx <= SPILL; dx++)
       for (let dz = -SPILL; dz <= SPILL; dz++) {
@@ -1156,7 +1164,10 @@ export async function bakeBread(hungry = false): Promise<number> {
 /** Ripe crops on its farm it would harvest now; `hungry`: all of them, however much bread and wheat it has. */
 export function farmRipe(hungry = false): number {
   if (!hungry && fieldsRest()) return 0;
-  return myFarms().reduce((n, f) => n + findRipeCrops(f.half + 2, null, new Vec3(f.x, f.y + 1, f.z)).filter((b) => !leftToStand(f, b.name, hungry)).length, 0);
+  // (not one it may not break: water beside it, spilt over its field, would
+  // flow in; counted, it sent it out to harvest every 3 minutes for nothing)
+  const look = (x: number, y: number, z: number): string | null => knownBlock(new Vec3(x, y, z))?.name ?? null;
+  return myFarms().reduce((n, f) => n + findRipeCrops(f.half + 2, null, new Vec3(f.x, f.y + 1, f.z)).filter((b) => !leftToStand(f, b.name, hungry) && !liquidBehind(b.position, look)).length, 0);
 }
 
 /**
