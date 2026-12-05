@@ -593,9 +593,19 @@ const CUT = (name: string): boolean => PAVED_OVER.test(name) || CLEARED.test(nam
  * stops. True once `block` (or a road block) is there.
  */
 async function paveGraded(x: number, z: number, h: number, block: string): Promise<boolean> {
+  const why = await paveGradedWhy(x, z, h, block);
+  if (why !== null) skipped.push(`${x},${z} (${why})`);
+  return why === null;
+}
+
+// The cells of a stretch it couldn't pave, and why (logged once a stretch)
+let skipped: string[] = [];
+
+/** paveGraded's work: null once the road's block is there, else why not. */
+async function paveGradedWhy(x: number, z: number, h: number, block: string): Promise<string | null> {
   // (its lamp posts' arms and lanterns over the road stay: the land's top is under them)
   let top = groundTop(x, z);
-  if (top === null) return false;
+  if (top === null) return "no land known";
   for (let k = 0; k < 8; k++) {
     const b = knownBlock(new Vec3(x, top, z));
     if (!b || !lampPart(b, knownBlock(new Vec3(x, top - 1, z)))) break;
@@ -608,8 +618,8 @@ async function paveGraded(x: number, z: number, h: number, block: string): Promi
     const b = knownBlock(at(y));
     if (!b || (b.boundingBox === "empty" && !CLEARED.test(b.name))) continue;
     if (lampPart(b, knownBlock(at(y - 1)))) continue;
-    if (!CUT(b.name) || isProtected(at(y))) return false;
-    if (!(await breakBlock(at(y))).ok) return false;
+    if (!CUT(b.name) || isProtected(at(y))) return `${b.name} over it, not mine to cut`;
+    if (!(await breakBlock(at(y))).ok) return `couldn't cut the ${b.name}`;
   }
   // Fill: from the land up to under the road
   let floor = h - 1;
@@ -617,17 +627,18 @@ async function paveGraded(x: number, z: number, h: number, block: string): Promi
   for (let y = floor + 1; y < h; y++) {
     const b = knownBlock(at(y));
     if (b && CLEARED.test(b.name)) await breakBlock(at(y));
-    if (carried(EDGE) === 0 || !(await placeBlockResult(EDGE, x, y, z)).ok) return false;
+    if (carried(EDGE) === 0) return "nothing to fill under it with";
+    if (!(await placeBlockResult(EDGE, x, y, z)).ok) return "couldn't fill under it";
   }
   // The road's own block at its height
   const now = knownBlock(at(h));
-  if (now && ROAD_BLOCKS.has(now.name)) return true;
+  if (now && ROAD_BLOCKS.has(now.name)) return null;
   if (now && now.boundingBox !== "empty") {
-    if (!CUT(now.name) || isProtected(at(h))) return false;
-    if (!(await breakBlock(at(h))).ok) return false;
+    if (!CUT(now.name) || isProtected(at(h))) return `${now.name} there, not mine to take`;
+    if (!(await breakBlock(at(h))).ok) return `couldn't take the ${now.name}`;
   } else if (now && CLEARED.test(now.name)) await breakBlock(at(h));
-  if (carried(block) === 0) return false;
-  return (await placeBlockResult(block, x, h, z)).ok;
+  if (carried(block) === 0) return `no ${block} left`;
+  return (await placeBlockResult(block, x, h, z)).ok ? null : `couldn't place the ${block}`;
 }
 
 /** How much cobbled deepslate filling a graded stretch takes (its cells from `from` to `to`), by the land from above. */
@@ -725,6 +736,7 @@ async function paveGradedStretch(i: number, end: number, goOn: () => boolean): P
   const fill = fillFor(seg, seg.done, end);
   if (fill > 0 && carried(EDGE) < fill + (end - seg.done) * seg.width) await fromMyChests(EDGE, fill + (end - seg.done) * seg.width - carried(EDGE));
   const { placeBlockResult } = await import("../actions/blockPlacing");
+  skipped = [];
   let done = seg.done;
   for (; done < end && goOn(); done++) {
     const [x, z] = seg.cells[done]!;
@@ -745,6 +757,7 @@ async function paveGradedStretch(i: number, end: number, goOn: () => boolean): P
     if (lamp) await lampPost(lamp.post, lamp.edge);
     if (isCommandCancelled()) break;
   }
+  if (skipped.length > 0) console.log(`Roads: ${skipped.length} cells of this stretch weren't paved: ${skipped.slice(0, 6).join("; ")}.`);
   const now = roads();
   if (now[i]) now[i] = { ...now[i]!, done };
   await saveRoads(now);
