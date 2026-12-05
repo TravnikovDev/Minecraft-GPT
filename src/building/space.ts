@@ -321,6 +321,11 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
     if (!item || !(gap || STONE.includes(knownBlock(at)?.name ?? "")) || knownBlock(under)?.boundingBox !== "block") continue;
     const there = await within(p.y, at, under, [at], notIn);
     if (wasStopped(there)) return { moved, left: 1 };
+    // (never where it stands: what goes there instead can't be put in its own
+    // cells, and broken under its feet it stood in a hole it had dug, 1 wide
+    // in sand on every side, with no way out)
+    const feet = bot.entity.position.floored();
+    if (at.equals(feet) || at.equals(feet.offset(0, 1, 0)) || at.equals(feet.offset(0, -1, 0))) continue;
     if (!there.ok || !(gap || (await breakBlock(at)).ok)) continue;
     const put = await placeBlockAt(item, at, { against: new Vec3(0, -1, 0) });
     if (put.ok) moved++;

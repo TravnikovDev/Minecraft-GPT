@@ -543,8 +543,12 @@ async function goThere(goal: Goal, options: GoOptions): Promise<ActionResult> {
     const up = await wakeUp();
     if (!up.ok) return up;
   }
-  let result = await walkTo(goal, options);
-  if (noteWalk(result)) result = await walkTo(goal, options);
+  // Walled in, a pillar of its blocks is a way too (in a pit 1 wide with sand
+  // on every side nothing could be dug, sand falls, and with pillars off it
+  // stood in it for good, 126 cobblestone in its bag)
+  const walk = (): Promise<ActionResult> => (walledIn() ? pathing.withRules({ allow1by1towers: true }, () => walkTo(goal, options)) : walkTo(goal, options));
+  let result = await walk();
+  if (noteWalk(result)) result = await walk();
   if (!result.ok && result.reason === "unreachable" && !options.thoughtLonger && /too? long to decide/i.test(result.detail ?? "")) {
     const saved = pathing.thinkTimeout;
     pathing.thinkTimeout = Math.max(saved, LONG_THINK_MS);

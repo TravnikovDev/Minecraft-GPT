@@ -623,7 +623,7 @@ export function safeMovements(bot: Bot): pf.Movements {
   // otherwise the search weighs building everywhere, runs out of time
   // ("partial" paths) and digs shafts instead of stairs (tests/noShafts)
   moves.placeCost = 6;
-  moves.allow1by1towers = false; // same reason: pillars widen the search
+  moves.allow1by1towers = false; // same reason: pillars widen the search (but walled in, they're allowed: goThere in core/primitives)
   // It builds its way up with dirt and cobblestone; down in its mine it has
   // cobbled deepslate instead, and with that alone it got up nowhere
   const deepslate = bot.registry.itemsByName["cobbled_deepslate"]?.id;
