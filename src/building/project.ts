@@ -16,9 +16,9 @@ import { chatter, report } from "../core/narrator";
 import { workingTime } from "../core/daylight";
 import { on } from "../core/events";
 import { GROWS_BACK, GROWTH } from "../core/growth";
-import { forgetBlasted, isBlasted, keepTheirs, noteTheirs, someoneReaches } from "../core/changes";
+import { forgetBlasted, isBlasted, isTheirs, keepTheirs, noteTheirs, someoneReaches } from "../core/changes";
 import { isOwnScaffold } from "../core/scaffold";
-import { isProtected, protectCells } from "../core/movements";
+import { protectCells } from "../core/movements";
 import { overGround } from "../core/overGround";
 import { carried, goTo, knownBlock } from "../core/primitives";
 import { describeFailure, wasStopped } from "../core/result";
@@ -1609,7 +1609,8 @@ async function freeLeftOut(goOn: () => boolean): Promise<boolean> {
     const b = knownBlock(under);
     // (not one the house has there itself: a table in its floor's place is in the way of that too)
     const planned = plan.cells.get(`${cellOf(k).x},${cellOf(k).y - 1},${cellOf(k).z}`);
-    if (!b || !OWN_OPENERS.test(b.name) || isProtected(under) || planned?.block === b.name) continue;
+    // (its plot is kept from its walks while it builds: that says nothing here; only what people put there stays)
+    if (!b || !OWN_OPENERS.test(b.name) || isTheirs(under) || planned?.block === b.name) continue;
     console.log(`Building: my ${b.name.replace(/_/g, " ")} at ${under} is what kept the ${plan.cells.get(k)!.block} out; taking it up.`);
     if ((await clearAt(under, j.site.y + 1)).ok) back.push(k);
   }
