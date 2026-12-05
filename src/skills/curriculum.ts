@@ -10,7 +10,7 @@
 //   up again in the morning.
 // The owner's "stop" pauses all of it (the same quiet minute as the chores).
 
-import { note } from "../planner/diary";
+import { gameDay, note } from "../planner/diary";
 import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planner/diaryHooks";
 import { failureKey, goesOn, heldForFurnace, heldForMine, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
@@ -154,8 +154,30 @@ const isNight = (): boolean => {
   // Night for it is a night a mob has attacked it (owner, 2026-11-28: it
   // works on at night until it's attacked; then it runs to its shelter).
   // In the overworld only (the Nether and the End have no night).
-  return attackedTonight();
+  return attackedTonight() || restNight();
 };
+
+// It sleeps at least every this many game days: three without a bed and
+// phantoms come for it every dusk (they did, night after night, and each
+// hit ended its night's work and its hunt)
+const REST_EVERY = 2;
+// When a bed works (game ticks of the day)
+const BED_FROM = 12_542;
+const BED_TO = 23_459;
+
+/** True on a night it goes to bed for: dark enough for a bed, and it hasn't slept for REST_EVERY game days. */
+function restNight(): boolean {
+  const dimension = String((bot.game as { dimension?: string } | undefined)?.dimension ?? "overworld");
+  if (!/overworld/.test(dimension)) return false;
+  const t = bot.time?.timeOfDay ?? 0;
+  if (t < BED_FROM || t > BED_TO) return false;
+  return gameDay() - (getMemory().restedDay ?? -Infinity) >= REST_EVERY;
+}
+
+/** Keeps the day it last slept, while it's in bed. */
+function noteRest(): void {
+  if (bot.isSleeping && getMemory().restedDay !== gameDay()) void updateMemory({ restedDay: gameDay() });
+}
 
 /** Announces milestones reached for the first time. */
 async function announce(): Promise<void> {
@@ -498,6 +520,7 @@ export async function considerNextStep(): Promise<void> {
   lap("looking at chores");
   // Night comes first: it cuts in on a milestone (upkeep outranks "self"),
   // but waits for the owner's commands
+  noteRest();
   // The world's day (it moves on when someone sleeps; the age doesn't)
   const day = bot.time?.day ?? 0;
   const retryDue = nightRetryAt > 0 && Date.now() >= nightRetryAt;

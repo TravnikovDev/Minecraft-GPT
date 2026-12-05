@@ -82,6 +82,8 @@ export const ForbiddenAreaSchema = z.object({
 
 // Session memory that survives bot restarts
 export const MemorySchema = z.object({
+  // The game day it last slept in a bed (phantoms come after three without)
+  restedDay: z.number().optional(),
   lastDeath: z
     .object({
       x: z.number(),
