@@ -74,7 +74,11 @@ function laneCost(land: Land, lanes: XZ[], h: number): number {
  * or take a block: its middle's cells, and the road's height at each. Null
  * with no way. Pure.
  */
-export function planRoad(land: Land, from: XZ, to: (p: XZ) => boolean, aim: XZ, width: number): { cells: XZ[]; heights: number[] } | null {
+// The search gives everything else a turn this often (cells looked at): worked
+// out in one go, it froze the bot for 7 s
+const TURN_EVERY = 1_500;
+
+export async function planRoad(land: Land, from: XZ, to: (p: XZ) => boolean, aim: XZ, width: number, breathe: () => Promise<void> = async () => {}): Promise<{ cells: XZ[]; heights: number[] } | null> {
   const h0 = land.top(from.x, from.z);
   if (h0 === null) return null;
   const key = (x: number, z: number, h: number): string => `${x},${z},${h}`;
@@ -116,6 +120,7 @@ export function planRoad(land: Land, from: XZ, to: (p: XZ) => boolean, aim: XZ, 
   const done = new Set<string>();
   let looked = 0;
   while (heap.length > 0 && looked++ < MOST_LOOKED) {
+    if (looked % TURN_EVERY === 0) await breathe();
     const [, k] = pop();
     if (done.has(k)) continue;
     done.add(k);

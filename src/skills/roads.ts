@@ -449,7 +449,7 @@ async function planNext(goOn: () => boolean): Promise<Segment | null> {
     const to = rest[0];
     if (!to) return null;
     const width = first.main && to.main ? MAIN : SIDE;
-    const road = planRoad(ground.graded, first.at, (p) => Math.abs(p.x - to.at.x) <= 1 && Math.abs(p.z - to.at.z) <= 1, to.at, width);
+    const road = await planRoad(ground.graded, first.at, (p) => Math.abs(p.x - to.at.x) <= 1 && Math.abs(p.z - to.at.z) <= 1, to.at, width, breathe);
     if (!road) return noWay(to, tried, gameDay());
     return { cells: road.cells.map((p) => [p.x, p.z]), width, done: 0, redone: true, heights: road.heights, look: LOOK };
   }
@@ -458,7 +458,7 @@ async function planNext(goOn: () => boolean): Promise<Segment | null> {
     if (!goOn()) return null;
     const nearest = [...cells].map((k) => k.split(",").map(Number) as [number, number]).sort((a, b) => Math.abs(a[0] - next.at.x) + Math.abs(a[1] - next.at.z) - (Math.abs(b[0] - next.at.x) + Math.abs(b[1] - next.at.z)))[0]!;
     const width = next.main ? MAIN : SIDE;
-    const road = planRoad(ground.graded, next.at, (p) => cells.has(key(p)), { x: nearest[0], z: nearest[1] }, width);
+    const road = await planRoad(ground.graded, next.at, (p) => cells.has(key(p)), { x: nearest[0], z: nearest[1] }, width, breathe);
     if (road) return { cells: road.cells.map((p) => [p.x, p.z]), width, done: 0, redone: true, heights: road.heights, look: LOOK };
     await noWay(next, getMemory().roads?.noWay ?? tried, gameDay());
     await breathe();

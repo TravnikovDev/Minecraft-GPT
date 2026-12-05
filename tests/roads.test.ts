@@ -55,9 +55,9 @@ function checkRoad(cells: XZ[], heights: number[], width: number, bounded = true
   }
 }
 
-test("a main road over wavy land with a 4-block terrace and a 3-block drop is graded", () => {
+test("a main road over wavy land with a 4-block terrace and a 3-block drop is graded", async () => {
   const end = { x: 45, z: 35 };
-  const road = planRoad(land, { x: 0, z: 0 }, (p: XZ) => p.x === end.x && p.z === end.z, end, 3);
+  const road = await planRoad(land, { x: 0, z: 0 }, (p: XZ) => p.x === end.x && p.z === end.z, end, 3);
   expect(road).not.toBeNull();
   checkRoad(road!.cells, road!.heights, 3);
   // It gets there at the land's height (where a road or a door meets it)
@@ -65,16 +65,16 @@ test("a main road over wavy land with a 4-block terrace and a 3-block drop is gr
   expect(road!.heights[0]).toBe(wavy(0, 0));
 });
 
-test("a side road 2 wide over the same land", () => {
+test("a side road 2 wide over the same land", async () => {
   const end = { x: 50, z: 5 };
-  const road = planRoad(land, { x: 2, z: 40 }, (p: XZ) => p.x === end.x && p.z === end.z, end, 2);
+  const road = await planRoad(land, { x: 2, z: 40 }, (p: XZ) => p.x === end.x && p.z === end.z, end, 2);
   expect(road).not.toBeNull();
   checkRoad(road!.cells, road!.heights, 2);
 });
 
-test("a cliff too high to grade in the way: the road goes round or there is none, never over it", () => {
+test("a cliff too high to grade in the way: the road goes round or there is none, never over it", async () => {
   const cliff = { top: (x: number, z: number) => (x < -5 || x > 40 || z < -20 || z > 20 ? null : x >= 20 && z < 15 ? 80 : 64), cost: () => 1 };
-  const road = planRoad(cliff, { x: 0, z: 0 }, (p: XZ) => p.x === 30 && p.z === 0, { x: 30, z: 0 }, 3);
+  const road = await planRoad(cliff, { x: 0, z: 0 }, (p: XZ) => p.x === 30 && p.z === 0, { x: 30, z: 0 }, 3);
   // The 16-block cliff has open land round it at z >= 15: the way goes round there... and still can't
   // climb 16 blocks in grade within the map, so there is none, rather than a road up the cliff
   if (road) {
