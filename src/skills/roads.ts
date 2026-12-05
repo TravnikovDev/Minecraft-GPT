@@ -28,6 +28,7 @@ import { fail, ok, type ActionResult } from "../core/result";
 import { workingTime } from "../core/daylight";
 import { byACliff } from "../core/cliffs";
 import { groundTop } from "../core/pits";
+import { breathe } from "../core/chunks";
 import { getMemory, getPlaces, updateMemory } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { shelter } from "./capabilities";
@@ -129,9 +130,15 @@ export async function entrances(): Promise<Entrance[]> {
     out.push({ at: { x: plan.start.x - plan.step.dx, y: plan.start.y, z: plan.start.z - plan.step.dz }, name: "a bridge's end", main: false });
     out.push({ at: { x: plan.start.x + plan.step.dx * plan.span, y: plan.start.y, z: plan.start.z + plan.step.dz * plan.span }, name: "a bridge's end", main: false });
   }
-  // Its portal
+  // Its portal: in front of it, off its floor, on the side nearer home (the
+  // portal's own cell is up in its frame: no road can start there)
   const portal = getMemory().endgame?.overworldPortal;
-  if (portal && dim === "overworld") out.push({ at: { x: portal.x, y: portal.y, z: portal.z }, name: "my portal", main: false });
+  const axis = getMemory().endgame?.["overworldAxis"];
+  if (portal && dim === "overworld") {
+    const sides = [3, -3].map((d) => (axis === "z" ? { x: portal.x + d, y: portal.y, z: portal.z } : { x: portal.x, y: portal.y, z: portal.z + d }));
+    const near = home ? sides.sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z))[0]! : sides[0]!;
+    out.push({ at: near, name: "my portal", main: false });
+  }
   return out;
 }
 
@@ -338,12 +345,17 @@ async function planNext(goOn: () => boolean): Promise<Segment | null> {
     if (!road) return noWay(to, tried, gameDay());
     return { cells: road.cells.map((p) => [p.x, p.z]), width, done: 0, redone: true, heights: road.heights };
   }
-  const next = [...open].sort((a, b) => byNetwork(a) - byNetwork(b))[0]!;
-  const nearest = [...cells].map((k) => k.split(",").map(Number) as [number, number]).sort((a, b) => Math.abs(a[0] - next.at.x) + Math.abs(a[1] - next.at.z) - (Math.abs(b[0] - next.at.x) + Math.abs(b[1] - next.at.z)))[0]!;
-  const width = next.main ? MAIN : SIDE;
-  const road = planRoad(ground.graded, next.at, (p) => cells.has(key(p)), { x: nearest[0], z: nearest[1] }, width);
-  if (!road) return noWay(next, tried, gameDay());
-  return { cells: road.cells.map((p) => [p.x, p.z]), width, done: 0, redone: true, heights: road.heights };
+  // The nearest to the roads first; one with no way is left for the day and the next tried
+  for (const next of [...open].sort((a, b) => byNetwork(a) - byNetwork(b))) {
+    if (!goOn()) return null;
+    const nearest = [...cells].map((k) => k.split(",").map(Number) as [number, number]).sort((a, b) => Math.abs(a[0] - next.at.x) + Math.abs(a[1] - next.at.z) - (Math.abs(b[0] - next.at.x) + Math.abs(b[1] - next.at.z)))[0]!;
+    const width = next.main ? MAIN : SIDE;
+    const road = planRoad(ground.graded, next.at, (p) => cells.has(key(p)), { x: nearest[0], z: nearest[1] }, width);
+    if (road) return { cells: road.cells.map((p) => [p.x, p.z]), width, done: 0, redone: true, heights: road.heights };
+    await noWay(next, getMemory().roads?.noWay ?? tried, gameDay());
+    await breathe();
+  }
+  return null;
 }
 
 async function noWay(e: Entrance, tried: Record<string, number>, day: number): Promise<null> {
