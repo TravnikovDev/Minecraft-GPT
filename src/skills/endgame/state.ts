@@ -14,6 +14,8 @@ import type { P3 } from "./geometry";
 
 export type Dimension = "overworld" | "the_nether" | "the_end";
 export type Endgame = {
+  /** The game day it last found no lava it could get to safely from its mine. */
+  noLavaDay?: number;
   /** Its portals: the lower-left cell inside each, and which way each faces. */
   overworldPortal?: P3;
   overworldAxis?: "x" | "z";

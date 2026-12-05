@@ -282,7 +282,11 @@ async function getLava(wanted: number): Promise<ActionResult> {
         chatter("I'm working out a safe way to the lava under my mine.", "trip");
         way = await findLava(need);
         if (isCommandCancelled()) return fail("aborted", "stopped");
-        if (!way) return fail("not_found", "there's no lava I can get to safely from my mine");
+        if (!way) {
+          const { gameDay } = await import("../../planner/diary");
+          await noteEndgame({ noLavaDay: gameDay() });
+          return fail("not_found", "there's no lava I can get to safely from my mine");
+        }
         await noteEndgame({ lavaWay: savedWay(way) });
       }
       const now = mineRecord();
