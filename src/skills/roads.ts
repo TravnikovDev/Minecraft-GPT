@@ -334,7 +334,12 @@ async function planNext(goOn: () => boolean): Promise<Segment | null> {
   const tried = getMemory().roads?.noWay ?? {};
   const { gameDay } = await import("../planner/diary");
   const open = all.filter((e) => !joined(e.at, cells) && tried[key(e.at)] !== gameDay());
-  if (open.length === 0) return null;
+  if (open.length === 0) {
+    // (all joined: what's left counts nothing more today; a building near no
+    // road by its middle but with its door on one sent it here day after day)
+    await updateMemory({ roads: { ...getMemory().roads, segments: roads(), joinedDay: gameDay() } });
+    return null;
+  }
   const home = shelter();
   if (!home) return null;
   const reach = Math.max(ROAD_RADIUS, ...open.map((e) => Math.max(Math.abs(e.at.x - home.x), Math.abs(e.at.z - home.z)) + 16));
@@ -533,7 +538,7 @@ export function roadsLeft(): number | null {
   const far = places.some((p) => !cells.some(([x, z]) => Math.abs(x - p.x) + Math.abs(z - p.z) <= UNJOINED + Number(p.details?.["width"] ?? 0)));
   // (an entrance found with no way today waits for tomorrow; one from days ago doesn't)
   const today = getMemory().dayCount?.day;
-  const triedToday = Object.values(getMemory().roads?.noWay ?? {}).some((d) => d === today) && left === 0 && cells.length > 0;
+  const triedToday = (getMemory().roads?.joinedDay === today || Object.values(getMemory().roads?.noWay ?? {}).some((d) => d === today)) && left === 0 && cells.length > 0;
   return left + (far && !triedToday ? 1 : 0);
 }
 
