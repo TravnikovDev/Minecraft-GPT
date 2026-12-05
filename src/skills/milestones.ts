@@ -6,6 +6,7 @@
 // shelter, stone tools, food, a bed (spawn point set) and the shelter set up with its
 // stuff put away. Later tiers are listed for Phase 7 to plan toward.
 
+import { onMyStands } from "./armorStands";
 import { bot } from "../core/body";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { report } from "../core/narrator";
@@ -1114,7 +1115,7 @@ export function diamondPieceCarried(piece: string, cost: number, items: Array<{ 
 
 /** The diamond piece it can make now with the diamonds it owns (bag and chests), or null. */
 export function diamondPieceDue(): [string, number] | null {
-  const next = nextDiamondPiece(owns);
+  const next = nextDiamondPiece(ownsAnywhere);
   return next && owned(["diamond"]) >= next[1] ? next : null;
 }
 
@@ -1137,7 +1138,7 @@ async function mineDiamonds(total: number): Promise<ActionResult> {
 export async function makeDiamondGear(piece: string, mine = true): Promise<ActionResult> {
   const cost = DIAMOND_GEAR.find(([p]) => p === piece)?.[1];
   if (cost === undefined) return fail("not_found", `no diamond piece called ${piece}`);
-  if (owns(piece)) return ok();
+  if (ownsAnywhere(piece)) return ok();
   if (owned(["diamond"]) < cost && !mine) return fail("missing_items", `${cost - owned(["diamond"])} diamonds short`);
   if (owned(["diamond"]) < cost) {
     const mined = await mineDiamonds(cost);
@@ -1216,6 +1217,15 @@ const ironToolsMissing = (): Array<[string, number]> => TOOLS.filter(([tool]) =>
 /** Carried, worn or in the off-hand. */
 function owns(item: string): boolean {
   return bot.inventory.slots.some((i) => i?.name === item);
+}
+
+/**
+ * Carried, worn, on its armor stands or in its chests: packing for a trip
+ * put its diamond helmet on a stand a moment before it wrote down what it
+ * left, and it made a new one (5 diamonds) in between, each time.
+ */
+function ownsAnywhere(item: string): boolean {
+  return owns(item) || owned([item]) > 0 || onMyStands(item) > 0;
 }
 
 /** This piece of armour, or a better one for the same place, carried or worn. */
