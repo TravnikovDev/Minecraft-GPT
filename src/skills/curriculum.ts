@@ -11,6 +11,7 @@
 // The owner's "stop" pauses all of it (the same quiet minute as the chores).
 
 import { gameDay, note } from "../planner/diary";
+import { huntDue as huntDueNow } from "./nightHunt";
 import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planner/diaryHooks";
 import { failureKey, goesOn, heldForFurnace, heldForMine, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
@@ -154,7 +155,7 @@ const isNight = (): boolean => {
   // Night for it is a night a mob has attacked it (owner, 2026-11-28: it
   // works on at night until it's attacked; then it runs to its shelter).
   // In the overworld only (the Nether and the End have no night).
-  return attackedTonight() || restNight();
+  return attackedTonight() || restNight() || huntNight();
 };
 
 // It sleeps at least every this many game days: three without a bed and
@@ -165,13 +166,25 @@ const REST_EVERY = 2;
 const BED_FROM = 12_542;
 const BED_TO = 23_459;
 
-/** True on a night it goes to bed for: dark enough for a bed, and it hasn't slept for REST_EVERY game days. */
+/** True when it hasn't slept for REST_EVERY game days. */
+const restDue = (): boolean => gameDay() - (getMemory().restedDay ?? -Infinity) >= REST_EVERY;
+
+/** True on a night it goes to bed for: dark enough for a bed, and its rest is due. */
 function restNight(): boolean {
   const dimension = String((bot.game as { dimension?: string } | undefined)?.dimension ?? "overworld");
   if (!/overworld/.test(dimension)) return false;
   const t = bot.time?.timeOfDay ?? 0;
   if (t < BED_FROM || t > BED_TO) return false;
-  return gameDay() - (getMemory().restedDay ?? -Infinity) >= REST_EVERY;
+  return restDue();
+}
+
+/**
+ * True on an evening it hunts (skills/nightHunt), on the nights it isn't
+ * due to sleep: a hunt fills the night, and with it a night in bed it never
+ * had (and with no one else on, its sleep skips the night at once).
+ */
+function huntNight(): boolean {
+  return !restDue() && huntDueNow();
 }
 
 /** Keeps the day it last slept, while it's in bed. */
@@ -333,7 +346,7 @@ function nightTask(): TaskSpec {
     run: async () => {
       // Once every few nights, a hunt round home first (skills/nightHunt)
       const { noHuntBecause, huntTonight } = await import("./nightHunt");
-      const noHunt = noHuntBecause();
+      const noHunt = restDue() ? "to bed first: no sleep for two days" : noHuntBecause();
       if (noHunt === null) await huntTonight();
       else console.log(`Night hunt: not tonight (${noHunt}).`);
       if (isCommandCancelled()) return;
