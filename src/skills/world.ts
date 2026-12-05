@@ -4,6 +4,7 @@
 // coal). Kept apart so the planner itself can be tested with a fake world.
 
 import { coalFromOutside, mayGoOutForCoal } from "./coalTrip";
+import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { fail, ok, type ActionResult } from "../core/result";
@@ -151,6 +152,47 @@ export const SOURCES: Source[] = [
       await hunt({ maxDistance: 60, mobType: "chicken", count: Math.max(1, count), upTo: null, walkFar: null });
       return got(before, carried("feather"), "chickens");
     },
+  },
+  {
+    // Leather for books (its enchanting table and bookshelves): a cow drops
+    // up to two; a breeding pair is left of each herd
+    name: "hunting cows",
+    collects: true,
+    gets: (m) => m === "leather",
+    needs: () => (toolTier("sword") >= TIER.wooden ? [] : [{ item: "wooden_sword", count: 1 }]),
+    run: async (_m, count) => {
+      const before = carried("leather");
+      const { exploreFor, inSight } = await import("./explore");
+      await exploreFor("cows", () => inSight((n) => n === "cow" || n === "mooshroom"));
+      // Loaded when used: the command modules reach back to the registry, which reaches here
+      const { execute: hunt } = await import("../commands/Hunting");
+      await hunt({ maxDistance: 60, mobType: "cow", count: Math.max(1, count), upTo: null, walkFar: null });
+      return got(before, carried("leather"), "cows");
+    },
+  },
+  {
+    // Sugar cane for paper (books): it grows by the water. Cut over its
+    // lowest block, which stays and grows again
+    name: "cutting sugar cane",
+    collects: true,
+    gets: (m) => m === "sugar_cane",
+    run: async (_m, count) => {
+      const before = carried("sugar_cane");
+      const { collectBlock } = await import("../actions/collectBlock");
+      const name = (x: number, y: number, z: number): string => bot.blockAt(new Vec3(x, y, z))?.name ?? "";
+      const overItsRoot = (p: { x: number; y: number; z: number }): boolean => name(p.x, p.y - 1, p.z) === "sugar_cane" && name(p.x, p.y - 2, p.z) !== "sugar_cane";
+      // (each cut brings the stalk over it down too: about two a cut)
+      await collectBlock("sugar_cane", Math.max(1, Math.ceil(count / 2)), 64, { only: overItsRoot });
+      return got(before, carried("sugar_cane"), "sugar cane to cut");
+    },
+  },
+  {
+    // Obsidian (its enchanting table): lava from under its deepest floor,
+    // cast in a niche off its tunnels, as for its portal (endgame/lavaObsidian)
+    name: "making obsidian",
+    gets: (m) => m === "obsidian",
+    needs: () => (toolTier("pickaxe") >= TIER.diamond ? [] : [{ item: "diamond_pickaxe", count: 1 }]),
+    run: async (_m, count) => (await import("./endgame/lavaObsidian")).makeObsidian(count),
   },
   {
     // String for a bow or a fishing rod: spiders drop it. They stay about by

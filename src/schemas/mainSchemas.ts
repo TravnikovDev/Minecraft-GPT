@@ -56,7 +56,8 @@ export const BotProgressSchema = z.object({
 /** A remembered point of interest (memory schema v2). */
 export const PlaceSchema = z.object({
   // (a pier, a house and a storage are for what it will build: their chests and barrels go in `details`)
-  kind: z.enum(["base", "basement", "crafting_table", "furnace", "mine", "farm", "bridge", "pier", "house", "storage"]),
+  // (an enchanting nook: its table, and the bookshelves round it in `details`)
+  kind: z.enum(["base", "basement", "crafting_table", "furnace", "mine", "farm", "bridge", "pier", "house", "storage", "enchanting"]),
   name: z.string().optional(),
   x: z.number(),
   y: z.number(),

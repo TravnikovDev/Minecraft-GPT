@@ -14,7 +14,7 @@ import { eyesNeeded } from "./geometry";
 import { portalWaits } from "./obsidianTrip";
 import { rodsOwned } from "./blazes";
 import { STOP_COLLECTING } from "../../core/limits";
-import { getMemory } from "../../managers/persistenceManager";
+import { getMemory, getPlaces } from "../../managers/persistenceManager";
 import { count, /* dimensionNow, */ endgame, goToDimension, type Endgame } from "./state";
 
 /**
@@ -145,6 +145,23 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     // while it was hurt left the blazes out for the day)
     waits: () => (!endgame().netherWay?.open ? "my way down to the fortress isn't open yet" : null),
     achieve: async () => (await import("./blazes")).blazeTrip(),
+  },
+  // Its enchanting table, in a nook near home (skills/enchanting): its
+  // bookshelves and the enchanting itself are chores; it never holds up
+  // what comes after it
+  {
+    id: "enchanting_table",
+    title: "an enchanting table",
+    tier: 4,
+    dimension: "any",
+    requires: ["diamond_armor"],
+    optional: true,
+    done: () => getPlaces("enchanting").length > 0,
+    achieve: async () => {
+      const back = await goToDimension("overworld");
+      if (!back.ok) return back;
+      return (await import("../enchanting")).setUpNook();
+    },
   },
   // Eyes of ender from the pearls its night hunts bring (skills/nightHunt:
   // endermen every night while it's short) and its blaze rods' powder

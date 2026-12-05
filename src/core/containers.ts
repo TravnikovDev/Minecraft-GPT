@@ -154,6 +154,65 @@ async function openFurnaceAtNow(block: Block): Promise<ActionResult<OpenFurnace>
 }
 
 /**
+ * Enchants `item` at the enchanting table `block`, with lapis from its bag:
+ * the strongest of the table's three offers its experience level pays for
+ * (`least`: none weaker than that). What the table offered and what it took,
+ * or a failure; the item and the lapis come back to its bag either way.
+ */
+export async function enchantAt(block: Block, item: Item, least: number): Promise<ActionResult<{ level: number }>> {
+  const signal = currentSignal();
+  for (const r of ["window", "hands"] as const) {
+    if (!(await waitTurn(r, () => Boolean(signal?.aborted), undefined, signal))) return fail("aborted", "stopped while waiting for my turn");
+  }
+  const ends = [beginUse("window"), beginUse("hands")];
+  try {
+    if (!withinReach(block.position)) return fail("out_of_reach", `${block.name} at ${block.position}`);
+    const lapis = bot.inventory.items().find((i) => i.name === "lapis_lazuli" && i.count >= 3);
+    if (!lapis) return fail("missing_items", "not 3 lapis lazuli in one stack", "lapis_lazuli");
+    await paceClicks();
+    const opened = await guarded("opening the enchanting table", () => bot.openEnchantmentTable(block), {
+      timeoutMs: OPEN_TIMEOUT_MS,
+      onStop: () => {
+        if (bot.currentWindow) bot.closeWindow(bot.currentWindow);
+      },
+    });
+    if (!opened.ok) return opened;
+    const table = opened.value as unknown as {
+      enchantments: { level: number }[];
+      putTargetItem: (i: Item) => Promise<void>;
+      putLapis: (i: Item) => Promise<void>;
+      enchant: (choice: number) => Promise<Item>;
+      takeTargetItem: () => Promise<Item>;
+      once: (event: string, fn: () => void) => void;
+    };
+    try {
+      const put = await windowStep("putting it on the table", () => table.putTargetItem(item));
+      if (!put.ok) return put;
+      const lapisIn = await windowStep("putting the lapis in", () => table.putLapis(lapis));
+      if (!lapisIn.ok) return lapisIn;
+      // The offers come a moment after: all three known (or none at all for an item that can't be)
+      const known = (): boolean => table.enchantments.length === 3 && table.enchantments.every((e) => e.level >= 0);
+      const ready = known() ? ok(undefined) : await guarded("waiting for the table's offers", () => new Promise<void>((resolve) => table.once("ready", resolve)), { timeoutMs: TRANSFER_TIMEOUT_MS });
+      const level = bot.experience?.level ?? 0;
+      const offers = table.enchantments.map((e, i) => ({ i, level: e.level })).filter((o) => o.level > 0 && o.level <= level && o.level >= least);
+      const best = offers.sort((a, b) => b.level - a.level)[0];
+      if (!ready.ok || !best) {
+        await windowStep("taking it back", () => table.takeTargetItem());
+        return fail("refused", ready.ok ? `the table offers ${table.enchantments.map((e) => e.level).join(", ")} and I'm at level ${level}` : "the table made no offers");
+      }
+      const done = await windowStep("enchanting it", () => table.enchant(best.i));
+      await windowStep("taking it back", () => table.takeTargetItem());
+      return done.ok ? ok({ level: best.level }) : done;
+    } finally {
+      closeWindow(opened.value);
+      await syncInventory();
+    }
+  } finally {
+    for (const end of ends) end();
+  }
+}
+
+/**
  * One click-step in an open window (put fuel in, take the output...), paced
  * and with a time limit, so a server that never answers can't hang the bot.
  */
