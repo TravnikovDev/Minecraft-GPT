@@ -471,8 +471,10 @@ function nightTask(): TaskSpec {
         }
         // Mine work to do: on through the back door, mining all night (the
         // milestone is proposed as soon as this routine ends)
-        // (not after it came back from the mine for bed: it stays, review)
-        if (mineWorkTonight() && bedTonight !== (bot.time?.day ?? 0)) {
+        // (not after it came back from the mine for bed: it stays, review;
+        // nor on a night its rest is due: with mine work every night it never
+        // slept, and after three days the phantoms come)
+        if (mineWorkTonight() && bedTonight !== (bot.time?.day ?? 0) && !(restDue() && hasBed())) {
           const next = nextNightMilestone();
           const inside = next && !UNDERGROUND.has(next.id);
           chatter(inside ? `Night: ${next.title}, in my shelter.` : "Night: carrying on in my mine.", "night");
