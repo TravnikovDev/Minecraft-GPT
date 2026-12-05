@@ -34,8 +34,18 @@ export type Kind = {
   near: "fields" | "shelter" | "home";
 };
 
+/** Its very first building: a small cottage of one floor (the first house came out a farmhouse of two, 11 by 11). */
+export const FIRST_HOME = "first_home";
+
 export const KINDS: Kind[] = [
   // --- Homes ---
+  {
+    id: FIRST_HOME, name: "cottage", group: "home", side: [7, 9], floors: [1, 1], height: [5, 7], near: "home",
+    rooms: ["one room with a hearth, a kitchen corner and a bed"],
+    job: "Its first home: small, of one floor.",
+    look: "A small cottage of one floor: a low stone footing, a timber frame with plank walls between its posts, a gable roof that comes down low over the walls, a chimney, small windows and a little porch over its door.",
+    inside: "A hearth with its furnaces in it, a table with seats by the window, a bed, chests and barrels along the walls, flower pots and a rug.",
+  },
   {
     id: "cottage", name: "cottage", group: "home", side: [7, 9], floors: [1, 2], height: [6, 9], near: "home",
     rooms: ["main room with a hearth and a kitchen corner", "bedroom", "an attic under the roof"],
@@ -195,11 +205,11 @@ function wanted(kind: Kind, needs: Needs): number {
  */
 export function nextKind(built: string[], biomes: string, needs: Needs): Kind {
   const stage = built.length;
-  const allowed = KINDS.filter((k) => {
-    if (stage === 0) return k.group === "home" && k.side[1] <= 11;
-    if (stage === 1) return k.group !== "treasury";
-    return true;
-  }).filter((k) => k.id !== built.at(-1) && !(k.group === "treasury" && built.includes(k.id)));
+  // (the first is always the small cottage of one floor, and only the first)
+  if (stage === 0) return KINDS.find((k) => k.id === FIRST_HOME)!;
+  const allowed = KINDS.filter((k) => k.id !== FIRST_HOME)
+    .filter((k) => (stage === 1 ? k.group !== "treasury" : true))
+    .filter((k) => k.id !== built.at(-1) && !(k.group === "treasury" && built.includes(k.id)));
   const pool = allowed.length > 0 ? allowed : KINDS.filter((k) => k.group === "home");
   const score = (k: Kind): number => (built.includes(k.id) ? 0 : 100) + 10 * wanted(k, needs) + (k.suits?.test(biomes.toLowerCase()) ? 5 : 0);
   return [...pool].sort((a, b) => score(b) - score(a) || KINDS.indexOf(a) - KINDS.indexOf(b))[0]!;
