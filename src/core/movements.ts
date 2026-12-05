@@ -30,7 +30,7 @@ const NATURAL = [
   /^(stone|deepslate|andesite|diorite|granite|tuff|calcite|smooth_basalt|amethyst_block|dripstone_block|pointed_dripstone|sandstone|red_sandstone)$/,
   // (never infested stone or deepslate: there's a silverfish in it, so tunnels end there)
   /^(netherrack|soul_sand|soul_soil|basalt|blackstone|end_stone|magma_block)$/,
-  /^(snow|snow_block|moss_block|moss_carpet|terracotta|[a-z_]+_terracotta)$/,
+  /^(snow|snow_block|powder_snow|moss_block|moss_carpet|terracotta|[a-z_]+_terracotta)$/,
   /_ore$/,
   /_leaves$/,
   /^(short_grass|grass|tall_grass|fern|large_fern|dead_bush|vine|glow_lichen|hanging_roots|sweet_berry_bush)$/,
@@ -559,7 +559,8 @@ export function safeMovements(bot: Bot): pf.Movements {
   if (berries !== undefined) moves.blocksToAvoid.add(berries);
   // Never into powder snow: it has no shape, so a walk took it for air, but
   // it sinks in there, hardly moves and freezes. Avoided, a walk goes round
-  // it, no drop lands in it, and a way over it is bridged
+  // it or breaks it out of its way, no drop lands in it, and a way over it
+  // is bridged
   const powderSnow = bot.registry.blocksByName["powder_snow"]?.id;
   if (powderSnow !== undefined) moves.blocksToAvoid.add(powderSnow);
   // Never over a bed (game test: every walk out of its shelter planned a way

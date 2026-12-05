@@ -24,10 +24,11 @@ import { isOwnScaffold } from "./scaffold";
 import { groundTop, inAPit } from "./pits";
 import { cutOff, DARK, inACave, inAHole, pennedIn, placeBeyond, shutUnderground, underRock, type Look } from "./underRock";
 
-// Broken in passing, as a player would
-const SOFT = /^([a-z_]+_leaves|short_grass|grass|tall_grass|fern|large_fern|dead_bush|vine)$/;
+// Broken in passing, as a player would (powder snow: it's no ground, and a
+// walk never goes into it, so whatever lies in or under it had no way to it)
+const SOFT = /^([a-z_]+_leaves|short_grass|grass|tall_grass|fern|large_fern|dead_bush|vine|powder_snow)$/;
 
-/** True for what a walk over the ground may break: leaves and plants, and its own scaffolding. Pure. */
+/** True for what a walk over the ground may break: leaves, plants and powder snow, and its own scaffolding. Pure. */
 export const mayBreakOverGround = (name: string, ownScaffold: boolean): boolean => ownScaffold || SOFT.test(name);
 
 type P = { x: number; y: number; z: number };
