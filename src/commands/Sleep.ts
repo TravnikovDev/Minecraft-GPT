@@ -34,6 +34,13 @@ export const parameters = z.object({
     ),
 });
 
+/** Keeps the game day it slept (curriculum: it sleeps at least every second day, before phantoms come). */
+async function noteRested(): Promise<void> {
+  const { gameDay } = await import("../planner/diary");
+  const { updateMemory } = await import("../managers/persistenceManager");
+  await updateMemory({ restedDay: gameDay() });
+}
+
 /** Turns mineflayer's sleep errors into something friendly. */
 function whyNoSleep(message: string): string {
   if (/night|thunderstorm|day/i.test(message)) return "I can only sleep at night or during a thunderstorm.";
@@ -167,7 +174,10 @@ async function inBedTillMorning(bed: Block): Promise<void> {
         tried = Date.now();
         if (!isBed(bot.blockAt(bed.position))) return;
         const there = withinReach(bed.position) || (await goToPosition(bed.position.x, bed.position.y, bed.position.z, 2));
-        if (there && !isCommandCancelled() && (await sleepIn(bed)).ok) console.log("Sleep: in bed.");
+        if (there && !isCommandCancelled() && (await sleepIn(bed)).ok) {
+          console.log("Sleep: in bed.");
+          await noteRested();
+        }
         tried = Date.now();
       }
       await new Promise((r) => setTimeout(r, 1_000));
@@ -221,6 +231,7 @@ export async function sleepAt(bed: Block): Promise<void> {
   const where = `${bed.position.x}, ${bed.position.y}, ${bed.position.z}`;
   const slept = await sleepIn(bed);
   if (slept.ok) {
+    await noteRested();
     await rememberBed(bed);
     bot.chat("Good night! I'll wake up in the morning.");
   } else {
