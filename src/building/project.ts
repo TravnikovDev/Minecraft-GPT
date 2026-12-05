@@ -804,7 +804,8 @@ let nextSpaceAt = 0;
 
 /** A finished house that hasn't been given its room yet (once each: what's put there later stays). */
 const houseToClear = (): Place | null =>
-  Date.now() < nextSpaceAt ? null : (getPlaces("house").find((p) => p.dimension === currentDimension() && p.details?.["spaced"] !== true) ?? null);
+  // (`leafed`: done since leaves and logs round it go too; houses spaced before that get one more go)
+  Date.now() < nextSpaceAt ? null : (getPlaces("house").find((p) => p.dimension === currentDimension() && (p.details?.["spaced"] !== true || p.details?.["leafed"] !== true)) ?? null);
 
 /** A finished house it hasn't tidied up round yet: before its space is cleared, so what's put there later stays. */
 const houseToTidy = (): Place | null =>
@@ -845,7 +846,7 @@ async function clearRound(p: Place): Promise<void> {
   // (short of the ground there is round here: that may come)
   if (did.left > 0 && did.short) return void (nextSpaceAt = Date.now() + NO_SPACE_MS);
   // (in its place among the others: the last house is the one it moves into)
-  await updateMemory({ places: getPlaces().map((q) => (q.kind === "house" && q.dimension === p.dimension && atSite(q) === atSite(site) ? { ...q, details: { ...q.details, spaced: true } } : q)) });
+  await updateMemory({ places: getPlaces().map((q) => (q.kind === "house" && q.dimension === p.dimension && atSite(q) === atSite(site) ? { ...q, details: { ...q.details, spaced: true, leafed: true } } : q)) });
   report(did.left === 0 ? `There are ${SPACE} clear blocks all round "${p.name ?? "my house"}" now.` : `I cleared round "${p.name ?? "my house"}" as far as I could; ${did.left} blocks wouldn't go.`);
 }
 
