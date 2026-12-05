@@ -251,7 +251,7 @@ export const GOALS: Goal[] = [
   },
   {
     name: "mineFor",
-    about: "get raw iron, diamonds or cobblestone from its mine, or coal (found in the open round its home, else charcoal from logs, its mine last), until it carries `count` of it (what it carries already counts)",
+    about: "get raw iron, diamonds or cobblestone from its mine, or coal (found in the open round its home, else charcoal from logs, its mine last), until it carries `count` of it (what it carries already counts, and what's in its chests is taken first: no trip for what it has stored)",
     args: z.object({ item: z.enum(MINEABLE), count: z.number().int().min(1).max(128) }),
     defaults: { count: 10 },
     feasible: (a) => {
@@ -276,8 +276,17 @@ export const GOALS: Goal[] = [
     run: async (a) => {
       const { mineFor, carriedFor } = await import("../skills/mine");
       const item = String(a["item"]);
-      const missing = Number(a["count"]) - carriedFor(item);
+      let missing = Number(a["count"]) - carriedFor(item);
       if (missing <= 0) return ok();
+      // Its chests first, as for anything it gets (with 202 diamonds in
+      // them, "mining for 8 diamond" was an hour down its mine)
+      const { storedInReach } = await import("../actions/storage");
+      if (storedInReach(item) > 0) {
+        const { fromMyChests } = await import("../skills/tripGear");
+        await fromMyChests(item, missing);
+        missing = Number(a["count"]) - carriedFor(item);
+        if (missing <= 0) return ok();
+      }
       if (item !== "coal") return mineFor(item, missing);
       const { getCoal } = await import("../skills/getCoal");
       return getCoal(missing);
