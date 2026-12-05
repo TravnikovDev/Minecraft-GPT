@@ -85,23 +85,30 @@ function quarry(): { skeletons: boolean; endermen: boolean } {
   };
 }
 
-/** True when tonight is a night to hunt (see the file's header). */
-export function huntDue(): boolean {
-  if (!(getMemory().milestones ?? {})["iron_armor"]) return false;
+/** Why tonight is no night to hunt, or null when it is (see the file's header). */
+export function noHuntBecause(): string | null {
+  if (!(getMemory().milestones ?? {})["iron_armor"]) return "no iron armour yet";
   // (like all its work by night: not once something has attacked it tonight)
-  if (!workingTime()) return false;
-  if (!/overworld/.test(String((bot.game as { dimension?: string }).dimension ?? "overworld"))) return false;
+  if (!workingTime()) return "something attacked me tonight";
+  if (!/overworld/.test(String((bot.game as { dimension?: string }).dimension ?? "overworld"))) return "not in the overworld";
   // (its night routine starts at dusk, before mobs are out: the evening counts)
   const t = bot.time?.timeOfDay ?? 0;
-  if (t < EVENING_FROM || t > EVENING_TO) return false;
+  if (t < EVENING_FROM || t > EVENING_TO) return "not the evening";
   const q = quarry();
-  if (!q.skeletons && !q.endermen) return false;
+  if (!q.skeletons && !q.endermen) return diamondGear() ? "arrows and pearls enough" : "arrows enough, and no diamond chestplate and sword for endermen";
   // (endermen every night while short of pearls)
-  if (gameDay() - (getMemory().nightHunt?.day ?? -Infinity) < (q.endermen ? 1 : EVERY_DAYS)) return false;
+  const every = q.endermen ? 1 : EVERY_DAYS;
+  if (gameDay() - (getMemory().nightHunt?.day ?? -Infinity) < every) return `hunted ${gameDay() - (getMemory().nightHunt?.day ?? 0)} days ago`;
   // (a little hungry or hurt is fine: it eats and heals before it sets off)
-  if (bot.health < LEAVE_HEALTH + 2) return false;
+  if (bot.health < LEAVE_HEALTH + 2) return `hurt (health ${Math.round(bot.health)})`;
   const shield = bot.inventory.slots[45]?.name === "shield" || count("shield") > 0;
-  return shield && bot.inventory.items().some((i) => /_sword$/.test(i.name));
+  if (!shield) return "no shield";
+  return bot.inventory.items().some((i) => /_sword$/.test(i.name)) ? null : "no sword";
+}
+
+/** True when tonight is a night to hunt (see the file's header). */
+export function huntDue(): boolean {
+  return noHuntBecause() === null;
 }
 
 /** True when it can see `e` from where it stands. */

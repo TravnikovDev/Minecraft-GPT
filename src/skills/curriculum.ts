@@ -310,8 +310,10 @@ function nightTask(): TaskSpec {
     resume: () => (isNight() && autonomyOn() ? nightTask() : null),
     run: async () => {
       // Once every few nights, a hunt round home first (skills/nightHunt)
-      const { huntDue, huntTonight } = await import("./nightHunt");
-      if (huntDue()) await huntTonight();
+      const { noHuntBecause, huntTonight } = await import("./nightHunt");
+      const noHunt = noHuntBecause();
+      if (noHunt === null) await huntTonight();
+      else console.log(`Night hunt: not tonight (${noHunt}).`);
       if (isCommandCancelled()) return;
       // Its main home, the house it built (from its mine and its shelter it
       // stays down there: building/home)
