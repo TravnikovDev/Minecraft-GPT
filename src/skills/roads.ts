@@ -22,7 +22,7 @@ import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
 import { report } from "../core/narrator";
-import { isProtected } from "../core/movements";
+import { isNatural, isProtected } from "../core/movements";
 import { breakBlock, carried, goTo, knownBlock } from "../core/primitives";
 import { fail, ok, type ActionResult } from "../core/result";
 import { workingTime } from "../core/daylight";
@@ -309,6 +309,10 @@ async function groundRound(centre: P3, goOn: () => boolean, besides: Segment[] =
     // block up or down, but the lane beside it went down the drop, and
     // where the levels met was a twisting stair one block wide
     if (drops && byADrop(x, z)) return Infinity;
+    // Only over the land and its own roads: never over what's built (a road
+    // ran over a pier's bamboo floor, and those cells stayed unpaved)
+    const top = knownBlock(new Vec3(x, y, z))?.name;
+    if (!drops && top && !isNatural(top) && !ROAD_BLOCKS.has(top) && top !== STEP_SLAB && !CLEARED.test(top)) return Infinity;
     return 1 + (over.some((n) => /_leaves$/.test(n)) ? UNDER_LEAVES : 0);
   };
   return { byADrop, top, cost: costOf(true), graded: { top, cost: costOf(false) } };
@@ -583,7 +587,7 @@ async function paveCell(x: number, z: number, block: string): Promise<boolean> {
 // Over a graded road this much is kept open (its own height, and two over it to walk)
 const CLEAR_OVER = 2;
 // What's cut away for a graded road: the land and what grows on it, and its own old paving
-const CUT = (name: string): boolean => PAVED_OVER.test(name) || CLEARED.test(name) || ROAD_BLOCKS.has(name) || name === STEP_SLAB || /_leaves$/.test(name);
+const CUT = (name: string): boolean => ((isNatural(name) && !/^(vine|glow_lichen)$/.test(name)) || CLEARED.test(name) || ROAD_BLOCKS.has(name) || name === STEP_SLAB) && !/^(budding_amethyst|infested_)/.test(name);
 
 /**
  * A graded road's cell (x, z) at height `h`: what's over it cut away (the
