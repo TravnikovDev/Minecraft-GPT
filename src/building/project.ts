@@ -32,7 +32,7 @@ import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, mayDesign, type Brief, type FurnishingBrief } from "./architect";
-import { hasBeds, kindById, kindOfOld, nextKind, withoutBeds, type Kind, type Needs } from "./kinds";
+import { FIRST_HOME, hasBeds, kindById, kindOfOld, nextKind, withoutBeds, type Kind, type Needs } from "./kinds";
 import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, takeOut, toLevel, toMend, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, type Design, type Furnishing, type House } from "./design";
 import { billFor, billItem, countPieces, suppliesAfter, type RecipeOf } from "./materials";
@@ -434,7 +434,13 @@ async function pickPlace(): Promise<void> {
   const kind = nextKind(kindsBuilt(), home0 ? biomesRound(home0) : "", needsNow());
   const centre = (await centreFor(kind)) ?? home0;
   const ground = centre && liveGround(centre);
-  const side = centre && ground ? biggestPlot(Math.max(MIN_SIDE, kind.side[0]), kind.side[1], centre, SITE_RANGE, ground) : 0;
+  // (its first, small home on the smallest plot there's room for; the rest on the biggest its kind takes)
+  const least = Math.max(MIN_SIDE, kind.side[0]);
+  const smallest = (): number => {
+    for (let n = least; n <= kind.side[1]; n++) if (bestSite(n, n, centre!, SITE_RANGE, ground!)) return n;
+    return 0;
+  };
+  const side = centre && ground ? (kind.id === FIRST_HOME ? smallest() : biggestPlot(least, kind.side[1], centre, SITE_RANGE, ground)) : 0;
   const site = centre && ground && side > 0 ? bestSite(side, side, centre, SITE_RANGE, ground) : null;
   if (!site) {
     report(`My chests are full enough to build a ${kind.name}, but I found no ground for one near where it goes.`);
