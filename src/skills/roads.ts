@@ -521,7 +521,9 @@ export function roadsLeft(): number | null {
   const dim = currentDimension();
   const places = getPlaces().filter((p) => p.dimension === dim && (p.kind === "house" || p.kind === "farm" || p.kind === "bridge"));
   const far = places.some((p) => !cells.some(([x, z]) => Math.abs(x - p.x) + Math.abs(z - p.z) <= UNJOINED + Number(p.details?.["width"] ?? 0)));
-  const triedToday = Object.values(getMemory().roads?.noWay ?? {}).length > 0 && left === 0 && cells.length > 0;
+  // (an entrance found with no way today waits for tomorrow; one from days ago doesn't)
+  const today = getMemory().dayCount?.day;
+  const triedToday = Object.values(getMemory().roads?.noWay ?? {}).some((d) => d === today) && left === 0 && cells.length > 0;
   return left + (far && !triedToday ? 1 : 0);
 }
 
