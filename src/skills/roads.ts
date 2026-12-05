@@ -6,12 +6,16 @@
 // by then, so they make one network. A way is worked out on a map of the land
 // from above (readLand): a block up or down costs UP_DOWN, never more than
 // one at a step, never through water, lava, a building, a field or a tree,
-// never by a cliff. It's paved a stretch at a time as a low-priority chore:
-// the top of the ground swapped for road blocks at the same height (no
-// holes, nothing raised), deepslate bricks down the middle and cobbled
-// deepslate at the sides, made from what's in its chests, slabs where the
-// ground goes up a block, and a lamp post every POST_EVERY. What's left to
-// do is in `memory.roads`, never in where it is.
+// never by a cliff. Roads are graded (skills/roadGrade): the way and the
+// road's height at each cell are worked out together, level right across,
+// a block up or down at most from one cell to the next, the land cut down
+// or filled up to it by 2 blocks at most (cobbled deepslate under it where
+// it's built up); roads from before that get heights for the way they run
+// and are paved again. It's paved a stretch at a time, a turn a game day:
+// deepslate bricks down the middle and cobbled deepslate at the sides, made
+// from what's in its chests, slabs where it goes up a block, and a lamp
+// post every POST_EVERY. What's left to do is in `memory.roads`, never in
+// where it is.
 
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
@@ -27,11 +31,12 @@ import { groundTop } from "../core/pits";
 import { getMemory, getPlaces, updateMemory } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { shelter } from "./capabilities";
+import { gradeAlong, MAX_FILL, planRoad, roadLanes, type Land } from "./roadGrade";
 
 type XZ = { x: number; z: number };
 type P3 = { x: number; y: number; z: number };
 /** A road. `redone`: worked out with drops kept off (or done again for one), so it stays as it is. */
-export type Segment = { cells: [number, number][]; width: number; done: number; posts?: number; redo?: boolean; redone?: boolean };
+export type Segment = { cells: [number, number][]; width: number; done: number; posts?: number; redo?: boolean; redone?: boolean; heights?: number[] };
 
 // How far round its home roads go (as its bridges)
 const ROAD_RADIUS = 90;
@@ -230,7 +235,7 @@ function keptOff(): Set<string> {
 }
 
 /** The land round its home as the way is worked out over it, from the map from above and what stands on it. */
-async function groundRound(centre: P3, goOn: () => boolean, besides: Segment[] = roads()): Promise<(Ground & { byADrop: (x: number, z: number) => boolean }) | null> {
+async function groundRound(centre: P3, goOn: () => boolean, besides: Segment[] = roads()): Promise<(Ground & { byADrop: (x: number, z: number) => boolean; graded: Land }) | null> {
   const { readLand, LAND } = await import("./crossings");
   const map = await readLand(centre, ROAD_RADIUS, goOn, () => false);
   if (!map) return null;
@@ -248,7 +253,7 @@ async function groundRound(centre: P3, goOn: () => boolean, besides: Segment[] =
     for (let k = 0; k < 8; k++) {
       const at = new Vec3(x, y, z);
       const b = knownBlock(at);
-      if (!isOwnScaffold(at) && !(b && lampPart(b, knownBlock(at.offset(0, -1, 0))))) break;
+      if (!isOwnScaffold(at) && !(b && (lampPart(b, knownBlock(at.offset(0, -1, 0))) || b.name === STEP_SLAB))) break;
       y--;
     }
     return y;
@@ -279,27 +284,27 @@ async function groundRound(centre: P3, goOn: () => boolean, besides: Segment[] =
       );
     });
   };
-  return {
-    byADrop,
-    top: (x, z) => {
-      const i = idx(x, z);
-      return i < 0 || map.kind[i] !== LAND ? null : topOf(i, x, z);
-    },
-    cost: (x, z) => {
-      if (off.has(`${x},${z}`)) return Infinity;
-      if (onRoad.has(`${x},${z}`)) return ON_ROAD;
-      const y = topOf(idx(x, z), x, z);
-      // A tree's trunk, a cactus, a sapling: round it
-      const over = [1, 2].map((dy) => knownBlock(new Vec3(x, y + dy, z))?.name ?? "");
-      if (over.some((n) => TREE.test(n))) return Infinity;
-      if (byACliff(x, z, y)) return Infinity;
-      // Never along the edge of a drop of 2 or more: its centre kept to a
-      // block up or down, but the lane beside it went down the drop, and
-      // where the levels met was a twisting stair one block wide
-      if (byADrop(x, z)) return Infinity;
-      return 1 + (over.some((n) => /_leaves$/.test(n)) ? UNDER_LEAVES : 0);
-    },
+  const top = (x: number, z: number): number | null => {
+    const i = idx(x, z);
+    return i < 0 || map.kind[i] !== LAND ? null : topOf(i, x, z);
   };
+  // What a cell costs a road; `drops`: never along the edge of a drop (a road
+  // that follows the land; a graded one levels it, within its cut and fill)
+  const costOf = (drops: boolean) => (x: number, z: number): number => {
+    if (off.has(`${x},${z}`)) return Infinity;
+    if (onRoad.has(`${x},${z}`)) return ON_ROAD;
+    const y = topOf(idx(x, z), x, z);
+    // A tree's trunk, a cactus, a sapling: round it
+    const over = [1, 2].map((dy) => knownBlock(new Vec3(x, y + dy, z))?.name ?? "");
+    if (over.some((n) => TREE.test(n))) return Infinity;
+    if (byACliff(x, z, y)) return Infinity;
+    // Never along the edge of a drop of 2 or more: its centre kept to a
+    // block up or down, but the lane beside it went down the drop, and
+    // where the levels met was a twisting stair one block wide
+    if (drops && byADrop(x, z)) return Infinity;
+    return 1 + (over.some((n) => /_leaves$/.test(n)) ? UNDER_LEAVES : 0);
+  };
+  return { byADrop, top, cost: costOf(true), graded: { top, cost: costOf(false) } };
 }
 
 /**
@@ -328,15 +333,17 @@ async function planNext(goOn: () => boolean): Promise<Segment | null> {
     const rest = open.filter((e) => e !== first).sort((a, b) => Math.abs(a.at.x - first.at.x) + Math.abs(a.at.z - first.at.z) - (Math.abs(b.at.x - first.at.x) + Math.abs(b.at.z - first.at.z)));
     const to = rest[0];
     if (!to) return null;
-    const path = wayOver(ground, first.at, (p) => Math.abs(p.x - to.at.x) <= 1 && Math.abs(p.z - to.at.z) <= 1, to.at);
-    if (!path) return noWay(to, tried, gameDay());
-    return { cells: path.map((p) => [p.x, p.z]), width: first.main && to.main ? MAIN : SIDE, done: 0, redone: true };
+    const width = first.main && to.main ? MAIN : SIDE;
+    const road = planRoad(ground.graded, first.at, (p) => Math.abs(p.x - to.at.x) <= 1 && Math.abs(p.z - to.at.z) <= 1, to.at, width);
+    if (!road) return noWay(to, tried, gameDay());
+    return { cells: road.cells.map((p) => [p.x, p.z]), width, done: 0, redone: true, heights: road.heights };
   }
   const next = [...open].sort((a, b) => byNetwork(a) - byNetwork(b))[0]!;
   const nearest = [...cells].map((k) => k.split(",").map(Number) as [number, number]).sort((a, b) => Math.abs(a[0] - next.at.x) + Math.abs(a[1] - next.at.z) - (Math.abs(b[0] - next.at.x) + Math.abs(b[1] - next.at.z)))[0]!;
-  const path = wayOver(ground, next.at, (p) => cells.has(key(p)), { x: nearest[0], z: nearest[1] });
-  if (!path) return noWay(next, tried, gameDay());
-  return { cells: path.map((p) => [p.x, p.z]), width: next.main ? MAIN : SIDE, done: 0, redone: true };
+  const width = next.main ? MAIN : SIDE;
+  const road = planRoad(ground.graded, next.at, (p) => cells.has(key(p)), { x: nearest[0], z: nearest[1] }, width);
+  if (!road) return noWay(next, tried, gameDay());
+  return { cells: road.cells.map((p) => [p.x, p.z]), width, done: 0, redone: true, heights: road.heights };
 }
 
 async function noWay(e: Entrance, tried: Record<string, number>, day: number): Promise<null> {
@@ -357,7 +364,7 @@ async function markByADrop(goOn: () => boolean): Promise<void> {
   if (!ground) return;
   // (only a road from before drops were kept off: one worked out since, or
   // done again already, stays, never the same road over and over)
-  const i = all.findIndex((s, k) => k > 0 && !s.redone && s.cells.slice(ENDS, Math.min(s.done, s.cells.length - ENDS)).some(([x, z]) => ground.byADrop(x, z)));
+  const i = all.findIndex((s, k) => k > 0 && !s.redone && !s.heights && s.cells.slice(ENDS, Math.min(s.done, s.cells.length - ENDS)).some(([x, z]) => ground.byADrop(x, z)));
   if (i < 0) return;
   const at = all[i]!.cells.slice(ENDS, Math.min(all[i]!.done, all[i]!.cells.length - ENDS)).find(([x, z]) => ground.byADrop(x, z))!;
   console.log(`Roads: the road from ${all[i]!.cells[0]!.join(", ")} runs beside a drop (at ${at.join(", ")}, its ground at ${ground.top(at[0], at[1])}); doing it again.`);
@@ -558,6 +565,69 @@ async function paveCell(x: number, z: number, block: string): Promise<boolean> {
   return (await placeBlockResult(block, x, y, z)).ok;
 }
 
+// Over a graded road this much is kept open (its own height, and two over it to walk)
+const CLEAR_OVER = 2;
+// What's cut away for a graded road: the land and what grows on it, and its own old paving
+const CUT = (name: string): boolean => PAVED_OVER.test(name) || CLEARED.test(name) || ROAD_BLOCKS.has(name) || name === STEP_SLAB || /_leaves$/.test(name);
+
+/**
+ * A graded road's cell (x, z) at height `h`: what's over it cut away (the
+ * land, plants, its old paving), what's under it down to the land filled
+ * with cobbled deepslate (a stone shoulder where it's built up), and `block`
+ * at `h`. Nothing anyone built and nothing protected is ever cut: there it
+ * stops. True once `block` (or a road block) is there.
+ */
+async function paveGraded(x: number, z: number, h: number, block: string): Promise<boolean> {
+  // (its lamp posts' arms and lanterns over the road stay: the land's top is under them)
+  let top = groundTop(x, z);
+  if (top === null) return false;
+  for (let k = 0; k < 8; k++) {
+    const b = knownBlock(new Vec3(x, top, z));
+    if (!b || !lampPart(b, knownBlock(new Vec3(x, top - 1, z)))) break;
+    top--;
+  }
+  const { placeBlockResult } = await import("../actions/blockPlacing");
+  const at = (y: number): Vec3 => new Vec3(x, y, z);
+  // Cut: from the top (or what's over the road's head room) down to just over it
+  for (let y = Math.max(top, h + CLEAR_OVER); y > h; y--) {
+    const b = knownBlock(at(y));
+    if (!b || (b.boundingBox === "empty" && !CLEARED.test(b.name))) continue;
+    if (lampPart(b, knownBlock(at(y - 1)))) continue;
+    if (!CUT(b.name) || isProtected(at(y))) return false;
+    if (!(await breakBlock(at(y))).ok) return false;
+  }
+  // Fill: from the land up to under the road
+  let floor = h - 1;
+  while (floor > h - MAX_FILL - 2 && (knownBlock(at(floor))?.boundingBox ?? "block") === "empty") floor--;
+  for (let y = floor + 1; y < h; y++) {
+    const b = knownBlock(at(y));
+    if (b && CLEARED.test(b.name)) await breakBlock(at(y));
+    if (carried(EDGE) === 0 || !(await placeBlockResult(EDGE, x, y, z)).ok) return false;
+  }
+  // The road's own block at its height
+  const now = knownBlock(at(h));
+  if (now && ROAD_BLOCKS.has(now.name)) return true;
+  if (now && now.boundingBox !== "empty") {
+    if (!CUT(now.name) || isProtected(at(h))) return false;
+    if (!(await breakBlock(at(h))).ok) return false;
+  } else if (now && CLEARED.test(now.name)) await breakBlock(at(h));
+  if (carried(block) === 0) return false;
+  return (await placeBlockResult(block, x, h, z)).ok;
+}
+
+/** How much cobbled deepslate filling a graded stretch takes (its cells from `from` to `to`), by the land from above. */
+function fillFor(seg: Segment, from: number, to: number): number {
+  const cells = seg.cells.map(([x, z]) => ({ x, z }));
+  let n = 0;
+  for (let i = from; i < to; i++) {
+    for (const c of roadLanes(cells, i, seg.width)) {
+      const g = groundTop(c.x, c.z);
+      if (g !== null) n += Math.max(0, seg.heights![i]! - g - 1);
+    }
+  }
+  return n;
+}
+
 /** Where the lamp post at centre cell `i` of a road stands (one every POST_EVERY, on one side and then the other), and the road's edge its arm is over; null for none there. Pure. */
 export function postAt(cells: [number, number][], i: number, width: number): { post: XZ; edge: XZ } | null {
   if (i <= 0 || i % POST_EVERY !== 0 || i >= cells.length) return null;
@@ -600,6 +670,7 @@ async function paveStretch(i: number, goOn: () => boolean): Promise<number> {
   const all = roads();
   const seg = all[i]!;
   const end = Math.min(seg.cells.length, seg.done + STRETCH);
+  if (seg.heights) return paveGradedStretch(i, end, goOn);
   if (!(await stockUp(end - seg.done, seg.width))) return 0;
   let done = seg.done;
   for (; done < end && goOn(); done++) {
@@ -629,6 +700,62 @@ async function paveStretch(i: number, goOn: () => boolean): Promise<number> {
   return done - seg.done;
 }
 
+/** Paves a graded road's next stretch, up to centre cell `end`: each of its cells at its height, level across. */
+async function paveGradedStretch(i: number, end: number, goOn: () => boolean): Promise<number> {
+  const seg = roads()[i]!;
+  const heights = seg.heights!;
+  const cells = seg.cells.map(([x, z]) => ({ x, z }));
+  const { fromMyChests } = await import("./tripGear");
+  if (!(await stockUp(end - seg.done, seg.width))) return 0;
+  const fill = fillFor(seg, seg.done, end);
+  if (fill > 0 && carried(EDGE) < fill + (end - seg.done) * seg.width) await fromMyChests(EDGE, fill + (end - seg.done) * seg.width - carried(EDGE));
+  const { placeBlockResult } = await import("../actions/blockPlacing");
+  let done = seg.done;
+  for (; done < end && goOn(); done++) {
+    const [x, z] = seg.cells[done]!;
+    const h = heights[done]!;
+    if (bot.entity.position.distanceTo(new Vec3(x, h, z)) > 4) {
+      const there = await goTo(new pf.goals.GoalNear(x, h + 1, z, 2));
+      if (!there.ok && bot.entity.position.distanceTo(new Vec3(x, h, z)) > 5) break;
+    }
+    for (const c of roadLanes(cells, done, seg.width)) await paveGraded(c.x, c.z, h, c.x === x && c.z === z ? MIDDLE : EDGE);
+    // A block up to the next: a slab on this one, right across it, so it's walked up smoothly
+    if (heights[done + 1] === h + 1) {
+      for (const c of roadLanes(cells, done, seg.width)) {
+        const over = knownBlock(new Vec3(c.x, h + 1, c.z));
+        if (over?.boundingBox === "empty") await placeBlockResult(STEP_SLAB, c.x, h + 1, c.z);
+      }
+    }
+    const lamp = postAt(seg.cells, done, seg.width);
+    if (lamp) await lampPost(lamp.post, lamp.edge);
+    if (isCommandCancelled()) break;
+  }
+  const now = roads();
+  if (now[i]) now[i] = { ...now[i]!, done };
+  await saveRoads(now);
+  return done - seg.done;
+}
+
+/**
+ * Its roads from before they were graded get their heights (the way they
+ * run stays) and are paved again to them: level across, a block up or down
+ * at most along. Once.
+ */
+async function gradeOldRoads(goOn: () => boolean): Promise<void> {
+  const all = roads();
+  if (!all.some((s) => !s.heights)) return;
+  const home = shelter();
+  const ground = home ? await groundRound({ x: home.x, y: home.y, z: home.z }, goOn) : null;
+  if (!ground || !goOn()) return;
+  const graded = all.map((s): Segment => {
+    if (s.heights) return s;
+    const heights = gradeAlong(s.cells.map(([x, z]) => ({ x, z })), s.width, ground.top);
+    return { ...s, heights, done: 0, redone: true, redo: undefined };
+  });
+  await saveRoads(graded);
+  report(`I'm levelling my roads: ${all.filter((s) => !s.heights).length} of them get a height of their own, level right across, and are paved again.`);
+}
+
 /**
  * The chore: a way worked out for the next entrance where there's none to
  * pave, else the next stretch paved.
@@ -643,6 +770,8 @@ export async function buildRoads(): Promise<ActionResult<{ did: number } | void>
   // A road that runs where roads don't go now (beside a drop) is done again
   // (whatever old paving still waits to be taken up: with that held up for
   // want of dirt, it went on paving the very road it should have done again)
+  // Its roads from before they were graded: levelled first
+  await gradeOldRoads(goOn);
   if (!roads().some((s) => s.redo)) await markByADrop(goOn);
   // A road marked to be done again: its new way first, then the old taken up
   const again = roads().findIndex((s) => s.redo);
