@@ -51,6 +51,8 @@ const CRYSTAL = /^(amethyst_cluster|(small|medium|large)_amethyst_bud)$/;
 const AIR = /^(cave_)?air$/;
 const LIQUID = /^(water|lava|bubble_column)$/;
 const FALLS = /^(gravel|sand|red_sand|suspicious_gravel|suspicious_sand)$/;
+// A spike of dripstone: nothing to stand on, and in the way where it lands
+const SPIKE = "pointed_dripstone";
 const isOpen = (name: string): boolean => AIR.test(name) || /torch$/.test(name) || CRYSTAL.test(name);
 
 // A geode is all this near to any block of it, and has this much amethyst
@@ -265,9 +267,10 @@ export function darkFloor(inside: Set<string>, nameAt: NameAt): Vec3[] {
 
 /**
  * The straight way into it: from a cell of its own tunnels (`from`), `length`
- * blocks along `way`, to where it comes out inside (`to`).
+ * blocks along `way`, to where it comes out inside (`to`). `spikes`: dripstone
+ * where it lands, the lowest first, broken before it steps in.
  */
-export type WayIn = { from: Vec3; way: Vec3; length: number; to: Vec3 };
+export type WayIn = { from: Vec3; way: Vec3; length: number; to: Vec3; spikes: Vec3[] };
 
 /** The cells of the way in, two high, from its tunnel on. */
 export const wayCells = (w: WayIn): Vec3[] => Array.from({ length: w.length }, (_, i) => w.from.plus(w.way.scaled(i + 1))).flatMap((c) => [c.offset(0, 1, 0), c]);
@@ -282,7 +285,8 @@ export function wayInto(g: Geode, own: Set<string>, tunnels: Set<string>, nameAt
   const { inside } = g;
   if (!inside) return null;
   const name = (p: Vec3): string => nameAt(p) ?? "";
-  const solid = (p: Vec3): boolean => nameAt(p) !== null && !isOpen(name(p)) && !LIQUID.test(name(p));
+  // (a floor: never a spike of dripstone, which no walk stands on)
+  const solid = (p: Vec3): boolean => nameAt(p) !== null && !isOpen(name(p)) && !LIQUID.test(name(p)) && name(p) !== SPIKE;
   // Both cells of a column of the way: dug or open already, over solid floor
   const passes = (c: Vec3): boolean =>
     solid(c.offset(0, -1, 0)) && !own.has(c.offset(0, -1, 0).toString()) && !FALLS.test(name(c.offset(0, 2, 0))) &&
@@ -294,10 +298,13 @@ export function wayInto(g: Geode, own: Set<string>, tunnels: Set<string>, nameAt
       if (!passes(from.plus(way.scaled(length)))) return null;
       const out = from.plus(way.scaled(length + 1));
       if (!standsIn(out)) continue;
+      // Down to the floor where it comes out; spikes of dripstone under it come out first
+      const spikes: Vec3[] = [];
       for (let drop = 0; drop <= DROP_IN; drop++) {
         const to = out.offset(0, -drop, 0);
-        if (!standsIn(to)) return null;
-        if (solid(to.offset(0, -1, 0))) return { from, way, length, to };
+        if (name(to) === SPIKE) spikes.unshift(to);
+        else if (!standsIn(to)) return null;
+        if (solid(to.offset(0, -1, 0))) return { from, way, length, to, spikes };
       }
       return null;
     }
@@ -447,7 +454,7 @@ async function visit(geode: Known, g: Geode, inside: Set<string>, way: WayIn, ow
   let all: boolean | null = null;
   let lit = false;
   if (await openWay(way, cells)) {
-    for (const c of cells) inside.add(c.toString());
+    for (const c of [...cells, ...way.spikes]) inside.add(c.toString());
     // A cave joined to it: closed off first, or nothing is taken
     const shut = g.neck.length === 0 || (await closeNeck(g, inside, way, own));
     if (shut) all = await take(g, inside, own, way);
@@ -504,6 +511,11 @@ async function openWay(way: WayIn, cells: Vec3[]): Promise<boolean> {
       if (!(await goTo(new pf.goals.GoalBlock(near.x, way.from.y, near.z), { timeoutMs: WALK_MS })).ok) return false;
     }
     if (!(await breakBlockAtResult(c.x, c.y, c.z)).ok) return false;
+  }
+  // (the lowest first: what stands on it comes down with it)
+  for (const c of way.spikes) {
+    if (isCommandCancelled()) return false;
+    if (nameHere(c) === SPIKE && !(await breakBlockAtResult(c.x, c.y, c.z)).ok) return false;
   }
   return (await diggingOnly(() => false, () => goTo(new pf.goals.GoalBlock(way.to.x, way.to.y, way.to.z), { timeoutMs: WALK_MS }))).ok;
 }
