@@ -319,6 +319,16 @@ function nearestArcher(): Entity | null {
   return getPriorityTargets(ARCHER_RANGE).find((e) => isAlive(e) && ARCHERS.has(e.name ?? "") && canGetAt(e)) ?? null;
 }
 
+/**
+ * The archer it goes at though it's hurt (chargeArcher), any of those that
+ * can see it: asked the same way when it starts to run and while it runs.
+ * Backing off from one mob and charging another by turns, twice a second, it
+ * stood where it was, never swung, and was shot.
+ */
+function archerToCharge(): Entity | null {
+  return getPriorityTargets(ARCHER_RANGE).find((e) => isAlive(e) && ARCHERS.has(e.name ?? "") && canGetAt(e) && chargeArcher(e)) ?? null;
+}
+
 /** The hostile mobs within `range` (ignored ones too: they still hurt), nearest first. */
 function threatsWithin(range: number): Entity[] {
   // Running from a flyer is no use: it follows; going on (inside) is
@@ -379,10 +389,10 @@ function tick(): void {
     // (withered, it doesn't go back at it however well it is)
     if (!threat || (bot.health >= SAFE_HEALTH && !witheredNow())) return stopRetreat(threat ? "healed, fighting again if needed" : "got away");
     // An archer close by: at it, not away from it
-    const archer = nearestArcher();
-    if (chargeArcher(archer)) {
-      stopRetreat(`charging the ${archer!.name}`);
-      engage(archer!);
+    const archer = archerToCharge();
+    if (archer) {
+      stopRetreat(`charging the ${archer.name}`);
+      engage(archer);
       return;
     }
     if (Date.now() - fleeStartedAt > MAX_FLEE_MS) return stopRetreat("can't get away, standing my ground");
@@ -409,11 +419,13 @@ function tick(): void {
     if (threat && distanceTo(threat) > CORNERED_RANGE) {
       // Hurt, but an archer close by is charged: its arrows hit a back too
       // (and the fight below goes on); anything else, it backs off from
-      if (!chargeArcher(threat)) {
+      // (the one it would turn on the moment it ran, not only the nearest mob)
+      const charged = chargeArcher(threat) ? threat : archerToCharge();
+      if (!charged) {
         retreat(threat);
         return;
       }
-      if (target?.id !== threat.id) engage(threat);
+      if (target?.id !== charged.id) engage(charged);
     }
   }
 
