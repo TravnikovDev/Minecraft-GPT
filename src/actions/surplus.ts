@@ -85,6 +85,36 @@ export async function throwAway(what: Wanted[], { toward, from }: { toward?: Vec
   return thrown;
 }
 
+// Snowballs to a snow block (its own grid makes them, no table)
+const BALLS_A_BLOCK = 4;
+
+/**
+ * Packs the snowballs it carries into snow blocks, as many as its limit for
+ * them still takes: a sixteenth of the room in its bag and its chests (a
+ * shovel through snow gives a stack of 16 in no time). A craft needs a slot
+ * for what it makes: with none free, its smallest lot of snowballs goes
+ * first. How many blocks it made.
+ */
+export async function packSnow(): Promise<number> {
+  const stacks = (name: string): Item[] => bot.inventory.items().filter((i) => i.name === name);
+  const carried = (name: string): number => stacks(name).reduce((n, i) => n + i.count, 0);
+  const room = (KEEP.others["snow_block"] ?? 0) - carried("snow_block") - storedPlain("snow_block");
+  const blocks = Math.min(Math.floor(carried("snowball") / BALLS_A_BLOCK), room);
+  if (blocks <= 0 || isCommandCancelled()) return 0;
+  const most = bot.registry.itemsByName["snow_block"]?.stackSize ?? 64;
+  if (bot.inventory.emptySlotCount() === 0 && !stacks("snow_block").some((i) => i.count < most)) {
+    const least = stacks("snowball").sort((a, b) => a.count - b.count)[0]!;
+    await throwAway([{ name: "snowball", count: least.count }]);
+    if (bot.inventory.emptySlotCount() === 0) return 0;
+  }
+  const before = carried("snow_block");
+  const { craftNow } = await import("./craftPlanner");
+  await craftNow("snow_block", Math.min(blocks, Math.floor(carried("snowball") / BALLS_A_BLOCK)));
+  const made = carried("snow_block") - before;
+  if (made > 0) console.log(`Snow: packed ${made * BALLS_A_BLOCK} snowballs into ${made} snow block${made === 1 ? "" : "s"}.`);
+  return made;
+}
+
 // Blocks to get about with: some always stay
 const TO_WALK_WITH = /^(cobblestone|cobbled_deepslate|dirt)$/;
 
