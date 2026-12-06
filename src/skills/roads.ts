@@ -923,7 +923,11 @@ async function stockPaths(seg: Segment, from: number, to: number, wood: string, 
   if (slabs > 0 && carried(`${wood}_slab`) < slabs) await acquire(`${wood}_slab`, slabs - carried(`${wood}_slab`), liveWorld);
   if (posts > 0) {
     if (carried(`${wood}_fence`) < 2 * posts) await acquire(`${wood}_fence`, 2 * posts - carried(`${wood}_fence`), liveWorld);
-    if (carried("lantern") < posts) await acquire("lantern", posts - carried("lantern"), liveWorld);
+    // Lanterns only from the iron it has, on it or in its chests: never a
+    // trip down its mine for one (with none, the stretch is paved without
+    // its post)
+    const owned = { ...liveWorld, sources: liveWorld.sources.filter((s) => s.name === "taking from my chests") };
+    if (carried("lantern") < posts) await acquire("lantern", posts - carried("lantern"), owned);
   }
   return hasShovel() || carried(SOIL) > 0;
 }
