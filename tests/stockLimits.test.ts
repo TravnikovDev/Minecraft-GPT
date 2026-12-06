@@ -11,10 +11,11 @@ const { clutterToDrop } = await import(`${ROOT}/src/actions/pickup.ts`);
 // Building material, and things worth having: never thrown away for being too much
 const KEPT = ["cobblestone", "cobbled_deepslate", "stone", "deepslate", "smooth_stone", "sand", "oak_log", "oak_planks", "coal", "raw_copper", "copper_ingot", "lapis_lazuli", "bread", "wheat", "carrot", "beetroot_seeds", "flint", "bone", "wither_rose"];
 
-test("the limits: 128 seeds, 256 dirt, smooth basalt and each kind of stone it digs through, 64 gravel and saplings, 32 of each flower; nothing else has one, amethyst and calcite neither", () => {
+test("the limits: 128 seeds, 512 dirt, 256 smooth basalt and each kind of stone it digs through, 64 gravel and saplings, 32 of each flower; nothing else has one, amethyst and calcite neither", () => {
   expect(stockLimit("wheat_seeds")).toBe(128);
   for (const n of ["poppy", "peony"]) expect(stockLimit(n)).toBe(32);
-  for (const n of ["andesite", "diorite", "granite", "tuff", "dirt"]) expect(stockLimit(n)).toBe(256);
+  for (const n of ["andesite", "diorite", "granite", "tuff"]) expect(stockLimit(n)).toBe(256);
+  expect(stockLimit("dirt")).toBe(512);
   expect(stockLimit("gravel")).toBe(64);
   for (const n of ["oak_sapling", "dark_oak_sapling", "mangrove_propagule"]) expect(stockLimit(n)).toBe(64);
   expect(["amethyst_block", "calcite", "smooth_basalt"].map(stockLimit)).toEqual([null, null, 256]);
@@ -28,7 +29,7 @@ test("of what it carries, only what its chests have no room for under the limit 
   expect(carriedSurplus("tuff", 50, 228)).toBe(22);
   expect(carriedSurplus("tuff", 50, 400)).toBe(50);
   // Its bag counts too
-  expect(carriedSurplus("dirt", 80, 200)).toBe(24);
+  expect(carriedSurplus("dirt", 80, 456)).toBe(24);
   expect(carriedSurplus("wheat_seeds", 64, 100)).toBe(36);
   expect(carriedSurplus("oak_sapling", 10, 64)).toBe(10);
   // The tools it carries for its work stay on it, however many are stored
