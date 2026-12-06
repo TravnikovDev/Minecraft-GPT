@@ -2,9 +2,12 @@
 // Geodes its mine meets, for its houses' blocks: all the amethyst and calcite
 // it can get (it keeps as much as there is, core/stockLimits).
 // - It knows of one once a tunnel of its own lays its shell or its amethyst
-//   bare. It only goes in while it mines on that floor, never on a trip of its own.
+//   bare. It only goes in on a trip down its mine (at its start, and while it
+//   mines on that floor), never on a trip of its own.
 // - Only into one that's closed and dry all round: no cave, water or lava
-//   joined to its inside. Any other is left alone (its mine closes off caves).
+//   joined to its inside. One a cave joins by a narrow neck is closed there
+//   first, from inside (`neckOf`, `closeNeck`); any other is left alone (its
+//   mine closes off caves).
 // - By the shortest straight way from one of its own tunnels. That stays open
 //   (`door`) as long as the geode is closed and dry, with no dark floor in
 //   there for mobs to appear on: it puts up what torches that takes. Its
@@ -57,6 +60,13 @@ const MOST_PARTS = 8_000;
 // More open space joined to its inside than this, and it's open to caves (the
 // biggest have about 1,000, and what it takes makes that more)
 const MOST_OPEN = 2_500;
+// A cave joined to it is closed off at a neck: this many open cells at most,
+// all the same number of steps out from its amethyst, this many steps at most
+const NECK_CELLS = 16;
+const NECK_STEPS = 12;
+// What a neck is closed with, and how many more of that it has on it than the neck takes
+const PLUGS = ["cobblestone", "cobbled_deepslate", "dirt"];
+const SPARE_PLUGS = 4;
 // A torch's light gets this many steps on (14, and mobs need 0: one to spare),
 // and it puts up this many more at most in one go
 const LIT_STEPS = 12;
@@ -92,8 +102,12 @@ const at = (p: Pos): Vec3 => new Vec3(p.x, p.y, p.z);
 
 // --- What it is (pure) ----------------------------------------------------------------
 
-/** A geode: its blocks, the middle of its amethyst, and its open inside (cells as Vec3 strings), or null when that isn't closed and dry. */
-export type Geode = { blocks: Vec3[]; middle: Vec3; inside: Set<string> | null };
+/**
+ * A geode: its blocks, the middle of its amethyst, and its open inside (cells
+ * as Vec3 strings), or null when that isn't closed and dry. `neck`: the open
+ * cells to close first, where a cave joins it (none: closed as it is).
+ */
+export type Geode = { blocks: Vec3[]; middle: Vec3; inside: Set<string> | null; neck: Vec3[] };
 
 /**
  * The geode a block of it (`seed`) belongs to, or null when it's none. `own`:
@@ -118,8 +132,14 @@ export async function geodeAt(seed: Pos, own: Set<string>, nameAt: NameAt, turn:
   const amethyst = blocks.filter((p) => /amethyst/.test(nameAt(p) ?? ""));
   if (amethyst.length < LEAST_AMETHYST) return null;
   const mean = (of: (p: Vec3) => number): number => Math.round(amethyst.reduce((n, p) => n + of(p), 0) / amethyst.length);
-  return { blocks, middle: new Vec3(mean((p) => p.x), mean((p) => p.y), mean((p) => p.z)), inside: closedInside(amethyst.flatMap(beside), own, nameAt) };
+  const from = amethyst.flatMap(beside);
+  const closed = closedInside(from, own, nameAt);
+  const necked = closed ? null : neckOf(from, own, nameAt);
+  return { blocks, middle: new Vec3(mean((p) => p.x), mean((p) => p.y), mean((p) => p.z)), inside: closed ?? necked?.inside ?? null, neck: necked?.neck ?? [] };
 }
+
+/** The open space next to a geode's amethyst: what a walk through it starts from. */
+const byAmethyst = (g: Geode, nameAt: NameAt): Vec3[] => g.blocks.filter((p) => /amethyst/.test(nameAt(p) ?? "")).flatMap(beside);
 
 /** All the open space joined to these places; null when it isn't closed and dry. */
 function closedInside(from: Vec3[], own: Set<string>, nameAt: NameAt): Set<string> | null {
@@ -156,6 +176,64 @@ export function openSpace(from: Vec3[], own: Set<string>, nameAt: NameAt): { cel
     if (!beside(p).every(look)) break;
   }
   return { cells, end };
+}
+
+/**
+ * Where open space that isn't closed can be closed off: its neck, the fewest
+ * open cells that are all the same number of steps out from these places
+ * (every way out goes through them), and what's this side of it (`inside`).
+ * Null with no neck narrow and near enough, or with water, lava or land
+ * that's not loaded by it this side. Pure over `nameAt`.
+ */
+export function neckOf(from: Vec3[], own: Set<string>, nameAt: NameAt): { inside: Set<string>; neck: Vec3[] } | null {
+  const seen = new Set<string>();
+  // The open cells among these not seen yet; null when one is a liquid or not loaded
+  const opens = (cells: Vec3[]): Vec3[] | null => {
+    const out: Vec3[] = [];
+    for (const p of cells) {
+      const k = p.toString();
+      if (seen.has(k) || own.has(k)) continue;
+      seen.add(k);
+      const name = nameAt(p);
+      if (name === null || LIQUID.test(name)) return null;
+      if (isOpen(name)) out.push(p);
+    }
+    return out;
+  };
+  let layer = opens(from);
+  if (!layer || layer.length === 0) return null;
+  const layers: Vec3[][] = [layer];
+  let best: number | null = null;
+  // (one step past each neck is looked at too: nothing wet by the neck itself)
+  for (let step = 1; step <= NECK_STEPS + 1; step++) {
+    layer = opens(layer.flatMap(beside));
+    if (!layer || layer.length === 0) break;
+    layers.push(layer);
+    const neck = layers[step - 1]!;
+    if (step >= 2 && neck.length <= NECK_CELLS && (best === null || neck.length < layers[best]!.length)) best = step - 1;
+  }
+  if (best === null) return null;
+  const inside = new Set(layers.slice(0, best).flat().map(String));
+  if (inside.size > MOST_OPEN) return null;
+  // A neck cell out in the open behind a hole of one cell: the hole is closed
+  // instead, where there's more to put a block against
+  const first = new Set(layers[0]!.map(String));
+  const solidSides = (p: Vec3): number => beside(p).filter((q) => !own.has(q.toString()) && !isOpen(nameAt(q) ?? "air")).length;
+  const leadsOn = (p: Vec3): Vec3[] => beside(p).filter((q) => !inside.has(q.toString()) && !own.has(q.toString()) && isOpen(nameAt(q) ?? ""));
+  let neck = layers[best]!;
+  for (let moved = true; moved; ) {
+    moved = false;
+    for (const cell of neck) {
+      const back = beside(cell).filter((q) => inside.has(q.toString()));
+      const hole = back[0];
+      if (back.length !== 1 || !hole || first.has(hole.toString()) || solidSides(hole) <= solidSides(cell) || leadsOn(hole).length !== 1) continue;
+      neck = neck.map((c) => (c === cell ? hole : c));
+      inside.delete(hole.toString());
+      moved = true;
+      break;
+    }
+  }
+  return { inside, neck };
 }
 
 const cellOf = (k: string): Vec3 => new Vec3(...(k.match(/-?\d+/g)!.map(Number) as [number, number, number]));
@@ -301,10 +379,14 @@ export async function visitGeode(level: number): Promise<ActionResult | null> {
   return geode ? goInto(geode, () => true) : null;
 }
 
-/** The geodes it closed off itself (by their way in, or a tunnel that met one) opened again, to stay open. */
+/**
+ * At the start of a trip down its mine: into each geode it hasn't got
+ * everything from yet, whichever floor it's by, and the ones it closed off
+ * itself (by their way in, or a tunnel that met one) opened again, to stay open.
+ */
 export async function openGeodes(): Promise<ActionResult> {
-  for (const geode of known().filter((k) => !k.door && k.off !== gameDay())) {
-    const went = await goInto(geode, (cells, plugs) => cells.every((c) => isOpen(nameHere(c) ?? "") || plugs.has(c.toString())));
+  for (const geode of known().filter((k) => (!k.door || !k.done) && k.off !== gameDay())) {
+    const went = await goInto(geode, (cells, plugs) => !geode.done || cells.every((c) => isOpen(nameHere(c) ?? "") || plugs.has(c.toString())));
     if (went && !went.ok) return went;
     if (isCommandCancelled()) return fail("aborted", "stopped");
   }
@@ -339,6 +421,11 @@ async function goInto(geode: Known, may: (cells: Vec3[], plugs: Set<string>) => 
     await note(geode, { off: gameDay() });
     return null;
   }
+  if (g.neck.length > 0 && PLUGS.reduce((n, name) => n + carried(name), 0) < g.neck.length + SPARE_PLUGS) {
+    console.log(`Geode at ${g.middle}: a cave joins it by ${g.neck.length} blocks, and I have too few blocks on me to close that off; leaving it alone today.`);
+    await note(geode, { off: gameDay() });
+    return null;
+  }
   const what = TAKES.map((t) => t.replace("_block", "")).join(" and ");
   report(!geode.done ? `Into the geode by my ${floorName(geode.level)} for ${what}, for my houses.` : `Opening up the geode by my ${floorName(geode.level)}.`);
   setClosedOff(true);
@@ -361,11 +448,13 @@ async function visit(geode: Known, g: Geode, inside: Set<string>, way: WayIn, ow
   let lit = false;
   if (await openWay(way, cells)) {
     for (const c of cells) inside.add(c.toString());
-    all = await take(g, inside, own, way);
+    // A cave joined to it: closed off first, or nothing is taken
+    const shut = g.neck.length === 0 || (await closeNeck(g, inside, way, own));
+    if (shut) all = await take(g, inside, own, way);
     if (!isCommandCancelled()) {
       await takeDownScaffolding(false);
       await inThere(inside, way, () => pickupNearbyItems(bot, 6));
-      lit = await lightUp(inside, way);
+      lit = shut && (await lightUp(inside, way));
     }
   } else if (!isCommandCancelled()) await note(geode, { off: gameDay() });
   if (isCommandCancelled()) return fail("aborted", "stopped");
@@ -417,6 +506,37 @@ async function openWay(way: WayIn, cells: Vec3[]): Promise<boolean> {
     if (!(await breakBlockAtResult(c.x, c.y, c.z)).ok) return false;
   }
   return (await diggingOnly(() => false, () => goTo(new pf.goals.GoalBlock(way.to.x, way.to.y, way.to.z), { timeoutMs: WALK_MS }))).ok;
+}
+
+/**
+ * The cave joined to it closed off at its neck, from inside: a block in each
+ * of the neck's open cells, the nearest first. True when its inside is closed
+ * and dry after.
+ */
+async function closeNeck(g: Geode, inside: Set<string>, way: WayIn, own: Set<string>): Promise<boolean> {
+  const open = (): Vec3[] => g.neck.filter((c) => isOpen(nameHere(c) ?? ""));
+  const far = (p: Vec3): number => p.distanceTo(bot.entity.position);
+  for (let go = 0; go < CLOSE_TRIES && open().length > 0; go++) {
+    for (const c of open().sort((a, b) => far(a) - far(b))) {
+      if (isCommandCancelled()) return false;
+      await inThere(inside, way, async () => {
+        if (!withinReach(c)) await goTo(new pf.goals.GoalNear(c.x, c.y, c.z, 3), { timeoutMs: WALK_MS });
+        // (a torch there is no hole to fill: it comes out first)
+        if (/torch$/.test(nameHere(c) ?? "")) await breakBlockAtResult(c.x, c.y, c.z);
+        // (what it's put against goes on the cave's side: its inside and its tunnels stay clear)
+        await ensureBlock(c, (p) => inside.has(p.toString()) || own.has(p.toString()), PLUGS);
+      });
+    }
+  }
+  if (isCommandCancelled()) return false;
+  const now = openSpace(byAmethyst(g, nameHere), own, nameHere);
+  if (now.end !== "closed") {
+    console.log(`Geode at ${g.middle}: ${open().length} of the ${g.neck.length} blocks where a cave joins it are still open.`);
+    return false;
+  }
+  for (const k of now.cells) inside.add(k);
+  console.log(`Geode at ${g.middle}: closed off the cave joined to it, ${g.neck.length} blocks.`);
+  return true;
 }
 
 /** Torches put up till no floor in there is dark. True when none is. */
