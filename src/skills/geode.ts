@@ -26,6 +26,7 @@ import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
 import { diggingOnly, isNatural, placingOnly, protectedBy, setStepRule } from "../core/movements";
 import { chatter, report } from "../core/narrator";
+import { pathing } from "../core/plugins";
 import { goTo, withinReach } from "../core/primitives";
 import { fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { breakBlockAtResult } from "../actions/blockBreaking";
@@ -489,11 +490,11 @@ async function visit(geode: Known, g: Geode, inside: Set<string>, way: WayIn, ow
  * is known at once. With its way in open, a search would go on through its
  * whole mine.
  */
-async function inThere<T>(inside: Set<string>, way: WayIn, fn: () => Promise<T>): Promise<T> {
+async function inThere<T>(inside: Set<string>, way: WayIn, fn: () => Promise<T>, top = way.from.y + CLIMB): Promise<T> {
   const open = (p: Pos): boolean => inside.has(at(p).toString());
   setStepRule("geode", (b) => open(b.position));
   try {
-    return await diggingOnly(() => false, () => placingOnly((p) => p.y <= way.from.y + CLIMB && open(p), fn));
+    return await diggingOnly(() => false, () => placingOnly((p) => p.y <= top && open(p), fn));
   } finally {
     setStepRule("geode", null);
   }
@@ -531,13 +532,16 @@ async function closeNeck(g: Geode, inside: Set<string>, way: WayIn, own: Set<str
   for (let go = 0; go < CLOSE_TRIES && open().length > 0; go++) {
     for (const c of open().sort((a, b) => far(a) - far(b))) {
       if (isCommandCancelled()) return false;
-      await inThere(inside, way, async () => {
-        if (!withinReach(c)) await goTo(new pf.goals.GoalNear(c.x, c.y, c.z, 3), { timeoutMs: WALK_MS });
-        // (a torch there is no hole to fill: it comes out first)
-        if (/torch$/.test(nameHere(c) ?? "")) await breakBlockAtResult(c.x, c.y, c.z);
-        // (what it's put against goes on the cave's side: its inside and its tunnels stay clear)
-        await ensureBlock(c, (p) => inside.has(p.toString()) || own.has(p.toString()), PLUGS);
-      });
+      // One up in its roof: it builds straight up under it, as high as leaves it room to stand
+      const fill = (): Promise<void> =>
+        inThere(inside, way, async () => {
+          if (!withinReach(c)) await goTo(new pf.goals.GoalNear(c.x, c.y, c.z, 3), { timeoutMs: WALK_MS });
+          // (a torch there is no hole to fill: it comes out first)
+          if (/torch$/.test(nameHere(c) ?? "")) await breakBlockAtResult(c.x, c.y, c.z);
+          // (what it's put against goes on the cave's side: its inside and its tunnels stay clear)
+          await ensureBlock(c, (p) => inside.has(p.toString()) || own.has(p.toString()), PLUGS);
+        }, Math.max(way.from.y + CLIMB, c.y - 3));
+      await pathing.withRules({ allow1by1towers: true }, fill);
     }
   }
   if (isCommandCancelled()) return false;
