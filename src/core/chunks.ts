@@ -17,7 +17,7 @@ export const breathe = (): Promise<void> => new Promise((go) => setImmediate(go)
 
 /** A chunk, if it's loaded. */
 export const columnAt = (cx: number, cz: number): Column | null =>
-  (bot.world as unknown as { getColumn: (x: number, z: number) => Column | null | undefined }).getColumn(cx, cz) ?? null;
+  (bot.world as unknown as { getColumn?: (x: number, z: number) => Column | null | undefined } | undefined)?.getColumn?.(cx, cz) ?? null;
 
 // Its chests and what else it needs at once are this near (chunks each way)
 const ROUND_IT = 2;

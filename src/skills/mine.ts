@@ -2299,8 +2299,8 @@ async function minePocketsLeft(dug = new Set<string>()): Promise<number> {
   const holes: Vec3[] = [];
   for (const o of ores) {
     if (isCommandCancelled() || hurtInTheMine() || bagNearlyFull()) break;
-    // (what's behind the first blocks may hold water or lava back)
-    if (!/_ore$/.test(nameAt(o) ?? "") || holdsBackLiquid(o)) continue;
+    // (what's behind the first blocks may hold water or lava back; sculk that would hear it mined)
+    if (!/_ore$/.test(nameAt(o) ?? "") || holdsBackLiquid(o) || sculkListenerNear(o)) continue;
     if (!withinReach(o)) {
       if (noWay.filter((p) => p.distanceTo(o) <= SAME_PATCH).length >= NO_WAY_WALKS) {
         outOfReachOre.add(o.toString());
@@ -2888,7 +2888,7 @@ async function mineOreAround(cells: Vec3[], own: Set<string>): Promise<number> {
   for (const o of ores) {
     if (isCommandCancelled() || hurtInTheMine()) break;
     const name = nameAt(o) ?? "";
-    if (!/_ore$/.test(name) || oreCapped(name) || holdsBackLiquid(o)) continue;
+    if (!/_ore$/.test(name) || oreCapped(name) || holdsBackLiquid(o) || sculkListenerNear(o)) continue;
     if (!pickaxe || !catalog().canHarvest(name, pickaxe)) {
       left.add(name.replace(/^deepslate_/, "").replace(/_ore$/, ""));
       continue;

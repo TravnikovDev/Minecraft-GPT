@@ -14,6 +14,7 @@ import { ActionError, expectOk, wasStopped, type ActionResult } from "../core/re
 import { canSee, openFaces, type SightWorld } from "./sight";
 import { isCommandCancelled, reportProgress } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
+import { sculkListenerNear } from "../core/sculk";
 import { diggingWalks, inOwnPassage, isNatural, isProtected, liquidBehind, protectedBy, wallsMine } from "../core/movements";
 import { recordSighting } from "./perception";
 import { tunnelTo } from "./digging";
@@ -168,7 +169,8 @@ export async function collectBlock(
     // shelter's (a hole there and the shelter isn't whole: a repair, review)
     // (and never a block with water or lava behind it: that's refused every
     // time, game test: the same coal tried again and again)
-    let blocks = world.getNearestBlocks(blockTypes, range).filter((b) => !badTargets.has(b.position.toString()) && options.only?.(b.position) !== false && !tooFar(b.position) && !mineWall(b) && !liquidBehind(b.position, (x, y, z) => bot.blockAt(new Vec3(x, y, z))?.name ?? null) && !forbiddenAt(b.position) && (!isProtected(b.position) || (c.isOre(b.name) && protectedBy(b.position) === "mine")));
+    // (and nothing a sculk sensor or shrieker would hear it break)
+    let blocks = world.getNearestBlocks(blockTypes, range).filter((b) => !badTargets.has(b.position.toString()) && options.only?.(b.position) !== false && !tooFar(b.position) && !mineWall(b) && !sculkListenerNear(b.position) && !liquidBehind(b.position, (x, y, z) => bot.blockAt(new Vec3(x, y, z))?.name ?? null) && !forbiddenAt(b.position) && (!isProtected(b.position) || (c.isOre(b.name) && protectedBy(b.position) === "mine")));
     for (const b of blocks.slice(0, 8)) recordSighting(b.name, b.position); // hints for later
 
     if (blocks.length === 0) {
