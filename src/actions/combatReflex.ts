@@ -26,7 +26,7 @@ import { isSheltered } from "../core/sheltered";
 import { isCreeperReflexActive } from "./creeperReflex";
 import { isDrowningReflexActive } from "./drowningReflex";
 import { isLavaReflexActive } from "./lavaReflex";
-import { eatGoldenApple, goldenAppleDue } from "./upkeep";
+import { eatGoldenApple, eatToHeal, goldenAppleDue } from "./upkeep";
 import { mobsOut } from "../core/daylight";
 
 const CHECK_MS = 300;
@@ -41,6 +41,14 @@ const MAX_FIGHT_MS = 30_000; // a mob the bot can't reach (on a wall, behind a f
 
 const IGNORE_MS = 60_000; // after giving up on a mob, leave it alone this long
 const RETREAT_HEALTH = 8; // 4 hearts: losing, back off
+// Several at it at once: it backs off from half its health, cornered or not.
+// It can't block what comes from its sides, and standing it out it went from
+// 18 to 0 in eleven seconds (three zombies in a cave, its iron gear on);
+// backing off along its way puts them all in front of it, one after another
+const OUTNUMBERED_HEALTH = 10;
+const SWARM_RANGE = MELEE_RANGE + 0.5;
+// Backing off with nothing this near: it eats to heal as it goes
+const EAT_CLEAR = 5;
 const SAFE_HEALTH = 14; // healed enough to fight again
 const FLEE_DISTANCE = 16; // how far to get from the mobs
 const CORNERED_RANGE = 1.5; // a mob this close while running: hit it
@@ -329,6 +337,21 @@ function archerToCharge(): Entity | null {
   return getPriorityTargets(ARCHER_RANGE).find((e) => isAlive(e) && ARCHERS.has(e.name ?? "") && canGetAt(e) && chargeArcher(e)) ?? null;
 }
 
+/** True with two or more that hit in close (not archers) on it at once. */
+const outnumbered = (): boolean => threatsWithin(SWARM_RANGE).filter((e) => !ARCHERS.has(e.name ?? "")).length >= 2;
+
+/** Backing off with the mobs some way behind: food that heals, eaten as it goes (food not full: it can't eat then). */
+function eatOnTheRun(): boolean {
+  if (bot.food >= 20 || bot.health >= SAFE_HEALTH) return false;
+  const nearest = threatsWithin(EAT_CLEAR)[0];
+  if (nearest) return false;
+  eatingInFight = true;
+  void eatToHeal()
+    .then((ate) => ate && console.log(`Combat reflex: ate while backing off (health ${Math.round(bot.health)}/20).`))
+    .finally(() => (eatingInFight = false));
+  return true;
+}
+
 /** The hostile mobs within `range` (ignored ones too: they still hurt), nearest first. */
 function threatsWithin(range: number): Entity[] {
   // Running from a flyer is no use: it follows; going on (inside) is
@@ -396,8 +419,10 @@ function tick(): void {
       return;
     }
     if (Date.now() - fleeStartedAt > MAX_FLEE_MS) return stopRetreat("can't get away, standing my ground");
+    // Several on it: on along its way, never standing to fight one of them
+    const many = outnumbered();
     // Cornered by whatever is right on it, not only the one it runs from
-    const onMe = rightOnMe() ?? (distanceTo(threat) <= CORNERED_RANGE ? threat : null);
+    const onMe = many ? null : rightOnMe() ?? (distanceTo(threat) <= CORNERED_RANGE ? threat : null);
     if (onMe) {
       stopRetreat(`cornered by ${onMe.name}`);
       standUntil = Date.now() + STAND_MS;
@@ -405,13 +430,21 @@ function tick(): void {
       return;
     }
     // A fast mob close by: no running from it
-    const fast = threatsWithin(FAST_CHARGE).find((e) => isFast(e) && chargeArcher(e));
+    const fast = many ? undefined : threatsWithin(FAST_CHARGE).find((e) => isFast(e) && chargeArcher(e));
     if (fast) {
       stopRetreat(`fighting the ${fast.name} (it's faster than me)`);
       engage(fast);
       return;
     }
     retreat(threat); // the nearest one may have changed
+    eatOnTheRun();
+    return;
+  }
+  // Several at it and down to half: backing off, whatever is right on it
+  if (bot.health <= OUTNUMBERED_HEALTH && outnumbered() && Date.now() >= standUntil) {
+    const threat = threatsWithin(SWARM_RANGE)[0]!;
+    console.log(`Combat reflex: ${threatsWithin(SWARM_RANGE).length} at me at once (health ${Math.round(bot.health)}): backing off along my way.`);
+    retreat(threat);
     return;
   }
   if (bot.health <= RETREAT_HEALTH && Date.now() >= standUntil) {

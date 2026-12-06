@@ -1,10 +1,9 @@
 // Path: src/commands/RecoverItems.ts
 
 import { autoWearArmor, wornArmor } from "../actions/armor";
-import { keepNear, NEAR_TRIP, tripWaits } from "../actions/goToKnown";
+import { keepNear, NEAR_TRIP } from "../actions/goToKnown";
 import { currentSignal } from "../core/commandContext";
 import { waitForLand } from "../core/chunks";
-import { foodPoints } from "../skills/capabilities";
 import { lootWorth } from "../core/lootWorth";
 import { allOf, itemsNow } from "../core/ownItems";
 import { z } from "zod";
@@ -13,7 +12,7 @@ import { tunnelTo } from "../actions/digging";
 import { bot } from "../core/body";
 import { goToPosition, LONG_TRIP_BLOCKS, travelTo } from "../actions/movement";
 import { collectValuables, pickupNearbyItems, valuablesLeft } from "../actions/pickup";
-import { byMonument, clearLastDeath, getLastDeath, gotBack, hasWeapon, keepForTheRest, notReadyYet, type DeathRecord } from "../actions/recovery";
+import { aging, byMonument, clearLastDeath, getLastDeath, gotBack, keepForTheRest, type DeathRecord } from "../actions/recovery";
 import { isCommandCancelled } from "../core/commandContext";
 import { tellOwner } from "../managers/ownerDialog";
 
@@ -87,8 +86,8 @@ export async function execute(): Promise<void> {
     if (isCommandCancelled()) return;
     console.log("Recovery: the land round me isn't all loaded yet.");
   }
-  // Its gear before anything else, the way through a portal included
-  if (!(await readyFor(death, where))) return;
+  // What gear it can get on the way out, the way through a portal included
+  await gearForTheWayBack(death);
   if (isCommandCancelled()) return;
   // Died in another dimension (Phase 9): the Nether is back through its
   // portal; the End's things are out of reach (the way back is long, and
@@ -126,42 +125,32 @@ export async function execute(): Promise<void> {
   await finishRecovery(death, where, before);
 }
 
-/** Its gear for the way back, from what it owns; false (and it says why) when it's not ready: it doesn't go without. */
-async function readyFor(death: DeathRecord, where: string): Promise<boolean> {
-  // Not empty-handed back into whatever killed it: a sword, a pickaxe (to
-  // dig down to its things), armour and food from its chests
+/**
+ * Its gear for the way back, as far as there's time for it: what its chests
+ * near by hold always (a sword, a pickaxe, armour, food), and what it makes
+ * from what it owns only while its things aren't ageing (far off, in land
+ * that isn't loaded). It always goes after that, with whatever it has: what
+ * it dropped is gone 5 minutes after, and waiting for full gear lost it all.
+ */
+async function gearForTheWayBack(death: DeathRecord): Promise<void> {
   await armFromChests();
+  if (isCommandCancelled()) return;
+  if (aging(death)) {
+    console.log("Recovery: my things are ageing where they lie; going with what I have.");
+    return;
+  }
   // Still no pickaxe or sword: the best it can make from what it owns
   // (diamond, iron, stone), never a wooden one while it owns better
   await (await import("../skills/gearUp")).gearUp();
-  if (isCommandCancelled()) return false;
+  if (isCommandCancelled()) return;
   await makeArmor(death);
-  if (isCommandCancelled()) return false;
+  if (isCommandCancelled()) return;
   await spareKit();
-  if (isCommandCancelled()) return false;
-  const same = death.dimension.replace(/^minecraft:/, "") === (await import("../skills/endgame/state")).dimensionNow();
-  const short = lacking(death.items, {
-    weapon: hasWeapon(),
-    worn: wornArmor(),
-    trip: tripWaits(same ? bot.entity.position.distanceTo(death.position) : NEAR_TRIP + 1, { health: bot.health, food: bot.food + foodPoints(), working: true }),
-  });
-  if (!short) return true;
-  notReadyYet();
-  console.log(`Recovery: not going back yet: ${short}.`);
-  tellOwner(`I'm not going back for my things at ${where} yet: ${short}.`);
-  return false;
 }
 
 const PIECES = ["helmet", "chestplate", "leggings", "boots"];
 /** The kinds of armour among these. */
 const kindsIn = (names: string[]): string[] => PIECES.filter((kind) => names.some((name) => name.endsWith(`_${kind}`)));
-
-/** What it still lacks to go back for `lost`, or null: a weapon, armour of each kind it had, and what a long way takes. Pure. */
-export function lacking(lost: Record<string, number> | undefined, now: { weapon: boolean; worn: string[]; trip: string | null }): string | null {
-  if (!now.weapon) return "I have no weapon";
-  const bare = kindsIn(Object.keys(lost ?? {})).filter((kind) => !kindsIn(now.worn).includes(kind));
-  return bare.length > 0 ? `I have no ${bare.join(" and no ")}` : now.trip;
-}
 
 /** The armour it had and lacks now, made of what's in its chests. */
 async function makeArmor(death: DeathRecord): Promise<void> {

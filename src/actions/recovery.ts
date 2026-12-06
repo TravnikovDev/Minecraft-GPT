@@ -86,7 +86,6 @@ export function recordDeath(): void {
   // from (and what's left of the earlier one may be gone, or picked up)
   lastDeath = newest;
   recoveryPending = true;
-  readyAfter = 0;
   loadedFromSession = true;
   void saveDeath(savedOf(lastDeath));
   void logDeath({ x: pos.x, y: pos.y, z: pos.z, dimension: newest.dimension, at: newest.at, items: had });
@@ -104,6 +103,12 @@ const savedOf = (d: DeathRecord): NonNullable<ReturnType<typeof loadDeath>> => (
 /** True once what a death dropped has lain 5 minutes in loaded land: it has vanished. Pure. */
 export const despawned = (d: Pick<DeathRecord, "ticked">): boolean => (d.ticked ?? 0) >= ITEM_DESPAWN_MS;
 
+/** True while what a death dropped is ageing: its spot is in loaded land of the dimension it's in. */
+export function aging(d: DeathRecord): boolean {
+  if (!bot.entity || String(bot.game?.dimension ?? "overworld") !== d.dimension) return false;
+  return Boolean((bot.world as unknown as { getColumnAt?: (p: Vec3) => unknown }).getColumnAt?.(d.position));
+}
+
 // How often the clock of the spot is looked at, and saved
 const TICK_MS = 5_000;
 const SAVE_EVERY = 6;
@@ -118,9 +123,7 @@ let ticks = 0;
  */
 export async function despawnClock(): Promise<void> {
   const d = getLastDeath();
-  if (!d || !bot.entity || d.burned || String(bot.game?.dimension ?? "overworld") !== d.dimension) return;
-  const column = (bot.world as unknown as { getColumnAt?: (p: Vec3) => unknown }).getColumnAt?.(d.position);
-  if (!column) return;
+  if (!d || d.burned || !aging(d)) return;
   d.ticked = (d.ticked ?? 0) + TICK_MS;
   if (!despawned(d)) {
     if (++ticks % SAVE_EVERY === 0) await saveDeath(savedOf(d));
@@ -142,15 +145,6 @@ const DEATH_LATELY_MS = 30 * 60_000;
 
 /** True when its things are too near to an ocean monument: never gone back for. */
 export const byMonument = (death: DeathRecord): boolean => /overworld$/.test(death.dimension) && nearMonument(death.position);
-
-// Not ready for it (no weapon...), it tries again this long after, and lives
-// its own life till then, which gets it what it lacks
-const NOT_READY_MS = 10 * 60_000;
-let readyAfter = 0;
-/** It wasn't ready to go back for its things: not again for a while. */
-export const notReadyYet = (): void => void (readyAfter = Date.now() + NOT_READY_MS);
-/** True while that lasts. */
-export const waitsToBeReady = (): boolean => Date.now() < readyAfter;
 
 /**
  * Whether it goes back for a death's things by itself: always for valuable
@@ -214,7 +208,6 @@ export function getLastDeath(): DeathRecord | null {
 }
 
 export function clearLastDeath(): void {
-  readyAfter = 0;
   lastDeath = null;
   loadedFromSession = true;
   void saveDeath(null);
