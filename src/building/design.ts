@@ -5,7 +5,7 @@
 // by layer. Pure.
 
 import { z } from "zod";
-import { at, DIRS, fallbackWays, holds, key, kindOf, NEEDS_FACING, NEEDS_HALF, otherCell, waysToPlace, type P3, type Piece, type Way } from "./pieces";
+import { at, DIRS, fallbackWays, holds, key, kindOf, NEEDS_FACING, NEEDS_HALF, OFFSET, opposite, otherCell, waysToPlace, type Dir, type P3, type Piece, type Way } from "./pieces";
 
 export const MIN_SIDE = 5;
 export const MAX_SIDE = 16;
@@ -363,4 +363,92 @@ export function layerNow(layers: string[][], left: string[]): { layer: number; c
   const missing = new Set(left);
   const layer = layers.findIndex((cells) => cells.some((k) => missing.has(k)));
   return layer < 0 ? null : { layer, cells: layers[layer]!.filter((k) => missing.has(k)) };
+}
+
+// --- Turning it -------------------------------------------------------------------------
+
+// A quarter turn clockwise, seen from above (north up)
+const TURNED: Record<Dir, Dir> = { north: "east", east: "south", south: "west", west: "north" };
+const turnDir = (d: Dir, quarters: number): Dir => {
+  let out = d;
+  for (let i = 0; i < quarters; i++) out = TURNED[out];
+  return out;
+};
+const turnWords = (text: string, quarters: number): string =>
+  text.replace(/\b(north|east|south|west)\b/gi, (w) => {
+    const t = turnDir(w.toLowerCase() as Dir, quarters);
+    return w[0] === w[0]!.toUpperCase() ? t[0]!.toUpperCase() + t.slice(1) : t;
+  })
+    // (as it's said: north-east, never east-north)
+    .replace(/\b(east|west)-(north|south)\b/gi, (_, a: string, b: string) => `${b}-${a}`);
+
+/**
+ * A design turned `quarters` quarter turns clockwise (seen from above):
+ * its layers, the facing and grain of what's in its key, and the sides
+ * its rooms are on. Pure. (x east, z south: a cell (x, z) of a design
+ * `depth` deep goes to (depth - 1 - z, x).)
+ */
+export function turnDesign(d: Design, quarters: number): Design {
+  const q = ((quarters % 4) + 4) % 4;
+  if (q === 0) return d;
+  let out = d;
+  for (let i = 0; i < q; i++) {
+    const width = out.layers.flat().reduce((n, row) => Math.max(n, charsOf(row, out.width).length), out.width);
+    const depth = out.layers.reduce((n, layer) => Math.max(n, layer.length), out.depth);
+    const cells = out.layers.map((rows) => {
+      const grid = Array.from({ length: depth }, (_, z) => {
+        const chars = charsOf(rows[z] ?? "", out.width).map((c) => (c === " " ? "." : c));
+        return Array.from({ length: width }, (_, x) => chars[x] ?? ".");
+      });
+      // New row z' (= old x), its cells x' (= depth - 1 - old z)
+      return Array.from({ length: width }, (_, x) => Array.from({ length: depth }, (_, nx) => grid[depth - 1 - nx]![x]!).join(""));
+    });
+    out = {
+      ...out,
+      width: depth,
+      depth: width,
+      layers: cells,
+      key: out.key.map((k) => ({
+        ...k,
+        facing: k.facing ? turnDir(k.facing, 1) : k.facing,
+        axis: k.axis === "x" ? "z" : k.axis === "z" ? "x" : k.axis,
+      })),
+      ...(out.rooms ? { rooms: out.rooms.map((r) => ({ ...r, where: turnWords(r.where, 1) })) } : {}),
+    };
+  }
+  return out;
+}
+
+/**
+ * The ways out of a building: for each door on its lowest floor with doors
+ * whose way straight out (2 high) runs clear to the open, the side it opens
+ * to. Pure.
+ */
+export function waysOut(house: House): Dir[] {
+  const doors = [...house.cells].filter(([, piece]) => kindOf(piece.block) === "door" && !piece.part && piece.facing).map(([k, piece]) => ({ at: cellOf(k), out: opposite(piece.facing!) }));
+  const lowest = Math.min(...doors.map((d) => d.at.y));
+  const clear = (from: P3, d: Dir): boolean => {
+    for (let p = at(from, d); inBox(house, p); p = at(p, d)) if (!open(house, p) || !open(house, at(p, "up"))) return false;
+    return true;
+  };
+  return doors.filter((d) => d.at.y === lowest && clear(d.at, d.out)).map((d) => d.out);
+}
+
+/**
+ * How many quarter turns clockwise put a way out of the building toward
+ * (dx, dz), where what it serves lies from its middle (x east, z south):
+ * the one that points nearest that way; 0 with no way out, or when what
+ * it serves is right there. Pure.
+ */
+export function turnsToward(house: House, dx: number, dz: number): number {
+  const length = Math.hypot(dx, dz);
+  const ways = waysOut(house);
+  if (ways.length === 0 || length < 1) return 0;
+  const facing = (q: number): number => Math.max(...ways.map((w) => {
+    const o = OFFSET[turnDir(w, q)];
+    return (o.x * dx + o.z * dz) / length;
+  }));
+  let best = 0;
+  for (let q = 1; q < 4; q++) if (facing(q) > facing(best) + 1e-6) best = q;
+  return best;
 }

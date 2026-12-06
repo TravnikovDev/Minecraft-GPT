@@ -34,7 +34,7 @@ import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, mayDesign, type Brief, type FurnishingBrief } from "./architect";
 import { FIRST_HOME, hasBeds, kindById, kindOfOld, nextKind, withoutBeds, type Kind, type Needs } from "./kinds";
 import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, takeOut, toLevel, toMend, worldOf, type Site } from "./construct";
-import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, type Design, type Furnishing, type House } from "./design";
+import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, turnDesign, turnsToward, type Design, type Furnishing, type House } from "./design";
 import { billFor, billItem, countPieces, suppliesAfter, type RecipeOf } from "./materials";
 import { fullBlocks, key as cellKey, kindOf, type Piece } from "./pieces";
 import { biomesRound, cutGrowth, groundRound, lookRound, takeGround } from "./land";
@@ -572,14 +572,35 @@ async function furnishWith(design: Design, answer: Furnishing): Promise<void> {
 }
 
 /** A design kept (it's paid for: a restart doesn't lose it), and begun. */
-async function designed(design: Design | null, wood: string, brief: FurnishingBrief): Promise<void> {
-  if (!design) return report("I didn't get a design for my building. I'll ask again tomorrow.");
+async function designed(drawn: Design | null, wood: string, brief: FurnishingBrief): Promise<void> {
+  if (!drawn) return report("I didn't get a design for my building. I'll ask again tomorrow.");
   const kind = getMemory().housePlace?.kind;
+  const design = await facingWhatItServes(drawn);
   await updateMemory({ houseDesign: { design: design as unknown as Record<string, unknown>, wood, ...(kind ? { kind } : {}) } });
   await begin();
   // (its own request: the building is begun meanwhile)
   const whole = wholeOf({ design });
   if (whole && (job() || getMemory().houseDesign)) void askToFurnish(design, wood, brief, whole.order.map((k) => whole.house.cells.get(k)!));
+}
+
+/**
+ * The design turned so a way out of it faces what it serves (its fields,
+ * its shelter or its home, `centreFor`), from the middle of its place,
+ * before anything goes by it: drawn, its door was on whatever side the
+ * architect liked, and a field shed turned its back on its field. Its
+ * furnishing is asked for over the turned building.
+ */
+async function facingWhatItServes(design: Design): Promise<Design> {
+  const place = getMemory().housePlace;
+  const kind = place && kindById(place.kind);
+  const served = kind ? await centreFor(kind) : null;
+  const house = wholeOf({ design })?.house;
+  if (!place || !served || !house) return design;
+  const middle = middleOf(place);
+  const turns = turnsToward(house, served.x - middle.x, served.z - middle.z);
+  if (turns === 0) return design;
+  console.log(`Building: "${design.name}" turned ${turns * 90} degrees clockwise, its door toward what it serves at ${served.x}, ${served.z}.`);
+  return turnDesign(design, turns);
 }
 
 let noPlace = 0;

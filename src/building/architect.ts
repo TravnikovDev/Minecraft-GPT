@@ -85,6 +85,7 @@ How it's drawn:
 - Layer 0 is level with the ground outside (it takes the place of the top of the ground). People walk in layer 1.
 ${DRAWN}
 - A door is drawn only in its lower cell; leave the cell above it '.', and 2 free cells, one above the other, in front of it on both sides. There's a full block under it.
+- Its front, with its main door on layer 1, is its south side (the last row): the bot turns the whole building so that side faces what it serves.
 - Every block touches another by a face, all the way down to the ground.
 - At the end, look at your drawing from all four sides and from above: what runs round the building (its foot, its ledges, its eaves) goes all the way round, with no row missing, unless you mean it to stop.
 
