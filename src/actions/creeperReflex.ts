@@ -312,7 +312,8 @@ async function tick(): Promise<void> {
       }
       // Run (or swim) until safe, round walls, edges and water
       await faceTo(way);
-      setOnly({ forward: true, sprint: true, jump: swimming || way.stepUp || distance < 3 });
+      // (a jump for speed only with ground under all of it: see edges.ts)
+      setOnly({ forward: true, sprint: true, jump: swimming || way.stepUp || (distance < 3 && way.jumpOk) });
       if (distance > (mustRun ? Math.max(radius, safeDistance(bot.health ?? 20)) : safeDistance(bot.health ?? 20))) finish();
       return;
     }

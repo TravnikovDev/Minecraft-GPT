@@ -25,13 +25,21 @@ export function downOrWet(e: Entity): boolean {
   return me.y - e.position.y > MOST_DOWN || (isLiquidAt(e.position) && !isLiquidAt(me)) || (inACave(e.position) && !inACave(me));
 }
 
-/** True when its next step towards `to` would take it over an edge, or into water or lava (swimming already, there's none). */
-export function edgeToward(to: { x: number; z: number }): boolean {
+// How far ahead the ground is looked at: for a step; for a sprint, as far as
+// it gets before it looks again; for a sprinting jump, its whole length (it
+// can't stop in the air: running from a creeper along a cliff it jumped,
+// with ground under its next step only, and fell 27 blocks)
+const STEP_AHEAD = [0.7, 1.3];
+const SPRINT_AHEAD = [0.7, 1.3, 2, 2.7];
+const JUMP_AHEAD = [0.7, 1.3, 2, 2.7, 3.4, 4.1, 4.8];
+
+/** True when its next step towards `to` (or its way `aheads` blocks on) would take it over an edge, or into water or lava (swimming already, there's none). */
+export function edgeToward(to: { x: number; z: number }, aheads: number[] = STEP_AHEAD): boolean {
   const me = bot.entity.position;
   const far = Math.hypot(to.x - me.x, to.z - me.z);
   if (typeof bot.blockAt !== "function" || far < 0.1 || isLiquidAt(me)) return false;
   const y = Math.floor(me.y + 0.1);
-  for (const ahead of [0.7, 1.3]) {
+  for (const ahead of aheads) {
     const x = Math.floor(me.x + ((to.x - me.x) / far) * ahead);
     const z = Math.floor(me.z + ((to.z - me.z) / far) * ahead);
     const at = (dy: number) => bot.blockAt(new Vec3(x, y + dy, z));
@@ -57,21 +65,22 @@ export const isSwimming = (): boolean => typeof bot.blockAt === "function" && is
 
 /**
  * The way to run from `from`: as straight away from it as it can go with no
- * wall, edge or liquid right ahead, and whether there's a step up to jump
- * onto. Null when there's no such way: cornered.
+ * wall, edge or liquid as far as it sprints before it looks again, whether
+ * there's a step up to jump onto, and whether there's ground for the whole
+ * of a sprinting jump (`jumpOk`). Null when there's no such way: cornered.
  */
-export function wayAwayFrom(from: { x: number; z: number }): { x: number; z: number; stepUp: boolean } | null {
+export function wayAwayFrom(from: { x: number; z: number }): { x: number; z: number; stepUp: boolean; jumpOk: boolean } | null {
   const me = bot.entity.position;
   const straight = Math.atan2(me.z - from.z, me.x - from.x);
   for (const turn of WAYS_OUT) {
     const angle = straight + (turn * Math.PI) / 180;
     const to = { x: me.x + Math.cos(angle) * 3, z: me.z + Math.sin(angle) * 3 };
-    if (typeof bot.blockAt !== "function") return { ...to, stepUp: false };
+    if (typeof bot.blockAt !== "function") return { ...to, stepUp: false, jumpOk: true };
     const y = Math.floor(me.y + 0.1);
     const solid = (dy: number): boolean => bot.blockAt(new Vec3(Math.floor(me.x + Math.cos(angle)), y + dy, Math.floor(me.z + Math.sin(angle))))?.boundingBox === "block";
     const step = solid(0);
-    if (solid(1) || (step && solid(2)) || edgeToward(to)) continue;
-    return { ...to, stepUp: step };
+    if (solid(1) || (step && solid(2)) || edgeToward(to, SPRINT_AHEAD)) continue;
+    return { ...to, stepUp: step, jumpOk: !edgeToward(to, JUMP_AHEAD) };
   }
   return null;
 }
