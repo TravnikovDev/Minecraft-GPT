@@ -971,6 +971,9 @@ export function shelterGroundHoles(band: Pos[], top: number, nameAt: (p: Pos) =>
 
 // Holes filled at a time (a cave beside its room may be big)
 const GROUND_MENDS = 48;
+// How far off it places a block from, and the holes it couldn't get that near to, by game day
+const REACH = 4.5;
+const outOfReach = new Map<string, number>();
 
 /** Fills the holes in the ground beside its shelter (a shaft a walk dug). How many it filled. */
 export async function mendShelterGround(): Promise<number> {
@@ -985,12 +988,20 @@ export async function mendShelterGround(): Promise<number> {
   const holes = shelterGroundHoles(band, start.y - 1, (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null).slice(0, GROUND_MENDS);
   if (holes.length === 0) return 0;
   const { ensureBlock } = await import("./digging");
+  const { gameDay } = await import("../planner/diary");
   const open = new Set(plan.cells.map(cellKey));
   let filled = 0;
   for (const h of holes) {
     if (isCommandCancelled()) break;
     const c = new Vec3(h.x, h.y, h.z);
+    if (outOfReach.get(cellKey(c)) === gameDay()) continue;
     if (bot.entity.position.distanceTo(c) > 4 && !(await goTo(new pf.goals.GoalNear(c.x, c.y, c.z, 3))).ok) continue;
+    // (a pocket behind its walls: no way to it from the room, every day)
+    if (bot.entity.position.distanceTo(c.offset(0.5, 0.5, 0.5)) > REACH) {
+      outOfReach.set(cellKey(c), gameDay());
+      console.log(`Home: the hole at ${c} beside my shelter is out of my reach; leaving it today.`);
+      continue;
+    }
     if (await ensureBlock(c, (p) => open.has(cellKey(p)), ["dirt", "cobblestone", "cobbled_deepslate"])) filled++;
   }
   if (filled > 0) console.log(`Home: filled ${filled} hole${filled === 1 ? "" : "s"} in the ground beside my shelter.`);

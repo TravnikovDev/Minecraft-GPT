@@ -54,9 +54,13 @@ function toReinforce(): P3[] | null {
   return home && [...home.shell, ...home.overDoors];
 }
 
-/** Its shelter's weak cells now. */
+/**
+ * Its shelter's weak cells now. One under sand or gravel isn't one: breaking
+ * it drops that into its room, so it stays as it is (its sandstone roof under
+ * the desert's sand was counted, and its walls' turn failed every day).
+ */
 export function shelterWeakCells(): P3[] {
-  return weakCells(toReinforce() ?? [], shellCellAt);
+  return weakCells(toReinforce() ?? [], shellCellAt).filter((p) => !FALLING.has(knownBlock(new Vec3(p.x, p.y + 1, p.z))?.name ?? ""));
 }
 
 /** True when all of that is loaded (in sight): only then does "nothing weak" mean it. */
