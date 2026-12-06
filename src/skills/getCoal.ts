@@ -1,18 +1,36 @@
 // Path: src/skills/getCoal.ts
 // Coal, wherever it's wanted, comes the same way: from outside first
-// (skills/coalTrip), then charcoal from logs, and only then its mine.
+// (skills/coalTrip), then charcoal from logs, and only then its mine. With
+// its home in the woods, charcoal comes first and no trip goes out for coal.
 
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
+import { findStates, statesOf } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
 import { chatter } from "../core/narrator";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { workingTime } from "../core/daylight";
 import { CARRIED_LOGS } from "../actions/storage";
+import { shelter } from "./capabilities";
 import { coalFromOutside } from "./coalTrip";
 
 // A furnace takes 10 seconds for each: no more than this in one go
 const MOST_CHARCOAL = 32;
+// Its home is in the woods with this many logs of trees standing within this
+// far of it (some 8 trees or more): wood is nearer than any coal outside
+const WOODS_LOGS = 48;
+const WOODS_ROUND = 64;
+// Trees stand on the ground: logs this far under its home are a mineshaft's
+const WOODS_UNDER = 12;
+
+/** True with its home in the woods: plenty of trees in the land that's loaded round it. */
+export async function inTheWoods(): Promise<boolean> {
+  const home = shelter();
+  if (!home || !bot.entity) return false;
+  const names = Object.keys(bot.registry.blocksByName).filter((n) => catalog().isTreeLog(n));
+  const logs = await findStates(home, Math.ceil(WOODS_ROUND / 16), statesOf(names), () => !isCommandCancelled(), home.y - WOODS_UNDER);
+  return (logs ?? []).filter((l) => Math.hypot(l.at.x - home.x, l.at.z - home.z) <= WOODS_ROUND).length >= WOODS_LOGS;
+}
 
 const carriedOf = (test: (name: string) => boolean): number => bot.inventory.items().filter((i) => test(i.name)).reduce((n, i) => n + i.count, 0);
 const coalNow = (): number => carriedOf((name) => name === "coal" || name === "charcoal");
@@ -26,13 +44,17 @@ export async function getCoal(n: number, byOwner = false): Promise<ActionResult>
   const had = coalNow();
   const short = (): number => had + n - coalNow();
   if (short() <= 0) return ok();
-  await coalFromOutside(n, byOwner);
+  // In the woods charcoal from the trees round its home, and no trip out:
+  // the coal that shows outside can be hundreds of blocks off
+  const woods = await inTheWoods();
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  if (!woods) await coalFromOutside(n, byOwner);
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (short() <= 0) return ok();
-  const made = await makeCharcoal(short());
+  const made = await makeCharcoal(short(), woods);
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (short() < n) return tripResult([{ item: "coal", asked: n, got: n - short() }]);
-  console.log(`Coal: none outside, and no charcoal${made.ok ? "" : ` (${describeFailure(made)})`}; down my mine.`);
+  console.log(`Coal: ${woods ? "no charcoal from the woods round my home" : "none outside, and no charcoal"}${made.ok ? "" : ` (${describeFailure(made)})`}; down my mine.`);
   return mineFor("coal", short());
 }
 
@@ -40,8 +62,9 @@ export async function getCoal(n: number, byOwner = false): Promise<ActionResult>
  * `n` charcoal from logs, at home: from its chests first (beyond the 20 it
  * keeps carried), else from trees in its working time. At night with no
  * spare logs at hand it fails: under ground the night doesn't matter.
+ * `woods`: made instead of a trip out, not after one.
  */
-async function makeCharcoal(n: number): Promise<ActionResult> {
+async function makeCharcoal(n: number, woods = false): Promise<ActionResult> {
   const isLog = (name: string): boolean => catalog().isLog(name);
   const count = Math.min(n, MOST_CHARCOAL);
   // A log a smelt per charcoal, and planks from a log fire six
@@ -69,6 +92,6 @@ async function makeCharcoal(n: number): Promise<ActionResult> {
   const before = carriedOf((name) => name === "charcoal");
   const made = await acquire("charcoal", before + Math.min(count, Math.max(1, spare())), liveWorld);
   const got = carriedOf((name) => name === "charcoal") - before;
-  if (got > 0) chatter(`Not enough coal outside: made ${got} charcoal from logs.`, "coal");
+  if (got > 0) chatter(woods ? `Made ${got} charcoal from the logs round my home.` : `Not enough coal outside: made ${got} charcoal from logs.`, "coal");
   return got > 0 ? ok() : made.ok ? fail("missing_items", "no charcoal came out of the furnace") : made;
 }
