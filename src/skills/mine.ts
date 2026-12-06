@@ -443,23 +443,75 @@ function timed<T>(what: string, fn: () => T): T {
 }
 const SLOW_MS = 100;
 
-/** A set with another one it reads through (the ways down it went on from, kept apart: not copied every time). */
-export class JoinedSet extends Set<string> {
+/**
+ * A set with another one it reads through (the ways down it went on from,
+ * kept apart: not copied every time). Never a subclass of Set: the runtime
+ * spreads a real Set by its own cells once that code runs often, without
+ * asking its iterator, and `[...joined]` then came back without the other
+ * set (its old stairs looked like a cave).
+ */
+export class JoinedSet implements Set<string> {
+  private readonly base: Set<string>;
+  readonly [Symbol.toStringTag] = "JoinedSet";
   constructor(base: Iterable<string>, private readonly also: ReadonlySet<string>) {
-    super(base);
+    this.base = new Set(base);
   }
-  override has(k: string): boolean {
-    return super.has(k) || this.also.has(k);
+  has(k: string): boolean {
+    return this.base.has(k) || this.also.has(k);
   }
-  override get size(): number {
-    return super.size + this.also.size;
+  add(k: string): this {
+    this.base.add(k);
+    return this;
   }
-  override *[Symbol.iterator](): SetIterator<string> {
-    yield* super.values();
-    for (const k of this.also) if (!super.has(k)) yield k;
+  get size(): number {
+    return this.base.size + this.also.size;
   }
-  override values(): SetIterator<string> {
+  *[Symbol.iterator](): SetIterator<string> {
+    yield* this.base;
+    for (const k of this.also) if (!this.base.has(k)) yield k;
+  }
+  values(): SetIterator<string> {
     return this[Symbol.iterator]();
+  }
+  keys(): SetIterator<string> {
+    return this[Symbol.iterator]();
+  }
+  *entries(): SetIterator<[string, string]> {
+    for (const k of this) yield [k, k];
+  }
+  forEach(fn: (value: string, value2: string, set: Set<string>) => void, thisArg?: unknown): void {
+    for (const k of this) fn.call(thisArg, k, k, this);
+  }
+  // (it only grows: the other set isn't its own to take from)
+  delete(): boolean {
+    throw new Error("a joined set only grows");
+  }
+  clear(): void {
+    throw new Error("a joined set only grows");
+  }
+  private whole(): Set<string> {
+    return new Set(this);
+  }
+  union<U>(other: ReadonlySetLike<U>): Set<string | U> {
+    return this.whole().union(other);
+  }
+  intersection<U>(other: ReadonlySetLike<U>): Set<string & U> {
+    return this.whole().intersection(other);
+  }
+  difference<U>(other: ReadonlySetLike<U>): Set<string> {
+    return this.whole().difference(other);
+  }
+  symmetricDifference<U>(other: ReadonlySetLike<U>): Set<string | U> {
+    return this.whole().symmetricDifference(other);
+  }
+  isSubsetOf(other: ReadonlySetLike<unknown>): boolean {
+    return this.whole().isSubsetOf(other);
+  }
+  isSupersetOf(other: ReadonlySetLike<unknown>): boolean {
+    return this.whole().isSupersetOf(other);
+  }
+  isDisjointFrom(other: ReadonlySetLike<unknown>): boolean {
+    return this.whole().isDisjointFrom(other);
   }
 }
 
