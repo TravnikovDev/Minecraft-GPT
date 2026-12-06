@@ -11,6 +11,7 @@ import { isCommandCancelled } from "../core/commandContext";
 import { GROWS_BACK } from "../core/growth";
 import { carried, syncInventory } from "../core/primitives";
 import { describeFailure } from "../core/result";
+import { gameDay } from "../planner/diary";
 import { isChestAt, loadChests, type KnownChest } from "../core/session";
 import { craftNow } from "../actions/craftPlanner";
 import { knownAnimals } from "../actions/hunting";
@@ -178,6 +179,11 @@ export function useLandOf(site: P3 | null): void {
   place = site;
 }
 
+// What a search out there found none of, by the game day it looked: each
+// shift and each layer asked again, and a search for a tree that doesn't grow
+// round there went out in rings for minutes, with a boat made for each
+const foundNone = new Map<string, number>();
+
 /** Finds up to `n` more of something raw. Why not, when it couldn't. */
 async function gather(item: string, n: number): Promise<string | null> {
   const had = carried(item);
@@ -186,6 +192,17 @@ async function gather(item: string, n: number): Promise<string | null> {
   // down to those went through the caves beside it (falls, creepers)
   if (storedNear(item, HOME_CHESTS, (c) => !isDeep(c)) > 0) await fromChests(item, n, HOME_CHESTS, false, true);
   if (short() <= 0 || isCommandCancelled()) return null;
+  if (foundNone.get(item) === gameDay()) return `I found none of it today`;
+  const before = carried(item);
+  const why = await search(item, short);
+  if (why !== null && carried(item) === before && !isCommandCancelled()) foundNone.set(item, gameDay());
+  return why;
+}
+
+/** Looks for what's `short` of `item` out there: gathered, dug, cut or got. Why not, when it couldn't. */
+async function search(item: string, short: () => number): Promise<string | null> {
+  const had = carried(item);
+  const n = short();
   // A block of a colour (or a dye): dyed from its plain kind, with what it has and its chests near home
   if (colourable(item)) {
     await dye(item, short(), homeStores);
