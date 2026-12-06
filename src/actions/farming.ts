@@ -69,7 +69,7 @@ async function replant(position: Vec3, seed: string): Promise<void> {
 }
 
 /** Harvests one ripe crop (or picks a berry bush), and replants it (`again`). */
-async function harvestOne(block: Block, again: boolean): Promise<boolean> {
+async function harvestOne(block: Block, again: boolean, seedAt?: SeedAt): Promise<boolean> {
   if (bot.entity.position.distanceTo(block.position) > 3.5) {
     if (!(await goToPosition(block.position.x, block.position.y, block.position.z, 2))) return false;
   }
@@ -86,7 +86,7 @@ async function harvestOne(block: Block, again: boolean): Promise<boolean> {
       if (seed && again) {
         await new Promise((r) => setTimeout(r, 250)); // drops land first
         await pickupNearbyItems(bot, 2);
-        await replant(current.position, seed);
+        await replant(current.position, seedAt?.(current.position) ?? seed);
       }
     }
     return true;
@@ -97,7 +97,10 @@ async function harvestOne(block: Block, again: boolean): Promise<boolean> {
 }
 
 /** `leave`: ripe crops it leaves standing, asked again before each one. `replant`: false for a field that gets something else. */
-type Harvest = { replant?: boolean; leave?: (crop: string) => boolean; maxDistance?: number; only?: string[] | null; enough?: () => boolean; point?: Vec3 | null };
+/** The seed that goes back in at a cell of a field (its rows), or null for the crop's own. */
+type SeedAt = (p: Vec3) => string | null;
+/** `seedAt`: what's replanted where (a field's rows), else the crop's own seed. */
+type Harvest = { seedAt?: SeedAt; replant?: boolean; leave?: (crop: string) => boolean; maxDistance?: number; only?: string[] | null; enough?: () => boolean; point?: Vec3 | null };
 
 /**
  * Harvests ripe crops nearby until `enough()` says so or none are left,
@@ -112,7 +115,7 @@ async function harvestThem(options: Harvest): Promise<number> {
   while (!isCommandCancelled() && failures < 5 && !options.enough?.()) {
     const next = findRipeCrops(maxDistance, options.only ?? null, options.point ?? null).find((b) => !options.leave?.(b.name));
     if (!next) break;
-    if (await harvestOne(next, options.replant !== false)) {
+    if (await harvestOne(next, options.replant !== false, options.seedAt)) {
       harvested++;
       failures = 0;
     } else {
