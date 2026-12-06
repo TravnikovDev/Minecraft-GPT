@@ -381,6 +381,16 @@ export function overPaths<T>(rec: MineRecord, fn: (path: MineRecord) => T[]): T[
   return pathsOf(rec).flatMap((path) => withShortFlights(path.shortFlights, () => fn(path)));
 }
 
+/**
+ * What an answer kept for a record goes by. Its save alone doesn't tell: a
+ * copy made from it for a look (one of its ways down by itself, its mine as
+ * it would be with a way given up) has the same save and other stairs, and
+ * what was worked out for the copy would be handed back for its real mine,
+ * whose own stairs then look like a cave. Null for a record never saved.
+ */
+const keptFor = (rec: MineRecord): string | null =>
+  rec.savedAt === undefined ? null : `${rec.savedAt} ${rec.stairs} ${rec.level} ${rec.past.length} ${rec.turns.map((t) => `${t.at}${t.dir}`).join(",")}`;
+
 /** What the ways down it went on from add to its mine, worked out once for as long as they stay the same (they rarely change). */
 type PastParts = { space: Vec3[]; spaceSet: Set<string>; grid: Map<string, Vec3[]>; own: Set<string>; unknown: Vec3[] };
 let pastKept: { key: string; savedAt?: number; parts: PastParts } | null = null;
@@ -1712,15 +1722,20 @@ const LOOK_AFTER_RANGE = 96;
 
 /** All its mine's space: its stairs and its floors as dug, however far off, on every way down it ever took. */
 export function mineSpace(rec: MineRecord): Vec3[] {
-  const key = rec.savedAt !== undefined ? `${rec.savedAt}` : null;
-  if (key !== null && spaceKept?.key === key) return spaceKept.cells;
+  const key = keptFor(rec);
+  const kept = key !== null && spaceKept !== null && spaceKept.savedAt === rec.savedAt ? spaceKept.cells.get(key) : undefined;
+  if (kept) return kept;
   const past = pastParts(rec);
   const cells = timed("its space", () => past.space.concat(once([...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk, ...floorsAsDug(rec)]).filter((c) => !past.spaceSet.has(c.toString()))));
-  if (key !== null) spaceKept = { key, cells };
+  if (key !== null) {
+    const all = spaceKept !== null && spaceKept.savedAt === rec.savedAt ? spaceKept.cells : new Map<string, Vec3[]>();
+    all.set(key, cells);
+    spaceKept = { savedAt: rec.savedAt!, cells: all };
+  }
   return cells;
 }
-// (worked out once a save: it's asked for all the time, and every way down makes it longer)
-let spaceKept: { key: string; cells: Vec3[] } | null = null;
+// (worked out once a save, for its mine and for each copy looked at (keptFor): it's asked for all the time, and every way down makes it longer)
+let spaceKept: { savedAt: number; cells: Map<string, Vec3[]> } | null = null;
 
 // Its mine's space in cubes this big, for what's near a place
 const GRID = 8;
@@ -1874,8 +1889,9 @@ function floorsAsDug(rec: MineRecord, unknown = POKE_LENGTH): Vec3[] {
  */
 export function ownCells(rec: MineRecord): Set<string> {
   // (worked out once a save and as much ore mined: it's asked for over and over)
-  if (ownKept && rec.savedAt !== undefined && ownKept.savedAt === rec.savedAt && ownKept.mined === minedOre.size) return ownKept.cells;
-  return timed("its own cells", () => ownCellsNow(rec));
+  const key = keptFor(rec);
+  const kept = key !== null && ownKept && ownKept.savedAt === rec.savedAt && ownKept.mined === minedOre.size ? ownKept.cells.get(key) : undefined;
+  return kept ?? timed("its own cells", () => ownCellsNow(rec));
 }
 
 function ownCellsNow(rec: MineRecord): Set<string> {
@@ -1883,10 +1899,15 @@ function ownCellsNow(rec: MineRecord): Set<string> {
   const own = new JoinedSet([...floorsAsDug(rec, 0), ...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk].map((c) => c.toString()), pastParts(rec).own);
   for (const level of dugRooms(rec)) for (const c of nicheCells(rec, level)) own.add(c.toString());
   for (const k of minedOre) own.add(k);
-  if (rec.savedAt !== undefined) ownKept = { savedAt: rec.savedAt, mined: minedOre.size, cells: own };
+  const key = keptFor(rec);
+  if (key !== null) {
+    if (!ownKept || ownKept.savedAt !== rec.savedAt || ownKept.mined !== minedOre.size) ownKept = { savedAt: rec.savedAt!, mined: minedOre.size, cells: new Map() };
+    ownKept.cells.set(key, own);
+  }
   return own;
 }
-let ownKept: { savedAt: number; mined: number; cells: Set<string> } | null = null;
+// (for its mine and for each copy of it looked at: keptFor)
+let ownKept: { savedAt: number; mined: number; cells: Map<string, Set<string>> } | null = null;
 
 /**
  * How many blocks long each pokehole was really dug: by sleeve ("level
