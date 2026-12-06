@@ -296,10 +296,15 @@ let bedTonight = -1; // the night it came back from its mine for bed: it stays i
 const NIGHT_TRIES = 4;
 const BED_RETRY_MS = 10_000;
 
+// Iron ingots an iron pickaxe takes
+const PICKAXE_IRON = 3;
 /** Shut in with raw iron, a furnace and fuel: smelts it and makes an iron pickaxe (once it has none). */
 async function smeltAtNight(): Promise<void> {
-  const raw = bot.inventory.items().filter((i) => i.name === "raw_iron").reduce((n, i) => n + i.count, 0);
-  if (raw === 0 || toolTier("pickaxe") >= TIER.iron) return;
+  const carried = (name: string): number => bot.inventory.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
+  const raw = carried("raw_iron");
+  // Only with the iron for a pickaxe on it: short of that, making one is a
+  // trip down its mine for the rest, all night, and this is its indoor work
+  if (raw === 0 || raw + carried("iron_ingot") < PICKAXE_IRON || toolTier("pickaxe") >= TIER.iron) return;
   try {
     const made = await smeltIronAndMakePickaxe();
     if (!made.ok) console.log(`Night: no iron pickaxe yet (${describeFailure(made)}).`);
