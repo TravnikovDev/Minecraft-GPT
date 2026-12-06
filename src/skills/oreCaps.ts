@@ -5,7 +5,7 @@
 
 import { bot } from "../core/body";
 import { STOP_COLLECTING } from "../core/limits";
-import { storedNear } from "../actions/storage";
+import { storedOwn } from "../actions/storage";
 
 // What counts as owning some of each capped ore, and how many each is worth
 const OWNED_AS: Record<string, Array<[string, number]>> = {
@@ -40,10 +40,14 @@ export function oreKindOf(name: string): string | null {
   return m && m[1]! in STOP_COLLECTING.ores ? m[1]! : null;
 }
 
-/** The live check: carried and in its own chests. */
+/**
+ * The live check: carried and in all its own chests, wherever they are and
+ * whatever is in reach just now (shut in for the night only the chests by
+ * it are, and a vein of copper was mined out with stacks of it at home).
+ */
 export function oreCapped(name: string): boolean {
   const kind = oreKindOf(name);
   if (!kind) return false;
   const carried = (item: string): number => (bot.inventory?.items() ?? []).filter((i) => i.name === item).reduce((n, i) => n + i.count, 0);
-  return oreCappedBy(kind, (item) => carried(item) + storedNear(item));
+  return oreCappedBy(kind, (item) => carried(item) + storedOwn(item));
 }
