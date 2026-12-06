@@ -14,7 +14,7 @@ import { walkCost } from "../core/walkCost";
 import { currentDimension, recordSighting } from "./perception";
 import { findTrunk, firstDayUnderway, isNaturalTree, pickUpSaplings } from "./forestry";
 import { Bucket, currentTask } from "../core/arbiter";
-import { takeDownScaffolding } from "./scaffolding";
+import { reachHanging, takeDownScaffolding } from "./scaffolding";
 import pf from "mineflayer-pathfinder";
 import type { Block } from "prismarine-block";
 import { goTo } from "../core/primitives";
@@ -467,6 +467,12 @@ export async function fellTree(trunk: Block[]): Promise<boolean> {
       if (await breakBlockAt(aLog.position.x, aLog.position.y, aLog.position.z)) down++;
       else noWay.set(key, down);
     }
+  // What's left of it hangs in the air (a branch out of reach, the top over
+  // logs cut from below): up to it from the ground under it, like a player
+  if (!wide && left().length > 0 && !isCommandCancelled()) {
+    await reachHanging(left().map((l) => l.position));
+    if (isCommandCancelled()) return false;
+  }
   if (left().length > 0) console.log(`Trees: ${left().length} logs of the ${trunk[0]!.name} at ${trunk[0]!.position} are still up: ${left().map((l) => l.position).join("; ")}.`);
   return true;
 }
@@ -542,6 +548,8 @@ export function leftStanding(
   if (isGiant(trunk)) return true;
   if (trunk.length > JUNGLE_LOGS_MAX && trunk.some((l) => l.name.startsWith("jungle"))) return true;
   if (!at || !GROWS_GIANT.test(trunk[0]!.name)) return false;
+  // (a spruce's top in one column is no giant's: a tree to finish)
+  if (trunk[0]!.name.startsWith("spruce") && !isWide(trunk)) return false;
   const foot = trunk.reduce((a, b) => (b.position.y < a.position.y ? b : a));
   const under = at(new Vec3(foot.position.x, foot.position.y - 1, foot.position.z));
   return under !== null && (under.boundingBox === "empty" || under.name.endsWith("_leaves"));

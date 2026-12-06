@@ -28,7 +28,7 @@ import { forbiddenAt, noteRevert } from "./forbidden";
 import { beginUse, holderOf, takeoverCount, waitTurn, type Resource } from "./leases";
 import { currentSignal } from "./commandContext";
 import { blocksMyMine } from "./keptOpen";
-import { isOwnBlock, placingOnPurpose } from "./scaffold";
+import { isOwnBlock, isOwnScaffold, placingOnPurpose, strands } from "./scaffold";
 import { markSelfAction } from "./events";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "./result";
 import pf from "mineflayer-pathfinder";
@@ -792,6 +792,8 @@ async function breakBlockNow(pos: Pos, options: BreakOptions = {}): Promise<Acti
   }
   const keepOut = forbiddenAt(at);
   if (keepOut) return fail("forbidden", keepOut.reason);
+  // Never its scaffolding that more of it stands on: that would hang in the air
+  if (isOwnScaffold(at, block.name) && strands(at)) return fail("refused", `more of my scaffolding stands on the ${block.name} at ${at}`);
   // Never a block with water or lava behind it (owner): it floods in
   if (!options.intoLiquid && liquidBehind(at, (x, y, z) => knownBlock(new Vec3(x, y, z))?.name ?? null)) return fail("refused", `water or lava behind the ${block.name} at ${at}`);
   if (!withinReach(at)) return fail("out_of_reach", `${block.name} at ${at}`);

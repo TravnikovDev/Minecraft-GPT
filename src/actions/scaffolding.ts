@@ -11,7 +11,7 @@ import { byACliff } from "../core/cliffs";
 import { pathing } from "../core/plugins";
 import { goTo, pillarUp } from "../core/primitives";
 import { wasStopped } from "../core/result";
-import { isOwnScaffold, ownScaffolds, recordScaffold } from "../core/scaffold";
+import { hangingPiece, isOwnScaffold, ownScaffolds, recordScaffold, strands } from "../core/scaffold";
 import { isCommandCancelled, markOwnWork } from "../core/commandContext";
 import { asBackgroundJob, isIdle, mayWanderTo, noRealWork } from "./pickup";
 import { breakBlockAt } from "./blockBreaking";
@@ -58,6 +58,9 @@ async function climbDownOwnPillar(keepGoing: () => boolean): Promise<number> {
   for (let i = 0; i < MAX_PILLAR && keepGoing(); i++) {
     const below = bot.entity.position.floored().offset(0, -1, 0);
     if (!isOwnScaffold(below) || highOn(below)) break;
+    // What stands on it beside it (a walkway off its top) first, from up here
+    if (strands(below)) removed += await breakWithinReach(keepGoing);
+    if (strands(below)) break;
     const under = bot.blockAt(below.offset(0, -1, 0));
     if (under && (under.name === "lava" || under.name === "water")) break;
     const y = bot.entity.position.y;
@@ -68,16 +71,102 @@ async function climbDownOwnPillar(keepGoing: () => boolean): Promise<number> {
   return removed;
 }
 
-/** Breaks its scaffolding it can reach from where it stands, highest first (only `which`, when given). */
+/**
+ * Breaks its scaffolding it can reach from where it stands (only `which`,
+ * when given), never a block more of it stands on: round after round, what's
+ * on top first, so nothing is left hanging out of reach.
+ */
 async function breakWithinReach(keepGoing: () => boolean, which: (p: Vec3) => boolean = () => true): Promise<number> {
   let removed = 0;
-  for (const s of ownScaffolds()) {
-    if (!keepGoing() || highOnWalkway()) break;
-    if (!which(new Vec3(s.x, s.y, s.z))) continue;
-    if (eyes().distanceTo(center(s)) > REACH) continue;
-    if (await breakBlockAt(s.x, s.y, s.z)) removed++;
+  for (let round = 0; round < MAX_PILLAR && keepGoing(); round++) {
+    let now = 0;
+    for (const s of ownScaffolds()) {
+      if (!keepGoing() || highOnWalkway()) return removed + now;
+      if (!which(new Vec3(s.x, s.y, s.z))) continue;
+      if (eyes().distanceTo(center(s)) > REACH || strands(s)) continue;
+      if (await breakBlockAt(s.x, s.y, s.z)) now++;
+    }
+    removed += now;
+    if (now === 0) break;
   }
   return removed;
+}
+
+// How far under what hangs it looks for ground to build up from
+const HANG_DOWN = 24;
+// Its head is in the cell this far over its feet
+const HEAD = 2;
+
+/** The ground under `p` that it can stand on and build up from to it (the cell it stands in), or null: only air or leaves between. */
+function groundUnderneath(p: { x: number; y: number; z: number }, part: (q: Vec3) => boolean): Vec3 | null {
+  for (let y = p.y - 1; y >= p.y - HANG_DOWN; y--) {
+    const at = new Vec3(p.x, y, p.z);
+    const b = bot.blockAt(at);
+    if (!b) return null;
+    if (b.boundingBox === "empty" || b.name.endsWith("_leaves") || part(at)) continue;
+    if (b.boundingBox !== "block") return null;
+    const feet = at.offset(0, 1, 0);
+    return feet.y < p.y ? feet : null;
+  }
+  return null;
+}
+
+/**
+ * Takes down what hangs in the air (`cells`: its scaffolding, or a tree's
+ * logs left up), like a player: up a pillar of its own from the ground under
+ * the lowest of it (or beside that), breaking leaves in the way, everything
+ * of it in reach broken, then down its pillar again, which goes as it comes
+ * down. Round after round while that gets any. How many it broke.
+ */
+export async function reachHanging(cells: Array<{ x: number; y: number; z: number }>, keepGoing: () => boolean = () => !isCommandCancelled()): Promise<number> {
+  const all = new Set(cells.map((c) => `${c.x},${c.y},${c.z}`));
+  const part = (q: Vec3): boolean => all.has(`${q.x},${q.y},${q.z}`);
+  const left = (): Vec3[] => cells.map((c) => new Vec3(c.x, c.y, c.z)).filter((c) => bot.blockAt(c)?.boundingBox === "block");
+  let broken = 0;
+  for (let round = 0; round < 4 && keepGoing(); round++) {
+    const still = left();
+    if (still.length === 0) break;
+    const filler = (): string | null => CLIMB_WITH.find((n) => bot.inventory.items().some((i) => i.name === n)) ?? null;
+    if (!filler()) break;
+    const low = still.reduce((a, b) => (b.y < a.y ? b : a));
+    // Right under it, else beside it
+    let stand: Vec3 | null = null;
+    for (const d of [new Vec3(0, 0, 0), ...SIDES]) {
+      const feet = groundUnderneath(low.plus(d), part);
+      if (!feet) continue;
+      const walked = await pathing.withRules(NO_BUILDING, () => goTo(new pf.goals.GoalBlock(feet.x, feet.y, feet.z)));
+      if (wasStopped(walked)) return broken;
+      if (walked.ok) {
+        stand = feet;
+        break;
+      }
+    }
+    if (!stand) break;
+    const before = broken;
+    // Up till its head is right under it: from there it reaches the most of it
+    while (keepGoing() && bot.entity.position.y + HEAD < low.y) {
+      const feet = bot.entity.position.floored();
+      const over = feet.offset(0, 2, 0);
+      if (part(over)) break;
+      const b = bot.blockAt(over);
+      if (b && b.boundingBox !== "empty") {
+        if (!b.name.endsWith("_leaves") || !(await breakBlockAt(over.x, over.y, over.z))) break;
+      }
+      const name = filler();
+      if (!name || !(await pillarUp(name)).ok) break;
+      recordScaffold(feet, name);
+    }
+    // All of it in reach, from the top down
+    for (const c of left().sort((a, b) => b.y - a.y)) {
+      if (!keepGoing()) break;
+      if (eyes().distanceTo(c.offset(0.5, 0.5, 0.5)) > REACH) continue;
+      if (await breakBlockAt(c.x, c.y, c.z)) broken++;
+    }
+    await climbDownOwnPillar(keepGoing);
+    if (broken === before) break;
+  }
+  if (broken > 0) console.log(`Took down ${broken} block(s) left hanging in the air.`);
+  return broken;
 }
 
 // Blocks it climbs a column of its own with (cheap ones), to reach a tall pillar's top
@@ -169,6 +258,13 @@ export async function takeDownScaffolding(walk = false, keepGoing: () => boolean
       if (!keepGoing()) break;
       if (done.has(`${s.x},${s.z}`) || !isOwnScaffold(new Vec3(s.x, s.y, s.z))) continue;
       done.add(`${s.x},${s.z}`);
+      // Left hanging in the air (from before it kept to what stands on what): up to it from the ground
+      const hanging = hangingPiece(s);
+      if (hanging) {
+        for (const c of hanging) done.add(`${c.x},${c.z}`);
+        removed += await reachHanging(hanging, keepGoing);
+        continue;
+      }
       // A pillar too tall to reach from the ground: up beside it and down again
       const column = columnOf(ownScaffolds(), s.x, s.z);
       if (tooTallFromGround(column)) {

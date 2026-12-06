@@ -113,6 +113,79 @@ export function isOwnBlock(p: { x: number; y: number; z: number }, nameNow?: str
   return door.name === null || now === undefined || now === door.name;
 }
 
+// --- What holds it up ---------------------------------------------------------------
+// Its scaffolding is never left hanging in the air: a block that the rest of
+// a pillar or a walkway stands on through comes down only after what's on
+// it. Taken from the ground up, a pillar's top was left floating over the
+// trees (its tidy-up broke what it reached from the ground)
+
+const SIDES6 = [
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 1, 0],
+  [0, -1, 0],
+  [0, 0, 1],
+  [0, 0, -1],
+] as const;
+// Past this many blocks of one piece (a long walkway) it counts as held
+const MOST_FOLLOWED = 256;
+
+type P3 = { x: number; y: number; z: number };
+const offset = (p: P3, d: readonly number[]): P3 => ({ x: p.x + d[0]!, y: p.y + d[1]!, z: p.z + d[2]! });
+
+/** True when what's under `q` holds it up: solid ground that isn't its own scaffolding or leaves (they rot), or water or lava. Not loaded: held. */
+function standsOnSomething(q: P3): boolean {
+  const under = { x: q.x, y: q.y - 1, z: q.z };
+  if (placed.has(key(under))) return false;
+  const b = bot.blockAt?.(new Vec3(under.x, under.y, under.z));
+  if (!b) return true;
+  if (b.name.endsWith("_leaves")) return false;
+  return b.boundingBox === "block" || b.name === "water" || b.name === "lava";
+}
+
+/** The piece of its scaffolding `from` belongs to (without the cells in `gone`), and whether any of it stands on something. */
+function pieceFrom(from: P3, gone: Set<string>): { cells: P3[]; held: boolean } {
+  const cells: P3[] = [];
+  const seen = new Set<string>([key(from), ...gone]);
+  const queue: P3[] = [from];
+  while (queue.length > 0) {
+    const q = queue.shift()!;
+    cells.push(q);
+    if (standsOnSomething(q) || cells.length > MOST_FOLLOWED) return { cells, held: true };
+    for (const d of SIDES6) {
+      const n = offset(q, d);
+      const k = key(n);
+      if (seen.has(k) || !placed.has(k)) continue;
+      seen.add(k);
+      queue.push(n);
+    }
+  }
+  return { cells, held: false };
+}
+
+/**
+ * True when taking its scaffolding at `p` away would leave more of it hanging
+ * in the air: a block on it or beside it that stood on the ground only
+ * through `p`. What hung already doesn't count.
+ */
+export function strands(p: P3): boolean {
+  if (!placed.has(key(p))) return false;
+  const gone = new Set([key(p)]);
+  for (const d of SIDES6) {
+    const n = offset(p, d);
+    if (!placed.has(key(n))) continue;
+    if (!pieceFrom(n, gone).held && pieceFrom(n, new Set()).held) return true;
+  }
+  return false;
+}
+
+/** The piece of its scaffolding `p` is in when nothing of it stands on anything (hanging in the air), else null. */
+export function hangingPiece(p: P3): P3[] | null {
+  if (!placed.has(key(p))) return null;
+  const piece = pieceFrom(p, new Set());
+  return piece.held ? null : piece.cells;
+}
+
 /** Every scaffolding block still standing (and still what it placed), highest first. */
 export function ownScaffolds(): { x: number; y: number; z: number }[] {
   return [...placed.values()]

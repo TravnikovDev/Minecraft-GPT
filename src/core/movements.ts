@@ -18,7 +18,7 @@
 import type { Bot } from "mineflayer";
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
-import { isOwnBlock } from "./scaffold";
+import { isOwnBlock, isOwnScaffold, strands } from "./scaffold";
 import { forbiddenAt } from "./forbidden";
 import { isKeptOpen } from "./keptOpen";
 import { adrift, mayCross, MOST_WATER, swimsFreely, swumSoFar, wetIn } from "./water";
@@ -494,6 +494,8 @@ export function safeMovements(bot: Bot): pf.Movements {
         // gravel, its own scaffolding stays too (same checks as for any block)
         if (!this.canDig) return false;
         const p = block.position;
+        // (never one that more of its scaffolding stands on: that would hang in the air)
+        if (isOwnScaffold(p, block.name) && strands(p)) return false;
         const near = (dx: number, dy: number, dz: number) =>
           this.getBlock(p as never, dx, dy, dz) as unknown as { liquid?: boolean; canFall?: boolean };
         if (this.dontCreateFlow && [near(0, 1, 0), near(-1, 0, 0), near(1, 0, 0), near(0, 0, -1), near(0, 0, 1)].some((b) => b.liquid)) return false;

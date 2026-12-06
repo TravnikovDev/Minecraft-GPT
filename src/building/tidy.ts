@@ -13,11 +13,11 @@ import { inOwnPassage, isProtected } from "../core/movements";
 import { overGround } from "../core/overGround";
 import { breakBlock, goTo, knownBlock } from "../core/primitives";
 import { wasStopped } from "../core/result";
-import { isOwnScaffold, ownScaffolds } from "../core/scaffold";
+import { hangingPiece, isOwnScaffold, ownScaffolds, strands } from "../core/scaffold";
 import { openSky } from "../core/underRock";
 import { currentDimension } from "../actions/perception";
 import { pickupNearbyItems } from "../actions/pickup";
-import { onACliff, takeDownScaffolding } from "../actions/scaffolding";
+import { onACliff, reachHanging, takeDownScaffolding } from "../actions/scaffolding";
 import { getPlaces } from "../managers/persistenceManager";
 import { shelter } from "../skills/capabilities";
 import { clearAt } from "./construct";
@@ -105,14 +105,23 @@ export async function tidyScaffolds(goOn: () => boolean = () => !isCommandCancel
   for (let left = scaffoldsHome() ?? []; left.length > 0 && failed < MOST_FAILED && goOn(); left = scaffoldsHome() ?? []) {
     const me = bot.entity.position;
     const far = (s: P3): number => Math.hypot(s.x - me.x, s.z - me.z) - s.y / 100;
-    const s = left.reduce((a, b) => (far(b) < far(a) ? b : a));
+    // (never one more of it stands on: that would hang in the air)
+    const free = left.filter((c) => !strands(c));
+    if (free.length === 0) break;
+    const s = free.reduce((a, b) => (far(b) < far(a) ? b : a));
     const at = new Vec3(s.x, s.y, s.z);
     if (Math.hypot(s.x - me.x, s.z - me.z) > 2 * NEAR_IT) {
       const there = await overGround(() => goTo(new pf.goals.GoalNearXZ(s.x, s.z, NEAR_IT)));
       if (wasStopped(there)) break;
     }
-    const down = await clearAt(at, s.y - REACH_DOWN);
-    if (wasStopped(down)) break;
+    // Hanging in the air already: up to it from the ground under it
+    const hanging = hangingPiece(s);
+    if (hanging) await overGround(() => reachHanging(hanging, goOn));
+    else {
+      const down = await clearAt(at, s.y - REACH_DOWN);
+      if (wasStopped(down)) break;
+    }
+    if (!goOn()) break;
     // (its own pillar, and what else is in reach)
     await takeDownScaffolding();
     if (isOwnScaffold(at)) {
