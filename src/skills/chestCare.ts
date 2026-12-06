@@ -540,6 +540,11 @@ function buildingChestSets(): { name: string; chests: () => KnownChest[] }[] {
     .filter((set) => set.chests().length > 0);
 }
 
+/** Its own chests and barrels in its buildings (its shelter's aside). */
+export function buildingChests(): KnownChest[] {
+  return buildingChestSets().flatMap((set) => set.chests());
+}
+
 /** True when a set of chests, as remembered, has part stacks to put together or something to throw away. */
 function setNeedsCare(chests: KnownChest[], paving: boolean): boolean {
   const plan = planCare(seen(chests), stackOf, MOST_STACKS, { tooMany: (name, here, _like, gone) => mineTooManyNow(name, here, gone, paving) });

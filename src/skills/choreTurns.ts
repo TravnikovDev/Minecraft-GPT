@@ -30,6 +30,7 @@ import { bridgeLeft, buildBridge } from "./bridge";
 import { buildRoads, roadsLeft } from "./roads";
 import { addShelves, enchantGear, enchantingLeft, shelvesLeft } from "./enchanting";
 import { buildingChestsToTidy, tidyBuildingChests } from "./chestCare";
+import { spreadStores, storesToSpread } from "./spreadStores";
 import { foodPoints, shelter, TIER, toolTier } from "./capabilities";
 import { clearAroundHome, treeLogsLeft } from "./clearing";
 import { dimensionNow } from "./endgame/state";
@@ -288,6 +289,8 @@ export const CHORES: Chore[] = [
   { id: "enchanting", title: "enchanting my gear", batch: 1, left: enchantingLeft, run: enchantGear },
   // The chests in each of its buildings, tidied like its shelter's (skills/chestCare)
   { id: "building_chests", title: "tidying the chests in my buildings", batch: 1, left: buildingChestsToTidy, run: tidyBuildingChests, daily: true },
+  // Its shelter's bulky stock out to its buildings' chests once it's nearly full (skills/spreadStores)
+  { id: "spread_stores", title: "moving stock from my shelter to my buildings' chests", batch: 9, left: storesToSpread, run: spreadStores },
   {
     id: "scaffolding",
     title: "taking down my scaffolding round home",

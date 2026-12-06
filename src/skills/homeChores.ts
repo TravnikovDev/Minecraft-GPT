@@ -118,39 +118,21 @@ async function putAwayIn(keep: string[], into?: Vec3[]): Promise<number> {
   return n;
 }
 
-// With this few slots free in its chests at home, it makes another
-const CHEST_SLOTS_LOW = 4;
-// Wood for a chest (8 planks)
-const CHEST_LOGS = 2;
-
 /**
- * Its chests at home kept in order, and another one added once they're
- * nearly full or something didn't fit (`leftOver`), which then goes in it
- * (`store`). `now`: they're cleaned out whatever was done today.
+ * Its chests at home kept in order, and what didn't fit (`leftOver`) put
+ * away again (`store`): no more chests go in its shelter, so it goes in the
+ * nearest of its other chests with room, those in its buildings (those it
+ * knows are full are skipped), and its stores are spread out to them by a
+ * chore (spreadStores). `now`: they're cleaned out whatever was done today,
+ * and it stores again after.
  */
 async function lookAfterChests(leftOver: number, store: () => Promise<StoreResult>, now = false): Promise<void> {
-  const { careForChests, homeSlotsFree, lookInHomeChests } = await import("./chestCare");
+  const { careForChests } = await import("./chestCare");
   await careForChests(now);
-  if (now) await store();
-  if (isCommandCancelled() || (leftOver === 0 && homeSlotsFree() > CHEST_SLOTS_LOW)) return;
-  // As they really are now: something may have been taken out
-  if (!(await lookInHomeChests()) || homeSlotsFree() > CHEST_SLOTS_LOW) return;
-  const { homeChests, storedInReach, takeItems } = await import("../actions/storage");
-  if (homeChests().length === 0) return; // not furnished yet (its milestone does that)
-  const { atHome } = await import("../actions/building");
-  if (!atHome()) return;
-  const logs = bot.inventory.items().filter((i) => catalog().isLog(i.name)).reduce((n, i) => n + i.count, 0);
-  if (logs < CHEST_LOGS && storedInReach("logs") > 0) await takeItems([{ name: "logs", count: CHEST_LOGS }], true);
-  const { makeChest } = await import("../actions/overflow");
-  const made = await makeChest();
-  // What it set down to have room to craft
-  const { collectDrops, itemsSetDownForLater } = await import("../actions/pickup");
-  if (itemsSetDownForLater().length > 0) await collectDrops(8);
-  if (!made) return console.log("Home: my chests are nearly full and I couldn't add one (no wood for it, or no room in my shelter).");
-  report(`My chests were nearly full, so I added one at ${made}.`);
-  if (leftOver > 0) await store();
-  // Its bag may have been too full to clean them out before
-  await careForChests();
+  if (isCommandCancelled() || (!now && leftOver === 0)) return;
+  const put = await store();
+  const still = put ? [...put.leftOver.values()].reduce((a, b) => a + b, 0) : 0;
+  if (still > 0) console.log(`Home: no room for ${still} things in my shelter's chests or my buildings'.`);
 }
 
 /**

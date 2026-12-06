@@ -820,14 +820,15 @@ export const slotsOf = (c: KnownChest): number => (c.half ? 54 : 27);
 /** The slots these take up, at least (in full stacks). */
 export const slotsUsed = (contents: Record<string, number>): number => Object.entries(contents).reduce((n, [name, k]) => n + Math.ceil(k / stackSize(name)), 0);
 
-// A chest this near is looked into even when it was full (something may have been taken out)
-const WORTH_A_LOOK = 16;
-
-/** The chests it knows were full, too far off just to look. */
+/**
+ * The chests it knows were full, near ones too: trying its shelter's six
+ * full chests first, it never got to the empty ones in its buildings, and
+ * added another chest in its shelter instead (every look into a chest keeps
+ * what it knows of it up to date).
+ */
 export function fullChests(): Vec3[] {
-  const me = bot.entity.position;
   return loadChests()
-    .filter((c) => c.dimension === dimension() && c.contents !== null && me.distanceTo(new Vec3(c.x, c.y, c.z)) > WORTH_A_LOOK)
+    .filter((c) => c.dimension === dimension() && c.contents !== null)
     .filter((c) => slotsUsed(c.contents!) >= slotsOf(c))
     .map((c) => new Vec3(c.x, c.y, c.z));
 }
