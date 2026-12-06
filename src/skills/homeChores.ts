@@ -129,6 +129,9 @@ async function putAwayIn(keep: string[], into?: Vec3[]): Promise<number> {
 async function lookAfterChests(leftOver: number, store: () => Promise<StoreResult>, now = false): Promise<void> {
   const { careForChests } = await import("./chestCare");
   await careForChests(now);
+  // Its extra chests in its shelter (stacked on its chests) go, and what's in them
+  const { extraShelterChests, takeOutExtraChests } = await import("./spreadStores");
+  if (extraShelterChests().length > 0) await takeOutExtraChests();
   if (isCommandCancelled() || (!now && leftOver === 0)) return;
   const put = await store();
   const still = put ? [...put.leftOver.values()].reduce((a, b) => a + b, 0) : 0;

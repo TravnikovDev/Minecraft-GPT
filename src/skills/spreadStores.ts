@@ -14,8 +14,10 @@ import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
 import { report } from "../core/narrator";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
-import type { KnownChest } from "../core/session";
-import { enterShelter } from "../actions/building";
+import { forgetChest, loadChests, type KnownChest } from "../core/session";
+import { enterShelter, shelterSlots } from "../actions/building";
+import { breakBlockAt } from "../actions/blockBreaking";
+import { pickupNearbyItems } from "../actions/pickup";
 import { homeChests, slotsOf, slotsUsed, stackSize, storeItems, takeItems } from "../actions/storage";
 import { buildingChests } from "./chestCare";
 
@@ -72,6 +74,8 @@ const freeIn = (c: KnownChest): number => (c.contents === null ? slotsOf(c) : sl
 
 /** Slots its shelter's chests should have free and don't (0 with room enough there, or none in its buildings); null when it can't tell. */
 export function storesToSpread(): number | null {
+  // (an extra chest there is work too)
+  if (extraShelterChests().length > 0 && buildingChests().some((c) => freeIn(c) > 0)) return 9;
   const room = shelterRoom();
   if (!room) return null;
   if (room.free >= room.total * CROWDED) return 0;
@@ -101,9 +105,61 @@ async function takeOut(name: string, count: number): Promise<void> {
   }
 }
 
+const cell = (p: { x: number; y: number; z: number }): string => `${p.x},${p.y},${p.z}`;
+
+/** Chests in its shelter off its own places for them (stacked on its chests, from before it added none). */
+export function extraShelterChests(): KnownChest[] {
+  const slots = shelterSlots();
+  if (!slots) return [];
+  const own = new Set(slots.chests.map(cell));
+  return homeChests().filter((c) => !own.has(cell(c)) && !(c.half && own.has(cell(c.half))));
+}
+
+/**
+ * Its shelter's chests off its own places taken out: emptied, a bagful at a
+ * time, into the chests in its buildings (those that hold the same things
+ * first), then broken and picked up. How many it took out.
+ */
+export async function takeOutExtraChests(): Promise<number> {
+  let out = 0;
+  for (const c of extraShelterChests()) {
+    if (isCommandCancelled()) break;
+    const at = new Vec3(c.x, c.y, c.z);
+    for (let trip = 0; trip < 12 && !isCommandCancelled(); trip++) {
+      if (!(await enterShelter()).ok) return out;
+      const block = bot.blockAt(at);
+      if (!block || block.name !== "chest") break;
+      const got = await takeItems(null, true, block);
+      const load = [...(got?.taken ?? [])].map(([name, count]) => ({ name, count })).filter((l) => l.count > 0);
+      if (load.length === 0) break;
+      const put = await storeItems("items", load, [], destinations(load.map((l) => l.name)));
+      if (!put || put.leftOver.size > 0 || put.problem) {
+        console.log(`Shelter: no room in my buildings' chests for what's in the chest at ${at}; it stays for now.`);
+        return out;
+      }
+    }
+    if (isCommandCancelled() || !(await enterShelter()).ok) break;
+    // Only once it's seen to be empty
+    const now = loadChests().find((k) => k.x === c.x && k.y === c.y && k.z === c.z);
+    if (!now || now.contents === null || Object.values(now.contents).some((n) => n > 0)) continue;
+    let broken = true;
+    for (const p of [at, ...(c.half ? [new Vec3(c.half.x, c.half.y, c.half.z)] : [])]) {
+      if (bot.blockAt(p)?.name === "chest" && !(await breakBlockAt(p.x, p.y, p.z))) broken = false;
+    }
+    await pickupNearbyItems(bot, 4);
+    if (!broken) continue;
+    await forgetChest({ x: c.x, y: c.y, z: c.z, dimension: c.dimension });
+    out++;
+    console.log(`Shelter: took out the chest at ${at} (it stood off my own places for chests).`);
+  }
+  if (out > 0) report(`Took ${out} extra chest${out === 1 ? "" : "s"} out of my shelter; what was in ${out === 1 ? "it" : "them"} is in my buildings' chests now.`);
+  return out;
+}
+
 /** A turn of the chore: trips from its shelter to its buildings' chests with its bulky stock. How many things it moved. */
 export async function spreadStores(): Promise<ActionResult<{ did: number }>> {
-  let moved = 0;
+  // Its extra chests there first: they go, and what's in them
+  let moved = await takeOutExtraChests();
   const kinds = new Set<string>();
   for (let trip = 0; trip < TRIPS && !isCommandCancelled(); trip++) {
     const want = storesToSpread();
