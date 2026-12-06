@@ -164,7 +164,8 @@ export function treesNearHome(skip: Set<string> = new Set()): Vec3[] {
     const log = at(p);
     if (!log) continue;
     const trunk = findTrunk(log, at);
-    const keep = leftStanding(trunk, at);
+    // (what a run leaves alone as something built isn't a tree to clear: counted, the clearing was never done)
+    const keep = leftStanding(trunk, at) || !isNaturalTree(trunk, at);
     for (const l of trunk) {
       checked.add(l.position.toString());
       if (keep) standing.add(l.position.toString());

@@ -12,7 +12,7 @@ import type { Entity } from "prismarine-entity";
 import { bot } from "../core/body";
 import { overGround } from "../core/overGround";
 import { breakBlock } from "../core/primitives";
-import { isProtected } from "../core/movements";
+import { protectedBy } from "../core/movements";
 import { isCommandCancelled } from "../core/commandContext";
 import { holdPosition } from "../managers/stuckWatch";
 import { collectDrops, saplingsWanted } from "./pickup";
@@ -52,6 +52,13 @@ export function findTrunk(start: Block, blockAt: BlockAt): Block[] {
   return trunk.sort((a, b) => a.position.y - b.position.y);
 }
 
+// Whose kept cells are only ground no walk may dig, with nothing built in them
+const KEPT_GROUND = /^(shelter|mine)/;
+const builtThere = (p: { x: number; y: number; z: number }): boolean => {
+  const by = protectedBy(p);
+  return by !== null && !KEPT_GROUND.test(by);
+};
+
 /**
  * A real tree has leaves around its top. Logs without any are part of
  * something built (a log cabin, a fence of logs) and are never cut.
@@ -60,7 +67,9 @@ export function isNaturalTree(trunk: Block[], blockAt: BlockAt): boolean {
   if (trunk.length === 0) return false;
   // Never one of its own (its houses, its shelter): a house's log pillars,
   // with the leaves of its design round them, were cut down as a jungle tree
-  if (trunk.some((l) => isProtected(l.position))) return false;
+  // (the ground kept over its shelter and its mine's stairs is no building:
+  // a tree rooted there is a tree, and it shades its own door)
+  if (trunk.some((l) => builtThere(l.position))) return false;
   const top = trunk[trunk.length - 1].position;
   for (let dx = -2; dx <= 2; dx++)
     for (let dy = -1; dy <= 2; dy++)
