@@ -142,7 +142,13 @@ export async function breakBlockAtResult(
   }
   let result = await breakBlock(blockPos, options);
   // The pickaxe wore out, or it never had the right one: make one and try again
-  if (!result.ok && result.reason === "no_tool" && (await replaceBrokenTool(block))) result = await breakBlock(blockPos, options);
+  const stood = bot.entity.position.floored();
+  if (!result.ok && result.reason === "no_tool" && (await replaceBrokenTool(block))) {
+    // Making it may have taken it off to a crafting table: back to where it
+    // stood first, or the block is out of reach and its tunnel ends there
+    if (!withinReach(blockPos)) await goTo(new pf.goals.GoalNear(stood.x, stood.y, stood.z, 1));
+    result = await breakBlock(blockPos, options);
+  }
   if (result.ok) console.log(`Broke ${block.name} at x:${blockPos.x}, y:${blockPos.y}, z:${blockPos.z}.`);
   else console.log(`Couldn't break the ${block.name} at ${blockPos}: ${describeFailure(result)}`);
   return result;
