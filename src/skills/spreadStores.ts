@@ -9,6 +9,7 @@
 // torches, ingots, ores and gems.
 
 import { Vec3 } from "vec3";
+import { holdingOn } from "../core/arbiter";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
@@ -129,10 +130,14 @@ export async function takeOutExtraChests(): Promise<number> {
       if (!(await enterShelter()).ok) return out;
       const block = bot.blockAt(at);
       if (!block || block.name !== "chest") break;
-      const got = await takeItems(null, true, block);
-      const load = [...(got?.taken ?? [])].map(([name, count]) => ({ name, count })).filter((l) => l.count > 0);
-      if (load.length === 0) break;
-      const put = await storeItems("items", load, [], destinations(load.map((l) => l.name)));
+      // (a bagful taken out goes all the way, as in spreadStores)
+      const put = await holdingOn(async () => {
+        const got = await takeItems(null, true, block);
+        const load = [...(got?.taken ?? [])].map(([name, count]) => ({ name, count })).filter((l) => l.count > 0);
+        if (load.length === 0) return undefined;
+        return storeItems("items", load, [], destinations(load.map((l) => l.name)));
+      });
+      if (put === undefined) break;
       if (!put || put.leftOver.size > 0 || put.problem) {
         console.log(`Shelter: no room in my buildings' chests for what's in the chest at ${at}; it stays for now.`);
         return out;
@@ -171,17 +176,25 @@ export async function spreadStores(): Promise<ActionResult<{ did: number }>> {
     if (bag <= 0 || !room) break;
     const plan = toSpread(room.contents, Math.min(want, bag), staysAtHome, stackSize);
     if (plan.length === 0) break;
-    const before = new Map(plan.map((p) => [p.name, carriedOf(p.name)]));
-    for (const p of plan) if (!isCommandCancelled()) await takeOut(p.name, p.count);
-    const load = plan.map((p) => ({ name: p.name, count: carriedOf(p.name) - before.get(p.name)! })).filter((l) => l.count > 0);
-    if (load.length === 0 || isCommandCancelled()) break;
-    const put = await storeItems("items", load, [], destinations(load.map((l) => l.name)));
+    // A bagful once taken out goes all the way (a night that cut in sent it
+    // back into its shelter's chests): only survival, threats and the owner
+    // cut in on a trip
+    const put = await holdingOn(async () => {
+      const before = new Map(plan.map((p) => [p.name, carriedOf(p.name)]));
+      for (const p of plan) if (!isCommandCancelled()) await takeOut(p.name, p.count);
+      const load = plan.map((p) => ({ name: p.name, count: carriedOf(p.name) - before.get(p.name)! })).filter((l) => l.count > 0);
+      if (load.length === 0 || isCommandCancelled()) return undefined;
+      return storeItems("items", load, [], destinations(load.map((l) => l.name)));
+    });
+    if (put === undefined) break;
     for (const [name, n] of put?.stored ?? []) {
       moved += n;
       kinds.add(name);
     }
     if (!put || put.leftOver.size > 0 || put.problem) break;
   }
+  // (in the log too: work cut short says nothing to the owner)
+  if (moved > 0) console.log(`Shelter: moved ${moved} things out to my buildings' chests.`);
   if (moved > 0) report(`Moved ${moved} things (${[...kinds].map((k) => k.replace(/_/g, " ")).join(", ")}) from my shelter to the chests in my buildings.`);
   return moved > 0 ? ok({ did: moved }) : isCommandCancelled() ? fail("aborted", "stopped") : fail("refused", "nothing to move, or no room in my buildings' chests");
 }
