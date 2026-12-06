@@ -83,10 +83,6 @@ const CLIMB_UP = 8;
 // day's light is 12,000 of them, 10 minutes)
 const DAWN = 23_000;
 const MORNING = 4_000;
-// ...and not before this: the sun well up, so what the night left out in the
-// open has burned (at first light it met a zombie, a creeper and skeletons
-// within two minutes)
-const SUN_UP = 1_000;
 const EVENING = 12_000;
 // It covers this much ground in a second on the way (measured on a trip), and
 // allows this much for what gets in its way home
@@ -137,9 +133,7 @@ const owned = (kind: string): number => (OWNED_AS[kind] ?? []).reduce((n, item) 
 const worth = (kind: string): number => (oreCapped(`${kind}_ore`) ? 0 : worthOf(kind, owned(kind)));
 const shortOf = (): string[] => Object.entries(SHORT_OF).flatMap(([kind, n]) => (owned(kind) < n ? [kind] : []));
 const timeOfDay = (): number => bot.time?.timeOfDay ?? 0;
-const morning = (): boolean => daylight() && sinceDawn(timeOfDay()) >= SUN_UP && sinceDawn(timeOfDay()) < MORNING;
-/** True with armour on its body, of any kind: a chestplate or leggings. Far from home with none, a couple of arrows end the trip and it loses all it carries. */
-const armoured = (): boolean => wornArmor().some((w) => /_(chestplate|leggings)$/.test(w));
+const morning = (): boolean => daylight() && sinceDawn(timeOfDay()) < MORNING;
 const hasShield = (): boolean => bot.inventory.slots[45]?.name === "shield" || count("shield") > 0;
 
 /** Body and leg armour it wears iron or better of now. */
@@ -154,7 +148,7 @@ const equipped = (): boolean => TOOLS_ALONG.every((kind) => toolTier(kind) >= TI
 const mealsOwned = (): number => MEALS.reduce((n, name) => n + count(name) + storedOwn(name), 0);
 
 const wanted = (): boolean =>
-  !bot.isSleeping && morning() && trip().day !== gameDay() && gameDay() >= (trip().notBefore ?? 0) && !gearIsLeft() && workingTime() && !longTripsWait() && bot.health >= FIT_HEALTH && reachedAt()["tier1"] !== undefined && equipped() && armoured() && mealsOwned() >= MEALS_ALONG && shortOf().length > 0;
+  !bot.isSleeping && morning() && trip().day !== gameDay() && gameDay() >= (trip().notBefore ?? 0) && !gearIsLeft() && workingTime() && !longTripsWait() && bot.health >= FIT_HEALTH && reachedAt()["tier1"] !== undefined && equipped() && mealsOwned() >= MEALS_ALONG && shortOf().length > 0;
 
 /** A death ends its trip: its things come first (actions/recovery). Called for each new connection. */
 export function watchOreTrips(): void {
