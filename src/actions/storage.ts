@@ -567,6 +567,8 @@ function nextOf(places: Vec3[], used: Vec3[]): Block | null {
  * in these, in this order.
  */
 export async function storeItems(mode: StoreMode, wanted: Wanted[] = [], keep: string[] = [], into?: Vec3[]): Promise<StoreResult> {
+  // Snowballs go in as snow blocks, 4 to 1 (16 a slot against 64)
+  if (!wanted.some((w) => w.name === "snowball")) await (await import("./surplus")).packSnow();
   let todo = depositsNow(mode, wanted, keep);
   const stored = new Map<string, number>();
   // Its valuables into its treasury (the castle) first, where it has one

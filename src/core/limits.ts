@@ -10,7 +10,9 @@ export const KEEP = {
   // that is thrown away. What isn't in this table has no limit.
   /** Stones it digs through: with its bag full, what's over goes at once. */
   stones: { andesite: 256, diorite: 256, granite: 256, tuff: 256, gravel: 64 } as Record<string, number>,
-  others: { wheat_seeds: 128, dirt: 256, smooth_basalt: 256 } as Record<string, number>,
+  // (snow: its snowballs are packed 4 to a block before they're put away,
+  // actions/surplus packSnow; what's left loose is under a block's worth)
+  others: { wheat_seeds: 128, dirt: 256, smooth_basalt: 256, snow_block: 64, snowball: 16 } as Record<string, number>,
   /** Saplings, all kinds together. */
   saplings: 64,
   /** Flowers, of each kind. */

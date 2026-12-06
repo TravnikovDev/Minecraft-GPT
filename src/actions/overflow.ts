@@ -13,7 +13,7 @@ import { isCommandCancelled } from "../core/commandContext";
 import { neverThrown } from "../core/stockLimits";
 import { tellOwner } from "../managers/ownerDialog";
 import { chooseChest, describeContents, fullChests, inventoryFull, itemValue, lookInChest, storeItems, tally, toStoreNow } from "./storage";
-import { throwSurplus } from "./surplus";
+import { packSnow, throwSurplus } from "./surplus";
 import { collectDrops, itemsSetDownForLater } from "./pickup";
 import { discard, getItemCount } from "./inventory";
 import { placeChestOutOfTheWay } from "./placement";
@@ -96,6 +96,8 @@ export async function makeRoom(why: string, keep: string[] = [], early = false):
     const place = minePlace(bot.entity.position)?.where;
     // What's over its limits first, right here: it would only fill its chests
     // (in its mine it's thrown where it won't walk over it and pick it up again)
+    // (its snowballs packed into blocks first: that alone frees most of their slots)
+    await packSnow();
     if (place !== "in") await throwSurplus(keep);
     if (!isFull()) return true;
     // Down in its mine only its floors' chests: a new one put down anywhere
