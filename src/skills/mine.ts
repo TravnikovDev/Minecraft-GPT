@@ -19,6 +19,7 @@ import { isAnyReflexActive } from "../core/reflexes";
 import { holdingOn } from "../core/arbiter";
 import { goTo, withinReach } from "../core/primitives";
 import { breathe } from "../core/chunks";
+import { sculkListenerNear } from "../core/sculk";
 import { plannedInMine, setKeptOpen } from "../core/keptOpen";
 import { pathing } from "../core/plugins";
 import { ActionError, describeFailure, explain, fail, isMineTrouble, ok, wasStopped, type ActionResult } from "../core/result";
@@ -5395,9 +5396,14 @@ export function flightMeets(cells: Vec3[], own: Set<string>, nameAt: (p: Pos) =>
 }
 
 /** The live look along a planned flight (from its floor, so it's all loaded). */
-function lookAlong(rec: MineRecord, level: number, way: DirectionType, from?: number): ReturnType<typeof flightMeets> {
+function lookAlong(rec: MineRecord, level: number, way: DirectionType, from?: number): ReturnType<typeof flightMeets> | "sculk that would hear me" {
   // (`rec` may be its mine as it would be, with its floors under this one given up)
-  return withShortFlights(rec.shortFlights, () => flightMeets(flightCells(rec, level, way, from), ownCellsForRooms(rec), (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null));
+  return withShortFlights(rec.shortFlights, () => {
+    const cells = flightCells(rec, level, way, from);
+    const meets = flightMeets(cells, ownCellsForRooms(rec), (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null);
+    // (seen before the first step, so no stairs are dug toward it and then closed off)
+    return meets ?? (cells.some((c) => sculkListenerNear(c)) ? "sculk that would hear me" : null);
+  });
 }
 
 /** "forward", "right", "left" or "back" for a way from a floor, as its stairs came in. */

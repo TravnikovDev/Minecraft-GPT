@@ -14,6 +14,7 @@ import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
 import { cameBack, goTo, type Broken } from "../core/primitives";
 import { pathing } from "../core/plugins";
+import { sculkListenerNear } from "../core/sculk";
 import { describeFailure, expectOk, type ActionResult } from "../core/result";
 
 export type DirectionType = "north" | "south" | "west" | "east";
@@ -209,8 +210,9 @@ export const hasWaterIn = (b: { getProperties?: () => Record<string, unknown> } 
 /**
  * Why a tunnel must stop before digging here, or null when it's fine: lava
  * or water in or next to the block (it would flood the tunnel; digging in
- * water is slow and the bot can drown), or a block someone built (an
- * underground base, a mineshaft's planks) that is never broken.
+ * water is slow and the bot can drown), a sculk sensor or shrieker within
+ * SCULK_KEEP_OFF, or a block someone built (an underground base, a
+ * mineshaft's planks) that is never broken.
  */
 export function tunnelBlocked(pos: Vec3): string | null {
   const block = bot.blockAt(pos);
@@ -222,6 +224,9 @@ export function tunnelBlocked(pos: Vec3): string | null {
     if (next?.name === "lava" || next?.name === "water") return `${next.name} next to ${pos}`;
     if (hasWaterIn(next)) return `water in the ${next!.name.replace(/_/g, " ")} next to ${pos}`;
   }
+  // (a sensor hears digging 8 blocks off, and sets off a shrieker by it)
+  const hears = sculkListenerNear(pos);
+  if (hears) return `${(bot.blockAt(hears)?.name ?? "sculk sensor").replace(/_/g, " ")} ${Math.round(hears.distanceTo(pos))} blocks off at ${hears}, which would hear me`;
   const open = block.boundingBox === "empty";
   // Its shelter's walls and roof, its fields, its mine's stairs: never dug
   // through by a tunnel (game test: tunnelling to dirt from inside, it broke
