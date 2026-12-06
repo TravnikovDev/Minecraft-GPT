@@ -48,6 +48,8 @@ const LIT_ROUND_HOME = 64;
 // It walks out in legs this long, and waits this long at each stop for what comes
 const LEG = 48;
 const WAIT_AT_STOP_MS = 15_000;
+// With no stop to walk on to this many times in a row, the hunt is over
+const NOWHERE_TRIES = 3;
 // A stop on land this much higher or lower than where it is isn't one
 const MOST_CLIMB = 16;
 // One fight at most this long (one it can't get at mustn't take the night)
@@ -199,6 +201,17 @@ export async function huntTonight(): Promise<void> {
     console.log(`Night hunt: not well enough tonight (health ${Math.round(bot.health)}, food ${bot.food}).`);
     return;
   }
+  // Down in its mine at dusk: up its stairs first. The hunt walks out from
+  // home over the ground, and from down there no stop up top is in reach
+  const { downInTheMine, upFromTheMine } = await import("./mine");
+  if (downInTheMine()) {
+    await upFromTheMine();
+    if (isCommandCancelled()) return;
+    if (downInTheMine()) {
+      console.log("Night hunt: not tonight (no way up out of my mine).");
+      return;
+    }
+  }
   await updateMemory({ nightHunt: { day: gameDay() } });
   const what = [q.skeletons ? "skeletons for their arrows" : null, q.endermen ? "endermen for their pearls" : null].filter(Boolean).join(" and ");
   report(`I'm out hunting ${what} tonight.`);
@@ -216,6 +229,7 @@ export async function huntTonight(): Promise<void> {
   let bearing = Math.random() * 2 * Math.PI;
   let waitedHere = Date.now();
   let furthest = 0;
+  let nowhere = 0;
   keepOutside("nightHunt", true);
   try {
     while (!isCommandCancelled() && mobsOut() && Date.now() < until && bot.health > LEAVE_HEALTH) {
@@ -239,11 +253,13 @@ export async function huntTonight(): Promise<void> {
       }
       const stop = nextStop(home, bearing);
       if (!stop) {
-        // (nowhere on from here: back the other way)
+        // (nowhere on from here: back the other way; nowhere at all, and the hunt is over)
+        if (++nowhere >= NOWHERE_TRIES) break;
         bearing += Math.PI;
         await sleep(1_000);
         continue;
       }
+      nowhere = 0;
       bearing = stop.bearing;
       const went = await goTo(new pf.goals.GoalNear(stop.at.x, stop.at.y, stop.at.z, 3));
       if (!went.ok) bearing += Math.PI / 2;

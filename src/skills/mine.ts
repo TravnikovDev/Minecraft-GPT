@@ -567,11 +567,13 @@ export function nearestStairStep(pos: Pos, start: Pos, dir: DirectionType, stair
  * effort; nothing when it's not below its home.
  */
 export async function upFromTheMine(): Promise<void> {
+  if (downInTheMine()) await climbMineStairs();
+}
+
+/** True down in its mine: below its home, and not out in the open there (that's not its mine). */
+export function downInTheMine(): boolean {
   const home = shelter();
-  if (!home || !bot.entity || bot.entity.position.y >= home.y - 3) return;
-  // Out in the open below its home: that's not its mine
-  if (minePlace(bot.entity.position)?.where === "out") return;
-  await climbMineStairs();
+  return !!home && !!bot.entity && bot.entity.position.y < home.y - 3 && minePlace(bot.entity.position)?.where !== "out";
 }
 
 /** A floor's room or a sleeve it dug: its cell that's closest to dig to, and how many blocks of tunnel that is. */
