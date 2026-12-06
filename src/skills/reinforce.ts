@@ -70,6 +70,17 @@ const count = (name: string): number => bot.inventory.items().filter((i) => i.na
 const BUILD_WITH = "smooth_stone";
 
 /**
+ * Smooth stone it can use up here: on it, and in its chests worth going to
+ * for it. Not what lies down its mine (nothing ordinary is fetched from
+ * there): counted as had, none was made and none could be taken, and its
+ * walls' turn failed every day.
+ */
+export async function smoothStoneAtHand(): Promise<number> {
+  const { storedInReach } = await import("../actions/storage");
+  return count(BUILD_WITH) + storedInReach(BUILD_WITH);
+}
+
+/**
  * Smooth stone for `n` cells, carried or from its chests: never smelted on
  * the spot (it stood at the furnace for minutes, and dusk ended it each
  * time); the workshop makes it in the background.

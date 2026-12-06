@@ -19,7 +19,7 @@ import { report } from "../core/narrator";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { enterShelter } from "../actions/building";
-import { CARRIED_LOGS, lookIntoAt, storedNear, storeItems, takeItems } from "../actions/storage";
+import { CARRIED_LOGS, lookIntoAt, storedInReach, storedNear, storeItems, takeItems } from "../actions/storage";
 import { houseChestCells } from "../building/project";
 import { isChestAt, loadChests, type KnownChest } from "../core/session";
 import { catalog } from "../core/catalog";
@@ -81,7 +81,9 @@ export type Waiting = { id: string; wait: Wait; missing: boolean };
  * Whose turn it is on game day `day`, or null. `between`: no plan step is
  * left, so normal ones may go too. Only a high one goes without what it
  * needs (it gets that first). One whose last try failed lets the others go
- * first; then the one that has waited longest.
+ * first, and of those that failed the one tried longest ago goes first (the
+ * same one failing every day kept the day's turn from all the rest); then
+ * the one that has waited longest.
  */
 export function whoseTurn(chores: Waiting[], day: number, between: boolean): string | null {
   const may = chores.filter(({ wait, missing }) => {
@@ -89,7 +91,9 @@ export function whoseTurn(chores: Waiting[], day: number, between: boolean): str
     const level = levelOf(wait.waited);
     return level === "high" || (level === "normal" && between && !missing);
   });
-  return may.sort((a, b) => Number(a.wait.failed ?? false) - Number(b.wait.failed ?? false) || b.wait.waited - a.wait.waited)[0]?.id ?? null;
+  const failed = (w: Waiting): number => Number(w.wait.failed ?? false);
+  const tried = (w: Waiting): number => (failed(w) ? (w.wait.tried ?? -1) : 0);
+  return may.sort((a, b) => failed(a) - failed(b) || tried(a) - tried(b) || b.wait.waited - a.wait.waited)[0]?.id ?? null;
 }
 
 // --- The chores -------------------------------------------------------------------
@@ -257,7 +261,8 @@ export const CHORES: Chore[] = [
     batch: WALLS,
     left: () => (shelterSeen() ? shelterWeakCells().length : null),
     missing: () => {
-      if (owned(["smooth_stone"]) > 0) return null;
+      // (what it can use up here: see smoothStoneAtHand in skills/reinforce)
+      if (carried(["smooth_stone"]) + storedInReach("smooth_stone") > 0) return null;
       const coal = owned(COAL_OR_CHARCOAL);
       return coal < REINFORCE_COAL ? `${coal} of ${REINFORCE_COAL} coal` : "smooth stone (my furnace makes it first)";
     },
