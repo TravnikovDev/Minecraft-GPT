@@ -60,7 +60,7 @@ const RETREAT_NOTICE_MS = 60_000;
 export const ARCHERS = new Set(["skeleton", "stray", "pillager", "witch", "piglin"]);
 const ARCHER_RANGE = 16;
 // Their arrows are stopped by a shield (not a witch's potions)
-const SHOOTERS = new Set(["skeleton", "stray", "pillager"]);
+export const SHOOTERS = new Set(["skeleton", "stray", "pillager"]);
 // An archer this close is charged even when hurt: running from it down a
 // tunnel only gets it shot in the back (game test: at 8 health it backed off
 // from a skeleton 4 blocks away, barely moved, took four arrows and died)

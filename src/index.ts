@@ -38,7 +38,7 @@ import { abortForDisconnect, handleBotRejoin } from "./managers/actionManager";
 import { OWNER_USERNAME } from "./config/env";
 import { handleChat, isOwner } from "./managers/chatGateway";
 import { reply, report } from "./core/narrator";
-import { registerCombatReflex } from "./actions/combatReflex";
+import { registerCombatReflex, SHOOTERS } from "./actions/combatReflex";
 import { resetReflexes } from "./core/reflexes";
 import { pathing, shieldState } from "./core/plugins";
 import { eatWhenHungry } from "./actions/upkeep";
@@ -221,6 +221,8 @@ on("bot:spawned", () => {
   }
 });
 
+// How far off a skeleton, a stray or a pillager still hits it
+const SHOT_FROM = 24;
 // Recent hits, so a death in the log shows what caused it
 const recentDamage: string[] = [];
 on("bot:damaged", ({ amount, health }) => {
@@ -231,7 +233,12 @@ on("bot:damaged", ({ amount, health }) => {
   console.log(line);
   // Hurt by a mob (or its arrow) at night: work's over for the night, off
   // to its shelter (owner, 2026-11-28; core/daylight)
-  const attacker = bot.nearestEntity((e) => e !== bot.entity && e.position.distanceTo(bot.entity.position) < 10 && (e.name === "arrow" || catalog().attacksPlayers(e.name ?? "")));
+  // (what shoots is counted from further off: its arrow is gone by the time the hit is known)
+  const attacker = bot.nearestEntity((e) => {
+    if (e === bot.entity) return false;
+    const far = e.position.distanceTo(bot.entity.position);
+    return (far < 10 && (e.name === "arrow" || catalog().attacksPlayers(e.name ?? ""))) || (far < SHOT_FROM && SHOOTERS.has(e.name ?? ""));
+  });
   if (attacker && !daylight() && !attackedTonight()) {
     const night = noteAttacked();
     if (night !== null) void updateMemory({ attackedNight: night });
