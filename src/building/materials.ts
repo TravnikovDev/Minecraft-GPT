@@ -111,6 +111,8 @@ type Registry = { recipes: Record<number, RegistryRecipe[]>; itemsByName: Record
 export function recipesOf(registry: Registry, wood: string): RecipeOf {
   return (item) => {
     if (item === "planks") return { makes: 4, takes: { [`${wood}_log`]: 1 } };
+    // (any logs do for a smoker: the game's first recipe names one wood, and it went looking for that tree)
+    if (item === "smoker") return { makes: 1, takes: Object.fromEntries([["furnace", 1], [`${wood}_log`, 4]]) };
     // (9 bamboo make a block of it, and that makes 2 planks)
     if (item === "bamboo_planks") return { makes: 2, takes: { bamboo_block: 1 } };
     if (item.endsWith("_planks")) return { makes: 4, takes: { [item.replace(/_planks$/, "_log")]: 1 } };
