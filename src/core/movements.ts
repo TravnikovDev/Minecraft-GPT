@@ -91,6 +91,8 @@ const AVOID_STEP_MS = 60_000;
 // A cost, not a ban: the pathfinder drops any move over 100, and one stall in
 // the 1-wide shelter stairs must not block the only way in (architect review)
 const STUCK_STEP_COST = 15;
+// What a step right beside lava costs more (a cost, under the pathfinder's 100: never a ban)
+const BESIDE_LAVA_COST = 20;
 // Its own shelter's stairs, doorways and room, and its mine stairs: never avoided
 const ownPassages = new Map<string, Set<string>>();
 const isOwnPassage = (key: string): boolean => {
@@ -612,7 +614,19 @@ export function safeMovements(bot: Bot): pf.Movements {
     if (b?.name === "bubble_column" && pullsDown(b.getProperties())) return 10_000;
     return (b?.name === "water" || b?.name === "bubble_column") && bot.blockAt(new Vec3(x, y - 1, z), false)?.name === "magma_block" ? 10_000 : 0;
   };
-  moves.exclusionAreasStep = [stuckStep, submergedStep(bot), outOfBounds, onAPoint, whirlpool] as unknown as typeof moves.exclusionAreasStep;
+  // A step right beside lava (in any of the 8 cells round it, at its feet
+  // or head) costs more: a preference, never a ban, so with no other way it
+  // still goes. A walk past a lava stream on a slope touched it, and it
+  // burned to death with all it carried
+  const besideLava = (block: { position?: { x: number; y: number; z: number } }): number => {
+    if (!block.position) return 0;
+    const { x, y, z } = block.position;
+    for (let dy = 0; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++)
+        for (let dz = -1; dz <= 1; dz++) if ((dx !== 0 || dz !== 0) && bot.blockAt(new Vec3(x + dx, y + dy, z + dz), false)?.name === "lava") return BESIDE_LAVA_COST;
+    return 0;
+  };
+  moves.exclusionAreasStep = [stuckStep, submergedStep(bot), outOfBounds, onAPoint, whirlpool, besideLava] as unknown as typeof moves.exclusionAreasStep;
   // Never a block with water or lava behind it (owner: its own way dug
   // through a flooded dripstone cave let the water in, and it nearly drowned)
   const look = (x: number, y: number, z: number): string | null => bot.blockAt(new Vec3(x, y, z))?.name ?? null;
