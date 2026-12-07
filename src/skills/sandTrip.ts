@@ -49,7 +49,11 @@ type P3 = { x: number; y: number; z: number };
 type Kind = "sand" | "clay";
 
 // What each is owned as, and how many of it one of those is
-const OWNED_AS: Record<Kind, [string, number][]> = { sand: [["sand", 1], ["red_sand", 1]], clay: [["clay_ball", 1], ["clay", 4]] };
+// (what its workshop has made of them counts too, or every batch of glass or bricks would send it out again the next morning)
+const OWNED_AS: Record<Kind, [string, number][]> = {
+  sand: [["sand", 1], ["red_sand", 1], ["glass", 1], ["glass_pane", 6 / 16]],
+  clay: [["clay_ball", 1], ["clay", 4], ["brick", 1], ["bricks", 4], ["flower_pot", 3]],
+};
 // How much of each is enough (core/limits)
 const ENOUGH: Record<Kind, number> = { sand: STOP_COLLECTING.groundTrips["sand"]!, clay: STOP_COLLECTING.groundTrips["clay_ball"]! };
 // The blocks it looks for
@@ -92,7 +96,7 @@ const morning = (): boolean => daylight() && sinceDawn(timeOfDay()) < MORNING;
 // --- How much, and when -------------------------------------------------------------------
 
 /** How much it has of sand or clay: carried, and in its own chests. */
-const owned = (kind: Kind): number => OWNED_AS[kind].reduce((n, [item, each]) => n + each * (count(item) + storedOwn(item)), 0);
+const owned = (kind: Kind): number => Math.floor(OWNED_AS[kind].reduce((n, [item, each]) => n + each * (count(item) + storedOwn(item)), 0));
 const short = (kind: Kind): number => Math.max(0, ENOUGH[kind] - owned(kind));
 const shortOf = (): Kind[] => (Object.keys(ENOUGH) as Kind[]).filter((kind) => short(kind) > 0);
 const equipped = (): boolean => toolTier("shovel") >= TIER.stone && toolTier("sword") >= TIER.stone;
