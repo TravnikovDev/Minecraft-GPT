@@ -18,26 +18,23 @@ const WALK_OVER = 64;
 // How near it keeps while it follows them
 const FOLLOW_AT = 3;
 
-/** One sentence on where it is on its way through the game, and what's next. */
+/**
+ * One sentence on where it is on its way through the game, and what's next:
+ * by the furthest milestone it has reached (one of its first day's open
+ * again, its stone tools lost in lava, said "still settling in" in its iron age).
+ */
 export function journeyLine(): string {
-  const next = nextMilestone(MILESTONES);
   const reached = reachedAt();
+  const top = Math.max(0, ...MILESTONES.filter((m) => reached[m.id]).map((m) => m.tier));
   const stage = ((): string => {
     if (reached["stronghold"]) return "I've found the stronghold";
     if (reached["nether_portal"]) return "I've got my Nether portal";
-    switch (next?.tier ?? 5) {
-      case 1:
-        return "I'm still settling in";
-      case 2:
-        return "I'm in my stone age, getting my mine going";
-      case 3:
-        return toolTier("pickaxe") >= TIER.diamond ? "I'm in my diamond age" : "I'm in my iron age";
-      case 4:
-        return "I'm getting ready for the Nether";
-      default:
-        return "I'm on my way to the End";
-    }
+    if (top >= 4) return "I'm getting ready for the Nether";
+    if (top === 3) return toolTier("pickaxe") >= TIER.diamond ? "I'm in my diamond age" : "I'm in my iron age";
+    if (top === 2 || reached["tier1"]) return "I'm in my stone age, getting my mine going";
+    return "I'm still settling in";
   })();
+  const next = nextMilestone(MILESTONES.filter((m) => m.tier >= top)) ?? nextMilestone(MILESTONES);
   return next ? `${stage}; next up: ${next.title}.` : `${stage}.`;
 }
 
