@@ -62,7 +62,8 @@ export const FurnishingSchema = z.object({
 export type Furnishing = z.infer<typeof FurnishingSchema>;
 
 /** Where everything goes, by "x,y,z" (x east, y up from the floor, z south). */
-export type House = { width: number; depth: number; height: number; cells: Map<string, Piece> };
+/** `owed`: cells put in under what nothing held, and what they hold (propUp): what a house that stands still gets. */
+export type House = { width: number; depth: number; height: number; cells: Map<string, Piece>; owed?: Set<string> };
 
 export const cellOf = (k: string): P3 => {
   const [x, y, z] = k.split(",").map(Number) as [number, number, number];
@@ -353,6 +354,60 @@ export function buildOrder(house: House, standing?: House, loose = true): { orde
     waiting = todo;
   }
   return { order: layers.flat(), layers, stuck: waiting.map((c) => c.k) };
+}
+
+// Under a block nothing holds, a column of it this long at most
+const MOST_PROP = 4;
+
+/**
+ * Full blocks of a building that nothing holds, each with a column of the
+ * same block under it down to what's there, as players fill in under their
+ * stairs: steps drawn a block off the wall touch each other only at an edge,
+ * so nothing could go in after the first, and a tower's way up stopped there.
+ * Never into a cell something goes in (`used`), nor beside a door, nor more
+ * than MOST_PROP long. `owed`: what it puts in, and what can go in now that
+ * couldn't; `order`: the building order of the result. Pure.
+ */
+export function propUp(house: House, used: (k: string) => boolean = () => false): { house: House; owed: Set<string>; order: ReturnType<typeof buildOrder> } {
+  const cells = new Map(house.cells);
+  let order = buildOrder(house);
+  const before = order.stuck;
+  const owed = new Set<string>();
+  const byADoor = (q: P3): boolean => DIRS.some((d) => kindOf(cells.get(key(at(q, d)))?.block ?? "") === "door");
+  for (let round = 0; round < 3; round++) {
+    const stuck = order.stuck
+      .map(cellOf)
+      .filter((p) => kindOf(cells.get(key(p))!.block) === "cube")
+      .sort((a, b) => a.y - b.y);
+    let added = 0;
+    for (const p of stuck) {
+      const piece = cells.get(key(p))!;
+      const column: P3[] = [];
+      let held = false;
+      for (let y = p.y - 1; column.length <= MOST_PROP; y--) {
+        const q = { x: p.x, y, z: p.z };
+        const there = cells.get(key(q));
+        if (y < 0 || (y === 0 && !there)) held = true;
+        else if (there) held = holds(there.block);
+        else if (!used(key(q)) && !byADoor(q)) {
+          column.push(q);
+          continue;
+        }
+        break;
+      }
+      if (!held || column.length === 0 || column.length > MOST_PROP) continue;
+      for (const q of column) {
+        cells.set(key(q), { ...piece });
+        owed.add(key(q));
+      }
+      added++;
+    }
+    if (added === 0) break;
+    order = buildOrder({ ...house, cells });
+  }
+  const still = new Set(order.stuck);
+  for (const k of before) if (!still.has(k)) owed.add(k);
+  return { house: { ...house, cells }, owed, order };
 }
 
 // Which side a piece going in another way is best put against: what's under it first

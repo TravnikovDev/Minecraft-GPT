@@ -4,7 +4,7 @@
 // What couldn't be had is changed or left out.
 
 import { bot } from "../core/body";
-import { buildOrder, cellOf, DesignSchema, FurnishingSchema, readDesign, readFurnishing, type House } from "./design";
+import { buildOrder, cellOf, DesignSchema, FurnishingSchema, propUp, readDesign, readFurnishing, type House } from "./design";
 import { isEntityPiece, kindOf, type Piece } from "./pieces";
 
 // (a painting or an armor stand is an item and an entity, never a block)
@@ -46,9 +46,9 @@ export function wholeOf({ design, furnishing, swaps = {}, skipped = [], was = {}
   const { house: drawn, problems } = readDesign(building.data, knownToGame);
   const within = FurnishingSchema.safeParse(furnishing);
   const inside = within.success ? readFurnishing(within.data, drawn, knownToGame) : { cells: new Map<string, Piece>(), problems: [] };
-  const shell = withSwaps(drawn, swaps, skipped);
   const things = withSwaps({ ...drawn, cells: inside.cells }, swaps, skipped);
-  const first = buildOrder(shell);
+  // (what nothing holds of the building gets a column under it: never where something goes in it)
+  const { house: shell, owed, order: first } = propUp(withSwaps(drawn, swaps, skipped), (k) => things.cells.has(k));
   const part = (wool: boolean): House => ({ ...things, cells: new Map([...things.cells].filter(([, piece]) => OF_WOOL.has(kindOf(piece.block) ?? "") === wool)) });
   const rest = part(false);
   const then = buildOrder(rest, shell);
@@ -57,7 +57,7 @@ export function wholeOf({ design, furnishing, swaps = {}, skipped = [], was = {}
   if (laying) for (const k of things.cells.keys()) if (cellOf(k).y === 0) cells.set(k, { ...cells.get(k)!, ground: true });
   for (const [k, block] of Object.entries(was)) if (cells.has(k)) cells.set(k, { ...cells.get(k)!, was: block });
   return {
-    house: { ...shell, cells },
+    house: { ...shell, cells, ...(owed.size > 0 ? { owed } : {}) },
     order: [...first.order, ...then.order, ...last.order],
     layers: [...first.layers, ...[...then.layers, last.order].filter((layer) => layer.length > 0)],
     walls: first.layers.length,

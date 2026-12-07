@@ -95,7 +95,8 @@ export function neverBuilt(site: Site, house: House, order: string[], building: 
   if (gone.length === 0) return [];
   // (what goes in now that a log may go in another way: the rest still can't, and its furniture stays as it is)
   const { stuck, now } = stuckOf(house);
-  return gone.filter((k) => stuck.has(k) && !now.has(k) && building(k));
+  // (and what's put in under what nothing held, with what that holds: owed by every house that stands)
+  return gone.filter((k) => building(k) && ((stuck.has(k) && !now.has(k)) || (house.owed?.has(k) ?? false)));
 }
 
 // What could never go in of a plan, before and now: working it out goes
