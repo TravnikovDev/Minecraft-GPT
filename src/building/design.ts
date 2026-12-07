@@ -37,6 +37,15 @@ const RoomsSchema = z
   .nullable()
   .describe("Its rooms, each with its own use.");
 
+const PaletteSchema = z
+  .object({
+    structure: z.string().describe("The block its posts, beams and frame are made of."),
+    fill: z.string().describe("The block its walls are made of between them."),
+    roof: z.string().describe("The block its roof, or the bands round its levels, are made of: never the fill's, and of another colour."),
+    accent: z.string().describe("One more block, used a few times only."),
+  })
+  .describe("Its materials, chosen before it's drawn: one job each.");
+
 const DesignBase = z.object({
   width: z.number().int().describe(`Blocks from west to east, from ${MIN_SIDE} up to the room there is (${MAX_SIDE} at most). Decide the size first.`),
   depth: z.number().int().describe(`Blocks from north to south, from ${MIN_SIDE} up to the room there is.`),
@@ -48,9 +57,9 @@ const DesignBase = z.object({
 });
 
 /** A design as it's kept (those from before rooms were named have none). */
-export const DesignSchema = DesignBase.extend({ rooms: RoomsSchema.optional() });
-/** What the architect answers with: its rooms named. */
-export const ArchitectSchema = DesignBase.extend({ rooms: RoomsSchema });
+export const DesignSchema = DesignBase.extend({ rooms: RoomsSchema.optional(), palette: PaletteSchema.optional() });
+/** What the architect answers with: its materials chosen and its rooms named. */
+export const ArchitectSchema = DesignBase.extend({ palette: PaletteSchema, rooms: RoomsSchema });
 export type Design = z.infer<typeof DesignSchema>;
 
 /** What goes in a building once it stands, drawn over its own matrix. */
@@ -60,6 +69,22 @@ export const FurnishingSchema = z.object({
   layers: z.array(z.array(z.string())).describe("The 3D matrix of what you put in, exactly the building's size: the same layers, rows and characters. '.' wherever you put nothing."),
 });
 export type Furnishing = z.infer<typeof FurnishingSchema>;
+
+/**
+ * One drawing of a whole building taken apart: the building itself, and what
+ * goes in it on a matrix of its own (the kinds put in after it: furniture,
+ * lights, pots, carpets, flowers), so it's built like any other, the building
+ * first. Null furnishing when nothing of that is drawn. Pure.
+ */
+export function takenApart(d: Design): { design: Design; furnishing: Furnishing | null } {
+  const inIt = new Set(d.key.filter((k) => (PHASE[kindOf(k.block) ?? ""] ?? 0) >= 2).map((k) => k.symbol));
+  if (inIt.size === 0) return { design: d, furnishing: null };
+  const rows = (keep: (c: string) => boolean): string[][] => d.layers.map((layer) => layer.map((row) => [...row].map((c) => (c === "." || c === " " || keep(c) ? c : ".")).join("")));
+  return {
+    design: { ...d, key: d.key.filter((k) => !inIt.has(k.symbol)), layers: rows((c) => !inIt.has(c)) },
+    furnishing: { description: d.description, key: d.key.filter((k) => inIt.has(k.symbol)), layers: rows((c) => inIt.has(c)) },
+  };
+}
 
 /** Where everything goes, by "x,y,z" (x east, y up from the floor, z south). */
 /** `owed`: cells put in under what nothing held, and what they hold (propUp): what a house that stands still gets. */

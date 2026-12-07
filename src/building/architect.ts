@@ -16,7 +16,7 @@ import { OPENAI_API_KEY } from "../config/env";
 import { overBudget, buildingPaced, recordCall } from "../planner/cost";
 import { ArchitectSchema, FurnishingSchema, MIN_HEIGHT, MIN_SIDE, type Design, type Furnishing } from "./design";
 import type { Supplies } from "./materials";
-import type { Kind } from "./kinds";
+import { inOne as drawnInOne, RING, type Kind } from "./kinds";
 
 const MODEL = "gpt-6.2-sol";
 // A big house thought over takes minutes
@@ -51,9 +51,41 @@ const DRAWN = `- Never put a space in a row: '.' is empty, and a space moves all
 
 const MADE = `Everything is made by the game's own recipes, so count what each block takes, all the way down: most stairs take 6 blocks for 4, slabs 3 for 6, walls 6 for 6; polished, cut and brick forms are mostly 4 for 4; 4 of a sand make 1 of its sandstone; a log makes 4 planks, but a bamboo block (9 bamboo) only 2; 6 glass make 16 panes; 9 ingots make a block. Smelting takes a furnace and coal (a coal does 8): glass, stone, smooth blocks, bricks, ingots.`;
 
+const HOW_DRAWN = `- Decide the size first. layers[y][z][x]: y up from 0 (the floor), z from north (0) to south, x from west (0) to east. Every row has exactly \`width\` characters, every layer exactly \`depth\` rows, and there are exactly \`height\` layers: count them. '.' is air.
+- Layer 0 is level with the ground outside (it takes the place of the top of the ground). People walk in layer 1.
+${DRAWN}
+- A door is drawn only in its lower cell; leave the cell above it '.', and 2 free cells, one above the other, in front of it on both sides. There's a full block under it.
+- Its front, with its main door on layer 1, is its south side (the last row): the bot turns the whole building so that side faces what it serves.
+- Every block touches another by a face, all the way down to the ground.
+- At the end, look at your drawing from all four sides and from above: what runs round the building (its foot, its ledges, its eaves) goes all the way round, with no row missing, unless you mean it to stop.`;
+
+const HOW_PUT_IN = `- A bed is drawn only at its foot; its head is the next cell toward facing, also '.' in the building; leave it '.'.
+- A painting is drawn in one cell, in front of a full block of the wall. The game picks its size, up to 4 by 4: leave the wall free round it.
+- An armor stand is 2 cells high. The cell over a chest stays free, or it doesn't open. A slab on a fence lies on it as a "bottom" one.
+- Everything has something to go on. Chests, barrels, furnaces, beds, armor stands, torches, pots and carpets stand on a full block (pots also on a slab). Paintings, wall torches, ladders and trapdoors are attached to a full block beside them, or to one you put there. Lanterns always hang from a block over them and never stand on anything, inside and out: where there's nothing over, put up something to hang them from, or use torches. Nothing goes on, under or against a chest, barrel, furnace, crafting table, smithing table, cauldron, composter, bed or door. Leaves go on the ground or against any block, and nothing is put on them or hung from them.
+- Plants outside go in layer 1, on the ground where the building's layer 0 is '.', or on a block you put there. Flowers and bamboo grow on dirt or grass, bamboo on sand as well. A cactus stands on sand, so only where the ground is sand already, with nothing beside it.`;
+
+const FURNITURE_IDS = "chest, barrel, furnace, smoker, blast_furnace, crafting_table, smithing_table, cartography_table, fletching_table, stonecutter, loom, lectern, anvil, brewing_stand, enchanting_table, bookshelf, hay_block, cauldron, composter, beds (white_bed..., homes only), armor_stand, painting, lantern, torch, wall_torch, carpets, wool, flower_pot and potted_<plant>, any small flower, bamboo, cactus, leaves (<tree>_leaves), dirt, ladder";
+const FURNITURE_MADE = "8 planks make a chest; 6 planks and 2 wooden slabs a barrel; 4 planks a crafting table; 8 cobblestone a furnace; 4 planks and 2 iron_ingot a smithing_table; 7 iron_ingot a cauldron; 7 wooden slabs a composter; 8 sticks and 1 wool a painting; 6 sticks and 1 smooth_stone_slab an armor_stand; 1 torch and 8 iron nuggets (an ingot is 9) a lantern; 1 coal and 1 stick 4 torches; 3 bricks a pot; 2 wool 3 carpets.";
+
+const PLOT = `ITS PLOT has two parts. Its walls stand inside the inner box the request gives as its own size. The ring of ${RING} cells round that box, on every side, is only for what sticks out and what stands at its foot: eaves, ledges, an awning, steps, a porch's posts, a balcony, a hedge, planters. No room and no wall goes in the ring. The drawing is as big as the whole plot, ring included.`;
+
+const PALETTE = `THREE MATERIALS, ONE JOB EACH. Before you draw, choose and name in \`palette\`:
+- its structure: what its posts, beams and frame are made of (a log, or a stone);
+- its fill: what its walls are made of between them;
+- its roof: what its roof, or the bands round its levels, are made of: never the fill's material, and of another colour (dark over pale, cool over warm, or the other way);
+- one accent, used a few times only.
+Take them from what's in stock first, as the place has them: its wood, a pale stone or a dark one, the strongest colour for the roof. Use each for its job everywhere, and nothing else in bulk.`;
+
+const FLUSH = `NOTHING IS FLUSH:
+- The roof is wider than the walls: its lowest row lies 1 cell outside them on every side, in the ring. A flat roof is one layer of slabs that does the same.
+- Its posts show: at its corners, and one every third or fourth cell between, from the ground to the roof, in the structure's material; the fill stands between them.`;
+
 export const ARCHITECT = `You're a master Minecraft builder. Design one building of the kind you're asked for, for the job it's asked for. A bot crafts its blocks and places them just as you draw them. Nobody corrects your drawing, so take care with it. Someone else furnishes it afterwards: leave its rooms empty, and good to furnish. Answer by calling submitHouse once.
 
 ITS KIND AND SIZE come first: the request says what it is, what it's for, how big and how many floors. Build it at that size: a small building stays small, only the biggest kinds use all the room. Make it look like such a building people built there by hand.
+
+${PLOT}
 
 ITS LOOK comes from its kind first: the request says what such a building looks like, and that's what you build. A shed looks like a shed and a barn like a barn, never a castle or a fort: battlements and towers only where the kind says so. The biome gives its materials, colours and details, not its shape.
 
@@ -62,6 +94,10 @@ BUILT AS PEOPLE BUILT. Take your ideas from the houses people built by hand in t
 - A bigger one, with more floors, stands on a strong base that keeps creepers out: its floor and the lowest 2 layers of its walls and corners of blocks as hard as stone (stone, cobblestone and deepslate in any of their forms, bricks, copper blocks), not of wood, sandstone, terracotta, wool or glass. Only those 2 layers: above them its walls, the floors over it, its roof and its details are yours to be creative with, anything from round there that suits the biome and its kind.
 
 MOSTLY WHAT'S IN STOCK. The bot's chests come first: most of the building is made of what it has. What it can gather round there is for the local touch, the details and what the stock lacks.
+
+${PALETTE}
+
+${FLUSH}
 
 ITS PLACE gives it its character: let the biome it stands in, and those round it, inspire its shape, its colours and its details. Where biomes meet, mix them however you like. Make it unlike the ones it has built before.
 
@@ -83,13 +119,7 @@ Keep it usable:
   ..s.....
 
 How it's drawn:
-- Decide the size first. layers[y][z][x]: y up from 0 (the floor), z from north (0) to south, x from west (0) to east. Every row has exactly \`width\` characters, every layer exactly \`depth\` rows, and there are exactly \`height\` layers: count them. '.' is air.
-- Layer 0 is level with the ground outside (it takes the place of the top of the ground). People walk in layer 1.
-${DRAWN}
-- A door is drawn only in its lower cell; leave the cell above it '.', and 2 free cells, one above the other, in front of it on both sides. There's a full block under it.
-- Its front, with its main door on layer 1, is its south side (the last row): the bot turns the whole building so that side faces what it serves.
-- Every block touches another by a face, all the way down to the ground.
-- At the end, look at your drawing from all four sides and from above: what runs round the building (its foot, its ledges, its eaves) goes all the way round, with no row missing, unless you mean it to stop.
+${HOW_DRAWN}
 
 You can use, as block ids, the full blocks you're given the names of, and stairs, slabs and walls (*_wall) wherever the game has them in those materials. Of wood and bamboo also fences, fence gates, doors and trapdoors. Glass, glass panes, ladders and leaves (<tree>_leaves) too. Stay within what's in stock, what can be gathered near by, and what those make. ${MADE}`;
 
@@ -113,14 +143,47 @@ Which way to go, as you like it:
 How it's drawn:
 - layers[y][z][x], as the building's: y up from 0, z from north (0) to south, x from west (0) to east. Exactly its number of layers, rows and characters: count them. '.' is where you put nothing.
 ${DRAWN}
-- A bed is drawn only at its foot; its head is the next cell toward facing, also '.' in the building; leave it '.'.
-- A painting is drawn in one cell, in front of a full block of the wall. The game picks its size, up to 4 by 4: leave the wall free round it.
-- An armor stand is 2 cells high. The cell over a chest stays free, or it doesn't open. A slab on a fence lies on it as a "bottom" one.
-- Everything has something to go on. Chests, barrels, furnaces, beds, armor stands, torches, pots and carpets stand on a full block (pots also on a slab). Paintings, wall torches, ladders and trapdoors are attached to a full block beside them, or to one you put there. Lanterns always hang from a block over them and never stand on anything, inside and out: where there's nothing over, put up something to hang them from, or use torches. Nothing goes on, under or against a chest, barrel, furnace, crafting table, smithing table, cauldron, composter, bed or door. Leaves go on the ground or against any block, and nothing is put on them or hung from them.
-- Plants outside go in layer 1, on the ground where the building's layer 0 is '.', or on a block you put there. Flowers and bamboo grow on dirt or grass, bamboo on sand as well. A cactus stands on sand, so only where the ground is sand already, with nothing beside it.
+${HOW_PUT_IN}
 - It goes in layer by layer, from the bottom up.
 
-You can use, as block ids: chest, barrel, furnace, smoker, blast_furnace, crafting_table, smithing_table, cartography_table, fletching_table, stonecutter, loom, lectern, anvil, brewing_stand, enchanting_table, bookshelf, hay_block, cauldron, composter, beds (white_bed..., homes only), armor_stand, painting, lantern, torch, wall_torch, carpets, wool, flower_pot and potted_<plant>, any small flower, bamboo, cactus, leaves (<tree>_leaves), dirt, ladder; fences, fence gates and trapdoors; glass and panes; the full blocks you're given the names of, and their stairs, slabs and walls. Stay within what's left in stock, what can be gathered near by, and what those make. ${MADE} 8 planks make a chest; 6 planks and 2 wooden slabs a barrel; 4 planks a crafting table; 8 cobblestone a furnace; 4 planks and 2 iron_ingot a smithing_table; 7 iron_ingot a cauldron; 7 wooden slabs a composter; 8 sticks and 1 wool a painting; 6 sticks and 1 smooth_stone_slab an armor_stand; 1 torch and 8 iron nuggets (an ingot is 9) a lantern; 1 coal and 1 stick 4 torches; 3 bricks a pot; 2 wool 3 carpets.`;
+You can use, as block ids: ${FURNITURE_IDS}; fences, fence gates and trapdoors; glass and panes; the full blocks you're given the names of, and their stairs, slabs and walls. Stay within what's left in stock, what can be gathered near by, and what those make. ${MADE} ${FURNITURE_MADE}`;
+
+/** The request for a small building drawn whole in one go: itself, what's in it and what's round it. */
+export const HOUSE_IN_ONE = `You're a master Minecraft builder. Design one small building, whole: its walls and roof, everything in it, and what stands round it. A bot crafts its blocks and places them just as you draw them. Nobody corrects your drawing and nobody adds to it, so take care with it. Answer by calling submitHouse once.
+
+ITS KIND AND SIZE come first: the request says what it is, what it's for, how big and how many levels. It's small and stays small: its look comes from how it's put together, never from its size. The request says what such a building looks like, and that's what you build.
+
+${PLOT}
+
+${PALETTE}
+
+${FLUSH}
+- A building of two levels or more has a ledge, a band or a little roof between its levels that stands out 1 cell; or its upper level is smaller than the one below, and the rest of that roof is a terrace with a railing.
+- It has one part outside its walls that's used: a porch under its roof, a terrace, a balcony, steps with a landing, or a fenced bed, as its kind says.
+
+ITS LEVELS. One job a level, each named in \`rooms\`: where it stores and works, where it sleeps. A level is one room, at least 3 by 3 inside and 3 high. The way up takes no floor: a ladder on one wall, with the floor above open 1 by 1 over it; or stairs outside along one side, up to a door on that level. Never a flight of steps inside.
+
+ITS OPENINGS are few, and each one meant: one or two to a side, the same size, set evenly between the posts. Where there's no glass, a window is a wooden fence or a pair of trapdoors as a lattice; where the lists have glass or sand, glass is welcome.
+
+WHAT'S IN IT, in the same drawing:
+- What its kind takes: the request says. A home has a bed, a crafting table and a furnace; any other building has no bed.
+- Storage on one wall: chests side by side with the same facing (two make a double chest, never three in a row) and barrels.
+- Light in every room, so no mobs appear: lanterns hung from the ceiling, or wall torches.
+- A way 1 wide stays free, 2 high, from the door to the ladder or stairs, the bed, the storage and the furnace.
+
+ITS WAY IN: its door has something over it (an awning of slabs or stairs, or the ledge above), a step before it where its floor is raised, and a lantern or a planter on each side.
+
+AT ITS FOOT, in the ring: where the lists have leaves, a hedge 1 high along at least two of its sides, or bushes at its corners; a lantern hung under each front corner of its roof or ledge.
+
+MOSTLY WHAT'S IN STOCK. The bot's chests come first: most of it is made of what it has. What it can gather round there is for the local touch and what the stock lacks. Its place gives it its materials and colours: the wood, the stones and the plants of the biome it stands in. Make it unlike the ones it has built before.
+
+It keeps mobs out: its rooms have walls, floors and a roof with no gaps, but for doors, windows and the way up. Terraces, porches and roofs to stand on can be open.
+
+How it's drawn:
+${HOW_DRAWN}
+${HOW_PUT_IN}
+
+You can use, as block ids, the full blocks you're given the names of, and stairs, slabs and walls (*_wall) wherever the game has them in those materials. Of wood and bamboo also fences, fence gates, doors and trapdoors. Glass and glass panes too. For what goes in it and round it: ${FURNITURE_IDS}. Stay within what's in stock, what can be gathered near by, and what those make. ${MADE} ${FURNITURE_MADE}`;
 
 const list = (m: Map<string, number>): string => [...m].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([item, n]) => `${n} ${item}`).join(", ") || "nothing";
 
@@ -166,21 +229,31 @@ export function briefText(b: Brief): string {
     versionText(b.version),
     `The place. ${b.biomes}`,
     b.kind ? kindText(b.kind, b.size) : `Room for it, its garden and anything that sticks out included: up to ${b.size.side} by ${b.size.side}, and up to ${b.size.height} layers high (no less than ${MIN_SIDE} by ${MIN_SIDE} and ${MIN_HEIGHT} high). It needn't be square. ${grownTo(b.before.length)}`,
+    b.kind && drawnInOne(b.kind) ? `What goes in it: ${b.kind.inside}` : "",
     ...suppliesText(b),
     `Full blocks that can be built with, where there's what they're made of: ${b.blocks}.`,
+    b.kind && drawnInOne(b.kind) ? woolText(b.kind) : "",
     b.before.length > 0 ? `It has built before: ${b.before.join("; ")}. This one looks like none of them.` : "",
     b.history.length > 0 ? `What the bot has been doing lately:\n${b.history.join("\n")}` : "",
     limitsText(b.supplies.stock, true),
   ]);
 }
 
-/** What a kind of building is to be, in words for the architect. Pure. */
+/** What a kind of building is to be, in words for the architect: its own size inside its plot's ring. Pure. */
 export function kindText(kind: Kind, size: { side: number; height: number }): string {
   const range = ([a, b]: [number, number]): string => (a === b ? `${a}` : `${a} to ${b}`);
-  const side: [number, number] = [Math.min(kind.side[0], size.side), Math.min(kind.side[1], size.side)];
+  // (its walls: what its plot leaves inside the ring)
+  const inner = Math.max(MIN_SIDE, size.side - 2 * RING);
+  const side: [number, number] = [Math.min(kind.side[0], inner), Math.min(kind.side[1], inner)];
   const high: [number, number] = [Math.min(kind.height[0], size.height), Math.min(kind.height[1], size.height)];
-  return `What to build: a ${kind.name}. ${kind.job} What it looks like: ${kind.look} Its size: ${range(side)} blocks a side, its garden included (at most ${size.side} by ${size.side}), ${range(kind.floors)} floor${kind.floors[1] > 1 ? "s" : ""}, ${range(high)} layers high, roof included; use what it needs, not all the room there is. Its rooms: ${kind.rooms.join("; ")}.`;
+  return `What to build: a ${kind.name}. ${kind.job} What it looks like: ${kind.look} Its own size (its walls): ${range(side)} blocks a side, ${range(kind.floors)} floor${kind.floors[1] > 1 ? "s" : ""}, ${range(high)} layers high, roof included; it needn't be square, and it uses what it needs, not all the room there is. Its plot, and the most the drawing can be: ${size.side} by ${size.side}, its walls in the middle and the ring of ${RING} cells round them on every side. Its rooms: ${kind.rooms.join("; ")}.`;
 }
+
+/** What's said of beds, paintings and carpets, by what a kind is (beds only in homes: a field shed came out with one). */
+const woolText = (kind: Kind | undefined): string =>
+  kind && kind.group !== "home"
+    ? `No bed anywhere: it isn't a home, nobody sleeps in it. Paintings and carpets only as far as the wool in the lists goes, none without any. Wool of any colour does for paintings; carpets are of a colour there is. "wool" in the lists is any colour.`
+    : `The bed's wool is seen to apart from these lists: always draw the bed. Paintings and carpets only as far as the wool in the lists goes, none without any. Wool of any colour does for paintings; carpets are of a colour there is. "wool" in the lists is any colour.`;
 
 /** What the one who furnishes it is told; `supplies`: what's left after the building. */
 export type FurnishingBrief = Pick<Brief, "version" | "biomes" | "supplies" | "farStock" | "blocks" | "history"> & { kind?: Kind };
@@ -202,10 +275,7 @@ export function furnishingText(b: FurnishingBrief, d: Design, livedIn = false): 
     `The place. ${b.biomes}`,
     ...suppliesText(b),
     `Full blocks that can be used, where there's what they're made of: ${b.blocks}.`,
-    // (beds only in homes: a field shed came out with one)
-    b.kind && b.kind.group !== "home"
-      ? `No bed anywhere: it isn't a home, nobody sleeps in it. Paintings and carpets only as far as the wool in the lists goes, none without any. Wool of any colour does for paintings; carpets are of a colour there is. "wool" in the lists is any colour.`
-      : `The bed's wool is seen to apart from these lists: always draw the bed. Paintings and carpets only as far as the wool in the lists goes, none without any. Wool of any colour does for paintings; carpets are of a colour there is. "wool" in the lists is any colour.`,
+    woolText(b.kind),
     b.history.length > 0 ? `What the bot has been doing lately (its home can show it):\n${b.history.join("\n")}` : "",
     limitsText(b.supplies.stock),
   ]);
@@ -215,7 +285,7 @@ export function furnishingText(b: FurnishingBrief, d: Design, livedIn = false): 
 export const mayDesign = (): boolean => !overBudget() && !buildingPaced();
 
 /** Asks once, and takes the answer as it is. Null when there's none. */
-async function ask<T extends z.ZodType>(name: string, description: string, parameters: T, instructions: string, input: string): Promise<z.infer<T> | null> {
+async function ask<T extends z.ZodType>(name: string, description: string, parameters: T, instructions: string, input: string, effort: "medium" | "high" = "medium"): Promise<z.infer<T> | null> {
   if (!mayDesign()) {
     console.log("Architect: no money left for designs this month.");
     return null;
@@ -224,7 +294,7 @@ async function ask<T extends z.ZodType>(name: string, description: string, param
   const response = await openai.responses.create(
     {
       model: MODEL,
-      reasoning: { effort: "medium" },
+      reasoning: { effort },
       instructions,
       input,
       tools: [zodResponsesFunction({ name, description, parameters })],
@@ -241,9 +311,16 @@ async function ask<T extends z.ZodType>(name: string, description: string, param
   return JSON.parse(call.arguments) as z.infer<T>;
 }
 
-/** Asks for a building, once, and takes it as it is. Null when there's no answer. */
+/**
+ * Asks for a building, once, and takes it as it is. Null when there's no
+ * answer. A small one (kinds' inOne) is asked for whole: what's in it and round it is
+ * in the same drawing. The one request that decides how a building looks: it
+ * thinks harder than the rest.
+ */
 export const askForHouse = (brief: Brief): Promise<Design | null> =>
-  ask("submitHouse", "The whole building: its size, its key, its 3D matrix and its rooms.", ArchitectSchema, ARCHITECT, briefText(brief));
+  drawnInOne(brief.kind)
+    ? ask("submitHouse", "The whole building with what's in it and round it: its materials, its size, its key, its 3D matrix and its rooms.", ArchitectSchema, HOUSE_IN_ONE, briefText(brief), "high")
+    : ask("submitHouse", "The whole building: its materials, its size, its key, its 3D matrix and its rooms.", ArchitectSchema, ARCHITECT, briefText(brief), "high");
 
 /** Asks for what goes in a building, once, and takes it as it is. Null when there's no answer. */
 export const askForFurnishing = (brief: FurnishingBrief, design: Design, livedIn = false): Promise<Furnishing | null> =>

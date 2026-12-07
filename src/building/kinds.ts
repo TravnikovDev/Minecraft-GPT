@@ -15,7 +15,7 @@ export type Kind = {
   /** In words, for the architect and for what it says. */
   name: string;
   group: "home" | "work" | "treasury";
-  /** Blocks a side, its garden included. */
+  /** Blocks a side: its own walls (its plot has a ring round them on every side, RING). */
   side: Range;
   floors: Range;
   /** Layers high, roof included. */
@@ -37,21 +37,41 @@ export type Kind = {
 /** Its very first building: a small cottage of one floor (the first house came out a farmhouse of two, 11 by 11). */
 export const FIRST_HOME = "first_home";
 
+/**
+ * The ring of its plot round a building's own walls, on every side: only for
+ * what sticks out and stands at its foot (eaves, ledges, steps, a porch, a
+ * hedge). With its walls on its plot's edge nothing could.
+ */
+export const RING = 2;
+/** A kind's plot for a building `side` wide: its walls and the ring round them. */
+export const plotFor = (side: number): number => side + 2 * RING;
+// Up to so wide (its walls), a building is drawn in one request: itself, what's in it and what's round it
+const IN_ONE = 9;
+/** True for a kind small enough to be drawn whole in one request. Pure. */
+export const inOne = (kind: Kind | undefined): boolean => kind !== undefined && kind.side[1] <= IN_ONE;
+
 export const KINDS: Kind[] = [
   // --- Homes ---
   {
     id: FIRST_HOME, name: "cottage", group: "home", side: [7, 9], floors: [1, 1], height: [5, 7], near: "home",
     rooms: ["one room with a hearth, a kitchen corner and a bed"],
     job: "Its first home: small, of one floor.",
-    look: "A small cottage of one floor: a low stone footing, a timber frame with plank walls between its posts, a gable roof that comes down low over the walls, a chimney, small windows and a little porch over its door.",
+    look: "A small framed cottage of one floor: a low stone footing, posts of logs at its corners and between, plank walls between the posts, a low roof of another material and colour whose eaves stand out past the walls on every side, a chimney, two small windows side by side, a planter under them, and at one end a porch under the same roof with the door opening onto it.",
     inside: "A hearth with its furnaces in it, a table with seats by the window, a bed, chests and barrels along the walls, flower pots and a rug.",
   },
   {
     id: "cottage", name: "cottage", group: "home", side: [7, 9], floors: [1, 2], height: [6, 9], near: "home",
     rooms: ["main room with a hearth and a kitchen corner", "bedroom", "an attic under the roof"],
     job: "A small home: one floor and an attic.",
-    look: "A small cottage: a low stone footing, a timber frame with plank walls between its posts, a steep gable roof of stairs that comes down low over the walls, a chimney, small windows with shutters, and a little porch over its door.",
+    look: "A small framed cottage: a low stone footing, posts of logs at its corners and between, plank walls between the posts, a steep gable roof of stairs in another material and colour whose eaves stand out past the walls, a chimney, small windows with shutters, and a porch under the roof at its door.",
     inside: "A hearth with its furnaces in it, a table with seats by the window, a bed with a table beside it, chests and barrels along the walls, a bookshelf, flower pots and a rug.",
+  },
+  {
+    id: "stacked_house", name: "stacked house", group: "home", side: [5, 7], floors: [2, 3], height: [8, 12], near: "home",
+    rooms: ["a store and workroom on the ground level", "a bedroom on the level above", "on a third level, a study or a lookout"],
+    job: "A small home on two or three levels, one job a level: its store below, its bed above.",
+    look: "A small house stacked on two or three levels: a closed, pale base with only its door in it, an open room above with a wide opening to the front, a ladder on one wall or stairs outside along one side, a ledge or band between the levels, and a flat roof slab that stands out past the walls. Plain surfaces, few openings, each one meant.",
+    inside: "Below: chests stacked on one wall, furnaces and a crafting table. Above: a bed, a small table with a lantern, a carpet. A lantern hung in every room.",
   },
   {
     id: "farmhouse", name: "farmhouse", group: "home", side: [9, 11], floors: [2, 2], height: [9, 12], near: "fields", suits: /plains|meadow|sunflower|forest/,

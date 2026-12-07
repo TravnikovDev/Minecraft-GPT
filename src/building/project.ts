@@ -32,9 +32,9 @@ import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, mayDesign, type Brief, type FurnishingBrief } from "./architect";
-import { FIRST_HOME, hasBeds, kindById, kindOfOld, nextKind, withoutBeds, type Kind, type Needs } from "./kinds";
+import { FIRST_HOME, hasBeds, inOne, kindById, kindOfOld, nextKind, plotFor, withoutBeds, type Kind, type Needs } from "./kinds";
 import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, takeOut, toLevel, toMend, worldOf, type Site } from "./construct";
-import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, turnDesign, turnsToward, type Design, type Furnishing, type House } from "./design";
+import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, takenApart, turnDesign, turnsToward, type Design, type Furnishing, type House } from "./design";
 import { billFor, billItem, countPieces, suppliesAfter, type RecipeOf } from "./materials";
 import { fullBlocks, key as cellKey, kindOf, type Piece } from "./pieces";
 import { biomesRound, cutGrowth, groundRound, lookRound, takeGround } from "./land";
@@ -435,12 +435,15 @@ async function pickPlace(): Promise<void> {
   const centre = (await centreFor(kind)) ?? home0;
   const ground = centre && liveGround(centre);
   // (its first, small home on the smallest plot there's room for; the rest on the biggest its kind takes)
-  const least = Math.max(MIN_SIDE, kind.side[0]);
+  // (a plot is its own walls and the ring round them, kinds' RING: no bigger than a drawing can be)
+  const plot = (n: number): number => Math.min(MAX_SIDE, plotFor(n));
+  const least = plot(Math.max(MIN_SIDE, kind.side[0]));
+  const most = plot(kind.side[1]);
   const smallest = (): number => {
-    for (let n = least; n <= kind.side[1]; n++) if (bestSite(n, n, centre!, SITE_RANGE, ground!)) return n;
+    for (let n = least; n <= most; n++) if (bestSite(n, n, centre!, SITE_RANGE, ground!)) return n;
     return 0;
   };
-  const side = centre && ground ? (kind.id === FIRST_HOME ? smallest() : biggestPlot(least, kind.side[1], centre, SITE_RANGE, ground)) : 0;
+  const side = centre && ground ? (kind.id === FIRST_HOME ? smallest() : biggestPlot(least, most, centre, SITE_RANGE, ground)) : 0;
   const site = centre && ground && side > 0 ? bestSite(side, side, centre, SITE_RANGE, ground) : null;
   if (!site) {
     report(`My chests are full enough to build a ${kind.name}, but I found no ground for one near where it goes.`);
@@ -575,9 +578,16 @@ async function furnishWith(design: Design, answer: Furnishing): Promise<void> {
 async function designed(drawn: Design | null, wood: string, brief: FurnishingBrief): Promise<void> {
   if (!drawn) return report("I didn't get a design for my building. I'll ask again tomorrow.");
   const kind = getMemory().housePlace?.kind;
-  const design = await facingWhatItServes(drawn);
-  await updateMemory({ houseDesign: { design: design as unknown as Record<string, unknown>, wood, ...(kind ? { kind } : {}) } });
+  const turned = await facingWhatItServes(drawn);
+  // A small one comes whole: what's in it is taken out onto a plan of its own,
+  // so it's built like any other, the building first (no bed but in a home)
+  const apart = inOne(kindById(kind)) ? takenApart(turned) : { design: turned, furnishing: null };
+  const design = apart.design;
+  const plan = apart.furnishing as unknown as Record<string, unknown> | null;
+  const inIt = plan && kind && !hasBeds(kind) ? withoutBeds(plan) : plan;
+  await updateMemory({ houseDesign: { design: design as unknown as Record<string, unknown>, wood, ...(kind ? { kind } : {}), ...(inIt ? { furnishing: inIt } : {}) } });
   await begin();
+  if (inIt) return console.log(`Building: "${design.name}" came whole; what goes in it is on its own plan.`);
   // (its own request: the building is begun meanwhile)
   const whole = wholeOf({ design });
   if (whole && (job() || getMemory().houseDesign)) void askToFurnish(design, wood, brief, whole.order.map((k) => whole.house.cells.get(k)!));
