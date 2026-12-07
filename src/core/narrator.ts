@@ -62,7 +62,6 @@ const REPEAT_WINDOW_MS = 30_000;
 const MAX_CHATTER_WAITING = 4;
 const MAX_LEGACY_WAITING = 6;
 const MAX_HELD = 20;
-const DIGEST_LINES = 5;
 const CHAT_LIMIT = 256; // characters per chat packet, the "/tell name " included
 
 const queue: Line[] = [];
@@ -203,18 +202,12 @@ export function dropForStop(): void {
   }
 }
 
-/** The owner joined: a short digest of what they missed comes first. */
+/**
+ * The owner joined: what was held for them while they were away is dropped;
+ * the greeting says where it is instead (skills/greeting).
+ */
 export function ownerJoined(): void {
-  if (held.length === 0) return;
-  const lines = held.splice(0);
-  // Every answer, and the latest few reports
-  const reports = lines.filter((l) => l.kind !== "reply");
-  const shownReports = reports.slice(-DIGEST_LINES);
-  const shown = lines.filter((l) => l.kind === "reply" || shownReports.includes(l));
-  const skipped = lines.length - shown.length;
-  const digest = (text: string): Line => ({ text, kind: "reply", to: "owner", at: Date.now(), channel: "whisper" });
-  queue.unshift(digest(`While you were away${skipped > 0 ? ` (and ${skipped} more)` : ""}:`), ...shown.map((l) => ({ ...digest(l.text) })));
-  if (!timer) pump();
+  held.length = 0;
 }
 
 /** Splits a long message at word boundaries into lines that fit a chat packet. */
@@ -306,9 +299,9 @@ onLogin((currentBot) => {
     if (isOwnerName(username)) say(message, { kind: "report", to: "owner", legacy: true });
     else console.log(`Not whispering to ${username}: the bot only talks to its owner privately.`);
   };
-  // The owner joins: what they missed first
+  // The owner joins: nothing held for them is sent (skills/greeting says hello)
   currentBot.on("playerJoined", (player: { username: string }) => {
-    if (isOwnerName(player.username)) setTimeout(ownerJoined, 2_000);
+    if (isOwnerName(player.username)) ownerJoined();
   });
   currentBot.once("end", () => {
     if (sender === mine) setSender(null);

@@ -114,17 +114,26 @@ export function autonomyOn(): boolean {
 }
 
 /**
- * Joining the world: hello to the owner, and 30 seconds for an order before
- * its own life starts (owner: "he just tries to contact the owner; no
- * response in 30 seconds, he starts minding his own business").
+ * Joining the world with the owner on: hello, where it is on its way, and it
+ * walks over and follows them for 30 seconds, asking if they need it; with no
+ * order by then its own life starts. With the owner off, nothing is said and
+ * its own life starts at once.
  */
 export function greetOwner(): void {
-  if (getMemory().autonomy?.on === false || process.env["AUTONOMY"] === "off" || !automationAllowed()) {
-    report("I'm here, waiting for your orders.");
-    return;
-  }
-  ownLifeFrom = Date.now() + GREETING_WAIT_MS;
-  report(`I'm here. Anything you need? If I don't hear from you in ${GREETING_WAIT_MS / 1000} seconds, I'll get on with my own life.`);
+  void (async () => {
+    const { isOwner } = await import("../managers/chatGateway");
+    const owner = Object.keys(bot.players ?? {}).find(isOwner);
+    if (owner) ownerCameOn(owner);
+    else void considerNextStep();
+  })();
+}
+
+/** The owner is on (they joined, or it did): the greeting, and its own life waits for it. */
+export function ownerCameOn(owner: string): void {
+  const own = getMemory().autonomy?.on !== false && process.env["AUTONOMY"] !== "off" && automationAllowed();
+  if (own) ownLifeFrom = Date.now() + GREETING_WAIT_MS;
+  void import("./greeting").then(({ welcome }) => welcome(owner, GREETING_WAIT_MS));
+  if (!own) return;
   if (greetingTimer) clearTimeout(greetingTimer);
   greetingTimer = setTimeout(() => void considerNextStep(), GREETING_WAIT_MS + 500);
 }

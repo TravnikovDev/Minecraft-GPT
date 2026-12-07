@@ -37,7 +37,7 @@ import { queueCommand } from "./managers/actionManager";
 import { abortForDisconnect, handleBotRejoin } from "./managers/actionManager";
 import { OWNER_USERNAME } from "./config/env";
 import { handleChat, isOwner } from "./managers/chatGateway";
-import { reply, report } from "./core/narrator";
+import { report } from "./core/narrator";
 import { registerCombatReflex, SHOOTERS } from "./actions/combatReflex";
 import { resetReflexes } from "./core/reflexes";
 import { pathing, shieldState } from "./core/plugins";
@@ -288,9 +288,9 @@ onBotCreated((currentBot) => {
   const joinedAt = Date.now();
   listen(currentBot, "playerJoined", (player: mineflayer.Player) => {
     if (player.username === currentBot.username || Date.now() - joinedAt < 5_000 || !isOwner(player.username)) return;
-    reply(`Hello ${player.username}! I'm here.`);
-    // Living its own life: the owner is back, a good moment to (re)plan and share it
-    if (autonomyOn()) void import("./planner/planner").then(({ planDay, planningOn }) => planningOn(true) && planDay("owner joined"));
+    // (hello, where it is on its way, then over to them to follow and help:
+    // no reports of what it did, they see that for themselves)
+    void import("./skills/curriculum").then(({ ownerCameOn }) => ownerCameOn(player.username));
   });
 });
 
