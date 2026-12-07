@@ -27,7 +27,7 @@ export const KEEP = {
   /** What it carries of these, of one kind each (the kind it has most of; bread first): the rest waits in its chests. */
   carried: { food: 32, fuel: 32, arrows: 64 },
   /** Gear that waits in its chests till a job takes it out (never thrown away either). */
-  storedGear: ["bucket", "water_bucket", "flint_and_steel", "crossbow"],
+  storedGear: ["bucket", "water_bucket", "flint_and_steel", "crossbow", "shears"],
 
   /** Never thrown away, not even to make room: what only geodes have (taken out of one, it doesn't come back), and its lava for obsidian. */
   never: ["amethyst_block", "calcite", "lava_bucket", "ender_pearl"],

@@ -24,6 +24,7 @@ import { liveWorld } from "../skills/world";
 import { billFor, recipesOf, type Bill, type RecipeOf, type Supplies } from "./materials";
 import { depotStock, fromDepot } from "./depot";
 import { cutGrowth, takeGround } from "./land";
+import { cutLeaves, isLeaves, shearsAtHand } from "./leaves";
 import { takeFromGround } from "./onGround";
 import { kindOf, type P3 } from "./pieces";
 
@@ -74,6 +75,8 @@ export function offered(all: Map<string, number>, isLog: (name: string) => boole
 
 const SIGHT = 64;
 const MOST_LOGS = 128;
+// Leaves for hedges and bushes, of one kind of tree, at most
+const MOST_LEAVES = 48;
 const FLOWERS = ["dandelion", "poppy", "blue_orchid", "allium", "azure_bluet", "red_tulip", "orange_tulip", "white_tulip", "pink_tulip", "oxeye_daisy", "cornflower", "lily_of_the_valley"];
 // Coal it mines for a house, at most
 const MINED_COAL = 48;
@@ -98,6 +101,11 @@ function findsHere(land: Map<string, number>): Map<string, number> {
   // (not every tree can be got to, and there are more further on)
   for (const [name, n] of logs) if (n >= 12) out.set(name, Math.min(MOST_LOGS, n));
   for (const [name, n] of count(FLOWERS, 200)) if (n >= 2) out.set(name, Math.min(12, n));
+  // Leaves of the trees round there, with shears to cut them (or the iron for a pair): by hand a leaf drops nothing
+  if (shearsAtHand(everything().all)) {
+    const leaves = Object.keys(bot.registry.blocksByName).filter(isLeaves);
+    for (const [name, n] of count(leaves, 300)) if (n >= 24) out.set(name, MOST_LEAVES);
+  }
   // (no clay: what shows of it is mostly under water, where it can't dig; bricks come only from the clay it has)
   // For paintings and carpets: one from each sheep close by
   const sheep = knownAnimals(SIGHT).filter((a) => a.name === "sheep").length;
@@ -211,6 +219,10 @@ async function search(item: string, short: () => number): Promise<string | null>
   if (catalog().isLog(item)) {
     const { gatherWood } = await import("../actions/gatherWood");
     await gatherWood(short(), SIGHT, item);
+  } else if (isLeaves(item)) {
+    await (await import("../skills/mine")).upFromTheMine();
+    const why = await cutLeaves(item, short, place ?? bot.entity.position.floored(), homeStores);
+    if (why !== null && short() > 0) return why;
   } else if (GROUND.test(item) || GROWS_BACK.test(item)) {
     await (await import("../skills/mine")).upFromTheMine();
     const round = place ?? bot.entity.position.floored();

@@ -11,9 +11,9 @@ export type Recipe = { makes: number; takes: Record<string, number> };
 /** The recipe the game has for an item (the one this house would use), or null. */
 export type RecipeOf = (item: string) => Recipe | null;
 
-// Dug, cut, hunted or picked: never made from something else
+// Dug, cut, hunted or picked (leaves with shears): never made from something else
 const RAW =
-  /^([a-z_]+_(log|wool)|wool|cobblestone|cobbled_deepslate|andesite|diorite|granite|tuff|calcite|smooth_basalt|amethyst_block|(red_)?sand|([a-z]+_)*terracotta|mud|moss_block|snowball|bamboo|raw_copper|lapis_lazuli|redstone|bone_meal|wheat|pumpkin|vine|[a-z_]+_dye|coal|clay_ball|iron_ingot|dirt|dandelion|poppy|blue_orchid|allium|azure_bluet|(red|orange|white|pink)_tulip|oxeye_daisy|cornflower|lily_of_the_valley|[a-z_]+_sapling|fern|dead_bush|cactus)$/;
+  /^([a-z_]+_(log|wool)|wool|cobblestone|cobbled_deepslate|andesite|diorite|granite|tuff|calcite|smooth_basalt|amethyst_block|(red_)?sand|([a-z]+_)*terracotta|mud|moss_block|snowball|bamboo|raw_copper|lapis_lazuli|redstone|bone_meal|wheat|pumpkin|vine|[a-z_]+_dye|coal|clay_ball|iron_ingot|dirt|dandelion|poppy|blue_orchid|allium|azure_bluet|(red|orange|white|pink)_tulip|oxeye_daisy|cornflower|lily_of_the_valley|[a-z_]+_sapling|[a-z_]+_leaves|fern|dead_bush|cactus)$/;
 
 /** Made with any wood there is: counted in planks of any kind, like a player would. */
 const ANY_WOOD: Record<string, Recipe> = {

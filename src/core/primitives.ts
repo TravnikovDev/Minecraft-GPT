@@ -776,6 +776,8 @@ export type BreakOptions = {
   intoLiquid?: boolean;
   /** Don't wait for the server to put it back: the caller checks several together (cameBack). */
   checkLater?: boolean;
+  /** The item it holds for it, in place of its best tool (shears: only they give a leaf block, and a hoe is as quick). */
+  holding?: string;
 };
 
 /**
@@ -798,8 +800,13 @@ async function breakBlockNow(pos: Pos, options: BreakOptions = {}): Promise<Acti
   if (!options.intoLiquid && liquidBehind(at, (x, y, z) => knownBlock(new Vec3(x, y, z))?.name ?? null)) return fail("refused", `water or lava behind the ${block.name} at ${at}`);
   if (!withinReach(at)) return fail("out_of_reach", `${block.name} at ${at}`);
   if (bot.game.gameMode !== "creative") {
-    const tool = await guarded("taking a tool", () => tools.equipForBlock(block), { timeoutMs: CONFIRM_MS * 5 });
-    if (!tool.ok && tool.reason !== "error") return tool;
+    if (options.holding) {
+      const inHand = await equipItemNow(options.holding);
+      if (!inHand.ok) return inHand;
+    } else {
+      const tool = await guarded("taking a tool", () => tools.equipForBlock(block), { timeoutMs: CONFIRM_MS * 5 });
+      if (!tool.ok && tool.reason !== "error") return tool;
+    }
     const held = bot.heldItem ? bot.heldItem.type : null;
     if (!options.allowWithoutHarvest && !block.canHarvest(held)) return fail("no_tool", `nothing I carry harvests ${block.name}`);
   }

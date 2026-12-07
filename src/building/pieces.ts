@@ -18,7 +18,7 @@ export type Piece = { block: string; facing?: Dir; half?: "top" | "bottom"; axis
 
 export type Kind =
   | "cube" | "pillar" | "stairs" | "slab" | "fence" | "gate" | "wall" | "pane" | "door" | "trapdoor" | "ladder"
-  | "bed" | "chest" | "barrel" | "furnace" | "table" | "torch" | "wall_torch" | "lantern" | "pot" | "carpet" | "painting" | "stand" | "flower" | "plant";
+  | "bed" | "chest" | "barrel" | "furnace" | "table" | "torch" | "wall_torch" | "lantern" | "pot" | "carpet" | "painting" | "stand" | "flower" | "plant" | "leaves";
 
 export const OFFSET: Record<Dir | "up" | "down", P3> = {
   north: { x: 0, y: 0, z: -1 },
@@ -69,6 +69,8 @@ const KINDS: Array<[RegExp, Kind]> = [
   [/^(dandelion|poppy|blue_orchid|allium|azure_bluet|(red|orange|white|pink)_tulip|oxeye_daisy|cornflower|lily_of_the_valley)$/, "flower"],
   // (they grow on by themselves)
   [/^(cactus|bamboo)$/, "plant"],
+  // (a hedge, a bush: cut with shears, and put there they stay for good)
+  [/^[a-z_]+_leaves$/, "leaves"],
   [CUBE, "cube"],
 ];
 
@@ -102,7 +104,7 @@ export const flowerOf = (block: string): string | null => (block.startsWith("pot
 
 // Clicked with something in hand these open instead: never built against
 // Nothing goes against these
-const HOLDS_NOTHING = new Set<Kind>(["torch", "wall_torch", "carpet", "ladder", "lantern", "painting", "stand", "flower", "plant"]);
+const HOLDS_NOTHING = new Set<Kind>(["torch", "wall_torch", "carpet", "ladder", "lantern", "painting", "stand", "flower", "plant", "leaves"]);
 const OPENS = new Set<Kind>(["gate", "door", "trapdoor", "bed", "chest", "barrel", "furnace", "table", "pot"]);
 /** True when another piece can go against this one. */
 export const holds = (block: string): boolean => {
