@@ -507,7 +507,15 @@ function dailyTurn(goOn: () => boolean): TaskSpec | null {
 const furnacesUntil = new Map<string, number>();
 const FURNACES_FORGET_MS = 30 * 60_000;
 
-function turnTask(c: Chore, goOn: () => boolean, day = gameDay()): TaskSpec {
+/**
+ * True while it's still the game day a turn began on (`day`, at time of day
+ * `time`): the day's count goes up with the clock's next tick, after a turn
+ * cut off by the night is taken up again, so a clock that reads earlier than
+ * at the start went round as well. Pure.
+ */
+export const sameGameDay = (day: number, time: number, dayNow: number, timeNow: number): boolean => dayNow === day && timeNow >= time;
+
+function turnTask(c: Chore, goOn: () => boolean, day = gameDay(), time = bot.time?.timeOfDay ?? 0): TaskSpec {
   return {
     name: `${CHORE_PREFIX}${c.title}`,
     bucket: Bucket.Self,
@@ -516,7 +524,7 @@ function turnTask(c: Chore, goOn: () => boolean, day = gameDay()): TaskSpec {
     // Cut off by something more urgent: on with it afterwards, the same game
     // day only (a turn is one a day: fishing, hunting spiders for its rod's
     // string, was cut off each night and went on each morning, all day long)
-    resume: () => (gameDay() === day && goOn() && workingTime() && (c.daily || (getMemory().choreWaits?.[c.id]?.waited ?? 0) >= RAISE_AFTER) ? turnTask(c, goOn, day) : null),
+    resume: () => (sameGameDay(day, time, gameDay(), bot.time?.timeOfDay ?? time) && goOn() && workingTime() && (c.daily || (getMemory().choreWaits?.[c.id]?.waited ?? 0) >= RAISE_AFTER) ? turnTask(c, goOn, day, time) : null),
   };
 }
 
