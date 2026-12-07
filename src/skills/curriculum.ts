@@ -370,8 +370,11 @@ function nightTask(): TaskSpec {
     resume: () => (isNight() && autonomyOn() ? nightTask() : null),
     run: async () => {
       // Once every few nights, a hunt round home first (skills/nightHunt)
-      const { noHuntBecause, huntTonight } = await import("./nightHunt");
-      const noHunt = restDue() ? (alone() ? "to bed: alone on the server, I sleep every night" : "to bed first: no sleep for two days") : noHuntBecause();
+      const { noHuntBecause, huntTonight, stringHuntTonight } = await import("./nightHunt");
+      // (spiders only come out at night: short of string, it goes out for them
+      // first on a night after one it slept, then to bed)
+      const forString = stringHuntTonight() && gameDay() - (getMemory().restedDay ?? -Infinity) < REST_EVERY;
+      const noHunt = restDue() && !forString ? (alone() ? "to bed: alone on the server, I sleep every night" : "to bed first: no sleep for two days") : noHuntBecause();
       if (noHunt === null) await huntTonight();
       else console.log(`Night hunt: not tonight (${noHunt}).`);
       if (isCommandCancelled()) return;

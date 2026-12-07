@@ -32,6 +32,11 @@ function needsTable(item: string): boolean {
   return recipes.length > 0 && recipes.every((r) => r.requiresTable);
 }
 
+/** True at night, when spiders are out (the hours a bed works). */
+const spidersOut = (): boolean => {
+  const t = bot.time?.timeOfDay ?? 0;
+  return t >= 12_542 && t <= 23_459;
+};
 const got = (before: number, after: number, what: string): ActionResult => (after > before ? ok() : fail("missing_items", `found no ${what}`));
 
 /** As `got`, but with none gained the real failure comes through (its mine not ready, say), not "found none". */
@@ -213,7 +218,10 @@ export const SOURCES: Source[] = [
     // day (neutral then) and come out at night; a stone sword at least
     name: "hunting spiders",
     collects: true,
-    gets: (m) => m === "string",
+    // (only at night: by day there are hardly any about, and it walked out
+    // searching for them for most of every day; its night hunt goes for them
+    // while it's short of string, skills/nightHunt)
+    gets: (m) => m === "string" && spidersOut(),
     needs: () => (toolTier("sword") >= TIER.stone ? [] : [{ item: "stone_sword", count: 1 }]),
     run: async (_m, count) => {
       const before = carried("string");

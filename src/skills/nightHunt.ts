@@ -84,10 +84,12 @@ function diamondGear(): boolean {
   return /^(diamond|netherite)_chestplate$/.test(chest) && bot.inventory.items().some((i) => /^(diamond|netherite)_sword$/.test(i.name));
 }
 
-/** What it hunts for tonight: skeletons while short of arrows, endermen with diamond gear while short of pearls. */
-function quarry(): { skeletons: boolean; endermen: boolean } {
+/** What it hunts for tonight: skeletons while short of arrows, endermen with diamond gear while short of pearls, spiders while short of string. */
+function quarry(): { skeletons: boolean; endermen: boolean; spiders: boolean } {
   return {
     skeletons: owned("arrow") < STOP_COLLECTING.nightHunt.arrows,
+    // (spiders come out at night only: its string for a fishing rod or a bow)
+    spiders: owned("string") + 2 * owned("fishing_rod") < STOP_COLLECTING.nightHunt.string,
     // (an eye of ender is a pearl made into one: it counts)
     endermen: diamondGear() && owned("ender_pearl") + owned("ender_eye") < STOP_COLLECTING.nightHunt.enderPearls,
   };
@@ -95,21 +97,45 @@ function quarry(): { skeletons: boolean; endermen: boolean } {
 
 /** Why tonight is no night to hunt, or null when it is (see the file's header). */
 export function noHuntBecause(): string | null {
+  // (spiders for string: any night, with a sword; the rest once its iron armour and a shield are done)
+  if (stringOnly()) return spiderNightBecause();
   if (!(getMemory().milestones ?? {})["iron_armor"]) return "no iron armour yet";
   if (!/overworld/.test(String((bot.game as { dimension?: string }).dimension ?? "overworld"))) return "not in the overworld";
   // (its night routine starts at dusk, before mobs are out: the evening counts)
   const t = bot.time?.timeOfDay ?? 0;
   if (t < EVENING_FROM || t > EVENING_TO) return "not the evening";
   const q = quarry();
-  if (!q.skeletons && !q.endermen) return diamondGear() ? "arrows and pearls enough" : "arrows enough, and no diamond chestplate and sword for endermen";
+  if (!q.skeletons && !q.endermen && !q.spiders) return diamondGear() ? "arrows and pearls enough" : "arrows enough, and no diamond chestplate and sword for endermen";
   // (endermen every night while short of pearls)
-  const every = q.endermen ? 1 : EVERY_DAYS;
+  const every = q.endermen || q.spiders ? 1 : EVERY_DAYS;
   if (gameDay() - (getMemory().nightHunt?.day ?? -Infinity) < every) return `hunted ${gameDay() - (getMemory().nightHunt?.day ?? 0)} days ago`;
   // (a little hungry or hurt is fine: it eats and heals before it sets off)
   if (bot.health < LEAVE_HEALTH + 2) return `hurt (health ${Math.round(bot.health)})`;
   const shield = bot.inventory.slots[45]?.name === "shield" || count("shield") > 0;
   if (!shield) return "no shield";
   return bot.inventory.items().some((i) => /_sword$/.test(i.name)) ? null : "no sword";
+}
+
+/** True when string is all it would hunt for, and it isn't geared for the rest of a hunt yet. */
+function stringOnly(): boolean {
+  const q = quarry();
+  if (!q.spiders) return false;
+  const shield = bot.inventory.slots[45]?.name === "shield" || count("shield") > 0;
+  return !(getMemory().milestones ?? {})["iron_armor"] || !shield;
+}
+
+/** Why tonight is no night for spiders (string only), or null when it is: every evening while it's short, with a sword. */
+function spiderNightBecause(): string | null {
+  if (!/overworld/.test(String((bot.game as { dimension?: string }).dimension ?? "overworld"))) return "not in the overworld";
+  const t = bot.time?.timeOfDay ?? 0;
+  if (t < EVENING_FROM || t > EVENING_TO) return "not the evening";
+  if (bot.health < LEAVE_HEALTH + 2) return `hurt (health ${Math.round(bot.health)})`;
+  return bot.inventory.items().some((i) => /_sword$/.test(i.name)) ? null : "no sword";
+}
+
+/** True on an evening it goes out for spiders' string only (no iron armour or shield yet). */
+export function stringHuntTonight(): boolean {
+  return stringOnly() && spiderNightBecause() === null;
 }
 
 /** True when tonight is a night to hunt (see the file's header). */
@@ -125,12 +151,14 @@ function inSight(e: Entity, up: number): boolean {
 }
 
 /** The next one to go for: a skeleton first, else (with diamond gear and well) an enderman; null with none. */
-function nextQuarry(home: Vec3, q: { skeletons: boolean; endermen: boolean }): Entity | null {
+function nextQuarry(home: Vec3, q: { skeletons: boolean; endermen: boolean; spiders: boolean }): Entity | null {
   const me = bot.entity.position;
   const near = Object.values(bot.entities).filter((e) => e.isValid && flat(e.position, home) <= FAR_OUT + SIGHT);
   const byDistance = (a: Entity, b: Entity): number => a.position.distanceTo(me) - b.position.distanceTo(me);
   const skeleton = q.skeletons ? near.filter((e) => SKELETONS.has(e.name ?? "") && e.position.distanceTo(me) <= SIGHT && inSight(e, 1)).sort(byDistance)[0] : undefined;
   if (skeleton) return skeleton;
+  const spider = q.spiders ? near.filter((e) => e.name === "spider" && e.position.distanceTo(me) <= SIGHT && inSight(e, 0.5)).sort(byDistance)[0] : undefined;
+  if (spider) return spider;
   if (!q.endermen || bot.health < ENDER_HEALTH) return null;
   // (not one stood in water or by it: it would only teleport off)
   const dry = (e: Entity): boolean => !/water/.test(bot.blockAt(e.position.floored())?.name ?? "");
@@ -191,6 +219,11 @@ function nextStop(home: Vec3, bearing: number): { at: Vec3; bearing: number } | 
 /** Tonight's hunt (see the file's header); home again after. */
 export async function huntTonight(): Promise<void> {
   const q = quarry();
+  // Out for string only (no iron armour or shield yet): nothing else is gone after
+  if (stringOnly()) {
+    q.skeletons = false;
+    q.endermen = false;
+  }
   // Full first, then well: it came home from work a little hungry most evenings
   const { eatToHeal } = await import("../actions/upkeep");
   for (let k = 0; k < BITES && (bot.food ?? 0) < START_FOOD && !isCommandCancelled(); k++) if (!(await eatToHeal())) break;
@@ -213,11 +246,11 @@ export async function huntTonight(): Promise<void> {
     }
   }
   await updateMemory({ nightHunt: { day: gameDay() } });
-  const what = [q.skeletons ? "skeletons for their arrows" : null, q.endermen ? "endermen for their pearls" : null].filter(Boolean).join(" and ");
+  const what = [q.skeletons ? "skeletons for their arrows" : null, q.spiders ? "spiders for their string" : null, q.endermen ? "endermen for their pearls" : null].filter(Boolean).join(" and ");
   report(`I'm out hunting ${what} tonight.`);
   const at = shelter();
   const home = at ? new Vec3(at.x, at.y, at.z) : bot.entity.position.clone();
-  const before = { arrows: count("arrow"), bows: count("bow"), pearls: count("ender_pearl") };
+  const before = { arrows: count("arrow"), bows: count("bow"), pearls: count("ender_pearl"), string: count("string") };
   const { holdPosition } = await import("../managers/stuckWatch");
   // Dusk: it waits for the mobs to come out
   const dark = Date.now() + WAIT_FOR_DARK_MS;
@@ -234,6 +267,8 @@ export async function huntTonight(): Promise<void> {
   try {
     while (!isCommandCancelled() && mobsOut() && Date.now() < until && bot.health > LEAVE_HEALTH) {
       holdPosition(5_000); // waiting for what comes is standing still on purpose
+      // (out for string only: home once it has enough)
+      if (!q.skeletons && !q.endermen && !quarry().spiders) break;
       const mob = nextQuarry(home, q);
       if (mob?.name === "enderman") {
         if (await provoke(mob)) await fight(mob);
@@ -270,6 +305,6 @@ export async function huntTonight(): Promise<void> {
     keepOutside("nightHunt", false);
     fighting.stop();
   }
-  const got = { arrows: count("arrow") - before.arrows, bows: count("bow") - before.bows, pearls: count("ender_pearl") - before.pearls };
-  report(`Done hunting, ${furthest} blocks out at most: ${got.arrows} arrows, ${got.bows} bows${q.endermen ? `, ${got.pearls} ender pearls` : ""}.`);
+  const got = { arrows: count("arrow") - before.arrows, bows: count("bow") - before.bows, pearls: count("ender_pearl") - before.pearls, string: count("string") - before.string };
+  report(`Done hunting, ${furthest} blocks out at most: ${got.arrows} arrows, ${got.bows} bows${q.spiders ? `, ${got.string} string` : ""}${q.endermen ? `, ${got.pearls} ender pearls` : ""}.`);
 }
