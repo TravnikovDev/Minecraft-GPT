@@ -2859,8 +2859,9 @@ export function caveHooks(kind: "poke" | "sleeve", way: DirectionType, height: n
     before: async (col) => {
       if (bagNearlyFull()) return "full";
       // Its own plug: the cave behind it is closed already (a pokehole dug on
-      // with after it was cut off)
-      if (kind === "poke" && Array.from({ length: height }, (_, dy) => new Vec3(col.x, col.y + dy, col.z)).some((c) => plugs.has(c.toString()) && bot.blockAt(c)?.boundingBox === "block")) return "stop";
+      // with after it was cut off; a sleeve taken up again dug its own plug
+      // out, then wasn't let walk into the cave opening it made, 3 tries)
+      if (Array.from({ length: height }, (_, dy) => new Vec3(col.x, col.y + dy, col.z)).some((c) => plugs.has(c.toString()) && bot.blockAt(c)?.boundingBox === "block")) return "stop";
       const cave = caveAt(kind, col, ahead, across, height, open);
       if (!cave.stopBefore) return "go";
       // A pokehole meeting a small air pocket digs on through it
