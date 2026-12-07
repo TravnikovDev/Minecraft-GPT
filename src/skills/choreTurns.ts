@@ -69,7 +69,10 @@ export type Wait = { day: number; waited: number; left?: number; tried?: number;
 export function afterLook(before: Wait | undefined, day: number, left: number | null, batch: number): { wait: Wait; done: boolean } {
   if (!before) return { wait: { day, waited: 0, ...(left !== null ? { left } : {}) }, done: false };
   const had = before.left;
-  if (left !== null && had !== undefined && had > 0 && (left === 0 || had - left >= batch)) return { wait: { day, waited: 0, left }, done: true };
+  // (the day it was last tried stays: a daily chore's one turn a day goes by it, and one done with work
+  // still left, a chest it couldn't get to, went again every minute)
+  if (left !== null && had !== undefined && had > 0 && (left === 0 || had - left >= batch))
+    return { wait: { day, waited: 0, left, ...(before.tried !== undefined ? { tried: before.tried } : {}) }, done: true };
   const work = left ?? had ?? 0;
   const waited = before.waited + (day > before.day && work > 0 ? 1 : 0);
   return { wait: { ...before, day, waited, ...(left !== null ? { left: Math.max(left, had ?? 0) } : {}) }, done: false };
@@ -547,7 +550,7 @@ async function takeTurn(c: Chore): Promise<void> {
   // Seen from here, done already or nothing to do: another may have today's turn
   const before = await look(c);
   const nothing = leftNow(c) === 0;
-  if (nothing) await setWait(c.id, { day, waited: 0, left: 0 });
+  if (nothing) await setWait(c.id, { day, waited: 0, left: 0, tried: day });
   if (before || nothing) return c.daily ? undefined : updateMemory({ choreTurn: undefined });
   const leftBefore = leftNow(c);
   const result = await c.run();
@@ -561,7 +564,7 @@ async function takeTurn(c: Chore): Promise<void> {
   // (a turn's work, or all there was: 2 raw beef in its furnaces was all of its kitchen's)
   if (did >= c.batch || (did > 0 && leftBefore !== null && did >= leftBefore)) {
     const left = leftNow(c);
-    await setWait(c.id, { day, waited: 0, ...(left !== null ? { left } : {}) });
+    await setWait(c.id, { day, waited: 0, tried: day, ...(left !== null ? { left } : {}) });
     return done();
   }
   if (await inFurnaces(c, result, tried)) return;

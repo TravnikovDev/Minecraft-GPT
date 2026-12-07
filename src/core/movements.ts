@@ -620,8 +620,17 @@ export function safeMovements(bot: Bot): pf.Movements {
   // walk out of it put dirt in a furniture spot, fresh-world test)
   const ownSpace = (block: { position?: { x: number; y: number; z: number } }): number =>
     block.position && (isOwnPassage(`${block.position.x},${block.position.y},${block.position.z}`) || isKeptOpen(block.position)) ? 10_000 : 0;
+  // Nor right in front of or behind any door: a pillar a walk left on a
+  // house's doorstep shut it out of that house, and walks can't take down a
+  // pillar with more of it hanging off its side
+  const byADoor = (block: { position?: { x: number; y: number; z: number } }): number => {
+    if (!block.position) return 0;
+    const { x, y, z } = block.position;
+    const door = (dx: number, dz: number): boolean => /_door$/.test(bot.blockAt(new Vec3(x + dx, y, z + dz), false)?.name ?? "");
+    return door(1, 0) || door(-1, 0) || door(0, 1) || door(0, -1) ? 10_000 : 0;
+  };
   const placeRules = (block: { position?: { x: number; y: number; z: number } }): number =>
-    keepOut(block) + ownSpace(block) + (block.position && placeOnly !== null && !walledIn() && !placeOnly(block.position) ? 10_000 : 0);
+    keepOut(block) + ownSpace(block) + byADoor(block) + (block.position && placeOnly !== null && !walledIn() && !placeOnly(block.position) ? 10_000 : 0);
   moves.exclusionAreasPlace = [placeRules] as typeof moves.exclusionAreasPlace;
   moves.canOpenDoors = true; // fence gates
   // Everything else is mineflayer-pathfinder's own defaults (drops, digging,
