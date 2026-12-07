@@ -5,7 +5,7 @@ import { shutUnderground } from "../core/underRock";
 import type { Block } from "prismarine-block";
 import { catalog } from "../core/catalog";
 import { bot } from "../core/body";
-import { goTo, lookAt } from "../core/primitives";
+import { goTo, lookAt, breakBlock } from "../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { breakBlockAt } from "./blockBreaking";
 import { placeBlock, placeBlockResult } from "./blockPlacing";
@@ -48,12 +48,30 @@ export async function placeItemNear(itemName: string): Promise<Block | null> {
   return result.ok ? result.value : null;
 }
 
+/**
+ * Where snow lies on all the ground round it (no cell of air has ground
+ * under it there): the nearest spot under the snow, with the snow taken off.
+ */
+async function spotUnderSnow(size: number, distance: number): Promise<Vec3 | undefined> {
+  const spot = getNearestFreeSpace(size, distance, (name) => name === "snow");
+  if (!spot) return undefined;
+  for (let x = 0; x < size; x++) {
+    for (let z = 0; z < size; z++) {
+      const cell = spot.offset(x, 0, z);
+      // (by hand it gives nothing, which is fine here)
+      if (bot.blockAt(cell)?.name === "snow" && !(await breakBlock(cell, { allowWithoutHarvest: true })).ok) return undefined;
+    }
+  }
+  console.log(`Cleared the snow at ${spot} to put something down there.`);
+  return spot;
+}
+
 /** placeItemNear, with the reason when it couldn't (no free spot, refused...). */
 export async function placeItemNearResult(itemName: string): Promise<ActionResult<Block>> {
   const size = footprint(itemName);
   let last: ActionResult<Block> = fail("occupied", "no free spot nearby");
   for (let attempt = 0; attempt < 3; attempt++) {
-    const spot = getNearestFreeSpace(size, 6 + attempt * 4);
+    const spot = getNearestFreeSpace(size, 6 + attempt * 4) ?? (await spotUnderSnow(size, 6 + attempt * 4));
     if (!spot) return last;
     // Face along the free area so a bed's head lands inside it too
     await faceAlong(spot, size);

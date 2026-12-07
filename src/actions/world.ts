@@ -23,19 +23,21 @@ export function keepFreeOf(rule: (p: Vec3) => boolean): void {
 
 export function getNearestFreeSpace(
   size: number = 1,
-  distance: number = 8
+  distance: number = 8,
+  alsoFree: (name: string) => boolean = () => false
 ): Vec3 | undefined {
   /**
    * Get the nearest empty space with solid blocks beneath it of the given size.
    * @param {number} size - The (size x size) of the space to find, default 1.
    * @param {number} distance - The maximum distance to search, default 8.
+   * @param alsoFree - What counts as empty besides air (lying snow, which the caller clears first).
    * @returns {Vec3} - The south west corner position of the nearest free space.
    * @example
    * let position = world.getNearestFreeSpace( 1, 8);
    **/
   const empty_pos = bot.findBlocks({
     matching: (block: Block | null) => {
-      return block !== null && block.name === "air";
+      return block !== null && (block.name === "air" || alsoFree(block.name));
     },
     maxDistance: distance,
     count: 1000,
@@ -54,7 +56,7 @@ export function getNearestFreeSpace(
         // On solid ground: grass and flowers drop items but hold nothing up
         if (
           !top ||
-          top.name !== "air" ||
+          !(top.name === "air" || alsoFree(top.name)) ||
           occupied(empty_pos[i].offset(x, 0, z)) ||
           // Never in or next to its shelter's stairs, doorways and room, or its mine stairs
           nearOwnPassage(empty_pos[i].offset(x, 0, z)) ||
