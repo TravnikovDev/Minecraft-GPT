@@ -214,6 +214,21 @@ export const MemorySchema = z.object({
       had: z.record(z.string(), z.number()).optional(),
     })
     .optional(),
+  // Its day trips for sand and clay (skills/sandTrip): as its trips for ore,
+  // and where it found some (the next trip goes straight there)
+  sandTrip: z
+    .object({
+      out: z.number().optional(),
+      givenUp: z.number().optional(),
+      day: z.number().optional(),
+      notBefore: z.number().optional(),
+      poor: z.number().optional(),
+      ring: z.number().optional(),
+      stop: z.number().optional(),
+      had: z.record(z.string(), z.number()).optional(),
+      seen: z.array(z.object({ x: z.number(), y: z.number(), z: z.number(), kind: z.string() })).optional(),
+    })
+    .optional(),
   // Where it last found trees a long way off (skills/forest)
   forest: z.object({ x: z.number(), z: z.number() }).optional(),
   // Phase 7. The diary code writes, one entry per game day (raw lines until

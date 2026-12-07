@@ -18,6 +18,7 @@ import { automationAllowed } from "../config/serverProfile";
 import { ENDGAME_NIGHT_OK, NETHER_TRIPS, NETHER_TRIP_MAX_MS } from "./endgame/milestones";
 import { isTripTask, obsidianTripTask, portalTripFirst } from "./endgame/obsidianTrip";
 import { isOreTrip, newOreTrip, oreTripOn } from "./oreTrip";
+import { isSandTrip, newSandTrip, sandTripOn } from "./sandTrip";
 import { needsDaylight, PLAN_PREFIX, setMilestoneAside, setStepGate, stepAllowedNow, worksInTheMine } from "../planner/names";
 import { bot, isOnline } from "../core/body";
 import { Bucket, cancelRunning, type TaskSpec, currentTask, dropPending, isGivenUp, onTaskEnd, onTaskStart, pendingTasks, propose } from "../core/arbiter";
@@ -52,7 +53,7 @@ const NIGHT_MAX_MS = 12 * 60_000;
 const MILESTONE_PREFIX = "milestone: ";
 const NIGHT_NAME = "night: going to my shelter";
 const isOwnLife = (task: { name: string; bucket: number }): boolean =>
-  (task.bucket === Bucket.Self && [MILESTONE_PREFIX, PLAN_PREFIX, CHORE_PREFIX, BUILD_PREFIX].some((p) => task.name.startsWith(p))) || task.name === NIGHT_NAME || task.name === HEALING || isTripTask(task.name) || isOreTrip(task.name);
+  (task.bucket === Bucket.Self && [MILESTONE_PREFIX, PLAN_PREFIX, CHORE_PREFIX, BUILD_PREFIX].some((p) => task.name.startsWith(p))) || task.name === NIGHT_NAME || task.name === HEALING || isTripTask(task.name) || isOreTrip(task.name) || isSandTrip(task.name);
 const blockedUntil = new Map<string, number>();
 // Failures in a row per milestone: each one sets it aside twice as long, up
 // to half an hour (review: one it could never do came back every 2 minutes
@@ -574,7 +575,7 @@ export async function considerNextStep(): Promise<void> {
   // the one for ore outside it's on, never both. These, and its gear back
   // after them, cut in on its own work (a new one for ore doesn't: below)
   if (!busyWith(Bucket.Upkeep)) {
-    const trip = oreTripOn(autonomyOn) ?? obsidianTripTask(portalNext(), !busyWith(Bucket.Self), autonomyOn);
+    const trip = oreTripOn(autonomyOn) ?? sandTripOn(autonomyOn) ?? obsidianTripTask(portalNext(), !busyWith(Bucket.Self), autonomyOn);
     if (trip) {
       propose(trip);
       return;
@@ -632,7 +633,8 @@ export async function considerNextStep(): Promise<void> {
   // To find ore outside, in the morning, while it has little: after all of
   // that, with no house begun. (After its plan's steps it would never go:
   // there's always a next one.)
-  const oreTrip = isNight() || busyWith(Bucket.Upkeep) || portalTripFirst(portalNext()) || houseBegun() ? null : newOreTrip(autonomyOn);
+  // (and for sand and clay for its buildings, skills/sandTrip, on a morning no trip for ore is due)
+  const oreTrip = isNight() || busyWith(Bucket.Upkeep) || portalTripFirst(portalNext()) || houseBegun() ? null : (newOreTrip(autonomyOn) ?? newSandTrip(autonomyOn));
   lap("ore trip");
   if (oreTrip) {
     propose(oreTrip);

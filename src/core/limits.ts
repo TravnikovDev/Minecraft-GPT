@@ -58,6 +58,8 @@ export const STOP_COLLECTING = {
   ores: { copper: 256, coal: 1_000 } as Record<string, number>,
   /** Ore on its trips outside only (iron has no limit). */
   oreTrips: { lapis: 64, redstone: 64 } as Record<string, number>,
+  /** Its day trips for sand and clay (skills/sandTrip) go on till it has this much, on it and in its chests: a stack of sand (red sand counts) and of clay balls (a clay block is 4). */
+  groundTrips: { sand: 64, clay_ball: 64 } as Record<string, number>,
   /**
    * Its reserves, on it and in its chests: it goes mining for them up to
    * this. Never a limit: what it comes across it always takes (iron, gold
