@@ -139,7 +139,7 @@ const FROM_OUTSIDE = 0.1;
  * changes, by block. Of the building only, never its furniture. Pure over
  * what it's given.
  */
-export function fromStock(house: House, wood: string, stock: Map<string, number>, recipeOf: RecipeOf, exists: (block: string) => boolean = () => true, palette?: { fill: string; roof: string }): Record<string, string> {
+export function fromStock(house: House, wood: string, stock: Map<string, number>, recipeOf: RecipeOf, exists: (block: string) => boolean = () => true, palette?: { structure?: string; fill: string; roof: string }): Record<string, string> {
   const pieces = new Map<string, Piece>();
   const counts = new Map<string, number>();
   for (const piece of house.cells.values()) {
@@ -156,8 +156,10 @@ export function fromStock(house: House, wood: string, stock: Map<string, number>
   const swaps: Record<string, string> = {};
   for (const block of out) {
     if (over <= total * FROM_OUTSIDE) break;
-    // (its roof never becomes its walls' material: that's what made it a roof)
-    const others = palette && of(block, palette.roof) ? inStock.filter((o) => !of(o, palette.fill)) : inStock;
+    // (its roof never becomes its walls' material, nor its frame's while there's anything else: that's what made it a roof)
+    const offFill = palette && of(block, palette.roof) ? inStock.filter((o) => !of(o, palette.fill)) : inStock;
+    const offFrame = palette?.structure && of(block, palette.roof) ? offFill.filter((o) => !of(o, palette.structure!)) : offFill;
+    const others = offFrame.length > 0 ? offFrame : offFill;
     const instead = insteadOf(pieces.get(block)!, wood, others, null, exists);
     if (!instead || instead === block || outside(instead, (counts.get(instead) ?? 0) + counts.get(block)!)) continue;
     swaps[block] = instead;

@@ -11,6 +11,7 @@ import type { Block } from "prismarine-block";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { pathing } from "../core/plugins";
+import { catalog } from "../core/catalog";
 import { GROWTH } from "../core/growth";
 import { diggingOnly, isNatural, protectCells } from "../core/movements";
 import { breakBlock, carried, equipItem, goTo, isReplaceable, knownBlock, placeBlockAt, putUp, putUpAt, useBlock } from "../core/primitives";
@@ -22,7 +23,7 @@ import { pickupNearbyItems } from "../actions/pickup";
 import { takeDownScaffolding } from "../actions/scaffolding";
 import { buildOrder, cellOf, walkable, type House } from "./design";
 import { fillersFor, groundRound } from "./land";
-import { at, fallbackWays, flowerOf, holds, isEntityPiece, isPiece, itemOf, key, kindOf, OFFSET, otherCell, waysToPlace, type P3, type Piece, type Side } from "./pieces";
+import { at, fallbackWays, flowerOf, holds, isEntityPiece, isPiece, isStripped, itemOf, key, kindOf, OFFSET, otherCell, waysToPlace, type P3, type Piece, type Side } from "./pieces";
 
 /** Where a house stands: its north-west corner, at the level of its floor. */
 export type Site = P3;
@@ -383,7 +384,10 @@ export async function putIn(site: Site, house: House, k: string): Promise<Action
       continue;
     }
     const placed = isEntityPiece(piece.block) ? await putUp(piece.block, support, vec(way.against).scaled(-1)) : await placeBlockAt(item, target, { against: vec(way.against), exactly: true, half: way.half, look: way.look && vec(way.look) });
-    if (isIn()) return ok();
+    if (isIn()) {
+      await strip(target, piece);
+      return ok();
+    }
     if (piece.block.startsWith("potted_") && knownBlock(target)?.name === "flower_pot") return potFlower(target, piece, low);
     if (!placed.ok) {
       if (wasStopped(placed)) return placed;
@@ -400,6 +404,15 @@ export async function putIn(site: Site, house: House, k: string): Promise<Action
     if (!itemCarried(piece)) return last;
   }
   return last;
+}
+
+/** Takes the bark off a log just put in for a stripped one, with the axe it carries: with none, or refused, the log stays as it is. */
+async function strip(target: Vec3, piece: Piece): Promise<void> {
+  const log = knownBlock(target);
+  if (!isStripped(piece.block) || !log || log.name !== itemOf(piece.block)) return;
+  const axe = bot.inventory.items().find((i) => catalog().toolKind(i.name) === "axe");
+  if (!axe || !(await equipItem(axe.name, "hand")).ok) return;
+  if ((await useBlock(log)).ok) await bot.waitForTicks(4);
 }
 
 /** Puts the flower in its pot. */

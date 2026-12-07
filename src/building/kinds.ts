@@ -158,11 +158,11 @@ export const KINDS: Kind[] = [
   },
   // --- Its treasury ---
   {
-    id: "castle", name: "castle", group: "treasury", side: [15, 16], floors: [2, 3], height: [14, 18], near: "home", suits: /meadow|plains|hill|mountain|forest/,
-    rooms: ["great hall", "kitchen", "armoury with armour stands", "treasury storerooms", "a guard room", "a courtyard"],
+    id: "castle", name: "castle", group: "treasury", side: [10, 12], floors: [2, 4], height: [12, 18], near: "home", suits: /meadow|plains|hill|mountain|forest/,
+    rooms: ["in the tower, at its foot, the treasury: double chests round its walls", "above it the armoury, with armour stands", "a lookout at the tower's top", "in the hall, a great hall with a long table and a hearth", "a store in the hall's loft"],
     job: "Its treasury: where its most valuable things are kept (diamonds, gold, enchanted gear, ender pearls, blaze rods).",
-    look: "A castle keep: thick stone walls with battlements, towers at its corners, a gatehouse with a heavy door, and a courtyard inside: the biggest and strongest building it has, the only one with battlements.",
-    inside: "An armoury of armour stands, treasury rooms of double chests and barrels, a great hall with a long table and seats, a kitchen with furnaces and a smoker, rugs and paintings.",
+    look: "A small castle, made of a tower and a hall: one tall round tower, and a lower hall joined to it at a corner, with the door in the angle between them or in the hall's gable. The tower is what makes it a castle: about 7 across and at least twice as high as the hall's walls, its corners set in a cell so that it reads as round, a post or a strip of another stone up each inner corner, a band of a darker material or a ledge with leaves on it between its storeys, a framed window on each storey, and a crown that stands out past its walls: a pointed roof in tiers with wide eaves, or a top that flares out a cell on upside-down stairs and ends in battlements, with a flag of wool on a pole where there's wool. The hall is a framed house beside it: a footing in the tower's stone, posts, walls of planks or a pale block, and a gable roof. Never a square keep and never walls round a courtyard. The only building with battlements.",
+    inside: "In the tower: the treasury's double chests and barrels round its lowest room, armour stands on the level above, a ladder up one wall, a lantern hung on every level. In the hall: a long table with seats, a hearth with furnaces and a smoker, chests in its loft, rugs and paintings.",
   },
 ];
 

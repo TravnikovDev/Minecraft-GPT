@@ -41,7 +41,7 @@ const PaletteSchema = z
   .object({
     structure: z.string().describe("The block its posts, beams and frame are made of."),
     fill: z.string().describe("The block its walls are made of between them."),
-    roof: z.string().describe("The block its roof, or the bands round its levels, are made of: never the fill's, and of another colour."),
+    roof: z.string().describe("The block its roof, or the bands round its levels, are made of: never the fill's, and of another colour than the fill and the structure."),
     accent: z.string().describe("One more block, used a few times only."),
   })
   .describe("Its materials, chosen before it's drawn: one job each.");

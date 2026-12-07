@@ -42,7 +42,8 @@ const CUBE =
   /^([a-z_]+_planks|bamboo_mosaic|(?!.*glazed)([a-z]+_)*terracotta|(cut_|smooth_|chiseled_)?red_sandstone|mossy_(cobblestone|stone_bricks)|moss_block|mud|packed_mud|mud_bricks|snow_block|copper_block|cut_copper|lapis_block|coal_block|[a-z_]+_stained_glass|cobblestone|cobbled_deepslate|stone|smooth_stone|(chiseled_)?stone_bricks|(polished_)?(andesite|diorite|granite)|tuff|calcite|smooth_basalt|amethyst_block|dirt|polished_deepslate|deepslate_(bricks|tiles)|chiseled_deepslate|bricks|glass|(cut_|smooth_|chiseled_)?sandstone|[a-z_]+_wool|bookshelf)$/;
 const WOOD = "(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|bamboo)";
 const KINDS: Array<[RegExp, Kind]> = [
-  [new RegExp(`^(${WOOD}_log|bamboo_block|hay_block|bone_block)$`), "pillar"],
+  // (a stripped log goes in as its log, and has its bark taken off with an axe: isStripped)
+  [new RegExp(`^((stripped_)?${WOOD}_log|bamboo_block|hay_block|bone_block)$`), "pillar"],
   [/^[a-z_]+_stairs$/, "stairs"],
   [/^[a-z_]+_slab$/, "slab"],
   [new RegExp(`^${WOOD}_fence$`), "fence"],
@@ -92,9 +93,13 @@ export const NEEDS_HALF = new Set<Kind>(["stairs", "slab", "trapdoor"]);
 /** Put up as an entity: the cell it's in stays air. */
 export const isEntityPiece = (block: string): boolean => ["painting", "stand"].includes(kindOf(block)!);
 
-/** The item that goes in as this block ("wall_torch" is a torch, a potted flower starts as its pot). */
+/** True for a stripped log: the game has no recipe for one, an axe used on the log makes it. */
+export const isStripped = (block: string): boolean => /^stripped_[a-z_]+_log$/.test(block);
+
+/** The item that goes in as this block ("wall_torch" is a torch, a stripped log its log, a potted flower starts as its pot). */
 export function itemOf(block: string): string {
   if (block === "wall_torch") return "torch";
+  if (isStripped(block)) return block.slice("stripped_".length);
   if (block.startsWith("potted_")) return "flower_pot";
   return block;
 }
@@ -193,6 +198,8 @@ export function isPiece(piece: Piece, name: string, props: Record<string, unknow
   // (and copper weathers, and bamboo starts as a shoot)
   if (/copper/.test(piece.block) && name.replace(/^(exposed|weathered|oxidized)_/, "").replace(/^copper$/, "copper_block") === piece.block && name !== piece.block) return isPiece(piece, piece.block, props);
   if (piece.block === "bamboo" && name === "bamboo_sapling") return true;
+  // (a log still with its bark is in: its bark comes off as well as it can, never a reason to take it out)
+  if (isStripped(piece.block) && name === itemOf(piece.block)) return true;
   if (kind === "bed" ? !name.endsWith("_bed") : name !== piece.block) return false;
   if (piece.facing && NEEDS_FACING.has(kind!) && props["facing"] !== piece.facing) return false;
   // (a log is in whichever way it lies: one with nothing at either end goes in another way, fallbackWays)
