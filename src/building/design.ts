@@ -19,7 +19,7 @@ const KeySchema = z
       symbol: z.string().describe("One character (not '.', which is air)."),
       block: z.string().describe("The block id, as the game has it."),
       facing: z.enum(["north", "south", "east", "west"]).nullable().describe("Where it needs one; else null."),
-      half: z.enum(["top", "bottom"]).nullable().describe("Stairs, slabs, trapdoors, and lanterns (always top: they hang); else null."),
+      half: z.enum(["top", "bottom", "open"]).nullable().describe("Stairs, slabs, trapdoors, and lanterns (always top: they hang); else null. \"open\", for a trapdoor only: it stands upright, flat against the block it hangs on (a shutter, the side of a planter)."),
       axis: z.enum(["x", "y", "z"]).nullable().describe("Logs and other blocks with a grain; else null."),
     })
   )
@@ -57,9 +57,13 @@ const DesignBase = z.object({
 });
 
 /** A design as it's kept (those from before rooms were named have none). */
-export const DesignSchema = DesignBase.extend({ rooms: RoomsSchema.optional(), palette: PaletteSchema.optional() });
+export const DesignSchema = DesignBase.extend({ rooms: RoomsSchema.optional(), palette: PaletteSchema.optional(), type: z.string().optional() });
 /** What the architect answers with: its materials chosen and its rooms named. */
-export const ArchitectSchema = DesignBase.extend({ palette: PaletteSchema, rooms: RoomsSchema });
+export const ArchitectSchema = DesignBase.extend({
+  type: z.string().describe("The type you chose for it, by its name in the request; where the request offers no types, its kind."),
+  palette: PaletteSchema,
+  rooms: RoomsSchema,
+});
 export type Design = z.infer<typeof DesignSchema>;
 
 /** What goes in a building once it stands, drawn over its own matrix. */
@@ -140,7 +144,9 @@ export function readDesign(d: Design, known: (block: string) => boolean): { hous
       pieces.set(k.symbol, {
         block: k.block,
         ...(k.facing && NEEDS_FACING.has(kind) ? { facing: k.facing } : {}),
-        ...(k.half && (NEEDS_HALF.has(kind) || kind === "lantern") ? { half: k.half } : {}),
+        // (a trapdoor drawn open goes in as a lower one, then is opened)
+        ...(k.half && (NEEDS_HALF.has(kind) || kind === "lantern") ? { half: k.half === "open" ? ("bottom" as const) : k.half } : {}),
+        ...(k.half === "open" && kind === "trapdoor" ? { open: true } : {}),
         ...(kind === "pillar" ? { axis: k.axis ?? "y" } : {}),
       });
     }

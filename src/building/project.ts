@@ -32,14 +32,14 @@ import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, mayDesign, type Brief, type FurnishingBrief } from "./architect";
-import { FIRST_HOME, hasBeds, inOne, kindById, kindOfOld, nextKind, plotFor, withoutBeds, type Kind, type Needs } from "./kinds";
+import { hasBeds, inOne, kindById, kindOfOld, nextKind, plotFor, withoutBeds, type Kind, type Needs } from "./kinds";
 import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, takeOut, toLevel, toMend, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, takenApart, turnDesign, turnsToward, type Design, type Furnishing, type House } from "./design";
 import { billFor, billItem, countPieces, suppliesAfter, type RecipeOf } from "./materials";
 import { fullBlocks, key as cellKey, kindOf, type Piece } from "./pieces";
 import { biomesRound, cutGrowth, groundRound, lookRound, takeGround } from "./land";
 import { bestSite, biggestPlot, homeCentre, inAMountain, levelled, liveGround, SITE_RANGE } from "./site";
-import { bring, emptyIntoDepot, everything, gatherAll, haul, inDepot, isDeep, recipes, suppliesNow, usable, useDepot, useLandOf, worthHauling } from "./supply";
+import { bring, emptyIntoDepot, everything, gatherAll, haul, inDepot, isDeep, leavesForStock, leavesOwned, recipes, suppliesNow, usable, useDepot, useLandOf, worthHauling } from "./supply";
 import { COVER_BLOCKS, coverDepot, depotStands, putUpDepot, takeCoverDown, takeDownDepot } from "./depot";
 import { fillHoles, holesToFill } from "./holes";
 import { darkRound, lightRound, torchesRound } from "./lights";
@@ -443,16 +443,12 @@ async function pickPlace(): Promise<void> {
   const kind = nextKind(kindsBuilt(), home0 ? biomesRound(home0) : "", needsNow());
   const centre = (await centreFor(kind)) ?? home0;
   const ground = centre && liveGround(centre);
-  // (its first, small home on the smallest plot there's room for; the rest on the biggest its kind takes)
+  // (on the biggest plot its kind takes that there's room for: the architect chooses what goes on it)
   // (a plot is its own walls and the ring round them, kinds' RING: no bigger than a drawing can be)
   const plot = (n: number): number => Math.min(MAX_SIDE, plotFor(n));
   const least = plot(Math.max(MIN_SIDE, kind.side[0]));
   const most = plot(kind.side[1]);
-  const smallest = (): number => {
-    for (let n = least; n <= most; n++) if (bestSite(n, n, centre!, SITE_RANGE, ground!)) return n;
-    return 0;
-  };
-  const side = centre && ground ? (kind.id === FIRST_HOME ? smallest() : biggestPlot(least, most, centre, SITE_RANGE, ground)) : 0;
+  const side = centre && ground ? biggestPlot(least, most, centre, SITE_RANGE, ground) : 0;
   const site = centre && ground && side > 0 ? bestSite(side, side, centre, SITE_RANGE, ground) : null;
   if (!site) {
     report(`My chests are full enough to build a ${kind.name}, but I found no ground for one near where it goes.`);
@@ -506,6 +502,42 @@ async function collectFor(place: HousePlace): Promise<void> {
   if (isCommandCancelled()) return;
   await updateMemory({ housePlace: { ...place, gathered: true } });
   if (got.length > 0) report(`For my house I collected ${got.join(", ")}.`);
+}
+
+// Before a building is asked for: this much wood and this many leaves in its
+// chests, so the request can count on them (a house drawn from a stock of
+// stone alone has no timber, no shutters and no green)
+const LOGS_FIRST = 128;
+const LEAVES_FIRST = 64;
+// Shifts it spends on that before it asks with what it has
+const KIT_SHIFTS = 4;
+
+/** Stocks up on wood (its usual wood-cutting, till its chests have LOGS_FIRST logs) and on leaves cut with shears, then marks its place ready to ask for. */
+async function kitFor(place: HousePlace): Promise<void> {
+  const { woodStored } = await import("../skills/woodStock");
+  const shifts = place.kitTries ?? 0;
+  if (woodStored().logs < LOGS_FIRST && shifts < KIT_SHIFTS) {
+    if (shifts === 0) report(`Before I have my house designed I'm cutting wood: ${LOGS_FIRST} logs in my chests first.`);
+    const { stockWood } = await import("../skills/choreTurns");
+    const cut = await stockWood();
+    if (isCommandCancelled()) return;
+    console.log(`Building: wood first: ${woodStored().logs} of ${LOGS_FIRST} logs in my chests${cut.ok ? "" : ` (${describeFailure(cut)})`}.`);
+    if (woodStored().logs < LOGS_FIRST) return void (await updateMemory({ housePlace: { ...place, kitTries: shifts + 1 } }));
+  }
+  const short = LEAVES_FIRST - leavesOwned();
+  if (short > 0 && workingTime()) {
+    await (await import("../skills/mine")).upFromTheMine();
+    if (isCommandCancelled()) return;
+    const got = await leavesForStock(short);
+    if (isCommandCancelled()) return;
+    console.log(`Building: leaves first: cut ${got}, ${leavesOwned()} of ${LEAVES_FIRST} now.`);
+    if (got > 0) {
+      const { putAwayHaul } = await import("../skills/homeChores");
+      await putAwayHaul([]);
+      if (isCommandCancelled()) return;
+    }
+  }
+  await updateMemory({ housePlace: { ...place, kit: true } });
 }
 
 /** Looks at its place once more and sends off for a house for it; it comes while it lives on. */
@@ -1073,6 +1105,7 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
     }, goOn);
   const place = getMemory().housePlace;
   if (place && !place.gathered) return task("collecting materials for my house", () => collectFor(place), goOn);
+  if (place && !place.kit) return task("getting wood and leaves for my house", () => kitFor(place), goOn);
   if (place) return mayDesign() && getMemory().houseDays?.designed !== gameDay() ? task("looking at the place for my house", () => askForOne(place), goOn) : null;
   if (!timeToBuild(gameDay(), getMemory().houseDays ?? {}, getPlaces("house").length, firstDay()) || !mayDesign()) return null;
   return task("looking for a place for a house", pickPlace, goOn);

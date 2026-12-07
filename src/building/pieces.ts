@@ -14,7 +14,7 @@ export type P3 = { x: number; y: number; z: number };
  * taken out for it (a house brought up to date), and nothing else.
  * `ground`: laid in the ground (a garden's soil, a path), which goes for it.
  */
-export type Piece = { block: string; facing?: Dir; half?: "top" | "bottom"; axis?: Axis; part?: "upper" | "head"; was?: string; ground?: boolean };
+export type Piece = { block: string; facing?: Dir; half?: "top" | "bottom"; axis?: Axis; part?: "upper" | "head"; was?: string; ground?: boolean; open?: boolean };
 
 export type Kind =
   | "cube" | "pillar" | "stairs" | "slab" | "fence" | "gate" | "wall" | "pane" | "door" | "trapdoor" | "ladder"
@@ -109,7 +109,8 @@ export const flowerOf = (block: string): string | null => (block.startsWith("pot
 
 // Clicked with something in hand these open instead: never built against
 // Nothing goes against these
-const HOLDS_NOTHING = new Set<Kind>(["torch", "wall_torch", "carpet", "ladder", "lantern", "painting", "stand", "flower", "plant", "leaves"]);
+// (leaves hold what goes against them: the trapdoors round a window box)
+const HOLDS_NOTHING = new Set<Kind>(["torch", "wall_torch", "carpet", "ladder", "lantern", "painting", "stand", "flower", "plant"]);
 const OPENS = new Set<Kind>(["gate", "door", "trapdoor", "bed", "chest", "barrel", "furnace", "table", "pot"]);
 /** True when another piece can go against this one. */
 export const holds = (block: string): boolean => {

@@ -386,6 +386,7 @@ export async function putIn(site: Site, house: House, k: string): Promise<Action
     const placed = isEntityPiece(piece.block) ? await putUp(piece.block, support, vec(way.against).scaled(-1)) : await placeBlockAt(item, target, { against: vec(way.against), exactly: true, half: way.half, look: way.look && vec(way.look) });
     if (isIn()) {
       await strip(target, piece);
+      await openUp(target, piece);
       return ok();
     }
     if (piece.block.startsWith("potted_") && knownBlock(target)?.name === "flower_pot") return potFlower(target, piece, low);
@@ -413,6 +414,13 @@ async function strip(target: Vec3, piece: Piece): Promise<void> {
   const axe = bot.inventory.items().find((i) => catalog().toolKind(i.name) === "axe");
   if (!axe || !(await equipItem(axe.name, "hand")).ok) return;
   if ((await useBlock(log)).ok) await bot.waitForTicks(4);
+}
+
+/** Opens a trapdoor just put in that's drawn open (a shutter, a planter's side): as well as it can, one that stays shut is still in. */
+async function openUp(target: Vec3, piece: Piece): Promise<void> {
+  const b = knownBlock(target);
+  if (!piece.open || !b || b.name !== piece.block || b.getProperties()["open"] === true) return;
+  if ((await useBlock(b)).ok) await bot.waitForTicks(4);
 }
 
 /** Puts the flower in its pot. */

@@ -45,7 +45,7 @@ export type Brief = {
 const DRAWN = `- Never put a space in a row: '.' is empty, and a space moves all that comes after it.
 - The key gives each character one block and, where it needs them, facing, half and axis. The same block facing another way is another character. Use only printable single characters.
 - facing: stairs: the way they climb (the high side); on a roof they face UP the slope; as a seat, its back is the high side. door: the way you look walking in from outside. bed: from its foot to its head. chest, furnace, barrel: the way its front faces (into the room). wall_torch, ladder, painting: away from the wall it's on. trapdoor: away from the block it hangs on. fence gate: either way through it.
-- half: stairs, slabs and trapdoors: bottom or top of the cell. lantern: always top, hanging from the block over it.
+- half: stairs, slabs and trapdoors: bottom or top of the cell. A trapdoor can also be "open": it stands upright, flat against the block it hangs on (its facing points away from that block). lantern: always top, hanging from the block over it.
 - axis of logs and other blocks with a grain: y upright, x west-east, z north-south.
 - Sand, gravel and the like fall, so they aren't built with themselves.`;
 
@@ -62,10 +62,10 @@ ${DRAWN}
 const HOW_PUT_IN = `- A bed is drawn only at its foot; its head is the next cell toward facing, also '.' in the building; leave it '.'.
 - A painting is drawn in one cell, in front of a full block of the wall. The game picks its size, up to 4 by 4: leave the wall free round it.
 - An armor stand is 2 cells high. The cell over a chest stays free, or it doesn't open. A slab on a fence lies on it as a "bottom" one.
-- Everything has something to go on. Chests, barrels, furnaces, beds, armor stands, torches, pots and carpets stand on a full block (pots also on a slab). Paintings, wall torches, ladders and trapdoors are attached to a full block beside them, or to one you put there. Lanterns always hang from a block over them and never stand on anything, inside and out: where there's nothing over, put up something to hang them from, or use torches. Nothing goes on, under or against a chest, barrel, furnace, crafting table, smithing table, cauldron, composter, bed or door. Leaves go on the ground or against any block, and nothing is put on them or hung from them.
+- Everything has something to go on. Chests, barrels, furnaces, beds, armor stands, torches, pots and carpets stand on a full block (pots also on a slab). Paintings, wall torches, ladders and trapdoors are attached to a full block beside them, or to one you put there. Lanterns always hang from a block over them and never stand on anything, inside and out: where there's nothing over, put up something to hang them from, or use torches. Nothing goes on, under or against a chest, barrel, furnace, crafting table, smithing table, cauldron, composter, bed or door. Leaves go on the ground or against any block; only trapdoors go against leaves, and nothing stands on them or hangs from them.
 - Plants outside go in layer 1, on the ground where the building's layer 0 is '.', or on a block you put there. Flowers and bamboo grow on dirt or grass, bamboo on sand as well. A cactus stands on sand, so only where the ground is sand already, with nothing beside it.`;
 
-const FURNITURE_IDS = "chest, barrel, furnace, smoker, blast_furnace, crafting_table, smithing_table, cartography_table, fletching_table, stonecutter, loom, lectern, anvil, brewing_stand, enchanting_table, bookshelf, hay_block, cauldron, composter, beds (white_bed..., homes only), armor_stand, painting, lantern, torch, wall_torch, carpets, wool, flower_pot and potted_<plant>, any small flower, bamboo, cactus, leaves (<tree>_leaves), dirt, ladder";
+const FURNITURE_IDS = "chest, barrel, furnace, smoker, blast_furnace, crafting_table, smithing_table, cartography_table, fletching_table, stonecutter, loom, lectern, anvil, brewing_stand, enchanting_table, bookshelf, hay_block, cauldron, composter, beds (white_bed..., homes only), armor_stand, painting, lantern, torch, wall_torch, carpets, wool, flower_pot and potted_<plant>, any small flower, bamboo, cactus, leaves (<tree>_leaves), dirt, ladder, trapdoors (also open ones)";
 const FURNITURE_MADE = "8 planks make a chest; 6 planks and 2 wooden slabs a barrel; 4 planks a crafting table; 8 cobblestone a furnace; 4 planks and 2 iron_ingot a smithing_table; 7 iron_ingot a cauldron; 7 wooden slabs a composter; 8 sticks and 1 wool a painting; 6 sticks and 1 smooth_stone_slab an armor_stand; 1 torch and 8 iron nuggets (an ingot is 9) a lantern; 1 coal and 1 stick 4 torches; 3 bricks a pot; 2 wool 3 carpets.";
 
 const PLOT = `ITS PLOT has two parts. Its walls stand inside the inner box the request gives as its own size. The ring of ${RING} cells round that box, on every side, is only for what sticks out and what stands at its foot: eaves, ledges, an awning, steps, a porch's posts, a balcony, a hedge, planters. No room and no wall goes in the ring. The drawing is as big as the whole plot, ring included.`;
@@ -79,7 +79,9 @@ The three are three tones one can tell apart from far off: a dark one, a pale on
 Take them from what's in stock first, as the place has them: its wood, a pale stone or a dark one, the strongest colour for the roof. Count the roof before you choose its material: all of it must come out of the stock (stairs take 6 blocks for 4), or the bot builds it of something else. A metal's blocks take 9 ingots each, about 14 ingots for every stair of a roof: copper roofs only a small building, a dormer or a tower's cap, never a big roof without thousands of ingots. Use each for its job everywhere, and nothing else in bulk.`;
 
 const FLUSH = `NOTHING IS FLUSH:
-- The roof is wider than the walls: its lowest row lies 1 cell outside them on every side, in the ring, and no further. A flat roof is one layer of slabs that does the same. A pitched roof is of stairs that climb to a ridge: each row runs its whole length, its two slopes are mirror images, and its gable ends are closed.
+- The roof is wider than the walls: its lowest row lies 1 cell outside them along the eaves, and it runs 1 cell past the wall at each gable end too, in the ring, and no further. A flat roof is one layer of slabs that does the same.
+- A pitched roof is of stairs that climb to a ridge: each row runs its whole length, the cell past each gable end included; its two slopes are mirror images; its ridge is one row of slabs or blocks of the roof's material, never two rows high. One layer thick: under it is the room or the loft, not more roof.
+- Its rim, at each gable end: the outermost stair of every row, in the roof's material or, where the lists have one, a second, darker or paler one. In the cell under each stair of the rim sits an upside-down stair (half top) of the same material climbing the other way, so the rim is a band two thick whose underside slopes too, not a row of steps. The wall under the gable is closed, 1 cell back from the rim.
 - Its posts show: at its corners, and one every third or fourth cell between, from the ground to the roof, in the structure's material; the fill stands between them.
 - No stretch of wall longer than 4 cells is bare: a post, a window or a door breaks it.
 - Its windows are framed: a sill or a lintel of slabs, stairs or trapdoors in the structure's or the accent's material, 1 cell forward of the wall, on its main sides at least.`;
@@ -148,6 +150,7 @@ Which way to go, as you like it:
 - Its materials and colours come from its place: the woods, stones, sands and plants of the biome it stands in and those round it, and what the bot has that suits them. Copper and its cut blocks, terracotta, wool and the like are welcome where they fit.
 - Paintings, rugs, potted plants, and outside a garden with plants that grow there, a path and a bench.
 - Its foot, in the ${RING} cells round its walls: where the lists have leaves (the bot cuts them with shears, and put there they stay), a hedge 1 high along at least two of its sides, with gaps at its doors, or bushes at its corners and on fence posts.
+- Details outside, a few blocks each: shutters (a trapdoor drawn "open" on the wall block each side of a window), window boxes (a block of leaves or dirt under a window with an open trapdoor on each free side), flower beds (a block of dirt with an open trapdoor on each free side and a flower on top; flowers never stand bare in the grass), a lamp post (fences 2 high, a fence arm, a lantern hung from it).
 - Its way in: a lantern or a planter on each side of its main door, and a lantern hung under each front corner of its roof or ledge, where there's something to hang it from.
 - In a tower: storage round the walls of its lowest room, one job a level above, and the ladder's cells left free.
 
@@ -159,10 +162,23 @@ ${HOW_PUT_IN}
 
 You can use, as block ids: ${FURNITURE_IDS}; fences, fence gates and trapdoors; glass and panes; the full blocks you're given the names of, and their stairs, slabs and walls. Stay within what's left in stock, what can be gathered near by, and what those make. ${MADE} ${FURNITURE_MADE}`;
 
+const DETAILS = `ITS DETAILS are what make it: each is a few blocks, and a small building has at least five different ones, most of them on its front.
+- Shutters: beside a window, on the outside of the wall block next to it, a trapdoor drawn "open", one on each side of the window.
+- A window box: under a window, outside, one block of leaves against the wall (or dirt with a flower on it), with an open trapdoor on each of its free sides.
+- A flower bed: a block of dirt on the ground by a wall or along the path, an open trapdoor on each of its free sides, a flower on top; two or three in a row make a border. Flowers never stand bare in the grass.
+- Bushes and a hedge, where the lists have leaves: leaves 1 or 2 high at a corner, a block of leaves on a fence post, a hedge 1 high along a side with gaps at the doors.
+- A lamp post: fences 2 high, one fence as an arm off the top, a lantern hung from the arm; with no lanterns, a torch on top of the post.
+- An awning: slabs or upside-down stairs over the door or a window, on fence posts or off the wall.
+- A framed window: a sill of a slab or an upside-down stair under it and a lintel over it, a cell forward of the wall.
+- A bench of stairs with a trapdoor at each end; barrels stacked by the door; a path of slabs or another ground block from the door across the ring; a chimney from the hearth to past the roof with a wall block on top.
+Trapdoors, fences and gates are of the building's wood: 6 planks make 2 trapdoors, 4 planks and 2 sticks make 3 fences. Count them into the wood.`;
+
+const WOOD_FIRST = `WOOD FIRST. Where the stock has logs, a small building is of wood: its frame of logs, its walls of planks (or a pale block) between them, its trapdoors, fences and door of the same wood. Stone is for its footing, its chimney, a base level and its roof or rim. Never all of stone while there's wood in stock.`;
+
 /** The request for a small building drawn whole in one go: itself, what's in it and what's round it. */
 export const HOUSE_IN_ONE = `You're a master Minecraft builder. Design one small building, whole: its walls and roof, everything in it, and what stands round it. A bot crafts its blocks and places them just as you draw them. Nobody corrects your drawing and nobody adds to it, so take care with it. Answer by calling submitHouse once.
 
-ITS KIND AND SIZE come first: the request says what it is, what it's for, how big and how many levels. It's small and stays small: its look comes from how it's put together, never from its size. The request says what such a building looks like, and that's what you build.
+ITS KIND AND SIZE come first: the request says what it is, what it's for and how big. Where the request offers types, you choose one: the one that fits where the bot is in its journey (what it has built so far, how much it has in stock, what its land gives), and one it hasn't built yet. Name it in \`type\`, and build that type as described, at its own size. It's small and stays small: its look comes from how it's put together, never from its size.
 
 ${PLOT}
 
@@ -170,7 +186,11 @@ ${PALETTE}
 
 ${FLUSH}
 - A building of two levels or more has a ledge, a band or a little roof between its levels that stands out 1 cell; or its upper level is smaller than the one below, and the rest of that roof is a terrace with a railing.
-- It has one part outside its walls that's used: a porch under its roof, a terrace, a balcony, steps with a landing, or a fenced bed, as its kind says.
+- It has one part outside its walls that's used: a porch under its roof, a terrace, a balcony, steps with a landing, or a fenced bed, as its type says.
+
+${WOOD_FIRST}
+
+${DETAILS}
 
 ITS LEVELS. One job a level, each named in \`rooms\`: where it stores and works, where it sleeps. A level is one room, at least 3 by 3 inside and 3 high. The way up takes no floor: a ladder on one wall, with the floor above open 1 by 1 over it; or stairs outside along one side, up to a door on that level. Never a flight of steps inside.
 
@@ -231,6 +251,12 @@ export function limitsText(stock: Map<string, number>, building = false): string
 const grownTo = (built: number): string =>
   built === 0 ? "It's the bot's first house: a small one." : built === 1 ? "It's the bot's second house: bigger than its first." : "It has built a few by now: this one can use all the room there is.";
 
+/** Where the bot is in its journey, for the choice of a type. Pure. */
+const journeyStep = (built: number): string =>
+  built === 0
+    ? "It's the bot's first building: it has only its dug-out shelter so far."
+    : `It has put up ${built} building${built === 1 ? "" : "s"} before this one (named below).`;
+
 /** The one thing it has to keep to: what there is goes by the version. */
 const versionText = (version: string): string => `The game is Minecraft: Java Edition ${version}. Only use blocks, items and recipes that version has; its biomes are that version's too.`;
 
@@ -239,7 +265,7 @@ export function briefText(b: Brief): string {
   return inOne([
     versionText(b.version),
     `The place. ${b.biomes}`,
-    b.kind ? kindText(b.kind, b.size) : `Room for it, its garden and anything that sticks out included: up to ${b.size.side} by ${b.size.side}, and up to ${b.size.height} layers high (no less than ${MIN_SIDE} by ${MIN_SIDE} and ${MIN_HEIGHT} high). It needn't be square. ${grownTo(b.before.length)}`,
+    b.kind ? kindText(b.kind, b.size, journeyStep(b.before.length)) : `Room for it, its garden and anything that sticks out included: up to ${b.size.side} by ${b.size.side}, and up to ${b.size.height} layers high (no less than ${MIN_SIDE} by ${MIN_SIDE} and ${MIN_HEIGHT} high). It needn't be square. ${grownTo(b.before.length)}`,
     b.kind && drawnInOne(b.kind) ? `What goes in it: ${b.kind.inside}` : "",
     ...suppliesText(b),
     `Full blocks that can be built with, where there's what they're made of: ${b.blocks}.`,
@@ -251,12 +277,21 @@ export function briefText(b: Brief): string {
 }
 
 /** What a kind of building is to be, in words for the architect: its own size inside its plot's ring. Pure. */
-export function kindText(kind: Kind, size: { side: number; height: number }): string {
+// The smallest a type's walls and height can be, read from its words ("6 to 9 by 5 to 7", "2 levels, 8 to 10 high")
+const leastWall = (walls: string): number => Math.max(...walls.split(" by ").map((part) => Number(/\d+/.exec(part)?.[0] ?? 0)));
+const leastHigh = (levels: string): number => Number(/(\d+)(?: to \d+)? high/.exec(levels)?.[1] ?? 0);
+
+export function kindText(kind: Kind, size: { side: number; height: number }, step = ""): string {
   const range = ([a, b]: [number, number]): string => (a === b ? `${a}` : `${a} to ${b}`);
   // (its walls: what its plot leaves inside the ring)
   const inner = Math.max(MIN_SIDE, size.side - 2 * RING);
   const side: [number, number] = [Math.min(kind.side[0], inner), Math.min(kind.side[1], inner)];
   const high: [number, number] = [Math.min(kind.height[0], size.height), Math.min(kind.height[1], size.height)];
+  const fitting = (kind.types ?? []).filter((t) => leastWall(t.walls) <= inner && leastHigh(t.levels) <= size.height);
+  if (fitting.length > 1) {
+    const types = fitting.map((t) => `- ${t.name} (its walls ${t.walls}; ${t.levels}; fits ${t.fits}): ${t.look}.`).join("\n");
+    return `What to build: a ${kind.name}. ${kind.job} ${step} Choose its type from these, and say which in \`type\`:\n${types}\nIts plot, and the most the drawing can be: ${size.side} by ${size.side} and ${size.height} layers high, its walls in the middle and the ring of ${RING} cells round them on every side; it uses what its type needs, not all the room there is. Its rooms: ${kind.rooms.join("; ")}.`;
+  }
   return `What to build: a ${kind.name}. ${kind.job} What it looks like: ${kind.look} Its own size (its walls): ${range(side)} blocks a side, ${range(kind.floors)} floor${kind.floors[1] > 1 ? "s" : ""}, ${range(high)} layers high, roof included; it needn't be square, and it uses what it needs, not all the room there is. Its plot, and the most the drawing can be: ${size.side} by ${size.side}, its walls in the middle and the ring of ${RING} cells round them on every side. Its rooms: ${kind.rooms.join("; ")}.`;
 }
 

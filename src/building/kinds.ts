@@ -32,9 +32,61 @@ export type Kind = {
   suits?: RegExp;
   /** Where it goes: by its fields, by its shelter (its mine and workshop), or by its home. */
   near: "fields" | "shelter" | "home";
+  /** The types the architect chooses its look from, where it has more than one. */
+  types?: HomeType[];
 };
 
-/** Its very first building: a small cottage of one floor (the first house came out a farmhouse of two, 11 by 11). */
+/**
+ * A way a small home can be put together. The architect is given them all,
+ * with each one's size and the step of the bot's journey it suits, and
+ * chooses: no world starts with the same house as another.
+ */
+export type HomeType = { name: string; walls: string; levels: string; fits: string; look: string };
+
+export const HOME_TYPES: HomeType[] = [
+  {
+    name: "framed cottage", walls: "6 to 9 by 5 to 7", levels: "1 level, 5 to 7 high",
+    fits: "a first home: quick to build, mostly wood",
+    look: "a low stone footing, posts of logs at its corners and between, plank walls between the posts, a gable roof of another colour with its rim past the gable ends, a chimney, and at one end a porch under the same roof with the door opening onto it",
+  },
+  {
+    name: "porch house", walls: "8 to 9 by 6 to 7", levels: "1 level, 5 to 6 high",
+    fits: "a first or second home on open, level ground",
+    look: "one room and a railed porch strip along its front, both on a stone plinth 1 high; its front in two planes, darker panels a block forward of the paler wall, each with one tall narrow window; a flat roof on the room and a stepped one over the porch; the door at the side, up two steps",
+  },
+  {
+    name: "stacked house", walls: "5 to 7 by 5 to 7", levels: "2 levels, 8 to 10 high",
+    fits: "a first or second home where it has stone or another pale block to spare",
+    look: "a closed, pale ground level used as its store, with only the door in it; a room above in wood with one wide window to the front; stairs outside along one side up to that room's door, or a ladder inside; a ledge of slabs between the levels; a flat roof slab that stands out past the walls",
+  },
+  {
+    name: "podium house", walls: "7 by 9", levels: "2 levels on a podium, 9 to 11 high",
+    fits: "a second or third home, once it farms",
+    look: "a stone podium 2 high; on its back part a wooden box of two levels (store and furnaces below, bedroom above, a ladder between), on its front part a raised bed of soil with a fence round it; stone steps up the side to the door; a wide window on each level's front; a ledge and a roof slab that stand out",
+  },
+  {
+    name: "terrace house", walls: "6 to 7 by 8 to 9", levels: "2 levels, 8 to 10 high",
+    fits: "a second or third home, with plenty of wood",
+    look: "wooden pillars every third cell with windows or pale panels between them; a thick band round the top of each level that stands out a cell; the upper level only half the footprint, the rest of the lower roof a railed terrace with green on it",
+  },
+  {
+    name: "tower home", walls: "5 by 5", levels: "3 levels, 10 to 12 high",
+    fits: "a later small home, with plenty of blocks and little ground",
+    look: "one dark wall at the back the whole height with a ladder up its middle; a pale band round each level and windows between the bands on the other three sides; one job a level (table and seats, then chests and furnace, then bed); a roof slab that stands out; a post with a light at each level",
+  },
+  {
+    name: "tower and hall", walls: "9 by 7 to 9", levels: "a tower of 3 levels, 10 to 12 high, and a hall of 1",
+    fits: "a later home, once it has stone bricks or another strong block in plenty",
+    look: "a small round tower (5 across, its corners set in a cell, a band between its levels, a pointed roof with wide eaves or a top that flares out) joined at a corner to a low framed hall with a gable roof; the door in the angle between them; a ladder up the tower, the bed at its top",
+  },
+  {
+    name: "open-bay house", walls: "7 to 9 by 6 to 7", levels: "1 level and a loft, 6 to 8 high",
+    fits: "a first or second home by its fields",
+    look: "one roof on a frame of logs over a closed room at one end and an open bay at the other, the bay fenced as a bed for crops or flowers; the frame's beams run past the corners; a loft for the bed under the roof, up a ladder",
+  },
+];
+
+/** Its very first building: a small home, of the type the architect chooses for it. */
 export const FIRST_HOME = "first_home";
 
 /**
@@ -53,25 +105,25 @@ export const inOne = (kind: Kind | undefined): boolean => kind !== undefined && 
 export const KINDS: Kind[] = [
   // --- Homes ---
   {
-    id: FIRST_HOME, name: "cottage", group: "home", side: [7, 9], floors: [1, 1], height: [5, 7], near: "home",
-    rooms: ["one room with a hearth, a kitchen corner and a bed"],
-    job: "Its first home: small, of one floor.",
-    look: "A small framed cottage of one floor: a low stone footing, posts of logs at its corners and between, plank walls between the posts, a gable roof of stairs in another material and colour, three or four rows up each slope to its ridge, its eaves 1 cell past the walls, a chimney, two small windows side by side, a planter under them, and at one end a porch under the same roof with the door opening onto it.",
-    inside: "A hearth with its furnaces in it, a table with seats by the window, a bed, chests and barrels along the walls, flower pots and a rug.",
+    id: FIRST_HOME, name: "small home", group: "home", side: [7, 9], floors: [1, 3], height: [5, 12], near: "home", types: HOME_TYPES,
+    rooms: ["where it stores and works: a hearth, a kitchen corner, its chests", "where it sleeps"],
+    job: "Its first home.",
+    look: "A small home of the type you choose below.",
+    inside: "A hearth with its furnaces in it, a crafting table, a table with seats by a window, a bed, chests and barrels along the walls, a rug.",
   },
   {
-    id: "cottage", name: "cottage", group: "home", side: [7, 9], floors: [1, 2], height: [6, 9], near: "home",
-    rooms: ["main room with a hearth and a kitchen corner", "bedroom", "an attic under the roof"],
-    job: "A small home: one floor and an attic.",
-    look: "A small framed cottage: a low stone footing, posts of logs at its corners and between, plank walls between the posts, a steep gable roof of stairs in another material and colour whose eaves stand out past the walls, a chimney, small windows with shutters, and a porch under the roof at its door.",
-    inside: "A hearth with its furnaces in it, a table with seats by the window, a bed with a table beside it, chests and barrels along the walls, a bookshelf, flower pots and a rug.",
+    id: "cottage", name: "small home", group: "home", side: [7, 9], floors: [1, 3], height: [6, 12], near: "home", types: HOME_TYPES,
+    rooms: ["where it stores and works: a hearth, a kitchen corner, its chests", "where it sleeps"],
+    job: "A small home: a guest house, or a better one than its first.",
+    look: "A small home of the type you choose below.",
+    inside: "A hearth with its furnaces in it, a crafting table, a table with seats by a window, a bed with a table beside it, chests and barrels along the walls, a bookshelf, a rug.",
   },
   {
-    id: "stacked_house", name: "stacked house", group: "home", side: [5, 7], floors: [2, 3], height: [8, 12], near: "home",
+    id: "stacked_house", name: "small home", group: "home", side: [5, 9], floors: [2, 3], height: [8, 12], near: "home", types: HOME_TYPES,
     rooms: ["a store and workroom on the ground level", "a bedroom on the level above", "on a third level, a study or a lookout"],
     job: "A small home on two or three levels, one job a level: its store below, its bed above.",
-    look: "A small house stacked on two or three levels: a closed, pale base with only its door in it, a room above with one wide window to the front, filled with fences or a lattice where there's no glass, a ladder on one wall or stairs outside along one side, a ledge or band between the levels, and a flat roof slab that stands out past the walls. Plain surfaces, few openings, each one meant.",
-    inside: "Below: chests stacked on one wall, furnaces and a crafting table. Above: a bed, a small table with a lantern, a carpet. A lantern hung in every room.",
+    look: "A small home of the type you choose below, one of those with two levels or more.",
+    inside: "Below: chests along one wall, furnaces and a crafting table. Above: a bed, a small table, a carpet. A light in every room.",
   },
   {
     id: "farmhouse", name: "farmhouse", group: "home", side: [9, 11], floors: [2, 2], height: [9, 12], near: "fields", suits: /plains|meadow|sunflower|forest/,

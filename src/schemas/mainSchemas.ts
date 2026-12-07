@@ -352,7 +352,7 @@ export const MemorySchema = z.object({
       oldPosts: z.array(z.tuple([z.number(), z.number()])).optional(),
     })
     .optional(),
-  housePlace: z.object({ site: z.object({ x: z.number(), y: z.number(), z: z.number() }), side: z.number(), height: z.number(), gathered: z.boolean().optional(), kind: z.string().optional() }).optional(),
+  housePlace: z.object({ site: z.object({ x: z.number(), y: z.number(), z: z.number() }), side: z.number(), height: z.number(), gathered: z.boolean().optional(), kit: z.boolean().optional(), kitTries: z.number().optional(), kind: z.string().optional() }).optional(),
   // The day it last looked for a place for a house, asked for one and for its
   // furnishing, and the day it finished its last one
   houseDays: z.object({ asked: z.number().optional(), designed: z.number().optional(), furnished: z.number().optional(), done: z.number().optional() }).optional(),

@@ -8,6 +8,7 @@
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
+import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
 import { isProtected } from "../core/movements";
@@ -69,7 +70,7 @@ function lowLeaves(name: string, centre: P3, left: Vec3[]): Vec3[] {
 }
 
 /** Shears in its bag: its own from its chests, else a pair made of the iron it has. False with neither. */
-async function takeShears(stores: Stores): Promise<boolean> {
+export async function takeShears(stores: Stores): Promise<boolean> {
   if (carried(SHEARS) > 0) return true;
   if (stores.stored(SHEARS) > 0) await stores.fetch(SHEARS, 1);
   if (carried(SHEARS) > 0) return true;
@@ -119,4 +120,39 @@ export async function cutLeaves(name: string, short: () => number, centre: P3, s
   }
   if (short() <= 0) return null;
   return wornOut ? "my shears wore out" : `no more ${name.replace(/_/g, " ")} I can reach from the ground`;
+}
+
+// For a stock of leaves: how far round it the trees may stand, and how many of them it goes to
+const TREES_WITHIN = 64;
+const MOST_TREES = 6;
+const leavesCarried = (): number => bot.inventory.items().filter((i) => isLeaves(i.name)).reduce((n, i) => n + i.count, 0);
+
+/**
+ * Leaves for its stock, before a building is asked for: up to `n`, cut with
+ * shears from the nearest trees round where it stands, wherever those are
+ * (the open land of its site may have none). How many it got.
+ */
+export async function cutLeavesNear(n: number, stores: Stores): Promise<number> {
+  if (n <= 0) return 0;
+  if (!(await takeShears(stores))) {
+    console.log("Building: no shears and no 2 iron ingots for a pair; no leaves for now.");
+    return 0;
+  }
+  const had = leavesCarried();
+  const been: Vec3[] = [];
+  for (let tree = 0; tree < MOST_TREES && leavesCarried() - had < n && !isCommandCancelled(); tree++) {
+    const feet = bot.entity.position;
+    // (not a mineshaft's: only what stands up on the ground)
+    const trunk = bot
+      .findBlocks({ matching: (b) => catalog().isTreeLog(b.name), maxDistance: TREES_WITHIN, count: 300 })
+      .find((p) => p.y >= feet.y - 8 && !been.some((b) => b.distanceTo(p) < 10));
+    if (!trunk) break;
+    been.push(trunk);
+    const leaf = bot.findBlocks({ matching: (b) => isLeaves(b.name), point: trunk, maxDistance: 6, count: 1 })[0];
+    const name = leaf && knownBlock(leaf)?.name;
+    if (!name) continue;
+    const why = await cutLeaves(name, () => n - (leavesCarried() - had), trunk, stores);
+    if (why) console.log(`Building: leaves at ${trunk}: ${why}.`);
+  }
+  return leavesCarried() - had;
 }

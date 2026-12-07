@@ -24,7 +24,7 @@ import { liveWorld } from "../skills/world";
 import { billFor, recipesOf, type Bill, type RecipeOf, type Supplies } from "./materials";
 import { depotStock, fromDepot } from "./depot";
 import { cutGrowth, takeGround } from "./land";
-import { cutLeaves, isLeaves, shearsAtHand } from "./leaves";
+import { cutLeaves, cutLeavesNear, isLeaves, shearsAtHand } from "./leaves";
 import { takeFromGround } from "./onGround";
 import { kindOf, type P3 } from "./pieces";
 
@@ -183,6 +183,11 @@ const GROUND = /^(dirt|(red_)?sand|([a-z]+_)*terracotta|mud|moss_block|gravel)$/
 
 /** The place its house is for: what its land has is got round there. */
 let place: P3 | null = null;
+/** Leaves for its stock from the trees near by, up to `n` more than it has (building/leaves); how many it got. */
+export const leavesForStock = (n: number): Promise<number> => cutLeavesNear(n, homeStores);
+/** How many leaves, of any tree, it has in all. */
+export const leavesOwned = (): number => [...everything().all].filter(([name]) => isLeaves(name)).reduce((sum, [, k]) => sum + k, 0);
+
 export function useLandOf(site: P3 | null): void {
   place = site;
 }

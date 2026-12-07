@@ -169,7 +169,7 @@ async function makePlanks(n: number, logs: number): Promise<number> {
  * planks, puts the logs in, then makes the rest into planks. What it carries
  * for itself stays on it.
  */
-async function stockWood(): Promise<ActionResult> {
+export async function stockWood(): Promise<ActionResult> {
   // What it keeps on it (CARRIED_LOGS at most): the rest goes in, and counts
   // for what's still to cut. Counting all it carries as its own, a job cut
   // off and gone on with cut everything again, and what it had cut stayed on it
