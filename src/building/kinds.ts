@@ -61,13 +61,6 @@ export const KINDS: Kind[] = [
     inside: "A big kitchen table with seats, furnaces and a smoker by the hearth, a pantry of barrels, hay bales by the back door, beds upstairs (a double bed in the main bedroom), rugs and paintings.",
   },
   {
-    id: "stilt_house", name: "stilt house", group: "home", side: [7, 11], floors: [1, 2], height: [8, 12], near: "home", suits: /jungle|swamp|mangrove|river|beach/,
-    rooms: ["main room", "kitchen", "bedroom", "a porch round it"],
-    job: "A home standing on legs three or four blocks above the ground, with steps up to it.",
-    look: "A wooden house on stilts: log legs three or four blocks high, a plank deck with a railing all round, steps up to it, plank walls with wide open windows, and a steep roof with deep eaves against the rain.",
-    inside: "A bed, a table with seats, barrels and chests along the walls, bamboo and potted plants, lanterns hanging from its beams, and seats out on its porch.",
-  },
-  {
     id: "adobe_house", name: "adobe house", group: "home", side: [9, 11], floors: [1, 2], height: [5, 9], near: "home", suits: /desert|savanna|badlands/,
     rooms: ["main room or a small courtyard", "kitchen", "bedroom", "storeroom"],
     job: "A home with thick walls and a flat roof to stand on.",
@@ -156,7 +149,11 @@ export const KINDS: Kind[] = [
 export const kindById = (id: string | undefined): Kind | undefined => KINDS.find((k) => k.id === id);
 
 /** True for a kind of building people sleep in: only homes have beds. */
-export const hasBeds = (id: string | undefined): boolean => kindById(id)?.group === "home";
+// (a kind no longer built, the stilt house, keeps the beds it has)
+export const hasBeds = (id: string | undefined): boolean => {
+  const kind = kindById(id);
+  return kind ? kind.group === "home" : id !== undefined;
+};
 
 /** A furnishing plan with its beds taken out (for a building that isn't a home). Pure. */
 export function withoutBeds(f: Record<string, unknown>): Record<string, unknown> {

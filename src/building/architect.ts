@@ -65,6 +65,8 @@ MOSTLY WHAT'S IN STOCK. The bot's chests come first: most of the building is mad
 
 ITS PLACE gives it its character: let the biome it stands in, and those round it, inspire its shape, its colours and its details. Where biomes meet, mix them however you like. Make it unlike the ones it has built before.
 
+EVERY LEVEL IS DIFFERENT, so that from outside one can tell each from the one below by its shape, not only its colour. Change its outline (set back, or jutting out on upside-down stairs), its main wall material or pattern, the shape and places of its windows, and its details (pillars, buttresses, arches, niches, ledges), and give it something of its own (a balcony, terrace, bay, gallery or turret). Plan each level's outline, height and main feature before you draw it. Never copy one level's walls to the next.
+
 For windows, wooden fences are an easy first choice, as they need no smelting. Near a desert, a beach or another sandy place, glass is welcome and comes first, above the ground floor of a bigger one. A garden is welcome as well: it's part of the size, and where layer 0 is '.' the ground stays.
 
 ROOMS. It has the rooms the request lists, each a real room for its use: walls between them, and a doorway 2 high from one to the next. A main room or hall is at least 5 by 5 inside, the others at least 4 by 4; rooms are at least 3 blocks high inside (halls 4). No room or passage only 1 wide. Name each room in \`rooms\`: what it's called, what it's for, its floor and where it is on that floor.
