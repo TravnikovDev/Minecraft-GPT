@@ -18,6 +18,7 @@ import { chatter } from "../core/narrator";
 import { shelterLayout } from "../actions/building";
 import { forbiddenAt } from "../core/forbidden";
 import { isNatural, isProtected } from "../core/movements";
+import { gameDay } from "../planner/diary";
 
 type P2 = { x: number; z: number };
 type P3 = { x: number; y: number; z: number };
@@ -104,13 +105,15 @@ export function torchesAround(center: Vec3, range: number): P3[] {
 
 type LightPlan = { inside: Array<{ cell: P3; side: string }>; outside: P3[]; unknown: number };
 
-// Spots it couldn't light (no way there, the server said no): left for a
-// while, and not counted against "lit" meanwhile (review: one unreachable
-// spot, across a ravine, kept the milestone open for ever)
-const FAILED_FOR_MS = 30 * 60_000;
-const failedSpots = new Map<string, number>();
+// Spots it couldn't light (no way there, the server said no): left for
+// FAILED_DAYS game days, like ore it couldn't get at, and not counted against
+// "lit" nor as work left meanwhile (one unreachable spot, across a ravine,
+// kept the milestone open for ever; two, down a hole and up a hill, failed
+// its lights chore every day)
+const FAILED_DAYS = 5;
+const failedSpots = new Map<string, number>(); // the game day it's tried again
 const spotKey = (p: P3): string => `${p.x},${p.y},${p.z}`;
-export const failedLately = (p: P3): boolean => (failedSpots.get(spotKey(p)) ?? 0) > Date.now();
+export const failedLately = (p: P3): boolean => (failedSpots.get(spotKey(p)) ?? -Infinity) > gameDay();
 
 const SIDE_NAMES: Array<[string, P3]> = [
   ["north", { x: 0, y: 0, z: -1 }],
@@ -123,7 +126,7 @@ const SIDE_NAMES: Array<[string, P3]> = [
  * What lighting its home still needs: wall torches in the room (one near
  * each end: none within 4), and grid spots on the ground with no torch near.
  */
-function lightPlan(grade = 0, evenFailed = false): LightPlan {
+function lightPlan(grade = 0): LightPlan {
   const empty: LightPlan = { inside: [], outside: [], unknown: 0 };
   const home = shelterLayout();
   const g = LIGHT_GRADES[grade];
@@ -158,7 +161,7 @@ function lightPlan(grade = 0, evenFailed = false): LightPlan {
     if (!spot || shell.has(`${spot.x},${spot.y},${spot.z}`)) continue;
     // Never where it must keep out or keeps (its shelter, its stairs), nor a spot it just failed at
     const v = new Vec3(spot.x, spot.y, spot.z);
-    if (forbiddenAt(v) || isProtected(spot) || isProtected({ ...spot, y: spot.y - 1 }) || (!evenFailed && failedLately(spot))) continue;
+    if (forbiddenAt(v) || isProtected(spot) || isProtected({ ...spot, y: spot.y - 1 }) || failedLately(spot)) continue;
     if (!torchNear(spot, torches)) outside.push(spot);
   }
   return { inside, outside, unknown };
@@ -185,13 +188,13 @@ export function homeLitSeen(grade = 0): boolean {
 }
 
 /**
- * The dark spots left at this grade, with the ones it couldn't light lately;
- * null when it can't see them all from here.
+ * The dark spots left at this grade (not the ones it couldn't light lately:
+ * they wait their days); null when it can't see them all from here.
  */
 export function darkSpots(grade = 0): number | null {
   const home = shelterLayout();
   if (!home || !knownBlock(new Vec3(home.start.x, home.start.y, home.start.z))) return null;
-  const plan = lightPlan(grade, true);
+  const plan = lightPlan(grade);
   return plan.unknown > 0 ? null : plan.inside.length + plan.outside.length;
 }
 
@@ -214,7 +217,7 @@ export async function lightGround(spot: P3): Promise<boolean> {
     const { placeBlockResult } = await import("../actions/blockPlacing");
     if ((await placeBlockResult("torch", spot.x, spot.y, spot.z, "bottom")).ok) return true;
   }
-  if (!isCommandCancelled()) failedSpots.set(spotKey(spot), Date.now() + FAILED_FOR_MS);
+  if (!isCommandCancelled()) failedSpots.set(spotKey(spot), gameDay() + FAILED_DAYS);
   return false;
 }
 
