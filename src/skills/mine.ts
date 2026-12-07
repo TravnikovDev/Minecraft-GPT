@@ -5496,6 +5496,9 @@ async function clearWay(rec: MineRecord, level: number): Promise<DirectionType |
   return null;
 }
 
+/** True while it carries a pickaxe (one worn out is gone from its bag). */
+const carriesPickaxe = (): boolean => bot.inventory.items().some((i) => i.name.endsWith("_pickaxe"));
+
 /**
  * The stairs down from a floor: the first of its four ways that looks clear,
  * looked along before it's dug; one that turns out blocked is closed off and
@@ -5570,6 +5573,15 @@ async function goDown(level: number): Promise<ActionResult | null> {
       stretchFails.delete(key);
       await patchMine((now) => ({ stairs: hubStep(level + 1) + 1, level: level + 1, arms: freshArms(), deepest: false, floorArms: { ...now.floorArms, [String(level)]: armsAt(now, level) } }));
       return null;
+    }
+    // Ore its pickaxes can't mine yet in the way (gold with a stone pickaxe):
+    // that way is blocked for now, never a danger, so its stairs are left as
+    // they are, not closed off; the next way down is taken, and with none
+    // left, the floor above (it went at the same block every time)
+    if (dug.reason === "no_tool" && carriesPickaxe()) {
+      console.log(`Mine: my stairs going ${wayName(rec, level, way)} from the ${floorName(level)} are blocked (${dug.detail}); another way.`);
+      await patchMine((now) => withoutWay(now, level, way));
+      continue;
     }
     if (dug.reason !== "refused") {
       // A walk or a dig that failed: again next time, a few times in a row
@@ -5841,7 +5853,9 @@ async function digStairsTo(rec: MineRecord, to: number): Promise<ActionResult> {
     if (!(await digDiagonalTunnel(dirAt(dir, i, rec.turns), 0, { width: 1, height: stepHeadroom(i, stepAt(start, dir, i, rec.turns).y) }, stepAt(start, dir, i, rec.turns), MINE_NAME, undefined, { save: false }))) {
       if (isCommandCancelled()) return fail("aborted", "stopped");
       const why = tunnelStopReason();
-      if (why === "no_tool") return fail("no_tool", "my pickaxe wore out digging the stairs");
+      // (still carrying a pickaxe: what's in the way is beyond it, gold ore
+      // with a stone one, not a pickaxe worn out)
+      if (why === "no_tool") return fail("no_tool", carriesPickaxe() ? "a block my pickaxe can't mine is in the way" : "my pickaxe wore out digging the stairs");
       if (why === "no_filler") {
         if (refilled || !(await blocksFor(i, 1, STAIRS_FILLER_SPARE))) return noBlocks(STAIRS_FILLER_SPARE + 1);
         refilled = true;
