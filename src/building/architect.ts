@@ -73,13 +73,14 @@ const PLOT = `ITS PLOT has two parts. Its walls stand inside the inner box the r
 const PALETTE = `THREE MATERIALS, ONE JOB EACH. Before you draw, choose and name in \`palette\`:
 - its structure: what its posts, beams and frame are made of (a log, or a stone);
 - its fill: what its walls are made of between them;
-- its roof: what its roof, or the bands round its levels, are made of: never the fill's material, and of another colour (dark over pale, cool over warm, or the other way);
+- its roof: what its roof, or the bands round its levels, are made of: never the fill's material, and of another colour (dark over pale, cool over warm, or the other way). It stands out against the land too: where snow or pale sand lies round it, a dark or a coloured roof, never a pale one;
 - one accent, used a few times only.
-Take them from what's in stock first, as the place has them: its wood, a pale stone or a dark one, the strongest colour for the roof. Use each for its job everywhere, and nothing else in bulk.`;
+Take them from what's in stock first, as the place has them: its wood, a pale stone or a dark one, the strongest colour for the roof. Count the roof before you choose its material: all of it must come out of the stock (stairs take 6 blocks for 4, and a block of a metal is 9 ingots), or the bot builds it of something else. Use each for its job everywhere, and nothing else in bulk.`;
 
 const FLUSH = `NOTHING IS FLUSH:
-- The roof is wider than the walls: its lowest row lies 1 cell outside them on every side, in the ring. A flat roof is one layer of slabs that does the same.
-- Its posts show: at its corners, and one every third or fourth cell between, from the ground to the roof, in the structure's material; the fill stands between them.`;
+- The roof is wider than the walls: its lowest row lies 1 cell outside them on every side, in the ring, and no further. A flat roof is one layer of slabs that does the same. A pitched roof is of stairs that climb to a ridge: each row runs its whole length, its two slopes are mirror images, and its gable ends are closed.
+- Its posts show: at its corners, and one every third or fourth cell between, from the ground to the roof, in the structure's material; the fill stands between them.
+- No stretch of wall longer than 4 cells is bare: a post, a window or a door breaks it.`;
 
 export const ARCHITECT = `You're a master Minecraft builder. Design one building of the kind you're asked for, for the job it's asked for. A bot crafts its blocks and places them just as you draw them. Nobody corrects your drawing, so take care with it. Someone else furnishes it afterwards: leave its rooms empty, and good to furnish. Answer by calling submitHouse once.
 
@@ -163,11 +164,12 @@ ${FLUSH}
 
 ITS LEVELS. One job a level, each named in \`rooms\`: where it stores and works, where it sleeps. A level is one room, at least 3 by 3 inside and 3 high. The way up takes no floor: a ladder on one wall, with the floor above open 1 by 1 over it; or stairs outside along one side, up to a door on that level. Never a flight of steps inside.
 
-ITS OPENINGS are few, and each one meant: one or two to a side, the same size, set evenly between the posts. Where there's no glass, a window is a wooden fence or a pair of trapdoors as a lattice; where the lists have glass or sand, glass is welcome.
+ITS OPENINGS are few, and each one meant: one or two to a side, the same size, set evenly between the posts. Where there's no glass, a window is wooden fences or trapdoors as a lattice; where the lists have glass or sand, glass is welcome. Every opening of a room is filled from its sill to its head, however wide it is: never a railing with air over it. Only a porch, a terrace or a balcony is open.
 
 WHAT'S IN IT, in the same drawing:
 - What its kind takes: the request says. A home has a bed, a crafting table and a furnace; any other building has no bed.
-- Storage on one wall: chests side by side with the same facing (two make a double chest, never three in a row) and barrels.
+- Storage along its walls, on the floor: in a home at least two double chests and two barrels; on a level that's its store, along every wall the door and the way up leave free. Two chests side by side with the same facing make a double chest; never three in a row.
+- Inside, only its walls, posts and floors are full blocks: no loose block stands on a room's floor (a plinth, a block to put a chest on). It would be taken for a step, and what's by it left out.
 - Light in every room, so no mobs appear: lanterns hung from the ceiling, or wall torches.
 - A way 1 wide stays free, 2 high, from the door to the ladder or stairs, the bed, the storage and the furnace.
 

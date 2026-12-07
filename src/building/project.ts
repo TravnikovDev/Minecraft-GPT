@@ -139,7 +139,7 @@ const FROM_OUTSIDE = 0.1;
  * changes, by block. Of the building only, never its furniture. Pure over
  * what it's given.
  */
-export function fromStock(house: House, wood: string, stock: Map<string, number>, recipeOf: RecipeOf, exists: (block: string) => boolean = () => true): Record<string, string> {
+export function fromStock(house: House, wood: string, stock: Map<string, number>, recipeOf: RecipeOf, exists: (block: string) => boolean = () => true, palette?: { fill: string; roof: string }): Record<string, string> {
   const pieces = new Map<string, Piece>();
   const counts = new Map<string, number>();
   for (const piece of house.cells.values()) {
@@ -148,20 +148,27 @@ export function fromStock(house: House, wood: string, stock: Map<string, number>
     counts.set(piece.block, (counts.get(piece.block) ?? 0) + 1);
   }
   const total = [...counts.values()].reduce((a, b) => a + b, 0);
-  const outside = (block: string): boolean => billFor(new Map([[billItem(block), counts.get(block)!]]), recipeOf, stock).raw.size > 0;
-  const out = [...counts.keys()].filter(outside).sort((a, b) => counts.get(b)! - counts.get(a)!);
+  // (`n` of it: as many as what it would stand in for, when it isn't in the building itself)
+  const outside = (block: string, n = counts.get(block) ?? 0): boolean => billFor(new Map([[billItem(block), n]]), recipeOf, stock).raw.size > 0;
+  const out = [...counts.keys()].filter((b) => outside(b)).sort((a, b) => counts.get(b)! - counts.get(a)!);
   const inStock = [...counts.keys()].filter((b) => !out.includes(b)).sort((a, b) => counts.get(b)! - counts.get(a)!);
   let over = out.reduce((n, b) => n + counts.get(b)!, 0);
   const swaps: Record<string, string> = {};
   for (const block of out) {
     if (over <= total * FROM_OUTSIDE) break;
-    const instead = insteadOf(pieces.get(block)!, wood, inStock, null, exists);
-    if (!instead || instead === block || outside(instead)) continue;
+    // (its roof never becomes its walls' material: that's what made it a roof)
+    const others = palette && of(block, palette.roof) ? inStock.filter((o) => !of(o, palette.fill)) : inStock;
+    const instead = insteadOf(pieces.get(block)!, wood, others, null, exists);
+    if (!instead || instead === block || outside(instead, (counts.get(instead) ?? 0) + counts.get(block)!)) continue;
     swaps[block] = instead;
     over -= counts.get(block)!;
   }
   return swaps;
 }
+/** True for a block of that material in any of its forms (planks, their stairs and slabs; a log of the same wood). Pure. */
+const stem = (block: string): string => block.replace(/_(planks|log|block|stairs|slab|wall|fence)$/, "").replace(/(brick|tile)s$/, "$1");
+const of = (block: string, material: string): boolean => stem(block) === stem(material);
+
 // What a building is built of (its furniture apart)
 const BUILT_WITH = new Set(["cube", "pillar", "stairs", "slab", "wall", "fence", "glass", "pane"]);
 
@@ -640,7 +647,7 @@ async function begin(): Promise<void> {
   }
   noPlace = 0;
   // At least 90% of it from what's in stock: what's over that from outside is changed
-  const swaps = fromStock(house, wood, everything().all, recipes(wood), knownToGame);
+  const swaps = fromStock(house, wood, everything().all, recipes(wood), knownToGame, design.palette ?? undefined);
   if (Object.keys(swaps).length > 0) console.log(`Building: from stock instead of gathering: ${Object.entries(swaps).map(([a, b]) => `${a} as ${b}`).join(", ")}.`);
   await updateMemory({ houseDesign: undefined, housePlace: undefined, building: { design: design as unknown as Record<string, unknown>, ...(getMemory().houseDesign?.furnishing ? { furnishing: getMemory().houseDesign!.furnishing } : {}), ...(waiting.kind ? { kind: waiting.kind } : {}), site, wood, day: gameDay(), swaps, skipped: [], short: {} } });
   protectHouses();

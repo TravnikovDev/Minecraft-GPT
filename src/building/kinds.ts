@@ -56,7 +56,7 @@ export const KINDS: Kind[] = [
     id: FIRST_HOME, name: "cottage", group: "home", side: [7, 9], floors: [1, 1], height: [5, 7], near: "home",
     rooms: ["one room with a hearth, a kitchen corner and a bed"],
     job: "Its first home: small, of one floor.",
-    look: "A small framed cottage of one floor: a low stone footing, posts of logs at its corners and between, plank walls between the posts, a low roof of another material and colour whose eaves stand out past the walls on every side, a chimney, two small windows side by side, a planter under them, and at one end a porch under the same roof with the door opening onto it.",
+    look: "A small framed cottage of one floor: a low stone footing, posts of logs at its corners and between, plank walls between the posts, a gable roof of stairs in another material and colour, three or four rows up each slope to its ridge, its eaves 1 cell past the walls, a chimney, two small windows side by side, a planter under them, and at one end a porch under the same roof with the door opening onto it.",
     inside: "A hearth with its furnaces in it, a table with seats by the window, a bed, chests and barrels along the walls, flower pots and a rug.",
   },
   {
@@ -70,7 +70,7 @@ export const KINDS: Kind[] = [
     id: "stacked_house", name: "stacked house", group: "home", side: [5, 7], floors: [2, 3], height: [8, 12], near: "home",
     rooms: ["a store and workroom on the ground level", "a bedroom on the level above", "on a third level, a study or a lookout"],
     job: "A small home on two or three levels, one job a level: its store below, its bed above.",
-    look: "A small house stacked on two or three levels: a closed, pale base with only its door in it, an open room above with a wide opening to the front, a ladder on one wall or stairs outside along one side, a ledge or band between the levels, and a flat roof slab that stands out past the walls. Plain surfaces, few openings, each one meant.",
+    look: "A small house stacked on two or three levels: a closed, pale base with only its door in it, a room above with one wide window to the front, filled with fences or a lattice where there's no glass, a ladder on one wall or stairs outside along one side, a ledge or band between the levels, and a flat roof slab that stands out past the walls. Plain surfaces, few openings, each one meant.",
     inside: "Below: chests stacked on one wall, furnaces and a crafting table. Above: a bed, a small table with a lantern, a carpet. A lantern hung in every room.",
   },
   {
