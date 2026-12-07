@@ -17,7 +17,7 @@ import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
-import { workingTime } from "../core/daylight";
+import { daylight, daylightFor } from "../core/daylight";
 import { goTo } from "../core/primitives";
 import { isCommandCancelled } from "../core/commandContext";
 import { chatter, report } from "../core/narrator";
@@ -35,10 +35,17 @@ export const LOGS_MOST = 400;
 const LOOK = 48; // how far round it counts trees
 const ANIMALS_LOOK = 96; // and animals
 // Blocks it walks looking: no limit (owner: it may start in a desert or
-// badlands); it searches by day and, at dusk, settles for the best near
+// badlands); it searches by day and, with the afternoon ending (timeToLook), settles for the best near
 export const SEARCH_MAX = Infinity;
 const LEG = 48; // blocks per leg of the search
 const BAD_BIOME = /snowy|ice|frozen|desert|ocean|badlands/;
+// Daylight it keeps for building its first shelter (2 minutes): it has none yet, and a night in the open kills it
+const BUILD_TICKS = 2_400;
+/** True while it can look further and still build before dark (true before the server has sent the time). */
+const timeToLook = (): boolean => {
+  const t = bot.time?.timeOfDay;
+  return t === undefined || (daylight() && daylightFor(t, BUILD_TICKS));
+};
 
 /** What it found where it stands. */
 export type AreaCheck = { biome: string; goodBiome: boolean; logs: number; animals: number; dryMine: boolean };
@@ -176,7 +183,7 @@ export async function findHomeArea(dryMine: () => boolean): Promise<void> {
   let d = 0;
   let sinceBetter = 0;
   let wetInARow = 0;
-  while (walked < SEARCH_MAX && workingTime() && !isCommandCancelled()) {
+  while (walked < SEARCH_MAX && timeToLook() && !isCommandCancelled()) {
     const [sx, sz] = STEPS[ORDER[d % ORDER.length]!]!;
     const from = bot.entity.position.clone();
     const to = from.offset(sx * LEG, 0, sz * LEG);
@@ -215,7 +222,7 @@ export async function findHomeArea(dryMine: () => boolean): Promise<void> {
   }
   // Not perfect anywhere it looked: the best it saw (near enough at dusk)
   const far = bot.entity.position.distanceTo(best.pos);
-  if (far > 6 && (workingTime() || far <= 64)) await goTo(new pf.goals.GoalNear(Math.floor(best.pos.x), Math.floor(best.pos.y), Math.floor(best.pos.z), 4));
+  if (far > 6 && (daylight() || far <= 64)) await goTo(new pf.goals.GoalNear(Math.floor(best.pos.x), Math.floor(best.pos.y), Math.floor(best.pos.z), 4));
   const settled = checkArea(dryMine);
   chatter(areaGood(settled) ? "Settling here for my home." : `Settling here for my home, the best I saw (${areaIssues(settled) || "fine"}).`, "home");
 }
