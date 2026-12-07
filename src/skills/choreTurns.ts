@@ -79,7 +79,11 @@ export function afterLook(before: Wait | undefined, day: number, left: number | 
 }
 
 /** A chore as its turn is decided. `missing`: it lacks what it's made with. */
-export type Waiting = { id: string; wait: Wait; missing: boolean };
+export type Waiting = { id: string; wait: Wait; missing: boolean; least?: Level };
+
+const RANK: Record<Level, number> = { low: 0, normal: 1, high: 2 };
+/** A chore's level by its wait, never under its own lowest. Pure. */
+export const levelFor = (waited: number, least: Level = "low"): Level => (RANK[levelOf(waited)] >= RANK[least] ? levelOf(waited) : least);
 
 /**
  * Whose turn it is on game day `day`, or null. `between`: no plan step is
@@ -90,9 +94,9 @@ export type Waiting = { id: string; wait: Wait; missing: boolean };
  * the one that has waited longest.
  */
 export function whoseTurn(chores: Waiting[], day: number, between: boolean): string | null {
-  const may = chores.filter(({ wait, missing }) => {
+  const may = chores.filter(({ wait, missing, least }) => {
     if ((wait.left ?? 0) === 0 || wait.tried === day) return false;
-    const level = levelOf(wait.waited);
+    const level = levelFor(wait.waited, least);
     return level === "high" || (level === "normal" && between && !missing);
   });
   const failed = (w: Waiting): number => Number(w.wait.failed ?? false);
@@ -119,6 +123,8 @@ type Chore = {
   now?: () => boolean;
   /** A turn of its own every game day with work left, besides the day's one chore (the roads). */
   daily?: boolean;
+  /** The lowest level it ever has, however short it has waited. */
+  least?: Level;
 };
 
 const WALLS = 8; // blocks of its shelter
@@ -300,8 +306,8 @@ export const CHORES: Chore[] = [
     batch: 8,
     left: scaffoldsLeft,
     run: async () => ((await tidyScaffolds()) > 0 ? ok() : fail("unreachable", "I couldn't get to it")),
-    // (a turn of its own every day while any stands: pillars left about the land are the first thing one sees)
-    daily: true,
+    // (never low: what stands about the land is blocks it left there, and the first thing one sees)
+    least: "normal",
   },
   { id: "clearing", title: "clearing the trees and other plants round my home", batch: 4, left: treeLogsLeft, run: clearAroundHome },
   // Worn tools of a kind in its chests put together (skills/mergeTools)
@@ -487,7 +493,7 @@ export function choreTurn(between: boolean, goOn: () => boolean): TaskSpec | nul
     const wait = getMemory().choreWaits?.[c.id];
     if ((furnacesUntil.get(c.id) ?? 0) > Date.now()) return []; // what it takes is in its furnaces
     if (c.now && !c.now()) return [];
-    return wait && levelOf(wait.waited) !== "low" ? [{ id: c.id, wait, missing: (c.missing?.() ?? null) !== null }] : [];
+    return wait && levelFor(wait.waited, c.least) !== "low" ? [{ id: c.id, wait, missing: (c.missing?.() ?? null) !== null, ...(c.least ? { least: c.least } : {}) }] : [];
   });
   const id = whoseTurn(waiting, gameDay(), between);
   const chore = CHORES.find((c) => c.id === id);

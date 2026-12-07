@@ -95,7 +95,7 @@ function scaffoldsHome(): P3[] | null {
 // Further off (where it cut wood, on its trips): how far under its home's
 // level still counts as up on the ground, and how many places a turn goes to
 const FAR_UNDER = 12;
-const FAR_PLACES = 4;
+const FAR_PLACES = 10;
 const PLACE = 24;
 
 /** Its scaffolding further off than round its home, by its record alone (most of it is out of sight). */

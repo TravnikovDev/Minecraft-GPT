@@ -367,8 +367,17 @@ async function climbBesideCrown(top: Vec3, crown: number): Promise<boolean> {
 /** A block it pillars up with (dirt, cobblestone...), or null. */
 function pillarBlockName(): string | null {
   const ids = (bot.pathfinder?.movements as unknown as { scafoldingBlocks?: number[] } | undefined)?.scafoldingBlocks ?? [];
-  return bot.inventory.items().find((i) => ids.includes(i.type))?.name ?? null;
+  // (in the walks' own order: dirt first, which comes down again by hand in a moment)
+  const items = bot.inventory.items();
+  for (const id of ids) {
+    const item = items.find((i) => i.type === id);
+    if (item) return item.name;
+  }
+  return null;
 }
+
+/** How much dirt it carries. */
+const dirtCarried = (): number => bot.inventory.items().filter((i) => i.name === "dirt").reduce((n, i) => n + i.count, 0);
 
 /** Blocks it carries that the walks pillar up on (dirt, cobblestone...). */
 function pillarBlocks(): number {
@@ -389,15 +398,15 @@ const REACH_UP = 4;
 const DIRT_ROUND = 12;
 
 /**
- * Dirt to pillar up on, with none in its bag (its first trees): taken off the
+ * Dirt to pillar up on, with too little in its bag: taken off the
  * edges of the ground right round the tree, as ground is taken anywhere (no
  * holes, never by a cliff or on land it keeps). On flat land there's none to
  * take, and the tree is cut from the ground.
  */
 async function dirtToClimb(base: Vec3, needs: number): Promise<void> {
   const { landNear, takeGround } = await import("../building/land");
-  console.log(`Trees: nothing to pillar up on; taking ${needs - pillarBlocks()} dirt round the tree at ${base} first.`);
-  await takeGround("dirt", () => needs - pillarBlocks(), base, () => !isCommandCancelled(), landNear(base, DIRT_ROUND));
+  console.log(`Trees: too little dirt to pillar up on; taking ${needs - dirtCarried()} round the tree at ${base} first.`);
+  await takeGround("dirt", () => needs - dirtCarried(), base, () => !isCommandCancelled(), landNear(base, DIRT_ROUND));
 }
 
 /**
@@ -426,7 +435,8 @@ export async function fellTree(trunk: Block[]): Promise<boolean> {
   const needs = crown + 1 - trunk[0]!.position.y;
   // A trunk taller than it reaches from the ground, and nothing to pillar up
   // on: some dirt first, or its top logs and leaves stay up
-  if (fellFromTop(trunk) && pillarBlocks() < needs && top.y > trunk[0]!.position.y + REACH_UP) await dirtToClimb(trunk[0]!.position, needs);
+  // (dirt is what it pillars up on by choice: short of it, it takes some there even with stone in its bag)
+  if (fellFromTop(trunk) && dirtCarried() < needs && top.y > trunk[0]!.position.y + REACH_UP) await dirtToClimb(trunk[0]!.position, needs);
   if (isCommandCancelled()) return false;
   // Only with blocks to pillar up on (game test: its first tree, empty bag,
   // it worked out a way up for 8 s, stalled, then cut it from the bottom)
