@@ -150,7 +150,7 @@ Which way to go, as you like it:
 - Its materials and colours come from its place: the woods, stones, sands and plants of the biome it stands in and those round it, and what the bot has that suits them. Copper and its cut blocks, terracotta, wool and the like are welcome where they fit.
 - Paintings, rugs, potted plants, and outside a garden with plants that grow there, a path and a bench.
 - Its foot, in the ${RING} cells round its walls: where the lists have leaves (the bot cuts them with shears, and put there they stay), a hedge 1 high along at least two of its sides, with gaps at its doors, or bushes at its corners and on fence posts.
-- Details outside, a few blocks each: shutters (a trapdoor drawn "open" on the wall block each side of a window), window boxes (a block of leaves or dirt under a window with an open trapdoor on each free side), flower beds (a block of dirt with an open trapdoor on each free side and a flower on top; flowers never stand bare in the grass), a lamp post (fences 2 high, a fence arm, a lantern hung from it).
+- Details outside, a few blocks each: shutters (a trapdoor drawn "open" on the wall block each side of a window), window boxes (a block of leaves or dirt under a window with an open trapdoor on each free side), flower beds (a block of dirt with an open trapdoor on each free side and a flower on top: beds come first for its flowers), a lamp post (fences 2 high, a fence arm, a lantern hung from it).
 - Its way in: a lantern or a planter on each side of its main door, and a lantern hung under each front corner of its roof or ledge, where there's something to hang it from.
 - In a tower: storage round the walls of its lowest room, one job a level above, and the ladder's cells left free.
 
@@ -165,7 +165,7 @@ You can use, as block ids: ${FURNITURE_IDS}; fences, fence gates and trapdoors; 
 const DETAILS = `ITS DETAILS are what make it: each is a few blocks, and a small building has at least five different ones, most of them on its front.
 - Shutters: beside a window, on the outside of the wall block next to it, a trapdoor drawn "open", one on each side of the window.
 - A window box: under a window, outside, one block of leaves against the wall (or dirt with a flower on it), with an open trapdoor on each of its free sides.
-- A flower bed: a block of dirt on the ground by a wall or along the path, an open trapdoor on each of its free sides, a flower on top; two or three in a row make a border. Flowers never stand bare in the grass.
+- A flower bed: a block of dirt on the ground by a wall or along the path, an open trapdoor on each of its free sides, a flower on top; two or three in a row make a border. Beds come first for its flowers; a few more may grow in the grass.
 - Bushes and a hedge, where the lists have leaves: leaves 1 or 2 high at a corner, a block of leaves on a fence post, a hedge 1 high along a side with gaps at the doors.
 - A lamp post: fences 2 high, one fence as an arm off the top, a lantern hung from the arm; with no lanterns, a torch on top of the post.
 - An awning: slabs or upside-down stairs over the door or a window, on fence posts or off the wall.
