@@ -169,7 +169,6 @@ ITS OPENINGS are few, and each one meant: one or two to a side, the same size, s
 WHAT'S IN IT, in the same drawing:
 - What its kind takes: the request says. A home has a bed, a crafting table and a furnace; any other building has no bed.
 - Storage along its walls, on the floor: in a home at least two double chests and two barrels; on a level that's its store, along every wall the door and the way up leave free. Two chests side by side with the same facing make a double chest; never three in a row.
-- Inside, only its walls, posts and floors are full blocks: no loose block stands on a room's floor (a plinth, a block to put a chest on). It would be taken for a step, and what's by it left out.
 - Light in every room, so no mobs appear: lanterns hung from the ceiling, or wall torches.
 - A way 1 wide stays free, 2 high, from the door to the ladder or stairs, the bed, the storage and the furnace.
 

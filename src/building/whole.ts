@@ -45,7 +45,7 @@ export function wholeOf({ design, furnishing, swaps = {}, skipped = [], was = {}
   if (!building.success) return null;
   const { house: drawn, problems } = readDesign(building.data, knownToGame);
   const within = FurnishingSchema.safeParse(furnishing);
-  const inside = within.success ? readFurnishing(within.data, drawn, knownToGame) : { cells: new Map<string, Piece>(), problems: [] };
+  const inside = within.success ? readFurnishing(within.data, drawn, knownToGame, (furnishing as { whole?: unknown } | undefined)?.whole === true) : { cells: new Map<string, Piece>(), problems: [] };
   const things = withSwaps({ ...drawn, cells: inside.cells }, swaps, skipped);
   // (what nothing holds of the building gets a column under it: never where something goes in it)
   const { house: shell, owed, order: first } = propUp(withSwaps(drawn, swaps, skipped), (k) => things.cells.has(k));

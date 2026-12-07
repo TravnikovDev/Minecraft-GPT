@@ -76,13 +76,14 @@ export type Furnishing = z.infer<typeof FurnishingSchema>;
  * lights, pots, carpets, flowers), so it's built like any other, the building
  * first. Null furnishing when nothing of that is drawn. Pure.
  */
-export function takenApart(d: Design): { design: Design; furnishing: Furnishing | null } {
+export function takenApart(d: Design): { design: Design; furnishing: (Furnishing & { whole: true }) | null } {
   const inIt = new Set(d.key.filter((k) => (PHASE[kindOf(k.block) ?? ""] ?? 0) >= 2).map((k) => k.symbol));
   if (inIt.size === 0) return { design: d, furnishing: null };
   const rows = (keep: (c: string) => boolean): string[][] => d.layers.map((layer) => layer.map((row) => [...row].map((c) => (c === "." || c === " " || keep(c) ? c : ".")).join("")));
   return {
     design: { ...d, key: d.key.filter((k) => !inIt.has(k.symbol)), layers: rows((c) => !inIt.has(c)) },
-    furnishing: { description: d.description, key: d.key.filter((k) => inIt.has(k.symbol)), layers: rows((c) => inIt.has(c)) },
+    // (`whole`: drawn with its building, which then has its seats and tables in it: readFurnishing)
+    furnishing: { description: d.description, key: d.key.filter((k) => inIt.has(k.symbol)), layers: rows((c) => inIt.has(c)), whole: true },
   };
 }
 
@@ -248,12 +249,15 @@ export const floorSpace = (house: House): number =>
 
 /**
  * Reads what goes in a building (`house`). Only its empty cells are used:
- * what's drawn anywhere else is left out, and told in `problems`.
+ * what's drawn anywhere else is left out, and told in `problems`. `whole`: it
+ * was drawn in one with its building, which has no flight of steps inside (a
+ * ladder, or stairs outside) but has its seats of stairs and tables of slabs
+ * in it: those would be taken for steps, and the bed beside one left out.
  */
-export function readFurnishing(f: Furnishing, house: House, known: (block: string) => boolean): { cells: Map<string, Piece>; problems: string[] } {
+export function readFurnishing(f: Furnishing, house: House, known: (block: string) => boolean, whole = false): { cells: Map<string, Piece>; problems: string[] } {
   const { house: drawn, problems } = readDesign({ width: house.width, depth: house.depth, height: house.height, name: "", description: "", key: f.key, layers: f.layers, rooms: null }, known);
   const free = (p: P3): boolean => inBox(house, p) && !house.cells.has(key(p));
-  const clear = stairsKeptClear(house);
+  const clear = whole ? new Set<string>() : stairsKeptClear(house);
   const cells = new Map<string, Piece>();
   const taken: string[] = [];
   const onStairs: string[] = [];
