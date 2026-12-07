@@ -416,6 +416,27 @@ async function strip(target: Vec3, piece: Piece): Promise<void> {
   if ((await useBlock(log)).ok) await bot.waitForTicks(4);
 }
 
+/**
+ * The logs of a house that were to be stripped and still have their bark
+ * (put in from too far off to use an axe on, or with none on it then): gone
+ * up to one at a time and stripped. How many it did.
+ */
+export async function stripLeft(site: Site, house: House, goOn: () => boolean = () => !isCommandCancelled()): Promise<number> {
+  let done = 0;
+  for (const [k, piece] of house.cells) {
+    if (!goOn()) break;
+    if (!isStripped(piece.block)) continue;
+    const target = worldOf(site, cellOf(k));
+    if (knownBlock(target)?.name !== itemOf(piece.block)) continue;
+    const there = await within(site.y + 1, target);
+    if (wasStopped(there)) break;
+    if (!there.ok) continue;
+    await strip(target, piece);
+    if (knownBlock(target)?.name === piece.block) done++;
+  }
+  return done;
+}
+
 /** Opens a trapdoor just put in that's drawn open (a shutter, a planter's side): as well as it can, one that stays shut is still in. */
 async function openUp(target: Vec3, piece: Piece): Promise<void> {
   const b = knownBlock(target);

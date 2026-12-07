@@ -33,7 +33,7 @@ import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, mayDesign, type Brief, type FurnishingBrief } from "./architect";
 import { hasBeds, inOne, kindById, kindOfOld, KINDS_OFFERED, nextKind, nextKinds, plotFor, whyNow, withoutBeds, type Kind, type Needs } from "./kinds";
-import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, takeOut, toLevel, toMend, worldOf, type Site } from "./construct";
+import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, stripLeft, takeOut, toLevel, toMend, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, takenApart, turnDesign, turnsToward, type Design, type Furnishing, type House } from "./design";
 import { billFor, billItem, countPieces, suppliesAfter, type RecipeOf } from "./materials";
 import { fullBlocks, key as cellKey, kindOf, type Piece } from "./pieces";
@@ -1737,6 +1737,10 @@ async function finish(j: Job, house: House): Promise<void> {
   if (j.mending !== undefined) return mended(j, house);
   saidFurnishing = false;
   if (j.renewing) return isRenewed(j, house);
+  // Logs drawn stripped that went in from too far off for its axe: now, from close by
+  const bare = await stripLeft(j.site, house);
+  if (isCommandCancelled()) return;
+  if (bare > 0) console.log(`Building: took the bark off ${bare} more log${bare === 1 ? "" : "s"}.`);
   const up = await clearScaffolding(j.site, house, () => !isCommandCancelled());
   if (isCommandCancelled()) return;
   if (up > 0) console.log(`Building: ${up} of my scaffolding blocks are still up; they go when I'm idle.`);
