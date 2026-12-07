@@ -66,7 +66,7 @@ const HOW_PUT_IN = `- A bed is drawn only at its foot; its head is the next cell
 - A painting is drawn in one cell, in front of a full block of the wall. The game picks its size, up to 4 by 4: leave the wall free round it.
 - An armor stand is 2 cells high. The cell over a chest stays free, or it doesn't open. A slab on a fence lies on it as a "bottom" one.
 - Everything has something to go on. Chests, barrels, furnaces, beds, armor stands, torches, pots and carpets stand on a full block (pots also on a slab). Paintings, wall torches, ladders and trapdoors are attached to a full block beside them, or to one you put there. Lanterns always hang from a block over them and never stand on anything, inside and out: where there's nothing over, put up something to hang them from, or use torches. Nothing goes on, under or against a chest, barrel, furnace, crafting table, smithing table, cauldron, composter, bed or door. Leaves go on the ground or against any block; only trapdoors go against leaves, and nothing stands on them or hangs from them.
-- Plants outside go in layer 1, on the ground where the building's layer 0 is '.', or on a block you put there. Flowers and bamboo grow on dirt or grass, bamboo on sand as well. A cactus stands on sand, so only where the ground is sand already, with nothing beside it.`;
+- What you put outside stands on the ground: in layer 1 or higher. Layer 0 is the ground itself, and only a path or a floor is laid in it; a block, a trapdoor or a pot drawn there ends up sunk in a hole. Plants outside go in layer 1, on the ground where the building's layer 0 is '.', or on a block you put there. Flowers and bamboo grow on dirt or grass, bamboo on sand as well. A cactus stands on sand, so only where the ground is sand already, with nothing beside it.`;
 
 const FURNITURE_IDS = "chest, barrel, furnace, smoker, blast_furnace, crafting_table, smithing_table, cartography_table, fletching_table, stonecutter, loom, lectern, anvil, brewing_stand, enchanting_table, bookshelf, hay_block, cauldron, composter, beds (white_bed..., homes only), armor_stand, painting, lantern, torch, wall_torch, carpets, wool, flower_pot and potted_<plant>, any small flower, bamboo, cactus, leaves (<tree>_leaves), dirt, ladder, trapdoors (also open ones)";
 const FURNITURE_MADE = "8 planks make a chest; 6 planks and 2 wooden slabs a barrel; 4 planks a crafting table; 8 cobblestone a furnace; 4 planks and 2 iron_ingot a smithing_table; 7 iron_ingot a cauldron; 7 wooden slabs a composter; 8 sticks and 1 wool a painting; 6 sticks and 1 smooth_stone_slab an armor_stand; 1 torch and 8 iron nuggets (an ingot is 9) a lantern; 1 coal and 1 stick 4 torches; 3 bricks a pot; 2 wool 3 carpets.";
@@ -152,8 +152,8 @@ Which way to go, as you like it:
 - Furniture of simple blocks: tables of a fence with a slab on it, seats of stairs, counters and shelves of upside-down stairs, top slabs or trapdoors, wardrobes and beams of planks or logs, a hearth with the furnaces in it.
 - Its materials and colours come from its place: the woods, stones, sands and plants of the biome it stands in and those round it, and what the bot has that suits them. Copper and its cut blocks, terracotta, wool and the like are welcome where they fit.
 - Paintings, rugs, potted plants, and outside a garden with plants that grow there, a path and a bench.
-- Its foot, in the ${RING} cells round its walls: where the lists have leaves (the bot cuts them with shears, and put there they stay), a hedge 1 high along at least two of its sides, with gaps at its doors, or bushes at its corners and on fence posts.
-- Details outside, a few blocks each: shutters (a trapdoor drawn "open" on the wall block each side of a window), window boxes (a block of leaves or dirt under a window with an open trapdoor on each free side), flower beds (a block of dirt with an open trapdoor on each free side and a flower on top: beds come first for its flowers), a lamp post (fences 2 high, a fence arm, a lantern hung from it).
+- Its foot, in the ${RING} cells round its walls: where the lists have leaves (the bot cuts them with shears, and put there they stay), a hedge 1 high along at least two of its sides, right against the foot of the wall (the cell next to it, no empty cell between), with gaps at its doors, or bushes at its corners and on fence posts.
+- Details outside, a few blocks each: shutters (a trapdoor drawn "open" on the wall block each side of a window), window boxes (a block of leaves or dirt in the layer right under a window's sill, with an open trapdoor on each free side), flower beds (a block of dirt standing on the ground in layer 1, never sunk in layer 0, with an open trapdoor in layer 1 on each free side and the flower on top in layer 2: beds come first for its flowers), a lamp post (fences 2 high, a fence arm, a lantern hung from it).
 - Its way in: a lantern or a planter on each side of its main door, and a lantern hung under each front corner of its roof or ledge, where there's something to hang it from.
 - In a tower: storage round the walls of its lowest room, one job a level above, and the ladder's cells left free.
 
@@ -167,9 +167,9 @@ You can use, as block ids: ${FURNITURE_IDS}; fences, fence gates and trapdoors; 
 
 const DETAILS = `ITS DETAILS are what make it: each is a few blocks, and a small building has at least five different ones, most of them on its front.
 - Shutters: beside a window, on the outside of the wall block next to it, a trapdoor drawn "open", one on each side of the window.
-- A window box: under a window, outside, one block of leaves against the wall (or dirt with a flower on it), with an open trapdoor on each of its free sides.
-- A flower bed: a block of dirt on the ground by a wall or along the path, an open trapdoor on each of its free sides, a flower on top; two or three in a row make a border. Beds come first for its flowers; a few more may grow in the grass.
-- Bushes and a hedge, where the lists have leaves: leaves 1 or 2 high at a corner, a block of leaves on a fence post, a hedge 1 high along a side with gaps at the doors.
+- A window box: outside, in the layer right under a window's sill, one block of leaves against the wall (or dirt with a flower on it), with an open trapdoor on each of its free sides.
+- A flower bed: a block of dirt standing on the ground, in layer 1 (never in layer 0: that's the ground itself, and it would be sunk in a hole), right against a wall or along the path; an open trapdoor in layer 1 on each of its free sides; the flower on top of it, in layer 2. Two or three in a row make a border. Beds come first for its flowers; a few more may grow in the grass.
+- Bushes and a hedge, where the lists have leaves: leaves 1 or 2 high at a corner, a block of leaves on a fence post, a hedge 1 high along a side with gaps at the doors. A hedge stands right against the foot of the wall, in the cell next to it: no empty cell between them.
 - A lamp post: fences 2 high, one fence as an arm off the top, a lantern hung from the arm; with no lanterns, a torch on top of the post.
 - An awning: slabs or upside-down stairs over the door or a window, on fence posts or off the wall.
 - A framed window: a sill of a slab or an upside-down stair under it and a lintel over it, a cell forward of the wall.
@@ -207,7 +207,7 @@ WHAT'S IN IT, in the same drawing:
 
 ITS WAY IN: its door has something over it (an awning of slabs or stairs, or the ledge above), a step before it where its floor is raised, and a lantern or a planter on each side.
 
-AT ITS FOOT, in the ring: where the lists have leaves, a hedge 1 high along at least two of its sides, or bushes at its corners; a lantern hung under each front corner of its roof or ledge.
+AT ITS FOOT, in the ring: where the lists have leaves, a hedge 1 high along at least two of its sides, right against the wall, or bushes at its corners; a lantern hung under each front corner of its roof or ledge.
 
 MOSTLY WHAT'S IN STOCK. The bot's chests come first: most of it is made of what it has. What it can gather round there is for the local touch and what the stock lacks. Its place gives it its materials and colours: the wood, the stones and the plants of the biome it stands in. Make it unlike the ones it has built before.
 
