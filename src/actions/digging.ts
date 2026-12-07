@@ -298,9 +298,37 @@ async function plugLiquidsNow(pos: Vec3, own: (p: Vec3) => boolean): Promise<boo
  * lake, the owner opened the end plug and the lake flooded the sleeve).
  * Water beside the block only (in a wall) is still plugged and dug past.
  */
+// Blocks that fall when what's under them goes, and how far up a pile of them is looked along
+const FALLS = /^(gravel|sand|red_sand|suspicious_sand|suspicious_gravel|[a-z_]+_concrete_powder)$/;
+const PILE_LOOK = 24;
+const BESIDE = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
+const WET = /^(water|lava|bubble_column)$/;
+
+/** True for a falling block whose pile, the falling blocks right over it, has water or lava on top of it or beside it. */
+export function underWetPile(pos: Vec3, look: (p: Vec3) => string | null = (p) => bot.blockAt(p)?.name ?? null): boolean {
+  if (!FALLS.test(look(pos) ?? "")) return false;
+  for (let up = 1; up <= PILE_LOOK; up++) {
+    const at = pos.offset(0, up, 0);
+    const name = look(at) ?? "";
+    if (WET.test(name)) return true;
+    if (!FALLS.test(name)) return false;
+    if (BESIDE.some((d) => WET.test(look(at.plus(d)) ?? ""))) return true;
+  }
+  return false;
+}
+
 async function intoWater(pos: Vec3): Promise<boolean> {
   const name = bot.blockAt(pos)?.name ?? "";
   const liquid = name === "water" || name === "lava";
+  // Gravel or sand with water or lava on its pile (the bed of an underground
+  // lake): dug out, the pile comes down block after block and the lake after
+  // it. It stays where it is, and the tunnel ends there
+  if (!liquid && underWetPile(pos)) {
+    lastStop = "blocked";
+    console.log(`Tunnel stopped: ${name} at ${pos} with water or lava on its pile; not digging it out.`);
+    chatter(`I stopped digging: the ${name} at ${pos} holds up water.`, "tunnel");
+    return true;
+  }
   // (a plug spot dug out since is just air, and a plug with no water or lava
   // against it any more, or one that filled a cave's opening, isn't water)
   const liquidNext = (): boolean => SIDES.some((d) => /^(water|lava)$/.test(bot.blockAt(pos.plus(d))?.name ?? ""));
