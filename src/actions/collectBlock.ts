@@ -231,7 +231,12 @@ export async function collectBlock(
         // (owner; game test: on a paved stair, 2 blocks from a copper ore,
         // the walk to it found no move and it gave up after 5 tries)
         if (!reachableFromHere(veinBlock)) {
-          expectOk(options.seenOnly ? await goTo(goal) : await diggingWalks(() => pathing.withRules({ digCost: MINING_DIG_COST }, () => goTo(goal))));
+          const walked = options.seenOnly ? await goTo(goal) : await diggingWalks(() => pathing.withRules({ digCost: MINING_DIG_COST }, () => goTo(goal)));
+          // One it found no way to isn't gone back to (up top its walks dig
+          // nothing, and the same coal in a rock face was walked at again and
+          // again, 15 seconds each)
+          if (!walked.ok && !wasStopped(walked)) badTargets.add(veinBlock.position.toString());
+          expectOk(walked);
         }
 
         // Break the block and collect drops; only a block really broken counts

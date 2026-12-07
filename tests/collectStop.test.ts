@@ -56,9 +56,9 @@ test("a stop during the walk ends collecting instead of retrying forever", async
   expect(Date.now() - started).toBeLessThan(1000);
 });
 
-test("an ore it can never reach is given up after a few tries", async () => {
+test("an ore it can never reach is given up after one try", async () => {
   onGoto = () => {};
   const result = await runWithSignal(new AbortController().signal, () => collectBlock("coal_ore", 5, 16));
   expect(result).toBe(0); // none collected
-  expect(gotos).toBe(5);
+  expect(gotos).toBe(1); // (never walked at again: 15 seconds each)
 });
