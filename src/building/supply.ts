@@ -254,9 +254,10 @@ const ROOMY = 16;
  * of it goes up, so its layers don't each wait for a trip; they're crafted
  * one by one as ever. The wood first, the wool last (it may be far off), with
  * the bed's. What there's no room for, or can't be had, its layer tries
- * again. True when it went through all of it.
+ * again. True when it went through all of it. `missed`: told of what a
+ * search found none of (once a game day at most).
  */
-export async function gatherAll(wanted: Map<string, number>, wood: string, goOn: () => boolean): Promise<boolean> {
+export async function gatherAll(wanted: Map<string, number>, wood: string, goOn: () => boolean, missed?: (item: string, why: string) => Promise<void>): Promise<boolean> {
   if (bot.inventory.emptySlotCount() < ROOMY) {
     const { putAwayHaul } = await import("../skills/homeChores");
     await putAwayHaul();
@@ -300,7 +301,12 @@ export async function gatherAll(wanted: Map<string, number>, wood: string, goOn:
     }
     if (more > 0) await fromChests(item, more, 2 * HOME_CHESTS);
     if (!goOn()) return false;
+    // (a search that found none counts toward doing without it, as a layer's
+    // does: the house waited for 4 dark oak logs with no dark oak round there,
+    // walking its rings for them every shift)
+    const searchedToday = foundNone.get(item) === gameDay();
     const why = await gather(item, short);
+    if (why !== null && !searchedToday && foundNone.get(item) === gameDay() && missed) await missed(item, why);
     await settle();
     console.log(`Building: ${item}: ${carried(item)} on me of ${counted + short}${why ? ` (${why})` : ""}.`);
   }

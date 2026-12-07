@@ -1329,7 +1329,7 @@ async function buildOn(): Promise<number> {
       wanted.set("torch", (wanted.get("torch") ?? 0) + torchesRound({ ...now.site, width: house.width, depth: house.depth, height: house.height }));
       if (!(await down(now.site, house))) break;
       chatter("First I'm gathering what my house still needs.", "building");
-      if (now.gathered || (await gatherAll(wanted, now.wood, goOn))) {
+      if (now.gathered || (await gatherAll(wanted, now.wood, goOn, (item, why) => cameShort(item, why, TRIES)))) {
         if (!now.gathered) await saveJob({ gathered: true });
         // And all of it smelted: then it's built without a break
         const since = job()?.smeltFrom ?? Date.now();

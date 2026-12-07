@@ -60,8 +60,11 @@ export async function gatherWood(
     return false;
   }
   const num = Math.max(asked, LEAST_LOGS);
-  console.log(`Gathering wood... I need to collect ${num} logs.`);
-  bot.chat(`Gathering wood... I need to collect ${num} logs.`);
+  // (told one kind of tree, it says which: it walked past whole oak forests
+  // after dark oak and said it found no trees)
+  const kind = only ? `${only.replace(/_(log|stem|wood|hyphae)$/, "").replace(/_/g, " ")} ` : "";
+  console.log(`Gathering ${kind}wood... I need to collect ${num} logs.`);
+  bot.chat(`Gathering ${kind}wood... I need to collect ${num} logs.`);
   // Up a tree (spawned on top of one): chop down the trunk under it first,
   // top to bottom, like a player would (owner)
   const logsNow = (): number => (only ? bot.inventory.items().filter((i) => i.name === only).reduce((n, i) => n + i.count, 0) : getLogsCount());
@@ -131,10 +134,10 @@ export async function gatherWood(
         // Say what really happened: trees it couldn't get to are not "no trees"
         bot.chat(
           collected > 0
-            ? `I could only get ${collected} of ${num} logs around here.`
+            ? `I could only get ${collected} of ${num} ${kind}logs around here.`
             : unreachable.size > 0
-              ? `I couldn't get to the trees around here.`
-              : `I couldn't find any trees nearby.`
+              ? `I couldn't get to the ${kind}trees around here.`
+              : `I couldn't find any ${kind}trees nearby.`
         );
         return false;
       }
