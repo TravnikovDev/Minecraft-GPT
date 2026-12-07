@@ -113,6 +113,20 @@ function onLeaves(e: Entity): boolean {
   return under?.name.endsWith("_leaves") ?? false;
 }
 
+/**
+ * True for a drop lying in lava or within a block of it (beside it, over
+ * it or under it): left where it lies. Going for its things beside a lava
+ * stream on a slope, it stepped in after one more and burned to death.
+ */
+function byLava(e: Entity): boolean {
+  if (typeof bot.blockAt !== "function") return false;
+  const at = e.position.floored();
+  for (let dx = -1; dx <= 1; dx++)
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dz = -1; dz <= 1; dz++) if (bot.blockAt(at.offset(dx, dy, dz))?.name === "lava") return true;
+  return false;
+}
+
 type Cell = { x: number; y: number; z: number };
 const FACES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
 
@@ -191,7 +205,7 @@ function looseItems(radius: number, skip: Map<number, number>, onlyVisible: bool
   const world = bot.world as unknown as SightWorld;
   return Object.values(bot.entities)
     .filter((e) => isDroppedItem(e) && !tossedByMe.has(e) && !leave(e) && !tooFarDown(e) && (skip.get(e.id) ?? 0) < MAX_TRIES_PER_ITEM)
-    .filter((e) => (unreachableUntil.get(e) ?? 0) < Date.now() && hasRoomFor(e) && !onLeaves(e) && !tooMany(e))
+    .filter((e) => (unreachableUntil.get(e) ?? 0) < Date.now() && hasRoomFor(e) && !onLeaves(e) && !tooMany(e) && !byLava(e))
     .map((e) => ({ e, d: e.position.distanceTo(bot.entity.position) }))
     .filter(({ e, d }) => d <= radius && (!onlyVisible || d <= 3 || canSeePoint(world, eyes, e.position.offset(0, 0.25, 0), radius)))
     .sort((a, b) => a.d - b.d)
@@ -385,7 +399,7 @@ type Which = (name: string) => boolean;
 /** What's lying within `radius` of `at` that's worth going back for, the most valuable first. */
 function valuablesLying(at: Vec3, radius: number, which: Which): Entity[] {
   return Object.values(bot.entities)
-    .filter((e) => isDroppedItem(e) && !tossedByMe.has(e) && e.position.distanceTo(at) <= radius && worthOf(e) > 0 && which(dropped(e)!.name))
+    .filter((e) => isDroppedItem(e) && !tossedByMe.has(e) && e.position.distanceTo(at) <= radius && worthOf(e) > 0 && which(dropped(e)!.name) && !byLava(e))
     .sort((a, b) => worthOf(b) - worthOf(a) || a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position));
 }
 
