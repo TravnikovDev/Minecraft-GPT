@@ -33,12 +33,16 @@ export async function huntMobsFor(mob: string, item: string, want: number, minut
   const { attackEntity } = await import("../actions/combat");
   const { pickupNearbyItems } = await import("../actions/pickup");
   const { exploreFor } = await import("./explore");
+  const { downOrWet } = await import("../actions/edges");
   const carried = (): number => bot.inventory.items().filter((i) => i.name === item).reduce((n, i) => n + i.count, 0);
   const skipped = new Set<number>();
   const until = Date.now() + minutes * 60_000;
   const next = () => {
     const here = bot.entity.position;
-    return nextQuarry(Object.values(bot.entities).map((e) => ({ id: e.id, name: e.name, distance: e.position.distanceTo(here), entity: e })), mob, skipped);
+    // (never one down in a cave, far below it or in water: after a spider
+    // in a cave under it, its walk dug its way down to it at night, and
+    // zombies there knocked it into lava)
+    return nextQuarry(Object.values(bot.entities).filter((e) => e.name !== mob || !downOrWet(e)).map((e) => ({ id: e.id, name: e.name, distance: e.position.distanceTo(here), entity: e })), mob, skipped);
   };
   while (carried() < want && Date.now() < until && !isCommandCancelled()) {
     const quarry = next();
