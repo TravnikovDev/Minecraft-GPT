@@ -523,7 +523,16 @@ const FURNACES_FORGET_MS = 30 * 60_000;
  */
 export const sameGameDay = (day: number, time: number, dayNow: number, timeNow: number): boolean => dayNow === day && timeNow >= time;
 
-function turnTask(c: Chore, goOn: () => boolean, day = gameDay(), time = bot.time?.timeOfDay ?? 0, rested = getMemory().restedDay): TaskSpec {
+// Times it has woken from its bed (the game's own word, at once: the day's
+// count and the note of its rest day both caught up only after the turn cut
+// off by the night was back in line, and fishing went on into the next day)
+let wakes = 0;
+/** It woke from its bed (index: the bot's "wake" event). */
+export const noteWake = (): void => {
+  wakes++;
+};
+
+function turnTask(c: Chore, goOn: () => boolean, day = gameDay(), time = bot.time?.timeOfDay ?? 0, woke = wakes): TaskSpec {
   return {
     name: `${CHORE_PREFIX}${c.title}`,
     bucket: Bucket.Self,
@@ -534,7 +543,7 @@ function turnTask(c: Chore, goOn: () => boolean, day = gameDay(), time = bot.tim
     // string, was cut off each night and went on each morning, all day long)
     // (and no night slept since: woken, the turn was back before the clock
     // or the day's count had moved on)
-    resume: () => (sameGameDay(day, time, gameDay(), bot.time?.timeOfDay ?? time) && getMemory().restedDay === rested && goOn() && workingTime() && (c.daily || (getMemory().choreWaits?.[c.id]?.waited ?? 0) >= RAISE_AFTER) ? turnTask(c, goOn, day, time, rested) : null),
+    resume: () => (sameGameDay(day, time, gameDay(), bot.time?.timeOfDay ?? time) && wakes === woke && goOn() && workingTime() && (c.daily || (getMemory().choreWaits?.[c.id]?.waited ?? 0) >= RAISE_AFTER) ? turnTask(c, goOn, day, time, woke) : null),
   };
 }
 

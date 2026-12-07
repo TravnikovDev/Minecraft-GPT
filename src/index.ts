@@ -272,6 +272,8 @@ onBotCreated((currentBot) => {
   listen(currentBot, "chat", (username: string, message: string) => handleChat(username, message, "chat"));
   listen(currentBot, "whisper", (username: string, message: string) => handleChat(username, message, "whisper"));
   // "You have no home bed": the bot's bed was broken; forget it
+  // Woken from its bed: a chore's turn cut off by the night isn't taken up again (skills/choreTurns)
+  listen(currentBot, "wake", () => void import("./skills/choreTurns").then((m) => m.noteWake()));
   listen(currentBot, "message", (msg: { translate?: string }) => {
     if (msg.translate === "block.minecraft.spawn.not_valid") {
       console.log("The server says the bot's bed is gone; forgetting it.");
