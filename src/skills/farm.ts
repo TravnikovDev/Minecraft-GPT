@@ -304,8 +304,11 @@ export function torchSpots(middle: P3, half = FARM_HALF): P3[] {
 /** A cell as the levelling sees it (null: not loaded). */
 export type LevelCell = { name: string; solid: boolean } | null;
 // Ground that's tilled or tills (farmland already tilled stays as it is:
-// game test, the levelling broke its fresh farmland and put dirt back)
-const DIRT = /^(grass_block|dirt|farmland|dirt_path|coarse_dirt|rooted_dirt)$/;
+// game test, the levelling broke its fresh farmland and put dirt back).
+// Not a dirt path, coarse or rooted dirt: a hoe doesn't make farmland of
+// them, and a village's path under a field left its cells bare for good;
+// they're swapped for dirt like stone or sand
+const DIRT = /^(grass_block|dirt|farmland)$/;
 // Its own things on the field: never "bumps" to dig out (the fence round it
 // and its gate, the torches on the posts)
 const ON_FIELD = /(_fence|_fence_gate|torch|_sign)$/;

@@ -200,8 +200,17 @@ async function pathToDirt(at: Vec3): Promise<Block | null> {
     const walked = await overGround(() => goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 3)));
     if (!walked.ok) return null;
   }
+  // Off that cell first, and off it again once the drop's picked up: dirt
+  // isn't put where it stands (it stood on the path it dug out and fell in)
+  const offIt = async (): Promise<void> => {
+    const me = bot.entity.position;
+    if (Math.abs(me.x - (at.x + 0.5)) < 0.9 && Math.abs(me.z - (at.z + 0.5)) < 0.9 && me.y < at.y + 2.5)
+      await overGround(() => goTo(new pf.goals.GoalInvert(new pf.goals.GoalNear(at.x, at.y + 1, at.z, 1))));
+  };
+  await offIt();
   if (!(await breakBlock(at)).ok) return null;
   await pickupNearbyItems(bot, 3);
+  await offIt();
   if (!bot.inventory.items().some((i) => i.name === "dirt")) {
     console.log(`No dirt to put back where the path was at ${at}.`);
     return null;
