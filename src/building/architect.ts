@@ -17,6 +17,7 @@ import { overBudget, buildingPaced, recordCall } from "../planner/cost";
 import { ArchitectSchema, FurnishingSchema, MIN_HEIGHT, MIN_SIDE, type Design, type Furnishing } from "./design";
 import type { Supplies } from "./materials";
 import { inOne as drawnInOne, RING, type Kind } from "./kinds";
+import { roofsText, tonesText } from "./tones";
 
 const MODEL = "gpt-6.2-sol";
 // A big house thought over takes minutes
@@ -40,6 +41,8 @@ export type Brief = {
   before: string[];
   /** The kind of building it is (building/kinds). */
   kind?: Kind;
+  /** The kinds the architect chooses between, the bot's own first choice first, each with why it would suit now. */
+  options?: Array<{ kind: Kind; why: string }>;
 };
 
 const DRAWN = `- Never put a space in a row: '.' is empty, and a space moves all that comes after it.
@@ -76,7 +79,7 @@ const PALETTE = `THREE MATERIALS, ONE JOB EACH. Before you draw, choose and name
 - its roof: what its roof, or the bands round its levels, are made of: never the fill's material, and of another colour than the fill and than the structure (dark over pale, cool over warm, or the other way). It stands out against the land too: where snow or pale sand lies round it, a dark or a coloured roof, never a pale one;
 - one accent, used a few times only.
 The three are three tones one can tell apart from far off: a dark one, a pale one and one between them or of a colour. Two forms of one wood or of one stone (a log and its planks, a stone and its bricks or tiles) are one tone, and fill one job only. The grey stones are one tone between them (stone, cobblestone, andesite, tuff, gravel and all their forms): at most one of the three is a grey stone; the others are a wood, a pale block, a dark one or a coloured one.
-Take them from what's in stock first, as the place has them: its wood, a pale stone or a dark one, the strongest colour for the roof. Count the roof before you choose its material: all of it must come out of the stock (stairs take 6 blocks for 4), or the bot builds it of something else. A metal's blocks take 9 ingots each, about 14 ingots for every stair of a roof: copper roofs only a small building, a dormer or a tower's cap, never a big roof without thousands of ingots. Use each for its job everywhere, and nothing else in bulk.`;
+Take them from what's in stock first, as the place has them. The request sorts the stock by tone and says which of it could pay for a roof: take the three from three different tones, the strongest for the roof. Count the roof before you choose its material: all of it must come out of the stock (stairs take 6 blocks for 4), or the bot builds it of something else. A metal's blocks take 9 ingots each, about 14 ingots for every stair of a roof: copper roofs only a small building, a dormer or a tower's cap, never a big roof without thousands of ingots. Use each for its job everywhere, and nothing else in bulk.`;
 
 const FLUSH = `NOTHING IS FLUSH:
 - The roof is wider than the walls: its lowest row lies 1 cell outside them along the eaves, and it runs 1 cell past the wall at each gable end too, in the ring, and no further. A flat roof is one layer of slabs that does the same.
@@ -90,7 +93,7 @@ const PARTS = `NEVER ONE BOX. It's put together of two or three parts of differe
 
 export const ARCHITECT = `You're a master Minecraft builder. Design one building of the kind you're asked for, for the job it's asked for. A bot crafts its blocks and places them just as you draw them. Nobody corrects your drawing, so take care with it. Someone else furnishes it afterwards: leave its rooms empty, and good to furnish. Answer by calling submitHouse once.
 
-ITS KIND AND SIZE come first: the request says what it is, what it's for, how big and how many floors. Build it at that size: a small building stays small, only the biggest kinds use all the room. Make it look like such a building people built there by hand.
+ITS KIND AND SIZE come first: the request says what it is, what it's for, how big and how many floors; where it offers several kinds, you choose one and name it in \`type\`. Build it at that size: a small building stays small, only the biggest kinds use all the room. Make it look like such a building people built there by hand.
 
 ${PLOT}
 
@@ -265,9 +268,11 @@ export function briefText(b: Brief): string {
   return inOne([
     versionText(b.version),
     `The place. ${b.biomes}`,
-    b.kind ? kindText(b.kind, b.size, journeyStep(b.before.length)) : `Room for it, its garden and anything that sticks out included: up to ${b.size.side} by ${b.size.side}, and up to ${b.size.height} layers high (no less than ${MIN_SIDE} by ${MIN_SIDE} and ${MIN_HEIGHT} high). It needn't be square. ${grownTo(b.before.length)}`,
+    b.kind ? kindText(b.kind, b.size, journeyStep(b.before.length), b.options) : `Room for it, its garden and anything that sticks out included: up to ${b.size.side} by ${b.size.side}, and up to ${b.size.height} layers high (no less than ${MIN_SIDE} by ${MIN_SIDE} and ${MIN_HEIGHT} high). It needn't be square. ${grownTo(b.before.length)}`,
     b.kind && drawnInOne(b.kind) ? `What goes in it: ${b.kind.inside}` : "",
     ...suppliesText(b),
+    tonesText(b.supplies.stock),
+    roofsText(b.supplies.stock, Math.max(MIN_SIDE, Math.min(b.kind?.side[1] ?? b.size.side, b.size.side - 2 * RING))),
     `Full blocks that can be built with, where there's what they're made of: ${b.blocks}.`,
     b.kind && drawnInOne(b.kind) ? woolText(b.kind) : "",
     b.before.length > 0 ? `It has built before: ${b.before.join("; ")}. This one looks like none of them.` : "",
@@ -281,7 +286,7 @@ export function briefText(b: Brief): string {
 const leastWall = (walls: string): number => Math.max(...walls.split(" by ").map((part) => Number(/\d+/.exec(part)?.[0] ?? 0)));
 const leastHigh = (levels: string): number => Number(/(\d+)(?: to \d+)? high/.exec(levels)?.[1] ?? 0);
 
-export function kindText(kind: Kind, size: { side: number; height: number }, step = ""): string {
+export function kindText(kind: Kind, size: { side: number; height: number }, step = "", options: Array<{ kind: Kind; why: string }> = []): string {
   const range = ([a, b]: [number, number]): string => (a === b ? `${a}` : `${a} to ${b}`);
   // (its walls: what its plot leaves inside the ring)
   const inner = Math.max(MIN_SIDE, size.side - 2 * RING);
@@ -291,6 +296,15 @@ export function kindText(kind: Kind, size: { side: number; height: number }, ste
   if (fitting.length > 1) {
     const types = fitting.map((t) => `- ${t.name} (its walls ${t.walls}; ${t.levels}; fits ${t.fits}): ${t.look}.`).join("\n");
     return `What to build: a ${kind.name}. ${kind.job} ${step} Choose its type from these, and say which in \`type\`:\n${types}\nIts plot, and the most the drawing can be: ${size.side} by ${size.side} and ${size.height} layers high, its walls in the middle and the ring of ${RING} cells round them on every side; it uses what its type needs, not all the room there is. Its rooms: ${kind.rooms.join("; ")}.`;
+  }
+  // A bigger building: the bot's own first choice and what else would suit, for the architect to choose between
+  if (options.length > 1) {
+    const one = ({ kind: k, why }: { kind: Kind; why: string }): string => {
+      const walls: [number, number] = [Math.min(k.side[0], inner), Math.min(k.side[1], inner)];
+      const tall: [number, number] = [Math.min(k.height[0], size.height), Math.min(k.height[1], size.height)];
+      return `- ${k.name} (${why}). ${k.job} What it looks like: ${k.look} Its walls ${range(walls)} blocks a side, ${range(k.floors)} floor${k.floors[1] > 1 ? "s" : ""}, ${range(tall)} layers high, roof included. Its rooms: ${k.rooms.join("; ")}.`;
+    };
+    return `What to build: you choose between these kinds, the one that serves the bot best at this step of its journey (what it has built, what it has in stock, what it's doing lately). ${step} Say which in \`type\`, by its name, and build that one at its own size; it needn't be square, and it uses what it needs, not all the room there is.\n${options.map(one).join("\n")}\nIts plot, and the most the drawing can be: ${size.side} by ${size.side} and ${size.height} layers high, its walls in the middle and the ring of ${RING} cells round them on every side.`;
   }
   return `What to build: a ${kind.name}. ${kind.job} What it looks like: ${kind.look} Its own size (its walls): ${range(side)} blocks a side, ${range(kind.floors)} floor${kind.floors[1] > 1 ? "s" : ""}, ${range(high)} layers high, roof included; it needn't be square, and it uses what it needs, not all the room there is. Its plot, and the most the drawing can be: ${size.side} by ${size.side}, its walls in the middle and the ring of ${RING} cells round them on every side. Its rooms: ${kind.rooms.join("; ")}.`;
 }

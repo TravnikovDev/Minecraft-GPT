@@ -32,7 +32,7 @@ import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, mayDesign, type Brief, type FurnishingBrief } from "./architect";
-import { hasBeds, inOne, kindById, kindOfOld, nextKind, plotFor, withoutBeds, type Kind, type Needs } from "./kinds";
+import { hasBeds, inOne, kindById, kindOfOld, KINDS_OFFERED, nextKind, nextKinds, plotFor, whyNow, withoutBeds, type Kind, type Needs } from "./kinds";
 import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, takeOut, toLevel, toMend, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, takenApart, turnDesign, turnsToward, type Design, type Furnishing, type House } from "./design";
 import { billFor, billItem, countPieces, suppliesAfter, type RecipeOf } from "./materials";
@@ -440,22 +440,26 @@ async function pickPlace(): Promise<void> {
   await updateMemory({ houseDays: { ...getMemory().houseDays, asked: gameDay() } });
   // What it builds next, its size by its kind, and near what it serves
   const home0 = await homeCentre();
-  const kind = nextKind(kindsBuilt(), home0 ? biomesRound(home0) : "", needsNow());
+  // (its own first choice, which says where it goes; with a bigger building the architect chooses between that and what else would suit)
+  const ranked = nextKinds(kindsBuilt(), home0 ? biomesRound(home0) : "", needsNow());
+  const kind = ranked[0]!;
+  const offered = inOne(kind) ? [kind] : ranked.filter((k) => !inOne(k)).slice(0, KINDS_OFFERED);
   const centre = (await centreFor(kind)) ?? home0;
   const ground = centre && liveGround(centre);
   // (on the biggest plot its kind takes that there's room for: the architect chooses what goes on it)
   // (a plot is its own walls and the ring round them, kinds' RING: no bigger than a drawing can be)
   const plot = (n: number): number => Math.min(MAX_SIDE, plotFor(n));
   const least = plot(Math.max(MIN_SIDE, kind.side[0]));
-  const most = plot(kind.side[1]);
+  const most = plot(Math.max(...offered.map((k) => k.side[1])));
+  const high = Math.max(...offered.map((k) => k.height[1]));
   const side = centre && ground ? biggestPlot(least, most, centre, SITE_RANGE, ground) : 0;
   const site = centre && ground && side > 0 ? bestSite(side, side, centre, SITE_RANGE, ground) : null;
   if (!site) {
     report(`My chests are full enough to build a ${kind.name}, but I found no ground for one near where it goes.`);
     return;
   }
-  await updateMemory({ housePlace: { site, side, height: kind.height[1], kind: kind.id } });
-  console.log(`Building: a place for a ${kind.name} up to ${side} by ${side} and ${kind.height[1]} high at ${atSite(site)}. ${biomesRound(middleOf({ site, side, height: kind.height[1] }))}`);
+  await updateMemory({ housePlace: { site, side, height: high, kind: kind.id, ...(offered.length > 1 ? { options: offered.map((k) => k.id) } : {}) } });
+  console.log(`Building: a place for a ${offered.map((k) => k.name).join(" or a ")} up to ${side} by ${side} and ${high} high at ${atSite(site)}. ${biomesRound(middleOf({ site, side, height: high }))}`);
   report(`Next I'm building a ${kind.name}: ${kind.job.toLowerCase()} I found a place for it at ${site.x}, ${site.y}, ${site.z}. First I'm collecting some of what there is round there.`);
 }
 
@@ -555,7 +559,8 @@ async function askForOne(place: HousePlace): Promise<void> {
   const before = getPlaces("house").map((p) => `${p.name ?? "a house"}: ${String(p.details?.["description"] ?? "")}`);
   const { wood } = about;
   const kind = kindById(place.kind) ?? nextKind(kindsBuilt(), about.brief.biomes, needsNow());
-  const brief: Brief = { ...about.brief, size: { side: place.side, height: place.height }, before, kind };
+  const options = (place.options ?? []).map(kindById).filter((k): k is Kind => k !== undefined).map((k) => ({ kind: k, why: whyNow(k, kindsBuilt(), about.brief.biomes, needsNow()) }));
+  const brief: Brief = { ...about.brief, size: { side: place.side, height: place.height }, before, kind, ...(options.length > 1 ? { options } : {}) };
   console.log(`Building: a house up to ${place.side} by ${place.side} and ${place.height} high. ${brief.biomes} Finds ${JSON.stringify([...brief.supplies.finds])}.`);
   report("I'm having a house designed for its place, out of what I've got and what there is round there.");
   asking = true;
@@ -618,6 +623,14 @@ async function furnishWith(design: Design, answer: Furnishing): Promise<void> {
 /** A design kept (it's paid for: a restart doesn't lose it), and begun. */
 async function designed(drawn: Design | null, wood: string, brief: FurnishingBrief): Promise<void> {
   if (!drawn) return report("I didn't get a design for my building. I'll ask again tomorrow.");
+  // Where it chose between kinds: the one it named is what's built (by its name; its own first choice with none it knows)
+  const placed = getMemory().housePlace;
+  const named = (placed?.options ?? []).map(kindById).find((k) => k !== undefined && k.name.toLowerCase() === (drawn.type ?? "").trim().toLowerCase());
+  if (placed && named && named.id !== placed.kind) {
+    console.log(`Building: the architect chose a ${named.name} (my own first choice was a ${kindById(placed.kind)?.name ?? "?"}).`);
+    await updateMemory({ housePlace: { ...placed, kind: named.id } });
+    brief = { ...brief, kind: named };
+  }
   const kind = getMemory().housePlace?.kind;
   const turned = await facingWhatItServes(drawn);
   // A small one comes whole: what's in it is taken out onto a plan of its own,

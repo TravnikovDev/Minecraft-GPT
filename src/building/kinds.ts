@@ -24,7 +24,7 @@ export type Kind = {
   rooms: string[];
   /** What it's for, in a sentence for the architect. */
   job: string;
-  /** What such a building looks like, as people built them: told to the architect first, before the biome's materials. */
+  /** What such a building looks like: its shape and what shows its job, never what it's made of (that comes from its stock, by tone). Told to the architect first. */
   look: string;
   /** What goes in it: its furniture and what shows its job, told to whoever furnishes it. */
   inside: string;
@@ -129,7 +129,7 @@ export const KINDS: Kind[] = [
     id: "farmhouse", name: "farmhouse", group: "home", side: [9, 11], floors: [2, 2], height: [9, 12], near: "fields", suits: /plains|meadow|sunflower|forest/,
     rooms: ["kitchen", "main room", "pantry", "bedrooms upstairs"],
     job: "A home by its fields, of two floors.",
-    look: "A two-storey farmhouse: a stone ground floor, a timber upper floor that juts out a little over it, a big gable roof with a dormer or two, a chimney, and a porch facing its fields.",
+    look: "A two-storey farmhouse: an upper floor that juts out a little over the ground floor, a big gable roof with a dormer or two, a chimney, and a porch facing its fields.",
     inside: "A big kitchen table with seats, furnaces and a smoker by the hearth, a pantry of barrels, hay bales by the back door, beds upstairs (a double bed in the main bedroom), rugs and paintings.",
   },
   {
@@ -144,49 +144,49 @@ export const KINDS: Kind[] = [
     id: "smelting_house", name: "smelting house", group: "work", side: [8, 11], floors: [1, 2], height: [6, 10], near: "shelter",
     rooms: ["furnace room with a row of 4 to 6 furnaces", "store for fuel and ore", "a room above"],
     job: "Where it smelts: a row of furnaces with chests for fuel, ore and what comes out.",
-    look: "A smelting house: a stone-built hall with a wide chimney over its furnaces, a big open doorway to carry ore in, a lean-to fuel shed on one side, few windows, and a heavy roof of stone stairs.",
+    look: "A smelting house: a hall with a wide chimney over its furnaces, a big open doorway to carry ore in, a lean-to fuel shed on one side, few windows, and a heavy roof.",
     inside: "A row of 4 to 6 furnaces and blast furnaces with chests beside them for fuel, ore and ingots, barrels of coal, and a crafting table.",
   },
   {
     id: "smithy", name: "smithy", group: "work", side: [7, 10], floors: [1, 1], height: [6, 9], near: "shelter",
     rooms: ["the forge: a blast furnace, an anvil, a smithing table and a grindstone", "a store for ingots and gear at the back"],
     job: "Where it mends and upgrades its tools, weapons and armour: anvil, smithing table, grindstone, blast furnace.",
-    look: "A smithy: an open-fronted forge under a heavy roof on stone pillars, a big stone chimney over its blast furnace, an anvil and a water trough (a cauldron) by the forge, and a walled store at the back.",
+    look: "A smithy: an open-fronted forge under a heavy roof on stout pillars, a big chimney over its blast furnace, an anvil and a water trough (a cauldron) by the forge, and a walled store at the back.",
     inside: "An anvil, a smithing table, a blast furnace, a cauldron of water by the forge, armour stands, and chests for ingots and tools.",
   },
   {
     id: "workshop", name: "workshop", group: "work", side: [8, 11], floors: [1, 2], height: [6, 10], near: "shelter",
     rooms: ["workshop with crafting tables, a stonecutter, a loom and a cartography table", "a store for wood, stone and wool", "a room above"],
     job: "Where it crafts: crafting tables, a stonecutter, a loom, a cartography table.",
-    look: "A workshop: a stone ground floor with wide doors, timber above, a gable roof, a workbench under an awning outside, and stacks of wood and stone by its walls.",
+    look: "A workshop: a ground floor with wide doors, another floor above it, a gable roof, a workbench under an awning outside, and stacks of wood and stone by its walls.",
     inside: "Crafting tables, a stonecutter, a loom, a cartography table and a fletching table, each with room round it, and chests and barrels of wood, stone and wool.",
   },
   {
     id: "farm_building", name: "field shed", group: "work", side: [6, 9], floors: [1, 2], height: [5, 7], near: "fields", suits: /plains|meadow|sunflower|savanna|desert|forest/,
     rooms: ["a closed crop and seed store", "an open-sided work bay under the roof, with composters and hay"],
     job: "By its fields: where its harvest and seeds are kept, and where it works in the shade.",
-    look: "A small field shed, as farmers build them: one roof on posts of logs over a closed store at one end and an open work bay at the other, a low pitched roof with wide eaves for shade, walls of whatever the land gives (planks, or sandstone and terracotta in dry country).",
+    look: "A small field shed, as farmers build them: one roof on posts over a closed store at one end and an open work bay at the other, a low pitched roof with wide eaves for shade, walls of whatever the land gives.",
     inside: "Hay bales stacked in its work bay (and up to the roof in a corner), composters, barrels and chests for crops and seeds, a smoker for food, a crafting table, a cauldron of water and flower pots: a place to work the harvest, nothing for sleeping.",
   },
   {
     id: "fishing_house", name: "fishing house", group: "work", side: [7, 10], floors: [1, 2], height: [6, 9], near: "home", suits: /river|ocean|beach|swamp|mangrove/,
     rooms: ["a tackle room with barrels for rods and the catch", "a smoker kitchen for the fish", "a bunk room", "a porch or jetty on posts"],
     job: "Where it keeps its fishing rods, boats and catch, and smokes the fish.",
-    look: "A fishing house: a timber hut on a stone footing with a porch or jetty on log posts, barrels and crates stacked by its door, a smoker's chimney, a low roof with wide eaves, and lanterns on posts.",
+    look: "A fishing house: a hut on a low footing with a porch or jetty on posts, barrels and crates stacked by its door, a smoker's chimney, a low roof with wide eaves, and lights on posts.",
     inside: "Barrels for the catch, a smoker, chests for rods and boats' gear, a crafting table, a cauldron of water, and lanterns along its porch or jetty.",
   },
   {
     id: "potion_house", name: "potion house", group: "work", side: [7, 10], floors: [1, 2], height: [7, 11], near: "home",
     rooms: ["brewing room with brewing stands and a cauldron of water", "ingredient store with shelves of barrels and chests", "a little garden of flowers and nether wart (on soul sand) by its door", "a back room"],
     job: "Where it brews potions: brewing stands, a cauldron, its ingredients, and a little garden for what goes into them.",
-    look: "A potion house: a narrow, tall-roofed little house of dark wood and mossy stone, a steep pointed roof with a crooked chimney, small windows of coloured glass, leaves and vines hanging under its eaves, and a herb garden by its door.",
+    look: "A potion house: a narrow, tall-roofed little house, a steep pointed roof with a crooked chimney, small windows (of coloured glass where there is any), leaves hanging under its eaves, and a herb garden by its door.",
     inside: "A brewing stand on a counter (where it has what it takes), a cauldron of water, shelves of barrels and chests for ingredients, bookshelves, a lectern, and potted flowers and herbs.",
   },
   {
     id: "storehouse", name: "storehouse", group: "work", side: [9, 13], floors: [1, 2], height: [8, 12], near: "home",
     rooms: ["big storeroom with rows of double chests and barrels", "a second storeroom upstairs", "small office"],
     job: "Where its everyday goods are kept: wood, stone, food.",
-    look: "A storehouse: a long sturdy hall, stone below and timber above, a big gable roof, wide double doors in its gable end, small high windows, and a loading door high in the gable.",
+    look: "A storehouse: a long sturdy hall on two levels, a big gable roof, wide double doors in its gable end, small high windows, and a loading door high in the gable.",
     inside: "Rows of double chests and barrels along every wall and down the middle, hay bales and wood stacked by its doors, a crafting table, and ladders up to its loft.",
   },
   {
@@ -198,14 +198,14 @@ export const KINDS: Kind[] = [
       "a study upstairs",
     ],
     job: "Where it enchants its gear (an enchanting table with all 15 bookshelves) and keeps its books.",
-    look: "A library: a tall stone hall with buttresses, tall narrow arched windows, a steep roof of dark stone stairs, and a round or eight-sided tower over its enchanting room; inside, a gallery of bookshelves round its two-storey hall. The most detailed building after the castle.",
+    look: "A library: a tall hall with buttresses, tall narrow arched windows, a steep roof, and a round or eight-sided tower over its enchanting room; inside, a gallery of bookshelves round its two-storey hall. The most detailed building after the castle.",
     inside: "In the enchanting room, the enchanting table among its 15 bookshelves as the room says; elsewhere walls of bookshelves, lecterns, tables with seats, a cartography table, rugs and hanging lanterns.",
   },
   {
     id: "watchtower", name: "watchtower", group: "work", side: [5, 7], floors: [3, 5], height: [12, 18], near: "home", suits: /hill|mountain|peak|slope|plateau|windswept/,
     rooms: ["guard room", "a room to rest in", "storeroom", "a lookout on top"],
     job: "A tall tower to look out over its settlement, lit all round.",
-    look: "A watchtower: a narrow tall tower of stone, a little wider at its foot, a ladder or a stair winding up inside, narrow windows, and a roofed lookout on top with a railing and lanterns all round.",
+    look: "A watchtower: a narrow tall tower, a little wider at its foot, a ladder or a stair winding up inside, narrow windows, and a roofed lookout on top with a railing and lanterns all round.",
     inside: "Ladders or a stair up through it, a guard room with an armour stand and a chest of arrows and food, seats to rest on, and lanterns all round its lookout.",
   },
   // --- Its treasury ---
@@ -213,7 +213,7 @@ export const KINDS: Kind[] = [
     id: "castle", name: "castle", group: "treasury", side: [10, 12], floors: [2, 4], height: [12, 18], near: "home", suits: /meadow|plains|hill|mountain|forest/,
     rooms: ["in the tower, at its foot, the treasury: double chests round its walls", "above it the armoury, with armour stands", "a lookout at the tower's top", "in the hall, a great hall with a long table and a hearth", "a store in the hall's loft"],
     job: "Its treasury: where its most valuable things are kept (diamonds, gold, enchanted gear, ender pearls, blaze rods).",
-    look: "A small castle, made of a tower and a hall: one tall round tower, and a lower hall joined to it at a corner, with the door in the angle between them or in the hall's gable. The tower is what makes it a castle: about 7 across and at least twice as high as the hall's walls, its corners set in a cell so that it reads as round, a post or a strip of another stone up each inner corner, a band of a darker material or a ledge with leaves on it between its storeys, a framed window on each storey, and a crown that stands out past its walls: a pointed roof in tiers with wide eaves, or a top that flares out a cell on upside-down stairs and ends in battlements, with a flag of wool on a pole where there's wool. The hall is a framed house beside it: a footing in the tower's stone, posts, walls of planks or a pale block, and a gable roof. Never a square keep and never walls round a courtyard. The only building with battlements.",
+    look: "A small castle, made of a tower and a hall: one tall round tower, and a lower hall joined to it at a corner, with the door in the angle between them or in the hall's gable. The tower is what makes it a castle: about 7 across and at least twice as high as the hall's walls, its corners set in a cell so that it reads as round, a post or a strip of another material up each inner corner, a band of a darker material or a ledge with leaves on it between its storeys, a framed window on each storey, and a crown that stands out past its walls: a pointed roof in tiers with wide eaves, or a top that flares out a cell on upside-down stairs and ends in battlements, with a flag of wool on a pole where there's wool. The hall is a framed house beside it: a footing in the tower's material, posts, lighter walls between them, and a gable roof. Never a square keep and never walls round a courtyard. The only building with battlements.",
     inside: "In the tower: the treasury's double chests and barrels round its lowest room, armour stands on the level above, a ladder up one wall, a lantern hung on every level. In the hall: a long table with seats, a hearth with furnaces and a smoker, chests in its loft, rugs and paintings.",
   },
 ];
@@ -272,16 +272,33 @@ function wanted(kind: Kind, needs: Needs): number {
  * those, the ones it hasn't built yet first, then what it lacks most, then
  * what suits the place. Pure.
  */
-export function nextKind(built: string[], biomes: string, needs: Needs): Kind {
+export function nextKinds(built: string[], biomes: string, needs: Needs): Kind[] {
   const stage = built.length;
-  // (the first is always the small cottage of one floor, and only the first)
-  if (stage === 0) return KINDS.find((k) => k.id === FIRST_HOME)!;
+  // (the first is always a small home, and only the first)
+  if (stage === 0) return [KINDS.find((k) => k.id === FIRST_HOME)!];
   const allowed = KINDS.filter((k) => k.id !== FIRST_HOME)
     .filter((k) => (stage === 1 ? k.group !== "treasury" : true))
     .filter((k) => k.id !== built.at(-1) && !(k.group === "treasury" && built.includes(k.id)));
   const pool = allowed.length > 0 ? allowed : KINDS.filter((k) => k.group === "home");
   const score = (k: Kind): number => (built.includes(k.id) ? 0 : 100) + 10 * wanted(k, needs) + (k.suits?.test(biomes.toLowerCase()) ? 5 : 0);
-  return [...pool].sort((a, b) => score(b) - score(a) || KINDS.indexOf(a) - KINDS.indexOf(b))[0]!;
+  return [...pool].sort((a, b) => score(b) - score(a) || KINDS.indexOf(a) - KINDS.indexOf(b));
+}
+
+/** The kind of its next building: the first of `nextKinds`. Pure. */
+export const nextKind = (built: string[], biomes: string, needs: Needs): Kind => nextKinds(built, biomes, needs)[0]!;
+
+// How many kinds the architect is given to choose from, for a building that isn't a small home
+export const KINDS_OFFERED = 3;
+
+/** Why a kind would suit now, in words for the architect who chooses between kinds. Pure. */
+export function whyNow(kind: Kind, built: string[], biomes: string, needs: Needs): string {
+  const why: string[] = [];
+  if (!built.includes(kind.id)) why.push("it has none yet");
+  if (kind.id === "storehouse" && needs.full >= 0.6) why.push(`its chests are ${Math.round(needs.full * 100)}% full`);
+  if (kind.id === "smelting_house" && needs.furnaces >= 2) why.push(`it runs ${needs.furnaces} furnaces`);
+  if ((kind.id === "farm_building" || kind.id === "farmhouse") && needs.fields >= 1) why.push(`it has ${needs.fields} field${needs.fields === 1 ? "" : "s"}`);
+  if (kind.suits?.test(biomes.toLowerCase())) why.push("it suits the land here");
+  return why.join(", ") || "it has one already";
 }
 
 /** The kind a house built before kinds were kept was, guessed from its description. Pure. */
