@@ -17,6 +17,8 @@ import { MILESTONES, nextMilestone, reachedAt } from "./milestones";
 const WALK_OVER = 64;
 // How near it keeps while it follows them
 const FOLLOW_AT = 3;
+// Seconds it waits to know where they are, just after joining
+const SEE_THEM_S = 5;
 
 /**
  * One sentence on where it is on its way through the game, and what's next:
@@ -52,6 +54,8 @@ export function welcome(owner: string, ms: number): void {
     maxMs: ms + 60_000,
     run: async () => {
       const until = Date.now() + ms;
+      // (just joined, where they are isn't sent yet: a few seconds for it)
+      for (let k = 0; k < SEE_THEM_S && !bot.players[owner]?.entity && !isCommandCancelled(); k++) await new Promise((r) => setTimeout(r, 1_000));
       const them = bot.players[owner]?.entity;
       if (!them || them.position.distanceTo(bot.entity.position) > WALK_OVER) {
         reply("Do you need any help from me?");
