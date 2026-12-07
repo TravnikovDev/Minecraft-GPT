@@ -13,7 +13,7 @@ import { inOwnPassage, isProtected } from "../core/movements";
 import { overGround } from "../core/overGround";
 import { breakBlock, goTo, knownBlock } from "../core/primitives";
 import { wasStopped } from "../core/result";
-import { hangingPiece, isOwnScaffold, ownScaffolds, strands } from "../core/scaffold";
+import { besideADoor, hangingPiece, isOwnScaffold, ownScaffolds, strands } from "../core/scaffold";
 import { openSky } from "../core/underRock";
 import { currentDimension } from "../actions/perception";
 import { pickupNearbyItems } from "../actions/pickup";
@@ -104,7 +104,8 @@ export async function tidyScaffolds(goOn: () => boolean = () => !isCommandCancel
   let failed = 0;
   for (let left = scaffoldsHome() ?? []; left.length > 0 && failed < MOST_FAILED && goOn(); left = scaffoldsHome() ?? []) {
     const me = bot.entity.position;
-    const far = (s: P3): number => Math.hypot(s.x - me.x, s.z - me.z) - s.y / 100;
+    // (what stands in a doorway first: it shuts a way)
+    const far = (s: P3): number => Math.hypot(s.x - me.x, s.z - me.z) - s.y / 100 - (besideADoor(s) ? 1000 : 0);
     // (never one more of it stands on: that would hang in the air)
     const free = left.filter((c) => !strands(c));
     if (free.length === 0) break;

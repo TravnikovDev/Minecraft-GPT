@@ -222,7 +222,10 @@ export async function goToBed(args: any = {}): Promise<Block | null> {
 
 /** Goes to this bed and sleeps in it (by day: makes it its spawn point), and remembers it as its own. */
 export async function sleepAt(bed: Block): Promise<void> {
-  if (!(await goToPosition(bed.position.x, bed.position.y, bed.position.z, 2))) {
+  // (its own scaffolding in a doorway on the way: down first, then once more)
+  const there = async (): Promise<boolean> => goToPosition(bed.position.x, bed.position.y, bed.position.z, 2);
+  const doorways = async (): Promise<boolean> => !isCommandCancelled() && (await (await import("../actions/scaffolding")).clearDoorways(bed.position)) > 0;
+  if (!(await there()) && !((await doorways()) && (await there()))) {
     bot.chat(`I can't find a way to the bed at ${bed.position.x}, ${bed.position.y}, ${bed.position.z} without breaking anything.`);
     return;
   }

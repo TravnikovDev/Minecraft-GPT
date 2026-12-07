@@ -186,6 +186,12 @@ export function hangingPiece(p: P3): P3[] | null {
   return piece.held ? null : piece.cells;
 }
 
+/** True for a cell right in front of or behind a door (beside one, at its height): a block there shuts the way through. */
+export function besideADoor(p: P3): boolean {
+  const door = (dx: number, dz: number): boolean => /_door$/.test(bot.blockAt?.(new Vec3(p.x + dx, p.y, p.z + dz), false)?.name ?? "");
+  return door(1, 0) || door(-1, 0) || door(0, 1) || door(0, -1);
+}
+
 /** Every scaffolding block still standing (and still what it placed), highest first. */
 export function ownScaffolds(): { x: number; y: number; z: number }[] {
   return [...placed.values()]

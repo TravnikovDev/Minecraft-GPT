@@ -11,7 +11,7 @@ import { byACliff } from "../core/cliffs";
 import { pathing } from "../core/plugins";
 import { goTo, pillarUp } from "../core/primitives";
 import { wasStopped } from "../core/result";
-import { hangingPiece, isOwnScaffold, ownScaffolds, recordScaffold, strands } from "../core/scaffold";
+import { besideADoor, hangingPiece, isOwnScaffold, ownScaffolds, recordScaffold, strands } from "../core/scaffold";
 import { isCommandCancelled, markOwnWork } from "../core/commandContext";
 import { asBackgroundJob, isIdle, mayWanderTo, noRealWork } from "./pickup";
 import { breakBlockAt } from "./blockBreaking";
@@ -281,6 +281,32 @@ export async function takeDownScaffolding(walk = false, keepGoing: () => boolean
     }
   }
   if (removed > 0) console.log(`Took down ${removed} block(s) of my scaffolding.`);
+  return removed;
+}
+
+// What's taken down with a block in a doorway: its scaffolding this near it
+const DOORWAY_PIECE = 3;
+
+/**
+ * Its scaffolding in the doorways near `near` taken down, with what of it
+ * stands round there (the top and what's beside first: nothing is left
+ * hanging). A walk can't: a pillar on a house's doorstep with a block off its
+ * side shut it out of that house, its bed and its chests. How many blocks.
+ */
+export async function clearDoorways(near: Vec3, radius = CLEANUP_RADIUS, keepGoing: () => boolean = () => !isCommandCancelled()): Promise<number> {
+  let removed = 0;
+  const left = new Set<string>();
+  for (let tries = 0; tries < 4 && keepGoing(); tries++) {
+    const s = ownScaffolds().find((p) => near.distanceTo(center(p)) <= radius && besideADoor(p) && !left.has(`${p.x},${p.y},${p.z}`));
+    if (!s) break;
+    const round = (p: { x: number; y: number; z: number }): boolean => Math.max(Math.abs(p.x - s.x), Math.abs(p.y - s.y), Math.abs(p.z - s.z)) <= DOORWAY_PIECE;
+    const walked = await pathing.withRules(NO_BUILDING, () => goTo(new pf.goals.GoalNear(s.x, s.y, s.z, 3)));
+    if (wasStopped(walked)) break;
+    const now = await breakWithinReach(keepGoing, round);
+    removed += now;
+    if (isOwnScaffold(new Vec3(s.x, s.y, s.z))) left.add(`${s.x},${s.y},${s.z}`);
+  }
+  if (removed > 0) console.log(`Took down ${removed} block(s) of my scaffolding in a doorway.`);
   return removed;
 }
 
