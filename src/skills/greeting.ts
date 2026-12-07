@@ -13,8 +13,6 @@ import { pathing } from "../core/plugins";
 import { TIER, toolTier } from "./capabilities";
 import { MILESTONES, nextMilestone, reachedAt } from "./milestones";
 
-// It walks over to them only from this near (further off it only asks)
-const WALK_OVER = 64;
 // How near it keeps while it follows them
 const FOLLOW_AT = 3;
 // Seconds it waits to know where they are, just after joining
@@ -57,7 +55,9 @@ export function welcome(owner: string, ms: number): void {
       // (just joined, where they are isn't sent yet: a few seconds for it)
       for (let k = 0; k < SEE_THEM_S && !bot.players[owner]?.entity && !isCommandCancelled(); k++) await new Promise((r) => setTimeout(r, 1_000));
       const them = bot.players[owner]?.entity;
-      if (!them || them.position.distanceTo(bot.entity.position) > WALK_OVER) {
+      // (wherever it can see them it goes over: 67 blocks off it only asked;
+      // out of its sight, it asks from where it is)
+      if (!them) {
         reply("Do you need any help from me?");
         return;
       }
