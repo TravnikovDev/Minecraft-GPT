@@ -12,6 +12,8 @@ import { inACave } from "../core/underRock";
 const RIGHT_HERE = 3.5;
 // Further down than this, it isn't gone after
 const MOST_DOWN = 3;
+// "Right here" is only this far under its feet at most
+const LEVEL_BELOW = 1.5;
 // A step down is at most this deep
 const MOST_STEP = 2;
 
@@ -21,7 +23,9 @@ const isLiquidAt = (p: { x: number; y: number; z: number }): boolean => LIQUID.t
 /** True for a mob it doesn't go after: well below it, in the water while it's on land, or back in a cave while it's outside (one right here is fought all the same). */
 export function downOrWet(e: Entity): boolean {
   const me = bot.entity.position;
-  if (typeof bot.blockAt !== "function" || e.position.distanceTo(me) <= RIGHT_HERE) return false;
+  // (right here and about its level only: a skeleton at the bottom of a hole
+  // 4 under it was "right here", it went for it, fell in and was shot dead)
+  if (typeof bot.blockAt !== "function" || (e.position.distanceTo(me) <= RIGHT_HERE && me.y - e.position.y <= LEVEL_BELOW)) return false;
   return me.y - e.position.y > MOST_DOWN || (isLiquidAt(e.position) && !isLiquidAt(me)) || (inACave(e.position) && !inACave(me));
 }
 
