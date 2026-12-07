@@ -45,7 +45,7 @@ const FAR_OUT = 600;
 // Out for string only, with no iron armour or shield: this near home, and
 // home this hurt (the first went 270 blocks out, three mobs came at once at
 // 13 health, and it died with all it had on it)
-const STRING_FAR_OUT = 96;
+const STRING_FAR_OUT = 100;
 const STRING_LEAVE_HEALTH = 14;
 // Tonight's: how far out it goes, and how hurt it comes home
 let farOut = FAR_OUT;
