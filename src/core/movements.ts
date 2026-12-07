@@ -451,6 +451,14 @@ export function safeMovements(bot: Bot): pf.Movements {
     // A drop never lands on or in pointed dripstone (the steps it takes are
     // looked at; where a drop lands wasn't, and it fell onto the points)
     getLandingBlock(...args: Parameters<pf.Movements["getLandingBlock"]>): ReturnType<pf.Movements["getLandingBlock"]> {
+      // Straight down a ladder: a rung at a time, into the one under it (a
+      // ladder isn't ground to land on, see getBlock; a shaft's ladder is
+      // longer than any drop)
+      const [node, dir] = args as unknown as [Vec3, { x: number; z: number }];
+      if (dir.x === 0 && dir.z === 0) {
+        const rung = this.getBlock(node as never, 0, -1, 0);
+        if (rung.climbable && !rung.liquid) return rung;
+      }
       const land = super.getLandingBlock(...args);
       const none = null as unknown as ReturnType<pf.Movements["getLandingBlock"]>;
       const at = (land as unknown as { position?: Vec3; liquid?: boolean } | null)?.position;
@@ -473,6 +481,10 @@ export function safeMovements(bot: Bot): pf.Movements {
         // actions/doors.ts opens and closes doors instead.
         block.openable = false;
       }
+      // A ladder is climbed, never stood on: the game's data gives it a full
+      // block's box, so a way was planned jumping up onto its lowest rung as
+      // onto a floor, and it stood at the foot of a loft's ladder for good
+      if (block?.climbable) block.physical = false;
       return block;
     }
 
