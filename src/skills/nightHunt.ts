@@ -42,6 +42,14 @@ const START_FOOD = 18;
 const LEAVE_HEALTH = 10;
 // It hunts out to this far from its home, and goes for what it sees this near
 const FAR_OUT = 600;
+// Out for string only, with no iron armour or shield: this near home, and
+// home this hurt (the first went 270 blocks out, three mobs came at once at
+// 13 health, and it died with all it had on it)
+const STRING_FAR_OUT = 96;
+const STRING_LEAVE_HEALTH = 14;
+// Tonight's: how far out it goes, and how hurt it comes home
+let farOut = FAR_OUT;
+let leaveHealth = LEAVE_HEALTH;
 const SIGHT = 32;
 // Its lit land round home: it walks out past this before it waits anywhere
 const LIT_ROUND_HOME = 64;
@@ -182,7 +190,7 @@ async function fight(mob: Entity): Promise<void> {
   const { pickupNearbyItems } = await import("../actions/pickup");
   await attackEntity(mob, false);
   const until = Date.now() + FIGHT_MS;
-  while (Date.now() < until && bot.entities[mob.id] && bot.health > LEAVE_HEALTH && !isCommandCancelled()) await sleep(250);
+  while (Date.now() < until && bot.entities[mob.id] && bot.health > leaveHealth && !isCommandCancelled()) await sleep(250);
   fighting.stop();
   if (!bot.entities[mob.id]) await pickupNearbyItems(bot, 8);
 }
@@ -207,7 +215,7 @@ function nextStop(home: Vec3, bearing: number): { at: Vec3; bearing: number } | 
     const x = Math.floor(me.x + LEG * Math.cos(a));
     const z = Math.floor(me.z + LEG * Math.sin(a));
     const at = new Vec3(x, 0, z);
-    if (flat(at, home) > FAR_OUT) continue;
+    if (flat(at, home) > farOut) continue;
     const top = groundTop(x, z);
     if (top === null || Math.abs(top - me.y) > MOST_CLIMB) continue;
     if (/water|lava/.test(bot.blockAt(new Vec3(x, top + 1, z))?.name ?? "")) continue;
@@ -219,8 +227,12 @@ function nextStop(home: Vec3, bearing: number): { at: Vec3; bearing: number } | 
 /** Tonight's hunt (see the file's header); home again after. */
 export async function huntTonight(): Promise<void> {
   const q = quarry();
-  // Out for string only (no iron armour or shield yet): nothing else is gone after
-  if (stringOnly()) {
+  // Out for string only (no iron armour or shield yet): nothing else is gone
+  // after, near home, and home sooner
+  const onlyString = stringOnly();
+  farOut = onlyString ? STRING_FAR_OUT : FAR_OUT;
+  leaveHealth = onlyString ? STRING_LEAVE_HEALTH : LEAVE_HEALTH;
+  if (onlyString) {
     q.skeletons = false;
     q.endermen = false;
   }
@@ -265,7 +277,7 @@ export async function huntTonight(): Promise<void> {
   let nowhere = 0;
   keepOutside("nightHunt", true);
   try {
-    while (!isCommandCancelled() && mobsOut() && Date.now() < until && bot.health > LEAVE_HEALTH) {
+    while (!isCommandCancelled() && mobsOut() && Date.now() < until && bot.health > leaveHealth) {
       holdPosition(5_000); // waiting for what comes is standing still on purpose
       // (out for string only: home once it has enough)
       if (!q.skeletons && !q.endermen && !quarry().spiders) break;
