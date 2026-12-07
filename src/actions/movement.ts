@@ -181,6 +181,8 @@ export async function travelToResult(
       const target = getTarget();
       if (!target) return fail("not_found", "lost the target");
       if (nearMonument(target)) return fail("refused", NEAR_MONUMENT);
+      // (not in the world: the server's gone, it's reconnecting)
+      if (!bot.entity) return fail("aborted", "I'm not in the world");
       const pos = bot.entity.position;
       const remaining = distXZ(pos, target);
       // Round any ocean monument it would come too near to
