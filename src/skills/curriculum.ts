@@ -507,13 +507,24 @@ function nightTask(): TaskSpec {
         const { findNearestBed } = await import("../actions/placement");
         let lastTry = 0;
         let toldNoBed = false;
+        let backIn = false;
         while (isNight() && !isCommandCancelled()) {
           if (hasBed() && !bot.isSleeping && Date.now() - lastTry > BED_RETRY_MS) {
             lastTry = Date.now();
             // (its own bed is in its house: the one down here for tonight,
             // anywhere in its shelter: from the top of its mine stairs the one
             // in its room was more than 10 off, and it lay awake all night)
-            const here = myHouse() ? findNearestBed(NIGHT_BED_RANGE) : null;
+            let here = myHouse() ? findNearestBed(NIGHT_BED_RANGE) : null;
+            // Its night's work (its stairs gone over) left it down its mine:
+            // back into its shelter once, then the bed is looked for again
+            // (from step 71 it found none and stood awake all night)
+            if (myHouse() && !here && !backIn) {
+              backIn = true;
+              await (await import("./mine")).upFromTheMine();
+              if (!isCommandCancelled()) await enterShelter();
+              if (isCommandCancelled()) break;
+              here = findNearestBed(NIGHT_BED_RANGE);
+            }
             if (here) await sleepAt(here);
             else if (!myHouse()) await sleepInBed({ newBed: false });
             else if (!toldNoBed) {
