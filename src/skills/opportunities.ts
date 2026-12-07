@@ -161,7 +161,9 @@ export async function considerOpportunities(): Promise<void> {
   // middle of a shift on its house: then it's made after it
   if (running && running.bucket < Bucket.Upkeep) return;
   // (nor on a trip of its own, a long way from home)
-  const onATrip = endgame().obsidianTrip?.out !== undefined || getMemory().oreTrip?.out !== undefined || getMemory().sandTrip?.out !== undefined;
+  // (nor while one is packing: its good armour is on its stands then, and looked like armour it has yet to make)
+  const packing = /^my trip /.test(running?.name ?? "");
+  const onATrip = packing || endgame().obsidianTrip?.out !== undefined || getMemory().oreTrip?.out !== undefined || getMemory().sandTrip?.out !== undefined;
   if (!onATrip && !(await import("../building/project")).inAShift()) {
     if (await mergeNow()) return;
     if (await toolsNow()) return;
