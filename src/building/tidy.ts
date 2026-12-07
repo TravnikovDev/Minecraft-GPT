@@ -92,8 +92,52 @@ function scaffoldsHome(): P3[] | null {
   );
 }
 
-/** How many blocks of its scaffolding are up round its home (null: it can't see them from here). */
-export const scaffoldsLeft = (): number | null => scaffoldsHome()?.length ?? null;
+// Further off (where it cut wood, on its trips): how far under its home's
+// level still counts as up on the ground, and how many places a turn goes to
+const FAR_UNDER = 12;
+const FAR_PLACES = 4;
+const PLACE = 24;
+
+/** Its scaffolding further off than round its home, by its record alone (most of it is out of sight). */
+function scaffoldsFar(): P3[] {
+  const home = shelter();
+  if (!home || currentDimension() !== "overworld") return [];
+  return ownScaffolds().filter((s) => Math.hypot(s.x - home.x, s.z - home.z) > HOME_ROUND && s.y >= home.y - FAR_UNDER && !inOwnPassage(s) && !notNow.has(key(s)));
+}
+
+/** How many blocks of its scaffolding are up, round its home and further off (null: it can't see its home's from here). */
+export const scaffoldsLeft = (): number | null => {
+  const near = scaffoldsHome();
+  return near === null ? null : near.length + scaffoldsFar().length;
+};
+
+/** Goes to the places further off where its scaffolding still stands, the nearest first, and takes it down there. How many blocks. */
+async function tidyFarScaffolds(goOn: () => boolean): Promise<number> {
+  const { goToKnown } = await import("../actions/goToKnown");
+  let gone = 0;
+  for (let place = 0; place < FAR_PLACES && goOn(); place++) {
+    const me = bot.entity.position;
+    const left = scaffoldsFar();
+    if (left.length === 0) break;
+    const s = left.reduce((a, b) => (Math.hypot(b.x - me.x, b.z - me.z) < Math.hypot(a.x - me.x, a.z - me.z) ? b : a));
+    const here = (p: P3): boolean => Math.hypot(p.x - s.x, p.z - s.z) <= PLACE;
+    // (to the foot of its column: the ground there)
+    const foot = left.filter((p) => p.x === s.x && p.z === s.z).reduce((a, b) => (b.y < a.y ? b : a));
+    const there = await goToKnown(new Vec3(foot.x, foot.y, foot.z));
+    if (wasStopped(there)) break;
+    // (held back for now, by night or hurt: another day)
+    if (!there.ok && there.reason === "refused") break;
+    const before = left.filter(here).length;
+    if (Math.hypot(foot.x - bot.entity.position.x, foot.z - bot.entity.position.z) <= PLACE) await overGround(() => takeDownScaffolding(true, goOn, true));
+    await overGround(() => pickupNearbyItems(bot, 12));
+    const still = scaffoldsFar().filter(here);
+    gone += Math.max(0, before - still.length);
+    // What it couldn't get down there waits till it joins again
+    for (const p of still) notNow.add(key(p));
+  }
+  if (gone > 0) console.log(`Tidying up: ${gone} blocks of my scaffolding further off are down, ${scaffoldsFar().length} left.`);
+  return gone;
+}
 
 /**
  * Takes its scaffolding round its home down, the nearest first: what's out of
@@ -134,7 +178,8 @@ export async function tidyScaffolds(goOn: () => boolean = () => !isCommandCancel
   const now = scaffoldsHome()?.length ?? before;
   const gone = Math.max(0, before - now);
   if (gone > 0) console.log(`Tidying up: ${gone} blocks of my scaffolding round home are down, ${now} left.`);
-  return gone;
+  // With its home's down (or out of reach for now): the places further off
+  return gone + (goOn() && now === 0 ? await tidyFarScaffolds(goOn) : 0);
 }
 
 /** A new connection: all of it gets another try. */

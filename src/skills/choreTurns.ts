@@ -296,10 +296,12 @@ export const CHORES: Chore[] = [
   { id: "spread_stores", title: "moving stock from my shelter to my buildings' chests", batch: 9, left: storesToSpread, run: spreadStores },
   {
     id: "scaffolding",
-    title: "taking down my scaffolding round home",
+    title: "taking down my scaffolding",
     batch: 8,
     left: scaffoldsLeft,
     run: async () => ((await tidyScaffolds()) > 0 ? ok() : fail("unreachable", "I couldn't get to it")),
+    // (a turn of its own every day while any stands: pillars left about the land are the first thing one sees)
+    daily: true,
   },
   { id: "clearing", title: "clearing the trees and other plants round my home", batch: 4, left: treeLogsLeft, run: clearAroundHome },
   // Worn tools of a kind in its chests put together (skills/mergeTools)

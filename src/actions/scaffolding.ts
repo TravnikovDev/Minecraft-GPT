@@ -171,6 +171,8 @@ export async function reachHanging(cells: Array<{ x: number; y: number; z: numbe
 
 // Blocks it climbs a column of its own with (cheap ones), to reach a tall pillar's top
 const CLIMB_WITH = ["dirt", "cobblestone", "cobbled_deepslate", "netherrack"];
+// How far off a pillar's top what it built there still comes down with it
+const ARM = 3;
 // A pillar this many blocks over the ground it stands on is out of reach from there
 const GROUND_REACH = 4;
 const SIDES = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
@@ -210,6 +212,8 @@ async function takeDownTallPillar(column: Array<{ x: number; y: number; z: numbe
   const top = column[0]!;
   const foot = column[column.length - 1]!;
   const old = new Set(column.map((c) => `${c.x},${c.y},${c.z}`));
+  // (with what it built off its top: an arm, a few steps of a walkway to a trunk; left, those would hang)
+  for (const s of ownScaffolds()) if (s.y >= top.y - 1 && Math.max(Math.abs(s.x - top.x), Math.abs(s.z - top.z)) <= ARM) old.add(`${s.x},${s.y},${s.z}`);
   const inOld = (p: Vec3): boolean => old.has(`${p.x},${p.y},${p.z}`);
   // A free cell beside its foot, on solid ground
   const stand = SIDES.map((d) => new Vec3(foot.x + d.x, foot.y, foot.z + d.z)).find((c) => {
@@ -246,15 +250,17 @@ async function takeDownTallPillar(column: Array<{ x: number; y: number; z: numbe
 /**
  * Takes down its own scaffolding around it: the pillar it stands on first,
  * then what it can reach, then (when `walk`) what it can walk up to without
- * building anything new. Returns how many blocks it removed.
+ * building anything new, a pillar too tall for that by one of its own beside
+ * it. `ownJob`: part of its own work (after a tree, a chore), so not kept
+ * near the owner as an idle chore is. Returns how many blocks it removed.
  */
-export async function takeDownScaffolding(walk = false, keepGoing: () => boolean = () => !isCommandCancelled()): Promise<number> {
+export async function takeDownScaffolding(walk = false, keepGoing: () => boolean = () => !isCommandCancelled(), ownJob = false): Promise<number> {
   let removed = await climbDownOwnPillar(keepGoing);
   removed += await breakWithinReach(keepGoing);
   if (walk) {
     const me = bot.entity.position;
     const done = new Set<string>();
-    for (const s of ownScaffolds().filter((p) => me.distanceTo(center(p)) <= CLEANUP_RADIUS && mayWanderTo(p) && !onACliff(p))) {
+    for (const s of ownScaffolds().filter((p) => me.distanceTo(center(p)) <= CLEANUP_RADIUS && (ownJob || mayWanderTo(p)) && !onACliff(p))) {
       if (!keepGoing()) break;
       if (done.has(`${s.x},${s.z}`) || !isOwnScaffold(new Vec3(s.x, s.y, s.z))) continue;
       done.add(`${s.x},${s.z}`);

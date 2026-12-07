@@ -240,9 +240,10 @@ export async function gatherWood(
 
       try {
         if (!(await overGround(() => fellTree(aTree)))) return false;
-        // Off the pillar it built to reach the top, and its scaffolding gone,
-        // before moving on (otherwise it bridges from tree to tree)
-        await takeDownScaffolding();
+        // Off the pillar it built to reach the top, and all its scaffolding
+        // round there gone before it moves on, the pillars too tall to reach
+        // from the ground as well (otherwise they stand about the land for good)
+        await takeDownScaffolding(true, undefined, true);
         for (const log of stillUp(aTree)) unreachable.add(log.position.toString()); // not again this time
         lastCutAt = Date.now();
         // From here there may be a tree near again: that before the next bush, or what's dear

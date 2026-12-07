@@ -723,3 +723,5 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A small home's type is chosen by the architect (the log's design has a `type`): two new worlds start with different homes; a type too big for the plot isn't offered
 - [ ] Shutters, window boxes and flower beds: a trapdoor drawn open goes in and stands upright against its block; trapdoors go on against a block of leaves; a block of dirt with trapdoors round it and a flower on top; none taken out again for standing shut
 - [ ] A pitched roof runs a block past each gable end, with an upside-down stair under each stair of the rim and a ridge one row high
+- [ ] Scaffolding after wood-cutting: once a tree is down, the pillar it climbed is gone too, also one over 4 blocks high (it goes up a pillar of its own beside it and takes both down), with the block or two it built off its top; nothing left standing or hanging where it cut wood
+- [ ] Scaffolding left about the land from before: every game day "taking down my scaffolding" goes to a few places further from home, nearest first ("N blocks of my scaffolding further off are down, M left"), till none is left
