@@ -101,7 +101,10 @@ export function whoseTurn(chores: Waiting[], day: number, between: boolean): str
   });
   const failed = (w: Waiting): number => Number(w.wait.failed ?? false);
   const tried = (w: Waiting): number => (failed(w) ? (w.wait.tried ?? -1) : 0);
-  return may.sort((a, b) => failed(a) - failed(b) || tried(a) - tried(b) || b.wait.waited - a.wait.waited)[0]?.id ?? null;
+  // (one that's never low has its wait set back whenever part of its work gets done some other way, so it
+  // would never be the one that waited longest: it counts by the days since its own last turn)
+  const waited = (w: Waiting): number => (w.least ? Math.max(w.wait.waited, day - (w.wait.tried ?? day - RAISE_AFTER)) : w.wait.waited);
+  return may.sort((a, b) => failed(a) - failed(b) || tried(a) - tried(b) || waited(b) - waited(a))[0]?.id ?? null;
 }
 
 // --- The chores -------------------------------------------------------------------
