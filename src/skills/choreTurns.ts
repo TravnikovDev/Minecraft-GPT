@@ -507,14 +507,16 @@ function dailyTurn(goOn: () => boolean): TaskSpec | null {
 const furnacesUntil = new Map<string, number>();
 const FURNACES_FORGET_MS = 30 * 60_000;
 
-function turnTask(c: Chore, goOn: () => boolean): TaskSpec {
+function turnTask(c: Chore, goOn: () => boolean, day = gameDay()): TaskSpec {
   return {
     name: `${CHORE_PREFIX}${c.title}`,
     bucket: Bucket.Self,
     maxMs: TURN_MAX_MS,
     run: () => takeTurn(c),
-    // Cut off by something more urgent: on with it afterwards
-    resume: () => (goOn() && workingTime() && (c.daily || (getMemory().choreWaits?.[c.id]?.waited ?? 0) >= RAISE_AFTER) ? turnTask(c, goOn) : null),
+    // Cut off by something more urgent: on with it afterwards, the same game
+    // day only (a turn is one a day: fishing, hunting spiders for its rod's
+    // string, was cut off each night and went on each morning, all day long)
+    resume: () => (gameDay() === day && goOn() && workingTime() && (c.daily || (getMemory().choreWaits?.[c.id]?.waited ?? 0) >= RAISE_AFTER) ? turnTask(c, goOn, day) : null),
   };
 }
 
