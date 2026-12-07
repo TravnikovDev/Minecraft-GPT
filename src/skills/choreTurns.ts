@@ -515,7 +515,7 @@ const FURNACES_FORGET_MS = 30 * 60_000;
  */
 export const sameGameDay = (day: number, time: number, dayNow: number, timeNow: number): boolean => dayNow === day && timeNow >= time;
 
-function turnTask(c: Chore, goOn: () => boolean, day = gameDay(), time = bot.time?.timeOfDay ?? 0): TaskSpec {
+function turnTask(c: Chore, goOn: () => boolean, day = gameDay(), time = bot.time?.timeOfDay ?? 0, rested = getMemory().restedDay): TaskSpec {
   return {
     name: `${CHORE_PREFIX}${c.title}`,
     bucket: Bucket.Self,
@@ -524,7 +524,9 @@ function turnTask(c: Chore, goOn: () => boolean, day = gameDay(), time = bot.tim
     // Cut off by something more urgent: on with it afterwards, the same game
     // day only (a turn is one a day: fishing, hunting spiders for its rod's
     // string, was cut off each night and went on each morning, all day long)
-    resume: () => (sameGameDay(day, time, gameDay(), bot.time?.timeOfDay ?? time) && goOn() && workingTime() && (c.daily || (getMemory().choreWaits?.[c.id]?.waited ?? 0) >= RAISE_AFTER) ? turnTask(c, goOn, day, time) : null),
+    // (and no night slept since: woken, the turn was back before the clock
+    // or the day's count had moved on)
+    resume: () => (sameGameDay(day, time, gameDay(), bot.time?.timeOfDay ?? time) && getMemory().restedDay === rested && goOn() && workingTime() && (c.daily || (getMemory().choreWaits?.[c.id]?.waited ?? 0) >= RAISE_AFTER) ? turnTask(c, goOn, day, time, rested) : null),
   };
 }
 
