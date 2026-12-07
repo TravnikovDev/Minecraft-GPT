@@ -133,11 +133,16 @@ async function harvestThem(options: Harvest): Promise<number> {
  */
 export async function tillAndSow(x: number, y: number, z: number, seedType: string | null = null): Promise<boolean> {
   const blockPos = new Vec3(Math.round(x), Math.round(y), Math.round(z));
-  const block = knownBlock(blockPos);
+  let block = knownBlock(blockPos);
   if (!block) {
     console.log(`No block known at ${blockPos} (not loaded).`);
     return false;
   }
+  // A dirt path (a village's, there before its field) is no ground a hoe
+  // tills: dug out and dirt put back (its field's cells on one stood bare,
+  // and no other field was ever made while they did)
+  if (block.name === "dirt_path") block = await pathToDirt(blockPos);
+  if (!block) return false;
   if (block.name !== "grass_block" && block.name !== "dirt" && block.name !== "farmland") {
     console.log(`Cannot till ${block.name}, must be grass_block or dirt.`);
     return false;
@@ -187,6 +192,27 @@ export async function tillAndSow(x: number, y: number, z: number, seedType: stri
     console.log(`Planted ${seedType} at ${abovePos}.`);
   }
   return true;
+}
+
+/** The dirt path at `at` dug out and dirt put in its place; the block there now, or null when that didn't work. */
+async function pathToDirt(at: Vec3): Promise<Block | null> {
+  if (!withinReach(at)) {
+    const walked = await overGround(() => goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 3)));
+    if (!walked.ok) return null;
+  }
+  if (!(await breakBlock(at)).ok) return null;
+  await pickupNearbyItems(bot, 3);
+  if (!bot.inventory.items().some((i) => i.name === "dirt")) {
+    console.log(`No dirt to put back where the path was at ${at}.`);
+    return null;
+  }
+  const put = await placeBlockAt("dirt", at, { against: new Vec3(0, -1, 0) });
+  if (!put.ok) {
+    console.log(`Couldn't put dirt where the path was at ${at}: ${describeFailure(put)}`);
+    return null;
+  }
+  console.log(`Dug out the dirt path at ${at} and put dirt back, to till.`);
+  return knownBlock(at);
 }
 
 /** Waits briefly for the block at `pos` to become `name` (the server's answer). */
