@@ -389,10 +389,12 @@ async function headroomForStep(next: Vec3): Promise<void> {
   if (!bot.entity || !bot.blockAt) return;
   const feet = bot.entity.position.floored();
   if (next.y <= feet.y) return; // not a climb
-  for (const cell of [feet.offset(0, 3, 0), next.offset(0, 2, 0)]) {
+  // (the cell right over its head first: a jump onto the step needs it free)
+  for (const cell of [feet.offset(0, 2, 0), feet.offset(0, 3, 0), next.offset(0, 2, 0)]) {
     const b = bot.blockAt(cell);
     if (!b || b.boundingBox !== "block" || !isNatural(b.name) || isProtected(cell) || !walksMayDig(cell)) continue;
-    const broken = await breakBlock(cell);
+    // (by hand too: with no pickaxe left it only has to be gone)
+    const broken = await breakBlock(cell, { allowWithoutHarvest: true });
     console.log(broken.ok ? `Dug out the ${b.name} over my head at ${cell} to get up the step.` : `Couldn't dig the ${b.name} over my head at ${cell}: ${describeFailure(broken)}.`);
   }
 }
