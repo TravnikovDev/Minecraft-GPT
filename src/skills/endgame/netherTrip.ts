@@ -128,7 +128,7 @@ function passageSet(): Set<string> {
   if (passages && Date.now() - passagesAt < CELLS_MS) return passages.cells;
   passagesAt = Date.now();
   const e = endgame();
-  const of = JSON.stringify([e.netherTunnel?.dug, e.netherSleeve?.dug, e.netherExplore?.dug, e.netherWay?.done, e.netherWay?.levels, e.fortress]);
+  const of = JSON.stringify([e.netherTunnel?.dug, e.netherSleeve?.dug, e.netherExplore, e.netherWay?.done, e.netherWay?.levels, e.fortress]);
   if (passages?.of !== of) passages = { of, cells: new Set(netherPassageCells().map((p) => `${p.x},${p.y},${p.z}`)) };
   return passages.cells;
 }
