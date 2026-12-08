@@ -761,3 +761,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A trip to finish its base in the Nether that is cut off (by the night, an order) is tried again within minutes once it is free, not half an hour later
 - [ ] A door blown out or not set in its Nether base is tried again before it leaves, and with a doorway still open it comes back within minutes (a few times in a row at most)
 - [ ] A plan drawn up while its good gear is put away for a trip still offers the fortress (never "waits for iron tools, iron armor, diamond pickaxe..." with those reached)
+- [ ] With a planned step waiting (a shield, the fortress), the log, iron and diamond stock chores do not start however long they have waited; they run once no step is left

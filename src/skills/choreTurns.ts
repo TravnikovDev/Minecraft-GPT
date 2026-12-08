@@ -79,11 +79,14 @@ export function afterLook(before: Wait | undefined, day: number, left: number | 
 }
 
 /** A chore as its turn is decided. `missing`: it lacks what it's made with. */
-export type Waiting = { id: string; wait: Wait; missing: boolean; least?: Level };
+export type Waiting = { id: string; wait: Wait; missing: boolean; least?: Level; most?: Level };
 
 const RANK: Record<Level, number> = { low: 0, normal: 1, high: 2 };
-/** A chore's level by its wait, never under its own lowest. Pure. */
-export const levelFor = (waited: number, least: Level = "low"): Level => (RANK[levelOf(waited)] >= RANK[least] ? levelOf(waited) : least);
+/** A chore's level by its wait, never under its own lowest nor over its own highest. Pure. */
+export const levelFor = (waited: number, least: Level = "low", most: Level = "high"): Level => {
+  const raised = RANK[levelOf(waited)] >= RANK[least] ? levelOf(waited) : least;
+  return RANK[raised] <= RANK[most] ? raised : most;
+};
 
 /**
  * The days a chore counts as waiting. One that's never low has its wait set
@@ -106,7 +109,7 @@ export function whoseTurn(chores: Waiting[], day: number, between: boolean): str
   const may = chores.filter((w) => {
     const { wait, missing, least } = w;
     if ((wait.left ?? 0) === 0 || wait.tried === day) return false;
-    const level = levelFor(waited(w), least);
+    const level = levelFor(waited(w), least, w.most);
     return level === "high" || (level === "normal" && between && !missing);
   });
   const failed = (w: Waiting): number => Number(w.wait.failed ?? false);
@@ -135,6 +138,8 @@ type Chore = {
   daily?: boolean;
   /** The lowest level it ever has, however short it has waited. */
   least?: Level;
+  /** The highest it ever gets, however long it has waited: "normal" never goes ahead of a planned step. */
+  most?: Level;
 };
 
 const WALLS = 8; // blocks of its shelter
@@ -302,10 +307,11 @@ export const CHORES: Chore[] = [
   lighting("lit_home_2", "the lights twice as far round my home", [0, 1]),
   lighting("lit_home_3", "the lights three times as far round my home", [2]),
   // Its reserves, once its diamond armour is done: side jobs of middle priority
-  // that nothing on its way waits for (chests counted; used, filled up again)
-  { id: "iron_reserve", title: `the reserve of ${STOP_COLLECTING.reserves.iron_ingot} iron ingots`, batch: 16, left: () => reserveShort("iron_ingot", STOP_COLLECTING.reserves.iron_ingot), run: () => stockIngots(STOP_COLLECTING.reserves.iron_ingot), least: "normal" },
-  { id: "diamond_reserve", title: `the reserve of ${STOP_COLLECTING.reserves.diamond} diamonds`, batch: 8, left: () => reserveShort("diamond", STOP_COLLECTING.reserves.diamond), run: () => mineDiamonds(STOP_COLLECTING.reserves.diamond), least: "normal" },
-  { id: "logs", title: `the stock of ${STOP_COLLECTING.logs} logs and ${STOP_COLLECTING.planks} planks in my chests`, batch: LOGS, left: woodLeft, run: stockWood },
+  // that nothing on its way waits for (chests counted; used, filled up again).
+  // The stock jobs take long: none of them ever goes ahead of a planned step
+  { id: "iron_reserve", title: `the reserve of ${STOP_COLLECTING.reserves.iron_ingot} iron ingots`, batch: 16, left: () => reserveShort("iron_ingot", STOP_COLLECTING.reserves.iron_ingot), run: () => stockIngots(STOP_COLLECTING.reserves.iron_ingot), least: "normal", most: "normal" },
+  { id: "diamond_reserve", title: `the reserve of ${STOP_COLLECTING.reserves.diamond} diamonds`, batch: 8, left: () => reserveShort("diamond", STOP_COLLECTING.reserves.diamond), run: () => mineDiamonds(STOP_COLLECTING.reserves.diamond), least: "normal", most: "normal" },
+  { id: "logs", title: `the stock of ${STOP_COLLECTING.logs} logs and ${STOP_COLLECTING.planks} planks in my chests`, batch: LOGS, left: woodLeft, run: stockWood, most: "normal" },
   { id: "bridge", title: "the bridges round my home", batch: 1, left: bridgeLeft, run: buildBridge },
   { id: "roads", title: "the roads between my buildings", batch: 16, left: roadsLeft, run: buildRoads, daily: true },
   // Bookshelves round its enchanting table, a few a day till there are 15;
@@ -465,7 +471,7 @@ async function look(c: Chore): Promise<boolean> {
   const { wait, done } = afterLook(before, gameDay(), leftNow(c), c.batch);
   if (JSON.stringify(wait) === JSON.stringify(before)) return false;
   await setWait(c.id, wait);
-  const [was, now] = [levelOf(before?.waited ?? 0), levelOf(wait.waited)];
+  const [was, now] = [levelFor(before?.waited ?? 0, "low", c.most), levelFor(wait.waited, "low", c.most)];
   if (now !== was && now !== "low") report(`${capital(c.title)}: waited ${wait.waited} days, ${now} priority now.`);
   else if (done && was !== "low") console.log(`Chores: ${c.title} done; low priority again.`);
   return done;
@@ -509,7 +515,7 @@ export function choreTurn(between: boolean, goOn: () => boolean): TaskSpec | nul
     const wait = getMemory().choreWaits?.[c.id];
     if ((furnacesUntil.get(c.id) ?? 0) > Date.now()) return []; // what it takes is in its furnaces
     if (c.now && !c.now()) return [];
-    return wait && levelFor(wait.waited, c.least) !== "low" ? [{ id: c.id, wait, missing: (c.missing?.() ?? null) !== null, ...(c.least ? { least: c.least } : {}) }] : [];
+    return wait && levelFor(wait.waited, c.least) !== "low" ? [{ id: c.id, wait, missing: (c.missing?.() ?? null) !== null, ...(c.least ? { least: c.least } : {}), ...(c.most ? { most: c.most } : {}) }] : [];
   });
   const id = whoseTurn(waiting, gameDay(), between);
   const chore = CHORES.find((c) => c.id === id);
