@@ -77,7 +77,7 @@ const PALETTE = `THREE MATERIALS, ONE JOB EACH. Before you draw, choose and name
 - its structure: what its posts, beams and frame are made of (a log, or a stone);
 - its fill: what its walls are made of between them;
 - its roof: what its roof, or the bands round its levels, are made of: never the fill's material, and of another colour than the fill and than the structure (dark over pale, cool over warm, or the other way). It stands out against the land too: where snow or pale sand lies round it, a dark or a coloured roof, never a pale one;
-- one accent, used a few times only.
+- one accent, used a few times only. Copper and its cut forms turn green in the open air within days: take it only where that green is wanted, and for what it suits (a roof's cap, a chimney's top, a band), never for sills, frames or anything at a window.
 The three are three tones one can tell apart from far off: a dark one, a pale one and one between them or of a colour. Two forms of one wood or of one stone (a log and its planks, a stone and its bricks or tiles) are one tone, and fill one job only. The grey stones are one tone between them (stone, cobblestone, andesite, tuff, gravel and all their forms): at most one of the three is a grey stone; the others are a wood, a pale block, a dark one or a coloured one.
 Take them from what's in stock first, as the place has them. The request sorts the stock by tone and says which of it could pay for a roof: take the three from three different tones, the strongest for the roof. Count the roof before you choose its material: all of it must come out of the stock (stairs take 6 blocks for 4), or the bot builds it of something else. A metal's blocks take 9 ingots each, about 14 ingots for every stair of a roof: copper roofs only a small building, a dormer or a tower's cap, never a big roof without thousands of ingots. Use each for its job everywhere, and nothing else in bulk.`;
 
@@ -86,8 +86,7 @@ const FLUSH = `NOTHING IS FLUSH:
 - A pitched roof is of stairs that climb to a ridge: each row runs its whole length, the cell past each gable end included; its two slopes are mirror images; its ridge is one row of slabs or blocks of the roof's material, never two rows high. One layer thick: under it is the room or the loft, not more roof.
 - Its rim, at each gable end: the outermost stair of every row, in the roof's material or, where the lists have one, a second, darker or paler one. In the cell under each stair of the rim sits an upside-down stair (half top) of the same material climbing the other way, so the rim is a band two thick whose underside slopes too, not a row of steps. The wall under the gable is closed, 1 cell back from the rim.
 - Its posts show: at its corners, and one every third or fourth cell between, from the ground to the roof, in the structure's material; the fill stands between them.
-- No stretch of wall longer than 4 cells is bare: a post, a window or a door breaks it.
-- Its windows are framed: a sill or a lintel of slabs, stairs or trapdoors in the structure's or the accent's material, 1 cell forward of the wall, on its main sides at least.`;
+- No stretch of wall longer than 4 cells is bare: a post, a window or a door breaks it.`;
 
 const PARTS = `NEVER ONE BOX. It's put together of two or three parts of different height and width, joined at a side or a corner: a hall and a lower wing, a tower at a corner, a lean-to, a porch under its own roof. One part is clearly the tallest, and each has its own roof. Its materials tie them together: the stone of its footing comes back as a band or as the rim of its roofs, and its roofs are all of the one roof material. Its look is its outline against the sky, never its size: a small building with a strong outline beats a big plain one.`;
 
@@ -167,12 +166,12 @@ You can use, as block ids: ${FURNITURE_IDS}; fences, fence gates and trapdoors; 
 
 const DETAILS = `ITS DETAILS are what make it: each is a few blocks, and a small building has at least five different ones, most of them on its front.
 - Shutters: beside a window, on the outside of the wall block next to it, a trapdoor drawn "open", one on each side of the window.
+- A window frame, on a window or two where it suits and never on all of them: one thin piece of the building's own wood under the window (a trapdoor or an upside-down stair) and one over it, no wider than the window. Never of the accent's metal, of stone or of full slabs: those read as lumps on the wall.
 - A window box: outside, in the layer right under a window's sill, one block of leaves against the wall (or dirt with a flower on it), with an open trapdoor on each of its free sides.
 - A flower bed: a block of dirt standing on the ground, in layer 1 (never in layer 0: that's the ground itself, and it would be sunk in a hole), right against a wall or along the path; an open trapdoor in layer 1 on each of its free sides; the flower on top of it, in layer 2. Two or three in a row make a border. Beds come first for its flowers; a few more may grow in the grass.
 - Bushes and a hedge, where the lists have leaves: leaves 1 or 2 high at a corner, a block of leaves on a fence post, a hedge 1 high along a side with gaps at the doors. A hedge stands right against the foot of the wall, in the cell next to it: no empty cell between them.
 - A lamp post: fences 2 high, one fence as an arm off the top, a lantern hung from the arm; with no lanterns, a torch on top of the post.
 - An awning: slabs or upside-down stairs over the door or a window, on fence posts or off the wall.
-- A framed window: a sill of a slab or an upside-down stair under it and a lintel over it, a cell forward of the wall.
 - A bench of stairs with a trapdoor at each end; barrels stacked by the door; a path of slabs or another ground block from the door across the ring; a chimney from the hearth to past the roof with a wall block on top.
 Trapdoors, fences and gates are of the building's wood: 6 planks make 2 trapdoors, 4 planks and 2 sticks make 3 fences. Count them into the wood.`;
 

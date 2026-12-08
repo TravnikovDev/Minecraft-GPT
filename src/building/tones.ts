@@ -27,7 +27,7 @@ export function toneOf(item: string): Tone | null {
 // How many blocks one of it makes (a log is 4 planks; 9 ingots or raw pieces a block)
 const blocksOf = (item: string, n: number): number => (/_log$/.test(item) ? 4 * n : /_ingot$|^raw_/.test(item) ? Math.floor(n / 9) : n);
 const said = (item: string, n: number): string =>
-  /_log$/.test(item) ? `${blocksOf(item, n)} ${item.replace(/_log$/, "_planks")} (from ${n} logs)` : /_ingot$|^raw_/.test(item) ? `${blocksOf(item, n)} blocks of ${item.replace(/_ingot$|^raw_/, "")} (from ${n})` : `${n} ${item}`;
+  /_log$/.test(item) ? `${blocksOf(item, n)} ${item.replace(/_log$/, "_planks")} (from ${n} logs)` : /_ingot$|^raw_/.test(item) ? `${blocksOf(item, n)} blocks of ${item.replace(/_ingot$|^raw_/, "")} (from ${n}${/copper/.test(item) ? "; it turns green outdoors" : ""})` : `${n} ${item}`;
 // Under this many blocks a material is only an accent
 const A_MATERIAL = 24;
 
