@@ -765,7 +765,7 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] After a trip to the Nether no "going home from the Nether" job runs once it is already home; back in the Nether after a restart with nothing to do, it still goes home
 - [ ] From the floor of a tower it walks into its ladder and climbs (the castle's upper chests and barrels are looked into, with no "Walk stuck" at the ladder's foot), and still comes down
 - [ ] With its search tunnel dug to its end and no fortress seen, the next trip says it looks out of another door, digs out of the back one (then each end), and walks home along it; a fortress behind its base is tunnelled to from the back door, never through the base
-- [ ] A tunnel trip packs 48 iron bars, made from the iron ingots in its chests; where a tunnel is out in the open its walls get windows 2 bars high every 3rd block, solid where rock or lava is outside
+- [ ] A tunnel trip packs 16 iron bars, made from the iron ingots in its chests; where a tunnel is out in the open it gets a window 2 bars high at floor level with a block over it, 20 blocks or more apart, solid where rock or lava is outside
 - [ ] Up under an overhang with no walk down (after mining ore it climbed to), its walk home goes out into the open and round: no tunnel dug through the hill behind it
 - [ ] Left up on a walkway or a ledge high over water with no walk off it, the log says "Cut off at ..." and it digs or builds its way to the open ground beyond instead of standing there
 - [ ] A Nether tunnel gets its torches up on the walls, about every 16 blocks, never on the floor or on a window; with worn pickaxes a trip takes more of them and its tunnel doesn't stop for want of one

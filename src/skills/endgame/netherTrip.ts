@@ -364,8 +364,8 @@ async function dress(wanted: [string, "head" | "torso" | "legs" | "feet"][]): Pr
   return off().map(([piece]) => piece);
 }
 
-// The iron bars it takes for its tunnels' windows
-const WINDOW_BARS = 48;
+// The iron bars it takes for its tunnels' windows (4 a window at most, one in 20 blocks)
+const WINDOW_BARS = 16;
 
 /**
  * Iron bars for its tunnels' windows: from its chests, else made of the iron

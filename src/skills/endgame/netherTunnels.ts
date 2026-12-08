@@ -37,11 +37,11 @@ const BLOCKS_LEFT = 24;
 const EXPLORE_LENGTH = 150;
 const STRONG = ["cobblestone", "cobbled_deepslate", "blackstone", "polished_blackstone", "basalt"];
 // Where a tunnel is out in the open, its walls have windows as a fortress's
-// do: these, one over another, over the foot of the wall, in every
-// WINDOW_EVERY'th column
+// do: these, one over another, at the foot of the wall with a block over them,
+// in the first column that takes one WINDOW_APART or more from the last
 export const WINDOW = "iron_bars";
-const WINDOW_EVERY = 3;
-const WINDOW_LEVELS = [1, 2];
+const WINDOW_APART = 20;
+const WINDOW_LEVELS = [0, 1];
 
 const add = (a: P3, b: P3, n = 1): P3 => ({ x: a.x + b.x * n, y: a.y + b.y * n, z: a.z + b.z * n });
 const v = (p: P3): Vec3 => new Vec3(p.x, p.y, p.z);
@@ -139,22 +139,28 @@ function cellsOf(c: { at: P3; side: P3; dir?: P3; stair?: boolean }): { dig: P3[
 }
 
 /**
- * The wall cells of column `k` that take a window: out in the open there,
- * with open air beyond the wall too. Never on stairs, nor by a stretch's
- * ends, where the next stretch digs through these walls. Pure over `open`.
+ * The wall cells of column `k` that take a window: out in the open there, with
+ * open air beyond the wall at its upper half (never lava beyond it), and no
+ * window within WINDOW_APART either way. Never on stairs, nor by a stretch's
+ * ends, where the next stretch digs through these walls. Pure over `looks`.
  */
-export function windowCells(stretches: Stretch[], k: number, open: (p: P3) => boolean = isOpenCell): P3[] {
+export function windowCells(
+  stretches: Stretch[],
+  k: number,
+  looks: { open: (p: P3) => boolean; liquid: (p: P3) => boolean; window: (p: P3) => boolean } = { open: isOpenCell, liquid: isLiquid, window: (p) => nameAt(p) === WINDOW }
+): P3[] {
   let i = k;
   const s = stretches.find((st) => i < st.length || ((i -= st.length), false));
-  if (!s || (s.down ?? 0) > 0 || i < 2 || i > s.length - 3 || i % WINDOW_EVERY !== 1) return [];
-  const at = add(s.from, s.dir, i);
-  const cells: P3[] = [];
-  // (each wall: the cell it's in, and the one beyond it)
-  for (const [wall, beyond] of [[-1, -2], [2, 3]] as const) {
-    const levels = WINDOW_LEVELS.map((dy) => ({ in: add(add(at, s.side, wall), { x: 0, y: 1, z: 0 }, dy), past: add(add(at, s.side, beyond), { x: 0, y: 1, z: 0 }, dy) }));
-    if (levels.every((l) => open(l.in) && open(l.past))) cells.push(...levels.map((l) => l.in));
+  if (!s || (s.down ?? 0) > 0 || i < 2 || i > s.length - 3) return [];
+  // (a column's two walls: the cell each is in, and the one beyond it)
+  const walls = (at: P3, side: P3) => ([[-1, -2], [2, 3]] as const).map(([wall, beyond]) => WINDOW_LEVELS.map((dy) => ({ in: { ...add(at, side, wall), y: at.y + dy }, past: { ...add(at, side, beyond), y: at.y + dy } })));
+  for (let j = Math.max(0, k - WINDOW_APART + 1); j < k + WINDOW_APART; j++) {
+    const c = j === k ? null : columnAt(stretches, j);
+    if (c && walls(c.at, c.side).some((levels) => levels.some((l) => looks.window(l.in)))) return [];
   }
-  return cells;
+  return walls(add(s.from, s.dir, i), s.side)
+    .filter((levels) => levels.every((l) => looks.open(l.in) && !looks.liquid(l.past)) && looks.open(levels[levels.length - 1]!.past))
+    .flatMap((levels) => levels.map((l) => l.in));
 }
 
 /**
