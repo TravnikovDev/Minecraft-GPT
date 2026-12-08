@@ -5025,6 +5025,14 @@ async function mendFloor(hub: Vec3, arrive: DirectionType, level: number, side: 
   // down): taken out first (owner: weird blocks in the shafts)
   const { isOwnScaffold } = await import("../core/scaffold");
   const { breakBlock } = await import("../core/primitives");
+  // Its room clear as planned: gravel or sand fallen into it blocks the ways down that start there
+  const room = roomCellsAt(hub, arrive);
+  if (roomFilled(room).some((c) => c.distanceTo(here) <= MEND_RANGE)) {
+    const from = hubStep(level) - 1;
+    const there = (await goToStep(hub)).ok || (from > 0 && (await goToStep(stepAt(rec.start, rec.direction, from, rec.turns))).ok);
+    const dug = there ? await clearRoomCells(room) : 0;
+    if (dug > 0) console.log(`Mine: dug ${dug} fallen block${dug === 1 ? "" : "s"} out of the ${floorName(level)}'s room.`);
+  }
   let cleared = 0;
   for (const c of open) {
     if (isCommandCancelled()) return;
@@ -5043,6 +5051,43 @@ async function mendFloor(hub: Vec3, arrive: DirectionType, level: number, side: 
   }
   if (mended > 0) console.log(`Mine: mended ${mended} hole${mended === 1 ? "" : "s"} in the ${floorName(level)}'s floor.`);
 }
+
+/** A floor's room's own cells, 3 by 3 and its height, as its stairs come in. */
+function roomCellsAt(hub: Vec3, arrive: DirectionType): Vec3[] {
+  const out: Vec3[] = [];
+  for (const [a, b] of ROOM_CELLS) for (let dy = 0; dy < ROOM_HEIGHT; dy++) out.push(hub.plus(STEP[RIGHT[arrive]].scaled(a)).plus(STEP[arrive].scaled(b)).offset(0, dy, 0));
+  return out;
+}
+
+/** The room's cells that rock, gravel or sand fill (never one that holds water or lava back). */
+const roomFilled = (cells: Vec3[]): Vec3[] => cells.filter((c) => fillsStep(bot.blockAt(c)) && !holdsBackLiquid(c));
+
+/**
+ * Digs out what fills a room's cells, from within reach of them: top down,
+ * and again while gravel or sand from over its roof falls in after it, a
+ * few rounds. A floor's room is where its four ways down start, so it's
+ * kept as planned. How many blocks it dug.
+ */
+async function clearRoomCells(cells: Vec3[]): Promise<number> {
+  const { breakBlock } = await import("../core/primitives");
+  let dug = 0;
+  for (let round = 0; round < ROOM_ROUNDS; round++) {
+    const left = roomFilled(cells).sort((a, b) => b.y - a.y);
+    if (left.length === 0) break;
+    for (const c of left) {
+      for (let k = 0; k < REFALLS && fillsStep(bot.blockAt(c)) && !isCommandCancelled(); k++) {
+        if (!(await breakBlock(c)).ok) break;
+        dug++;
+        await new Promise((r) => setTimeout(r, FALL_WAIT_MS)); // the next gravel falls
+      }
+    }
+  }
+  return dug;
+}
+// Rounds over a room, tries at one cell while more falls in, and the wait for it to fall
+const ROOM_ROUNDS = 3;
+const REFALLS = 12;
+const FALL_WAIT_MS = 400;
 
 /**
  * A floor's room (owner): 3 by 3 round its stairs, 3 high, a floor under it
@@ -5071,6 +5116,8 @@ async function digFloorRoom(hub: Vec3, arrive: DirectionType, level: number, _si
     // Its floor (the stairs go on down beyond its front side)
     await ensureBlock(c.offset(0, -1, 0), inRoom);
   }
+  // What fell in from over its roof as it dug (a room in gravel)
+  dug += await clearRoomCells(roomCellsAt(hub, arrive));
   console.log(`Mine: the ${floorName(level)}'s room dug (${dug} blocks).`);
 }
 
