@@ -4878,6 +4878,18 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
         job = { do: "down", level: rec.level };
       }
     }
+    if (!job && !relooked) {
+      // Every way down blocked: those only looked at (never dug) are looked
+      // at once more, as they are now (once a run: a way taken for blocked
+      // by a check since made fairer stayed blocked for good)
+      relooked = true;
+      const again = untriedLooks(rec);
+      if (again) {
+        console.log(`Mine: every way down blocked; looking again at ${again.count} way${again.count === 1 ? "" : "s"} I only looked at.`);
+        await patchMine(() => ({ tried: again.tried }));
+        continue;
+      }
+    }
     if (!job) {
       // Every floor's sleeves done and every way down blocked: side tunnels
       // off its lowest level's tunnels
@@ -5597,6 +5609,45 @@ export function flightMeets(cells: Vec3[], own: Set<string>, nameAt: (p: Pos) =>
 // pokeholes; this far under the floor, a cell already dug is another way of its mine
 const JOINS_UNDER = 2;
 
+// Ways down only looked at are looked at again once a run, when there's no other
+let relooked = false;
+
+/**
+ * Its record's blocked ways down without those it never dug a step of (it
+ * only looked along them): null when there are none. Pure over its cells.
+ */
+function untriedLooks(rec: MineRecord): { tried: Record<string, DirectionType[]>; count: number } | null {
+  const own = ownCells(rec);
+  let count = 0;
+  const tried: Record<string, DirectionType[]> = {};
+  for (const [h, ways] of Object.entries(rec.tried)) {
+    const level = [...Array(rec.level + 1).keys()].find((l) => hubStep(l) === Number(h));
+    tried[h] = ways.filter((w) => {
+      if (level === undefined) return true;
+      const first = flightCells(rec, level, w, hubStep(level) + 1)[0];
+      const dug = first !== undefined && own.has(first.toString());
+      if (!dug) count++;
+      return dug;
+    });
+  }
+  return count > 0 ? { tried, count } : null;
+}
+
+/**
+ * The cells of all its stairs and its floors' rooms, every way down
+ * together: what a new flight must never run into (a sleeve, a pokehole or
+ * a mined-out ore block it may cross; counted too, every way down from its
+ * floors near home was blocked and its mine was taken for dug out).
+ */
+function stairsAndRooms(rec: MineRecord): Set<string> {
+  return new Set(
+    overPaths(rec, (path) => [
+      ...mineStairCells(path.start, path.direction, path.stairs, path.level, path.turns, path.sideFrom).walk,
+      ...dugRooms(path).flatMap((l) => roomSpace(path.start, path.direction, path.stairs, l, path.turns)),
+    ]).map((c) => c.toString())
+  );
+}
+
 /** The live look along a planned flight (from its floor, so it's all loaded). */
 function lookAlong(rec: MineRecord, level: number, way: DirectionType, from?: number): ReturnType<typeof flightMeets> | "sculk that would hear me" | "another part of my mine" {
   // (`rec` may be its mine as it would be, with its floors under this one given up)
@@ -5608,7 +5659,8 @@ function lookAlong(rec: MineRecord, level: number, way: DirectionType, from?: nu
     // its passage (a step up of two blocks)
     const under = roomAt(rec, level).y - JOINS_UNDER;
     const ahead = flightCells(rec, level, way, (from ?? hubStep(level)) + 1);
-    if (ahead.some((c) => c.y <= under && own.has(c.toString()))) return "another part of my mine";
+    const ways = stairsAndRooms(rec);
+    if (ahead.some((c) => c.y <= under && ways.has(c.toString()))) return "another part of my mine";
     const meets = flightMeets(cells, own, (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null);
     // (seen before the first step, so no stairs are dug toward it and then closed off)
     return meets ?? (cells.some((c) => sculkListenerNear(c)) ? "sculk that would hear me" : null);
