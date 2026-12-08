@@ -84,11 +84,13 @@ const isLavaAt = (x: number, y: number, z: number): boolean => LAVA.test(bot.blo
 export function byLava(p: { x: number; y: number; z: number }, lava: (x: number, y: number, z: number) => boolean, builtFloor: (x: number, y: number, z: number) => boolean = () => false): boolean {
   const [x, y, z] = [Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)];
   for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) for (const dy of [0, 1, -1]) if (lava(x + dx, y + dy, z + dz)) return true;
-  // (on a floor of its own strong blocks, what's further down can't be
-  // reached: its tunnels cross lava lakes on such a floor, and it wouldn't
-  // walk its own tunnel there)
-  if (builtFloor(x, y - 1, z)) return false;
-  for (let d = 2; d <= LAVA_UNDER; d++) if (lava(x, y - d, z)) return true;
+  // (a floor of its own strong blocks in between, under its feet or under
+  // the cell its head is in, shuts off what's further down: its tunnels
+  // cross lava lakes on such a floor, and it wouldn't walk its own tunnel)
+  for (let d = 1; d <= LAVA_UNDER; d++) {
+    if (builtFloor(x, y - d, z)) return false;
+    if (d >= 2 && lava(x, y - d, z)) return true;
+  }
   return false;
 }
 // What it builds its floors in the Nether of
