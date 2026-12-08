@@ -16,6 +16,8 @@ import { emit, isSelfCaused } from "./events";
  * The active bot instance, replaced on every reconnect. Modules see the new
  * instance through ES module live bindings, so always read `bot` at call time.
  */
+// Listeners one event may have before Node warns
+const LISTENERS = 50;
 export let bot: Bot = undefined as unknown as Bot;
 
 type BotHook = (bot: Bot) => void;
@@ -173,6 +175,10 @@ function isUnsupportedVersion(error: Error): boolean {
 function createBot(): Bot {
   console.log(`Connecting to ${SERVER_HOST}:${SERVER_PORT} as ${connectionOptions.username}...`);
   const newBot = mineflayer.createBot(connectionOptions);
+  // Many of its parts each listen once for a death or a spawned entity
+  // (a toss listens a second): over Node's 10 is no leak, only a warning that
+  // filled the log
+  newBot.setMaxListeners(LISTENERS);
 
   // bot.chat/whisper exist only once mineflayer's plugins load (after login)
   newBot.once("login", () => {
