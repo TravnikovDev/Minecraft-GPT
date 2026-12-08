@@ -202,9 +202,10 @@ async function spareKit(): Promise<void> {
   await autoWearArmor();
   console.log(`Recovery: ${pickaxes()} pickaxes, ${carried("logs")} logs and ${carried("cobblestone")} cobblestone for the trip back.`);
 }
+const KIT_BLOCKS = ["cobblestone", "cobbled_deepslate", "dirt"];
 const KIT_FOOD = ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "bread", "baked_potato", "cooked_cod", "cooked_salmon"];
 
-/** A sword, a pickaxe, a shield and some food from its chests near, for what it lacks. */
+/** A sword, a pickaxe, a shield, some food and blocks to build with from its chests near, for what it lacks. */
 async function armFromChests(): Promise<void> {
   const { storedNear, takeItems } = await import("../actions/storage");
   const carries = (name: string): boolean => bot.inventory.items().some((i) => i.name === name);
@@ -220,6 +221,13 @@ async function armFromChests(): Promise<void> {
     const food = KIT_FOOD.find((n) => storedNear(n, GEAR_WITHIN) > 0);
     if (food) wanted.push({ name: food, count: 16 });
   }
+  // Blocks to build with: the way down to its things is often a tunnel, and
+  // with none (they were in the pile) it stopped at the first hole it had
+  // nothing to fill (its things vanished meanwhile)
+  const { KEEP } = await import("../core/limits");
+  const blocks = bot.inventory.items().filter((i) => KIT_BLOCKS.includes(i.name)).reduce((n, i) => n + i.count, 0);
+  const block = KIT_BLOCKS.find((n) => storedNear(n, GEAR_WITHIN) > 0);
+  if (blocks < KEEP.blocksToWalkWith && block) wanted.push({ name: block, count: KEEP.blocksToWalkWith - blocks });
   if (wanted.length === 0) return;
   const took: string[] = [];
   for (const one of wanted) {
@@ -258,7 +266,9 @@ async function goBackOnce(death: DeathRecord): Promise<boolean> {
   let reached = arrived;
   const below = new Vec3(p.x, p.y, p.z).floored();
   if (Math.abs(bot.entity.position.y - p.y) > 3) {
-    reached = await goToPosition(p.x, p.y, p.z, 2);
+    // (a walk straight to it was tried already, unless the long trip went:
+    // the same walk again only lost a minute while its things aged)
+    if (distance > LONG_TRIP_BLOCKS) reached = await goToPosition(p.x, p.y, p.z, 2);
     if (!reached && !isCommandCancelled()) {
       tellOwner(`I died down in a cave ${Math.round(bot.entity.position.y - p.y)} blocks below; digging down to my things.`);
       // A pickaxe first: its own is in the pile (game test: the tunnel
