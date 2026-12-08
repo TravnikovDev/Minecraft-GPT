@@ -228,7 +228,11 @@ function chestSpots(rec: Ways, level: number): Vec3[] {
 
 /** Its own chests on a floor, within `range` of its room (by default in it). */
 export function floorChests(rec: MineRecord, level: number, range = IN_ROOM): KnownChest[] {
-  const hub = stepAt(rec.start, rec.direction, hubStep(level), rec.turns);
+  return chestsByRoom(rec, stepAt(rec.start, rec.direction, hubStep(level), rec.turns), range);
+}
+
+/** Its own chests by a floor's room (`hub`), whichever way down it's on. */
+export function chestsByRoom(rec: MineRecord, hub: Vec3, range = IN_ROOM): KnownChest[] {
   const dim = currentDimension();
   const on = loadChests().filter((c) => c.own && c.dimension === dim && Math.abs(c.y - hub.y) <= 1 && Math.hypot(c.x - hub.x, c.z - hub.z) <= range);
   // Further out than its room, only those by its own passages: one left by a
@@ -630,6 +634,9 @@ export function mineFloors(rec: MineRecord): MineFloor[] {
 export function floorHolding(rec: MineRecord, pos: Pos): MineFloor | null {
   const at = mineFloors(rec).filter((f) => Math.abs(f.hub.y - Math.floor(pos.y)) <= 2);
   if (at.length < 2) return at[0] ?? null;
+  // (in a floor's room it's that floor, though another's sleeve may reach there)
+  const room = at.find((f) => Math.hypot(f.hub.x - pos.x, f.hub.z - pos.z) <= IN_ROOM);
+  if (room) return room;
   const here = new Vec3(pos.x, pos.y, pos.z);
   const off = (f: MineFloor): number =>
     withShortFlights(f.path.shortFlights, () => floorsAsDug(f.path, 0).reduce((n, c) => (Math.abs(c.y - f.hub.y) <= 3 ? Math.min(n, c.distanceTo(here)) : n), Infinity));
@@ -690,18 +697,19 @@ export function areasByDigging(rec: MineRecord, from: Pos, free: (c: Vec3) => bo
     }
     if (best) out.push(best);
   };
-  for (const level of dugRooms(rec)) {
-    const hub = stepAt(rec.start, rec.direction, hubStep(level), rec.turns);
-    const arrive = dirAt(rec.direction, hubStep(level), rec.turns);
-    const taken = new Set([floorTableSpot(hub, arrive), floorFurnaceSpot(hub, arrive)].map((c) => c.toString()));
-    const room = ROOM_CELLS.map(([a, b]) => hub.plus(STEP[RIGHT[arrive]].scaled(a)).plus(STEP[arrive].scaled(b)));
-    closest(room.filter((c) => !taken.has(c.toString())), `the ${floorName(level)}'s room`);
-    const dug = sleevesKnown(rec, level) ?? NO_SLEEVES;
-    for (const arm of ARMS) {
-      const base = sleeveBase(hub, arrive, arm);
-      const way = STEP[armDirection(arm, arrive)];
-      closest(Array.from({ length: dug[arm] }, (_, k) => base.plus(way.scaled(k + 1))), `the ${floorName(level)}'s ${arm} sleeve`);
-    }
+  for (const { path, level, hub } of mineFloors(rec)) {
+    withShortFlights(path.shortFlights, () => {
+      const arrive = dirAt(path.direction, hubStep(level), path.turns);
+      const taken = new Set([floorTableSpot(hub, arrive), floorFurnaceSpot(hub, arrive)].map((c) => c.toString()));
+      const room = ROOM_CELLS.map(([a, b]) => hub.plus(STEP[RIGHT[arrive]].scaled(a)).plus(STEP[arrive].scaled(b)));
+      closest(room.filter((c) => !taken.has(c.toString())), `the ${floorName(level, path)}'s room`);
+      const dug = sleevesKnown(path, level) ?? NO_SLEEVES;
+      for (const arm of ARMS) {
+        const base = sleeveBase(hub, arrive, arm);
+        const way = STEP[armDirection(arm, arrive)];
+        closest(Array.from({ length: dug[arm] }, (_, k) => base.plus(way.scaled(k + 1))), `the ${floorName(level, path)}'s ${arm} sleeve`);
+      }
+    });
   }
   return out.sort((a, b) => a.length - b.length);
 }
@@ -1708,7 +1716,9 @@ export async function toFloorFurnace(): Promise<boolean> {
   const y = bot.entity.position.y;
   const floors = floorsHere().filter((f) => f.furnace !== undefined).sort((a, b) => Math.abs(a.furnace!.y - y) - Math.abs(b.furnace!.y - y));
   for (const f of floors.slice(0, 2)) {
-    if (!(await goToRoom(f.floor - 1)).ok) return false;
+    const rec = mineRecord();
+    const on = rec ? floorHolding(rec, f.room) : null;
+    if (!on || !(await goToRoom(on.level, undefined, on.path)).ok) return false;
     if (bot.blockAt(new Vec3(f.furnace!.x, f.furnace!.y, f.furnace!.z))?.name === "furnace") return true;
   }
   return false;
@@ -3208,14 +3218,15 @@ export async function doRepairs(): Promise<number> {
   const own = ownCellsForRooms(rec);
   const open = rec.repairs.filter((p) => isOpen(p) && !own.has(new Vec3(p.x, p.y, p.z).toString()));
   if (open.length > 0) await stockStairsFillers(Math.min(open.length, PLUGS_AT_ONCE), { dig: false });
-  // Floor by floor, down its stairs to each, standing in that floor's tunnels
-  for (const level of dugRooms(rec)) {
-    const here = open.filter((p) => floorAtHeight(rec, p.y) === level);
+  // Floor by floor, the top ones first, down its stairs to each, standing in that floor's tunnels
+  const on = new Map(open.map((p) => [p, floorHolding(rec, p)?.hub.toString()]));
+  for (const { path, level, hub } of [...mineFloors(rec)].reverse()) {
+    const here = open.filter((p) => on.get(p) === hub.toString());
     if (here.length === 0) continue;
     if (isCommandCancelled()) return rec.repairs.length;
-    if (!(await goToStep(stepAt(rec.start, rec.direction, hubStep(level), rec.turns))).ok) continue;
+    if (!(await goToStep(hub)).ok) continue;
     const near = space.filter((c) => here.some((p) => Math.abs(p.y - c.y) <= 4 && Math.hypot(p.x - c.x, p.z - c.z) <= 6));
-    await plugFromInside(here, near, `${here.length} holes in the ${floorName(level)}'s tunnels to repair`, own);
+    await plugFromInside(here, near, `${here.length} holes in the ${floorName(level, path)}'s tunnels to repair`, own);
   }
   // Filled ones (and any that are its own space) are done; what isn't loaded stays on the list
   const left = rec.repairs.filter((p) => at(p) === null || (isOpen(p) && !own.has(new Vec3(p.x, p.y, p.z).toString())));
@@ -3311,10 +3322,13 @@ async function mineExposedOresNow(): Promise<number> {
  * the holes its mined ore left and small air pockets. From what's there now,
  * to look for ore only: they never count as its own (see ownCells).
  */
+/** The dug cells of all its floors. */
+const allFloorCells = (rec: MineRecord): Vec3[] => once(overPaths(rec, (p) => floorsAsDug(p)));
+
 function cellsBeside(rec: MineRecord): Vec3[] {
-  const niches = dugRooms(rec).flatMap((l) => nicheCells(rec, l));
-  const floors = floorsAsDug(rec);
-  const own = new Set([...floors, ...niches, ...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk].map((c) => c.toString()));
+  const niches = once(overPaths(rec, (p) => dugRooms(p).flatMap((l) => nicheCells(p, l))));
+  const floors = allFloorCells(rec);
+  const own = new Set([...floors, ...niches, ...overPaths(rec, (p) => mineStairCells(p.start, p.direction, p.stairs, p.level, p.turns, p.sideFrom).walk)].map((c) => c.toString()));
   const beside = notKept(caveOpenings([...floors, ...niches].filter(openDryNear), own, openAir));
   const pockets = airPockets(beside, own, (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null).filter((p) => !p.big);
   return [...niches.filter(openDryNear), ...pockets.flatMap((p) => p.cells.map((c) => new Vec3(c.x, c.y, c.z)))];
@@ -3322,7 +3336,7 @@ function cellsBeside(rec: MineRecord): Vec3[] {
 
 /** Where to stand on its floors for ore at `ore`: the nearest cell with room and ground, near enough to go on from. */
 function standFor(rec: MineRecord, ore: Vec3): Vec3 | null {
-  const stands = floorsAsDug(rec).filter((c) => withinLeash(c, ore) && openAir(c) && openAir(c.offset(0, 1, 0)) && bot.blockAt(c.offset(0, -1, 0))?.boundingBox === "block");
+  const stands = allFloorCells(rec).filter((c) => withinLeash(c, ore) && openAir(c) && openAir(c.offset(0, 1, 0)) && bot.blockAt(c.offset(0, -1, 0))?.boundingBox === "block");
   return stands.sort((a, b) => a.distanceTo(ore) - b.distanceTo(ore))[0] ?? null;
 }
 
@@ -3351,8 +3365,8 @@ async function mineOreBeside(): Promise<number> {
       .sort((a, b) => a.distanceTo(me) - b.distanceTo(me))[0];
     if (!ore) break;
     const stand = standFor(rec, ore);
-    const level = stand ? floorAtHeight(rec, stand.y) : null;
-    const there = stand && level !== null ? await goToRoomOrStay(level, stand) : null;
+    const floor = stand ? floorHolding(rec, stand) : null;
+    const there = stand && floor ? await goToRoomOrStay(floor, stand) : null;
     if (isCommandCancelled()) break;
     if (there?.ok) {
       pocketsLeft = cells.filter((c) => withinLeash(stand!, c));
@@ -3365,9 +3379,9 @@ async function mineOreBeside(): Promise<number> {
 }
 
 /** To a cell of a floor: straight there on the same floor, else by its stairs. */
-const goToRoomOrStay = (level: number, cell: Vec3): Promise<ActionResult> => {
+const goToRoomOrStay = (floor: MineFloor, cell: Vec3): Promise<ActionResult> => {
   const rec = mineRecord();
-  return rec && floorAtHeight(rec, bot.entity.position.y) === level ? goToStep(cell) : goToRoom(level, cell);
+  return rec && floorHolding(rec, bot.entity.position)?.hub.equals(floor.hub) ? goToStep(cell) : goToRoom(floor.level, cell, floor.path);
 };
 
 /** Blocks it left standing in its floors' tunnels (footholds a walk put down), taken out, the whole floor. */
@@ -4065,14 +4079,14 @@ const IN_ROOM = 5;
 /** Its mine's floors with where everything on them is, from its record and the places it knows. */
 export function floorNotesOf(rec: MineRecord): FloorNote[] {
   const dim = currentDimension();
-  return dugRooms(rec).map((level) => {
-    const hub = stepAt(rec.start, rec.direction, hubStep(level), rec.turns);
+  // The whole mine's, the top ones first
+  return [...mineFloors(rec)].reverse().map(({ path, level, hub }) => {
     const near = (p: Pos & { dimension?: string }): boolean => (p.dimension ?? dim) === dim && Math.abs(p.y - hub.y) <= 2 && Math.hypot(p.x - hub.x, p.z - hub.z) <= IN_ROOM;
     const pos = (p: Pos | undefined): Pos | undefined => (p ? { x: p.x, y: p.y, z: p.z } : undefined);
     const table = pos(getPlaces("crafting_table").find(near));
     const furnace = pos(getPlaces("furnace").find(near));
     const chest = pos(loadChests().find(near));
-    return { floor: level + 1, name: floorName(level), room: { x: hub.x, y: hub.y, z: hub.z }, ...(table ? { table } : {}), ...(furnace ? { furnace } : {}), ...(chest ? { chest } : {}), sleeves: sleevesKnown(rec, level) };
+    return { floor: level + 1, name: floorName(level, path), room: { x: hub.x, y: hub.y, z: hub.z }, ...(table ? { table } : {}), ...(furnace ? { furnace } : {}), ...(chest ? { chest } : {}), sleeves: withShortFlights(path.shortFlights, () => sleevesKnown(path, level)) };
   });
 }
 
@@ -5893,8 +5907,9 @@ async function toFloor(level: number, way: MineRecord): Promise<ActionResult> {
   const pos = bot.entity.position;
   const standing = floorHolding(rec, pos);
   if (standing && standing.hub.equals(stepAt(way.start, way.direction, to, way.turns))) return ok();
-  const on = pathBy(rec, pos.floored())?.path ?? rec;
-  let i = standing && standing.path.stairs === on.stairs ? withShortFlights(standing.path.shortFlights, () => hubStep(standing.level)) : (nearestStairStep(pos, on.start, on.direction, on.stairs, on.turns) ?? to);
+  // The way down it's on: the floor's it stands on, or else the nearest
+  const on = standing?.path ?? pathBy(rec, pos.floored())?.path ?? rec;
+  let i = standing ? withShortFlights(on.shortFlights, () => hubStep(standing.level)) : (nearestStairStep(pos, on.start, on.direction, on.stairs, on.turns) ?? to);
   const meet = waysMeet(on, way);
   if (i > meet) {
     const up = await alongStairs(on, i, meet);
