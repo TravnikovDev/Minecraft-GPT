@@ -461,6 +461,15 @@ export function safeMovements(bot: Bot): pf.Movements {
         const rung = this.getBlock(node as never, 0, -1, 0);
         if (rung.climbable && !rung.liquid) return rung;
       }
+      // Sideways onto a ladder that goes down through the floor (a tower's
+      // from any of its rooms, a loft's from above): into its cell, and down
+      // it a rung at a time from there. With a ladder no ground, that step
+      // looked like a drop too deep to take, and it was shut in up there
+      if (dir.x !== 0 || dir.z !== 0) {
+        const into = this.getBlock(node as never, dir.x, 0, dir.z);
+        const under = this.getBlock(node as never, dir.x, -1, dir.z);
+        if (under.climbable && !under.liquid && (into.climbable || into.safe) && !into.liquid) return into as unknown as ReturnType<pf.Movements["getLandingBlock"]>;
+      }
       const land = super.getLandingBlock(...args);
       const none = null as unknown as ReturnType<pf.Movements["getLandingBlock"]>;
       const at = (land as unknown as { position?: Vec3; liquid?: boolean } | null)?.position;
