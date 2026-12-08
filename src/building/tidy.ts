@@ -131,8 +131,8 @@ async function tidyFarScaffolds(goOn: () => boolean): Promise<number> {
     await overGround(() => pickupNearbyItems(bot, 12));
     const still = scaffoldsFar().filter(here);
     gone += Math.max(0, before - still.length);
-    // What it couldn't get down there waits till it joins again
-    for (const p of still) notNow.add(key(p));
+    // What it couldn't get down there waits till it joins again (not what it was only called away from)
+    if (goOn()) for (const p of still) notNow.add(key(p));
   }
   if (gone > 0) console.log(`Tidying up: ${gone} more blocks of my scaffolding are down, place by place; ${scaffoldsFar().length} left.`);
   return gone;
