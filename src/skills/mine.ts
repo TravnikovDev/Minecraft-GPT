@@ -1732,21 +1732,39 @@ export async function mendFloorOf(level: number): Promise<void> {
 
 // What it throws lands this far along, at most
 const THROWN = 6;
+// How much of a pokehole must be open to throw into it (what it throws lands about this far)
+const POKE_THROWN = 3;
 // How far into the sleeve it stands to throw: near the room the pokeholes of
 // the sleeves beside it meet this one's, and its shortest ways back run there
 const THROW_IN = 8;
 
 /**
- * Where it throws things away, well into a sleeve, so it doesn't come by and
- * pick them up again: into a sleeve it's done with, or else one it doesn't
- * dig next. Null when there's none. Pure.
+ * Where it throws things away, so it doesn't come by and pick them up again:
+ * into one of the floor's pokeholes, else well into a sleeve it's done with,
+ * or one it doesn't dig next. Null when there's none. Pure over the world.
  */
 export function throwSpot(rec: MineRecord, level: number): { stand: Vec3; toward: Vec3 } | null {
   const dug = sleevesKnown(rec, level);
   if (!dug) return null;
+  // Into a pokehole it has dug, a dead end nothing walks into: from the
+  // sleeve at its mouth, along it (the one nearest the room, off the sleeve
+  // it digs next, and open as far as it throws)
+  const job = nextJob(rec);
+  const room = roomAt(rec, level);
+  let poke: { stand: Vec3; toward: Vec3; far: number } | null = null;
+  eachPoke(rec, (l, arm, k, sd, cell, across) => {
+    if (l !== level || (job?.do === "sleeve" && job.level === level && job.arm === arm)) return;
+    if ((pokeDug(rec, l, arm, k, sd) ?? 0) < POKE_THROWN) return;
+    for (let q = 1; q <= POKE_THROWN; q++) {
+      const c = cell.plus(across.scaled(q));
+      if (![c, c.offset(0, 1, 0)].every((p) => bot.blockAt(p)?.boundingBox === "empty" && !/water|lava/.test(bot.blockAt(p)!.name))) return;
+    }
+    const far = cell.distanceTo(room);
+    if (!poke || far < poke.far) poke = { stand: cell, toward: cell.plus(across.scaled(POKE_LENGTH)).offset(0.5, 1.6, 0.5), far };
+  });
+  if (poke) return { stand: (poke as { stand: Vec3 }).stand, toward: (poke as { toward: Vec3 }).toward };
   const arrive = dirAt(rec.direction, hubStep(level), rec.turns);
   const arms = armsAt(rec, level);
-  const job = nextJob(rec);
   const long = ARMS.filter((a) => dug[a] >= THROWN && !(job?.do === "sleeve" && job.level === level && job.arm === a));
   const arm = long.find((a) => sleeveFinished(arms[a]) && pokesTodo(arms[a]).length === 0) ?? long[0];
   if (!arm) return null;

@@ -235,10 +235,11 @@ async function putIn(id: string, name: string, count: number): Promise<number> {
   return (await depositAt(spotOf(id), (n) => n === name, { [name]: Math.max(0, carried(name) - count) })).stored;
 }
 
-// How far from its shelter's entrance it throws things away, how far from
-// its fields, how far off its ways is far enough, and in how many
-// directions it looks
-const AWAY = [10, 14, 18];
+// How far from its shelter's entrance it throws things away (out at the
+// third ring of torches round its home, lighting's last grade: nearer, it
+// walked over what it threw on its ways about home), how far from its
+// fields, how far off its ways is far enough, and in how many directions it looks
+const AWAY = [40, 44, 36];
 const FROM_FIELDS = 6;
 const OFF_THE_WAY = 10;
 const DIRECTIONS = 16;
