@@ -148,11 +148,15 @@ export async function reachHanging(cells: Array<{ x: number; y: number; z: numbe
   const part = (q: Vec3): boolean => all.has(`${q.x},${q.y},${q.z}`);
   const left = (): Vec3[] => cells.map((c) => new Vec3(c.x, c.y, c.z)).filter((c) => bot.blockAt(c)?.boundingBox === "block");
   let broken = 0;
+  let why = "nothing of it in reach";
   for (let round = 0; round < 4 && keepGoing(); round++) {
     const still = left();
     if (still.length === 0) break;
     const filler = (): string | null => CLIMB_WITH.find((n) => bot.inventory.items().some((i) => i.name === n)) ?? null;
-    if (!filler()) break;
+    if (!filler()) {
+      why = "nothing to climb with";
+      break;
+    }
     const low = still.reduce((a, b) => (b.y < a.y ? b : a));
     // Right under it, else beside it
     let stand: Vec3 | null = null;
@@ -166,7 +170,10 @@ export async function reachHanging(cells: Array<{ x: number; y: number; z: numbe
         break;
       }
     }
-    if (!stand) break;
+    if (!stand) {
+      why = "no ground under it that I can walk to";
+      break;
+    }
     const before = broken;
     // Up till its head is right under it: from there it reaches the most of it
     while (keepGoing() && bot.entity.position.y + HEAD < low.y) {
@@ -178,7 +185,12 @@ export async function reachHanging(cells: Array<{ x: number; y: number; z: numbe
         if (!b.name.endsWith("_leaves") || !(await breakBlockAt(over.x, over.y, over.z))) break;
       }
       const name = filler();
-      if (!name || !(await pillarUp(name)).ok) break;
+      if (!name) break;
+      const up = await pillarUp(name);
+      if (!up.ok) {
+        why = describeFailure(up);
+        break;
+      }
       recordScaffold(feet, name);
     }
     // All of it in reach, from the top down
@@ -191,6 +203,10 @@ export async function reachHanging(cells: Array<{ x: number; y: number; z: numbe
     if (broken === before) break;
   }
   if (broken > 0) console.log(`Took down ${broken} block(s) left hanging in the air.`);
+  else if (keepGoing() && left().length > 0) {
+    const [first] = left();
+    console.log(`What hangs at (${first!.x}, ${first!.y}, ${first!.z}), ${left().length} blocks, stays: ${why}.`);
+  }
   return broken;
 }
 
@@ -267,13 +283,22 @@ async function takeDownTallPillar(column: Array<{ x: number; y: number; z: numbe
   }
   if (!there?.ok) return there && wasStopped(there) ? 0 : stays(`no way to its foot (${there ? describeFailure(there) : "nowhere to stand"})`);
   // Up its own column till the old top is within reach
+  let stopped = "";
   while (keepGoing() && bot.entity.position.y < top.y - 2) {
     const name = filler();
-    if (!name) break;
+    if (!name) {
+      stopped = ": nothing left to climb with";
+      break;
+    }
     const feet = bot.entity.position.floored();
-    if (!(await pillarUp(name)).ok) break;
+    const up = await pillarUp(name);
+    if (!up.ok) {
+      stopped = `: ${describeFailure(up)}`;
+      break;
+    }
     recordScaffold(feet, name);
   }
+  const climbed = Math.floor(bot.entity.position.y);
   // Down again: what of the old pillar is in reach, then the block underfoot
   let removed = 0;
   for (let i = 0; i < MAX_PILLAR && keepGoing(); i++) {
@@ -286,7 +311,7 @@ async function takeDownTallPillar(column: Array<{ x: number; y: number; z: numbe
     await landed(y);
   }
   removed += await breakWithinReach(keepGoing, inOld);
-  if (removed === 0 && keepGoing()) return stays(`nothing of it in reach from y ${Math.floor(bot.entity.position.y)} (its top is at ${top.y})`);
+  if (removed === 0 && keepGoing()) return stays(`nothing of it came down from up at y ${climbed} (from ${foot.y}, its top at ${top.y})${stopped}`);
   return removed;
 }
 
