@@ -140,7 +140,9 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
   if (k > 0 && start) {
     // What's open behind where it got to first: steps dug over open air
     // without their floor can't be walked down
-    const gaps = await fillShells(stretches, Math.max(0, k - FILL_BACK), k);
+    // (from the first column with a gap it can see, however far back: started
+    // in the middle of a stretch with no floor, it stood at its end for good)
+    const gaps = await fillShells(stretches, Math.min(Math.max(0, k - FILL_BACK), firstGap(stretches, k)), k);
     if (gaps === null) return null;
     if (gaps > 0) console.log(`Nether tunnel: ${gaps} gaps behind where I got to; going on.`);
     await goTo(new pf.goals.GoalBlock(start.at.x, start.at.y, start.at.z));
@@ -179,6 +181,13 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     }
     // Its floor, walls and roof made whole where the place is open
     for (const p of shell) if (!solid(p)) await place(p);
+    // Never on past a column with no floor: it can't stand there, and the
+    // tunnel counted as dug further than it could be walked
+    const noFloor = shell.filter((p) => p.y < col.at.y && !solid(p));
+    if (noFloor.length > 0) {
+      console.log(`Nether tunnel: column ${k}'s floor couldn't be put in (${noFloor.length} block${noFloor.length === 1 ? "" : "s"}); it ends here for now.`);
+      return null;
+    }
     if (k % TORCH_EVERY === 0 && count("torch") > 0) {
       const t = add(col.at, col.side, 1);
       if (isOpenCell(t)) await placeBlockResult("torch", t.x, t.y, t.z);
@@ -193,6 +202,15 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
   }
   report(`My ${TITLE[which]} is dug.`);
   return (await makeWhole(which, stretches, length)) ? "done" : null;
+}
+
+/** The first of its columns before `k` with a gap in its floor, walls or roof that it can see; `k` with none. */
+function firstGap(stretches: Stretch[], k: number): number {
+  for (let c = 0; c < k; c++) {
+    const col = columnAt(stretches, c);
+    if (col && cellsOf(col).shell.some((p) => knownBlock(v(p)) !== null && !solid(p))) return c;
+  }
+  return k;
 }
 
 /** Along one of its tunnels once more: any gap in its floor, walls or roof filled. True once there's none left. */
