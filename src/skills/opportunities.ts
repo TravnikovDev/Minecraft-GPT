@@ -178,8 +178,9 @@ export async function considerOpportunities(): Promise<void> {
   if (!onATrip && (!running || running.bucket >= Bucket.Self) && (await netherTestNow())) return;
   if (!onATrip && (!running || running.bucket >= Bucket.Self) && (await netherBaseNow())) return;
   if (!onATrip && (!running || running.bucket >= Bucket.Self) && (await netherTunnelNow())) return;
-  // In the Nether with nothing to do there (back after a restart): home
-  if ((!running || running.bucket >= Bucket.Self) && homeFromTheNetherNow()) return;
+  // In the Nether with nothing to do there (back after a restart): home. Not
+  // during a trip there, or it was queued and ran once it was home already
+  if (!onANetherTrip() && (!running || running.bucket >= Bucket.Self) && homeFromTheNetherNow()) return;
   if (running && running.bucket < Bucket.Self) return; // upkeep, the night routine: not now
   // Not off after ore hurt or without food, like a mining trip (game test: at
   // 0 food it followed iron and diamonds down to y -44, burned in lava with
