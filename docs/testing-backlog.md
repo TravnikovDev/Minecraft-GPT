@@ -750,3 +750,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] With only one iron pickaxe in its chests, it makes a second one before a lava trip ("Lava: packed ... 1 iron_pickaxe, 1 iron_pickaxe")
 - [ ] Down on a geode's floor with amethyst crystals round it, it breaks them as needed and walks out; the visit ends with its way in open or closed off, never "NOT closed off"
 - [ ] Dusk coming while it pours obsidian: it finishes pouring, picks up each block, takes its water back and closes the niche ("closed off") before it goes to bed
+- [ ] While it builds its portal, nothing of its own restarts that job (no "Portal: its frame stands but isn't lit" while it is at it); a frame left unlit by an order or a fight is still finished

@@ -290,8 +290,8 @@ async function portalNow(): Promise<boolean> {
   if (Date.now() - portalTriedAt < GEAR_RETRY_MS || endgame().overworldPortal || dimensionNow() !== "overworld") return false;
   const { shelter } = await import("./capabilities");
   const home = shelter();
-  const { frameBegun, buildNetherPortal } = await import("./endgame/portal");
-  if (!home || !frameBegun(home)) return false;
+  const { frameBegun, buildNetherPortal, buildingPortal } = await import("./endgame/portal");
+  if (!home || buildingPortal() || !frameBegun(home)) return false;
   console.log("Portal: its frame stands but isn't lit; finishing it now.");
   propose(
     {

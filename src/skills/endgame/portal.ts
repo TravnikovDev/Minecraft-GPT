@@ -171,8 +171,21 @@ export function frameBegun(home: P3): { inner: Vec3; axis: "x" | "z" } | null {
   return null;
 }
 
+let atIt = 0;
+/** True while it's building its portal: a frame half up then is no job left over. */
+export const buildingPortal = (): boolean => atIt > 0;
+
 /** Builds its floor and the frame (cobblestone corners hold it up while it's built), lights it, and takes the supports down. */
 export async function buildNetherPortal(): Promise<ActionResult> {
+  atIt++;
+  try {
+    return await buildIt();
+  } finally {
+    atIt--;
+  }
+}
+
+async function buildIt(): Promise<ActionResult> {
   if (portalStands()) return ok();
   const { shelter } = await import("../capabilities");
   const home = shelter();
