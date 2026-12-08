@@ -27,7 +27,7 @@ const TOOLS = ["stone_pickaxe", "stone_sword"];
 // (a portal known on the far side means it has been through, too)
 export const netherTestDue = (): boolean => Boolean(endgame().overworldPortal) && !endgame().netherVisited && !endgame().netherPortal && dimensionNow() === "overworld";
 
-/** Its piece of gold and its stone tools: from its chests, else made. */
+/** Its piece of gold, its stone tools and its base's doors: from its chests, else made. */
 async function getCheapKit(): Promise<ActionResult> {
   const { acquire } = await import("../acquire");
   const { liveWorld } = await import("../world");
@@ -38,9 +38,11 @@ async function getCheapKit(): Promise<ActionResult> {
     if (count(tool) === 0) await fromMyChests(tool, 1);
     if (count(tool) === 0 && !isCommandCancelled()) await acquire(tool, 1, liveWorld);
   }
+  const { DOORS, packDoors } = await import("./portalSite");
+  const doors = await packDoors(DOORS);
   if (isCommandCancelled()) return fail("aborted", "stopped");
-  const missing = [...(gold() ? [] : ["a piece of gold armour"]), ...TOOLS.filter((t) => count(t) === 0).map((t) => `a ${t.replace(/_/g, " ")}`)];
-  return missing.length === 0 ? ok() : fail("missing_items", `I have no ${missing.join(", ")} to take into the Nether`);
+  const missing = [...(doors < DOORS ? [`${DOORS - doors} doors`] : []), ...(gold() ? [] : ["a piece of gold armour"]), ...TOOLS.filter((t) => count(t) === 0).map((t) => `a ${t.replace(/_/g, " ")}`)];
+  return missing.length === 0 ? ok() : fail("missing_items", `I'm short of ${missing.join(", ")} to take into the Nether`);
 }
 
 /** In without its good gear, the safe spot there, and back: until it has been through once. */
@@ -59,6 +61,7 @@ export async function netherTestTrip(): Promise<ActionResult> {
   const [goldPiece, goldSlot] = GOLD.find(([piece]) => count(piece) > 0)!;
   const keep = new Map<string, number>([["flint_and_steel", 1], [goldPiece, 1], ...TOOLS.map((t): [string, number] => [t, 1])]);
   keepSome(keep, CLIMB, BLOCKS);
+  for (const i of bot.inventory.items()) if (i.name.endsWith("_door") && i.name !== "iron_door") keep.set(i.name, (keep.get(i.name) ?? 0) + i.count);
   keepSome(keep, [...new Set(bot.inventory.items().map((i) => i.name))].filter((n) => catalog().isFood(n)), FOOD);
   const left = await leaveTheRest(keep);
   if (!left.ok) return left;

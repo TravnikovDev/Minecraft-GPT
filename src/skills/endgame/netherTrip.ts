@@ -55,7 +55,6 @@ const ARROWS = 32;
 const SHIELDS = 2;
 const PICKAXES = 2;
 const CHESTS = 2;
-const DOORS = 8;
 // For its way down to the fortress (a ladder all down its shaft)
 const LADDERS = 16;
 // Golden food for a fight with blazes: this many golden apples and golden
@@ -437,9 +436,13 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   const signs = (): number => bot.inventory.items().filter((i) => i.name.endsWith("_sign")).reduce((n, i) => n + i.count, 0);
   if (sign > 0 && signs() === 0) await fromMyChests("oak_sign", 1);
   if (sign > 0 && signs() === 0 && !isCommandCancelled()) await acquire("oak_sign", 1, liveWorld);
-  // Its base's doors: a double door in each of its four ways out
-  const doors = (): number => bot.inventory.items().filter((i) => /_door$/.test(i.name) && !/iron/.test(i.name)).reduce((n, i) => n + i.count, 0);
-  if (forBase && doors() < DOORS) await acquire("oak_door", DOORS, liveWorld);
+  // Its base's doors, a double door in each of its four ways out: never in without them
+  if (forBase) {
+    const { DOORS, packDoors } = await import("./portalSite");
+    const have = await packDoors(DOORS);
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    if (have < DOORS) return fail("missing_items", `I have only ${have} of the ${DOORS} doors for my base in the Nether`);
+  }
   // (filling food only, the most filling first: melon slices hardly heal it)
   const foods = (): string[] => [...new Set(bot.inventory.items().map((i) => i.name))].filter((n) => catalog().isFood(n) && filling(n)).sort((a, b) => saturation(b) - saturation(a));
   const meals = (): number => foods().reduce((n, f) => n + count(f), 0);
@@ -548,13 +551,18 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
   }, 1_000);
   let done = false;
   let why: string | null = null;
+  // (before anything is built: a base finished on this trip has its doors in too)
+  const forBase = (endgame().netherBaseVersion ?? 0) < BASE_VERSION;
   try {
     const safe = await (await import("./portalSite")).secureNetherSide();
     if (!safe.ok) console.log(`Nether: my base round my portal isn't finished (${describeFailure(safe)}).`);
     await leaveReserve();
     since = Date.now(); // (its time out there starts once its base stands)
     keepSafeInTheNether(true);
-    done = await job(() => (why = timeToGoBack(since, trip)));
+    // No further out while a way into its base is open: its doors come first
+    const { doorsStand } = await import("./portalSite");
+    if (forBase && !doorsStand()) why = "my base's doors aren't all in yet";
+    else done = await job(() => (why = timeToGoBack(since, trip)));
   } finally {
     keepSafeInTheNether(false);
     clearInterval(timer);

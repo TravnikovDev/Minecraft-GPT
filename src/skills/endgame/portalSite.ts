@@ -14,6 +14,7 @@ import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
 import { breathe } from "../../core/chunks";
 import { byACliff } from "../../core/cliffs";
+import { catalog } from "../../core/catalog";
 import { isCommandCancelled } from "../../core/commandContext";
 import { forbiddenAt } from "../../core/forbidden";
 import { nearMonument } from "../../core/monuments";
@@ -104,6 +105,43 @@ export function netherBase(inner: P3, axis: Axis): { room: P3[]; floor: P3[]; sh
 // Its doors' cells (2 wide, in the middle of each wall), as (along the portal, across it)
 const DOOR_CELLS: [number, number][] = [[0, 4], [1, 4], [0, -4], [1, -4], [-4, 0], [-4, 1], [5, 0], [5, 1]];
 const doorAt = (i: number, j: number): boolean => DOOR_CELLS.some(([a, b]) => a === i && b === j);
+
+/** The doors its base takes. */
+export const DOORS = DOOR_CELLS.length;
+const isDoorItem = (name: string): boolean => name.endsWith("_door") && name !== "iron_door";
+const doorsHeld = (): number => bot.inventory.items().filter((i) => isDoorItem(i.name)).reduce((n, i) => n + i.count, 0);
+
+/**
+ * Wooden doors on it for its base, `wanted` of them: the ones in its chests,
+ * the rest made of the wood it has most of (asked for oak ones with only
+ * spruce about, it made none and went in without a door). How many it has.
+ */
+export async function packDoors(wanted: number): Promise<number> {
+  const { storedNear } = await import("../../actions/storage");
+  const { fromMyChests } = await import("../tripGear");
+  const names = Object.keys(bot.registry.itemsByName);
+  for (const door of names.filter(isDoorItem)) if (doorsHeld() < wanted && storedNear(door) > 0) await fromMyChests(door, wanted - doorsHeld());
+  if (doorsHeld() >= wanted || isCommandCancelled()) return doorsHeld();
+  const c = catalog();
+  const planks = new Map<string, number>();
+  for (const name of names) {
+    const kind = c.isPlanks(name) ? name : c.isLog(name) ? c.planksFor(name) : null;
+    const n = kind ? count(name) + storedNear(name) : 0;
+    if (kind && n > 0) planks.set(kind, (planks.get(kind) ?? 0) + (c.isPlanks(name) ? n : n * 4));
+  }
+  const door = [...planks].sort((a, b) => b[1] - a[1]).map(([kind]) => kind.replace(/_planks$/, "_door")).find((d) => bot.registry.itemsByName[d] !== undefined) ?? "oak_door";
+  const { acquire } = await import("../acquire");
+  const { liveWorld } = await import("../world");
+  await acquire(door, count(door) + wanted - doorsHeld(), liveWorld);
+  return doorsHeld();
+}
+
+/** True when every door of its base round its portal there stands. */
+export function doorsStand(): boolean {
+  const e = endgame();
+  if (!e.netherPortal || !e.netherAxis) return false;
+  return netherBase(e.netherPortal, e.netherAxis).doors.every((d) => /_door$/.test(knownBlock(v(d.at))?.name ?? ""));
+}
 
 const isOpen = (p: P3): boolean => {
   const b = knownBlock(v(p));
@@ -249,9 +287,11 @@ async function doubleChests(pairs: P3[][], gone: () => boolean, place: (p: P3) =
 
 /**
  * Its base round its portal in the Nether, once it's there (netherBase):
- * what's open of its floor and shell built first, nearest its portal first
- * (out over a drop it grows from what stands), the room dug out (never a
- * block with lava behind it; lava in it covered first), then the weak floor
+ * what's open of its floor built first, nearest its portal first (out over a
+ * drop it grows from what stands), and right then its doors, each doorway dug
+ * only as its door goes in (an open one let a ghast fire inside); then its
+ * walls and roof, the room dug out (never a block with lava behind it; lava
+ * in it covered first), then the weak floor
  * (netherrack burns for good) changed for strong blocks, and its chest,
  * crafting table and light put in. Ok once it all stands; what's missing is
  * done on its next visit.
@@ -270,8 +310,8 @@ export async function secureNetherSide(): Promise<ActionResult> {
   const base = netherBase(inner, axis);
   // (its chest, table and torches stand in the room: they're never dug out)
   const furniture = new Set([base.table, ...base.torches].map((c) => `${c.x},${c.y},${c.z}`));
-  // (and its doorways, both their cells: a door needs room for its top half)
-  const toDig = [...base.room.filter((c) => !furniture.has(`${c.x},${c.y},${c.z}`)), ...base.doors.flatMap((d) => [d.at, { ...d.at, y: d.at.y + 1 }])];
+  // (its doorways aren't dug with it: each only as its door goes in)
+  const toDig = base.room.filter((c) => !furniture.has(`${c.x},${c.y},${c.z}`));
   console.log(`Nether: my base round my portal at ${inner} (${biome || "biome unknown"}).`);
   const { placeBlockResult } = await import("../../actions/blockPlacing");
   const { breakBlockAtResult } = await import("../../actions/blockBreaking");
@@ -285,7 +325,44 @@ export async function secureNetherSide(): Promise<ActionResult> {
   const { setStepRule } = await import("../../core/movements");
   setStepRule("portal", (b) => knownBlock(v(b.position))?.name !== "nether_portal");
   const gone = (): boolean => isCommandCancelled() || dimensionNow() !== "the_nether";
+  const { placeBlockAt } = await import("../../core/primitives");
+  const dug = async (p: P3): Promise<void> => {
+    const b = knownBlock(v(p));
+    if (b && !isOpen(p) && !UNDUG.test(b.name)) await breakBlockAtResult(p.x, p.y, p.z);
+  };
+  // Its doors, a wooden double door in each way out. With none to put in, the
+  // way out isn't opened at all; one that won't stay is closed up again
+  const putInDoors = async (): Promise<void> => {
+    for (const d of base.doors) {
+      if (gone()) return;
+      if (/_door$/.test(knownBlock(v(d.at))?.name ?? "")) continue;
+      const door = bot.inventory.items().find((i) => isDoorItem(i.name));
+      if (!door) return;
+      // (the block it stands on first: changed once it's in, it would take the door along)
+      const under = { ...d.at, y: d.at.y - 1 };
+      if (WEAK.test(knownBlock(v(under))?.name ?? "") && buildingBlock(biome) !== null) await dug(under);
+      if (!solidAt(under) && !(await place(under))) continue;
+      const cells = [d.at, { ...d.at, y: d.at.y + 1 }];
+      const inside = v(d.at).minus(v(d.out));
+      for (const c of [inside, inside.offset(0, 1, 0)]) await dug(c);
+      await goTo(new pf.goals.GoalNear(inside.x, inside.y, inside.z, 1));
+      for (const c of cells) await dug(c);
+      const free = cells.every((c) => knownBlock(v(c))?.boundingBox === "empty");
+      if (free) await placeBlockAt(door.name, v(d.at), { against: new Vec3(0, -1, 0), look: v(d.out) });
+      if (!/_door$/.test(knownBlock(v(d.at))?.name ?? "") && !gone()) for (const c of cells) if (isOpen(c)) await place(c);
+    }
+  };
   try {
+  // The floor first, as the doors stand on it; then the doors, before all else
+  for (let pass = 0; pass < PASSES && !gone(); pass++) {
+    let done = 0;
+    for (const p of [...base.floor].sort((a, b) => near(a) - near(b))) {
+      if (gone()) break;
+      if (!solidAt(p) && (await place(p))) done++;
+    }
+    if (done === 0) break;
+  }
+  await putInDoors();
   for (let pass = 0; pass < PASSES && !gone(); pass++) {
     let done = 0;
     // What's open of its floor and shell (lava and fire too: a block goes over them)
@@ -303,6 +380,8 @@ export async function secureNetherSide(): Promise<ActionResult> {
     }
     if (done === 0) break;
   }
+  // (any that couldn't go in before the rest stood)
+  await putInDoors();
   // Its floor, walls and roof all of strong blocks: what's of the place
   // (netherrack burns for good and a fireball blows it out; soul sand and
   // gravel give way) is changed for them, the floor first. A block with lava
@@ -311,6 +390,8 @@ export async function secureNetherSide(): Promise<ActionResult> {
     if (gone()) break;
     const b = knownBlock(v(p));
     if (!b || !WEAK.test(b.name)) continue;
+    // (never from under a door: it would come off with it)
+    if (/_door$/.test(knownBlock(v({ ...p, y: p.y + 1 }))?.name ?? "")) continue;
     if (buildingBlock(biome) === null) {
       console.log("Nether: out of strong blocks for my base; the rest next time.");
       break;
@@ -324,7 +405,6 @@ export async function secureNetherSide(): Promise<ActionResult> {
   // A chest, a crafting table and light
   // A chest faces the way it's looked at from: both halves looked at from
   // the room, toward their wall, so they face the same way and are one
-  const { placeBlockAt } = await import("../../core/primitives");
   const lookFor = (c: P3): Vec3 => {
     const off = axis === "x" ? c.z - inner.z : c.x - inner.x;
     return axis === "x" ? new Vec3(0, 0, Math.sign(off)) : new Vec3(Math.sign(off), 0, 0);
@@ -367,20 +447,6 @@ export async function secureNetherSide(): Promise<ActionResult> {
     }
     if (pair.every(isChestAt) && pair.every((c) => kind(c) !== "single")) continue;
     if (pair.every(isChestAt)) console.log(`Nether: the chests at ${v(pair[0]!)} are still two after ${JOIN_TRIES} tries.`);
-  }
-  // Its doors, a wooden double door in each way out
-  for (const d of base.doors) {
-    if (gone()) break;
-    const here = knownBlock(v(d.at));
-    if (/_door$/.test(here?.name ?? "")) continue;
-    const door = bot.inventory.items().find((i) => /_door$/.test(i.name) && !/iron/.test(i.name));
-    if (!door) break;
-    // (both its cells free, or the server takes the door back)
-    for (const c of [d.at, { ...d.at, y: d.at.y + 1 }]) if (knownBlock(v(c))?.boundingBox === "block") await breakBlockAtResult(c.x, c.y, c.z);
-    if (![d.at, { ...d.at, y: d.at.y + 1 }].every((c) => knownBlock(v(c))?.boundingBox === "empty")) continue;
-    const inside = v(d.at).minus(v(d.out));
-    await goTo(new pf.goals.GoalNear(inside.x, inside.y, inside.z, 1));
-    await placeBlockAt(door.name, v(d.at), { against: new Vec3(0, -1, 0), look: v(d.out) });
   }
   if (knownBlock(v(base.table))?.name !== "crafting_table" && count("crafting_table") > 0) await place(base.table, "crafting_table");
   for (const t of base.torches) if (!gone() && !/torch/.test(knownBlock(v(t))?.name ?? "") && count("torch") > 0) await place(t, "torch");
