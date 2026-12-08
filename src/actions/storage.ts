@@ -16,8 +16,9 @@ import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { specialTools } from "../core/commonTools";
 import { closeStorage, depositInto, openStorage, STORAGE_BLOCKS, withdrawFrom, type OpenContainer } from "../core/containers";
-import { goTo } from "../core/primitives";
+import { goTo, REACH } from "../core/primitives";
 import { ago } from "./perception";
+import { canSee, type SightWorld } from "./sight";
 import { describeFailure, expectOk, explain, wasStopped } from "../core/result";
 import { goToKnown, longTripsWait, NEAR_TRIP, noteCouldNot, reachNow, tripHeldBack } from "./goToKnown";
 import { forgetChest, isChestAt, loadChests, rememberChest, type KnownChest } from "../core/session";
@@ -516,8 +517,13 @@ export async function withChest<T>(block: Block, use: (open: OpenContainer) => P
   const away = bot.entity.position.distanceTo(p);
   expectOk(await goToKnown(p, byOwner));
   const there = await goTo(new pf.goals.GoalGetToBlock(p.x, p.y, p.z));
-  if (!there.ok && there.reason === "unreachable" && away > FAR_OFF) await noteCouldNot(p, describeFailure(there));
-  expectOk(there);
+  // With no cell right beside it to stand in (a barrel in a corner behind a table), it's opened from where the
+  // walk got to, as long as it's in reach and in sight
+  const fromHere = !there.ok && !wasStopped(there) && canSee(bot.world as unknown as SightWorld, bot.entity.position.offset(0, 1.62, 0), block, REACH);
+  if (!fromHere) {
+    if (!there.ok && there.reason === "unreachable" && away > FAR_OFF) await noteCouldNot(p, describeFailure(there));
+    expectOk(there);
+  }
   const open = expectOk(await openStorage(block));
   try {
     return await use(open);
