@@ -93,6 +93,8 @@ const AVOID_STEP_MS = 60_000;
 const STUCK_STEP_COST = 15;
 // What a step right beside lava costs more (a cost, under the pathfinder's 100: never a ban)
 const BESIDE_LAVA_COST = 20;
+// No block a walk places has more open air than this under it (a ravine)
+const DROP_UNDER_PLACED = 5;
 // Its own shelter's stairs, doorways and room, and its mine stairs: never avoided
 const ownPassages = new Map<string, Set<string>>();
 const isOwnPassage = (key: string): boolean => {
@@ -659,8 +661,21 @@ export function safeMovements(bot: Bot): pf.Movements {
   // house's doorstep shut it out of that house, and walks can't take down a
   // pillar with more of it hanging off its side
   const byADoor = (block: { position?: { x: number; y: number; z: number } }): number => (block.position && besideADoor(block.position) ? 10_000 : 0);
+  // Nor out over a deep drop (a ravine's edge): a block placed there it
+  // stands on at once, and one the server is slow to take leaves it over
+  // the drop (it fell 33 blocks so). Water under it is no drop; a pillar
+  // up from the ground never is one
+  const overADrop = (block: { position?: { x: number; y: number; z: number } }): number => {
+    const p = block.position;
+    if (!p) return 0;
+    for (let d = 1; d <= DROP_UNDER_PLACED; d++) {
+      const b = bot.blockAt(new Vec3(p.x, p.y - d, p.z));
+      if (!b || b.boundingBox === "block" || /^(water|bubble_column)$/.test(b.name)) return 0;
+    }
+    return 10_000;
+  };
   const placeRules = (block: { position?: { x: number; y: number; z: number } }): number =>
-    keepOut(block) + ownSpace(block) + byADoor(block) + (block.position && placeOnly !== null && !walledIn() && !placeOnly(block.position) ? 10_000 : 0);
+    keepOut(block) + ownSpace(block) + byADoor(block) + overADrop(block) + (block.position && placeOnly !== null && !walledIn() && !placeOnly(block.position) ? 10_000 : 0);
   moves.exclusionAreasPlace = [placeRules] as typeof moves.exclusionAreasPlace;
   moves.canOpenDoors = true; // fence gates
   // Everything else is mineflayer-pathfinder's own defaults (drops, digging,
