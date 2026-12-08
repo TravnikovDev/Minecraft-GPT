@@ -7,7 +7,7 @@
 // stuff put away. Later tiers are listed for Phase 7 to plan toward.
 
 import { onMyStands } from "./armorStands";
-import { leftGear } from "./tripGear";
+import { gearIsLeft, leftGear } from "./tripGear";
 import { bot } from "../core/body";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { report } from "../core/narrator";
@@ -852,7 +852,7 @@ export const MILESTONES: Milestone[] = [
     title: "an iron pickaxe",
     tier: 2,
     requires: ["iron"],
-    done: () => toolTier("pickaxe") >= TIER.iron,
+    done: () => toolTier("pickaxe") >= TIER.iron || awayWith("iron_pickaxe"),
     achieve: smeltIronAndMakePickaxe,
   },
 
@@ -866,7 +866,7 @@ export const MILESTONES: Milestone[] = [
     title: "iron tools",
     tier: 3,
     requires: ["iron_pickaxe"],
-    done: () => ironToolsMissing().length === 0,
+    done: () => ironToolsMissing().length === 0 || awayWith("iron_tools"),
     achieve: () => makeFromIron(ironToolsMissing()),
   },
   {
@@ -874,7 +874,7 @@ export const MILESTONES: Milestone[] = [
     title: "an iron sword",
     tier: 3,
     requires: ["iron_pickaxe"],
-    done: () => toolTier("sword") >= TIER.iron,
+    done: () => toolTier("sword") >= TIER.iron || awayWith("iron_sword"),
     achieve: () => makeFromIron([["iron_sword", 2]]),
   },
   {
@@ -883,7 +883,7 @@ export const MILESTONES: Milestone[] = [
     tier: 3,
     dimension: "any",
     requires: ["iron_tools"],
-    done: () => owns("shield"),
+    done: () => owns("shield") || awayWith("shield"),
     achieve: async () => {
       const made = await makeFromIron([["shield", 1]]);
       if (!made.ok) return made;
@@ -921,7 +921,7 @@ export const MILESTONES: Milestone[] = [
     requires: ["iron_tools"],
     // A better piece is as good: counting only iron ones, it made another each
     // time and took the diamond one off for it
-    done: () => IRON_ARMOR.every(([piece]) => ownsArmor(piece)),
+    done: () => IRON_ARMOR.every(([piece]) => ownsArmor(piece)) || awayWith("iron_armor"),
     // Piece by piece (review: it waited for all 24 ingots before wearing
     // any): what the iron it has affords is made and worn first, best piece
     // first; then one trip down for the rest
@@ -980,7 +980,7 @@ export const MILESTONES: Milestone[] = [
     title: "a diamond pickaxe",
     tier: 3,
     requires: ["diamonds"],
-    done: () => toolTier("pickaxe") >= TIER.diamond,
+    done: () => toolTier("pickaxe") >= TIER.diamond || awayWith("diamond_pickaxe"),
     achieve: () => makeDiamondGear("diamond_pickaxe"),
   },
   // All its diamond tools, then the armour, the chestplate first (it stops
@@ -991,7 +991,7 @@ export const MILESTONES: Milestone[] = [
     title: "diamond tools",
     tier: 3,
     requires: ["diamond_pickaxe"],
-    done: () => DIAMOND_TOOLS.every(([piece]) => owns(piece)),
+    done: () => DIAMOND_TOOLS.every(([piece]) => owns(piece)) || awayWith("diamond_tools"),
     achieve: async () => {
       for (const [piece] of DIAMOND_TOOLS) {
         if (owns(piece)) continue;
@@ -1006,7 +1006,7 @@ export const MILESTONES: Milestone[] = [
     title: "a diamond sword",
     tier: 3,
     requires: ["diamond_pickaxe"],
-    done: () => toolTier("sword") >= TIER.diamond,
+    done: () => toolTier("sword") >= TIER.diamond || awayWith("diamond_sword"),
     achieve: () => makeDiamondGear("diamond_sword"),
   },
   {
@@ -1014,7 +1014,7 @@ export const MILESTONES: Milestone[] = [
     title: "a diamond chestplate",
     tier: 3,
     requires: ["diamond_tools"],
-    done: () => owns("diamond_chestplate"),
+    done: () => owns("diamond_chestplate") || awayWith("diamond_chestplate"),
     achieve: () => makeDiamondGear("diamond_chestplate"),
   },
   {
@@ -1202,6 +1202,10 @@ const ironToolsMissing = (): Array<[string, number]> => TOOLS.filter(([tool]) =>
 function owns(item: string): boolean {
   return bot.inventory.slots.some((i) => i?.name === item);
 }
+
+// A gear step reached before stays done while gear is left at home for a trip:
+// counted as not made, a plan drawn up then dropped the fortress for want of it
+const awayWith = (id: string): boolean => gearIsLeft() && Boolean(reachedAt()[id]);
 
 // Still its own though it isn't on it: put away for a trip (the lava's, where
 // nothing of diamond goes along), or on one of its armor stands. Without that
