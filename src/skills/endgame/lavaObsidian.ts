@@ -18,6 +18,7 @@
 
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
+import { holdingOn } from "../../core/arbiter";
 import { bot } from "../../core/body";
 import { findStates, landLoaded, statesOf } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
@@ -476,7 +477,9 @@ async function castIt(wanted: number): Promise<ActionResult> {
   console.log(`Obsidian: made in the rock at ${niche.stand}, off my tunnel at ${niche.from} on ${floorName(floor.level, floor.path)}.`);
   setClosedOff(true);
   try {
-    return await tripToFloor(floor.level, () => onErrand(() => pourAll(niche, wanted)), floor.path);
+    // (a minute or two: cut off in the middle of it, its water stayed in the
+    // niche and the obsidian it had just broken was lost)
+    return await tripToFloor(floor.level, () => onErrand(() => holdingOn(() => pourAll(niche, wanted))), floor.path);
   } finally {
     setClosedOff(false);
   }

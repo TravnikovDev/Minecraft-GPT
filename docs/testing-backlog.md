@@ -749,3 +749,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A bucket poured or filled by looking down lands where it aimed: a new field's water goes into its middle hole, with none over the crops
 - [ ] With only one iron pickaxe in its chests, it makes a second one before a lava trip ("Lava: packed ... 1 iron_pickaxe, 1 iron_pickaxe")
 - [ ] Down on a geode's floor with amethyst crystals round it, it breaks them as needed and walks out; the visit ends with its way in open or closed off, never "NOT closed off"
+- [ ] Dusk coming while it pours obsidian: it finishes pouring, picks up each block, takes its water back and closes the niche ("closed off") before it goes to bed
