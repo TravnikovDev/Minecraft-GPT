@@ -46,9 +46,12 @@ export async function nudge(): Promise<void> {
     await asReflex("unstuck", async () => {
       takeOverBody();
       if (bot.vehicle) await dismountVehicle();
-      const sides = ((Math.random() < 0.5 ? ["left", "right"] : ["right", "left"]) as Way[]).filter(safeWay);
+      // In the Nether only a jump: a step aside there took it out of its
+      // tunnel's open end beside a lava lake (its walks keep to its own ways)
+      const nether = /nether/.test(String((bot.game as { dimension?: string } | undefined)?.dimension ?? ""));
+      const sides = nether ? [] : ((Math.random() < 0.5 ? ["left", "right"] : ["right", "left"]) as Way[]).filter(safeWay);
       const side = sides[0];
-      const back = safeWay("back");
+      const back = !nether && safeWay("back");
       setControl("jump", true);
       if (side) setControl(side, true);
       await sleep(600);

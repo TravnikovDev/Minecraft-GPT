@@ -190,6 +190,7 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     const noFloor = shell.filter((p) => p.y < col.at.y && !solid(p));
     if (noFloor.length > 0) {
       console.log(`Nether tunnel: column ${k}'s floor couldn't be put in (${noFloor.length} block${noFloor.length === 1 ? "" : "s"}); it ends here for now.`);
+      await closeFront(dig, place);
       return null;
     }
     if (k % TORCH_EVERY === 0 && count("torch") > 0) {
@@ -201,6 +202,7 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     const into = await goTo(new pf.goals.GoalBlock(col.at.x, col.at.y, col.at.z));
     if (!into.ok) {
       console.log(`Nether tunnel: no way into column ${k} at ${col.at.x}, ${col.at.y}, ${col.at.z} (${describeFailure(into)}); it ends here for now.`);
+      await closeFront(dig, place);
       return null;
     }
     await keep(which, { dug: k + 1, whole: false });
@@ -211,6 +213,16 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
   }
   report(`My ${TITLE[which]} is dug.`);
   return (await makeWhole(which, stretches, length)) ? "done" : null;
+}
+
+/**
+ * A column it stopped at closed off where it's open: left open over a lava
+ * lake, a nudge and its way home took it out of there and into the fire.
+ */
+async function closeFront(dig: P3[], place: (p: P3) => Promise<boolean>): Promise<void> {
+  let closed = 0;
+  for (const p of dig) if (isOpenCell(p) && (await place(p))) closed++;
+  if (closed > 0) console.log(`Nether tunnel: closed off its open end (${closed} block${closed === 1 ? "" : "s"}).`);
 }
 
 /** The first of its columns before `k` with a gap in its floor, walls or roof that it can see; `k` with none. */
