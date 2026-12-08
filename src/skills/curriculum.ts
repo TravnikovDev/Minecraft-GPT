@@ -795,7 +795,9 @@ async function backToMyHouse(): Promise<void> {
 function buildingProposed(): boolean {
   if (busyWith(Bucket.Self)) return true;
   const task = builtLast && !buildingFirst() ? null : buildingTask(autonomyOn);
-  builtLast = task !== null;
+  // (going back to its bed is no work on a house: counted as one, it used up the morning's turn before a long
+  // step of its plan, every day it had slept in its shelter, and no new house was ever looked for)
+  builtLast = task !== null && !task.name.startsWith(`${BUILD_PREFIX}moving into `);
   if (task) propose(task);
   return task !== null;
 }

@@ -731,3 +731,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A bigger building's request offers three kinds: the log names them ("a place for a farmhouse or a castle or a ..."), and when the architect names another than the bot's first choice: "the architect chose a ..."; that kind is what the building is from then on (its furnishing, its beds)
 - [ ] The request sorts the stock by tone and lists the roofs it can pay for; the design's structure, fill and roof are of three tones one can tell apart from afar (never three grey stones)
 - [ ] A tunnel or a flight of stairs that comes to gravel or sand under an underground lake stops there ("with water or lava on its pile; not digging it out") and the gravel stays in place
+- [ ] A new house is looked for once its wait is over even when it moves back into its bed every morning: "moving into ..." is followed by "looking for a place for a house" before the plan's next long step
