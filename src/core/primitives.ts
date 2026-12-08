@@ -1602,7 +1602,10 @@ async function pillarUpNow(itemName: string): Promise<ActionResult> {
   try {
     // At the top of the jump the cell it stood in is free for the block
     await until(() => bot.entity.position.y >= feet.y + 1.0, 800);
-    await guarded(`putting ${itemName} under me`, () => placingOnPurpose(() => bot.placeBlock(ground, new Vec3(0, 1, 0))), { timeoutMs: PLACE_TIMEOUT_MS });
+    // (its look there at once: turned to at the usual speed, a bot standing off the middle of its cell was
+    // back down before the block was sent, and the server refused it)
+    const precise = bot as unknown as { _placeBlockWithOptions: (ref: Block, face: Vec3, o: object) => Promise<void> };
+    await guarded(`putting ${itemName} under me`, () => placingOnPurpose(() => precise._placeBlockWithOptions(ground, new Vec3(0, 1, 0), { swingArm: "right", forceLook: true })), { timeoutMs: PLACE_TIMEOUT_MS });
   } finally {
     bot.setControlState("jump", false);
   }
