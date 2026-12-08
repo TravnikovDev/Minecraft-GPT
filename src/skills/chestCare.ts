@@ -14,7 +14,7 @@ import { bot } from "../core/body";
 import { depositInto, STORAGE_BLOCKS, withdrawFrom, type OpenContainer } from "../core/containers";
 import { breakBlock, goTo, knownBlock } from "../core/primitives";
 import { isNatural } from "../core/movements";
-import { explain, fail, ok, type ActionResult } from "../core/result";
+import { explain, fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { forbiddenAt } from "../core/forbidden";
 import { isCommandCancelled } from "../core/commandContext";
 import { chatter, report } from "../core/narrator";
@@ -271,7 +271,7 @@ const goesTo = (fields: Flat[]): Flat[] => [
  * at, and where its shelter's entrance is: away from its fields, and off the
  * ways it walks, where it would pick it all up again as it goes by.
  */
-async function tossSpot(): Promise<{ spot: Vec3; entrance: Vec3 } | null> {
+async function tossSpot(skip: (p: Vec3) => boolean = () => false): Promise<{ spot: Vec3; entrance: Vec3 } | null> {
   const { shelterEntrance } = await import("../actions/building");
   const { myFarms } = await import("./farm");
   const top = shelterEntrance();
@@ -298,20 +298,40 @@ async function tossSpot(): Promise<{ spot: Vec3; entrance: Vec3 } | null> {
       const off = Math.min(OFF_THE_WAY, offTheWays({ x: top.x + dx, z: top.z + dz }, top, ways));
       if (best && off <= best.off) continue;
       const spot = ground(top.x + dx, top.z + dz);
-      if (spot && !nearField(spot) && !forbiddenAt(spot)) best = { spot, off };
+      if (spot && !nearField(spot) && !forbiddenAt(spot) && !skip(spot)) best = { spot, off };
     }
   return best && { spot: best.spot, entrance: new Vec3(top.x, top.y, top.z) };
 }
 
+// Spots to throw at it found no way to: left till that game day; how many it tries a time
+const noTossAt = new Map<string, number>();
+const NO_TOSS_DAYS = 3;
+const TOSS_TRIES = 3;
+
 /** Takes these outside, throws them away and comes back in. What really went. */
 async function throwOutside(what: Array<{ name: string; count: number }>): Promise<Array<{ name: string; count: number }>> {
-  const at = await tossSpot();
+  const { gameDay } = await import("../planner/diary");
+  const skip = (p: Vec3): boolean => (noTossAt.get(p.toString()) ?? -Infinity) > gameDay();
+  let at: Awaited<ReturnType<typeof tossSpot>> = null;
+  // A spot it can't get to (up a slope too steep, across water) is left a
+  // few days, and the next best one tried: it stood under the same one
+  // again and again and threw nothing away
+  for (let tries = 0; tries < TOSS_TRIES && !isCommandCancelled(); tries++) {
+    const spot = await tossSpot(skip);
+    if (!spot) break;
+    const there = await goTo(new pf.goals.GoalNear(spot.spot.x, spot.spot.y, spot.spot.z, 1));
+    if (there.ok) {
+      at = spot;
+      break;
+    }
+    if (wasStopped(there)) return [];
+    console.log(`Chests: no way to ${spot.spot} to throw things away at; another spot.`);
+    noTossAt.set(spot.spot.toString(), gameDay() + NO_TOSS_DAYS);
+  }
   if (!at) {
     console.log("Chests: no good spot outside to throw things away at.");
     return [];
   }
-  const there = await goTo(new pf.goals.GoalNear(at.spot.x, at.spot.y, at.spot.z, 1));
-  if (!there.ok) return [];
   console.log(`Chests: throwing things away at ${at.spot}.`);
   // (it goes back by the entrance)
   const thrown = await throwAway(what, { from: at.entrance });

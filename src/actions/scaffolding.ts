@@ -17,6 +17,9 @@ import { asBackgroundJob, isIdle, mayWanderTo, noRealWork } from "./pickup";
 import { breakBlockAt } from "./blockBreaking";
 
 const REACH = 4.5;
+// Scaffolding a walk couldn't get to: left alone till that game day
+const unreachable = new Map<string, number>();
+const LEAVE_DAYS = 3;
 const CLEANUP_RADIUS = 24;
 const MAX_PILLAR = 64;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -330,9 +333,12 @@ export async function takeDownScaffolding(walk = false, keepGoing: () => boolean
     const done = new Set<string>();
     // (over water it's never walked to: it would stand on what it takes down,
     // or swim under it; what of it is in reach from the land goes from there)
+    const { gameDay } = await import("../planner/diary");
+    const today = gameDay();
     for (const s of ownScaffolds().filter((p) => me.distanceTo(center(p)) <= CLEANUP_RADIUS && (ownJob || mayWanderTo(p)) && !onACliff(p) && !overWater(new Vec3(p.x, p.y, p.z)))) {
       if (!keepGoing()) break;
       if (done.has(`${s.x},${s.z}`) || !isOwnScaffold(new Vec3(s.x, s.y, s.z))) continue;
+      if ((unreachable.get(`${s.x},${s.y},${s.z}`) ?? -Infinity) > today) continue;
       done.add(`${s.x},${s.z}`);
       // Left hanging in the air (from before it kept to what stands on what): up to it from the ground
       const hanging = hangingPiece(s);
@@ -350,7 +356,11 @@ export async function takeDownScaffolding(walk = false, keepGoing: () => boolean
       const walked = await pathing.withRules(NO_BUILDING, () => goTo(new pf.goals.GoalNear(s.x, s.y, s.z, 3)));
       if (!walked.ok) {
         if (wasStopped(walked)) break;
-        continue; // out of reach from the ground (a pillar standing alone): leave it
+        // Out of reach from the ground (a pillar standing alone, a block down
+        // in its shelter's passages): left alone a few days, or every walk
+        // that tidies up as it goes tried again, a minute of stalls each time
+        unreachable.set(`${s.x},${s.y},${s.z}`, today + LEAVE_DAYS);
+        continue;
       }
       removed += await climbDownOwnPillar(keepGoing);
       removed += await breakWithinReach(keepGoing);
