@@ -81,12 +81,19 @@ const isLavaAt = (x: number, y: number, z: number): boolean => LAVA.test(bot.blo
  * in it, beside it, at its feet's level or under it, or under it a few
  * blocks down (over a lava lake). Pure over `lava`.
  */
-export function byLava(p: { x: number; y: number; z: number }, lava: (x: number, y: number, z: number) => boolean): boolean {
+export function byLava(p: { x: number; y: number; z: number }, lava: (x: number, y: number, z: number) => boolean, builtFloor: (x: number, y: number, z: number) => boolean = () => false): boolean {
   const [x, y, z] = [Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)];
   for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) for (const dy of [0, 1, -1]) if (lava(x + dx, y + dy, z + dz)) return true;
+  // (on a floor of its own strong blocks, what's further down can't be
+  // reached: its tunnels cross lava lakes on such a floor, and it wouldn't
+  // walk its own tunnel there)
+  if (builtFloor(x, y - 1, z)) return false;
   for (let d = 2; d <= LAVA_UNDER; d++) if (lava(x, y - d, z)) return true;
   return false;
 }
+// What it builds its floors in the Nether of
+const BUILT_FLOOR = /^(cobblestone|cobbled_deepslate|polished_blackstone|stone_bricks)$/;
+const isBuiltFloor = (x: number, y: number, z: number): boolean => BUILT_FLOOR.test(bot.blockAt(new Vec3(x, y, z))?.name ?? "");
 
 // A search asks about every place many times over: kept this long
 const CELLS_MS = 3_000;
@@ -251,7 +258,7 @@ export function keepSafeInTheNether(on: boolean): void {
     }
     const key = `${p.x},${p.y},${p.z}`;
     let bad = cells.get(key);
-    if (bad === undefined) cells.set(key, (bad = byLava(p, isLavaAt)));
+    if (bad === undefined) cells.set(key, (bad = byLava(p, isLavaAt, isBuiltFloor)));
     return !bad;
   };
   setStepRule("nether", on ? rule : null);
