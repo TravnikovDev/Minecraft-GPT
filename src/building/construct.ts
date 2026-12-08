@@ -294,6 +294,24 @@ export async function comeDown(site: Site, house: House): Promise<boolean> {
 
 const AROUND = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
 
+/**
+ * Up on its own furniture indoors, a lantern hung beside it at head height
+ * shuts every step off (it stood on two barrels for good, and left out of the
+ * house all it couldn't walk to). The lanterns of its plan right round it come
+ * down; the building hangs them again. True when any did.
+ */
+export async function unhemmed(site: Site, house: House): Promise<boolean> {
+  const feet = bot.entity.position.floored();
+  const lanterns = [...house.cells]
+    .filter(([, p]) => /lantern$/.test(p.block))
+    .map(([k]) => worldOf(site, cellOf(k)))
+    .filter((p) => Math.max(Math.abs(p.x - feet.x), Math.abs(p.z - feet.z)) === 1 && p.y >= feet.y && p.y <= feet.y + 2 && /lantern$/.test(knownBlock(p)?.name ?? ""));
+  let down = 0;
+  for (const p of lanterns) if ((await breakBlock(p, { allowWithoutHarvest: true })).ok) down++;
+  if (down > 0) console.log(`Building: shut in at ${feet} by my own lantern${down > 1 ? "s" : ""}; taken down, to hang again.`);
+  return down > 0;
+}
+
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /**

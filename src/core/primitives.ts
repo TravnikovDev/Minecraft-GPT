@@ -568,6 +568,8 @@ async function goThere(goal: Goal, options: GoOptions): Promise<ActionResult> {
   // No way, and cut off where it stands: first to the open ground beyond,
   // which it may dig its way to, then on as ever
   if (!result.ok && result.reason === "unreachable" && !options.offLedge && /no path/i.test(result.detail ?? "") && isCutOff()) {
+    // (shut in by something of its own that it can simply take down again)
+    if (!currentSignal()?.aborted && (await unhem())) return goTo(goal, { ...options, offLedge: true });
     if (swimmingOn() !== null) {
       const up = await using(["movement"], cutLedge);
       if (!up.ok && wasStopped(up)) return result;
@@ -590,6 +592,13 @@ async function goThere(goal: Goal, options: GoOptions): Promise<ActionResult> {
   }
   return result;
 }
+
+// What of its own work shuts it in where it stands, taken out of its way; true when anything was (building/ sets it)
+let unhem: () => Promise<boolean> = async () => false;
+/** Says what to take down when it's shut in by its own work. */
+export const setUnhem = (fn: () => Promise<boolean>): void => {
+  unhem = fn;
+};
 
 const isWaterAt = (p: Vec3): boolean => /^(water|bubble_column)$/.test(bot.blockAt(p)?.name ?? "");
 

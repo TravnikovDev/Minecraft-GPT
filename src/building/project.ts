@@ -9,6 +9,7 @@
 
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
+import { pathing } from "../core/plugins";
 import { catalog } from "../core/catalog";
 import { Bucket, pendingTasks, type TaskSpec } from "../core/arbiter";
 import { isCommandCancelled } from "../core/commandContext";
@@ -20,7 +21,7 @@ import { forgetBlasted, isBlasted, isTheirs, keepTheirs, noteTheirs, someoneReac
 import { isOwnScaffold } from "../core/scaffold";
 import { protectCells } from "../core/movements";
 import { overGround } from "../core/overGround";
-import { carried, goTo, knownBlock } from "../core/primitives";
+import { carried, goTo, knownBlock, setUnhem } from "../core/primitives";
 import { describeFailure, wasStopped } from "../core/result";
 import { loadChests } from "../core/session";
 import { addPlace, getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
@@ -33,7 +34,7 @@ import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, mayDesign, type Brief, type FurnishingBrief } from "./architect";
 import { hasBeds, inOne, kindById, kindOfOld, KINDS_OFFERED, nextKind, nextKinds, plotFor, whyNow, withoutBeds, type Kind, type Needs } from "./kinds";
-import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, stripLeft, takeOut, toLevel, toMend, worldOf, type Site } from "./construct";
+import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, stripLeft, takeOut, toLevel, toMend, unhemmed, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, takenApart, turnDesign, turnsToward, type Design, type Furnishing, type House } from "./design";
 import { billFor, billItem, countPieces, suppliesAfter, type RecipeOf } from "./materials";
 import { fullBlocks, key as cellKey, kindOf, type Piece } from "./pieces";
@@ -1636,10 +1637,25 @@ async function down(site: Site, house: House): Promise<boolean> {
   return false;
 }
 
+// Shut in with no way to even this far off, what fails says nothing about what it was after
+const SHUT_IN = 12;
+async function shutIn(): Promise<boolean> {
+  const me = bot.entity?.position;
+  if (!me || !(await pathing.noWayTo(new pf.goals.GoalInvert(new pf.goals.GoalNear(me.x, me.y, me.z, SHUT_IN))))) return false;
+  console.log(`Building: I can't walk anywhere from ${me.floored()}, so nothing is changed or left out for it.`);
+  return true;
+}
+
+// Cut off by its own work while it builds (building/construct)
+setUnhem(async () => {
+  const j = job();
+  return j ? unhemmed(j.site, houseNow(j).house) : false;
+});
+
 /** Something couldn't be had: after a few times the house is changed to do without it. */
 async function cameShort(item: string, why: string, most: number): Promise<void> {
   const j = job();
-  if (!j) return;
+  if (!j || (await shutIn())) return;
   const times = (j.short[item] ?? 0) + 1;
   console.log(`Building: no ${item.replace(/_/g, " ")} (${why}), ${times} of ${most}.`);
   if (times < most) return saveJob({ short: { ...j.short, [item]: times } });
@@ -1675,6 +1691,7 @@ async function cameShort(item: string, why: string, most: number): Promise<void>
 
 /** Pieces that won't go in, however often it tried, are left out. */
 async function giveUp(j: Job, left: string[]): Promise<void> {
+  if (await shutIn()) return;
   for (const k of left) failedIn.set(k, (failedIn.get(k) ?? 0) + 1);
   const out = left.filter((k) => (failedIn.get(k) ?? 0) > TRIES);
   if (out.length === 0) return;
