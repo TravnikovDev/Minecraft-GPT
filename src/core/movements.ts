@@ -450,8 +450,33 @@ export function safeMovements(bot: Bot): pf.Movements {
     });
   };
 
+  // True where a fall from feet level `y` would be further than a walk drops:
+  // water under it is no drop, lava is the worst of them
+  const deepUnder = (x: number, y: number, z: number, drop: number): boolean => {
+    for (let down = 1; down <= drop + 1; down++) {
+      const b = bot.blockAt(new Vec3(x, y - down, z), false);
+      if (b?.name === "lava") return true;
+      if (!b || b.boundingBox === "block" || /^(water|bubble_column)$/.test(b.name)) return false;
+    }
+    return true;
+  };
+
   // Doors read as open air to the path search; the door opener does the rest
   class SafeMovements extends pf.Movements {
+    // No jump over a deep gap: one that falls short ends at the bottom of it
+    // (it fell 19 blocks into a ravine's mouth it could have walked round)
+    getMoveParkourForward(...args: Parameters<pf.Movements["getMoveParkourForward"]>): void {
+      const [node, dir, neighbors] = args;
+      const jumps: typeof neighbors = [];
+      super.getMoveParkourForward(node, dir, jumps);
+      for (const to of jumps) {
+        const far = Math.abs(to.x - node.x) + Math.abs(to.z - node.z);
+        let deep = false;
+        for (let d = 1; d < far && !deep; d++) deep = deepUnder(node.x + dir.x * d, node.y, node.z + dir.z * d, this.maxDropDown);
+        if (!deep) neighbors.push(to);
+      }
+    }
+
     // A drop never lands on or in pointed dripstone (the steps it takes are
     // looked at; where a drop lands wasn't, and it fell onto the points)
     getLandingBlock(...args: Parameters<pf.Movements["getLandingBlock"]>): ReturnType<pf.Movements["getLandingBlock"]> {
@@ -679,7 +704,7 @@ export function safeMovements(bot: Bot): pf.Movements {
   moves.exclusionAreasPlace = [placeRules] as typeof moves.exclusionAreasPlace;
   moves.canOpenDoors = true; // fence gates
   // Everything else is mineflayer-pathfinder's own defaults (drops, digging,
-  // pillaring, parkour, sprinting): every tweak of them made the walking
+  // pillaring, parkour but over deep gaps, sprinting): every tweak of them made the walking
   // worse somewhere (owner: fewer limits, fewer bugs). The exceptions (besides
   // berry bushes above) are both about placing blocks: a block costs 6, not 1, and no 1x1 pillars;
   // otherwise the search weighs building everywhere, runs out of time

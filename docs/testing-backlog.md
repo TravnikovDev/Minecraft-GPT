@@ -738,3 +738,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] The walks of a scaffolding clean-up stay up on the land: with a cave under a pillar's spot it never goes down into it
 - [ ] A scaffolding clean-up goes once to a place whose blocks are by a drop or over water, then leaves them: the same place is not logged again and again ("0 of N blocks down") in one session
 - [ ] A chest or barrel in a corner, with no free cell right beside it, is still opened from a diagonal cell in reach (no "couldn't look into" for it)
+- [ ] A walk past the narrow mouth of a ravine goes round it, never jumping across; low gaps and water are still jumped
