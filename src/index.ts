@@ -21,7 +21,7 @@ import { clearScaffolds } from "./core/scaffold";
 import { forgetServerGuesses } from "./core/forbidden";
 import { registerDoorOpener } from "./actions/doors";
 import { autoWearArmor } from "./actions/armor";
-import { tidyUpWhileIdle } from "./actions/pickup";
+import { noteCollected, tidyUpWhileIdle } from "./actions/pickup";
 import { cleanUpScaffoldingWhenIdle } from "./actions/scaffolding";
 import "./core/narrator"; // the one chat outbox installs itself on every connection
 import "./managers/fallWatch"; // its last steps before each fall that hurts it
@@ -121,8 +121,10 @@ onConnectionReady((currentBot) => {
   everyWhileConnected(currentBot, 2_000, eatWhenHungry); // eats between the task's actions (actions/upkeep)
   // Hurt or starving with food just picked up: eats then, not 2 seconds later
   currentBot.on("health", () => void eatWhenHungry());
-  currentBot.on("playerCollect", (collector) => {
-    if (collector === currentBot.entity) void eatWhenHungry();
+  currentBot.on("playerCollect", (collector, collected) => {
+    if (collector !== currentBot.entity) return;
+    noteCollected(collected);
+    void eatWhenHungry();
   });
   everyWhileConnected(currentBot, 2_500, lightTheWay); // a torch down in a dark cave as it goes (actions/caveLighting)
   resetPlaceChecks(); // check remembered places again as it comes near

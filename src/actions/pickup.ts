@@ -51,6 +51,17 @@ const UNREACHABLE_MS = 60_000;
 const unreachableUntil = new WeakMap<Entity, number>();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Says so when it picked up again what it threw away (the game hands a
+ * dropped stack back to whoever stands by it once 2 seconds are up), with
+ * where, so a throw spot it walks over shows in the log.
+ */
+export function noteCollected(e: Entity): void {
+  if (!tossedByMe.has(e)) return;
+  const item = (e as Entity & { getDroppedItem?: () => { name: string; count: number } | null }).getDroppedItem?.();
+  console.log(`Picked up again ${item ? `${item.count} ${item.name}` : "something"} I had thrown away, at ${e.position.floored()}.`);
+}
+
 /** A dropped item entity. */
 export const isDroppedItem = (e: Entity): boolean => e.name === "item";
 

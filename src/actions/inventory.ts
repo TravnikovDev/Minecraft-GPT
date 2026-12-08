@@ -28,6 +28,10 @@ export async function equip(itemName: string): Promise<boolean> {
   return result.ok;
 }
 
+// Tosses refused in a row before it gives up throwing that item away, and the pause between
+const TOSS_TRIES = 2;
+const RETRY_MS = 1_000;
+
 /**
  * Discard an item from the bot's inventory.
  * @param itemName The name of the item to discard.
@@ -37,18 +41,27 @@ export async function equip(itemName: string): Promise<boolean> {
 export async function discard(itemName: string, num = -1, { pickUpLater = false } = {}): Promise<boolean> {
   // Exact name or category: discarding "stone" must never toss a stone pickaxe
   const matches = itemMatcher(itemName);
-  let discarded = 0;
-  while (num === -1 || discarded < num) {
+  const carried = (): number => bot.inventory.items().filter((i) => matches(i.name)).reduce((n, i) => n + i.count, 0);
+  // Counted by what left its bag: a toss the server was slow to show may
+  // still have gone, and throwing one more stack for it would go under the limit
+  const start = carried();
+  const gone = (): number => Math.max(0, start - carried());
+  let misses = 0;
+  while (num === -1 || gone() < num) {
     const item = bot.inventory.items().find((item) => matches(item.name));
     if (!item) break;
-    const want = num === -1 ? item.count : Math.min(num - discarded, item.count);
+    const want = num === -1 ? item.count : Math.min(num - gone(), item.count);
     const thrown = await tossing(() => tossStack(item, want), { pickUpLater });
     if (!thrown.ok) {
       console.log(`Couldn't throw away ${item.name}: ${describeFailure(thrown)}`);
-      break;
+      // One refused toss doesn't end the lot (a lagging server); two in a row do
+      if (++misses >= TOSS_TRIES || thrown.reason === "aborted") break;
+      await new Promise((r) => setTimeout(r, RETRY_MS));
+      continue;
     }
-    discarded += thrown.value;
+    misses = 0;
   }
+  const discarded = gone();
   if (discarded === 0) {
     console.log(`You do not have any ${itemName} to discard.`);
     return false;
