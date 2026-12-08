@@ -14,7 +14,7 @@ import { pathing } from "../core/plugins";
 import { catalog } from "../core/catalog";
 import { GROWTH } from "../core/growth";
 import { diggingOnly, isNatural, protectCells } from "../core/movements";
-import { breakBlock, carried, equipItem, goTo, isReplaceable, knownBlock, placeBlockAt, putUp, putUpAt, useBlock } from "../core/primitives";
+import { breakBlock, carried, equipItem, goTo, isReplaceable, knownBlock, lookAt, placeBlockAt, putUp, putUpAt, setControl, useBlock } from "../core/primitives";
 import { fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { isBlasted, isTheirs } from "../core/changes";
 import { isOwnScaffold, ownScaffolds } from "../core/scaffold";
@@ -264,6 +264,9 @@ export async function comeDown(site: Site, house: House): Promise<boolean> {
     bot.entity.position.y < top + 1 || (await walk(new OnTheGround(top), AS_IT_STANDS)).ok || (await walk(new OnTheGround(top), CLIMBING)).ok;
   if (await down()) return true;
   if (isCommandCancelled()) return false;
+  // By the house's own ladder, where a walk finds no way onto it (a tower: its ladder is its only way)
+  if ((await downItsLadder(site, house)) && (await down())) return true;
+  if (isCommandCancelled()) return false;
   // Straight into the nearest room at its level, a few blocks of wall off
   const feet = bot.entity.position.floored();
   const rooms = standsIn(site, house)
@@ -290,6 +293,35 @@ export async function comeDown(site: Site, house: House): Promise<boolean> {
 }
 
 const AROUND = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
+
+const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Down the house's ladder from the floor it stands on: up to the opening the
+ * ladder comes up through, onto the ladder, and let go. A ladder lets it
+ * down slowly, through every floor it passes, to its foot. False with no
+ * ladder under its floor or no way to its opening.
+ */
+async function downItsLadder(site: Site, house: House): Promise<boolean> {
+  const feet = bot.entity.position.floored();
+  const rungs = [...house.cells].filter(([, p]) => p.block === "ladder").map(([k]) => worldOf(site, cellOf(k))).filter((p) => knownBlock(p)?.name === "ladder");
+  const top = rungs.filter((p) => p.y === feet.y - 1).sort((a, b) => a.distanceTo(feet) - b.distanceTo(feet))[0];
+  if (!top) return false;
+  let foot = top.y;
+  while (rungs.some((p) => p.x === top.x && p.z === top.z && p.y === foot - 1)) foot--;
+  const there = await walk(new pf.goals.GoalNear(top.x, feet.y, top.z, 1), AS_IT_STANDS);
+  if (!there.ok) return false;
+  const from = bot.entity.position.y;
+  const over = (): boolean => Math.floor(bot.entity.position.x) === top.x && Math.floor(bot.entity.position.z) === top.z;
+  await lookAt(new Vec3(top.x + 0.5, bot.entity.position.y, top.z + 0.5));
+  setControl("forward", true);
+  for (const until = Date.now() + 3_000; Date.now() < until && !over(); ) await pause(20);
+  setControl("forward", false);
+  if (!over()) return false;
+  console.log(`Building: down my ladder at ${top.x}, ${top.z}, from ${Math.round(from)} to ${foot}.`);
+  for (const until = Date.now() + 30_000; Date.now() < until && bot.entity.position.y > foot + 0.2 && !isCommandCancelled(); ) await pause(50);
+  return bot.entity.position.y < from - 1;
+}
 // A drop into a room: this far at most (a fall of 6 costs 3 health), with this much health
 const MOST_DROP = 6;
 const SAFE_TO_DROP = 12;
