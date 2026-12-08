@@ -448,6 +448,8 @@ export async function secureNetherSide(): Promise<ActionResult> {
     if (pair.every(isChestAt) && pair.every((c) => kind(c) !== "single")) continue;
     if (pair.every(isChestAt)) console.log(`Nether: the chests at ${v(pair[0]!)} are still two after ${JOIN_TRIES} tries.`);
   }
+  // (once more before it leaves: a fireball may have taken one out meanwhile)
+  await putInDoors();
   if (knownBlock(v(base.table))?.name !== "crafting_table" && count("crafting_table") > 0) await place(base.table, "crafting_table");
   for (const t of base.torches) if (!gone() && !/torch/.test(knownBlock(v(t))?.name ?? "") && count("torch") > 0) await place(t, "torch");
   } finally {

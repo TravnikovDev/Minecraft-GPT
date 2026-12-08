@@ -363,8 +363,11 @@ function homeFromTheNetherNow(): boolean {
 const NETHER_BASE = "building my base in the Nether";
 // Between tries at it
 const BASE_AGAIN_MS = 30 * 60_000;
-// After a try that was cut off (by the night, say): its base was left open, so soon
+// After a try that was cut off (by the night, say) or left a doorway open: soon
+// again, as its base was left open (for a doorway, only so many times in a row)
 const BASE_CUT_OFF_MS = 2 * 60_000;
+const SOON_FOR_DOORS = 3;
+let openAgain = 0;
 let baseTriedAt = 0;
 
 /** Its base in the Nether not finished: a trip of its own to build it, when it's free. True when it's on it. */
@@ -372,7 +375,7 @@ async function netherBaseNow(): Promise<boolean> {
   const onIt = (name: string): boolean => name === NETHER_BASE;
   if ((currentTask() && onIt(currentTask()!.name)) || pendingTasks().some((t) => onIt(t.name))) return true;
   if (Date.now() - baseTriedAt < BASE_AGAIN_MS) return false;
-  const { netherBaseDue, netherBaseTrip } = await import("./endgame/netherTrip");
+  const { DOORS_OPEN, netherBaseDue, netherBaseTrip } = await import("./endgame/netherTrip");
   if (!netherBaseDue() || (gearIsLeft() && dimensionNow() === "overworld") || !fitForTheMine(bot.health, foodPoints()).ok) return false;
   propose(
     {
@@ -381,8 +384,10 @@ async function netherBaseNow(): Promise<boolean> {
       run: async () => {
         baseTriedAt = Date.now();
         const built = await netherBaseTrip();
-        if (isCommandCancelled()) baseTriedAt = Date.now() - BASE_AGAIN_MS + BASE_CUT_OFF_MS;
-        else if (!built.ok) console.log(`Nether base: not finished yet (${built.detail ?? built.reason}).`);
+        const doorway = !built.ok && built.detail === DOORS_OPEN;
+        openAgain = doorway ? openAgain + 1 : 0;
+        if (isCommandCancelled() || (doorway && openAgain <= SOON_FOR_DOORS)) baseTriedAt = Date.now() - BASE_AGAIN_MS + BASE_CUT_OFF_MS;
+        if (!built.ok && !isCommandCancelled()) console.log(`Nether base: not finished yet (${built.detail ?? built.reason}).`);
       },
     },
     { front: true }

@@ -759,3 +759,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Building its base in the Nether it sets off with 8 doors of the wood it has, puts them in right after the floor, never leaves a doorway open, and only then reinforces and tunnels
 - [ ] Bread to bake or a ripe field while it packs for the Nether or for lava does not cancel the trip
 - [ ] A trip to finish its base in the Nether that is cut off (by the night, an order) is tried again within minutes once it is free, not half an hour later
+- [ ] A door blown out or not set in its Nether base is tried again before it leaves, and with a doorway still open it comes back within minutes (a few times in a row at most)

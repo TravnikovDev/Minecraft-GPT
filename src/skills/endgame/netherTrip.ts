@@ -508,6 +508,9 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   return ok();
 }
 
+/** Why a trip turned back with a way into its base still open. */
+export const DOORS_OPEN = "my base's doors aren't all in yet";
+
 let atIt = 0;
 /** True while it's packing for the Nether or there on a trip: nothing of its own cuts in on that (cut off, it starts over from home). */
 export const onANetherTrip = (): boolean => atIt > 0;
@@ -566,7 +569,7 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
     keepSafeInTheNether(true);
     // No further out while a way into its base is open: its doors come first
     const { doorsStand } = await import("./portalSite");
-    if (forBase && !doorsStand()) why = "my base's doors aren't all in yet";
+    if (forBase && !doorsStand()) why = DOORS_OPEN;
     else done = await job(() => (why = timeToGoBack(since, trip)));
   } finally {
     keepSafeInTheNether(false);
