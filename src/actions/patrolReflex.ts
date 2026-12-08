@@ -23,7 +23,7 @@ import { isUpTop, keepOutside } from "../core/overGround";
 import { pathing, takeOverBody } from "../core/plugins";
 import { areReflexesMuted, asReflex, registerReflexStopper, setReflexActive } from "../core/reflexes";
 import { inMyHouse } from "../building/myHouse";
-import { fightPatrols, fightingPatrols, isCaptain, isPatrol } from "./combat";
+import { fightPatrols, fightingPatrols, isCaptain, isPatrol, isRaidHeavy } from "./combat";
 import { combatHasBody } from "./combatReflex";
 import { isCreeperReflexActive } from "./creeperReflex";
 import { isDrowningReflexActive } from "./drowningReflex";
@@ -197,7 +197,10 @@ export function blockedByPatrol(): void {
 /** True when it's fit to take on a patrol: well, a sword, and not in the middle of something more urgent. */
 function fitToFight(): boolean {
   const sword = bot.inventory.items().some((i) => i.name.endsWith("_sword"));
-  return bot.health >= FIGHT_FROM_HEALTH && sword && !otherReflex();
+  // (never a raid's: two vindicator blows and a ravager's three killed it)
+  const me = bot.entity.position;
+  const heavy = Object.values(bot.entities).some((e: Entity) => isRaidHeavy(e) && apart(e.position, me) <= KNOWN);
+  return bot.health >= FIGHT_FROM_HEALTH && sword && !otherReflex() && !heavy;
 }
 
 /**

@@ -89,7 +89,13 @@ export const isCaptain = (e: Entity): boolean =>
 export const isGuardian = (e: { name?: string }): boolean => e.name === "guardian" || e.name === "elder_guardian";
 
 /** True for one of a pillager patrol, its captain too: left alone, and only hit back (see patrolReflex). */
-export const isPatrol = (e: Entity): boolean => e.name === "pillager" || isCaptain(e);
+export const isPatrol = (e: Entity): boolean => RAIDERS.test(e.name ?? "") || isCaptain(e);
+// A patrol's and a raid's mobs: a raid on its home (its houses' beds make it
+// a village to the game) brings vindicators and ravagers, and a ravager took
+// 5 hearts in three hits; they're all kept off like a patrol
+const RAIDERS = /^(pillager|vindicator|evoker|ravager|illusioner)$/;
+/** True for a raid's heavy mobs: with one about, a patrol is never fought (see patrolReflex). */
+export const isRaidHeavy = (e: { name?: string }): boolean => /^(ravager|evoker|vindicator)$/.test(e.name ?? "");
 
 // Till when a patrol that kept it from its way is fought like any hostile mob
 let fightPatrolsUntil = 0;
