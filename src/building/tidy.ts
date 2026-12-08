@@ -98,17 +98,16 @@ const FAR_UNDER = 12;
 const FAR_PLACES = 10;
 const PLACE = 24;
 
-/** Its scaffolding further off than round its home, by its record alone (most of it is out of sight). */
+/** All its scaffolding up on the ground, round its home and further off, by its record alone (most of it is out of sight). */
 function scaffoldsFar(): P3[] {
   const home = shelter();
   if (!home || currentDimension() !== "overworld") return [];
-  return ownScaffolds().filter((s) => Math.hypot(s.x - home.x, s.z - home.z) > HOME_ROUND && s.y >= home.y - FAR_UNDER && !inOwnPassage(s) && !notNow.has(key(s)));
+  return ownScaffolds().filter((s) => s.y >= home.y - FAR_UNDER && !inOwnPassage(s) && !notNow.has(key(s)) && !onACliff(s));
 }
 
 /** How many blocks of its scaffolding are up, round its home and further off (null: it can't see its home's from here). */
 export const scaffoldsLeft = (): number | null => {
-  const near = scaffoldsHome();
-  return near === null ? null : near.length + scaffoldsFar().length;
+  return scaffoldsHome() === null ? null : scaffoldsFar().length;
 };
 
 /** Goes to the places further off where its scaffolding still stands, the nearest first, and takes it down there. How many blocks. */
@@ -135,7 +134,7 @@ async function tidyFarScaffolds(goOn: () => boolean): Promise<number> {
     // What it couldn't get down there waits till it joins again
     for (const p of still) notNow.add(key(p));
   }
-  if (gone > 0) console.log(`Tidying up: ${gone} blocks of my scaffolding further off are down, ${scaffoldsFar().length} left.`);
+  if (gone > 0) console.log(`Tidying up: ${gone} more blocks of my scaffolding are down, place by place; ${scaffoldsFar().length} left.`);
   return gone;
 }
 
@@ -178,8 +177,9 @@ export async function tidyScaffolds(goOn: () => boolean = () => !isCommandCancel
   const now = scaffoldsHome()?.length ?? before;
   const gone = Math.max(0, before - now);
   if (gone > 0) console.log(`Tidying up: ${gone} blocks of my scaffolding round home are down, ${now} left.`);
-  // With its home's down (or out of reach for now): the places further off
-  return gone + (goOn() && now === 0 ? await tidyFarScaffolds(goOn) : 0);
+  // Then place after place, the nearest first, round its home as well: there it takes down all that
+  // stands, a pillar too tall to reach by one of its own beside it (the way that works after a tree)
+  return gone + (goOn() ? await tidyFarScaffolds(goOn) : 0);
 }
 
 /** A new connection: all of it gets another try. */
