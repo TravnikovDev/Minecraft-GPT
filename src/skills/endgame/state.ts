@@ -105,7 +105,7 @@ export async function noteEndgame(patch: Partial<Endgame>): Promise<void> {
 // How lava for obsidian is looked for now (./lavaObsidian): also through a
 // peek hole from its tunnels into the caves beside them. A search before
 // that found less, and its "none" says nothing now.
-export const LAVA_LOOK = 2;
+export const LAVA_LOOK = 3;
 // Game days it waits after a search found no lava it could get to
 const NO_LAVA_WAIT_DAYS = 5;
 

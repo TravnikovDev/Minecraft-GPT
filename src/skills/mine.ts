@@ -605,6 +605,37 @@ export function floorAtHeight(rec: { start: Pos; direction: DirectionType; stair
   return null;
 }
 
+/** A floor of its mine: a way down that leads to it, and its number there. */
+export type MineFloor = { path: MineRecord; level: number; hub: Vec3 };
+
+/**
+ * Every floor of its mine, each once, the deepest first. It's one mine:
+ * whichever of its stairs led to a floor, it's a floor of it. Pure over the record.
+ */
+export function mineFloors(rec: MineRecord): MineFloor[] {
+  const out = new Map<string, MineFloor>();
+  // (a floor two ways share: by the way it takes now, which knows it best)
+  for (const path of [...pathsOf(rec)].reverse()) {
+    withShortFlights(path.shortFlights, () => {
+      for (const level of dugRooms(path)) {
+        const hub = stepAt(path.start, path.direction, hubStep(level), path.turns);
+        if (!out.has(hub.toString())) out.set(hub.toString(), { path, level, hub });
+      }
+    });
+  }
+  return [...out.values()].sort((a, b) => a.hub.y - b.hub.y);
+}
+
+/** The floor of its mine whose tunnels `pos` is in (by height, then the nearest at that height), or null between floors. */
+export function floorHolding(rec: MineRecord, pos: Pos): MineFloor | null {
+  const at = mineFloors(rec).filter((f) => Math.abs(f.hub.y - Math.floor(pos.y)) <= 2);
+  if (at.length < 2) return at[0] ?? null;
+  const here = new Vec3(pos.x, pos.y, pos.z);
+  const off = (f: MineFloor): number =>
+    withShortFlights(f.path.shortFlights, () => floorsAsDug(f.path, 0).reduce((n, c) => (Math.abs(c.y - f.hub.y) <= 3 ? Math.min(n, c.distanceTo(here)) : n), Infinity));
+  return at.map((f) => ({ f, d: off(f) })).sort((a, b) => a.d - b.d)[0]!.f;
+}
+
 /**
  * The step of its mine's stairs nearest `pos` (the way up from wherever it
  * is in its mine), or null without a mine. Pure over the record.
@@ -920,7 +951,7 @@ async function asTrip<T>(job: (mine: MineTrip) => Promise<T>): Promise<T> {
 }
 
 /** A trip down its mine to floor `level`'s room, then `job` there: like its other trips, from its stairs, fit for it, and watched. */
-export async function tripToFloor(level: number, job: () => Promise<ActionResult>): Promise<ActionResult> {
+export async function tripToFloor(level: number, job: () => Promise<ActionResult>, path?: MineRecord): Promise<ActionResult> {
   return asTrip(async (mine) => {
     const cant = await startOfTrip(mine);
     if (cant) return cant;
@@ -928,7 +959,7 @@ export async function tripToFloor(level: number, job: () => Promise<ActionResult
     if (!fit.ok) return fit;
     mine.beenIn = minePlace(bot.entity.position)?.where === "in";
     mine.on = true;
-    const there = await goToRoom(level);
+    const there = await goToRoom(level, undefined, path);
     return there.ok ? job() : there;
   });
 }
@@ -979,9 +1010,12 @@ export async function backToMyStairs(): Promise<ActionResult> {
   const here = bot.entity.position;
   // In by its door: on to the top of its stairs
   if (here.y > rec.start.y - 3) return goToStep(stepAt(rec.start, rec.direction, 1, rec.turns));
-  const floor = floorAtHeight(rec, here.y);
-  const i = floor !== null ? hubStep(floor) : nearestStairStep(here, rec.start, rec.direction, rec.stairs, rec.turns);
-  return i === null ? ok() : goToStep(stepAt(rec.start, rec.direction, i, rec.turns));
+  const way = pathBy(rec, here.floored())?.path ?? rec;
+  const i = withShortFlights(way.shortFlights, () => {
+    const floor = floorAtHeight(way, here.y);
+    return floor !== null ? hubStep(floor) : nearestStairStep(here, way.start, way.direction, way.stairs, way.turns);
+  });
+  return i === null ? ok() : goToStep(stepAt(way.start, way.direction, i, way.turns));
 }
 
 /**
@@ -1660,11 +1694,12 @@ export async function roomInBag(keep: string[]): Promise<ActionResult | null> {
 export const roomAt = (rec: Ways, level: number): Vec3 => stepAt(rec.start, rec.direction, hubStep(level), rec.turns);
 
 /** To a floor's room along its stairs (`cell`: right there in it). */
-export async function goToRoom(level: number, cell?: Vec3): Promise<ActionResult> {
+export async function goToRoom(level: number, cell?: Vec3, path?: MineRecord): Promise<ActionResult> {
   const rec = mineRecord();
   if (!rec) return fail("not_found", "no mine yet");
-  const there = await toFloor(level);
-  return there.ok ? goToStep(cell ?? roomAt(rec, level)) : there;
+  const way = path ?? rec;
+  const there = await toFloor(level, way);
+  return there.ok ? goToStep(cell ?? withShortFlights(way.shortFlights, () => roomAt(way, level))) : there;
 }
 
 /** To the nearest floor of its mine with a furnace, by its stairs. False when there's none, or no way to it. */
@@ -2171,9 +2206,15 @@ async function learnFloors(): Promise<void> {
  * as far as they're dug, and each pokehole as long as it's known to be.
  */
 export function tunnelCells(rec: MineRecord): Vec3[] {
-  const room = new Set(dugRooms(rec).flatMap((l) => roomSpace(rec.start, rec.direction, rec.stairs, l, rec.turns)).map((c) => c.toString()));
-  return floorsAsDug(rec, 0).filter((c) => !room.has(c.toString()));
+  // (worked out once a save: it's all of its mine, and asked for over and over)
+  const key = keptFor(rec);
+  if (key !== null && tunnelsKept && tunnelsKept.savedAt === rec.savedAt && tunnelsKept.key === key) return tunnelsKept.cells;
+  const room = new Set(overPaths(rec, (p) => dugRooms(p).flatMap((l) => roomSpace(p.start, p.direction, p.stairs, l, p.turns))).map((c) => c.toString()));
+  const cells = once(overPaths(rec, (p) => floorsAsDug(p, 0))).filter((c) => !room.has(c.toString()));
+  if (key !== null) tunnelsKept = { key, savedAt: rec.savedAt, cells };
+  return cells;
 }
+let tunnelsKept: { key: string; savedAt?: number; cells: Vec3[] } | null = null;
 
 const SIX: readonly Pos[] = [
   { x: 1, y: 0, z: 0 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: -1, z: 0 }, { x: 0, y: 0, z: 1 }, { x: 0, y: 0, z: -1 },
@@ -4816,7 +4857,7 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
       continue;
     }
     const { level } = job;
-    const went = await toFloor(level);
+    const went = await toFloor(level, mineRecord() ?? rec);
     if (!went.ok) return went;
     // A geode by this floor: what its houses can use of it, while it's here
     const visit = await geode.visitGeode(level);
@@ -5827,21 +5868,40 @@ async function clearTheWay(rec: MineRecord, level: number): Promise<void> {
 // Steps of its stairs it walks at a time between floors
 const STAIR_LEG = 8;
 
-/** To a floor of its mine along its stairs, a few steps at a time (from up top, down them as ever). */
-async function toFloor(level: number): Promise<ActionResult> {
-  const rec = mineRecord();
-  if (!rec || !bot.entity) return fail("not_found", "no mine yet");
-  const to = hubStep(level);
-  const here = floorAtHeight(rec, bot.entity.position.y);
-  if (upTop(rec) || here === level) return ok();
-  let i = here !== null ? hubStep(here) : nearestStairStep(bot.entity.position, rec.start, rec.direction, rec.stairs, rec.turns) ?? to;
+/** Along one way down's stairs from step `from` to step `to`, a few steps at a time. */
+async function alongStairs(way: MineRecord, from: number, to: number): Promise<ActionResult> {
+  let i = from;
   for (;;) {
     if (isCommandCancelled()) return fail("aborted", "stopped");
-    const there = await goToStep(stepAt(rec.start, rec.direction, i, rec.turns));
+    const there = await goToStep(stepAt(way.start, way.direction, i, way.turns));
     if (!there.ok) return there;
     if (i === to) return ok();
     i = i < to ? Math.min(to, i + STAIR_LEG) : Math.max(to, i - STAIR_LEG);
   }
+}
+
+/**
+ * To a floor of its mine along its stairs, a few steps at a time (from up
+ * top, down them as ever). From another of its ways down: up that one to
+ * where the two part, then down this one.
+ */
+async function toFloor(level: number, way: MineRecord): Promise<ActionResult> {
+  const rec = mineRecord();
+  if (!rec || !bot.entity) return fail("not_found", "no mine yet");
+  if (upTop(rec)) return ok();
+  const to = withShortFlights(way.shortFlights, () => hubStep(level));
+  const pos = bot.entity.position;
+  const standing = floorHolding(rec, pos);
+  if (standing && standing.hub.equals(stepAt(way.start, way.direction, to, way.turns))) return ok();
+  const on = pathBy(rec, pos.floored())?.path ?? rec;
+  let i = standing && standing.path.stairs === on.stairs ? withShortFlights(standing.path.shortFlights, () => hubStep(standing.level)) : (nearestStairStep(pos, on.start, on.direction, on.stairs, on.turns) ?? to);
+  const meet = waysMeet(on, way);
+  if (i > meet) {
+    const up = await alongStairs(on, i, meet);
+    if (!up.ok) return up;
+    i = meet;
+  }
+  return alongStairs(way, i, to);
 }
 
 /**

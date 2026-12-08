@@ -37,7 +37,7 @@ import { holdPosition } from "../../managers/stuckWatch";
 import { note } from "../../planner/diary";
 import { acquire } from "../acquire";
 import { TIER, toolTier } from "../capabilities";
-import { backTo, floorAtHeight, mineRecord, onErrand, ownCells, patchMine, sealTunnelCaves, tripToFloor, tunnelCells } from "../mine";
+import { backTo, floorHolding, floorName, goToRoom, mineFloors, mineRecord, onErrand, ownCells, patchMine, sealTunnelCaves, tripToFloor, tunnelCells, type MineFloor } from "../mine";
 import { CLIMB, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, MEALS, myChestsHere, takeGearBack, wearIron } from "../tripGear";
 import { liveWorld } from "../world";
 import { aimAt, inReach, looksAt, nicheCells, nicheFor, peekSafe, peeksInto, wayToLava, type Blocks, type Hole, type LavaWay, type Niche, type Peek } from "./lavaWay";
@@ -105,6 +105,17 @@ async function findLava(wanted: number): Promise<{ way: LavaWay } | { peeks: Pee
   const peeks = await peeksInto(b, sources, wanted);
   console.log(`Lava: ${sources.length} sources round me, no way under rock to them; ${peeks.length} peek holes from my tunnels, ${peeks.reduce((n, p) => n + p.lava.length, 0)} buckets.`);
   return peeks.length > 0 ? { peeks } : null;
+}
+
+// It looks for lava from this many places at most, this far apart
+const LOOKS = 4;
+const LOOK_APART = 48;
+
+/** The floors it looks for lava from: the deepest first, each far enough from the others to have other land in view. */
+function lookFrom(floors: MineFloor[]): MineFloor[] {
+  const out: MineFloor[] = [];
+  for (const f of floors) if (out.length < LOOKS && out.every((o) => o.hub.distanceTo(f.hub) > LOOK_APART)) out.push(f);
+  return out;
 }
 
 /** Buckets, iron armour and tools, meals, blocks and torches on it, and all the rest in its chests. */
@@ -336,9 +347,10 @@ async function peekAt(peek: Peek, wanted: number): Promise<ActionResult> {
 
 /**
  * `wanted` buckets of lava in all on it or in its chests: packed at home
- * first (what falls in lava is gone), then down to its deepest floor, where
- * its way to the lava is worked out with all of it in sight (or the one it
- * had, from before), and dug.
+ * first (what falls in lava is gone), then down to the deepest floor of its
+ * mine, where its way to the lava is worked out off any of its tunnels (with
+ * none from there, from its other floors, the deeper first), or to the one it
+ * had from before; and dug.
  */
 async function getLava(wanted: number): Promise<ActionResult> {
   const need = wanted - have("lava_bucket");
@@ -354,11 +366,19 @@ async function getLava(wanted: number): Promise<ActionResult> {
   setClosedOff(true);
   let went: ActionResult;
   try {
-    went = await tripToFloor(wayBefore() ? (floorAtHeight(rec, wayBefore()!.from.y) ?? rec.level) : rec.level, async () => {
+    const looks = lookFrom(mineFloors(rec));
+    const kept = wayBefore();
+    const first = (kept && floorHolding(rec, kept.from)) || looks[0];
+    if (!first) return fail("not_found", "no floor of my mine yet");
+    went = await tripToFloor(first.level, async () => {
       let way = wayBefore();
       if (!way) {
         chatter("I'm working out a safe way to the lava by my mine.", "trip");
-        const found = await findLava(need);
+        let found = await findLava(need);
+        for (const f of looks.slice(1)) {
+          if (found || isCommandCancelled()) break;
+          if ((await goToRoom(f.level, undefined, f.path)).ok) found = await findLava(need);
+        }
         if (isCommandCancelled()) return fail("aborted", "stopped");
         if (!found) {
           const { gameDay } = await import("../../planner/diary");
@@ -373,15 +393,15 @@ async function getLava(wanted: number): Promise<ActionResult> {
         await noteEndgame({ lavaWay: savedWay(way) });
       }
       const now = mineRecord();
-      const level = now ? floorAtHeight(now, way.from.y) : null;
-      if (level === null) {
+      const floor = now ? floorHolding(now, way.from) : null;
+      if (!floor) {
         await noteEndgame({ lavaWay: undefined });
         return fail("not_found", "the tunnel my way to the lava starts in isn't there any more");
       }
-      console.log(`Lava: my way to it starts at ${way.from} on the ${level + 1}. floor: ${way.columns.length} columns, ${way.holes.length} holes, ${way.sources} buckets.`);
+      console.log(`Lava: my way to it starts at ${way.from} on ${floorName(floor.level, floor.path)}: ${way.columns.length} columns, ${way.holes.length} holes, ${way.sources} buckets.`);
       const its = way;
       return onErrand(() => fetchLava(its, count("lava_bucket") + need));
-    });
+    }, first.path);
   } finally {
     setClosedOff(false);
   }
@@ -423,12 +443,12 @@ async function castIt(wanted: number): Promise<ActionResult> {
   const rec = mineRecord();
   const b = blocksNow();
   const niche = b && rec ? nicheFor(b, vec(rec.start)) : null;
-  const level = niche && rec ? floorAtHeight(rec, niche.from.y) : null;
-  if (!niche || level === null) return fail("not_found", "there's no place in the rock by my tunnels to make obsidian in");
-  console.log(`Obsidian: made in the rock at ${niche.stand}, off my tunnel at ${niche.from} on the ${level + 1}. floor.`);
+  const floor = niche && rec ? floorHolding(rec, niche.from) : null;
+  if (!niche || !floor) return fail("not_found", "there's no place in the rock by my tunnels to make obsidian in");
+  console.log(`Obsidian: made in the rock at ${niche.stand}, off my tunnel at ${niche.from} on ${floorName(floor.level, floor.path)}.`);
   setClosedOff(true);
   try {
-    return await tripToFloor(level, () => onErrand(() => pourAll(niche, wanted)));
+    return await tripToFloor(floor.level, () => onErrand(() => pourAll(niche, wanted)), floor.path);
   } finally {
     setClosedOff(false);
   }

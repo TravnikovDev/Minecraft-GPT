@@ -739,3 +739,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A scaffolding clean-up goes once to a place whose blocks are by a drop or over water, then leaves them: the same place is not logged again and again ("0 of N blocks down") in one session
 - [ ] A chest or barrel in a corner, with no free cell right beside it, is still opened from a diagonal cell in reach (no "couldn't look into" for it)
 - [ ] A walk past the narrow mouth of a ravine goes round it, never jumping across; low gaps and water are still jumped
+- [ ] A lava trip in a mine with several ways down goes to its deepest floor of all (not just the newest stairs' last) and finds a way off a tunnel there; from another way down it walks up to where the stairs part and then down
