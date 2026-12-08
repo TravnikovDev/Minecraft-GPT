@@ -54,6 +54,10 @@ const ARROWS = 32;
 // Shields for a fight with blazes: the one in its hand and a spare
 const SHIELDS = 2;
 const PICKAXES = 2;
+// ... and uses enough in them for a stretch of tunnel (two worn ones both broke
+// 48 blocks in): more of them, up to MOST_PICKAXES, till there are
+const PICKAXE_USES = 450;
+const MOST_PICKAXES = 4;
 const CHESTS = 2;
 // For its way down to the fortress (a ladder all down its shaft)
 const LADDERS = 16;
@@ -439,6 +443,17 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   const pickaxes = (): number => bot.inventory.items().filter((i) => c0.toolKind(i.name) === "pickaxe" && c0.toolTier(i.name) < c0.toolTier("diamond_pickaxe")).length;
   if (pickaxes() < PICKAXES) await fromMyChests("iron_pickaxe", PICKAXES - pickaxes());
   for (let n = pickaxes(); n < PICKAXES && !isCommandCancelled(); n++) await acquire("iron_pickaxe", count("iron_pickaxe") + 1, liveWorld);
+  const usesLeft = (): number =>
+    bot.inventory
+      .items()
+      .filter((i) => c0.toolKind(i.name) === "pickaxe" && c0.toolTier(i.name) < c0.toolTier("diamond_pickaxe"))
+      .reduce((n, i) => n + ((i as { maxDurability?: number }).maxDurability ?? 0) - ((i as { durabilityUsed?: number }).durabilityUsed ?? 0), 0);
+  while (pickaxes() < MOST_PICKAXES && usesLeft() < PICKAXE_USES && !isCommandCancelled()) {
+    const had = pickaxes();
+    await fromMyChests("iron_pickaxe", 1);
+    if (pickaxes() === had) await acquire("iron_pickaxe", count("iron_pickaxe") + 1, liveWorld);
+    if (pickaxes() === had) break;
+  }
   if (count("arrow") < ARROWS) await fromMyChests("arrow", ARROWS - count("arrow"));
   // A double chest's two chests, for its base there (another one when those are half full)
   if (count("chest") < CHESTS) await fromMyChests("chest", CHESTS - count("chest"));
@@ -490,7 +505,7 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   if (meals() < FOOD / 2) return fail("missing_items", "I have too little food for the Nether");
   const c = catalog();
   const keep = new Map<string, number>([["flint_and_steel", 1], ["shield", trip.blazes ? SHIELDS : 1], ["bow", 1], ["arrow", ARROWS]]);
-  for (const pick of bot.inventory.items().filter((i) => c.toolKind(i.name) === "pickaxe" && c.toolTier(i.name) < c.toolTier("diamond_pickaxe")).sort((a, b) => c.toolTier(b.name) - c.toolTier(a.name)).slice(0, PICKAXES)) keep.set(pick.name, (keep.get(pick.name) ?? 0) + 1);
+  for (const pick of bot.inventory.items().filter((i) => c.toolKind(i.name) === "pickaxe" && c.toolTier(i.name) < c.toolTier("diamond_pickaxe")).sort((a, b) => c.toolTier(b.name) - c.toolTier(a.name)).slice(0, MOST_PICKAXES)) keep.set(pick.name, (keep.get(pick.name) ?? 0) + 1);
   keep.set("iron_sword", 1);
   if (trip.blazes) for (const it of ["diamond_sword", ...GOLDEN, "arrow"]) if (count(it) > 0) keep.set(it, count(it));
   keepSome(keep, CLIMB, blocks);

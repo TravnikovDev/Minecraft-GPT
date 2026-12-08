@@ -5,7 +5,9 @@
 // out from the door and then along to it, at its base's height: 2 wide and
 // 3 high, its floor, walls and roof made whole where the place is open (a
 // closed bridge across a cavern) and lava sealed before anything next to it
-// is dug. A torch every TORCH_EVERY columns. How far it has dug is kept, so
+// is dug. A torch on a wall every TORCH_EVERY columns, to see by: no spacing
+// worth walking keeps the Nether's mobs from spawning (zombified piglins do
+// in anything up to light 11, others in any light). How far it has dug is kept, so
 // each trip goes on from there; what it passes (fortresses, bastions, the
 // biomes) is written down.
 
@@ -26,7 +28,7 @@ export type Stretch = { from: P3; dir: P3; side: P3; length: number; down?: numb
 
 // It stops this far short of the fortress (its bricks are in reach from there)
 const SHORT_OF = 6;
-const TORCH_EVERY = 12;
+const TORCH_EVERY = 16;
 // It looks round for what's there every this many columns
 const LOOK_EVERY = 16;
 // With fewer blocks than this it goes home for more
@@ -222,6 +224,7 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     await goTo(new pf.goals.GoalBlock(start.at.x, start.at.y, start.at.z));
   }
   report(k === 0 ? `I'm starting my ${TITLE[which]}.` : `On with my ${TITLE[which]} (${k} of ${length} blocks dug).`);
+  let torchDue = false;
   for (; k < length; k++) {
     if (isCommandCancelled() || dimensionNow() !== "the_nether") return null;
     if (turnBack()) return null;
@@ -263,10 +266,9 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
       await closeFront(dig, place);
       return null;
     }
-    if (k % TORCH_EVERY === 0 && count("torch") > 0) {
-      const t = add(col.at, col.side, 1);
-      if (isOpenCell(t)) await placeBlockResult("torch", t.x, t.y, t.z);
-    }
+    // (a column with windows takes none: the next one then)
+    torchDue ||= k % TORCH_EVERY === 0;
+    if (torchDue && count("torch") > 0 && (await hangTorch(col))) torchDue = false;
     // On into it (never counted as dug till it stands in it: with that
     // walk failing, its record ran on past where it could go)
     const into = await goTo(new pf.goals.GoalBlock(col.at.x, col.at.y, col.at.z));
@@ -283,6 +285,17 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
   }
   report(`My ${TITLE[which]} is dug.`);
   return (await makeWhole(which, stretches, length)) ? "done" : null;
+}
+
+/** A torch up on one of column `c`'s walls, never on the ground, nor on a window. True once one hangs. */
+async function hangTorch(c: { at: P3; side: P3 }): Promise<boolean> {
+  const { placeWallTorch, TORCH_HEIGHTS } = await import("../../actions/digging");
+  const toward = (d: P3): string => (d.x > 0 ? "east" : d.x < 0 ? "west" : d.z > 0 ? "south" : "north");
+  for (const [cell, out] of [[c.at, back(c.side)], [add(c.at, c.side, 1), c.side]] as const) {
+    if (nameAt({ ...add(cell, out), y: cell.y + TORCH_HEIGHTS[0]! }) === WINDOW) continue;
+    if (await placeWallTorch(v(cell), [toward(out)])) return true;
+  }
+  return false;
 }
 
 /**
