@@ -149,14 +149,21 @@ export async function throwLeastNeeded(from: Vec3): Promise<boolean> {
   return thrown.ok;
 }
 
+// How near a house it throws nothing away (its ring and the space cleared round it)
+const BY_A_HOUSE = 6;
+
 /**
- * Throws away what it carries over its limits, here. Not at home: there it
- * would pick it all up again (its chests' cleaning takes it outside). How
+ * Throws away what it carries over its limits, here. Not at home or by
+ * one of its houses: there it would pick it all up again (its chests' cleaning takes it outside). How
  * many went.
  */
 export async function throwSurplus(keep: string[] = []): Promise<number> {
   const { atHome } = await import("./building");
   if (atHome()) return 0;
+  // Nor on or round one of its houses, the one it builds too: it walks all
+  // over there and picked what it threw up again, stack after stack
+  const { byMyHouse } = await import("../building/project");
+  if (bot.entity && byMyHouse(bot.entity.position.floored(), BY_A_HOUSE)) return 0;
   const thrown = await throwAway(surplusCarried(keep));
   if (thrown.length > 0) console.log(`Over my limits: threw away ${thrown.map((s) => `${s.count} ${s.name.replace(/_/g, " ")}`).join(", ")}.`);
   return thrown.reduce((n, s) => n + s.count, 0);
