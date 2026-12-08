@@ -94,16 +94,17 @@ export const levelFor = (waited: number, least: Level = "low"): Level => (RANK[l
  * the one that has waited longest.
  */
 export function whoseTurn(chores: Waiting[], day: number, between: boolean): string | null {
-  const may = chores.filter(({ wait, missing, least }) => {
+  // (one that's never low has its wait set back whenever part of its work gets done some other way, so it
+  // would never rise nor be the one that waited longest: it counts by the days since its own last turn)
+  const waited = (w: Waiting): number => (w.least ? Math.max(w.wait.waited, day - (w.wait.tried ?? day - RAISE_AFTER)) : w.wait.waited);
+  const may = chores.filter((w) => {
+    const { wait, missing, least } = w;
     if ((wait.left ?? 0) === 0 || wait.tried === day) return false;
-    const level = levelFor(wait.waited, least);
+    const level = levelFor(waited(w), least);
     return level === "high" || (level === "normal" && between && !missing);
   });
   const failed = (w: Waiting): number => Number(w.wait.failed ?? false);
   const tried = (w: Waiting): number => (failed(w) ? (w.wait.tried ?? -1) : 0);
-  // (one that's never low has its wait set back whenever part of its work gets done some other way, so it
-  // would never be the one that waited longest: it counts by the days since its own last turn)
-  const waited = (w: Waiting): number => (w.least ? Math.max(w.wait.waited, day - (w.wait.tried ?? day - RAISE_AFTER)) : w.wait.waited);
   return may.sort((a, b) => failed(a) - failed(b) || tried(a) - tried(b) || waited(b) - waited(a))[0]?.id ?? null;
 }
 
