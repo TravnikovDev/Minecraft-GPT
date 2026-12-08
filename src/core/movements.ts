@@ -28,6 +28,8 @@ const NATURAL = [
   /^(dirt|coarse_dirt|rooted_dirt|grass_block|podzol|mycelium|mud|muddy_mangrove_roots|clay|gravel|sand|red_sand)$/,
   // (a geode: its shell and its amethyst, never the budding blocks its crystals grow on)
   /^(stone|deepslate|andesite|diorite|granite|tuff|calcite|smooth_basalt|amethyst_block|dripstone_block|pointed_dripstone|sandstone|red_sandstone)$/,
+  // (its crystals too: taken for something built, they shut it in on a geode's floor)
+  /^(amethyst_cluster|(small|medium|large)_amethyst_bud)$/,
   // (never infested stone or deepslate: there's a silverfish in it, so tunnels end there)
   /^(netherrack|soul_sand|soul_soil|basalt|blackstone|end_stone|magma_block)$/,
   /^(snow|snow_block|powder_snow|moss_block|moss_carpet|terracotta|[a-z_]+_terracotta)$/,

@@ -485,7 +485,7 @@ async function visit(geode: Known, g: Geode, inside: Set<string>, way: WayIn, ow
 
 /**
  * Runs `fn` with its walks only through the geode's open inside, built only
- * a little way up: nothing else is even looked at, so its shell is safe
+ * a little way up, breaking only the crystals in their way: its shell is safe
  * (picking up allows digging by what it's after), and what there's no way to
  * is known at once. With its way in open, a search would go on through its
  * whole mine.
@@ -494,7 +494,7 @@ async function inThere<T>(inside: Set<string>, way: WayIn, fn: () => Promise<T>,
   const open = (p: Pos): boolean => inside.has(at(p).toString());
   setStepRule("geode", (b) => open(b.position));
   try {
-    return await diggingOnly(() => false, () => placingOnly((p) => p.y <= top && open(p), fn));
+    return await diggingOnly((p) => CRYSTAL.test(nameHere(p) ?? ""), () => placingOnly((p) => p.y <= top && open(p), fn));
   } finally {
     setStepRule("geode", null);
   }
