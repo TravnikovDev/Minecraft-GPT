@@ -9,7 +9,7 @@
 // a 3D matrix, and that's what is built. Never inside a task: the bot lives
 // on meanwhile.
 
-import OpenAI from "openai";
+import OpenAI, { type ClientOptions } from "openai";
 import { zodResponsesFunction } from "openai/helpers/zod";
 import type { z } from "zod";
 import { OPENAI_API_KEY } from "../config/env";
@@ -349,7 +349,9 @@ async function ask<T extends z.ZodType>(name: string, description: string, param
     console.log("Architect: no money left for designs this month.");
     return null;
   }
-  const openai = new OpenAI({ apiKey: OPENAI_API_KEY });
+  // (the runtime gives up on a request after 5 minutes of its own: a design thought over takes longer, was
+  // paid for and thrown away. The client's own limit, TIMEOUT_MS, stands)
+  const openai = new OpenAI({ apiKey: OPENAI_API_KEY, fetchOptions: { timeout: false } as ClientOptions["fetchOptions"] });
   const response = await openai.responses.create(
     {
       model: MODEL,

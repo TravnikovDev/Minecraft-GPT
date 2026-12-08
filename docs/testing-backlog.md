@@ -733,3 +733,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A tunnel or a flight of stairs that comes to gravel or sand under an underground lake stops there ("with water or lava on its pile; not digging it out") and the gravel stays in place
 - [ ] A new house is looked for once its wait is over even when it moves back into its bed every morning: "moving into ..." is followed by "looking for a place for a house" before the plan's next long step
 - [ ] Building itself up a block works however it stands in its cell (no "didn't go in under me" on open ground): a pillar too tall to reach comes down by one of its own beside it
+- [ ] A design that takes the model over 5 minutes still arrives (no "Request timed out" at exactly 300 s): the limit is the 10 minutes set for it
