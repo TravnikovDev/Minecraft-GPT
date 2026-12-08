@@ -123,6 +123,12 @@ export async function considerFood(): Promise<void> {
   const points = foodPoints();
   const need = foodNeed(bot.food ?? 20, points, workingTime(), autonomyOn());
   if (need === "restock" && foodNeed(bot.food ?? 20, points + cookingFoodPoints(), true, true) === null) return;
+  // (nothing but starving cuts in on a trip for lava or to the Nether, packing
+  // for it too: baking bread cut one off as it set out)
+  const { onALavaTrip } = await import("./endgame/lavaObsidian");
+  const { onANetherTrip } = await import("./endgame/netherTrip");
+  const away = onALavaTrip() || onANetherTrip();
+  if (away && need !== "emergency") return;
   if (need) {
     propose(foodTask(need));
     return;

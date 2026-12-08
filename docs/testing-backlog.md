@@ -757,3 +757,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] On its first visit through a new portal it leaves its good gear at home, takes a stone pickaxe and sword, wears a gold helmet or boots, and piglins leave it alone; the safe spot there gets dug
 - [ ] On a trip to the Nether, from the packing until it is home, no tool merging or new tools cut in (no "putting my worn tools together" there)
 - [ ] Building its base in the Nether it sets off with 8 doors of the wood it has, puts them in right after the floor, never leaves a doorway open, and only then reinforces and tunnels
+- [ ] Bread to bake or a ripe field while it packs for the Nether or for lava does not cancel the trip

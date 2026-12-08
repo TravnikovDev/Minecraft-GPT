@@ -518,9 +518,14 @@ export const onANetherTrip = (): boolean => atIt > 0;
  * there, then `job` on safe walks, and home again with its gear back.
  */
 export async function netherTrip(job: (turnBack: () => string | null) => Promise<boolean>, trip: TripFor = {}): Promise<ActionResult> {
+  return asNetherTrip(() => tripThere(job, trip));
+}
+
+/** Runs `fn` as a trip to the Nether (onANetherTrip). */
+export async function asNetherTrip<T>(fn: () => Promise<T>): Promise<T> {
   atIt++;
   try {
-    return await tripThere(job, trip);
+    return await fn();
   } finally {
     atIt--;
   }

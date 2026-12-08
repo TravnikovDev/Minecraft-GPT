@@ -47,6 +47,11 @@ async function getCheapKit(): Promise<ActionResult> {
 
 /** In without its good gear, the safe spot there, and back: until it has been through once. */
 export async function netherTestTrip(): Promise<ActionResult> {
+  const { asNetherTrip } = await import("./netherTrip");
+  return asNetherTrip(visit);
+}
+
+async function visit(): Promise<ActionResult> {
   report("I'm trying my Nether portal: in without my good gear, a safe spot round my portal there, and straight back.");
   const { comeHome } = await import("../choreTurns");
   const home = await comeHome();
