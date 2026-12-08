@@ -252,10 +252,13 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
         await keep(which, { dug: length, whole: false });
         return p;
       }
-      let broken = await breakBlockAtResult(p.x, p.y, p.z);
+      // (snow gives nothing without a shovel and is no loss: broken as it is,
+      // or one snow block shut the tunnel for good)
+      const how = /^snow/.test(nameAt(p)) ? { allowWithoutHarvest: true } : {};
+      let broken = await breakBlockAtResult(p.x, p.y, p.z, how);
       if (!broken.ok && /lava|water|liquid/.test(broken.detail ?? "")) {
         await sealAround(p);
-        broken = await breakBlockAtResult(p.x, p.y, p.z);
+        broken = await breakBlockAtResult(p.x, p.y, p.z, how);
       }
       if (!broken.ok && !isOpenCell(p)) {
         console.log(`Nether tunnel: column ${k} left as it is (${broken.detail ?? broken.reason}); it ends here for now.`);
