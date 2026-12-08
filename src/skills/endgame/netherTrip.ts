@@ -505,12 +505,25 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   return ok();
 }
 
+let atIt = 0;
+/** True while it's packing for the Nether or there on a trip: nothing of its own cuts in on that (cut off, it starts over from home). */
+export const onANetherTrip = (): boolean => atIt > 0;
+
 /**
  * A trip into the Nether to do `job` there (it gets the time left; true:
  * done, it goes home): packed at home, through its portal, the safe spot
  * there, then `job` on safe walks, and home again with its gear back.
  */
 export async function netherTrip(job: (turnBack: () => string | null) => Promise<boolean>, trip: TripFor = {}): Promise<ActionResult> {
+  atIt++;
+  try {
+    return await tripThere(job, trip);
+  } finally {
+    atIt--;
+  }
+}
+
+async function tripThere(job: (turnBack: () => string | null) => Promise<boolean>, trip: TripFor): Promise<ActionResult> {
   if (dimensionNow() === "overworld") {
     // (a pillager patrol by its portal: later, with nothing packed for it now)
     const portal = endgame().overworldPortal;

@@ -755,3 +755,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A first visit through its portal that is cut off before it gets there (a restart, an order) is made again later; once it has been through, never again
 - [ ] A barrel with no free cell beside it (in a corner behind a table) is opened at once from where it is seen in reach: no "Walk stuck" by it
 - [ ] On its first visit through a new portal it leaves its good gear at home, takes a stone pickaxe and sword, wears a gold helmet or boots, and piglins leave it alone; the safe spot there gets dug
+- [ ] On a trip to the Nether, from the packing until it is home, no tool merging or new tools cut in (no "putting my worn tools together" there)
