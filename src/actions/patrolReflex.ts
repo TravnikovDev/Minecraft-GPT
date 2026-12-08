@@ -23,7 +23,7 @@ import { isUpTop, keepOutside } from "../core/overGround";
 import { pathing, takeOverBody } from "../core/plugins";
 import { areReflexesMuted, asReflex, registerReflexStopper, setReflexActive } from "../core/reflexes";
 import { inMyHouse } from "../building/myHouse";
-import { fightPatrols, fightingPatrols, isCaptain, isPatrol, isRaidHeavy } from "./combat";
+import { fightPatrols, fightingPatrols, isCaptain, isPatrol, isRaidHeavy, villagersNear } from "./combat";
 import { combatHasBody } from "./combatReflex";
 import { isCreeperReflexActive } from "./creeperReflex";
 import { isDrowningReflexActive } from "./drowningReflex";
@@ -200,7 +200,8 @@ function fitToFight(): boolean {
   // (never a raid's: two vindicator blows and a ravager's three killed it)
   const me = bot.entity.position;
   const heavy = Object.values(bot.entities).some((e: Entity) => isRaidHeavy(e) && apart(e.position, me) <= KNOWN);
-  return bot.health >= FIGHT_FROM_HEALTH && sword && !otherReflex() && !heavy;
+  // (nor by a village: see villagersNear)
+  return bot.health >= FIGHT_FROM_HEALTH && sword && !otherReflex() && !heavy && !villagersNear();
 }
 
 /**

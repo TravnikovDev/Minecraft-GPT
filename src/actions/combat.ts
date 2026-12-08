@@ -94,6 +94,18 @@ export const isPatrol = (e: Entity): boolean => RAIDERS.test(e.name ?? "") || is
 // a village to the game) brings vindicators and ravagers, and a ravager took
 // 5 hearts in three hits; they're all kept off like a patrol
 const RAIDERS = /^(pillager|vindicator|evoker|ravager|illusioner)$/;
+// How near villagers no patrol is fought (a village is round them)
+const BY_A_VILLAGE = 64;
+/**
+ * True with villagers within BY_A_VILLAGE of it: no patrol is fought there.
+ * A patrol's captain killed by a village brought a raid that killed every
+ * villager in it (they don't come back).
+ */
+export const villagersNear = (): boolean => {
+  const me = bot.entity?.position;
+  return !!me && Object.values(bot.entities).some((e) => e.name === "villager" && e.position.distanceTo(me) <= BY_A_VILLAGE);
+};
+
 /** True for a raid's heavy mobs: with one about, a patrol is never fought (see patrolReflex). */
 export const isRaidHeavy = (e: { name?: string }): boolean => /^(ravager|evoker|vindicator)$/.test(e.name ?? "");
 
@@ -178,7 +190,10 @@ export function getPriorityTargets(range = 16, { patrols = false } = {}): Entity
       mobCanReachMe(entity) &&
       mayAttackFirst(entity.name ?? "", night, (provoked.get(entity.id) ?? 0) > now, dark) &&
       // A patrol is only hit back
-      (patrols || fightingPatrols() || !isPatrol(entity) || (provoked.get(entity.id) ?? 0) > now)
+      (patrols || fightingPatrols() || !isPatrol(entity) || (provoked.get(entity.id) ?? 0) > now) &&
+      // Never its captain by a village: killing it gives Bad Omen there,
+      // which starts a raid on the villagers at once
+      !(isCaptain(entity) && villagersNear())
   );
 
   // Sort by threat level (high to low) and then by distance (close to far)
