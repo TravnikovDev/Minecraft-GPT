@@ -131,7 +131,8 @@ async function tidyFarScaffolds(goOn: () => boolean): Promise<number> {
     if (!there.ok && there.reason === "refused") break;
     // (that only brings it within sight, up to 48 off, which counted as "couldn't get there": the rest on foot)
     if (there.ok && Math.hypot(foot.x - bot.entity.position.x, foot.z - bot.entity.position.z) > 2 * NEAR_IT) {
-      const closer = await overGround(() => goTo(new pf.goals.GoalNearXZ(foot.x, foot.z, NEAR_IT)));
+      const { onTheLand } = await import("../actions/movement");
+      const closer = await overGround(() => goTo(onTheLand(foot.x, foot.z, NEAR_IT)));
       if (wasStopped(closer)) break;
     }
     // (counted from what stands there: land that has just loaded drops some from the list that never came down)
@@ -171,7 +172,9 @@ export async function tidyScaffolds(goOn: () => boolean = () => !isCommandCancel
     const s = free.reduce((a, b) => (far(b) < far(a) ? b : a));
     const at = new Vec3(s.x, s.y, s.z);
     if (Math.hypot(s.x - me.x, s.z - me.z) > 2 * NEAR_IT) {
-      const there = await overGround(() => goTo(new pf.goals.GoalNearXZ(s.x, s.z, NEAR_IT)));
+      // (on the land: a goal with no height ends in a cave under the spot)
+      const { onTheLand } = await import("../actions/movement");
+      const there = await overGround(() => goTo(onTheLand(s.x, s.z, NEAR_IT)));
       if (wasStopped(there)) break;
     }
     // Hanging in the air already: up to it from the ground under it

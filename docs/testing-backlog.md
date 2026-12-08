@@ -735,3 +735,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Building itself up a block works however it stands in its cell (no "didn't go in under me" on open ground): a pillar too tall to reach comes down by one of its own beside it
 - [ ] A design that takes the model over 5 minutes still arrives (no "Request timed out" at exactly 300 s): the limit is the 10 minutes set for it
 - [ ] Standing on its own barrels or table with a lantern hung beside its head, it takes the lantern down ("shut in ... by my own lantern"), walks on and hangs it again; nothing is left out of the house while it has no way anywhere
+- [ ] The walks of a scaffolding clean-up stay up on the land: with a cave under a pillar's spot it never goes down into it
