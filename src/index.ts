@@ -62,6 +62,7 @@ import { byMonument, despawnClock, getLastDeath, MOST_TRIES, needsRecoveryAfterR
 import { BotCommands } from "./commands/types";
 import { autonomyOn, considerNextStep, greetOwner, resetCurriculum } from "./skills/curriculum";
 import { watchItsSleep } from "./skills/endgame/obsidianTrip";
+import { registerRuinWatch } from "./skills/endgame/ruins";
 import { watchOreTrips } from "./skills/oreTrip";
 import { watchSandTrips } from "./skills/sandTrip";
 import { watchForFreezes } from "./managers/freezeWatch";
@@ -161,6 +162,7 @@ onConnectionReady((currentBot) => {
   watchOreTrips(); // a death ends its trip for ore outside (skills/oreTrip)
   watchSandTrips(); // and its trip for sand and clay (skills/sandTrip)
   watchItsSleep(); // its trips start in the morning, after a night in bed (skills/endgame/obsidianTrip)
+  registerRuinWatch(); // ruined portals it passes are kept for their obsidian
   registerDiary(); // the diary code writes for the day planner (Phase 7)
   // The day planner (lazy: it loads the skills): fresh guards per connection,
   // and a new plan after a death or when the plan is blocked

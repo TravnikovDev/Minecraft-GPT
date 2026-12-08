@@ -11,7 +11,7 @@ import { fail, ok, type ActionResult } from "../../core/result";
 import { bot } from "../../core/body";
 import { storedNear } from "../../actions/storage";
 import { eyesNeeded } from "./geometry";
-import { portalWaits } from "./obsidianTrip";
+import { portalWaits, somewhereToGo } from "./obsidianTrip";
 import { rodsOwned } from "./blazes";
 import { STOP_COLLECTING } from "../../core/limits";
 import { getMemory, getPlaces } from "../../managers/persistenceManager";
@@ -160,9 +160,13 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     requires: ["diamond_armor"],
     optional: true,
     done: () => getPlaces("enchanting").length > 0,
-    // (its obsidian comes from lava by its mine: with none found there, from
-    // the ruined portals (./obsidianTrip), a few days before it looks again)
-    waits: () => (noLavaLately() && !hasObsidianFor() ? "no lava I can get to safely from my mine for its obsidian: I'm getting it from a ruined portal" : null),
+    // (its obsidian comes from lava by its mine; once its portal stands, from
+    // a ruined portal it knows instead (./obsidianTrip))
+    waits: () => {
+      if (hasObsidianFor()) return null;
+      if (somewhereToGo() && endgame().overworldPortal) return "its obsidian comes from the ruined portal I know";
+      return noLavaLately() ? "no lava I can get to safely from my mine for its obsidian" : null;
+    },
     achieve: async () => {
       const back = await goToDimension("overworld");
       if (!back.ok) return back;

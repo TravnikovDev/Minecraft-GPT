@@ -1,7 +1,7 @@
 // Path: src/skills/endgame/obsidianTrip.ts
-// Obsidian from ruined portals (./ruins), for its Nether portal and then
-// its enchanting table (once lava by its mine found none, ./lavaObsidian):
-// a trip of its own, a long way from home.
+// Obsidian from a ruined portal it has seen (./ruins), for its Nether portal
+// and then its enchanting table, instead of lava from under its mine
+// (./lavaObsidian): a trip of its own. It never goes out looking for one.
 // - It sets out in the morning, after a night in its bed. The evening before,
 //   it goes to bed early for it.
 // - It goes light: iron armour (its diamond armour stays in its chests), its
@@ -37,9 +37,9 @@ import { acquire } from "../acquire";
 import { shelter, TIER, toolTier } from "../capabilities";
 import { boatAlong, CLIMB, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, leftGear, MEALS, myChestsHere, putInMine, takeGearBack, wearIron } from "../tripGear";
 import { liveWorld } from "../world";
-import { lookForRuins, ruinKey, ruinToGoTo, squareOf, usedUp, whereToLook, type Ruin } from "./ruins";
+import { ruinKey, ruinToGoTo, usedUp, type Ruin } from "./ruins";
 import { getMemory, getPlaces } from "../../managers/persistenceManager";
-import { count, dimensionNow, endgame, noLavaLately, noteEndgame } from "./state";
+import { count, dimensionNow, endgame, noteEndgame } from "./state";
 
 /** A portal's obsidian (without its corners). */
 export const OBSIDIAN = 10;
@@ -65,7 +65,6 @@ const REST_DAYS = 3; // game days after a trip that brought too little
 const ENOUGH_HEALTH = 10; // under this it goes home
 const FIT_HEALTH = 16; // to set out with
 const LEG = 48;
-const LEG_FAILS = 6;
 const AT_RUIN = 28; // how far round a portal its things are
 const REACH = 4.3;
 const LAVA_POURS = 4;
@@ -85,10 +84,10 @@ const here = (): Vec3 => bot.entity.position;
 /** What it has of an item: carried, and in its own chests (the only ones it takes from), however far off. */
 const have = (name: string): number => count(name) + storedNear(name);
 
-/** True while its enchanting table waits for obsidian lava by its mine couldn't give. */
+/** True while its enchanting table is still to be made, and may be (its diamond armour is done). */
 function tableWaits(): boolean {
   if (getPlaces("enchanting").length > 0 || have("enchanting_table") > 0) return false;
-  return Boolean((getMemory().milestones ?? {})["diamond_armor"]) && noLavaLately();
+  return Boolean((getMemory().milestones ?? {})["diamond_armor"]);
 }
 
 /** The obsidian it goes for: its portal's, else its enchanting table's (0: none). */
@@ -97,11 +96,14 @@ const obsidianWanted = (): number => (!endgame().overworldPortal ? OBSIDIAN : ta
 /** The obsidian it's short of, with what its chests have. */
 export const obsidianShort = (): number => Math.max(0, obsidianWanted() - have("obsidian"));
 
-/** True when there's a portal to go to, or land to look for one in. */
-function somewhereToGo(): boolean {
+/** True when it knows a ruined portal it can go to. */
+export function somewhereToGo(): boolean {
   const h = home();
-  return h !== null && (ruinToGoTo(h, h) !== null || whereToLook(h, h, null) !== null);
+  return h !== null && ruinToGoTo(h, h) !== null;
 }
+
+/** True while its portal's obsidian is to come from a ruined portal it knows, not from lava. */
+export const knownPortalFirst = (): boolean => RUIN_TRIPS && !endgame().overworldPortal && obsidianShort() > 0 && somewhereToGo() && gameDay() >= (trip().notBefore ?? 0);
 
 /** How many meals it's short of for the trip. */
 const mealsShort = (): number => Math.max(0, FOOD - MEALS.reduce((n, name) => n + have(name), 0));
@@ -113,7 +115,7 @@ const RUIN_TRIPS = true;
 export const portalWaits = (): string | null =>
   !endgame().overworldPortal && obsidianShort() > 0 && dimensionNow() === "overworld"
     ? RUIN_TRIPS && somewhereToGo()
-      ? `it waits for ${obsidianShort()} more obsidian, from my trip to the ruined portals: I set out in the morning, after a night's sleep${mealsShort() > 0 ? `, once I have ${mealsShort()} more cooked meat or bread` : ""}`
+      ? `it waits for ${obsidianShort()} more obsidian, from the ruined portal I know: I set out in the morning, after a night's sleep${mealsShort() > 0 ? `, once I have ${mealsShort()} more cooked meat or bread` : ""}`
       : `it waits for ${obsidianShort()} more obsidian, from lava under my mine`
     : null;
 
@@ -186,7 +188,7 @@ function earlyNight(on: () => boolean): TaskSpec {
     resume: () => (!daylight() && on() ? earlyNight(on) : null),
     run: async () => {
       await noteTrip({ bedOn: gameDay() });
-      chatter("I'm off to bed: in the morning I go to look for ruined portals, for their obsidian.", "trip");
+      chatter("I'm off to bed: in the morning I go to the ruined portal I saw, for its obsidian.", "trip");
       const { sleepTillMorning } = await import("../../commands/Sleep");
       await sleepTillMorning();
     },
@@ -239,13 +241,13 @@ function tripTask(on: () => boolean): TaskSpec {
         if (!packed.ok) {
           if (wasStopped(packed) || isCommandCancelled()) return;
           console.log(`Trip: not today (${describeFailure(packed)}).`);
-          await note(`Didn't set out for the ruined portals: ${describeFailure(packed)}.`);
+          await note(`Didn't set out for the ruined portal: ${describeFailure(packed)}.`);
           await noteTrip({ notBefore: gameDay() + 1 });
           return void (await takeGearBack());
         }
         await noteTrip({ out: Date.now(), givenUp: undefined });
-        report(`I'm off to the ruined portals for ${obsidianShort()} obsidian. My diamond armour and the rest stay in my chests.`);
-        await note("Set out for the ruined portals, for obsidian.");
+        report(`I'm off to a ruined portal I saw, for ${obsidianShort()} obsidian. My diamond armour and the rest stay in my chests.`);
+        await note("Set out for a ruined portal I saw, for obsidian.");
       }
       await overGround(getIt);
       if (isCommandCancelled()) return;
@@ -317,49 +319,26 @@ async function pack(): Promise<ActionResult> {
 const fit = (): boolean => !isCommandCancelled() && bot.entity !== undefined && bot.health >= ENOUGH_HEALTH && bot.food > 6 && workingTime();
 const goOn = (): boolean => fit() && Date.now() - (trip().out ?? 0) < OUT_MS;
 
-/** To a portal it knows, or on over the land till it sees one, until it has all it's short of. */
+/** To the portals it knows, the nearest first, until it has all it's short of or none is left. */
 async function getIt(): Promise<void> {
   const h = home();
   if (!h) return;
-  const seen = new Set<string>();
   const skipped = new Set<string>(); // couldn't get there this time
-  let square: string | null = null;
-  for (let fails = 0; goOn() && obsidianShort() > 0 && fails < LEG_FAILS; ) {
-    await lookForRuins(seen);
-    if (!goOn()) return;
+  while (goOn() && obsidianShort() > 0) {
     const ruin = ruinToGoTo(here(), h, skipped);
-    if (ruin) {
-      const there = await travelToResult(() => ({ x: ruin.x, y: null, z: ruin.z }), { range: 8 });
-      if (wasStopped(there) || !goOn()) return;
-      if (!there.ok) {
-        // Left for this trip, not for good
-        console.log(`Trip: couldn't get to the portal at ${ruin.x}, ${ruin.z} (${describeFailure(there)}).`);
-        skipped.add(ruinKey(ruin));
-        continue;
-      }
-      await workAt(ruin);
-      // (cut short, there may be more to get there)
-      if (!goOn()) return;
-      if (obsidianShort() > 0) await usedUp(ruin);
-      skipped.add(ruinKey(ruin));
+    if (!ruin) return console.log("Trip: no other ruined portal I know.");
+    const there = await travelToResult(() => ({ x: ruin.x, y: null, z: ruin.z }), { range: 8 });
+    if (wasStopped(there) || !goOn()) return;
+    skipped.add(ruinKey(ruin));
+    if (!there.ok) {
+      // Left for this trip, not for good
+      console.log(`Trip: couldn't get to the portal at ${ruin.x}, ${ruin.z} (${describeFailure(there)}).`);
       continue;
     }
-    const next = whereToLook(here(), h, square, skipped);
-    if (!next) return console.log("Trip: I've looked everywhere I go.");
-    square = squareOf(next.at);
-    // A stretch of the way, then another look round
-    const d = Math.hypot(next.at.x - here().x, next.at.z - here().z);
-    const step = Math.min(1, LEG / Math.max(1, d));
-    const to = { x: here().x + (next.at.x - here().x) * step, y: null, z: here().z + (next.at.z - here().z) * step };
-    const walked = await travelToResult(() => to, { range: 6 });
-    if (wasStopped(walked)) return;
-    if (walked.ok && d > LEG) {
-      fails = 0;
-      continue;
-    }
-    // Got to its middle and still can't see all of it, or can't get there: on to the next
-    skipped.add(next.key);
-    if (!walked.ok) fails++;
+    await workAt(ruin);
+    // (cut short, there may be more to get there)
+    if (!goOn()) return;
+    if (obsidianShort() > 0) await usedUp(ruin);
   }
 }
 
@@ -484,8 +463,8 @@ async function comeBack(): Promise<void> {
   const wantedAll = obsidianWanted();
   const forWhat = endgame().overworldPortal ? "my enchanting table" : "my portal";
   const got = `${wantedAll - short} of ${wantedAll} obsidian`;
-  report(inside.ok ? `I'm back from the ruined portals: I have ${got} for ${forWhat} now.` : `I have ${got} for ${forWhat} now, but I couldn't get home (${describeFailure(inside)}).`);
-  await note(`Back from the ruined portals, with ${got} for ${forWhat}.`);
+  report(inside.ok ? `I'm back from the ruined portal: I have ${got} for ${forWhat} now.` : `I have ${got} for ${forWhat} now, but I couldn't get home (${describeFailure(inside)}).`);
+  await note(`Back from the ruined portal, with ${got} for ${forWhat}.`);
   if (!inside.ok) return;
   const loot = bot.inventory.items().filter((i) => LOOT.includes(i.name) && !catalog().isFood(i.name));
   if (loot.length > 0) await putInMine([...new Set(loot.map((i) => i.name))].map((name) => ({ name, count: null })));

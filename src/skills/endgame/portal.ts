@@ -1,7 +1,8 @@
 // Path: src/skills/endgame/portal.ts
 // The Nether portal (Phase 9): 10 obsidian in a frame, lit with flint and
-// steel. Its obsidian comes from ruined portals (./obsidianTrip). With none
-// left to go to, it's mined with a diamond pickaxe: obsidian it can see (a
+// steel. Its obsidian comes from lava under its mine (./lavaObsidian), or from
+// a ruined portal it has seen (./obsidianTrip). Else it's mined with a
+// diamond pickaxe: obsidian it can see (a
 // cave where lava met water), or made first from a lava pool, the way a player does it: water poured on the shore beside the
 // lava flows over it and turns its surface to obsidian; the water is taken
 // back up. (Casting each frame block from lava buckets is left out: done

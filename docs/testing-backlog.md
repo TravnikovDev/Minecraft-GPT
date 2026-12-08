@@ -740,3 +740,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A chest or barrel in a corner, with no free cell right beside it, is still opened from a diagonal cell in reach (no "couldn't look into" for it)
 - [ ] A walk past the narrow mouth of a ravine goes round it, never jumping across; low gaps and water are still jumped
 - [ ] A lava trip in a mine with several ways down goes to its deepest floor of all (not just the newest stairs' last) and finds a way off a tunnel there; from another way down it walks up to where the stairs part and then down
+- [ ] Passing a ruined portal that stands in the open above the sea (on any trip) logs "Ruins: a ruined portal in the open at ..."; with its own portal still to build, it then goes there for the obsidian instead of getting lava, and without a known one it never sets out to look for portals

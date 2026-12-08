@@ -21,6 +21,7 @@ import { bestWool, foodPoints, hasBed, RAW_FOOD, shelter, TIER, toolTier } from 
 import { buildShelter, chestInPlace, enterShelter, placeShelterTable, setupTheShelter, shelterIntact, shelterSlots } from "../actions/building";
 import { branchMine, COAL, digMine, IRON, myMine, PAVING, paveMineStairs, stairsPaved, unpavedSteps } from "./mine";
 import { ENDGAME_MILESTONES } from "./endgame/milestones";
+import { knownPortalFirst } from "./endgame/obsidianTrip";
 import { homeLit, homeLitSeen, lightUpHome } from "./lighting";
 import { bakeBread, farmRipe, FIELDS_WANTED, makeFarm, myFarm, myFarms, nextFieldWaits, tendFarm } from "./farm";
 import { reinforceShelter, shelterSeen, shelterWeakCells } from "./reinforce";
@@ -1062,6 +1063,8 @@ export const MILESTONES: Milestone[] = [
     requires: ["diamond_reserve"],
     // (what went into its portal counts: that's what it was for)
     done: () => owned(["obsidian"]) >= STOP_COLLECTING.obsidian || Boolean(endgame().overworldPortal),
+    // (a ruined portal it has seen gives it instead)
+    waits: () => (knownPortalFirst() ? "its obsidian comes from the ruined portal I know" : null),
     achieve: async () => (await import("./endgame/lavaObsidian")).makeObsidian(STOP_COLLECTING.obsidian - owned(["obsidian"])),
   },
   // Phase 9: the Nether and the End (skills/endgame)
