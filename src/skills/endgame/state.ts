@@ -48,8 +48,6 @@ export type Endgame = {
   /** What its tunnels passed: the Nether's biomes, and a bastion. */
   netherBiomes?: string[];
   bastion?: P3;
-  /** When it first went through its portal on its own, without its gear (skills/endgame/netherTest). */
-  netherTested?: number;
   fortress?: P3;
   stronghold?: P3;
   endPortal?: P3;

@@ -511,14 +511,43 @@ const MAX_CHESTS = 6;
 // A chest further off than this that it can't walk up to is left for a while
 const FAR_OFF = 32;
 
+/** True when there's a cell right beside a block to open it from: room for it, a floor under it, level with the block or a step down. */
+function roomBeside(p: Vec3): boolean {
+  const open = (c: Vec3): boolean => bot.blockAt(c)?.boundingBox === "empty";
+  return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) =>
+    [0, -1].some((dy) => {
+      const feet = p.offset(dx!, dy, dz!);
+      return open(feet) && open(feet.offset(0, 1, 0)) && !open(feet.offset(0, -1, 0));
+    })
+  );
+}
+
+/** Anywhere the block is in reach and in sight from: for one with no cell beside it. */
+class InSightOf extends pf.goals.Goal {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  constructor(private readonly block: Block) {
+    super();
+    ({ x: this.x, y: this.y, z: this.z } = block.position);
+  }
+  override heuristic(node: { x: number; y: number; z: number }): number {
+    return Math.max(0, Math.hypot(node.x - this.x, node.y - this.y, node.z - this.z) - REACH + 1);
+  }
+  override isEnd(node: { x: number; y: number; z: number }): boolean {
+    return canSee(bot.world as unknown as SightWorld, new Vec3(node.x + 0.5, node.y + 1.62, node.z + 0.5), this.block, REACH);
+  }
+}
+
 /** Goes to a chest (see goToKnown), opens it, runs `use`, remembers what's inside, closes it. */
 export async function withChest<T>(block: Block, use: (open: OpenContainer) => Promise<T>, byOwner = false): Promise<T> {
   const p = block.position;
   const away = bot.entity.position.distanceTo(p);
   expectOk(await goToKnown(p, byOwner));
-  const there = await goTo(new pf.goals.GoalGetToBlock(p.x, p.y, p.z));
-  // With no cell right beside it to stand in (a barrel in a corner behind a table), it's opened from where the
-  // walk got to, as long as it's in reach and in sight
+  // With no cell right beside it to stand in (a barrel in a corner behind a table), a walk up to it only stalled
+  // until it gave up: anywhere it can be seen from in reach will do
+  const there = await goTo(roomBeside(p) ? new pf.goals.GoalGetToBlock(p.x, p.y, p.z) : new InSightOf(block));
+  // And a walk that fails may still have got near enough: opened from there, in reach and in sight
   const fromHere = !there.ok && !wasStopped(there) && canSee(bot.world as unknown as SightWorld, bot.entity.position.offset(0, 1.62, 0), block, REACH);
   if (!fromHere) {
     if (!there.ok && there.reason === "unreachable" && away > FAR_OFF) await noteCouldNot(p, describeFailure(there));

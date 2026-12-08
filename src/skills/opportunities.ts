@@ -385,14 +385,19 @@ async function netherBaseNow(): Promise<boolean> {
 }
 
 const NETHER_TEST = "trying my Nether portal";
+let testTriedAt = 0;
 
-/** Its portal lit and never gone through: once, on its own, without its gear. True when it's on it. */
+/** Its portal lit and never gone through: on its own, without its gear (a try that didn't get through: again later). True when it's on it. */
 async function netherTestNow(): Promise<boolean> {
   const onIt = (name: string): boolean => name === NETHER_TEST;
   if ((currentTask() && onIt(currentTask()!.name)) || pendingTasks().some((t) => onIt(t.name))) return true;
   const { netherTestDue, netherTestTrip } = await import("./endgame/netherTest");
-  if (!netherTestDue() || gearIsLeft() || !fitForTheMine(bot.health, foodPoints()).ok) return false;
-  propose({ name: NETHER_TEST, bucket: Bucket.Self, run: async () => void (await netherTestTrip()) }, { front: true });
+  if (Date.now() - testTriedAt < BASE_AGAIN_MS || !netherTestDue() || gearIsLeft() || !fitForTheMine(bot.health, foodPoints()).ok) return false;
+  const run = async (): Promise<void> => {
+    testTriedAt = Date.now();
+    await netherTestTrip();
+  };
+  propose({ name: NETHER_TEST, bucket: Bucket.Self, run }, { front: true });
   return true;
 }
 

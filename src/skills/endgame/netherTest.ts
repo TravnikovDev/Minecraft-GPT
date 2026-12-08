@@ -10,7 +10,7 @@ import { report } from "../../core/narrator";
 import { unequipSlot, type EquipSlot } from "../../core/primitives";
 import { describeFailure, fail, ok, type ActionResult } from "../../core/result";
 import { CLIMB, fromMyChests, keepSome, leaveTheRest, takeGearBack } from "../tripGear";
-import { count, dimensionNow, endgame, goToDimension, noteEndgame } from "./state";
+import { count, dimensionNow, endgame, goToDimension } from "./state";
 
 // Blocks it takes for its base there (skills/endgame/portalSite)
 const BLOCKS = 256;
@@ -19,12 +19,10 @@ const FOOD = 16;
 const ARMOUR: EquipSlot[] = ["head", "torso", "legs", "feet"];
 
 /** True while its first trip through its portal is still to be made. */
-export const netherTestDue = (): boolean => Boolean(endgame().overworldPortal) && !endgame().netherTested && dimensionNow() === "overworld";
+export const netherTestDue = (): boolean => Boolean(endgame().overworldPortal) && !endgame().netherVisited && dimensionNow() === "overworld";
 
-/** In without its gear, the safe spot there, and back: once. */
+/** In without its gear, the safe spot there, and back: until it has been through once. */
 export async function netherTestTrip(): Promise<ActionResult> {
-  // (once, even when it's cut short)
-  await noteEndgame({ netherTested: Date.now() });
   report("I'm trying my Nether portal: in without my gear, a safe spot round my portal there, and straight back.");
   const { comeHome } = await import("../choreTurns");
   const home = await comeHome();

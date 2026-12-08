@@ -752,3 +752,5 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Dusk coming while it pours obsidian: it finishes pouring, picks up each block, takes its water back and closes the niche ("closed off") before it goes to bed
 - [ ] While it builds its portal, nothing of its own restarts that job (no "Portal: its frame stands but isn't lit" while it is at it); a frame left unlit by an order or a fight is still finished
 - [ ] After a house is finished, tidying up round it stays by that house and round home, and ends; scaffolding far off comes down in the scaffolding chore's turns
+- [ ] A first visit through its portal that is cut off before it gets there (a restart, an order) is made again later; once it has been through, never again
+- [ ] A barrel with no free cell beside it (in a corner behind a table) is opened at once from where it is seen in reach: no "Walk stuck" by it
