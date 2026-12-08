@@ -1,13 +1,14 @@
 // Path: src/skills/endgame/netherTest.ts
-// Its first time through its portal: once, on its own, with its gear left
-// at home (what's lost in the Nether is gone): in, the safe spot round its
-// portal there, and straight back; then its gear on again.
+// Its first time through its portal: once, on its own, with its good gear
+// left at home (what's lost in the Nether is gone) and only cheap things
+// along, a stone pickaxe and sword and a piece of gold: in, the safe spot
+// round its portal there, and straight back; then its gear on again.
 
 import { bot } from "../../core/body";
 import { catalog } from "../../core/catalog";
 import { isCommandCancelled } from "../../core/commandContext";
 import { report } from "../../core/narrator";
-import { unequipSlot, type EquipSlot } from "../../core/primitives";
+import { equipItem, unequipSlot, type EquipSlot } from "../../core/primitives";
 import { describeFailure, fail, ok, type ActionResult } from "../../core/result";
 import { CLIMB, fromMyChests, keepSome, leaveTheRest, takeGearBack } from "../tripGear";
 import { count, dimensionNow, endgame, goToDimension, noteEndgame } from "./state";
@@ -17,28 +18,53 @@ const BLOCKS = 256;
 // Food it takes along
 const FOOD = 16;
 const ARMOUR: EquipSlot[] = ["head", "torso", "legs", "feet"];
+// Piglins leave alone one who wears gold: one piece of it, the first it can have
+const GOLD: [string, EquipSlot][] = [["golden_helmet", "head"], ["golden_boots", "feet"]];
+// To dig its safe spot there and to hit back with
+const TOOLS = ["stone_pickaxe", "stone_sword"];
 
 /** True while its first trip through its portal is still to be made. */
 // (a portal known on the far side means it has been through, too)
 export const netherTestDue = (): boolean => Boolean(endgame().overworldPortal) && !endgame().netherVisited && !endgame().netherPortal && dimensionNow() === "overworld";
 
-/** In without its gear, the safe spot there, and back: until it has been through once. */
+/** Its piece of gold and its stone tools: from its chests, else made. */
+async function getCheapKit(): Promise<ActionResult> {
+  const { acquire } = await import("../acquire");
+  const { liveWorld } = await import("../world");
+  const gold = (): boolean => count(...GOLD.map(([piece]) => piece)) > 0;
+  for (const [piece] of GOLD) if (!gold()) await fromMyChests(piece, 1);
+  for (const [piece] of GOLD) if (!gold() && !isCommandCancelled()) await acquire(piece, 1, liveWorld);
+  for (const tool of TOOLS) {
+    if (count(tool) === 0) await fromMyChests(tool, 1);
+    if (count(tool) === 0 && !isCommandCancelled()) await acquire(tool, 1, liveWorld);
+  }
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  const missing = [...(gold() ? [] : ["a piece of gold armour"]), ...TOOLS.filter((t) => count(t) === 0).map((t) => `a ${t.replace(/_/g, " ")}`)];
+  return missing.length === 0 ? ok() : fail("missing_items", `I have no ${missing.join(", ")} to take into the Nether`);
+}
+
+/** In without its good gear, the safe spot there, and back: until it has been through once. */
 export async function netherTestTrip(): Promise<ActionResult> {
-  report("I'm trying my Nether portal: in without my gear, a safe spot round my portal there, and straight back.");
+  report("I'm trying my Nether portal: in without my good gear, a safe spot round my portal there, and straight back.");
   const { comeHome } = await import("../choreTurns");
   const home = await comeHome();
   if (!home.ok) return home;
-  // What it takes: flint and steel (to light the way home again), blocks and some food
+  // What it takes: gold and stone tools, flint and steel (to light the way home again), blocks and some food
+  const kit = await getCheapKit();
+  if (!kit.ok) return kit;
   if (count("flint_and_steel") === 0) await fromMyChests("flint_and_steel", 1);
   if (count(...CLIMB) < BLOCKS) await fromMyChests("cobblestone", BLOCKS - count(...CLIMB));
   if (isCommandCancelled()) return fail("aborted", "stopped");
   for (const slot of ARMOUR) await unequipSlot(slot);
-  const keep = new Map<string, number>([["flint_and_steel", 1]]);
+  const [goldPiece, goldSlot] = GOLD.find(([piece]) => count(piece) > 0)!;
+  const keep = new Map<string, number>([["flint_and_steel", 1], [goldPiece, 1], ...TOOLS.map((t): [string, number] => [t, 1])]);
   keepSome(keep, CLIMB, BLOCKS);
   keepSome(keep, [...new Set(bot.inventory.items().map((i) => i.name))].filter((n) => catalog().isFood(n)), FOOD);
   const left = await leaveTheRest(keep);
   if (!left.ok) return left;
-  console.log(`Nether test: taking ${bot.inventory.items().map((i) => `${i.count} ${i.name}`).join(", ")}.`);
+  const worn = await equipItem(goldPiece, goldSlot);
+  if (!worn.ok) return worn;
+  console.log(`Nether test: taking ${bot.inventory.items().map((i) => `${i.count} ${i.name}`).join(", ")}; wearing ${goldPiece}.`);
   const went = await goToDimension("the_nether");
   // (noted here: the watch on portals sees it only while it still stands in one)
   if (went.ok) await noteEndgame({ netherVisited: endgame().netherVisited ?? Date.now() });

@@ -754,3 +754,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] After a house is finished, tidying up round it stays by that house and round home, and ends; scaffolding far off comes down in the scaffolding chore's turns
 - [ ] A first visit through its portal that is cut off before it gets there (a restart, an order) is made again later; once it has been through, never again
 - [ ] A barrel with no free cell beside it (in a corner behind a table) is opened at once from where it is seen in reach: no "Walk stuck" by it
+- [ ] On its first visit through a new portal it leaves its good gear at home, takes a stone pickaxe and sword, wears a gold helmet or boots, and piglins leave it alone; the safe spot there gets dug
