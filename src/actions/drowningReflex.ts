@@ -373,6 +373,15 @@ function tick(): void {
     void lookToward(Math.atan2(-dx, -dz), 0);
     setControl("jump", !next || next.y >= feet.y);
     setControl("forward", underwater || !dropAhead());
+  } else if (path && offCentre() > CENTRED) {
+    // Straight up, but its body (0.6 wide) sticks out under the block beside
+    // its cell and bumps into it: to the middle of its cell first (game: it
+    // swam up against the edge of its own walkway over a lake and drowned)
+    const dx = feet.x + 0.5 - bot.entity.position.x;
+    const dz = feet.z + 0.5 - bot.entity.position.z;
+    void lookToward(Math.atan2(-dx, -dz), 0);
+    setControl("jump", true);
+    setControl("forward", true);
   } else {
     void lookToward(bot.entity.yaw, Math.PI / 4);
     setControl("jump", true);
@@ -387,6 +396,16 @@ function tick(): void {
     const end = path[path.length - 1]!;
     console.log(`Drowning reflex: a ceiling over me; swimming to air at (${end.x}, ${end.y}, ${end.z}), ${path.length - 1} cells.`);
   }
+}
+
+// How far off the middle of its cell it may be and still go straight up: its
+// body is 0.6 wide, so beyond 0.2 it's under the block beside it too
+const CENTRED = 0.15;
+
+/** How far it is off the middle of the cell it's in, along x or z. */
+function offCentre(): number {
+  const p = bot.entity.position;
+  return Math.max(Math.abs(p.x - (Math.floor(p.x) + 0.5)), Math.abs(p.z - (Math.floor(p.z) + 0.5)));
 }
 
 /** Starts the reflex for the current bot instance. */
