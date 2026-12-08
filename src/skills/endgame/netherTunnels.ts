@@ -281,7 +281,16 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     }
     // Never on past a column with no floor: it can't stand there, and the
     // tunnel counted as dug further than it could be walked
-    const noFloor = shell.filter((p) => p.y < col.at.y && !solid(p));
+    // (a mob standing where it goes, a hoglin on the ground below, moves on:
+    // waited for a while before the trip is given up)
+    const holes = (): P3[] => shell.filter((p) => p.y < col.at.y && !solid(p));
+    for (let t = 0; t < WAIT_FOR_THEM && holes().length > 0 && !isCommandCancelled() && !turnBack(); t++) {
+      const { holdPosition } = await import("../../managers/stuckWatch");
+      holdPosition(WAIT_MS * 2);
+      await pause(WAIT_MS);
+      await wallUp(stretches, k, holes());
+    }
+    const noFloor = holes();
     if (noFloor.length > 0) {
       console.log(`Nether tunnel: column ${k}'s floor couldn't be put in (${noFloor.length} block${noFloor.length === 1 ? "" : "s"}); it ends here for now.`);
       await closeFront(dig, place);

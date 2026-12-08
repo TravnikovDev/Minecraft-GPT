@@ -771,3 +771,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A Nether tunnel gets its torches up on the walls, about every 16 blocks, never on the floor or on a window; with worn pickaxes a trip takes more of them and its tunnel doesn't stop for want of one
 - [ ] A snow block in the way of a Nether tunnel is broken without a shovel, and the tunnel goes on
 - [ ] A Nether tunnel over rock with lava a few blocks under it gets cobblestone underfoot there and goes on, with no "no way into column"
+- [ ] With a mob standing where a Nether tunnel's floor goes, it waits and puts the floor in once the mob has moved, and only closes the end and goes home if it stays about half a minute
