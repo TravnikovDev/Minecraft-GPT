@@ -48,7 +48,7 @@ import { goHome, moveInto, resetHome, toMoveInto } from "./home";
 import { myHouse, nearMyHouses, setBedCheck, setNearCheck } from "./myHouse";
 import { litBy, renewed } from "./renew";
 import { fellTreesOn, makeSpace, SPACE } from "./space";
-import { resetTidy, takeLeftOvers, tidyScaffolds } from "./tidy";
+import { byHouse, resetTidy, takeLeftOvers, tidyScaffolds } from "./tidy";
 import { knownToGame, wholeOf, type Whole } from "./whole";
 
 export { wholeOf, withSwaps } from "./whole";
@@ -907,8 +907,11 @@ async function tidyUp(p: Place): Promise<void> {
   await (await import("../skills/mine")).upFromTheMine();
   if (!whole || !goOn() || !(await goToHouse({ x: p.x, y: p.y, z: p.z }, whole.house))) return;
   const { width, depth, height } = whole.house;
-  await takeLeftOvers({ x: p.x, y: p.y, z: p.z, width, depth, height }, goOn);
-  await tidyScaffolds(goOn);
+  const box = { x: p.x, y: p.y, z: p.z, width, depth, height };
+  await takeLeftOvers(box, goOn);
+  // (what's further off is the scaffolding chore's: gone after from here, one
+  // house's tidying walked all the land, cut off each night before it was done)
+  await tidyScaffolds(goOn, byHouse(box));
   if (isCommandCancelled()) return;
   await updateMemory({ places: getPlaces().map((q) => (q.kind === "house" && q.dimension === p.dimension && atSite(q) === atSite(p) ? { ...q, details: { ...q.details, tidied: true } } : q)) });
 }

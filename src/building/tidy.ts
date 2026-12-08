@@ -114,13 +114,13 @@ export const scaffoldsLeft = (): number | null => {
   return scaffoldsHome() === null ? null : scaffoldsFar().length;
 };
 
-/** Goes to the places further off where its scaffolding still stands, the nearest first, and takes it down there. How many blocks. */
-async function tidyFarScaffolds(goOn: () => boolean): Promise<number> {
+/** Goes to the places further off where its scaffolding still stands (those `which` allows), the nearest first, and takes it down there. How many blocks. */
+async function tidyFarScaffolds(goOn: () => boolean, which: (s: P3) => boolean): Promise<number> {
   const { goToKnown } = await import("../actions/goToKnown");
   let gone = 0;
   for (let place = 0; place < FAR_PLACES && goOn(); place++) {
     const me = bot.entity.position;
-    const left = scaffoldsFar();
+    const left = scaffoldsFar().filter(which);
     if (left.length === 0) break;
     const s = left.reduce((a, b) => (Math.hypot(b.x - me.x, b.z - me.z) < Math.hypot(a.x - me.x, a.z - me.z) ? b : a));
     const here = (p: P3): boolean => Math.hypot(p.x - s.x, p.z - s.z) <= PLACE;
@@ -158,11 +158,15 @@ async function tidyFarScaffolds(goOn: () => boolean): Promise<number> {
   return gone;
 }
 
+/** What stands by a house: what building it left there. */
+export const byHouse = (h: Box): ((s: P3) => boolean) => (s) => inBox(h, s, PLACE);
+
 /**
  * Takes its scaffolding round its home down, the nearest first: what's out of
- * reach from the ground by a pillar, which goes as it comes down. How many.
+ * reach from the ground by a pillar, which goes as it comes down. Then place by
+ * place where `further` allows: all it left about the land, by default. How many.
  */
-export async function tidyScaffolds(goOn: () => boolean = () => !isCommandCancelled()): Promise<number> {
+export async function tidyScaffolds(goOn: () => boolean = () => !isCommandCancelled(), further: (s: P3) => boolean = () => true): Promise<number> {
   const before = scaffoldsHome()?.length ?? 0;
   let failed = 0;
   for (let left = scaffoldsHome() ?? []; left.length > 0 && failed < MOST_FAILED && goOn(); left = scaffoldsHome() ?? []) {
@@ -201,7 +205,7 @@ export async function tidyScaffolds(goOn: () => boolean = () => !isCommandCancel
   if (gone > 0) console.log(`Tidying up: ${gone} blocks of my scaffolding round home are down, ${now} left.`);
   // Then place after place, the nearest first, round its home as well: there it takes down all that
   // stands, a pillar too tall to reach by one of its own beside it (the way that works after a tree)
-  return gone + (goOn() ? await tidyFarScaffolds(goOn) : 0);
+  return gone + (goOn() ? await tidyFarScaffolds(goOn, further) : 0);
 }
 
 /** A new connection: all of it gets another try. */
