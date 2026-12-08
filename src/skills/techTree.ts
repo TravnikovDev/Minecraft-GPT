@@ -25,6 +25,7 @@ export const SMELTING: Record<string, string> = {
   smooth_sandstone: "sandstone",
   smooth_red_sandstone: "red_sandstone",
   brick: "clay_ball",
+  nether_brick: "netherrack",
 };
 
 /** Materials one can stand in for another in recipes (charcoal works wherever coal does). */

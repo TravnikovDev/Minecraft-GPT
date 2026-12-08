@@ -34,6 +34,12 @@ const BLOCKS_LEFT = 24;
 // How far out its tunnels looking for a fortress go, one out of each door in turn
 const EXPLORE_LENGTH = 150;
 const STRONG = ["cobblestone", "cobbled_deepslate", "blackstone", "polished_blackstone", "basalt"];
+// Where a tunnel is out in the open, its walls have windows as a fortress's
+// do: these fences, one over another, over the foot of the wall, in every
+// WINDOW_EVERY'th column
+export const FENCE = "nether_brick_fence";
+const WINDOW_EVERY = 3;
+const WINDOW_LEVELS = [1, 2];
 
 const add = (a: P3, b: P3, n = 1): P3 => ({ x: a.x + b.x * n, y: a.y + b.y * n, z: a.z + b.z * n });
 const v = (p: P3): Vec3 => new Vec3(p.x, p.y, p.z);
@@ -130,6 +136,42 @@ function cellsOf(c: { at: P3; side: P3; dir?: P3; stair?: boolean }): { dig: P3[
   return { dig, shell: shell.sort((a, b) => a.y - b.y) };
 }
 
+/**
+ * The wall cells of column `k` that take a window: out in the open there,
+ * with open air beyond the wall too. Never on stairs, nor by a stretch's
+ * ends, where the next stretch digs through these walls. Pure over `open`.
+ */
+export function windowCells(stretches: Stretch[], k: number, open: (p: P3) => boolean = isOpenCell): P3[] {
+  let i = k;
+  const s = stretches.find((st) => i < st.length || ((i -= st.length), false));
+  if (!s || (s.down ?? 0) > 0 || i < 2 || i > s.length - 3 || i % WINDOW_EVERY !== 1) return [];
+  const at = add(s.from, s.dir, i);
+  const cells: P3[] = [];
+  // (each wall: the cell it's in, and the one beyond it)
+  for (const [wall, beyond] of [[-1, -2], [2, 3]] as const) {
+    const levels = WINDOW_LEVELS.map((dy) => ({ in: add(add(at, s.side, wall), { x: 0, y: 1, z: 0 }, dy), past: add(add(at, s.side, beyond), { x: 0, y: 1, z: 0 }, dy) }));
+    if (levels.every((l) => open(l.in) && open(l.past))) cells.push(...levels.map((l) => l.in));
+  }
+  return cells;
+}
+
+/**
+ * Puts in these open cells of column `k`'s floor, walls and roof, from the
+ * bottom up: a fence where it takes a window and it has one, else a block.
+ * How many it couldn't.
+ */
+async function wallUp(stretches: Stretch[], k: number, cells: P3[]): Promise<number> {
+  const { placeBlockResult } = await import("../../actions/blockPlacing");
+  const windows = new Set(windowCells(stretches, k).map(keyOf));
+  let gaps = 0;
+  for (const p of cells) {
+    if (windows.has(keyOf(p)) && count(FENCE) > 0 && (await placeBlockResult(FENCE, p.x, p.y, p.z)).ok) continue;
+    const b = block();
+    if (b === null || !(await placeBlockResult(b, p.x, p.y, p.z)).ok) gaps++;
+  }
+  return gaps;
+}
+
 /** Which of its tunnels: to the fortress, the sleeve into it, or out looking for one. */
 type Which = "fortress" | "sleeve" | "explore";
 type Progress = { dug: number; whole?: boolean };
@@ -196,8 +238,9 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     for (const p of [...dig, ...shell]) if (isLiquid(p)) await place(p);
     for (const p of dig) {
       if (isOpenCell(p)) continue;
-      // A fortress's bricks: it's there (they're the fortress's, never dug)
-      if (/nether_brick/.test(nameAt(p))) {
+      // A fortress's bricks: it's there (they're the fortress's, never dug).
+      // Never by a fence alone: its own windows are made of them
+      if (nameAt(p) !== FENCE && /nether_brick/.test(nameAt(p))) {
         await keep(which, { dug: length, whole: false });
         return p;
       }
@@ -212,7 +255,7 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
       }
     }
     // Its floor, walls and roof made whole where the place is open
-    for (const p of shell) if (!solid(p)) await place(p);
+    await wallUp(stretches, k, shell.filter((p) => !solid(p)));
     // Never on past a column with no floor: it can't stand there, and the
     // tunnel counted as dug further than it could be walked
     const noFloor = shell.filter((p) => p.y < col.at.y && !solid(p));
@@ -277,7 +320,6 @@ async function makeWhole(which: Which, stretches: Stretch[], length: number): Pr
  * till it's done). How many it couldn't fill; null when stopped.
  */
 async function fillShells(stretches: Stretch[], from: number, to: number): Promise<number | null> {
-  const { placeBlockResult } = await import("../../actions/blockPlacing");
   let gaps = 0;
   for (let k = from; k < to; k++) {
     if (isCommandCancelled() || dimensionNow() !== "the_nether") return null;
@@ -291,10 +333,7 @@ async function fillShells(stretches: Stretch[], from: number, to: number): Promi
       console.log(`Nether tunnel: no way to column ${Math.max(0, k - 1)} at ${stand.x}, ${stand.y}, ${stand.z} to fill its gaps (${describeFailure(there)}).`);
       return null;
     }
-    for (const p of open) {
-      const b = block();
-      if (b === null || !(await placeBlockResult(b, p.x, p.y, p.z)).ok) gaps++;
-    }
+    gaps += await wallUp(stretches, k, open);
   }
   return gaps;
 }
