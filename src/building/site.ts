@@ -49,7 +49,7 @@ export function levelled(x0: number, z0: number, width: number, depth: number, g
 const STEP = 2;
 
 /** The best place for a house this size within `range` of `home` (not right on it): the least work, then the nearest. Pure. */
-export function bestSite(width: number, depth: number, home: { x: number; z: number }, range: number, groundAt: GroundAt): P3 | null {
+export function bestSite(width: number, depth: number, home: { x: number; z: number }, range: number, groundAt: GroundAt, awayCost = AWAY_COST): P3 | null {
   let best: { site: P3; cost: number } | null = null;
   for (let x = home.x - range; x + width <= home.x + range; x += STEP)
     for (let z = home.z - range; z + depth <= home.z + range; z += STEP) {
@@ -58,17 +58,25 @@ export function bestSite(width: number, depth: number, home: { x: number; z: num
       if (groundAt(x, z) === null || groundAt(x + width - 1, z + depth - 1) === null || groundAt(x, z + depth - 1) === null || groundAt(x + width - 1, z) === null) continue;
       const level = levelled(x, z, width, depth, groundAt);
       if (!level) continue;
-      const cost = level.work + away * 1.5;
+      const cost = level.work + away * awayCost;
       if (!best || cost < best.cost) best = { site: { x, y: level.y, z }, cost };
     }
   return best?.site ?? null;
 }
 
 /** The biggest square there's a site for, from `max` down to `min`; 0 for none. Pure. */
-export function biggestPlot(min: number, max: number, home: { x: number; z: number }, range: number, groundAt: GroundAt): number {
-  for (let side = max; side >= min; side--) if (bestSite(side, side, home, range, groundAt)) return side;
+export function biggestPlot(min: number, max: number, home: { x: number; z: number }, range: number | ((side: number) => number), groundAt: GroundAt): number {
+  for (let side = max; side >= min; side--) if (bestSite(side, side, home, typeof range === "number" ? range : range(side), groundAt)) return side;
   return 0;
 }
+
+// What a block further from its home costs against a block of ground to level
+const AWAY_COST = 1.5;
+// Its first house goes right by its shelter: its plot (walls and ring) this
+// far from the top of its shelter's stairs at most, past its own size, so the
+// space cleared round it meets its shelter's; there, being near counts more
+export const FIRST_HOUSE_REACH = 8;
+export const FIRST_AWAY_COST = 4;
 
 /** How far from its home it builds. */
 export const SITE_RANGE = 56;

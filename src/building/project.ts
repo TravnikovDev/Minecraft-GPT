@@ -39,7 +39,7 @@ import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_S
 import { billFor, billItem, countPieces, suppliesAfter, type RecipeOf } from "./materials";
 import { fullBlocks, key as cellKey, kindOf, type Piece } from "./pieces";
 import { biomesRound, cutGrowth, groundRound, lookRound, takeGround } from "./land";
-import { bestSite, biggestPlot, homeCentre, inAMountain, levelled, liveGround, SITE_RANGE } from "./site";
+import { bestSite, biggestPlot, FIRST_AWAY_COST, FIRST_HOUSE_REACH, homeCentre, inAMountain, levelled, liveGround, SITE_RANGE } from "./site";
 import { bring, emptyIntoDepot, everything, gatherAll, haul, inDepot, isDeep, leavesForStock, leavesOwned, recipes, suppliesNow, usable, useDepot, useLandOf, worthHauling } from "./supply";
 import { COVER_BLOCKS, coverDepot, depotStands, putUpDepot, takeCoverDown, takeDownDepot } from "./depot";
 import { fillHoles, holesToFill } from "./holes";
@@ -453,8 +453,16 @@ async function pickPlace(): Promise<void> {
   const least = plot(Math.max(MIN_SIDE, kind.side[0]));
   const most = plot(Math.max(...offered.map((k) => k.side[1])));
   const high = Math.max(...offered.map((k) => k.height[1]));
-  const side = centre && ground ? biggestPlot(least, most, centre, SITE_RANGE, ground) : 0;
-  const site = centre && ground && side > 0 ? bestSite(side, side, centre, SITE_RANGE, ground) : null;
+  // Its first house right by its shelter (it lives between the two), then wherever its kind goes
+  const first = getPlaces("house").filter((p) => p.dimension === currentDimension()).length === 0;
+  const near = first ? (n: number): number => n + FIRST_HOUSE_REACH : SITE_RANGE;
+  let side = centre && ground ? biggestPlot(least, most, centre, near, ground) : 0;
+  let site = centre && ground && side > 0 ? bestSite(side, side, centre, typeof near === "number" ? near : near(side), ground, first ? FIRST_AWAY_COST : undefined) : null;
+  if (first && !site && centre && ground) {
+    console.log("Building: no ground for my first house right by my shelter; looking further off.");
+    side = biggestPlot(least, most, centre, SITE_RANGE, ground);
+    site = side > 0 ? bestSite(side, side, centre, SITE_RANGE, ground, FIRST_AWAY_COST) : null;
+  }
   if (!site) {
     report(`My chests are full enough to build a ${kind.name}, but I found no ground for one near where it goes.`);
     return;
