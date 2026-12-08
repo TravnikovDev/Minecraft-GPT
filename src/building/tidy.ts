@@ -98,14 +98,15 @@ const FAR_UNDER = 12;
 const FAR_PLACES = 10;
 const PLACE = 24;
 
+// By a drop or over water: never taken down. Only told where the land is loaded: what isn't known reads as a
+// drop, so everything out of sight counted as by a cliff, and a turn ended after a few places with nothing left
+const unsafeToTake = (s: P3): boolean => knownBlock(new Vec3(s.x, s.y, s.z)) !== null && (onACliff(s) || overWater(new Vec3(s.x, s.y, s.z)));
+
 /** All its scaffolding up on the ground, round its home and further off, by its record alone (most of it is out of sight). */
 function scaffoldsFar(): P3[] {
   const home = shelter();
   if (!home || currentDimension() !== "overworld") return [];
-  // (the cliff and water tests only where the land is loaded: what isn't known reads as a drop, so everything
-  // out of sight counted as by a cliff, and a turn ended after a few places with nothing left)
-  const unsafe = (s: P3): boolean => knownBlock(new Vec3(s.x, s.y, s.z)) !== null && (onACliff(s) || overWater(new Vec3(s.x, s.y, s.z)));
-  return ownScaffolds().filter((s) => s.y >= home.y - FAR_UNDER && !inOwnPassage(s) && !notNow.has(key(s)) && !unsafe(s));
+  return ownScaffolds().filter((s) => s.y >= home.y - FAR_UNDER && !inOwnPassage(s) && !notNow.has(key(s)) && !unsafeToTake(s));
 }
 
 /** How many blocks of its scaffolding are up, round its home and further off (null: it can't see its home's from here). */
@@ -149,7 +150,9 @@ async function tidyFarScaffolds(goOn: () => boolean): Promise<number> {
     // What it couldn't get down there waits till it joins again (not what it was only called away from,
     // nor what was too far from where it stood to be tried: that's a place of its own)
     const tried = (p: P3): boolean => !reached || (p.x === s.x && p.z === s.z) || from.distanceTo(new Vec3(p.x + 0.5, p.y + 0.5, p.z + 0.5)) <= PLACE;
-    if (goOn()) for (const p of scaffoldsFar().filter((q) => here(q) && tried(q))) notNow.add(key(p));
+    // And what it sees here now is by a drop or over water: out of sight again it can't tell, so it would be
+    // picked from home and gone to over and over (which is why this isn't taken from scaffoldsFar)
+    if (goOn()) for (const p of ownScaffolds().filter((q) => here(q) && (tried(q) || unsafeToTake(q)))) notNow.add(key(p));
   }
   if (gone > 0) console.log(`Tidying up: ${gone} more blocks of my scaffolding are down, place by place; ${scaffoldsFar().length} left.`);
   return gone;

@@ -736,3 +736,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A design that takes the model over 5 minutes still arrives (no "Request timed out" at exactly 300 s): the limit is the 10 minutes set for it
 - [ ] Standing on its own barrels or table with a lantern hung beside its head, it takes the lantern down ("shut in ... by my own lantern"), walks on and hangs it again; nothing is left out of the house while it has no way anywhere
 - [ ] The walks of a scaffolding clean-up stay up on the land: with a cave under a pillar's spot it never goes down into it
+- [ ] A scaffolding clean-up goes once to a place whose blocks are by a drop or over water, then leaves them: the same place is not logged again and again ("0 of N blocks down") in one session
