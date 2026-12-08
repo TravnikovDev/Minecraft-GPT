@@ -363,6 +363,8 @@ function homeFromTheNetherNow(): boolean {
 const NETHER_BASE = "building my base in the Nether";
 // Between tries at it
 const BASE_AGAIN_MS = 30 * 60_000;
+// After a try that was cut off (by the night, say): its base was left open, so soon
+const BASE_CUT_OFF_MS = 2 * 60_000;
 let baseTriedAt = 0;
 
 /** Its base in the Nether not finished: a trip of its own to build it, when it's free. True when it's on it. */
@@ -379,7 +381,8 @@ async function netherBaseNow(): Promise<boolean> {
       run: async () => {
         baseTriedAt = Date.now();
         const built = await netherBaseTrip();
-        if (!built.ok && !isCommandCancelled()) console.log(`Nether base: not finished yet (${built.detail ?? built.reason}).`);
+        if (isCommandCancelled()) baseTriedAt = Date.now() - BASE_AGAIN_MS + BASE_CUT_OFF_MS;
+        else if (!built.ok) console.log(`Nether base: not finished yet (${built.detail ?? built.reason}).`);
       },
     },
     { front: true }
