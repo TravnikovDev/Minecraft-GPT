@@ -10,7 +10,7 @@ import { report } from "../../core/narrator";
 import { unequipSlot, type EquipSlot } from "../../core/primitives";
 import { describeFailure, fail, ok, type ActionResult } from "../../core/result";
 import { CLIMB, fromMyChests, keepSome, leaveTheRest, takeGearBack } from "../tripGear";
-import { count, dimensionNow, endgame, goToDimension } from "./state";
+import { count, dimensionNow, endgame, goToDimension, noteEndgame } from "./state";
 
 // Blocks it takes for its base there (skills/endgame/portalSite)
 const BLOCKS = 256;
@@ -19,7 +19,8 @@ const FOOD = 16;
 const ARMOUR: EquipSlot[] = ["head", "torso", "legs", "feet"];
 
 /** True while its first trip through its portal is still to be made. */
-export const netherTestDue = (): boolean => Boolean(endgame().overworldPortal) && !endgame().netherVisited && dimensionNow() === "overworld";
+// (a portal known on the far side means it has been through, too)
+export const netherTestDue = (): boolean => Boolean(endgame().overworldPortal) && !endgame().netherVisited && !endgame().netherPortal && dimensionNow() === "overworld";
 
 /** In without its gear, the safe spot there, and back: until it has been through once. */
 export async function netherTestTrip(): Promise<ActionResult> {
@@ -39,6 +40,8 @@ export async function netherTestTrip(): Promise<ActionResult> {
   if (!left.ok) return left;
   console.log(`Nether test: taking ${bot.inventory.items().map((i) => `${i.count} ${i.name}`).join(", ")}.`);
   const went = await goToDimension("the_nether");
+  // (noted here: the watch on portals sees it only while it still stands in one)
+  if (went.ok) await noteEndgame({ netherVisited: endgame().netherVisited ?? Date.now() });
   let safe: ActionResult | null = null;
   if (went.ok) safe = await (await import("./portalSite")).secureNetherSide();
   const back = dimensionNow() === "the_nether" ? await goToDimension("overworld") : ok();
