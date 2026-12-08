@@ -45,8 +45,33 @@ export function highOn(p: Vec3): boolean {
  */
 function highOnWalkway(): boolean {
   const under = bot.entity.position.offset(0, -0.1, 0).floored();
-  return isOwnScaffold(under) && highOn(under);
+  return isOwnScaffold(under) && (highOn(under) || overWater(under));
 }
+
+const WATER = /^(water|bubble_column)$/;
+const isWater = (p: Vec3): boolean => {
+  const b = bot.blockAt(p);
+  return !!b && (WATER.test(b.name) || b.getProperties?.()["waterlogged"] === true);
+};
+
+/**
+ * True when its scaffolding at `p` stands over water, on its own blocks or
+ * none (a walkway it built across a lake): taken down from on it, it ends up
+ * in the water, under what's left of it, and what it carries sinks.
+ */
+export function overWater(p: Vec3): boolean {
+  for (let dy = 1; dy <= SAFE_FALL + 2; dy++) {
+    const at = p.offset(0, -dy, 0);
+    if (isWater(at)) return true;
+    const b = bot.blockAt(at);
+    if (!b) return false;
+    if (b.boundingBox === "block" && !isOwnScaffold(at)) return false;
+  }
+  return false;
+}
+
+/** True while it's in the water: nothing is taken down from there (what's over it is its way out). */
+const swimming = (): boolean => isWater(bot.entity.position.floored()) || isWater(bot.entity.position.offset(0, 1, 0).floored());
 
 /**
  * Standing on its own pillar: digs the block underfoot, drops onto the next,
@@ -81,7 +106,7 @@ async function breakWithinReach(keepGoing: () => boolean, which: (p: Vec3) => bo
   for (let round = 0; round < MAX_PILLAR && keepGoing(); round++) {
     let now = 0;
     for (const s of ownScaffolds()) {
-      if (!keepGoing() || highOnWalkway()) return removed + now;
+      if (!keepGoing() || highOnWalkway() || swimming()) return removed + now;
       if (!which(new Vec3(s.x, s.y, s.z))) continue;
       if (eyes().distanceTo(center(s)) > REACH || strands(s)) continue;
       if (await breakBlockAt(s.x, s.y, s.z)) now++;
@@ -260,7 +285,9 @@ export async function takeDownScaffolding(walk = false, keepGoing: () => boolean
   if (walk) {
     const me = bot.entity.position;
     const done = new Set<string>();
-    for (const s of ownScaffolds().filter((p) => me.distanceTo(center(p)) <= CLEANUP_RADIUS && (ownJob || mayWanderTo(p)) && !onACliff(p))) {
+    // (over water it's never walked to: it would stand on what it takes down,
+    // or swim under it; what of it is in reach from the land goes from there)
+    for (const s of ownScaffolds().filter((p) => me.distanceTo(center(p)) <= CLEANUP_RADIUS && (ownJob || mayWanderTo(p)) && !onACliff(p) && !overWater(new Vec3(p.x, p.y, p.z)))) {
       if (!keepGoing()) break;
       if (done.has(`${s.x},${s.z}`) || !isOwnScaffold(new Vec3(s.x, s.y, s.z))) continue;
       done.add(`${s.x},${s.z}`);

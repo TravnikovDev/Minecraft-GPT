@@ -17,7 +17,7 @@ import { besideADoor, hangingPiece, isOwnScaffold, ownScaffolds, strands } from 
 import { openSky } from "../core/underRock";
 import { currentDimension } from "../actions/perception";
 import { pickupNearbyItems } from "../actions/pickup";
-import { onACliff, reachHanging, takeDownScaffolding } from "../actions/scaffolding";
+import { onACliff, overWater, reachHanging, takeDownScaffolding } from "../actions/scaffolding";
 import { getPlaces } from "../managers/persistenceManager";
 import { shelter } from "../skills/capabilities";
 import { clearAt } from "./construct";
@@ -88,7 +88,7 @@ function scaffoldsHome(): P3[] | null {
   const home = shelter();
   if (!home || currentDimension() !== "overworld" || !knownBlock(new Vec3(home.x, home.y, home.z))) return null;
   return ownScaffolds().filter(
-    (s) => Math.hypot(s.x - home.x, s.z - home.z) <= HOME_ROUND && s.y >= home.y - UNDER_HOME && !inOwnPassage(s) && !notNow.has(key(s)) && knownBlock(new Vec3(s.x, s.y, s.z)) !== null && !onACliff(s)
+    (s) => Math.hypot(s.x - home.x, s.z - home.z) <= HOME_ROUND && s.y >= home.y - UNDER_HOME && !inOwnPassage(s) && !notNow.has(key(s)) && knownBlock(new Vec3(s.x, s.y, s.z)) !== null && !onACliff(s) && !overWater(new Vec3(s.x, s.y, s.z))
   );
 }
 
@@ -102,7 +102,7 @@ const PLACE = 24;
 function scaffoldsFar(): P3[] {
   const home = shelter();
   if (!home || currentDimension() !== "overworld") return [];
-  return ownScaffolds().filter((s) => s.y >= home.y - FAR_UNDER && !inOwnPassage(s) && !notNow.has(key(s)) && !onACliff(s));
+  return ownScaffolds().filter((s) => s.y >= home.y - FAR_UNDER && !inOwnPassage(s) && !notNow.has(key(s)) && !onACliff(s) && !overWater(new Vec3(s.x, s.y, s.z)));
 }
 
 /** How many blocks of its scaffolding are up, round its home and further off (null: it can't see its home's from here). */
