@@ -226,7 +226,9 @@ export const SOURCES: Source[] = [
     run: async (_m, count) => {
       const before = carried("string");
       const { huntMobsFor } = await import("./mobHunt");
-      await huntMobsFor("spider", "string", before + count);
+      // (looked at again as it goes: the time it read on waking can be the
+      // night's still, and it searched the land for them all morning)
+      await huntMobsFor("spider", "string", before + count, undefined, spidersOut);
       return got(before, carried("string"), "spiders");
     },
   },

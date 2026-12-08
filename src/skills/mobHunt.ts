@@ -27,9 +27,9 @@ export function nextQuarry<T extends { id: number; name?: string; distance: numb
 
 /**
  * Fights `mob`s around here until it carries `want` of `item`, for up to
- * `minutes`. Ok when it got them all; a failure says how many it has.
+ * `minutes` and while `stillOn` (spiders: while it's night). Ok when it got them all; a failure says how many it has.
  */
-export async function huntMobsFor(mob: string, item: string, want: number, minutes = 8): Promise<ActionResult> {
+export async function huntMobsFor(mob: string, item: string, want: number, minutes = 8, stillOn: () => boolean = () => true): Promise<ActionResult> {
   const { attackEntity } = await import("../actions/combat");
   const { pickupNearbyItems } = await import("../actions/pickup");
   const { exploreFor } = await import("./explore");
@@ -44,13 +44,14 @@ export async function huntMobsFor(mob: string, item: string, want: number, minut
     // zombies there knocked it into lava)
     return nextQuarry(Object.values(bot.entities).filter((e) => e.name !== mob || !downOrWet(e)).map((e) => ({ id: e.id, name: e.name, distance: e.position.distanceTo(here), entity: e })), mob, skipped);
   };
-  while (carried() < want && Date.now() < until && !isCommandCancelled()) {
+  while (carried() < want && Date.now() < until && !isCommandCancelled() && stillOn()) {
     const quarry = next();
     if (!quarry) {
       // Found is one to go for, nothing else: with one too far off for that
       // (or passed over) taken for found, this went round and round without
       // a walk or a wait, and nothing else in the bot got a turn
-      if (!(await exploreFor(`${mob}s`, () => next() !== null, 2))) await sleep(WAIT_MS);
+      // (a search ends too once `stillOn` doesn't hold: the loop then stops)
+      if (!(await exploreFor(`${mob}s`, () => next() !== null || !stillOn(), 2))) await sleep(WAIT_MS);
       continue;
     }
     await goTo(new pf.goals.GoalFollow(quarry.entity, 2));
