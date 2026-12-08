@@ -763,3 +763,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A plan drawn up while its good gear is put away for a trip still offers the fortress (never "waits for iron tools, iron armor, diamond pickaxe..." with those reached)
 - [ ] With a planned step waiting (a shield, the fortress), the log, iron and diamond stock chores do not start however long they have waited; they run once no step is left
 - [ ] After a trip to the Nether no "going home from the Nether" job runs once it is already home; back in the Nether after a restart with nothing to do, it still goes home
+- [ ] From the floor of a tower it walks into its ladder and climbs (the castle's upper chests and barrels are looked into, with no "Walk stuck" at the ladder's foot), and still comes down
