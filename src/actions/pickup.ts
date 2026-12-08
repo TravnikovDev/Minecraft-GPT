@@ -107,7 +107,8 @@ function groundUnder(p: { x: number; y: number; z: number }): Vec3 {
   let c = new Vec3(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z));
   for (let k = 0; k < 4; k++) {
     const below = bot.blockAt?.(c.offset(0, -1, 0));
-    if (!below || below.boundingBox === "block") break;
+    // (never down through water: a drop floats on it, and the walk went for the lake's bed)
+    if (!below || below.boundingBox === "block" || below.name === "water") break;
     c = c.offset(0, -1, 0);
   }
   return c;
@@ -136,6 +137,20 @@ function byLava(e: Entity): boolean {
     for (let dy = -1; dy <= 1; dy++)
       for (let dz = -1; dz <= 1; dz++) if (bot.blockAt(at.offset(dx, dy, dz))?.name === "lava") return true;
   return false;
+}
+
+// This close it's picked up from beside it, whatever is over it
+const BESIDE = 2;
+
+/**
+ * True for a drop in water with a block right over it (under ice, or under a
+ * walkway across a lake), not right by it: nothing can swim in there, and each
+ * walk for it stalled, laying more blocks across the water as it tried.
+ */
+function underCover(e: Entity): boolean {
+  if (typeof bot.blockAt !== "function" || e.position.distanceTo(bot.entity.position) <= BESIDE) return false;
+  const at = e.position.floored();
+  return bot.blockAt(at)?.name === "water" && bot.blockAt(at.offset(0, 1, 0))?.boundingBox === "block";
 }
 
 type Cell = { x: number; y: number; z: number };
@@ -216,7 +231,7 @@ function looseItems(radius: number, skip: Map<number, number>, onlyVisible: bool
   const world = bot.world as unknown as SightWorld;
   return Object.values(bot.entities)
     .filter((e) => isDroppedItem(e) && !tossedByMe.has(e) && !leave(e) && !tooFarDown(e) && (skip.get(e.id) ?? 0) < MAX_TRIES_PER_ITEM)
-    .filter((e) => (unreachableUntil.get(e) ?? 0) < Date.now() && hasRoomFor(e) && !onLeaves(e) && !tooMany(e) && !byLava(e))
+    .filter((e) => (unreachableUntil.get(e) ?? 0) < Date.now() && hasRoomFor(e) && !onLeaves(e) && !tooMany(e) && !byLava(e) && !underCover(e))
     .map((e) => ({ e, d: e.position.distanceTo(bot.entity.position) }))
     .filter(({ e, d }) => d <= radius && (!onlyVisible || d <= 3 || canSeePoint(world, eyes, e.position.offset(0, 0.25, 0), radius)))
     .sort((a, b) => a.d - b.d)
