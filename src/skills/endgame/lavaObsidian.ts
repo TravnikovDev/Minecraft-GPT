@@ -345,6 +345,42 @@ async function peekAt(peek: Peek, wanted: number): Promise<ActionResult> {
   return opened.ok || opened.reason === "refused" ? ok() : opened;
 }
 
+// Ways to lava it takes on one trip, at most
+const MOST_WAYS = 6;
+
+/** One way to lava (the one it had, or the next it finds), taken till it has `goal` buckets or that way gives no more. Null: it found none. */
+async function oneWay(goal: number, looks: MineFloor[]): Promise<ActionResult | null> {
+  let way = wayBefore();
+  if (!way) {
+    chatter("I'm working out a safe way to the lava by my mine.", "trip");
+    const need = goal - count("lava_bucket");
+    let found = await findLava(need);
+    for (const f of looks) {
+      if (found || isCommandCancelled()) break;
+      if ((await goToRoom(f.level, undefined, f.path)).ok) found = await findLava(need);
+    }
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    if (!found) return null;
+    if ("peeks" in found) {
+      const { peeks } = found;
+      return onErrand(() => fetchThroughPeeks(peeks, goal));
+    }
+    way = found.way;
+    await noteEndgame({ lavaWay: savedWay(way) });
+  }
+  const now = mineRecord();
+  const floor = now ? floorHolding(now, way.from) : null;
+  if (!floor) {
+    await noteEndgame({ lavaWay: undefined });
+    return fail("not_found", "the tunnel my way to the lava starts in isn't there any more");
+  }
+  const there = await goToRoom(floor.level, undefined, floor.path);
+  if (!there.ok) return there;
+  console.log(`Lava: my way to it starts at ${way.from} on ${floorName(floor.level, floor.path)}: ${way.columns.length} columns, ${way.holes.length} holes, ${way.sources} buckets.`);
+  const its = way;
+  return onErrand(() => fetchLava(its, goal));
+}
+
 /**
  * `wanted` buckets of lava in all on it or in its chests: packed at home
  * first (what falls in lava is gone), then down to the deepest floor of its
@@ -371,36 +407,22 @@ async function getLava(wanted: number): Promise<ActionResult> {
     const first = (kept && floorHolding(rec, kept.from)) || looks[0];
     if (!first) return fail("not_found", "no floor of my mine yet");
     went = await tripToFloor(first.level, async () => {
-      let way = wayBefore();
-      if (!way) {
-        chatter("I'm working out a safe way to the lava by my mine.", "trip");
-        let found = await findLava(need);
-        for (const f of looks.slice(1)) {
-          if (found || isCommandCancelled()) break;
-          if ((await goToRoom(f.level, undefined, f.path)).ok) found = await findLava(need);
-        }
-        if (isCommandCancelled()) return fail("aborted", "stopped");
-        if (!found) {
-          const { gameDay } = await import("../../planner/diary");
-          await noteEndgame({ noLavaDay: gameDay(), noLavaLook: LAVA_LOOK });
-          return fail("not_found", "there's no lava I can get to safely from my mine");
-        }
-        if ("peeks" in found) {
-          const { peeks } = found;
-          return onErrand(() => fetchThroughPeeks(peeks, count("lava_bucket") + need));
-        }
-        way = found.way;
-        await noteEndgame({ lavaWay: savedWay(way) });
+      // One way rarely holds all it wants (a hole gives a bucket or so): on to
+      // further lava while it's down there with its buckets
+      const goal = count("lava_bucket") + need;
+      let last: ActionResult = ok();
+      for (let ways = 0; ways < MOST_WAYS && count("lava_bucket") < goal && !isCommandCancelled(); ways++) {
+        const had = count("lava_bucket");
+        const one = await oneWay(goal, looks);
+        // (none further: what it has will do)
+        if (!one) break;
+        last = one;
+        if (!one.ok || count("lava_bucket") === had) break;
       }
-      const now = mineRecord();
-      const floor = now ? floorHolding(now, way.from) : null;
-      if (!floor) {
-        await noteEndgame({ lavaWay: undefined });
-        return fail("not_found", "the tunnel my way to the lava starts in isn't there any more");
-      }
-      console.log(`Lava: my way to it starts at ${way.from} on ${floorName(floor.level, floor.path)}: ${way.columns.length} columns, ${way.holes.length} holes, ${way.sources} buckets.`);
-      const its = way;
-      return onErrand(() => fetchLava(its, count("lava_bucket") + need));
+      if (count("lava_bucket") > 0 || !last.ok) return last;
+      const { gameDay } = await import("../../planner/diary");
+      await noteEndgame({ noLavaDay: gameDay(), noLavaLook: LAVA_LOOK });
+      return fail("not_found", "there's no lava I can get to safely from my mine");
     }, first.path);
   } finally {
     setClosedOff(false);
