@@ -267,6 +267,9 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     }
     // Its floor, walls and roof made whole where the place is open
     await wallUp(stretches, k, shell.filter((p) => !solid(p)));
+    // Lava that has flowed up to what it dug, from ahead too: shut off before
+    // it walks in (its walks keep off lava beside them, and found no way)
+    for (const p of dig) await sealAround(p);
     // Lava a few blocks under: its walks only cross there on a floor of its
     // own strong blocks, so the rock it stands on there is changed for one
     // (left as it was, there was no way into the column it had just dug)
