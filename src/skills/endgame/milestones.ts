@@ -118,7 +118,7 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     title: "a Nether portal",
     tier: 4,
     dimension: "overworld",
-    requires: ["diamond_pickaxe", "bucket", "flint_and_steel"],
+    requires: ["diamond_armor", "diamond_pickaxe", "bucket", "flint_and_steel"],
     done: () => Boolean(endgame().overworldPortal),
     waits: () => portalWaits(),
     achieve: async () => (await import("./portal")).buildNetherPortal(),

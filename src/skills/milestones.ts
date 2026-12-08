@@ -938,17 +938,6 @@ export const MILESTONES: Milestone[] = [
       return made;
     },
   },
-  // Then a reserve of ingots. Like the diamonds' further on, it holds nothing
-  // else up, comes before its low-priority jobs, and is filled up again
-  {
-    id: "iron_reserve",
-    title: `a reserve of ${STOP_COLLECTING.reserves.iron_ingot} iron ingots`,
-    tier: 3,
-    optional: true,
-    requires: ["iron_armor"],
-    done: () => owned(["iron_ingot"]) >= STOP_COLLECTING.reserves.iron_ingot,
-    achieve: () => stockIngots(STOP_COLLECTING.reserves.iron_ingot),
-  },
   // The lit ground round its home, further out (owner: in grades, each once
   // the one before is done; by day)
   {
@@ -1042,25 +1031,16 @@ export const MILESTONES: Milestone[] = [
       return ok();
     },
   },
-  // Then a reserve of them. It holds nothing else up, and comes before its
-  // low-priority jobs; with some of it used, it's filled up again
-  {
-    id: "diamond_reserve",
-    title: `a reserve of ${STOP_COLLECTING.reserves.diamond} diamonds`,
-    tier: 3,
-    optional: true,
-    requires: ["diamond_armor"],
-    done: () => owned(["diamond"]) >= STOP_COLLECTING.reserves.diamond,
-    achieve: () => mineDiamonds(STOP_COLLECTING.reserves.diamond),
-  },
-  // Then obsidian, from lava under its mine: its buckets filled one hole at a
-  // time in iron gear, then turned to obsidian beside water in the rock
+  // Then obsidian for its portal, from lava under its mine: its buckets filled
+  // one hole at a time in iron gear, then turned to obsidian beside water in
+  // the rock. (Its reserves of ingots and diamonds are chores on the side,
+  // skills/choreTurns: nothing on its way waits for them.)
   {
     id: "obsidian",
     title: `${STOP_COLLECTING.obsidian} obsidian`,
     tier: 3,
     optional: true,
-    requires: ["diamond_reserve"],
+    requires: ["diamond_armor"],
     // (what went into its portal counts: that's what it was for)
     done: () => owned(["obsidian"]) >= STOP_COLLECTING.obsidian || Boolean(endgame().overworldPortal),
     // (a ruined portal it has seen gives it instead)
@@ -1126,7 +1106,7 @@ export function diamondPieceDue(): [string, number] | null {
  * Mines diamonds until it owns `total` (bag and chests): a mining trip for
  * the ones its chests don't hold.
  */
-async function mineDiamonds(total: number): Promise<ActionResult> {
+export async function mineDiamonds(total: number): Promise<ActionResult> {
   const inChests = owned(["diamond"]) - carriedOf(["diamond"]);
   return branchMine([{ item: "diamond", enough: Math.max(1, total - inChests), counts: ["diamond"] }], 20);
 }
@@ -1277,7 +1257,7 @@ async function goForRawIron(n: number): Promise<ActionResult> {
  * it first, then its raw iron from its chests, and only what's still short
  * from its mine. Smelted at the nearest furnace, at home with none or no fuel.
  */
-async function stockIngots(total: number): Promise<ActionResult> {
+export async function stockIngots(total: number): Promise<ActionResult> {
   const short = (): number => Math.max(0, total - owned(["iron_ingot"]));
   const { fromFurnaces } = await import("../actions/furnaces");
   const made = short() > 0 ? await fromFurnaces("iron_ingot", short()) : null;

@@ -37,7 +37,7 @@ import { dimensionNow } from "./endgame/state";
 import { breakGrass, farmedEnough, FIELDS_WANTED, gatherLocalCrops, makeFarm, myFarms, nextFieldShort, tendFarm } from "./farm";
 import { darkSpots, lightUpHome } from "./lighting";
 import { fitForTheMine } from "./mine";
-import { owned, reachedAt, REINFORCE_COAL, STARVING_FOOD, tier1Reached } from "./milestones";
+import { mineDiamonds, owned, reachedAt, REINFORCE_COAL, STARVING_FOOD, stockIngots, tier1Reached } from "./milestones";
 import { reinforceShelter, shelterSeen, shelterWeakCells } from "./reinforce";
 import { kindsToLookAt, mergeToolsInChests } from "./mergeTools";
 import { cookAtHome, kitchenLeft } from "./kitchen";
@@ -138,6 +138,8 @@ type Chore = {
 };
 
 const WALLS = 8; // blocks of its shelter
+/** How much a reserve is short; nothing before its diamond armour is done. */
+const reserveShort = (item: string, goal: number): number => (reachedAt()["diamond_armor"] ? Math.max(0, goal - owned([item])) : 0);
 const LIGHTS = 4; // torches round its home
 const COAL_OR_CHARCOAL = ["coal", "charcoal"]; // its furnace burns either
 const LOGS = 64; // logs: a useful part of its stock of wood
@@ -299,6 +301,10 @@ export const CHORES: Chore[] = [
   // The first grade is its first day's: what's dark of it again goes first
   lighting("lit_home_2", "the lights twice as far round my home", [0, 1]),
   lighting("lit_home_3", "the lights three times as far round my home", [2]),
+  // Its reserves, once its diamond armour is done: side jobs of middle priority
+  // that nothing on its way waits for (chests counted; used, filled up again)
+  { id: "iron_reserve", title: `the reserve of ${STOP_COLLECTING.reserves.iron_ingot} iron ingots`, batch: 16, left: () => reserveShort("iron_ingot", STOP_COLLECTING.reserves.iron_ingot), run: () => stockIngots(STOP_COLLECTING.reserves.iron_ingot), least: "normal" },
+  { id: "diamond_reserve", title: `the reserve of ${STOP_COLLECTING.reserves.diamond} diamonds`, batch: 8, left: () => reserveShort("diamond", STOP_COLLECTING.reserves.diamond), run: () => mineDiamonds(STOP_COLLECTING.reserves.diamond), least: "normal" },
   { id: "logs", title: `the stock of ${STOP_COLLECTING.logs} logs and ${STOP_COLLECTING.planks} planks in my chests`, batch: LOGS, left: woodLeft, run: stockWood },
   { id: "bridge", title: "the bridges round my home", batch: 1, left: bridgeLeft, run: buildBridge },
   { id: "roads", title: "the roads between my buildings", batch: 16, left: roadsLeft, run: buildRoads, daily: true },

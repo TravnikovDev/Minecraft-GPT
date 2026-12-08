@@ -85,7 +85,8 @@ Rules:
 - Answer by calling submitDayPlan once.
 - ${MIN_STEPS} to ${MAX_STEPS} steps, in order, each a goal from the menu that is possible now. Use the goal's own fields; set every other field to null.
 - Item ids are exact Minecraft ids (raw_iron, iron_pickaxe, torch).
-- Think like a player: survive first (food, tools, a safe home), then progress (iron, diamonds), and fix what went wrong.
+- Think like a player: survive first (food, tools, a safe home), then progress, and fix what went wrong.
+- Your main way forward: iron, diamonds, diamond armour, then obsidian and your Nether portal, then a Nether fortress and blaze rods. Everything else is on the side: never put it ahead of the next of these that's possible now.
 - Use your lessons and your memory of earlier days: don't repeat what they say doesn't work, and go where they say things are.
 - When something just failed, decide what to do about it like a player would: fix the cause first (a tool, food, torches, a trip home, mending your mine), get the same thing another way, leave it for later in the day after other steps, or drop it for today. Put the same step in again only if an earlier step of this plan changes what made it fail.
 - A step that failed ${MAX_SAME_FAILURES} times today is off until tomorrow: don't plan it. The same goes for an item you failed to get ${MAX_SAME_FAILURES} times: not under another goal either (mining it, collecting it, or what it is smelted into).
