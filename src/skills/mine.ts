@@ -1687,9 +1687,12 @@ export async function mendFloorOf(level: number): Promise<void> {
 
 // What it throws lands this far along, at most
 const THROWN = 6;
+// How far into the sleeve it stands to throw: near the room the pokeholes of
+// the sleeves beside it meet this one's, and its shortest ways back run there
+const THROW_IN = 8;
 
 /**
- * Where it throws things away from a floor's room, so it doesn't come by and
+ * Where it throws things away, well into a sleeve, so it doesn't come by and
  * pick them up again: into a sleeve it's done with, or else one it doesn't
  * dig next. Null when there's none. Pure.
  */
@@ -1702,8 +1705,9 @@ export function throwSpot(rec: MineRecord, level: number): { stand: Vec3; toward
   const long = ARMS.filter((a) => dug[a] >= THROWN && !(job?.do === "sleeve" && job.level === level && job.arm === a));
   const arm = long.find((a) => sleeveFinished(arms[a]) && pokesTodo(arms[a]).length === 0) ?? long[0];
   if (!arm) return null;
-  const stand = sleeveBase(roomAt(rec, level), arrive, arm);
-  return { stand, toward: stand.plus(STEP[armDirection(arm, arrive)].scaled(THROWN)).offset(0.5, 1.6, 0.5) };
+  const way = STEP[armDirection(arm, arrive)];
+  const stand = sleeveBase(roomAt(rec, level), arrive, arm).plus(way.scaled(Math.max(0, Math.min(THROW_IN, dug[arm] - THROWN))));
+  return { stand, toward: stand.plus(way.scaled(THROWN)).offset(0.5, 1.6, 0.5) };
 }
 
 /** A cell as the outside check sees it (null: not loaded). */
