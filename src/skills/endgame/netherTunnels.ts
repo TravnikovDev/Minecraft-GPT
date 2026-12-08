@@ -196,8 +196,13 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
       const t = add(col.at, col.side, 1);
       if (isOpenCell(t)) await placeBlockResult("torch", t.x, t.y, t.z);
     }
-    // On into it
-    await goTo(new pf.goals.GoalBlock(col.at.x, col.at.y, col.at.z));
+    // On into it (never counted as dug till it stands in it: with that
+    // walk failing, its record ran on past where it could go)
+    const into = await goTo(new pf.goals.GoalBlock(col.at.x, col.at.y, col.at.z));
+    if (!into.ok) {
+      console.log(`Nether tunnel: no way into column ${k} at ${col.at.x}, ${col.at.y}, ${col.at.z} (${describeFailure(into)}); it ends here for now.`);
+      return null;
+    }
     await keep(which, { dug: k + 1, whole: false });
     if (k % LOOK_EVERY === 0) {
       await lookRound();
@@ -240,7 +245,12 @@ async function fillShells(stretches: Stretch[], from: number, to: number): Promi
     const open = cellsOf(col).shell.filter((p) => !solid(p));
     if (open.length === 0) continue;
     const stand = columnAt(stretches, Math.max(0, k - 1))!.at;
-    await goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z));
+    const there = await goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z));
+    // (with no way to the column before it, nothing further on is reached either)
+    if (!there.ok) {
+      console.log(`Nether tunnel: no way to column ${Math.max(0, k - 1)} at ${stand.x}, ${stand.y}, ${stand.z} to fill its gaps (${describeFailure(there)}).`);
+      return null;
+    }
     for (const p of open) {
       const b = block();
       if (b === null || !(await placeBlockResult(b, p.x, p.y, p.z)).ok) gaps++;
