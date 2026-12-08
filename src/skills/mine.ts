@@ -5473,12 +5473,23 @@ export function flightMeets(cells: Vec3[], own: Set<string>, nameAt: (p: Pos) =>
   return airPockets(air, own, (p) => nameAt(p) ?? "stone").some((p) => p.big) ? "a cave" : null;
 }
 
+// A flight's first steps run along its floor, by its own sleeves and
+// pokeholes; this far under the floor, a cell already dug is another way of its mine
+const JOINS_UNDER = 2;
+
 /** The live look along a planned flight (from its floor, so it's all loaded). */
-function lookAlong(rec: MineRecord, level: number, way: DirectionType, from?: number): ReturnType<typeof flightMeets> | "sculk that would hear me" {
+function lookAlong(rec: MineRecord, level: number, way: DirectionType, from?: number): ReturnType<typeof flightMeets> | "sculk that would hear me" | "another part of my mine" {
   // (`rec` may be its mine as it would be, with its floors under this one given up)
   return withShortFlights(rec.shortFlights, () => {
     const cells = flightCells(rec, level, way, from);
-    const meets = flightMeets(cells, ownCellsForRooms(rec), (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null);
+    const own = ownCellsForRooms(rec);
+    // Stairs that come down into a floor another of its ways has dug: that
+    // floor twice over, a second sign, and their last step can't be put in
+    // its passage (a step up of two blocks)
+    const under = roomAt(rec, level).y - JOINS_UNDER;
+    const ahead = flightCells(rec, level, way, (from ?? hubStep(level)) + 1);
+    if (ahead.some((c) => c.y <= under && own.has(c.toString()))) return "another part of my mine";
+    const meets = flightMeets(cells, own, (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null);
     // (seen before the first step, so no stairs are dug toward it and then closed off)
     return meets ?? (cells.some((c) => sculkListenerNear(c)) ? "sculk that would hear me" : null);
   });
