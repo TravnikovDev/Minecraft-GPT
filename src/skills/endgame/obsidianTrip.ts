@@ -121,8 +121,9 @@ export const portalWaits = (): string | null =>
 
 /** True when it wants to make the trip: its portal being what comes next (`next`), or its enchanting table waiting. */
 function wanted(next: boolean): boolean {
-  const forWhat = (next && portalWaits() !== null) || (endgame().overworldPortal !== undefined && obsidianShort() > 0 && dimensionNow() === "overworld" && somewhereToGo());
-  return RUIN_TRIPS && forWhat && mealsShort() === 0 && toolTier("pickaxe") >= TIER.diamond && toolTier("sword") >= TIER.diamond && gameDay() >= (trip().notBefore ?? 0);
+  const forWhat = (next && portalWaits() !== null) || (endgame().overworldPortal !== undefined && obsidianShort() > 0 && dimensionNow() === "overworld");
+  // (only to a portal it knows: its portal also waits while the obsidian is to come from lava)
+  return RUIN_TRIPS && forWhat && somewhereToGo() && mealsShort() === 0 && toolTier("pickaxe") >= TIER.diamond && toolTier("sword") >= TIER.diamond && gameDay() >= (trip().notBefore ?? 0);
 }
 
 let sleptAt = 0;

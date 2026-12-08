@@ -163,7 +163,8 @@ export async function considerOpportunities(): Promise<void> {
   // (nor on a trip of its own, a long way from home)
   // (nor while one is packing: its good armour is on its stands then, and looked like armour it has yet to make)
   const packing = /^my trip /.test(running?.name ?? "");
-  const onATrip = packing || endgame().obsidianTrip?.out !== undefined || getMemory().oreTrip?.out !== undefined || getMemory().sandTrip?.out !== undefined;
+  const { onALavaTrip } = await import("./endgame/lavaObsidian");
+  const onATrip = packing || onALavaTrip() || endgame().obsidianTrip?.out !== undefined || getMemory().oreTrip?.out !== undefined || getMemory().sandTrip?.out !== undefined;
   if (!onATrip && !(await import("../building/project")).inAShift()) {
     if (await mergeNow()) return;
     if (await toolsNow()) return;
@@ -181,8 +182,8 @@ export async function considerOpportunities(): Promise<void> {
   // 0 food it followed iron and diamonds down to y -44, burned in lava with
   // nothing to heal with, and died with 514 items)
   if (!fitForTheMine(bot.health, foodPoints()).ok) return;
-  // Nor from the house it's building
-  if ((await import("../building/project")).inAShift()) return;
+  // Nor from the house it's building, nor from its way to lava
+  if (onALavaTrip() || (await import("../building/project")).inAShift()) return;
   const ore = bestOreInSight();
   if (!ore) return;
   const kind = oreKind(ore.name)!;

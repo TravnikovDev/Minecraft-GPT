@@ -7,6 +7,7 @@
 // stuff put away. Later tiers are listed for Phase 7 to plan toward.
 
 import { onMyStands } from "./armorStands";
+import { leftGear } from "./tripGear";
 import { bot } from "../core/body";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { report } from "../core/narrator";
@@ -1021,10 +1022,10 @@ export const MILESTONES: Milestone[] = [
     title: "diamond armour",
     tier: 3,
     requires: ["diamond_chestplate"],
-    done: () => DIAMOND_GEAR.every(([piece]) => owns(piece)),
+    done: () => DIAMOND_GEAR.every(([piece]) => hasForGood(piece)),
     achieve: async () => {
       for (const [piece] of DIAMOND_GEAR) {
-        if (owns(piece)) continue;
+        if (hasForGood(piece)) continue;
         const made = await makeDiamondGear(piece);
         if (!made.ok) return made;
       }
@@ -1201,6 +1202,11 @@ const ironToolsMissing = (): Array<[string, number]> => TOOLS.filter(([tool]) =>
 function owns(item: string): boolean {
   return bot.inventory.slots.some((i) => i?.name === item);
 }
+
+// Still its own though it isn't on it: put away for a trip (the lava's, where
+// nothing of diamond goes along), or on one of its armor stands. Without that
+// the armour counted as not made, and what needs it was dropped mid-trip
+const hasForGood = (item: string): boolean => owns(item) || (leftGear()[item] ?? 0) > 0 || onMyStands(item) > 0;
 
 /**
  * Carried, worn, on its armor stands or in its chests: packing for a trip

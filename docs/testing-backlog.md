@@ -744,3 +744,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] In a mine with several ways down: asking about its floors lists all of them; a nearly full bag goes into the chests of whichever floor is near; the chests of floors on earlier stairs are tidied too
 - [ ] With its diamond armour done it goes for the portal's lava obsidian next, whatever its diamond and iron reserves stand at; the reserves are filled by a chore turn now and then ("the reserve of 64 diamonds")
 - [ ] A lava trip that fills only some buckets from its first way works out another and goes on before it comes home (several "Lava: my way to it starts at" or "peeking" lines in one trip)
+- [ ] With its diamond armour put away for a lava trip, the obsidian job goes on after anything that cuts in (never "needs diamond_armor first"), nothing of its own cuts in on the trip, and with no ruined portal known it never sets out for one

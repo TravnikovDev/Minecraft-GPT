@@ -579,8 +579,21 @@ async function mineIt(at: Vec3): Promise<ActionResult> {
   return count("obsidian") > had || isCommandCancelled() ? ok() : fail("missing_items", "I couldn't pick up the obsidian I made");
 }
 
+let atIt = 0;
+/** True while it's after lava or turning it to obsidian: nothing of its own cuts in on that (cut off, it starts over from home). */
+export const onALavaTrip = (): boolean => atIt > 0;
+
 /** Makes `wanted` more obsidian, from lava it gets first. What it made so far is kept: "partial" with some still to go. */
 export async function makeObsidian(wanted: number): Promise<ActionResult> {
+  atIt++;
+  try {
+    return await makeIt(wanted);
+  } finally {
+    atIt--;
+  }
+}
+
+async function makeIt(wanted: number): Promise<ActionResult> {
   const had = have("obsidian");
   if (have("lava_bucket") < wanted) {
     const got = await getLava(wanted);
