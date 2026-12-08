@@ -267,6 +267,18 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     }
     // Its floor, walls and roof made whole where the place is open
     await wallUp(stretches, k, shell.filter((p) => !solid(p)));
+    // Lava a few blocks under: its walks only cross there on a floor of its
+    // own strong blocks, so the rock it stands on there is changed for one
+    // (left as it was, there was no way into the column it had just dug)
+    const { forgetLavaCells, wantsOwnFloor } = await import("./netherTrip");
+    for (const w of [0, 1]) {
+      const feet = add(col.at, col.side, w);
+      const under = { ...feet, y: feet.y - 1 };
+      if (!wantsOwnFloor(feet) || block() === null || !(await breakBlockAtResult(under.x, under.y, under.z)).ok) continue;
+      await sealAround(under);
+      await place(under);
+      forgetLavaCells();
+    }
     // Never on past a column with no floor: it can't stand there, and the
     // tunnel counted as dug further than it could be walked
     const noFloor = shell.filter((p) => p.y < col.at.y && !solid(p));

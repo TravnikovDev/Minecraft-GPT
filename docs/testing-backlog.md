@@ -770,3 +770,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Left up on a walkway or a ledge high over water with no walk off it, the log says "Cut off at ..." and it digs or builds its way to the open ground beyond instead of standing there
 - [ ] A Nether tunnel gets its torches up on the walls, about every 16 blocks, never on the floor or on a window; with worn pickaxes a trip takes more of them and its tunnel doesn't stop for want of one
 - [ ] A snow block in the way of a Nether tunnel is broken without a shovel, and the tunnel goes on
+- [ ] A Nether tunnel over rock with lava a few blocks under it gets cobblestone underfoot there and goes on, with no "no way into column"

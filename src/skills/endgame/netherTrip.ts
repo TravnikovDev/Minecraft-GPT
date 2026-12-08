@@ -101,6 +101,12 @@ export function byLava(p: { x: number; y: number; z: number }, lava: (x: number,
 const BUILT_FLOOR = /^(cobblestone|cobbled_deepslate|polished_blackstone|stone_bricks)$/;
 const isBuiltFloor = (x: number, y: number, z: number): boolean => BUILT_FLOOR.test(bot.blockAt(new Vec3(x, y, z))?.name ?? "");
 
+/** True where its walks wouldn't step for lava under, though with a floor of its own strong blocks right under they would. */
+export function wantsOwnFloor(p: { x: number; y: number; z: number }): boolean {
+  const under = Math.floor(p.y) - 1;
+  return byLava(p, isLavaAt, isBuiltFloor) && !byLava(p, isLavaAt, (x, y, z) => y === under || isBuiltFloor(x, y, z));
+}
+
 // A search asks about every place many times over: kept this long
 const CELLS_MS = 3_000;
 const cells = new Map<string, boolean>();
