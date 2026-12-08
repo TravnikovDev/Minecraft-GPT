@@ -86,6 +86,14 @@ const RANK: Record<Level, number> = { low: 0, normal: 1, high: 2 };
 export const levelFor = (waited: number, least: Level = "low"): Level => (RANK[levelOf(waited)] >= RANK[least] ? levelOf(waited) : least);
 
 /**
+ * The days a chore counts as waiting. One that's never low has its wait set
+ * back whenever part of its work gets done some other way, so it would never
+ * rise nor be the one that waited longest: it counts by the days since its
+ * own last turn as well. Pure.
+ */
+export const waitedFor = (wait: Wait, day: number, least?: Level): number => (least ? Math.max(wait.waited, day - (wait.tried ?? day - RAISE_AFTER)) : wait.waited);
+
+/**
  * Whose turn it is on game day `day`, or null. `between`: no plan step is
  * left, so normal ones may go too. Only a high one goes without what it
  * needs (it gets that first). One whose last try failed lets the others go
@@ -94,9 +102,7 @@ export const levelFor = (waited: number, least: Level = "low"): Level => (RANK[l
  * the one that has waited longest.
  */
 export function whoseTurn(chores: Waiting[], day: number, between: boolean): string | null {
-  // (one that's never low has its wait set back whenever part of its work gets done some other way, so it
-  // would never rise nor be the one that waited longest: it counts by the days since its own last turn)
-  const waited = (w: Waiting): number => (w.least ? Math.max(w.wait.waited, day - (w.wait.tried ?? day - RAISE_AFTER)) : w.wait.waited);
+  const waited = (w: Waiting): number => waitedFor(w.wait, day, w.least);
   const may = chores.filter((w) => {
     const { wait, missing, least } = w;
     if ((wait.left ?? 0) === 0 || wait.tried === day) return false;
@@ -547,13 +553,15 @@ function turnTask(c: Chore, goOn: () => boolean, day = gameDay(), time = bot.tim
     // string, was cut off each night and went on each morning, all day long)
     // (and no night slept since: woken, the turn was back before the clock
     // or the day's count had moved on)
-    resume: () => (sameGameDay(day, time, gameDay(), bot.time?.timeOfDay ?? time) && wakes === woke && goOn() && workingTime() && (c.daily || (getMemory().choreWaits?.[c.id]?.waited ?? 0) >= RAISE_AFTER) ? turnTask(c, goOn, day, time, woke) : null),
+    resume: () => (sameGameDay(day, time, gameDay(), bot.time?.timeOfDay ?? time) && wakes === woke && goOn() && workingTime() && (c.daily || c.least !== undefined || (getMemory().choreWaits?.[c.id]?.waited ?? 0) >= RAISE_AFTER) ? turnTask(c, goOn, day, time, woke) : null),
   };
 }
 
 async function takeTurn(c: Chore): Promise<void> {
   const day = gameDay();
-  const { waited = 0, tried } = getMemory().choreWaits?.[c.id] ?? {};
+  const wait = getMemory().choreWaits?.[c.id];
+  const tried = wait?.tried;
+  const waited = wait ? waitedFor(wait, day, c.least) : 0;
   // Its day's turn, failed until it's done: cut short (stuck, too long), it waits for another day
   // (a daily one's turn is its own: the day's one chore still goes)
   if (!c.daily) await updateMemory({ choreTurn: { day } });

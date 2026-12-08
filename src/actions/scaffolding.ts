@@ -10,7 +10,7 @@ import { bot } from "../core/body";
 import { byACliff } from "../core/cliffs";
 import { pathing } from "../core/plugins";
 import { goTo, pillarUp } from "../core/primitives";
-import { wasStopped } from "../core/result";
+import { describeFailure, wasStopped } from "../core/result";
 import { besideADoor, hangingPiece, isOwnScaffold, ownScaffolds, recordScaffold, strands } from "../core/scaffold";
 import { isCommandCancelled, markOwnWork } from "../core/commandContext";
 import { asBackgroundJob, isIdle, mayWanderTo, noRealWork } from "./pickup";
@@ -246,9 +246,14 @@ async function takeDownTallPillar(column: Array<{ x: number; y: number; z: numbe
     return at(-1)?.boundingBox === "block" && at(0)?.boundingBox === "empty" && at(1)?.boundingBox === "empty";
   });
   const filler = (): string | null => CLIMB_WITH.find((n) => bot.inventory.items().some((i) => i.name === n)) ?? null;
-  if (!stand || !filler()) return 0;
+  const stays = (why: string): number => {
+    console.log(`The pillar at (${foot.x}, ${foot.y}, ${foot.z}), ${column.length} blocks, stays: ${why}.`);
+    return 0;
+  };
+  if (!stand) return stays("no room to stand beside its foot");
+  if (!filler()) return stays("nothing to climb with");
   const there = await pathing.withRules(NO_BUILDING, () => goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z)));
-  if (!there.ok) return 0;
+  if (!there.ok) return wasStopped(there) ? 0 : stays(`no way to its foot (${describeFailure(there)})`);
   // Up its own column till the old top is within reach
   while (keepGoing() && bot.entity.position.y < top.y - 2) {
     const name = filler();

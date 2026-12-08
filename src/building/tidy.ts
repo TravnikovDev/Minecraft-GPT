@@ -12,7 +12,7 @@ import { forbiddenAt } from "../core/forbidden";
 import { inOwnPassage, isProtected } from "../core/movements";
 import { overGround } from "../core/overGround";
 import { breakBlock, goTo, knownBlock } from "../core/primitives";
-import { wasStopped } from "../core/result";
+import { describeFailure, wasStopped } from "../core/result";
 import { besideADoor, hangingPiece, isOwnScaffold, ownScaffolds, strands } from "../core/scaffold";
 import { openSky } from "../core/underRock";
 import { currentDimension } from "../actions/perception";
@@ -102,7 +102,10 @@ const PLACE = 24;
 function scaffoldsFar(): P3[] {
   const home = shelter();
   if (!home || currentDimension() !== "overworld") return [];
-  return ownScaffolds().filter((s) => s.y >= home.y - FAR_UNDER && !inOwnPassage(s) && !notNow.has(key(s)) && !onACliff(s) && !overWater(new Vec3(s.x, s.y, s.z)));
+  // (the cliff and water tests only where the land is loaded: what isn't known reads as a drop, so everything
+  // out of sight counted as by a cliff, and a turn ended after a few places with nothing left)
+  const unsafe = (s: P3): boolean => knownBlock(new Vec3(s.x, s.y, s.z)) !== null && (onACliff(s) || overWater(new Vec3(s.x, s.y, s.z)));
+  return ownScaffolds().filter((s) => s.y >= home.y - FAR_UNDER && !inOwnPassage(s) && !notNow.has(key(s)) && !unsafe(s));
 }
 
 /** How many blocks of its scaffolding are up, round its home and further off (null: it can't see its home's from here). */
@@ -126,13 +129,21 @@ async function tidyFarScaffolds(goOn: () => boolean): Promise<number> {
     if (wasStopped(there)) break;
     // (held back for now, by night or hurt: another day)
     if (!there.ok && there.reason === "refused") break;
-    const before = left.filter(here).length;
-    if (Math.hypot(foot.x - bot.entity.position.x, foot.z - bot.entity.position.z) <= PLACE) await overGround(() => takeDownScaffolding(true, goOn, true));
+    // (counted from what stands there: land that has just loaded drops some from the list that never came down)
+    const standing = (): number => ownScaffolds().filter(here).length;
+    const before = standing();
+    const from = bot.entity.position.clone();
+    const reached = Math.hypot(foot.x - from.x, foot.z - from.z) <= PLACE;
+    if (reached) await overGround(() => takeDownScaffolding(true, goOn, true));
     await overGround(() => pickupNearbyItems(bot, 12));
-    const still = scaffoldsFar().filter(here);
-    gone += Math.max(0, before - still.length);
-    // What it couldn't get down there waits till it joins again (not what it was only called away from)
-    if (goOn()) for (const p of still) notNow.add(key(p));
+    const down = Math.max(0, before - standing());
+    gone += down;
+    const why = reached ? "" : `, couldn't get there (${there.ok ? "still too far off" : describeFailure(there)})`;
+    console.log(`Scaffolding at (${s.x}, ${s.y}, ${s.z}): ${down} of ${before} blocks down${why}.`);
+    // What it couldn't get down there waits till it joins again (not what it was only called away from,
+    // nor what was too far from where it stood to be tried: that's a place of its own)
+    const tried = (p: P3): boolean => !reached || (p.x === s.x && p.z === s.z) || from.distanceTo(new Vec3(p.x + 0.5, p.y + 0.5, p.z + 0.5)) <= PLACE;
+    if (goOn()) for (const p of scaffoldsFar().filter((q) => here(q) && tried(q))) notNow.add(key(p));
   }
   if (gone > 0) console.log(`Tidying up: ${gone} more blocks of my scaffolding are down, place by place; ${scaffoldsFar().length} left.`);
   return gone;
