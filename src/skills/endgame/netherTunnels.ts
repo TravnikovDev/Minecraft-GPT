@@ -138,6 +138,10 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
   // To where it got to, through what it has dug
   const start = columnAt(stretches, Math.max(0, k - 1));
   if (k > 0 && start) {
+    // (the land round it loaded first: just in the Nether, or after a
+    // restart, every gap looked like none and it began in the wrong place)
+    const { waitForLand } = await import("../../core/chunks");
+    await waitForLand(undefined, isCommandCancelled);
     // What's open behind where it got to first: steps dug over open air
     // without their floor can't be walked down
     // (from the first column with a gap it can see, however far back: started
