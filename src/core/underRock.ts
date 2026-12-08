@@ -157,7 +157,7 @@ const CUT_OFF_CELLS = 1500;
 /**
  * All the places it can walk to from `from` (its feet), or null when there
  * are more than it could be cut off in: along open floors, a block up,
- * MOST_DROP down, any drop into water, and through doors and leaves. What isn't
+ * MOST_DROP down (into water too), and through doors and leaves. What isn't
  * loaded is a way out (null). `shut`: places it may not go to. Pure over `at`.
  */
 function reachable(from: Pos, at: (p: Vec3) => Look, shut: (p: Vec3) => boolean = () => false, most = CUT_OFF_CELLS): Set<string> | null {
@@ -178,8 +178,11 @@ function reachable(from: Pos, at: (p: Vec3) => Look, shut: (p: Vec3) => boolean 
           const floor = at(c.offset(dx, -drop - 1, dz));
           if (!floor) return null;
           if (floor.name === "lava") break;
-          if (floor.name === "water" || (floor.boundingBox === "block" && drop <= MOST_DROP)) to = c.offset(dx, -drop, dz);
-          if (to || floor.boundingBox === "block") break;
+          // (into water no further than onto land, as the walks drop: counted
+          // further, up on a walkway over a lake it never looked cut off, and
+          // stood there for minutes)
+          if ((floor.name === "water" || floor.boundingBox === "block") && drop <= MOST_DROP) to = c.offset(dx, -drop, dz);
+          if (to || floor.name === "water" || floor.boundingBox === "block") break;
         }
       } else if (free(head) && over && free(over)) {
         const top = at(c.offset(dx, 2, dz));
