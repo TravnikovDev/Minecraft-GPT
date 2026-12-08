@@ -129,6 +129,11 @@ async function tidyFarScaffolds(goOn: () => boolean): Promise<number> {
     if (wasStopped(there)) break;
     // (held back for now, by night or hurt: another day)
     if (!there.ok && there.reason === "refused") break;
+    // (that only brings it within sight, up to 48 off, which counted as "couldn't get there": the rest on foot)
+    if (there.ok && Math.hypot(foot.x - bot.entity.position.x, foot.z - bot.entity.position.z) > 2 * NEAR_IT) {
+      const closer = await overGround(() => goTo(new pf.goals.GoalNearXZ(foot.x, foot.z, NEAR_IT)));
+      if (wasStopped(closer)) break;
+    }
     // (counted from what stands there: land that has just loaded drops some from the list that never came down)
     const standing = (): number => ownScaffolds().filter(here).length;
     const before = standing();

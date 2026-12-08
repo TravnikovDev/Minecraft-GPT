@@ -10,7 +10,7 @@ import { bot } from "../core/body";
 import { byACliff } from "../core/cliffs";
 import { pathing } from "../core/plugins";
 import { goTo, pillarUp } from "../core/primitives";
-import { describeFailure, wasStopped } from "../core/result";
+import { describeFailure, wasStopped, type ActionResult } from "../core/result";
 import { besideADoor, hangingPiece, isOwnScaffold, ownScaffolds, recordScaffold, strands } from "../core/scaffold";
 import { isCommandCancelled, markOwnWork } from "../core/commandContext";
 import { asBackgroundJob, isIdle, mayWanderTo, noRealWork } from "./pickup";
@@ -227,6 +227,12 @@ export function tooTallFromGround(column: Array<{ y: number }>): boolean {
   return top - foot >= GROUND_REACH;
 }
 
+// How many of the cells round a pillar's foot it tries to walk to
+const MOST_STANDS = 4;
+// Beside a pillar's foot first, then cornerwise; at its foot's level first, then a block down, up, two down
+const ROUND = [...SIDES, new Vec3(1, 0, 1), new Vec3(-1, 0, 1), new Vec3(1, 0, -1), new Vec3(-1, 0, -1)];
+const standsBeside = (foot: { x: number; y: number; z: number }): Vec3[] => [0, -1, 1, -2].flatMap((dy) => ROUND.map((d) => new Vec3(foot.x + d.x, foot.y + dy, foot.z + d.z)));
+
 /**
  * A pillar of its scaffolding too tall to reach from the ground: like a
  * player, up a column of its own right beside it (recorded as scaffolding),
@@ -240,20 +246,26 @@ async function takeDownTallPillar(column: Array<{ x: number; y: number; z: numbe
   // (with what it built off its top: an arm, a few steps of a walkway to a trunk; left, those would hang)
   for (const s of ownScaffolds()) if (s.y >= top.y - 1 && Math.max(Math.abs(s.x - top.x), Math.abs(s.z - top.z)) <= ARM) old.add(`${s.x},${s.y},${s.z}`);
   const inOld = (p: Vec3): boolean => old.has(`${p.x},${p.y},${p.z}`);
-  // A free cell beside its foot, on solid ground
-  const stand = SIDES.map((d) => new Vec3(foot.x + d.x, foot.y, foot.z + d.z)).find((c) => {
+  // Free cells beside its foot, on solid ground (not on what's coming down): the ground there is often a
+  // block lower or higher than the pillar's foot
+  const stands = standsBeside(foot).filter((c) => {
     const at = (dy: number) => bot.blockAt(c.offset(0, dy, 0));
-    return at(-1)?.boundingBox === "block" && at(0)?.boundingBox === "empty" && at(1)?.boundingBox === "empty";
+    return at(-1)?.boundingBox === "block" && !inOld(c.offset(0, -1, 0)) && at(0)?.boundingBox === "empty" && at(1)?.boundingBox === "empty";
   });
   const filler = (): string | null => CLIMB_WITH.find((n) => bot.inventory.items().some((i) => i.name === n)) ?? null;
   const stays = (why: string): number => {
     console.log(`The pillar at (${foot.x}, ${foot.y}, ${foot.z}), ${column.length} blocks, stays: ${why}.`);
     return 0;
   };
-  if (!stand) return stays("no room to stand beside its foot");
+  if (stands.length === 0) return stays("no room to stand beside its foot");
   if (!filler()) return stays("nothing to climb with");
-  const there = await pathing.withRules(NO_BUILDING, () => goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z)));
-  if (!there.ok) return wasStopped(there) ? 0 : stays(`no way to its foot (${describeFailure(there)})`);
+  // The first of them it finds a way to
+  let there: ActionResult | null = null;
+  for (const stand of stands.slice(0, MOST_STANDS)) {
+    there = await pathing.withRules(NO_BUILDING, () => goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z)));
+    if (there.ok || wasStopped(there)) break;
+  }
+  if (!there?.ok) return there && wasStopped(there) ? 0 : stays(`no way to its foot (${there ? describeFailure(there) : "nowhere to stand"})`);
   // Up its own column till the old top is within reach
   while (keepGoing() && bot.entity.position.y < top.y - 2) {
     const name = filler();
@@ -274,6 +286,7 @@ async function takeDownTallPillar(column: Array<{ x: number; y: number; z: numbe
     await landed(y);
   }
   removed += await breakWithinReach(keepGoing, inOld);
+  if (removed === 0 && keepGoing()) return stays(`nothing of it in reach from y ${Math.floor(bot.entity.position.y)} (its top is at ${top.y})`);
   return removed;
 }
 
