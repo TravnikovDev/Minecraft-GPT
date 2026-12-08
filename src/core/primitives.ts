@@ -1299,14 +1299,15 @@ export async function dismountVehicle(): Promise<ActionResult> {
 /** Right-clicks with the held item (place a boat, a minecart; raise a shield with `offHand`). */
 /**
  * Uses the held item (a bucket, an eye of ender) toward a point, once the
- * head has really turned there: a forced look only sends the turn on the
- * next physics tick, and the server aims the bucket with the old look
- * (architect review: fills and pours mostly did nothing).
+ * server knows of the turn: it goes out on the next physics tick, and until
+ * then the server aims the bucket with the old look.
  */
 export async function useHeldItemToward(point: Pos): Promise<ActionResult> {
-  const looked = await guarded("looking", () => bot.lookAt(new Vec3(point.x, point.y, point.z), false), { timeoutMs: 2_000 });
+  // (turned all at once: a turn in steps counts as done as soon as it faces the
+  // right way, still tipping down, and its water landed on its crops)
+  const looked = await guarded("looking", () => bot.lookAt(new Vec3(point.x, point.y, point.z), true), { timeoutMs: 2_000 });
   if (!looked.ok) return looked;
-  await bot.waitForTicks(1); // the turn is on its way to the server
+  await bot.waitForTicks(2); // the turn is on its way to the server
   bot.activateItem();
   return ok();
 }

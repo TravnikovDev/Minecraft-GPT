@@ -136,6 +136,12 @@ async function pack(buckets: number): Promise<ActionResult> {
   for (const [name, n] of [["cobblestone", BLOCKS - count(...CLIMB)], ["torch", TORCHES - count("torch")], ["iron_sword", 1 - count("iron_sword")], ["iron_pickaxe", 2 - count("iron_pickaxe")]] as const) {
     if (n > 0 && !isCommandCancelled()) await fromMyChests(name, n);
   }
+  // Its chests short of the second one, it's made: one wears out on a long way,
+  // and the buckets past that stay empty
+  if (count("iron_pickaxe") < 2 && !isCommandCancelled()) {
+    const made = await acquire("iron_pickaxe", 2, liveWorld);
+    if (!made.ok && !wasStopped(made)) console.log(`Lava: only ${count("iron_pickaxe")} iron pickaxe(s) along (${describeFailure(made)}).`);
+  }
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (count(...FILLERS) < BLOCKS / 2) return fail("missing_items", "I have too few blocks to close off my way to the lava");
   // Nothing of diamond: what falls in lava is gone

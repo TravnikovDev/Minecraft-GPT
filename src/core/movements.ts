@@ -599,6 +599,9 @@ export function safeMovements(bot: Bot): pf.Movements {
   // Never up on a stalk of bamboo: it's 3 pixels wide, and not in the middle
   const bamboo = bot.registry.blocksByName["bamboo"]?.id;
   if (bamboo !== undefined) moves.fences.add(bamboo);
+  // Nor up on an amethyst crystal: most stick out of a wall or hang, a sliver
+  // of their block, and a way up two of them dropped it to the geode's floor
+  for (const block of bot.registry.blocksArray) if (/amethyst_(bud|cluster)$/.test(block.name)) moves.fences.add(block.id);
   moves.canDig = true; // natural terrain only (see above)
   // Into water no deeper a drop than onto land: a walk dropped 23 blocks
   // into water with a whirlpool under it, and following its owner it
