@@ -35,9 +35,9 @@ const BLOCKS_LEFT = 24;
 const EXPLORE_LENGTH = 150;
 const STRONG = ["cobblestone", "cobbled_deepslate", "blackstone", "polished_blackstone", "basalt"];
 // Where a tunnel is out in the open, its walls have windows as a fortress's
-// do: these fences, one over another, over the foot of the wall, in every
+// do: these, one over another, over the foot of the wall, in every
 // WINDOW_EVERY'th column
-export const FENCE = "nether_brick_fence";
+export const WINDOW = "iron_bars";
 const WINDOW_EVERY = 3;
 const WINDOW_LEVELS = [1, 2];
 
@@ -157,7 +157,7 @@ export function windowCells(stretches: Stretch[], k: number, open: (p: P3) => bo
 
 /**
  * Puts in these open cells of column `k`'s floor, walls and roof, from the
- * bottom up: a fence where it takes a window and it has one, else a block.
+ * bottom up: bars where it takes a window and it has them, else a block.
  * How many it couldn't.
  */
 async function wallUp(stretches: Stretch[], k: number, cells: P3[]): Promise<number> {
@@ -165,7 +165,7 @@ async function wallUp(stretches: Stretch[], k: number, cells: P3[]): Promise<num
   const windows = new Set(windowCells(stretches, k).map(keyOf));
   let gaps = 0;
   for (const p of cells) {
-    if (windows.has(keyOf(p)) && count(FENCE) > 0 && (await placeBlockResult(FENCE, p.x, p.y, p.z)).ok) continue;
+    if (windows.has(keyOf(p)) && count(WINDOW) > 0 && (await placeBlockResult(WINDOW, p.x, p.y, p.z)).ok) continue;
     const b = block();
     if (b === null || !(await placeBlockResult(b, p.x, p.y, p.z)).ok) gaps++;
   }
@@ -238,9 +238,8 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     for (const p of [...dig, ...shell]) if (isLiquid(p)) await place(p);
     for (const p of dig) {
       if (isOpenCell(p)) continue;
-      // A fortress's bricks: it's there (they're the fortress's, never dug).
-      // Never by a fence alone: its own windows are made of them
-      if (nameAt(p) !== FENCE && /nether_brick/.test(nameAt(p))) {
+      // A fortress's bricks: it's there (they're the fortress's, never dug)
+      if (/nether_brick/.test(nameAt(p))) {
         await keep(which, { dug: length, whole: false });
         return p;
       }
