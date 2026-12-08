@@ -13,6 +13,7 @@ import type { Item } from "prismarine-item";
 import { bot } from "../core/body";
 import { depositInto, STORAGE_BLOCKS, withdrawFrom, type OpenContainer } from "../core/containers";
 import { breakBlock, goTo, knownBlock } from "../core/primitives";
+import { pathing } from "../core/plugins";
 import { isNatural } from "../core/movements";
 import { explain, fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { forbiddenAt } from "../core/forbidden";
@@ -306,6 +307,7 @@ async function tossSpot(skip: (p: Vec3) => boolean = () => false): Promise<{ spo
 // Spots to throw at it found no way to: left till that game day; how many it tries a time
 const noTossAt = new Map<string, number>();
 const NO_TOSS_DAYS = 3;
+const WALK_ONLY = { allow1by1towers: false, scafoldingBlocks: [] as number[], digCost: 100 };
 const TOSS_TRIES = 3;
 
 /** Takes these outside, throws them away and comes back in. What really went. */
@@ -319,7 +321,10 @@ async function throwOutside(what: Array<{ name: string; count: number }>): Promi
   for (let tries = 0; tries < TOSS_TRIES && !isCommandCancelled(); tries++) {
     const spot = await tossSpot(skip);
     if (!spot) break;
-    const there = await goTo(new pf.goals.GoalNear(spot.spot.x, spot.spot.y, spot.spot.z, 1));
+    // (walking only, nothing built or dug: a spot it can only get to by
+    // building up a slope isn't one to throw at, and that walk went on for
+    // minutes, till the whole task was given up)
+    const there = await pathing.withRules(WALK_ONLY, () => goTo(new pf.goals.GoalNear(spot.spot.x, spot.spot.y, spot.spot.z, 1)));
     if (there.ok) {
       at = spot;
       break;
