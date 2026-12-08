@@ -180,8 +180,16 @@ function holeAt(feet: Vec3): { at: Vec3; bamboo: boolean } | null {
 // The roofs of what it built aren't rock over it
 const builtOver = (c: Vec3): Look => (protectedBy(c) !== null && !/^mine/.test(protectedBy(c) ?? "") ? null : bot.blockAt(c));
 
-/** True when it's up on the ground at `p`: not in its mine, not shut in under rock. */
-export const isUpTop = (p: P): boolean => !inMinePassage(p) && (!underRock(p, builtOver) || !shutUnderground(p));
+// With daylight where it stands it's outside, whatever is over it
+const inDaylight = (p: P): boolean => [0, 1].some((dy) => (bot.blockAt(new Vec3(p.x, p.y + dy, p.z))?.skyLight ?? 0) >= DARK);
+
+/**
+ * True when it's up on the ground at `p`: not in its mine, not shut in under
+ * rock. Under an overhang, up where no walk leads down from (it climbed to
+ * ore there), it's still outside: counted as shut in, its walk home dug a
+ * way straight through the mountain behind it.
+ */
+export const isUpTop = (p: P): boolean => !inMinePassage(p) && (!underRock(p, builtOver) || inDaylight(p) || !shutUnderground(p));
 
 /** What walks from `from` may dig, or null for no rule of this kind. */
 function ruleFrom(from: Vec3): ((p: P) => boolean) | null {
