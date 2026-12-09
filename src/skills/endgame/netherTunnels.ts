@@ -227,11 +227,10 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     // without their floor can't be walked down
     // (from the first column with a gap it can see, however far back: started
     // in the middle of a stretch with no floor, it stood at its end for good)
-    await reopenWays(stretches, k);
     const gaps = await fillShells(stretches, Math.min(Math.max(0, k - FILL_BACK), firstGap(stretches, k)), k);
     if (gaps === null) return null;
     if (gaps > 0) console.log(`Nether tunnel: ${gaps} gaps behind where I got to; going on.`);
-    await goTo(new pf.goals.GoalBlock(start.at.x, start.at.y, start.at.z));
+    await alongTunnel(stretches, Math.max(0, k - 1));
   }
   report(k === 0 ? `I'm starting my ${TITLE[which]}.` : `On with my ${TITLE[which]} (${k} of ${length} blocks dug).`);
   let torchDue = false;
@@ -384,25 +383,42 @@ function shellOf(stretches: Stretch[], col: { at: P3; side: P3; dir?: P3; stair?
   return cellsOf(col).shell.filter((p) => !ways.has(keyOf(p)));
 }
 
+// Along its tunnel in legs this long: what lies further off is not loaded, and a walk that far finds no way
+const LEG = 30;
+
 /**
- * What stands in the way of a column it dug (a block in a cell dug columns
- * were dug through: walled in by a gap fill, or by someone) broken again,
- * the first from the base on, each from the column before it. How many.
+ * Walks along its tunnel to column `to`, a leg at a time from the column
+ * nearest it. A block in a cell dug columns were dug through (walled in by a
+ * gap fill, or by someone) is broken again from the column before it. True
+ * once it's there.
  */
-async function reopenWays(stretches: Stretch[], k: number): Promise<number> {
+async function alongTunnel(stretches: Stretch[], to: number): Promise<boolean> {
   const { breakBlockAtResult } = await import("../../actions/blockBreaking");
+  const me = bot.entity.position;
+  let at = 0;
+  for (let c = 0, best = Infinity; c < total(stretches); c++) {
+    const p = columnAt(stretches, c)!.at;
+    const d = Math.abs(p.x - me.x) + Math.abs(p.y - me.y) + Math.abs(p.z - me.z);
+    if (d < best) [best, at] = [d, c];
+  }
+  const goal = columnAt(stretches, to)!.at;
+  if (at >= to) return (await goTo(new pf.goals.GoalBlock(goal.x, goal.y, goal.z))).ok;
   let opened = 0;
-  for (let c = 0; c < k && !isCommandCancelled(); c++) {
-    const blocked = cellsOf(columnAt(stretches, c)!).dig.filter((p) => solid(p));
-    if (blocked.length === 0) continue;
-    if (c > 0) {
+  while (at < to && !isCommandCancelled()) {
+    const next = Math.min(to, at + LEG);
+    for (let c = at + 1; c <= next; c++) {
+      const blocked = cellsOf(columnAt(stretches, c)!).dig.filter((p) => solid(p));
+      if (blocked.length === 0) continue;
       const before = columnAt(stretches, c - 1)!.at;
-      if (!(await goTo(new pf.goals.GoalBlock(before.x, before.y, before.z))).ok) return opened;
+      if (!(await goTo(new pf.goals.GoalBlock(before.x, before.y, before.z))).ok) return false;
+      for (const p of blocked) if ((await breakBlockAtResult(p.x, p.y, p.z)).ok) opened++;
     }
-    for (const p of blocked) if ((await breakBlockAtResult(p.x, p.y, p.z)).ok) opened++;
+    const stop = columnAt(stretches, next)!.at;
+    if (!(await goTo(new pf.goals.GoalBlock(stop.x, stop.y, stop.z))).ok) return false;
+    at = next;
   }
   if (opened > 0) console.log(`Nether tunnel: opened ${opened} blocks that stood in the way of columns it had dug.`);
-  return opened;
+  return at >= to;
 }
 
 /** The first of its columns before `k` with a gap in its floor, walls or roof that it can see; `k` with none. */
@@ -436,10 +452,10 @@ async function fillShells(stretches: Stretch[], from: number, to: number): Promi
     const open = shellOf(stretches, col).filter((p) => !solid(p));
     if (open.length === 0) continue;
     const stand = columnAt(stretches, Math.max(0, k - 1))!.at;
-    const there = await goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z));
     // (with no way to the column before it, nothing further on is reached either)
-    if (!there.ok) {
-      console.log(`Nether tunnel: no way to column ${Math.max(0, k - 1)} at ${stand.x}, ${stand.y}, ${stand.z} to fill its gaps (${describeFailure(there)}).`);
+    if (!(await alongTunnel(stretches, Math.max(0, k - 1)))) {
+      const me = bot.entity.position;
+      console.log(`Nether tunnel: no way to column ${Math.max(0, k - 1)} at ${stand.x}, ${stand.y}, ${stand.z} to fill its gaps, from ${me.x.toFixed(1)}, ${me.y.toFixed(1)}, ${me.z.toFixed(1)}.`);
       return null;
     }
     gaps += await wallUp(stretches, k, open);
