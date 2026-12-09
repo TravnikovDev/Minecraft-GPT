@@ -299,7 +299,8 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     const noFloor = holes();
     if (noFloor.length > 0) {
       console.log(`Nether tunnel: column ${k}'s floor couldn't be put in (${noFloor.length} block${noFloor.length === 1 ? "" : "s"}); it ends here for now.`);
-      await closeFront(dig, place);
+      // (never across a tunnel it already has: that only shut its own way)
+      if (!dugBefore(col.at)) await closeFront(dig, place);
       return null;
     }
     // (a column with windows takes none: the next one then)
@@ -311,7 +312,8 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     if (!into.ok) {
       const me = bot.entity.position;
       console.log(`Nether tunnel: no way into column ${k} at ${col.at.x}, ${col.at.y}, ${col.at.z} (${describeFailure(into)}), from ${me.x.toFixed(2)}, ${me.y.toFixed(3)}, ${me.z.toFixed(2)}, ${bot.entity.onGround ? "on the ground" : "in the air"}; it ends here for now.`);
-      await closeFront(dig, place);
+      // (never across a tunnel it already has: that only shut its own way)
+      if (!dugBefore(col.at)) await closeFront(dig, place);
       return null;
     }
     await keep(which, { dug: k + 1, whole: false });
@@ -331,6 +333,19 @@ async function hangTorch(c: { at: P3; side: P3 }): Promise<boolean> {
   for (const [cell, out] of [[c.at, back(c.side)], [add(c.at, c.side, 1), c.side]] as const) {
     if (nameAt({ ...add(cell, out), y: cell.y + TORCH_HEIGHTS[0]! }) === WINDOW) continue;
     if (await placeWallTorch(v(cell), [toward(out)])) return true;
+  }
+  return false;
+}
+
+/** True for a column of a tunnel it dug before, looking for a fortress: its way to one may run along it. */
+function dugBefore(at: P3): boolean {
+  const e = endgame();
+  const looked = e.netherExplore;
+  if (!looked || !e.netherPortal || !e.netherAxis) return false;
+  for (let door = 0; door <= (looked.door ?? 0); door++) {
+    const s = lookingFrom(e.netherPortal, e.netherAxis, door);
+    const i = (at.x - s.from.x) * s.dir.x + (at.z - s.from.z) * s.dir.z;
+    if (i >= 0 && i < (door < (looked.door ?? 0) ? EXPLORE_LENGTH : looked.dug) && add(s.from, s.dir, i).x === at.x && add(s.from, s.dir, i).z === at.z && at.y === s.from.y) return true;
   }
   return false;
 }
