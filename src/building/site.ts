@@ -87,10 +87,15 @@ const SOLID_UNDER = 4; // no cave this close under a floor
 
 type Laid = { x: number; z: number; width: number; depth: number };
 /** The ground its houses stand on. */
-const houses = (): Laid[] =>
-  getPlaces("house")
+const houses = (): Laid[] => [
+  ...getPlaces("house")
     .filter((p) => p.dimension === currentDimension())
-    .map((p) => ({ x: p.x, z: p.z, width: Number(p.details?.["width"] ?? 20), depth: Number(p.details?.["depth"] ?? 20) }));
+    .map((p) => ({ x: p.x, z: p.z, width: Number(p.details?.["width"] ?? 20), depth: Number(p.details?.["depth"] ?? 20) })),
+  // (its village's square too: nothing is built on it)
+  ...getPlaces("square")
+    .filter((p) => p.dimension === currentDimension())
+    .map((p) => ({ x: p.x, z: p.z, width: 7, depth: 7 })),
+];
 
 /** The live ground round its home, each column looked at once. */
 export function liveGround(home: P3): GroundAt {

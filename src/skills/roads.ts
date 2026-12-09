@@ -206,6 +206,10 @@ export async function entrances(): Promise<Entrance[]> {
   const { shelterEntrance } = await import("../actions/building");
   const door = shelterEntrance();
   if (door) out.push({ at: { x: door.x + 2 * door.away.x, y: door.y, z: door.z + 2 * door.away.z }, name: "my shelter's door", main: true });
+  // Its village's square, at its side nearest its shelter's door
+  const { squareEntrance } = await import("./square");
+  const square = squareEntrance(door);
+  if (square) out.push({ at: square, name: "my square", main: true });
   // Its fields' openings
   const home = shelter();
   if (home) {
@@ -718,7 +722,7 @@ const CUT = (name: string): boolean => ((isNatural(name) && !/^(vine|glow_lichen
  * at `h`. Nothing anyone built and nothing protected is ever cut: there it
  * stops. True once `block` (or a road block) is there.
  */
-async function paveGraded(x: number, z: number, h: number, block: string): Promise<boolean> {
+export async function paveGraded(x: number, z: number, h: number, block: string): Promise<boolean> {
   const why = await paveGradedWhy(x, z, h, block);
   if (why !== null) skipped.push(`${x},${z} (${why})`);
   return why === null;
