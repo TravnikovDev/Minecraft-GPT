@@ -34,6 +34,8 @@ export type Kind = {
   near: "fields" | "shelter" | "home";
   /** The types the architect chooses its look from, where it has more than one. */
   types?: HomeType[];
+  /** Built only when its need comes (a mine's entrance once its mine is dug out), never as its next building otherwise. */
+  special?: true;
 };
 
 /**
@@ -140,6 +142,14 @@ export const KINDS: Kind[] = [
     inside: "A courtyard with a cauldron of water and potted cacti, a kitchen with a smoker, barrels and chests in its storeroom, a bed, and rugs of warm colours.",
   },
   // --- Work buildings ---
+  {
+    // Over the top of a new mine's stairs, once its first mine is dug out (building/mineEntrance)
+    id: "mine_entrance", name: "mine entrance house", group: "work", side: [7, 9], floors: [1, 1], height: [5, 8], near: "shelter", special: true,
+    rooms: ["the stairwell: the stairs down into the mine start in the middle of its floor and go down toward its back wall, under it", "a store along its walls for what comes up from the mine"],
+    job: "The house over the mouth of the bot's new mine: the stairs go down from inside it, and what comes up is kept here.",
+    look: "A miner's house over a mine's mouth: low and sturdy, thick walls of stone and earth, one wide door in its front, a small roof, a lantern by the door; plain and strong rather than fine.",
+    inside: "Chests and barrels along its side walls for ore, stone and coal, a crafting table and a furnace, torches on the walls. The middle of its floor, the way from its door to it, and the strip from there to its back wall stay empty: the stairs go down there.",
+  },
   {
     id: "smelting_house", name: "smelting house", group: "work", side: [8, 11], floors: [1, 2], height: [6, 10], near: "shelter",
     rooms: ["furnace room with a row of 4 to 6 furnaces", "store for fuel and ore", "a room above"],
@@ -276,10 +286,10 @@ export function nextKinds(built: string[], biomes: string, needs: Needs): Kind[]
   const stage = built.length;
   // (the first is always a small home, and only the first)
   if (stage === 0) return [KINDS.find((k) => k.id === FIRST_HOME)!];
-  const allowed = KINDS.filter((k) => k.id !== FIRST_HOME)
+  const allowed = KINDS.filter((k) => k.id !== FIRST_HOME && !k.special)
     .filter((k) => (stage === 1 ? k.group !== "treasury" : true))
     .filter((k) => k.id !== built.at(-1) && !(k.group === "treasury" && built.includes(k.id)));
-  const pool = allowed.length > 0 ? allowed : KINDS.filter((k) => k.group === "home");
+  const pool = allowed.length > 0 ? allowed : KINDS.filter((k) => k.group === "home" && !k.special);
   const score = (k: Kind): number => (built.includes(k.id) ? 0 : 100) + 10 * wanted(k, needs) + (k.suits?.test(biomes.toLowerCase()) ? 5 : 0);
   return [...pool].sort((a, b) => score(b) - score(a) || KINDS.indexOf(a) - KINDS.indexOf(b));
 }

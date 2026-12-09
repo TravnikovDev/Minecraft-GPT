@@ -58,7 +58,7 @@ const CHUNK = 5; // dug at a time, then the ores it uncovered
 const MIN_HUB_Y = -54;
 const MAX_LEVELS = 16;
 const ORE_REACH = 6; // ores this close to a fresh tunnel get mined
-const MINE_NAME = "shelter mine";
+export const MINE_NAME = "shelter mine";
 
 const STEP: Record<DirectionType, Vec3> = { north: new Vec3(0, 0, -1), south: new Vec3(0, 0, 1), east: new Vec3(1, 0, 0), west: new Vec3(-1, 0, 0) };
 const LEFT: Record<DirectionType, DirectionType> = { north: "west", west: "south", south: "east", east: "north" };
@@ -353,9 +353,47 @@ const UNDER_SURFACE = 3;
 export const stepHeadroom = (i: number, feetY?: number): number => {
   const full = isFlatStep(i) ? ROOM_HEIGHT - 1 : STAIR_HEADROOM;
   if (feetY === undefined) return full;
-  const surface = (shelter()?.details?.["start"] as Pos | undefined)?.y;
+  const surface = mineSurfaceY();
   return surface === undefined ? full : capUnderSurface(full, surface, feetY);
 };
+
+// A mine whose stairs start this far from its shelter has a way in of its
+// own (its entrance building): it's walked to over the land, and its ground
+// is its own entrance's
+const OWN_ENTRANCE = 16;
+
+// Where its mine starts, read from its place alone (mineRecord sets the
+// flights' module state, and this is asked in the middle of work on a past way down)
+const mineStart = (): Pick<MineRecord, "start"> | null => {
+  const dim = currentDimension();
+  const m = getPlaces("mine").find((p) => p.name === MINE_NAME && p.dimension === dim);
+  return m ? { start: { x: m.x, y: m.y, z: m.z } } : null;
+};
+
+/** True when its mine starts at its own entrance, away from its shelter (its second mine). */
+export function ownEntrance(rec: Pick<MineRecord, "start"> | null = mineStart()): boolean {
+  const home = shelter();
+  return !!rec && (!home || Math.hypot(rec.start.x - home.x, rec.start.z - home.z) > OWN_ENTRANCE);
+}
+
+/** The feet level of the surface its stairs start from: its own entrance's, else its shelter's. */
+export function mineSurfaceY(rec: Pick<MineRecord, "start"> | null = mineStart()): number | undefined {
+  if (rec && ownEntrance(rec)) return rec.start.y;
+  return (shelter()?.details?.["start"] as Pos | undefined)?.y;
+}
+
+/**
+ * Into the top of its mine: by its shelter, or for a mine with its own
+ * entrance, over the land to its top step (in its entrance building).
+ */
+export async function intoMineTop(rec: MineRecord, notByMine = false): Promise<ActionResult> {
+  if (!ownEntrance(rec)) return (await import("../actions/building")).walkIntoShelter(notByMine);
+  const top = stepAt(rec.start, rec.direction, 0, rec.turns);
+  if (bot.entity && bot.entity.position.distanceTo(new Vec3(top.x, top.y, top.z)) <= 2) return ok();
+  const { travelToResult } = await import("../actions/movement");
+  const far = bot.entity ? bot.entity.position.distanceTo(new Vec3(top.x, top.y, top.z)) : Infinity;
+  return far > 24 ? travelToResult(() => ({ x: top.x, y: top.y, z: top.z }), { range: 1 }) : goTo(new pf.goals.GoalNear(top.x, top.y, top.z, 1));
+}
 
 /** A step's height kept under the surface (`surfaceY`: the surface's feet level), never under 2. Pure. */
 export const capUnderSurface = (full: number, surfaceY: number, feetY: number): number => Math.max(2, Math.min(full, surfaceY - UNDER_SURFACE - feetY));
@@ -674,7 +712,9 @@ export async function upFromTheMine(): Promise<void> {
 /** True down in its mine: below its home, and not out in the open there (that's not its mine). */
 export function downInTheMine(): boolean {
   const home = shelter();
-  return !!home && !!bot.entity && bot.entity.position.y < home.y - 3 && minePlace(bot.entity.position)?.where !== "out";
+  // (under its own entrance's ground, for a mine that has one)
+  const top = ownEntrance() ? mineStart()?.start.y : home?.y;
+  return top !== undefined && !!bot.entity && bot.entity.position.y < top - 3 && minePlace(bot.entity.position)?.where !== "out";
 }
 
 /** A floor's room or a sleeve it dug: its cell that's closest to dig to, and how many blocks of tunnel that is. */
@@ -733,7 +773,7 @@ export async function backToMyMine(): Promise<boolean> {
   const here = bot.entity.position;
   const place = minePlace(here);
   if (place && place.where !== "out" && place.off <= BY_MY_MINE) return true;
-  if (!isTrapped(here)) return (await (await import("../actions/building")).walkIntoShelter(true)).ok;
+  if (!isTrapped(here)) return (await intoMineTop(rec, true)).ok;
   const tried = new Set<string>();
   const closest = (): MineArea | undefined => areasToDigTo(rec).find((a) => !tried.has(a.area));
   const first = closest();
@@ -1443,7 +1483,7 @@ async function protectMineUntimed(): Promise<void> {
   const { keep, walk } = mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom);
   // The ground over the shallow stairs too, up to over the surface (a walk
   // home dug down into them from the grass): only protected, never "mended"
-  const surface = (shelter()?.details?.["start"] as Pos | undefined)?.y ?? rec.start.y + 6;
+  const surface = mineSurfaceY(rec) ?? rec.start.y + 6;
   const { overburden } = await import("../actions/building");
   const shallow = walk.filter((c) => c.y > stepAt(rec.start, rec.direction, hubStep(0), rec.turns).y);
   const above = overburden(shallow, keep, surface + 3);
@@ -4253,11 +4293,10 @@ export function alongMyMine(ends: Vec3[]): (b: { position: Pos }) => boolean {
 export async function downIntoTheMine(target: Pos, under?: boolean): Promise<boolean> {
   const rec = mineRecord();
   if (!rec || rec.stairs < 2 || !bot.entity) return true;
-  const { walkIntoShelter } = await import("../actions/building");
   const atTop = target.y > rec.start.y - 3;
   // To the top of its stairs from a valley: in by its door too
   if (atTop && bot.entity.position.y <= rec.start.y - 3 && upTop(rec) && minePlace(new Vec3(target.x, target.y, target.z))?.where === "in") {
-    return (await walkIntoShelter(true)).ok;
+    return (await intoMineTop(rec, true)).ok;
   }
   if (atTop || !upTop(rec)) return true;
   // Only to its mine, or to somewhere under ground by its stairs: a valley
@@ -4273,7 +4312,7 @@ export async function downIntoTheMine(target: Pos, under?: boolean): Promise<boo
   const i = floor !== null ? hubStep(floor) : nearestStairStep(target, rec.start, rec.direction, rec.stairs, rec.turns);
   if (i === null) return true;
   console.log(`Down to my mine by its stairs: to step ${i}.`);
-  const home = await walkIntoShelter();
+  const home = await intoMineTop(rec);
   if (!home.ok || isCommandCancelled()) return false;
   const step = standAt(stepAt(rec.start, rec.direction, i, rec.turns));
   // Down its stairs: digging made too dear to choose (only with no other way)
@@ -4295,21 +4334,24 @@ export async function digMine(woodUntilCobblestone = 0): Promise<ActionResult> {
 async function digMineSteps(woodUntilCobblestone: number): Promise<ActionResult> {
   if (myMine()) return ok();
   const slots = shelterSlots();
-  if (!slots?.exit || !slots.direction) return fail("not_found", "no shelter with an exit to start a mine from");
+  const rec0 = mineRecord();
+  // (a mine with its own entrance starts from there, not its shelter's exit)
+  const own = rec0 !== null && ownEntrance(rec0);
+  if (!own && (!slots?.exit || !slots.direction)) return fail("not_found", "no shelter with an exit to start a mine from");
   if (toolTier("pickaxe") < TIER.wooden) return fail("no_tool", "no pickaxe to dig a mine");
   if (!hasStonePickaxe() && woodUntilCobblestone <= 0) return fail("no_tool", "I dig my mine with a stone pickaxe, and I have none yet");
   const rec = mineRecord();
-  const start = rec?.start ?? slots.exit;
-  const dir = rec?.direction ?? slots.direction;
+  const start = rec?.start ?? slots!.exit!;
+  const dir = rec?.direction ?? slots!.direction!;
   const from = rec?.stairs ?? 0;
   // Turned aside from water, lava or a drop above the first floor (earlyTurn)
   let turns = rec?.turns ?? [];
   let tried = rec?.tried ?? {};
   // From inside the shelter, never from the grass above it (that dug a hole
   // to the sky through the roof over the exit)
-  const inside = await goTo(new pf.goals.GoalBlock(slots.stand.x, slots.stand.y, slots.stand.z));
+  const inside = own ? await intoMineTop(rec!) : await goTo(new pf.goals.GoalBlock(slots!.stand.x, slots!.stand.y, slots!.stand.z));
   if (!inside.ok) return inside;
-  if (from === 0) report(`Digging my mine: ${firstFloorAt} steps down from the back of my shelter to its first floor.`);
+  if (from === 0) report(own ? `Digging my new mine: ${firstFloorAt} steps down from its entrance house to its first floor.` : `Digging my mine: ${firstFloorAt} steps down from the back of my shelter to its first floor.`);
   for (let i = from; i < stairsToFirstFloor(); i++) {
     if (isCommandCancelled()) return fail("aborted", "stopped");
     // The wooden pickaxe only for the cobblestone the stone tools need
@@ -4894,7 +4936,14 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
       // Every floor's sleeves done and every way down blocked: side tunnels
       // off its lowest level's tunnels
       const side = await digSideRoute(rec, rec.level);
-      if (side === "all_done") return fail("not_found", `my mine is dug out, with every way down blocked, and I still have too little ${stillNames()}`);
+      if (side === "all_done") {
+        // (kept: a new mine, in an entrance house of its own, is begun next: building/mineEntrance)
+        if (!rec.exhausted) {
+          await patchMine(() => ({ exhausted: true }));
+          report("My mine is dug out: every way down is blocked. Next I'm building a new mine's entrance house further off.");
+        }
+        return fail("not_found", `my mine is dug out, with every way down blocked, and I still have too little ${stillNames()}`);
+      }
       if (side === "no_tool") return fail("no_tool", "my pickaxe wore out in the mine");
       if (isCommandCancelled()) return fail("aborted", "stopped");
       await mineOresInSight(wants);

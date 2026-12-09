@@ -87,7 +87,11 @@ export async function lightForTheMine(keep: string[]): Promise<void> {
   const { keepNear } = await import("../actions/goToKnown");
   const { SEED_NAMES } = await import("./farm");
   const { MEALS } = await import("./tripGear");
-  if (!(await enterShelter()).ok || isCommandCancelled()) return;
+  // (a mine with its own entrance: its entrance house's chests, by its stairs' top)
+  const { intoMineTop, mineRecord, ownEntrance } = await import("./mine");
+  const rec = mineRecord();
+  const there = rec && ownEntrance(rec) ? await intoMineTop(rec) : await enterShelter();
+  if (!there.ok || isCommandCancelled()) return;
   const before = slotsInUse();
   await keepNear(AT_HAND, async () => {
     const { storedNear, storeItems, takeItems } = await import("../actions/storage");

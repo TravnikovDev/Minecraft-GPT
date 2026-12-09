@@ -32,6 +32,8 @@ const NEAR_FLOOR = 40;
 const WHOLE_FLOOR = 60;
 
 let busy = false;
+// How near its mine's top the chests of its entrance house are
+const ENTRANCE_CHESTS = 12;
 
 /** True while it's emptying its bag (what it does for that must not start it again). */
 export const isEmptyingBag = (): boolean => busy;
@@ -158,6 +160,19 @@ async function empty(keep: string[], enough: number, home: boolean): Promise<voi
     }
   }
   if (!home || isCommandCancelled()) return done(before);
+  // A mine with its own entrance: into its entrance house's chests, by its stairs' top
+  const { ownEntrance, intoMineTop } = await import("./mine");
+  if (rec && ownEntrance(rec)) {
+    const { houseChestCells } = await import("../building/project");
+    const top = new Vec3(rec.start.x, rec.start.y, rec.start.z);
+    const chests = houseChestCells().filter((c) => c.distanceTo(top) <= ENTRANCE_CHESTS);
+    if (chests.length > 0) {
+      console.log(`Mine: my bag is nearly full (${slotsInUse()} slots); emptying it in my mine's entrance house.`);
+      await upFromTheMine();
+      if (!isCommandCancelled() && (await intoMineTop(rec)).ok) await putAwayAt(chests, keep);
+      if (slotsInUse() <= enough || isCommandCancelled()) return done(before);
+    }
+  }
   console.log(`Mine: my bag is nearly full (${slotsInUse()} slots); emptying it at home.`);
   await upFromTheMine();
   if (!isCommandCancelled()) await putAwayHaul(keep, { fromMine: inMine || where === "under" }); // (a few blocks off it, too)

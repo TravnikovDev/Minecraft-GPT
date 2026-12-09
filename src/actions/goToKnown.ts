@@ -120,8 +120,10 @@ export async function tripHeldBack(at: Pos, byOwner = false, home = false): Prom
 export async function areaOf(p: Vec3): Promise<Area> {
   const home = shelter();
   if (home && p.distanceTo(new Vec3(home.x, home.y, home.z)) <= IN_SHELTER) return "shelter";
-  if (home && p.y >= home.y - 3) return "outside";
-  const { minePlace } = await import("../skills/mine");
+  const { minePlace, mineSurfaceY, ownEntrance } = await import("../skills/mine");
+  // (a mine with its own entrance: its own ground's height says what's under it)
+  const ground = ownEntrance() ? mineSurfaceY() : home?.y;
+  if (ground !== undefined && p.y >= ground - 3) return "outside";
   return (minePlace(p)?.off ?? Infinity) <= BY_MINE ? "mine" : "outside";
 }
 

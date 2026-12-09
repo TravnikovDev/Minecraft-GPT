@@ -33,6 +33,7 @@ import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, mayDesign, stationsText, type Brief, type FurnishingBrief } from "./architect";
+import { mineEntranceWantedNow } from "./mineEntrance";
 import { hasBeds, inOne, kindById, kindOfOld, KINDS_OFFERED, nextKind, nextKinds, plotFor, whyNow, withoutBeds, type Kind, type Needs } from "./kinds";
 import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, stripLeft, takeOut, toLevel, toMend, unhemmed, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, takenApart, turnDesign, turnsToward, type Design, type Furnishing, type House } from "./design";
@@ -447,6 +448,18 @@ async function pickPlace(): Promise<void> {
   const top = await homeCentre();
   if (top) await goTo(new pf.goals.GoalNear(top.x, top.y, top.z, 2));
   if (isCommandCancelled()) return;
+  // Its mine dug out: the house over its next mine's mouth first, at once
+  // (no wait for it; its place goes by the old mine: see building/mineEntrance)
+  const { entranceSite, mineEntranceWanted } = await import("./mineEntrance");
+  if (await mineEntranceWanted()) {
+    const kind = kindById("mine_entrance")!;
+    const side = Math.min(MAX_SIDE, plotFor(kind.side[1]));
+    const site = await entranceSite(side);
+    if (!site) return report("My mine is dug out, but I found no level ground for my next mine's entrance in sight of the old one.");
+    await updateMemory({ housePlace: { site, side, height: kind.height[1], kind: kind.id, gathered: true, kit: true } });
+    report(`My mine is dug out: next I'm building a mine entrance house at ${site.x}, ${site.y}, ${site.z}, and my new mine goes down from inside it.`);
+    return;
+  }
   await updateMemory({ houseDays: { ...getMemory().houseDays, asked: gameDay() } });
   // What it builds next, its size by its kind, and near what it serves
   const home0 = await homeCentre();
@@ -650,7 +663,13 @@ async function designed(drawn: Design | null, wood: string, brief: FurnishingBri
     brief = { ...brief, kind: named };
   }
   const kind = getMemory().housePlace?.kind;
-  const turned = await facingWhatItServes(drawn);
+  let turned = await facingWhatItServes(drawn);
+  // A mine entrance: its stairs' strip left out (they're dug, not built)
+  if (kind === "mine_entrance") {
+    const { newMineDirection, withStairsOpen } = await import("./mineEntrance");
+    const dir = await newMineDirection();
+    if (dir) turned = withStairsOpen(turned, dir);
+  }
   // A small one comes whole: what's in it is taken out onto a plan of its own,
   // so it's built like any other, the building first (no bed but in a home)
   const apart = inOne(kindById(kind)) ? takenApart(turned) : { design: turned, furnishing: null };
@@ -675,7 +694,10 @@ async function designed(drawn: Design | null, wood: string, brief: FurnishingBri
 async function facingWhatItServes(design: Design): Promise<Design> {
   const place = getMemory().housePlace;
   const kind = place && kindById(place.kind);
-  const served = kind ? await centreFor(kind) : null;
+  // (a mine entrance turns its back to where its stairs go: its door away from them)
+  const away = kind?.id === "mine_entrance" ? await (await import("./mineEntrance")).newMineDirection() : null;
+  const back: Record<string, { x: number; z: number }> = { north: { x: 0, z: -1 }, south: { x: 0, z: 1 }, east: { x: 1, z: 0 }, west: { x: -1, z: 0 } };
+  const served = away && place ? { x: middleOf(place).x - back[away]!.x * 10, y: place.site.y, z: middleOf(place).z - back[away]!.z * 10 } : kind ? await centreFor(kind) : null;
   const house = wholeOf({ design })?.house;
   if (!place || !served || !house) return design;
   const middle = middleOf(place);
@@ -1141,7 +1163,9 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
   if (place && !place.gathered) return task("collecting materials for my house", () => collectFor(place), goOn);
   if (place && !place.kit) return task("getting wood and leaves for my house", () => kitFor(place), goOn);
   if (place) return mayDesign() && getMemory().houseDays?.designed !== gameDay() ? task("looking at the place for my house", () => askForOne(place), goOn) : null;
-  if (!timeToBuild(gameDay(), getMemory().houseDays ?? {}, getPlaces("house").length, firstDay()) || !mayDesign()) return null;
+  // (a mine entrance doesn't wait for its turn: its mine is dug out)
+  const entranceWanted = mineEntranceWantedNow();
+  if ((!entranceWanted && !timeToBuild(gameDay(), getMemory().houseDays ?? {}, getPlaces("house").length, firstDay())) || !mayDesign()) return null;
   return task("looking for a place for a house", pickPlace, goOn);
 }
 
@@ -1803,7 +1827,10 @@ async function finish(j: Job, house: House): Promise<void> {
     if (b) await noteChest(b, "placed");
   }
   await lookIntoChests(j.site, house);
-  await updateMemory({ building: undefined, houseDays: { ...getMemory().houseDays, done: gameDay() } });
+  // (a mine entrance doesn't count as its next building: its wait goes on as it was)
+  const entrance = j.kind === "mine_entrance";
+  await updateMemory({ building: undefined, houseDays: entrance ? getMemory().houseDays : { ...getMemory().houseDays, done: gameDay() } });
+  if (entrance) await (await import("./mineEntrance")).startNewMine(j.site, design);
   protectHouses();
   failedIn.clear();
   report(`My house is finished! "${design.name}", ${house.width} by ${house.depth}, at ${j.site.x}, ${j.site.y}, ${j.site.z}. Come and see it!`);
