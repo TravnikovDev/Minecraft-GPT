@@ -828,7 +828,12 @@ export async function backToMyMine(): Promise<boolean> {
   // A walk only to what's loaded: to anything else it'd be a search for nothing
   if (bot.blockAt(first.cell) !== null) {
     const walked = await pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalNear(first.cell.x, first.cell.y, first.cell.z, 1)));
-    if (walked.ok) return true;
+    // (its way may have dug through to the cave it was in: closed behind it
+    // like a dug one, or the cave's mobs came into its mine that way)
+    if (walked.ok) {
+      await closeBehind(first.cell);
+      return !isCommandCancelled();
+    }
   }
   if (isCommandCancelled()) return false;
   if (toolTier("pickaxe") < TIER.wooden) await fromBag("stone_pickaxe");
