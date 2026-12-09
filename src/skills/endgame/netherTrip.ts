@@ -54,9 +54,9 @@ const ARROWS = 32;
 // Shields for a fight with blazes: the one in its hand and a spare
 const SHIELDS = 2;
 const PICKAXES = 2;
-// ... and uses enough in them for a stretch of tunnel (two worn ones both broke
-// 48 blocks in): more of them, up to MOST_PICKAXES, till there are
-const PICKAXE_USES = 450;
+// ... and uses enough in them for a trip's tunnel (a trip through solid rock
+// breaks over 600 blocks): more of them, up to MOST_PICKAXES, till there are
+const PICKAXE_USES = 750;
 const MOST_PICKAXES = 4;
 const CHESTS = 2;
 // For its way down to the fortress (a ladder all down its shaft)
