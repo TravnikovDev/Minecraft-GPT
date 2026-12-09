@@ -4370,6 +4370,9 @@ export function alongMyMine(ends: Vec3[]): (b: { position: Pos }) => boolean {
   };
 }
 
+// On its way down its stairs (downIntoTheMine)
+let goingDown = false;
+
 /**
  * From up top to somewhere down in its mine: in by its shelter and down its
  * own stairs to that floor's room (or the step nearest), never a new way dug
@@ -4380,7 +4383,8 @@ export function alongMyMine(ends: Vec3[]): (b: { position: Pos }) => boolean {
  */
 export async function downIntoTheMine(target: Pos, under?: boolean): Promise<boolean> {
   const rec = mineRecord();
-  if (!rec || rec.stairs < 2 || !bot.entity) return true;
+  // (on its way down already: its steps' walks come back here)
+  if (!rec || rec.stairs < 2 || !bot.entity || goingDown) return true;
   const atTop = target.y > rec.start.y - 3;
   // To the top of its stairs from a valley: in by its door too
   if (atTop && bot.entity.position.y <= rec.start.y - 3 && upTop(rec) && minePlace(new Vec3(target.x, target.y, target.z))?.where === "in") {
@@ -4405,7 +4409,12 @@ export async function downIntoTheMine(target: Pos, under?: boolean): Promise<boo
   // Down its stairs a few steps at a time, kept to its passages: one walk
   // all the way down took a cave beside them for a shortcut, out of its mine
   // and into the cave's mobs
-  await alongStairs(rec, 0, i);
+  goingDown = true;
+  try {
+    await alongStairs(rec, 0, i);
+  } finally {
+    goingDown = false;
+  }
   return !isCommandCancelled();
 }
 
