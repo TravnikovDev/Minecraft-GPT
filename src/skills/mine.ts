@@ -2051,26 +2051,34 @@ export async function sealMineFromOutside(): Promise<void> {
   let sealed = 0;
   let missed = 0;
   const unreachable = new Set<string>();
+  const left: string[] = [];
   // Nearest first, so it works along rather than back and forth
   holes.sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position));
   for (const h of holes) {
     if (isCommandCancelled() || Date.now() > until || hurtInTheMine() || missed >= 3) break;
     const from = inside(h);
-    if (!from) continue;
+    if (!from) {
+      left.push(`${h} (no cell of my mine beside it)`);
+      continue;
+    }
     const stand = floorOf(from);
     if (unreachable.has(stand.toString())) continue;
     if (bot.entity.position.distanceTo(h) > 4 && !(await goToStep(stand)).ok) {
+      left.push(`${h} (no way to ${stand})`);
       unreachable.add(stand.toString());
       missed++;
       continue;
     }
-    if (bot.entity.position.distanceTo(h) > 5) continue;
+    if (bot.entity.position.distanceTo(h) > 5) {
+      left.push(`${h} (out of reach)`);
+      continue;
+    }
     if (await ensureBlock(h, keepClear, STONE_FILLERS)) {
       sealed++;
       missed = 0;
-    }
+    } else left.push(`${h} (not placed: ${bot.blockAt(h)?.name ?? "not loaded"})`);
   }
-  console.log(`Mine: sealed ${sealed} of ${holes.length} openings to the outside.`);
+  console.log(`Mine: sealed ${sealed} of ${holes.length} openings to the outside${left.length > 0 ? `; left: ${left.join(", ")}` : ""}.`);
 }
 
 /**
