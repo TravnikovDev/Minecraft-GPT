@@ -778,3 +778,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] A Nether tunnel with a soul sand floor is walked and dug on along it, with no "no way into column"
 - [ ] Having cut a trunk from an arm off its pillar, it steps back onto the pillar and takes it all down, with no "stays: no way to its foot"
 - [ ] A tunnel to a fortress that stops inside a tunnel dug before leaves no wall across it; at a real open end it still closes it off
+- [ ] Right after felling a leafy tree from a tall pillar, it breaks its way through the leaves to the pillar and takes it down, digging no ground

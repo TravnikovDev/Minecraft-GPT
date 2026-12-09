@@ -8,6 +8,7 @@ import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { byACliff } from "../core/cliffs";
+import { overGround } from "../core/overGround";
 import { pathing } from "../core/plugins";
 import { goTo, pillarUp } from "../core/primitives";
 import { describeFailure, wasStopped, type ActionResult } from "../core/result";
@@ -166,7 +167,7 @@ export async function reachHanging(cells: Array<{ x: number; y: number; z: numbe
     for (const d of [new Vec3(0, 0, 0), ...SIDES]) {
       const feet = groundUnderneath(low.plus(d), part);
       if (!feet) continue;
-      const walked = await pathing.withRules(NO_BUILDING, () => goTo(new pf.goals.GoalBlock(feet.x, feet.y, feet.z)));
+      const walked = await walkWithoutBuilding(new pf.goals.GoalBlock(feet.x, feet.y, feet.z));
       if (wasStopped(walked)) return broken;
       if (walked.ok) {
         stand = feet;
@@ -225,6 +226,17 @@ const SIDES = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec
 // down first and went round in a loop, wasting minutes)
 const NO_BUILDING = { allow1by1towers: false, scafoldingBlocks: [] as number[], digCost: 100 };
 
+/**
+ * A walk that builds nothing. At that cost it digs nothing either, so with no
+ * way so it goes once more breaking what a walk over the ground may: the
+ * leaves of the tree it just cut shut it in, and its pillars stayed up.
+ */
+async function walkWithoutBuilding(goal: InstanceType<typeof pf.goals.Goal>): Promise<ActionResult> {
+  const first = await pathing.withRules(NO_BUILDING, () => goTo(goal));
+  if (first.ok || wasStopped(first)) return first;
+  return overGround(() => pathing.withRules({ allow1by1towers: false, scafoldingBlocks: [] as number[] }, () => goTo(goal)));
+}
+
 /** The cells of its scaffolding in one column (x, z), highest first. Pure. */
 export function columnOf(cells: Array<{ x: number; y: number; z: number }>, x: number, z: number): Array<{ x: number; y: number; z: number }> {
   return cells.filter((c) => c.x === x && c.z === z).sort((a, b) => b.y - a.y);
@@ -281,7 +293,7 @@ async function takeDownTallPillar(column: Array<{ x: number; y: number; z: numbe
   // The first of them it finds a way to
   let there: ActionResult | null = null;
   for (const stand of stands.slice(0, MOST_STANDS)) {
-    there = await pathing.withRules(NO_BUILDING, () => goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z)));
+    there = await walkWithoutBuilding(new pf.goals.GoalBlock(stand.x, stand.y, stand.z));
     if (there.ok || wasStopped(there)) break;
   }
   const me = bot.entity.position;
@@ -337,7 +349,7 @@ async function backOntoItsColumn(): Promise<void> {
   const column = ownScaffolds()
     .filter((s) => s.y === under.y && away(s) <= ARM && !highOn(new Vec3(s.x, s.y, s.z)))
     .sort((a, b) => away(a) - away(b))[0];
-  if (column) await pathing.withRules(NO_BUILDING, () => goTo(new pf.goals.GoalBlock(column.x, column.y + 1, column.z)));
+  if (column) await walkWithoutBuilding(new pf.goals.GoalBlock(column.x, column.y + 1, column.z));
 }
 
 /**
@@ -376,7 +388,7 @@ export async function takeDownScaffolding(walk = false, keepGoing: () => boolean
         removed += await takeDownTallPillar(column, keepGoing);
         continue;
       }
-      const walked = await pathing.withRules(NO_BUILDING, () => goTo(new pf.goals.GoalNear(s.x, s.y, s.z, 3)));
+      const walked = await walkWithoutBuilding(new pf.goals.GoalNear(s.x, s.y, s.z, 3));
       if (!walked.ok) {
         if (wasStopped(walked)) break;
         // Out of reach from the ground (a pillar standing alone, a block down
@@ -409,7 +421,7 @@ export async function clearDoorways(near: Vec3, radius = CLEANUP_RADIUS, keepGoi
     const s = ownScaffolds().find((p) => near.distanceTo(center(p)) <= radius && besideADoor(p) && !left.has(`${p.x},${p.y},${p.z}`));
     if (!s) break;
     const round = (p: { x: number; y: number; z: number }): boolean => Math.max(Math.abs(p.x - s.x), Math.abs(p.y - s.y), Math.abs(p.z - s.z)) <= DOORWAY_PIECE;
-    const walked = await pathing.withRules(NO_BUILDING, () => goTo(new pf.goals.GoalNear(s.x, s.y, s.z, 3)));
+    const walked = await walkWithoutBuilding(new pf.goals.GoalNear(s.x, s.y, s.z, 3));
     if (wasStopped(walked)) break;
     const now = await breakWithinReach(keepGoing, round);
     removed += now;
