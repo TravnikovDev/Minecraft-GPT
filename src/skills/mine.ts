@@ -2002,6 +2002,12 @@ export function waysInFromOutside(open: Vec3[], near: Vec3[], passage: (p: Vec3)
   return outsideOpenings(near, look, (p) => own.has(p.toString()) || passage(p), 600);
 }
 
+// An opening it found no way to seal is left this long (it looked again every minute)
+const SEAL_LATER_MS = 20 * 60_000;
+const sealLater = new Map<string, number>();
+// How far from where it stands it seals an opening
+const SEAL_REACH = 4;
+
 /**
  * Its mine's floors closed off from the outside: every opening from
  * a floor's room, sleeves and pokeholes, or its stairs, into open air that
@@ -2026,7 +2032,9 @@ export async function sealMineFromOutside(): Promise<void> {
   // surface only far off is a cave, left open (owner: caverns stay open; the
   // wide search had it walking about caves and getting stuck sealing them)
   // (its entrance house, for a mine with its own: its stairs start in there)
-  const holes = waysInFromOutside(open, near, (p) => inOwnPassage(p) || inEntranceHouse(p, rec), unknown).slice(0, SEALS_PER_RUN);
+  const holes = waysInFromOutside(open, near, (p) => inOwnPassage(p) || inEntranceHouse(p, rec), unknown)
+    .filter((h) => (sealLater.get(h.toString()) ?? 0) < Date.now())
+    .slice(0, SEALS_PER_RUN);
   if (holes.length === 0) return;
   // Said once as running commentary (the newest replaces it), never a report
   // to the owner after every stretch (owner: chat full of these)
@@ -2061,11 +2069,20 @@ export async function sealMineFromOutside(): Promise<void> {
       left.push(`${h} (no cell of my mine beside it)`);
       continue;
     }
-    const stand = floorOf(from);
-    if (unreachable.has(stand.toString())) continue;
+    // (where the opening is under its cell, that cell has no floor to stand
+    // on: another of its cells in reach of it that has)
+    const floored = near
+      .filter((c) => c.distanceTo(h) <= SEAL_REACH && !c.equals(h) && bot.blockAt(c.offset(0, -1, 0))?.boundingBox === "block")
+      .sort((a, b) => a.distanceTo(h) - b.distanceTo(h));
+    const stand = floored[0] ?? floorOf(from);
+    if (unreachable.has(stand.toString())) {
+      sealLater.set(h.toString(), Date.now() + SEAL_LATER_MS);
+      continue;
+    }
     if (bot.entity.position.distanceTo(h) > 4 && !(await goToStep(stand)).ok) {
       left.push(`${h} (no way to ${stand})`);
       unreachable.add(stand.toString());
+      sealLater.set(h.toString(), Date.now() + SEAL_LATER_MS);
       missed++;
       continue;
     }
