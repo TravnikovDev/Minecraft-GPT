@@ -402,6 +402,12 @@ async function alongTunnel(stretches: Stretch[], to: number): Promise<boolean> {
     if (d < best) [best, at] = [d, c];
   }
   const goal = columnAt(stretches, to)!.at;
+  // Back along it: legs too (nothing walls the way back: it walked it)
+  while (at > to + LEG && !isCommandCancelled()) {
+    at -= LEG;
+    const leg = columnAt(stretches, at)!.at;
+    if (!(await goTo(new pf.goals.GoalBlock(leg.x, leg.y, leg.z))).ok) return false;
+  }
   if (at >= to) return (await goTo(new pf.goals.GoalBlock(goal.x, goal.y, goal.z))).ok;
   let opened = 0;
   while (at < to && !isCommandCancelled()) {
@@ -451,6 +457,7 @@ async function fillShells(stretches: Stretch[], from: number, to: number): Promi
     const col = columnAt(stretches, k)!;
     const open = shellOf(stretches, col).filter((p) => !solid(p));
     if (open.length === 0) continue;
+    if (k < 3) console.log(`Nether tunnel: column ${k} has open cells: ${open.map((p) => `${p.x},${p.y},${p.z} ${nameAt(p) || "?"}`).join("; ")}.`);
     const stand = columnAt(stretches, Math.max(0, k - 1))!.at;
     // (with no way to the column before it, nothing further on is reached either)
     if (!(await alongTunnel(stretches, Math.max(0, k - 1)))) {
