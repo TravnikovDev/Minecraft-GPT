@@ -12,6 +12,7 @@
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
+import { breathe } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
 import { protectCells } from "../core/movements";
 import { report } from "../core/narrator";
@@ -31,7 +32,8 @@ const RADIUS = 4.5;
 const HEIGHT = 5;
 const MIN_BUILDINGS = 3;
 const AFTER_DAYS = 5;
-const RANGE = 30;
+// How far from the middle of its buildings the square may be, tried in turn
+const RANGES = [30, 45, 60];
 const GAME_DAY_MS = 20 * 60 * 1000;
 // How much more a block further off counts than a block of ground to level: near their middle first
 const NEAR_FIRST = 4;
@@ -231,7 +233,14 @@ async function pickSquare(): Promise<ActionResult> {
   const there = await goTo(new pf.goals.GoalNear(centre.x, centre.y, centre.z, 10));
   if (!there.ok && bot.entity.position.distanceTo(new Vec3(centre.x, centre.y, centre.z)) > 24) return there;
   // (its own paths count as ground here: the square is paved as one, where its roads meet)
-  const site = bestSite(SQUARE_SIDE, SQUARE_SIDE, centre, RANGE, liveGround(centre, PATHS), NEAR_FIRST);
+  // (the ground right in the middle of a spread-out village is often taken or steep: further out step by step, the nearest first)
+  const ground = liveGround(centre, PATHS);
+  let site = null;
+  for (const range of RANGES) {
+    site = bestSite(SQUARE_SIDE, SQUARE_SIDE, centre, range, ground, NEAR_FIRST);
+    if (site) break;
+    await breathe();
+  }
   if (!site) return fail("not_found", "no level ground for a square in the middle of my buildings");
   await addPlace({ kind: "square", name: "the square", x: site.x, y: site.y, z: site.z, details: { built: false, round: true } });
   report(`I'm making a round square in the middle of my buildings, a place to gather, at ${site.x}, ${site.y}, ${site.z}.`);
