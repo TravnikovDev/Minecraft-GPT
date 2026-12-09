@@ -227,6 +227,7 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     // without their floor can't be walked down
     // (from the first column with a gap it can see, however far back: started
     // in the middle of a stretch with no floor, it stood at its end for good)
+    await reopenWays(stretches, k);
     const gaps = await fillShells(stretches, Math.min(Math.max(0, k - FILL_BACK), firstGap(stretches, k)), k);
     if (gaps === null) return null;
     if (gaps > 0) console.log(`Nether tunnel: ${gaps} gaps behind where I got to; going on.`);
@@ -360,11 +361,55 @@ async function closeFront(dig: P3[], place: (p: P3) => Promise<boolean>): Promis
   if (closed > 0) console.log(`Nether tunnel: closed off its open end (${closed} block${closed === 1 ? "" : "s"}).`);
 }
 
+const walkways = new WeakMap<Stretch[], Set<string>>();
+
+/**
+ * Every cell some column of these stretches digs. A wall of one column can be
+ * another's way (at the turn, the first leg's last walls are the second leg's
+ * first cells): that is never a gap to fill, or it shuts the tunnel.
+ */
+function waysOf(stretches: Stretch[]): Set<string> {
+  let ways = walkways.get(stretches);
+  if (!ways) {
+    ways = new Set();
+    for (let c = 0; c < total(stretches); c++) for (const p of cellsOf(columnAt(stretches, c)!).dig) ways.add(keyOf(p));
+    walkways.set(stretches, ways);
+  }
+  return ways;
+}
+
+/** The floor, walls and roof of column `k` that are its own, never a cell another column digs. */
+function shellOf(stretches: Stretch[], col: { at: P3; side: P3; dir?: P3; stair?: boolean }): P3[] {
+  const ways = waysOf(stretches);
+  return cellsOf(col).shell.filter((p) => !ways.has(keyOf(p)));
+}
+
+/**
+ * What stands in the way of a column it dug (a block in a cell dug columns
+ * were dug through: walled in by a gap fill, or by someone) broken again,
+ * the first from the base on, each from the column before it. How many.
+ */
+async function reopenWays(stretches: Stretch[], k: number): Promise<number> {
+  const { breakBlockAtResult } = await import("../../actions/blockBreaking");
+  let opened = 0;
+  for (let c = 0; c < k && !isCommandCancelled(); c++) {
+    const blocked = cellsOf(columnAt(stretches, c)!).dig.filter((p) => solid(p));
+    if (blocked.length === 0) continue;
+    if (c > 0) {
+      const before = columnAt(stretches, c - 1)!.at;
+      if (!(await goTo(new pf.goals.GoalBlock(before.x, before.y, before.z))).ok) return opened;
+    }
+    for (const p of blocked) if ((await breakBlockAtResult(p.x, p.y, p.z)).ok) opened++;
+  }
+  if (opened > 0) console.log(`Nether tunnel: opened ${opened} blocks that stood in the way of columns it had dug.`);
+  return opened;
+}
+
 /** The first of its columns before `k` with a gap in its floor, walls or roof that it can see; `k` with none. */
 function firstGap(stretches: Stretch[], k: number): number {
   for (let c = 0; c < k; c++) {
     const col = columnAt(stretches, c);
-    if (col && cellsOf(col).shell.some((p) => knownBlock(v(p)) !== null && !solid(p))) return c;
+    if (col && shellOf(stretches, col).some((p) => knownBlock(v(p)) !== null && !solid(p))) return c;
   }
   return k;
 }
@@ -388,7 +433,7 @@ async function fillShells(stretches: Stretch[], from: number, to: number): Promi
   for (let k = from; k < to; k++) {
     if (isCommandCancelled() || dimensionNow() !== "the_nether") return null;
     const col = columnAt(stretches, k)!;
-    const open = cellsOf(col).shell.filter((p) => !solid(p));
+    const open = shellOf(stretches, col).filter((p) => !solid(p));
     if (open.length === 0) continue;
     const stand = columnAt(stretches, Math.max(0, k - 1))!.at;
     const there = await goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z));
