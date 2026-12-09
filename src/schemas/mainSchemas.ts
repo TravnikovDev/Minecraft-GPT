@@ -352,6 +352,8 @@ export const MemorySchema = z.object({
       oldPosts: z.array(z.tuple([z.number(), z.number()])).optional(),
     })
     .optional(),
+  // Its next mine's stairs, which way they go (picked with its entrance house's place)
+  nextMine: z.object({ direction: z.enum(["north", "south", "east", "west"]) }).optional(),
   housePlace: z.object({ site: z.object({ x: z.number(), y: z.number(), z: z.number() }), side: z.number(), height: z.number(), gathered: z.boolean().optional(), kit: z.boolean().optional(), kitTries: z.number().optional(), kind: z.string().optional(), options: z.array(z.string()).optional() }).optional(),
   // The day it last looked for a place for a house, asked for one and for its
   // furnishing, and the day it finished its last one

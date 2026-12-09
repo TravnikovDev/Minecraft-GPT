@@ -13,6 +13,7 @@ import { inOwnPassage, isNatural, isProtected, nearOwnPassage, noDig } from "../
 import { knownBlock } from "../core/primitives";
 import { isOwnScaffold } from "../core/scaffold";
 import { inACave } from "../core/underRock";
+import { walkCost } from "../core/walkCost";
 import { getPlaces } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { myFarms } from "../skills/farm";
@@ -49,15 +50,19 @@ export function levelled(x0: number, z0: number, width: number, depth: number, g
 const STEP = 2;
 
 /** The best place for a house this size within `range` of `home` (not right on it): the least work, then the nearest. Pure. */
-export function bestSite(width: number, depth: number, home: { x: number; z: number }, range: number, groundAt: GroundAt, awayCost = AWAY_COST): P3 | null {
+export function bestSite(width: number, depth: number, home: { x: number; y?: number; z: number }, range: number, groundAt: GroundAt, awayCost = AWAY_COST): P3 | null {
   let best: { site: P3; cost: number } | null = null;
+  // How far off is the walk there: a block up or down counts as UP_DOWN
+  // along the ground, as for its trees (a site 20 over its home was "near")
+  const homeY = groundAt(Math.floor(home.x), Math.floor(home.z)) ?? home.y;
   for (let x = home.x - range; x + width <= home.x + range; x += STEP)
     for (let z = home.z - range; z + depth <= home.z + range; z += STEP) {
-      const away = Math.hypot(x + width / 2 - home.x, z + depth / 2 - home.z);
       // (a quick look at its corners first)
       if (groundAt(x, z) === null || groundAt(x + width - 1, z + depth - 1) === null || groundAt(x, z + depth - 1) === null || groundAt(x + width - 1, z) === null) continue;
       const level = levelled(x, z, width, depth, groundAt);
       if (!level) continue;
+      const middle = { x: x + width / 2, y: level.y, z: z + depth / 2 };
+      const away = homeY === undefined ? Math.hypot(middle.x - home.x, middle.z - home.z) : walkCost({ x: home.x, y: homeY, z: home.z }, middle);
       const cost = level.work + away * awayCost;
       if (!best || cost < best.cost) best = { site: { x, y: level.y, z }, cost };
     }
