@@ -880,6 +880,8 @@ async function dugTo(to: MineArea): Promise<boolean> {
 // How far round where its tunnel came in its mine is closed again: a
 // staircase down into a sleeve opens its roof for a few blocks
 const CLOSE_BEHIND = 5;
+// How near where it came back in an opening counts as its way in
+const WAY_IN = 3;
 
 /**
  * In from the tunnel it dug to `cell` of its mine, and where it came in
@@ -897,7 +899,13 @@ async function closeBehind(cell: Vec3): Promise<void> {
     const b = bot.blockAt(new Vec3(p.x, p.y, p.z));
     return b !== null && b.boundingBox === "empty" && !/water|lava|torch/.test(b.name);
   };
-  const holes = bigCaveOpenings(notKept(caveOpenings(near, own, open)), own);
+  const all = notKept(caveOpenings(near, own, open));
+  // (and the way it came in by, however narrow, right where it joins its
+  // mine: left open, it was a way between the caves and its floors that
+  // walks took, into the caves' mobs)
+  const wayIn = all.filter((h) => new Vec3(h.x, h.y, h.z).distanceTo(cell) <= WAY_IN);
+  const big = bigCaveOpenings(all, own);
+  const holes = [...big, ...wayIn.filter((h) => !big.some((b) => b.x === h.x && b.y === h.y && b.z === h.z))];
   if (holes.length === 0 || tooManyOpenings(holes.length, `where I dug back into my mine at ${cell}`, PLUGS_AT_ONCE)) return;
   await plugCave(holes, ownNow(), `where I dug back into my mine at ${cell}`);
 }
