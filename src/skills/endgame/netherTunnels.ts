@@ -546,8 +546,9 @@ const FORTRESS_FLOOR = /nether_brick|spawner/;
  * `to`: each step on its bricks, with room to stand, a block up or down at
  * most; null with none. Pure over `w`.
  */
-export function planSpawnerWay(from: P3, to: P3, w: Looks = { name: nameAt, open: isOpenCell, solid }): P3[] | null {
-  const stand = (p: P3): boolean => w.open(p) && w.open(up(p)) && FORTRESS_FLOOR.test(w.name(up(p, -1)));
+export function planSpawnerWay(from: P3, to: P3, w: Looks = { name: nameAt, open: isOpenCell, solid }, avoid: P3[] = []): P3[] | null {
+  // (the cells of its hall at the foot of its shaft are never part of it)
+  const stand = (p: P3): boolean => w.open(p) && w.open(up(p)) && FORTRESS_FLOOR.test(w.name(up(p, -1))) && !avoid.some((a) => sameXZ(a, p));
   const prev = new Map<string, string | null>([[keyOf(from), null]]);
   const queue: P3[] = [from];
   let goal: P3 | null = null;
@@ -707,8 +708,10 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
   if (way?.whole) return true;
   const exit = endgame().netherWay?.exit as P3 | undefined;
   if (!exit) return false;
+  // (from the mouth of its hall at the shaft's foot, when it has one)
+  const hall = endgame().netherWay?.hall;
   if (!way) {
-    const path = planSpawnerWay(exit, spawner);
+    const path = planSpawnerWay(hall && hall.room.length > 0 ? (hall.mouth as P3) : exit, spawner, undefined, (hall?.room ?? []) as P3[]);
     if (!path) {
       report("I found no way along the fortress's floor to the blaze spawner to wall in.");
       return false;
@@ -750,7 +753,8 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
     // (the way out at its shaft's foot, and the shaft's own cell beside it, kept clear)
     const foot = endgame().netherWay?.exit as P3 | undefined;
     const shaft = endgame().netherWay?.shaft;
-    const clear = (c: P3): boolean => (foot !== undefined && nearFoot(c, foot)) || (shaft !== undefined && Math.abs(c.x - shaft.x) <= 1 && Math.abs(c.z - shaft.z) <= 1 && c.y >= shaft.bottom - 1);
+    const inHall = (c: P3): boolean => (hall?.room ?? []).some((r) => sameXZ(r, c) && c.y >= r.y - 1 && c.y <= r.y + 2);
+    const clear = (c: P3): boolean => inHall(c) || (foot !== undefined && nearFoot(c, foot)) || (shaft !== undefined && Math.abs(c.x - shaft.x) <= 1 && Math.abs(c.z - shaft.z) <= 1 && c.y >= shaft.bottom - 1);
     for (const c of coverOf(path, k, undefined, spawner)) {
       if (!empty(c) || isCommandCancelled() || clear(c)) continue;
       const b = block();
@@ -843,6 +847,34 @@ export function planWayDown(tunnel: Stretch[], w: Looks = { name: nameAt, open: 
     const exit = AROUND.map((d) => add(T, d)).find((e) => !sameXZ(e, last) && w.open(e) && w.open(up(e)) && isBrick(up(e, -1)));
     if (!exit) continue;
     return { path, shaft: { ...shaft, top: S.y, bottom: T.y }, exit, start: S, done: 0, levels: 0 };
+  }
+  return null;
+}
+
+/**
+ * The hall at the foot of its shaft, so nothing there can shoot it as it
+ * steps off its ladder: from the ladder's cell the way out (`exit`) and, round
+ * a corner, one more cell, both 2 high, walled and roofed, with the way on at
+ * the far end (`mouth`) on the line of the second leg. An L: what flies in
+ * along the bridge is stopped by a wall, and a step back to the ladder is out
+ * of the line of anything that comes in at the mouth. `cells` are the blocks
+ * to put in, the footings first, the walls, then the roof. Null with no room
+ * for it. Pure over `w`.
+ */
+export function planHall(foot: P3, exit: P3, w: Looks = { name: nameAt, open: isOpenCell, solid }): { room: P3[]; mouth: P3; cells: P3[] } | null {
+  const a = { x: exit.x - foot.x, y: 0, z: exit.z - foot.z };
+  const stand = (c: P3): boolean => w.open(c) && w.open(up(c)) && w.solid(up(c, -1));
+  for (const b of [{ x: -a.z, y: 0, z: a.x }, { x: a.z, y: 0, z: -a.x }]) {
+    const e2 = add(exit, b);
+    const mouth = add(e2, b);
+    if (!stand(e2) || !stand(mouth)) continue;
+    // Its walls: beyond the way out, beside it, beside the second cell (the side toward the shaft is the shaft's own wall)
+    const walls = [add(exit, a), add(exit, b, -1), add(e2, a), add(e2, a, -1)];
+    const cells: P3[] = [];
+    for (const n of walls) cells.push(up(n, -1));
+    for (const n of walls) cells.push(n, up(n));
+    for (const n of [exit, e2, ...walls]) cells.push(up(n, 2));
+    return { room: [exit, e2], mouth, cells };
   }
   return null;
 }
@@ -1100,6 +1132,69 @@ async function wayDown(tunnel: Stretch[], turnBack: () => string | null): Promis
 }
 
 /**
+ * The hall at the foot of its shaft (`planHall`), built from its ladder: down
+ * it to the bottom, the hall worked out from what's there and put in a block
+ * at a time without leaving the ladder, then up again. True once it's whole
+ * (or there's no room for one: that's written down too).
+ */
+async function buildHall(tunnel: Stretch[], turnBack: () => string | null): Promise<boolean> {
+  const plan = endgame().netherWay!;
+  const keepWay = (p: Partial<WayPlan>): Promise<void> => noteEndgame({ netherWay: { ...endgame().netherWay!, ...p } });
+  const stop = (): boolean => isCommandCancelled() || dimensionNow() !== "the_nether" || turnBack() !== null;
+  const path = plan.path as P3[];
+  const entrance = path[path.length - 1] ?? (plan.start as P3);
+  const { shaft } = plan;
+  const exit = plan.exit as P3;
+  if (stop()) return false;
+  if (blocksLeft() < BLOCKS_LEFT) return (report("I'm out of blocks for the hall at the foot of my ladder; more next time."), false);
+  // Down to the bottom of its ladder (it may be there already: just built)
+  if (bot.entity.position.y > shaft.bottom + 3) {
+    if (!(await alongTunnel(tunnel, total(tunnel) - 1))) return (console.log("Nether way: no way along my tunnel to my ladder for its hall."), false);
+    await goTo(new pf.goals.GoalBlock(entrance.x, entrance.y, entrance.z));
+    if (stop()) return false;
+    if (!(await intoShaft({ x: shaft.x, y: shaft.top, z: shaft.z }))) return (console.log("Nether way: couldn't get onto my ladder for its hall."), false);
+    if (!(await slideTo(shaft.bottom))) {
+      await outOfShaft(shaft.top, entrance);
+      return (console.log("Nether way: couldn't get down my ladder for its hall."), false);
+    }
+  } else if (!(await intoShaft({ x: shaft.x, y: shaft.bottom, z: shaft.z }))) {
+    await goTo(new pf.goals.GoalBlock(exit.x, exit.y, exit.z));
+    if (!(await intoShaft({ x: shaft.x, y: shaft.bottom, z: shaft.z }))) return (console.log("Nether way: couldn't get onto my ladder for its hall."), false);
+  }
+  let whole = false;
+  try {
+    let hall = endgame().netherWay!.hall;
+    if (!hall) {
+      const made = planHall({ x: shaft.x, y: shaft.bottom, z: shaft.z }, exit);
+      if (!made) {
+        console.log("Nether way: no room for a hall at the foot of my ladder; it stays as it is.");
+        await keepWay({ hall: { room: [], mouth: exit, done: true } });
+        return true;
+      }
+      hall = { room: made.room, mouth: made.mouth };
+      await keepWay({ hall });
+      console.log(`Nether way: a hall at the foot of my ladder: ${made.room.map((c) => `${c.x}, ${c.y}, ${c.z}`).join(" and ")}, its way on at ${made.mouth.x}, ${made.mouth.y}, ${made.mouth.z}.`);
+    }
+    const made = planHall({ x: shaft.x, y: shaft.bottom, z: shaft.z }, exit);
+    const cells = made?.cells ?? [];
+    const left = await fill(cells);
+    if (left > 0) console.log(`Nether way: ${left} blocks of the hall at the foot of my ladder wouldn't go in.`);
+    else {
+      whole = true;
+      await keepWay({ hall: { ...endgame().netherWay!.hall!, done: true } });
+      report("My way off the ladder at the fortress is walled and roofed: an L, so nothing shoots straight in.");
+    }
+  } finally {
+    // (up again: it never just lets go there)
+    await outOfShaft(shaft.top, entrance);
+    setControl("sneak", false);
+    setControl("forward", false);
+    setControl("jump", false);
+  }
+  return whole;
+}
+
+/**
  * Its way down made like its tunnel where it goes on from it: as wide (a
  * second lane beside the walkway's straight part, its outer wall built
  * before the wall between them comes out, so it's never open to the drop),
@@ -1107,7 +1202,7 @@ async function wayDown(tunnel: Stretch[], turnBack: () => string | null): Promis
  */
 async function finishWay(tunnel: Stretch[], turnBack: () => string | null): Promise<boolean> {
   const plan = endgame().netherWay!;
-  if (plan.wide && plan.signed) return true;
+  if (plan.wide && plan.signed && plan.hall?.done) return true;
   const keepWay = (p: Partial<WayPlan>): Promise<void> => noteEndgame({ netherWay: { ...endgame().netherWay!, ...p } });
   const stop = (): boolean => isCommandCancelled() || dimensionNow() !== "the_nether" || turnBack() !== null;
   const S = plan.start as P3;
@@ -1119,6 +1214,8 @@ async function finishWay(tunnel: Stretch[], turnBack: () => string | null): Prom
   const lanes = straight.map((c) => add(c, side));
   const walkable = [S, add(S, side), ...path, ...lanes];
   const onWay = (p: P3): boolean => walkable.some((w) => sameXZ(w, p));
+  // The hall at the shaft's foot first: no way down without a safe way off the ladder
+  if (!plan.hall?.done && !(await buildHall(tunnel, turnBack))) return false;
   if (!plan.wide) {
     const { breakBlockAtResult } = await import("../../actions/blockBreaking");
     for (let i = 0; i < straight.length; i++) {
@@ -1242,8 +1339,8 @@ export function tunnelDue(): boolean {
   const e = endgame();
   if (!e.netherPortal || !e.netherAxis || !e.fortress || (e.netherBaseVersion ?? 0) < BASE_VERSION || dimensionNow() !== "overworld") return false;
   const way = e.netherWay;
-  // (its sign alone is no trip: only with one to put up, or the wood for it)
-  return !(way ? way.open && way.wide && (way.signed || signWood() === null) : e.netherSleeve?.open);
+  // (its sign alone is no trip: only with one to put up, or the wood for it; the hall at its ladder's foot always is)
+  return !(way ? way.open && way.wide && way.hall?.done && (way.signed || signWood() === null) : e.netherSleeve?.open);
 }
 
 /** A trip of its own to dig on at its tunnel. */
