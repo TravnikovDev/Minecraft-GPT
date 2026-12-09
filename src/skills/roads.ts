@@ -946,6 +946,8 @@ async function stockPaths(seg: Segment, from: number, to: number, wood: string, 
     const owned = { ...liveWorld, sources: liveWorld.sources.filter((s) => s.name === "taking from my chests") };
     if (carried("lantern") < posts) await acquire("lantern", posts - carried("lantern"), owned);
   }
+  // (its iron may have come from a chest down its mine: up its stairs again, never a way of its own dug up through the rock to the road)
+  await (await import("./mine")).upFromTheMine();
   return hasShovel() || carried(SOIL) > 0;
 }
 
