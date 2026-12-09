@@ -183,14 +183,15 @@ const NOT_UP = "I can't get up out of the ground";
 
 /** Up out of its mine or a cave; still down there, it goes nowhere: no way is dug from there. */
 async function upOutOfTheGround(): Promise<ActionResult> {
-  const { minePlace, upFromTheMine } = await import("../skills/mine");
+  const { inEntranceHouse, minePlace, upFromTheMine } = await import("../skills/mine");
   await upFromTheMine();
   if (isCommandCancelled()) return fail("aborted", "stopped");
   const now = bot.entity.position;
   const still = minePlace(now);
   // (the top of its stairs is in its shelter, and a cell of its mine too)
   const area = await areaOf(now);
-  if (area === "shelter" || (area !== "mine" && (still === null || still.where === "out"))) return ok();
+  // (or in its entrance house, for a mine with its own: its top step is in there)
+  if (area === "shelter" || inEntranceHouse(now) || (area !== "mine" && (still === null || still.where === "out"))) return ok();
   stuckDownUntil = Date.now() + STUCK_DOWN_MS;
   console.log(`Couldn't get up out of the ground at ${now.floored()}; no trips from here for a while.`);
   return fail("unreachable", NOT_UP);
