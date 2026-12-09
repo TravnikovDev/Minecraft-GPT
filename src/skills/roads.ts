@@ -731,6 +731,9 @@ export async function paveGraded(x: number, z: number, h: number, block: string)
 // The cells of a stretch it couldn't pave, and why (logged once a stretch)
 let skipped: string[] = [];
 
+/** The cells paveGraded couldn't pave since the last call, and why (for what paves outside a road's stretch). */
+export const paveSkips = (): string[] => skipped.splice(0);
+
 /** paveGraded's work: null once the road's block is there, else why not. */
 async function paveGradedWhy(x: number, z: number, h: number, block: string): Promise<string | null> {
   // (its lamp posts' arms and lanterns over the road stay: the land's top is under them)

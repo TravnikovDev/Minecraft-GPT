@@ -8,6 +8,7 @@
 
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
+import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
 import { protectCells } from "../core/movements";
 import { report } from "../core/narrator";
@@ -65,6 +66,9 @@ export function protectSquare(): void {
   protectCells(cells, "square");
 }
 
+// How far off a cell it paves one
+const REACH = 3.5;
+
 // What its roads are paved with
 const PATHS = /^(dirt_path|coarse_dirt)$/;
 
@@ -101,7 +105,7 @@ async function pickSquare(): Promise<ActionResult> {
 async function makeSquare(s: Place): Promise<ActionResult> {
   const { fromMyChests } = await import("./tripGear");
   const { craftNow } = await import("../actions/craftPlanner");
-  const { paveGraded } = await import("./roads");
+  const { paveGraded, paveSkips } = await import("./roads");
   const { placeBlockResult } = await import("../actions/blockPlacing");
   if (carried("dirt") < DIRT) await fromMyChests("dirt", DIRT - carried("dirt"));
   if (carried("campfire") === 0) {
@@ -113,16 +117,21 @@ async function makeSquare(s: Place): Promise<ActionResult> {
     await craftNow("campfire", 1);
   }
   const m = middleOf(s);
-  // From its middle it reaches every cell (7 by 7: 4.3 blocks to a corner at most)
+  // Its middle first, then each cell from in reach of it
   const there = await goTo(new pf.goals.GoalNear(m.x, m.y + 1, m.z, 1));
   if (!there.ok) return there;
   let left = 0;
+  paveSkips();
   for (let dx = 0; dx < SQUARE_SIDE && !isCommandCancelled(); dx++)
     for (let dz = 0; dz < SQUARE_SIDE && !isCommandCancelled(); dz++) {
       const x = s.x + dx;
       const z = s.z + dz;
+      // (in reach of it first: from near its middle the far side wasn't, and stayed grass)
+      if (bot.entity.position.distanceTo(new Vec3(x + 0.5, s.y + 1, z + 0.5)) > REACH) await goTo(new pf.goals.GoalNear(x, s.y + 1, z, 2));
       if (!(await paveGraded(x, z, s.y, "dirt_path"))) left++;
     }
+  const skips = paveSkips();
+  if (skips.length > 0) console.log(`Square: ${skips.length} cells not paved: ${skips.slice(0, 8).join("; ")}.`);
   if (isCommandCancelled()) return fail("aborted", "stopped");
   // The campfire in its middle, on its paving (off that cell first)
   const fire = new Vec3(m.x, m.y + 1, m.z);
