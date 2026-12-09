@@ -5,7 +5,7 @@
 // as it waits, so the search began inside the block and found no way anywhere.
 
 import { createRequire } from "node:module";
-import { onLogin } from "./body";
+import type { Bot } from "mineflayer";
 
 const Move = createRequire(import.meta.url)("mineflayer-pathfinder/lib/move.js") as new (x: number, y: number, z: number, blocks: number, cost: number) => unknown;
 
@@ -22,14 +22,15 @@ export function onALowBlock(y: number, block: Under, onGround: boolean): boolean
 
 type Search = (movements: { countScaffoldingItems: () => number }, from: { x: number; y: number; z: number; floored: () => { x: number; y: number; z: number } }, goal: unknown, options?: Record<string, unknown>) => unknown;
 
-onLogin((bot) => {
+/** Has every search of this connection's pathfinder start so. Call it once the pathfinder is loaded (core/setup). */
+export function searchFromLowBlocks(bot: Bot): void {
   const pathfinder = (bot as unknown as { pathfinder?: { getPathFromTo?: Search } }).pathfinder;
   const search = pathfinder?.getPathFromTo;
-  if (!pathfinder || !search) return;
+  if (!pathfinder || !search) throw new Error("the pathfinder isn't loaded yet");
   pathfinder.getPathFromTo = (movements, from, goal, options = {}) => {
     const cell = from.floored();
     const under = bot.blockAt?.(cell as never) as Under;
     const start = !options["startMove"] && bot.entity && onALowBlock(from.y, under, bot.entity.onGround) ? { startMove: new Move(cell.x, cell.y + 1, cell.z, movements.countScaffoldingItems(), 0) } : {};
     return search.call(pathfinder, movements, from, goal, { ...options, ...start });
   };
-});
+}

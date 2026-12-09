@@ -15,6 +15,7 @@ import { avoidStep, isSafeMovements, walkingRules } from "./movements";
 import { forgetScaffold, isPlacingOnPurpose, recordScaffold, recordIfItWentIn } from "./scaffold";
 import { forbiddenAt, onForbiddenChange } from "./forbidden";
 import { pathing } from "./plugins";
+import { searchFromLowBlocks } from "./lowBlocks";
 
 // An area marked or cleared: plan the current route again with it
 onForbiddenChange(() => pathing.replan());
@@ -24,6 +25,7 @@ export function installPlugins(currentBot: Bot): void {
   currentBot.loadPlugin(pathfinder);
   currentBot.loadPlugin(pvp);
   currentBot.loadPlugin(tool);
+  searchFromLowBlocks(currentBot); // a walk from soul sand starts on top of it
 
   // One set of walking rules: natural terrain only, doors opened (core/movements).
   // mineflayer-pvp brings its own default rules (dig through anything) and
