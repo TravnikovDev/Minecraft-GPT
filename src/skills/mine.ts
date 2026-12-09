@@ -5624,8 +5624,10 @@ function untriedLooks(rec: MineRecord): { tried: Record<string, DirectionType[]>
     const level = [...Array(rec.level + 1).keys()].find((l) => hubStep(l) === Number(h));
     tried[h] = ways.filter((w) => {
       if (level === undefined) return true;
-      const first = flightCells(rec, level, w, hubStep(level) + 1)[0];
-      const dug = first !== undefined && own.has(first.toString());
+      // (dug when its steps under the floor are its own: its first ones lie
+      // in the floor's room, which is dug whatever way it took)
+      const under = roomAt(rec, level).y - JOINS_UNDER;
+      const dug = flightCells(rec, level, w, hubStep(level) + 1).some((c) => c.y <= under && own.has(c.toString()));
       if (!dug) count++;
       return dug;
     });

@@ -3,8 +3,9 @@
 // a trip in iron (and gold in the Nether), its diamond armour goes on a
 // stand; back home, the diamond comes off and the iron goes on one stand,
 // the gold on another. Only with a stand in one of its own houses (else its
-// chests as ever), and only what it put on a stand itself (`endgame.stands`)
-// is ever taken off one: the rest is someone's.
+// chests as ever). What it put on a stand is kept in `endgame.stands`; a
+// better piece than it wears on any stand in its own houses is taken too
+// (its record can be lost, and the armour stood there while it went without).
 
 import pf from "mineflayer-pathfinder";
 import type { Entity } from "prismarine-entity";
@@ -135,6 +136,16 @@ export async function takeFromStands(names: string[]): Promise<string[]> {
       await keep(all);
     }
   }
+  // What's still wanted, off any stand in its houses: its record of what it
+  // left on one can be lost, and the armour stood there while it went
+  // without and couldn't make more
+  for (const piece of names) {
+    if (got.includes(piece) || isCommandCancelled()) continue;
+    const stand = myStands().find((st) => onStand(st, slotOf(piece)!) === piece);
+    if (!stand || !(await goUpTo(stand))) continue;
+    const done = await dressStand(stand, slotOf(piece)!, null);
+    if (done.ok) got.push(piece);
+  }
   if (got.length > 0) console.log(`Armor stands: took my ${got.map((p) => p.replace(/_/g, " ")).join(", ")} off my armor stands.`);
   return got;
 }
@@ -145,9 +156,19 @@ const rankOf = (name: string | undefined): number => (name ? RANK.indexOf(materi
 // Where its armour is worn in its own slots
 const WORN: Record<ArmourSlot, number> = { head: 5, torso: 6, legs: 7, feet: 8 };
 
+/** The armour on the stands in its houses near by, as they show it (its own record of them can be lost, by a death or a stand moved). */
+function seenOnStands(): string[] {
+  const out: string[] = [];
+  for (const stand of myStands()) for (const [, slot] of SLOTS) {
+    const piece = onStand(stand, slot);
+    if (piece) out.push(piece);
+  }
+  return out;
+}
+
 /** What it put on its stands that's better than what it wears in that slot (back from a trip, it wears worse). */
 export function betterOnStands(): string[] {
-  return [...new Set(kept().flatMap((s) => s.pieces))].filter((piece) => {
+  return [...new Set([...kept().flatMap((s) => s.pieces), ...seenOnStands()])].filter((piece) => {
     const slot = slotOf(piece);
     return slot !== null && rankOf(piece) > rankOf(bot.inventory.slots[WORN[slot]]?.name);
   });
