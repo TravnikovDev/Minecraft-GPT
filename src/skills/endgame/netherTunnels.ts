@@ -309,7 +309,8 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     // walk failing, its record ran on past where it could go)
     const into = await goTo(new pf.goals.GoalBlock(col.at.x, col.at.y, col.at.z));
     if (!into.ok) {
-      console.log(`Nether tunnel: no way into column ${k} at ${col.at.x}, ${col.at.y}, ${col.at.z} (${describeFailure(into)}); it ends here for now.`);
+      const me = bot.entity.position;
+      console.log(`Nether tunnel: no way into column ${k} at ${col.at.x}, ${col.at.y}, ${col.at.z} (${describeFailure(into)}), from ${me.x.toFixed(2)}, ${me.y.toFixed(3)}, ${me.z.toFixed(2)}, ${bot.entity.onGround ? "on the ground" : "in the air"}; it ends here for now.`);
       await closeFront(dig, place);
       return null;
     }
