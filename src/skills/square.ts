@@ -128,14 +128,19 @@ const REACH = 3.5;
 const PATHS = /^(dirt_path|coarse_dirt)$/;
 
 /** The chore: its square picked and made, what's drawn for it put in, or its bell put up. */
-export async function buildSquare(): Promise<ActionResult> {
+export async function buildSquare(): Promise<ActionResult<unknown>> {
   if (squareDue()) {
     const picked = await pickSquare();
     if (!picked.ok) return picked;
   }
   const s = theSquare();
   if (!s) return fail("not_found", "no square");
-  if (s.details?.["built"] !== true) return makeSquare(s);
+  // (what it says it did: its square made, what's drawn for it in, its bell up; what's left alone can't tell, as the next step is left after each)
+  const did = (made: ActionResult<unknown>, now: boolean): ActionResult<unknown> => (made.ok && now ? ok({ did: 1 }) : made);
+  if (s.details?.["built"] !== true) {
+    const made = await makeSquare(s);
+    return did(made, theSquare()?.details?.["built"] === true);
+  }
   if (decorOf(s) === undefined && s.details?.["decorDone"] !== true) {
     if (s.details?.["decorAsked"] !== gameDay() && decorMayBeAsked()) void askForDecor(s);
     return ok();
@@ -143,8 +148,9 @@ export async function buildSquare(): Promise<ActionResult> {
   if (s.details?.["decorDone"] !== true) {
     const put = await putDecor(s);
     if (!put.ok) return put;
+    if (s.details?.["bell"] === true || !bellOwned()) return did(put, theSquare()?.details?.["decorDone"] === true);
   }
-  if (s.details?.["bell"] !== true && bellOwned()) return putUpBell(theSquare() ?? s);
+  if (s.details?.["bell"] !== true && bellOwned()) return did(await putUpBell(theSquare() ?? s), true);
   return ok();
 }
 
