@@ -128,8 +128,8 @@ const PENNED_MS = 5_000;
 
 /**
  * Its walks keep out of caves from now on (`on` false: no longer), but for
- * what `but` lets in. In one already, it may go any way: that's how it gets
- * out. So it may, for THROUGH blocks round it, where keeping out leaves it
+ * what `but` lets in. In one already (not in what `but` lets in: its shelter
+ * is under rock too), it may go any way: that's how it gets out. So it may, for THROUGH blocks round it, where keeping out leaves it
  * nowhere to go: out of a cave's dark it comes to where it's just light
  * enough, under an overhang, and couldn't turn back. (Solid blocks have no
  * light of their own: what walks dig is for the rules above.)
@@ -145,7 +145,10 @@ export function keepOutside(name: string, on: boolean, but: (p: P) => boolean = 
     return pen.shut;
   };
   const may = (b: { position: P; skyLight?: number; boundingBox?: string }): boolean =>
-    b.boundingBox === "block" || !kept(b.position, b.skyLight) || inACaveNow() || Boolean(inside?.pit) || (near(b.position, bot.entity.position.floored(), THROUGH) && penned());
+    b.boundingBox === "block" || !kept(b.position, b.skyLight) || inACaveOfItsOwn() || Boolean(inside?.pit) || (near(b.position, bot.entity.position.floored(), THROUGH) && penned());
+  // (in the dark of a cave, never of what `but` lets in: from its shelter,
+  // under rock, a way to its mine's entrance went by the caves)
+  const inACaveOfItsOwn = (): boolean => inACaveNow() && !but(bot.entity.position.offset(0, 0.5, 0).floored());
   setStepRule(name, on && /overworld$/.test(String(bot.game?.dimension ?? "")) ? may : null);
 }
 

@@ -514,7 +514,10 @@ async function darkKeptOut(goal: Goal, walk: () => Promise<ActionResult>): Promi
   const at = goal as unknown as { x?: number; y?: number; z?: number };
   const me = bot.entity?.position;
   const overworld = /overworld$/.test(String(bot.game?.dimension ?? ""));
-  if (!me || !overworld || typeof bot.blockAt !== "function" || underRock(me.offset(0, 0.5, 0))) return walk();
+  // (under rock in its own shelter or tunnels it sets out all the same: from
+  // its shelter a way up to its mine's entrance went by the caves)
+  const feet = me?.offset(0, 0.5, 0);
+  if (!me || !feet || !overworld || typeof bot.blockAt !== "function" || (underRock(feet) && !inOwnPassage(feet.floored()) && !inMinePassage(feet.floored()))) return walk();
   if (at.x !== undefined && at.y !== undefined && at.z !== undefined && inACave(new Vec3(at.x, at.y, at.z))) return walk();
   keepOutside("walk", true, (p) => inOwnPassage(p) || inMinePassage(p));
   try {
