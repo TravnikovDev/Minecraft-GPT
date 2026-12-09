@@ -37,6 +37,8 @@ export type Brief = {
   /** Every full block a house can be built of in this game, in words. */
   blocks: string;
   history: string[];
+  /** The villagers' workstations none of its buildings has yet, in words (see stationsText); "" for none. */
+  stations?: string;
   /** Houses it has built. */
   before: string[];
   /** The kind of building it is (building/kinds). */
@@ -69,7 +71,7 @@ const HOW_PUT_IN = `- A bed is drawn only at its foot; its head is the next cell
 - What you put outside stands on the ground: in layer 1 or higher. Layer 0 is the ground itself, and only a path or a floor is laid in it; a block, a trapdoor or a pot drawn there ends up sunk in a hole. Plants outside go in layer 1, on the ground where the building's layer 0 is '.', or on a block you put there. Flowers and bamboo grow on dirt or grass, bamboo on sand as well. A cactus stands on sand, so only where the ground is sand already, with nothing beside it.`;
 
 const FURNITURE_IDS = "chest, barrel, furnace, smoker, blast_furnace, crafting_table, smithing_table, cartography_table, fletching_table, stonecutter, loom, lectern, anvil, brewing_stand, enchanting_table, bookshelf, hay_block, cauldron, composter, beds (white_bed..., homes only), armor_stand, painting, lantern, torch, wall_torch, carpets, wool, flower_pot and potted_<plant>, any small flower, bamboo, cactus, leaves (<tree>_leaves), dirt, ladder, trapdoors (also open ones)";
-const FURNITURE_MADE = "8 planks make a chest; 6 planks and 2 wooden slabs a barrel; 4 planks a crafting table; 8 cobblestone a furnace; 4 planks and 2 iron_ingot a smithing_table; 7 iron_ingot a cauldron; 7 wooden slabs a composter; 8 sticks and 1 wool a painting; 6 sticks and 1 smooth_stone_slab an armor_stand; 1 torch and 8 iron nuggets (an ingot is 9) a lantern; 1 coal and 1 stick 4 torches; 3 bricks a pot; 2 wool 3 carpets.";
+const FURNITURE_MADE = "8 planks make a chest; 6 planks and 2 wooden slabs a barrel; 4 planks a crafting table; 8 cobblestone a furnace; 4 planks and 2 iron_ingot a smithing_table; 7 iron_ingot a cauldron; 7 wooden slabs a composter; 5 iron_ingot, a furnace and 3 smooth_stone a blast_furnace; 1 iron_ingot and 3 stone a stonecutter; 2 sticks, 1 stone_slab and 2 planks a grindstone; 2 string and 2 planks a loom; 2 paper and 4 planks a cartography_table; 2 flint and 4 planks a fletching_table; 4 wooden slabs and 1 bookshelf a lectern; 1 blaze_rod and 3 cobblestone a brewing_stand; 3 iron blocks and 4 iron_ingot an anvil; 8 sticks and 1 wool a painting; 6 sticks and 1 smooth_stone_slab an armor_stand; 1 torch and 8 iron nuggets (an ingot is 9) a lantern; 1 coal and 1 stick 4 torches; 3 bricks a pot; 2 wool 3 carpets.";
 
 const PLOT = `ITS PLOT has two parts. Its walls stand inside the inner box the request gives as its own size. The ring of ${RING} cells round that box, on every side, is only for what sticks out and what stands at its foot: eaves, ledges, an awning, steps, a porch's posts, a balcony, a hedge, planters. No room and no wall goes in the ring. The drawing is as big as the whole plot, ring included.`;
 
@@ -274,6 +276,7 @@ export function briefText(b: Brief): string {
     roofsText(b.supplies.stock, Math.max(MIN_SIDE, Math.min(b.kind?.side[1] ?? b.size.side, b.size.side - 2 * RING))),
     `Full blocks that can be built with, where there's what they're made of: ${b.blocks}.`,
     b.kind && drawnInOne(b.kind) ? woolText(b.kind) : "",
+    b.kind && drawnInOne(b.kind) ? (b.stations ?? "") : "",
     b.before.length > 0 ? `It has built before: ${b.before.join("; ")}. This one looks like none of them.` : "",
     b.history.length > 0 ? `What the bot has been doing lately:\n${b.history.join("\n")}` : "",
     limitsText(b.supplies.stock, true),
@@ -315,7 +318,38 @@ const woolText = (kind: Kind | undefined): string =>
     : `The bed's wool is seen to apart from these lists: always draw the bed. Paintings and carpets only as far as the wool in the lists goes, none without any. Wool of any colour does for paintings; carpets are of a colour there is. "wool" in the lists is any colour.`;
 
 /** What the one who furnishes it is told; `supplies`: what's left after the building. */
-export type FurnishingBrief = Pick<Brief, "version" | "biomes" | "supplies" | "farStock" | "blocks" | "history"> & { kind?: Kind };
+export type FurnishingBrief = Pick<Brief, "version" | "biomes" | "supplies" | "farStock" | "blocks" | "history" | "stations"> & { kind?: Kind };
+
+// The villagers' workstations, what each is for the bot, and the trade it
+// gives a villager who takes it (a bell can't be made: it isn't one)
+const STATIONS: Array<{ id: string; does: string; trade: string; takes?: (n: (item: string) => number) => boolean }> = [
+  { id: "blast_furnace", does: "smelts ore twice as fast", trade: "armorer" },
+  { id: "brewing_stand", does: "potions", trade: "cleric", takes: (n) => n("blaze_rod") + n("blaze_powder") > 0 },
+  { id: "anvil", does: "mends and joins enchanted gear", trade: "none", takes: (n) => n("iron_ingot") + 9 * n("iron_block") >= 40 },
+  { id: "smithing_table", does: "netherite gear, armour trims", trade: "toolsmith" },
+  { id: "grindstone", does: "mends plain tools", trade: "weaponsmith" },
+  { id: "stonecutter", does: "cuts stone into stairs, slabs and bricks", trade: "mason" },
+  { id: "lectern", does: "holds a book", trade: "librarian" },
+  { id: "loom", does: "banners", trade: "shepherd" },
+  { id: "cartography_table", does: "maps", trade: "cartographer" },
+  { id: "fletching_table", does: "", trade: "fletcher" },
+  { id: "cauldron", does: "holds water", trade: "leatherworker" },
+  { id: "composter", does: "turns seeds into bone meal", trade: "farmer" },
+  { id: "smoker", does: "cooks food fast", trade: "butcher" },
+  { id: "barrel", does: "storage", trade: "fisherman" },
+];
+
+/**
+ * The villagers' workstations none of its buildings has yet, that it can
+ * make from its stock, as a line for a request ("" with none). Pure.
+ */
+export function stationsText(have: Set<string>, stock: Map<string, number>): string {
+  const n = (item: string): number => stock.get(item) ?? 0;
+  const missing = STATIONS.filter((s) => !have.has(s.id) && (s.takes?.(n) ?? true));
+  if (missing.length === 0) return "";
+  const one = (s: (typeof STATIONS)[number]): string => `${s.id} (${[s.does, s.trade !== "none" ? `a villager's ${s.trade} trade` : ""].filter(Boolean).join("; ")})`;
+  return `WORKSTATIONS: its settlement has none yet of these: ${missing.map(one).join(", ")}. Put one or two of them in where they suit this building's use, a different one in each building over time: what the bot works with, and where villagers come to live, each takes a workstation as its trade.`;
+}
 
 const LIVED_IN =
   "It's lived in already. Its bed, crafting table, furnace, chests, barrels, table and seats are in its matrix and stay where they are: count them in, keep them easy to get to, and don't draw another bed or crafting table. Furnish the rest of every room round them, with much more storage. Its old lanterns, which stood on the floor, are being taken down: they aren't in its matrix, so light all of it anew, its roof too.";
@@ -335,6 +369,7 @@ export function furnishingText(b: FurnishingBrief, d: Design, livedIn = false): 
     ...suppliesText(b),
     `Full blocks that can be used, where there's what they're made of: ${b.blocks}.`,
     woolText(b.kind),
+    b.stations ?? "",
     b.history.length > 0 ? `What the bot has been doing lately (its home can show it):\n${b.history.join("\n")}` : "",
     limitsText(b.supplies.stock),
   ]);

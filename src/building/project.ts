@@ -32,7 +32,7 @@ import { gameDay, note, renderDay, rawDays, summaries } from "../planner/diary";
 import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
-import { askForFurnishing, askForHouse, mayDesign, type Brief, type FurnishingBrief } from "./architect";
+import { askForFurnishing, askForHouse, mayDesign, stationsText, type Brief, type FurnishingBrief } from "./architect";
 import { hasBeds, inOne, kindById, kindOfOld, KINDS_OFFERED, nextKind, nextKinds, plotFor, whyNow, withoutBeds, type Kind, type Needs } from "./kinds";
 import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, stripLeft, takeOut, toLevel, toMend, unhemmed, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, takenApart, turnDesign, turnsToward, type Design, type Furnishing, type House } from "./design";
@@ -423,7 +423,16 @@ async function aboutPlace(site: Site): Promise<{ brief: FurnishingBrief; wood: s
   const { supplies, far, wood } = suppliesNow(new Map([...land.found].filter(([item]) => usable(item))));
   const today = rawDays().find((d) => d.day === gameDay());
   const history = [...summaries().slice(-5).map((s) => `Day ${s.day}: ${s.text}`), ...(today ? [`Today: ${renderDay(today)}`] : [])];
-  return { brief: { version: bot.version, biomes: biomesRound(site), supplies, farStock: far, blocks: fullBlocks(Object.keys(bot.registry.blocksByName)).join(", "), history }, wood };
+  const stations = stationsText(blocksBuilt(), supplies.stock);
+  return { brief: { version: bot.version, biomes: biomesRound(site), supplies, farStock: far, blocks: fullBlocks(Object.keys(bot.registry.blocksByName)).join(", "), history, stations }, wood };
+}
+
+/** Every kind of block in its buildings' plans, the one it's building too. */
+function blocksBuilt(): Set<string> {
+  const plans = [...getPlaces("house").flatMap((h) => [h.details?.["design"], h.details?.["furnishing"]]), getMemory().building?.design, getMemory().building?.furnishing];
+  const out = new Set<string>();
+  for (const plan of plans) for (const k of ((plan as { key?: Array<{ block?: string }> } | undefined)?.key ?? [])) if (k.block) out.add(k.block);
+  return out;
 }
 
 // The place it has picked for its next house, kept until that's begun
