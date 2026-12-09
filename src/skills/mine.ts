@@ -3965,8 +3965,15 @@ const CHEST_ON_THE_WAY = 16;
 let stocking = false;
 
 /** True when it's up by the top of its mine's stairs, not down in it. */
-const upTop = (rec: MineRecord | null): boolean =>
-  rec !== null && (bot.entity.position.y > rec.start.y - 3 || minePlace(bot.entity.position)?.where === "out");
+const upTop = (rec: MineRecord | null): boolean => {
+  if (rec === null) return false;
+  const p = bot.entity.position;
+  // (a mine with its own entrance: anywhere off it is up top, its shelter
+  // too, which lies lower than its entrance's ground; from there it took the
+  // caves under the hill for a way in)
+  if (ownEntrance(rec)) return minePlace(p)?.where !== "in" && (pathBy(rec, p.floored())?.off ?? Infinity) > JUST_OFF;
+  return p.y > rec.start.y - 3 || minePlace(p)?.where === "out";
+};
 
 /**
  * Enough to build with for `holes` blocks (TRIP_BLOCKS at most: the rest is
