@@ -14,7 +14,7 @@ import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import type { Block } from "prismarine-block";
 import { bot } from "../core/body";
-import { byOwnPassage, diggingOnly, inOwnPassage, isNatural, protectCells, setNoDig, setOwnPassages, setStepRule, whileGathering } from "../core/movements";
+import { byOwnPassage, diggingOnly, inOwnPassage, isNatural, isProtected, protectCells, setNoDig, setOwnPassages, setStepRule, whileGathering } from "../core/movements";
 import { isAnyReflexActive } from "../core/reflexes";
 import { holdingOn } from "../core/arbiter";
 import { goTo, withinReach } from "../core/primitives";
@@ -392,7 +392,53 @@ export async function intoMineTop(rec: MineRecord, notByMine = false): Promise<A
   if (bot.entity && bot.entity.position.distanceTo(new Vec3(top.x, top.y, top.z)) <= 2) return ok();
   const { travelToResult } = await import("../actions/movement");
   const far = bot.entity ? bot.entity.position.distanceTo(new Vec3(top.x, top.y, top.z)) : Infinity;
-  return far > 24 ? travelToResult(() => ({ x: top.x, y: top.y, z: top.z }), { range: 1 }) : goTo(new pf.goals.GoalNear(top.x, top.y, top.z, 1));
+  // (to the way onto its stairs: the top step itself may be shut off from the house)
+  const mouth = entranceMouth(rec)[0]!;
+  const went = far > 24 ? await travelToResult(() => ({ x: mouth.x, y: mouth.y, z: mouth.z }), { range: 1 }) : await goTo(new pf.goals.GoalNear(mouth.x, mouth.y, mouth.z, 1));
+  if (went.ok) await openMouth(rec);
+  return went;
+}
+
+/**
+ * The way onto the top of its stairs in its entrance house (a mine with its
+ * own entrance): the cells in front of its top step, feet and head. Pure.
+ */
+export function entranceMouth(rec: Pick<MineRecord, "start" | "direction" | "turns">): Vec3[] {
+  const front = stepAt(rec.start, rec.direction, 0, rec.turns).minus(STEP[rec.direction]);
+  return [front, front.offset(0, 1, 0)];
+}
+
+// How high over its floor its entrance house is counted
+const HOUSE_HIGH = 8;
+
+/** True inside its entrance house (by its place's walls, its floor up), for a mine with its own entrance; never for one by its shelter. */
+export function inEntranceHouse(p: Pos, rec: Pick<MineRecord, "start"> | null = mineStart()): boolean {
+  if (!rec || !ownEntrance(rec)) return false;
+  const s = rec.start;
+  return getPlaces("house").some((h) => {
+    const w = Number(h.details?.["width"] ?? 0);
+    const d = Number(h.details?.["depth"] ?? 0);
+    const holds = (q: Pos): boolean => q.x >= h.x && q.x < h.x + w && q.z >= h.z && q.z < h.z + d && q.y >= h.y && q.y <= h.y + HOUSE_HIGH;
+    return holds(s) && holds(p);
+  });
+}
+
+/**
+ * The way onto its stairs in its entrance house opened, if something it put
+ * there itself (cobblestone, dirt: never a piece of the house) shuts it: a
+ * check for openings once walled the top of its stairs off from the house.
+ * From in reach of it.
+ */
+export async function openMouth(rec: MineRecord): Promise<void> {
+  if (!ownEntrance(rec) || !bot.entity) return;
+  const { breakBlock } = await import("../core/primitives");
+  for (const c of [...entranceMouth(rec)].reverse()) {
+    const b = bot.blockAt(c);
+    if (!b || b.boundingBox !== "block" || !/^(cobblestone|cobbled_deepslate|dirt)$/.test(b.name) || isProtected(c)) continue;
+    if (bot.entity.position.distanceTo(c.offset(0.5, 0.5, 0.5)) > 4.5) continue;
+    const broke = await breakBlock(c, { allowWithoutHarvest: true });
+    console.log(`Mine: the way onto my stairs at ${c} ${broke.ok ? "opened" : `still shut (${broke.detail})`}.`);
+  }
 }
 
 /** A step's height kept under the surface (`surfaceY`: the surface's feet level), never under 2. Pure. */
@@ -1194,7 +1240,10 @@ export async function climbMineStairs(): Promise<boolean> {
       unsticks++;
       continue;
     }
-    if (j === 0) return true;
+    if (j === 0) {
+      await openMouth(rec);
+      return true;
+    }
     j = Math.max(0, j - 8);
   }
 }
@@ -1976,7 +2025,8 @@ export async function sealMineFromOutside(): Promise<void> {
   // A canyon or a hole to the sky is close by: a cave that reaches the
   // surface only far off is a cave, left open (owner: caverns stay open; the
   // wide search had it walking about caves and getting stuck sealing them)
-  const holes = waysInFromOutside(open, near, inOwnPassage, unknown).slice(0, SEALS_PER_RUN);
+  // (its entrance house, for a mine with its own: its stairs start in there)
+  const holes = waysInFromOutside(open, near, (p) => inOwnPassage(p) || inEntranceHouse(p, rec), unknown).slice(0, SEALS_PER_RUN);
   if (holes.length === 0) return;
   // Said once as running commentary (the newest replaces it), never a report
   // to the owner after every stretch (owner: chat full of these)

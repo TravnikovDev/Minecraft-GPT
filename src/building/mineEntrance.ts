@@ -73,6 +73,8 @@ export function stairCellsIn(d: Pick<Design, "width" | "depth">, dir: DirectionT
   const top = stairsTop(d);
   const o = OFFSET[dir];
   const out: P3[] = [];
+  // (the way onto its top step too, feet and head)
+  for (const y of [top.y, top.y + 1]) out.push({ x: top.x - o.x, y, z: top.z - o.z });
   for (let k = 0; k <= 3; k++) {
     const feet = top.y - k;
     for (let y = Math.max(0, feet); y <= feet + 2; y++) out.push({ x: top.x + o.x * k, y, z: top.z + o.z * k });
