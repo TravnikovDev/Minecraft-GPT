@@ -126,6 +126,8 @@ async function makeSquare(s: Place): Promise<ActionResult> {
     for (let dz = 0; dz < SQUARE_SIDE && !isCommandCancelled(); dz++) {
       const x = s.x + dx;
       const z = s.z + dz;
+      // (the campfire's own cell: a path turns to dirt under it anyway)
+      if (x === m.x && z === m.z && knownBlock(new Vec3(x, s.y + 1, z))?.name === "campfire") continue;
       // (in reach of it first: from near its middle the far side wasn't, and stayed grass)
       if (bot.entity.position.distanceTo(new Vec3(x + 0.5, s.y + 1, z + 0.5)) > REACH) await goTo(new pf.goals.GoalNear(x, s.y + 1, z, 2));
       if (!(await paveGraded(x, z, s.y, "dirt_path"))) left++;
