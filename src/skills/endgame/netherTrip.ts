@@ -21,11 +21,11 @@ import { netherPassageCells, spawnerWayLeft, upFromTheFortress, WINDOW } from ".
 import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
-import { storeItems, storedNear } from "../../actions/storage";
+import { storeItems, storedNear, storedThere, takeItems } from "../../actions/storage";
 import { wornArmor } from "../../actions/armor";
 import { CLIMB, filling, fromMyChests, IRON, keepSome, leaveTheRest, myChestsHere, saturation, takeGearBack, wearIron } from "../tripGear";
 import { count, dimensionNow, endgame, goToDimension, portalHeldBack } from "./state";
-import { BASE_VERSION } from "./portalSite";
+import { BASE_VERSION, netherBase } from "./portalSite";
 
 /** How far from its portal its walks in the Nether go. */
 export const NETHER_LEASH = 160;
@@ -47,6 +47,9 @@ const BASE_BLOCKS = 256 + RESERVE;
 const SPAWNER_WAY_BLOCKS = 10 * 64;
 // Its spot by the blaze spawner walled in, and what a fight there breaks
 const POST_BLOCKS = 64;
+// With its base's chests there holding what a trip takes, it takes them out of
+// those: only these come with it from home, and none are left there
+const CARRIED_THERE = 64;
 // Torches: its base's two, and one every 12 blocks of its tunnels
 const TORCHES = 16;
 // (blazes are few by a lit spawner: a craft makes 4, so 32)
@@ -297,6 +300,35 @@ async function backThroughThePortal(): Promise<ActionResult> {
   return goToDimension("overworld");
 }
 
+/** The blocks a trip takes to build with (its base finished or not: `forBase`). */
+const tripBlocks = (trip: TripFor, forBase: boolean): number =>
+  // (its base and its tunnels take a lot of them; a trip for blazes with its
+  // base finished only what it leaves there and what's left of its covered
+  // way to their spawner: with all of it its bag was full before it set off)
+  trip.blazes && !forBase ? RESERVE + POST_BLOCKS + spawnerWayLeft(SPAWNER_WAY_BLOCKS) : BASE_BLOCKS + (trip.blazes ? spawnerWayLeft(SPAWNER_WAY_BLOCKS) : 0);
+
+/** The cells of its base's chests there. */
+function baseChestSpots(): { x: number; y: number; z: number }[] {
+  const e = endgame();
+  return e.netherPortal && e.netherAxis ? netherBase(e.netherPortal, e.netherAxis).chests.flat() : [];
+}
+
+/** True when its base is finished and its chests there hold a trip's blocks (as it last saw them). */
+const stockedThere = (trip: TripFor): boolean => (endgame().netherBaseVersion ?? 0) >= BASE_VERSION && storedThere(baseChestSpots(), "the_nether", CLIMB) >= tripBlocks(trip, false);
+
+/** The blocks its trip takes, out of its base's chests there. */
+async function blocksFromTheBase(wanted: number): Promise<void> {
+  const before = count(...CLIMB);
+  for (const spot of baseChestSpots()) {
+    for (const name of CLIMB) {
+      if (isCommandCancelled() || dimensionNow() !== "the_nether" || count(...CLIMB) >= wanted) break;
+      const chest = bot.blockAt(new Vec3(spot.x, spot.y, spot.z));
+      if (chest?.name === "chest" && storedThere([spot], "the_nether", [name]) > 0) await takeItems([{ name, count: wanted - count(...CLIMB) }], false, chest);
+    }
+  }
+  console.log(`Nether: took ${count(...CLIMB) - before} blocks out of my chests here (${count(...CLIMB)} on me).`);
+}
+
 /**
  * Two stacks of strong blocks left in its base's chests there each trip:
  * what it keeps its base and tunnels up with (they fill, and another
@@ -466,10 +498,8 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   if (count("chest") < CHESTS) await fromMyChests("chest", CHESTS - count("chest"));
   if (count("chest") < CHESTS) await acquire("chest", CHESTS, liveWorld);
   const forBase = (endgame().netherBaseVersion ?? 0) < BASE_VERSION;
-  // (its base and its tunnels take a lot of them; a trip for blazes with its
-  // base finished only what it leaves there and what's left of its covered
-  // way to their spawner: with all of it its bag was full before it set off)
-  const blocks = trip.blazes && !forBase ? RESERVE + POST_BLOCKS + spawnerWayLeft(SPAWNER_WAY_BLOCKS) : BASE_BLOCKS + (trip.blazes ? spawnerWayLeft(SPAWNER_WAY_BLOCKS) : 0);
+  // (no stone hauled there while its chests there have plenty)
+  const blocks = stockedThere(trip) ? CARRIED_THERE : tripBlocks(trip, forBase);
   if (count(...CLIMB) < blocks) await fromMyChests("cobblestone", blocks - count(...CLIMB));
   if (count(...CLIMB) < blocks) await fromMyChests("cobbled_deepslate", blocks - count(...CLIMB));
   if (forBase) {
@@ -618,7 +648,8 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
   try {
     const safe = await (await import("./portalSite")).secureNetherSide();
     if (!safe.ok) console.log(`Nether: my base round my portal isn't finished (${describeFailure(safe)}).`);
-    await leaveReserve();
+    if (stockedThere(trip)) await blocksFromTheBase(tripBlocks(trip, false));
+    else await leaveReserve();
     since = Date.now(); // (its time out there starts once its base stands)
     keepSafeInTheNether(true);
     // No further out while a way into its base is open: its doors come first

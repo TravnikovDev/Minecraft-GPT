@@ -894,6 +894,13 @@ export function ownChestsWith(holding: (contents: Record<string, number>) => boo
   return loadChests().filter((c) => ownChest(c) && c.dimension === dimension() && c.contents !== null && holding(c.contents));
 }
 
+/** How many of `names` it last saw in the chests at `spots` of `where`, wherever it is now. */
+export function storedThere(spots: { x: number; y: number; z: number }[], where: string, names: string[]): number {
+  return loadChests()
+    .filter((c) => c.dimension === where && spots.some((s) => s.x === c.x && s.y === c.y && s.z === c.z))
+    .reduce((n, c) => n + names.reduce((m, name) => m + (c.contents?.[name] ?? 0), 0), 0);
+}
+
 /** Where an item is stored, from what it saw in its chests: "12 diamonds in the chest at x, y, z (checked 2 h ago)", with the dimension when it's another one. */
 export function whereStored(itemName: string): string[] {
   const matches = itemMatcher(itemName);
