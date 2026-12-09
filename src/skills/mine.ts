@@ -4402,9 +4402,10 @@ export async function downIntoTheMine(target: Pos, under?: boolean): Promise<boo
   console.log(`Down to my mine by its stairs: to step ${i}.`);
   const home = await intoMineTop(rec);
   if (!home.ok || isCommandCancelled()) return false;
-  const step = standAt(stepAt(rec.start, rec.direction, i, rec.turns));
-  // Down its stairs: digging made too dear to choose (only with no other way)
-  await pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalNear(step.x, step.y, step.z, 1)));
+  // Down its stairs a few steps at a time, kept to its passages: one walk
+  // all the way down took a cave beside them for a shortcut, out of its mine
+  // and into the cave's mobs
+  await alongStairs(rec, 0, i);
   return !isCommandCancelled();
 }
 
