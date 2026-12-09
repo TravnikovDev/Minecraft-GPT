@@ -66,7 +66,8 @@ export function threatNear(centre: Vec3, exclude: Entity | null = null): Entity 
   let best: Entity | null = null;
   let bestD = Infinity;
   for (const e of Object.values(bot.entities)) {
-    if (e === bot.entity || e === exclude || e.type === "player") continue;
+    // (never an iron golem: it kills the bot in two hits, and only hits whoever hurt it or a villager)
+    if (e === bot.entity || e === exclude || e.type === "player" || e.name === "iron_golem") continue;
     if ((ignored.get(e.id) ?? 0) > now) continue;
     const hitOwner = hitTheOwner(e);
     if ((!hitOwner && !mayFight(e.name, (n) => catalog().isHostile(n), night)) || isCaptain(e)) continue;

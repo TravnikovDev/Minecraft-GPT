@@ -182,6 +182,9 @@ export function getPriorityTargets(range = 16, { patrols = false } = {}): Entity
       // creepers are handled by the creeper reflex: rushing them in melee with
       // pvp is exactly how the bot got blown up
       entity.name !== "creeper" &&
+      // Never an iron golem, even one that hit it (it hits whoever hurt it or a
+      // villager, the owner too, and kills the bot in two hits): it gets away
+      entity.name !== "iron_golem" &&
       !isGuardian(entity) &&
       entity.position.distanceTo(bot.entity.position) <= range &&
       isHostile(entity) &&

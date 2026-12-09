@@ -49,6 +49,10 @@ export function hitTheOwner(e: Entity): boolean {
   return (hitOwner.get(e.id) ?? 0) > Date.now();
 }
 
+// What it never takes on for the owner: an iron golem (it only hits someone
+// who hurt it or a villager, and kills the bot in two hits), and bosses
+const TOO_STRONG = /^(iron_golem|warden|wither|ender_dragon|elder_guardian|ravager)$/;
+
 /** The mobs that hit the owner lately and are still about, within `range` of the bot, nearest first. */
 export function ownerAttackers(range: number): Entity[] {
   const now = Date.now();
@@ -61,7 +65,7 @@ export function ownerAttackers(range: number): Entity[] {
       continue;
     }
     const e = bot.entities[id];
-    if (!e || !e.isValid || e.position.distanceTo(me) > range) continue;
+    if (!e || !e.isValid || e.position.distanceTo(me) > range || TOO_STRONG.test(e.name ?? "")) continue;
     out.push(e);
   }
   return out.sort((a, b) => a.position.distanceTo(me) - b.position.distanceTo(me));
