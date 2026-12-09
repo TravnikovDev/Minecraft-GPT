@@ -98,7 +98,7 @@ const houses = (): Laid[] => [
 ];
 
 /** The live ground round its home, each column looked at once. */
-export function liveGround(home: P3): GroundAt {
+export function liveGround(home: P3, alsoGround?: RegExp): GroundAt {
   const fields = myFarms();
   const built = houses();
   const seen = new Map<string, number | null>();
@@ -122,7 +122,7 @@ export function liveGround(home: P3): GroundAt {
       // (bamboo, cactus and the like are cleared away, and trees felled)
       if (/_leaves$|_log$/.test(b.name) || GROWTH.test(b.name)) continue;
       // Solid right where it starts looking: inside a mountain, whose ground is higher up
-      if (y === home.y + UP || !isNatural(b.name)) return null;
+      if (y === home.y + UP || (!isNatural(b.name) && !alsoGround?.test(b.name))) return null;
       for (let d = -2; d <= SOLID_UNDER; d++) {
         if (kept(x, y - d, z)) return null;
         if (d > 0 && knownBlock(new Vec3(x, y - d, z))?.boundingBox !== "block") return null;

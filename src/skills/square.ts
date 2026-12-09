@@ -65,6 +65,9 @@ export function protectSquare(): void {
   protectCells(cells, "square");
 }
 
+// What its roads are paved with
+const PATHS = /^(dirt_path|coarse_dirt)$/;
+
 /** The chore: its square picked and made, or its bell put up. */
 export async function buildSquare(): Promise<ActionResult> {
   if (squareDue()) {
@@ -83,8 +86,12 @@ async function pickSquare(): Promise<ActionResult> {
   const { bestSite, homeCentre, liveGround } = await import("../building/site");
   const centre = await homeCentre();
   if (!centre) return fail("not_found", "I can't see my shelter from here");
-  const site = bestSite(SQUARE_SIDE, SQUARE_SIDE, centre, RANGE, liveGround(centre), NEAR_FIRST);
-  if (!site) return fail("not_found", "no level ground for a square near my shelter");
+  // (its own paths count as ground here: the square is paved as one, where its roads meet)
+  // (the ring of a block round a house's plot isn't wanted: the square is
+  // its inner part and that ring together, all of it level)
+  const inner = bestSite(SQUARE_SIDE - 2, SQUARE_SIDE - 2, centre, RANGE, liveGround(centre, PATHS), NEAR_FIRST);
+  if (!inner) return fail("not_found", "no level ground for a square near my shelter");
+  const site = { x: inner.x - 1, y: inner.y, z: inner.z - 1 };
   await addPlace({ kind: "square", name: "the square", x: site.x, y: site.y, z: site.z, details: { built: false } });
   report(`I'm making a square by my shelter, a place to gather, at ${site.x}, ${site.y}, ${site.z}.`);
   return ok();
