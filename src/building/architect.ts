@@ -375,6 +375,37 @@ export function furnishingText(b: FurnishingBrief, d: Design, livedIn = false): 
   ]);
 }
 
+// --- Its village's round square ---------------------------------------------------
+
+/** The request for the furnishing of its village's round square. */
+export const SQUARE = `You're a master Minecraft builder. The bot's village has a round square, paved already, where its buildings' roads meet: furnish it so it feels like the heart of a village. The bot crafts everything and puts it in just as you draw it. Nobody corrects your drawing, so take care with it. Answer by calling submitSquare once.
+
+THE SQUARE is a disc 9 across: you draw on a 9 by 9 matrix (width 9, depth 9) and only the cells within 4.5 of its middle cell (column 4, row 4) are used; the corners are left empty. Layer 0 is the ground itself, paved already: draw it all '.'. Everything you draw stands on it, in layers 1 to 4 (5 layers in all, 0 to 4).
+
+ITS MIDDLE is a campfire the bot puts there (cell column 4, row 4, layer 1: leave it '.'), and a bell goes in cell column 4, row 2, layer 1: leave that '.' too. The centrepiece is round them: a low ring of stairs or slabs and fences, a stone ring, benches facing the fire, a few lamp posts. It isn't a building, and nothing covers the campfire. Round the middle, make it a place to gather: seats (stairs facing the middle), planters and flower beds, lamp posts (a fence post with a lantern hanging from a block over it, or a torch), a notice board or a market stall, a small well-head that stays dry (no water or lava can be put in), a hedge of leaves. Small things well made are better than many.
+
+ROADS come in from every side: keep the outermost cell on each of the four axes (column 4 at row 0 and row 8, row 4 at column 0 and column 8) free in all layers, and the cells beside it low (nothing over 1 high), so a road meets the square on all four sides.
+
+How it's drawn:
+- Layers[y][z][x]: y up from 0, z from north (0) to south, x from west (0) to east. Every row has exactly 9 characters, every layer exactly 9 rows, and there are exactly 5 layers: count them. '.' is air.
+${DRAWN}
+${HOW_PUT_IN}
+
+You can use, as block ids, the full blocks you're given the names of, and stairs, slabs and walls (*_wall) wherever the game has them in those materials. Of wood and bamboo also fences, fence gates and trapdoors; lanterns, torches, leaves (<tree>_leaves) and any small flower. Stay within what's in stock and what those make. ${MADE}`;
+
+/** The request: the place and what it has to build with (its buildings round it for its look). */
+export function squareText(b: FurnishingBrief, buildings: string[]): string {
+  return inOne([
+    versionText(b.version),
+    `The place. ${b.biomes}`,
+    buildings.length > 0 ? `The buildings round it, which its roads come from: ${buildings.join("; ")}. The square should belong with them (their materials and colours) without copying any.` : "",
+    ...suppliesText(b),
+    `Full blocks that can be used, where there's what they're made of: ${b.blocks}.`,
+    b.history.length > 0 ? `What the bot has been doing lately:\n${b.history.join("\n")}` : "",
+    limitsText(b.supplies.stock),
+  ]);
+}
+
 /** True when another design may be asked for this month. */
 export const mayDesign = (): boolean => !overBudget() && !buildingPaced();
 
@@ -417,6 +448,10 @@ export const askForHouse = (brief: Brief): Promise<Design | null> =>
   drawnInOne(brief.kind)
     ? ask("submitHouse", "The whole building with what's in it and round it: its materials, its size, its key, its 3D matrix and its rooms.", ArchitectSchema, HOUSE_IN_ONE, briefText(brief), "high")
     : ask("submitHouse", "The whole building: its materials, its size, its key, its 3D matrix and its rooms.", ArchitectSchema, ARCHITECT, briefText(brief), "high");
+
+/** Asks for what goes on its village's square, once, and takes it as it is. Null when there's no answer. */
+export const askForSquare = (brief: FurnishingBrief, buildings: string[]): Promise<Furnishing | null> =>
+  ask("submitSquare", "Everything that stands on the round square: its key and its 3D matrix, 9 by 9 and 5 layers.", FurnishingSchema, SQUARE, squareText(brief, buildings));
 
 /** Asks for what goes in a building, once, and takes it as it is. Null when there's no answer. */
 export const askForFurnishing = (brief: FurnishingBrief, design: Design, livedIn = false): Promise<Furnishing | null> =>

@@ -418,7 +418,7 @@ async function centreFor(kind: Kind): Promise<Site | null> {
 }
 
 /** What there is at a place and to build with there, and what it's been doing; null while it can't see the land there. */
-async function aboutPlace(site: Site): Promise<{ brief: FurnishingBrief; wood: string } | null> {
+export async function aboutPlace(site: Site): Promise<{ brief: FurnishingBrief; wood: string } | null> {
   const land = await lookRound(site);
   if (!land || land.tops.size === 0) return null;
   const { supplies, far, wood } = suppliesNow(new Map([...land.found].filter(([item]) => usable(item))));

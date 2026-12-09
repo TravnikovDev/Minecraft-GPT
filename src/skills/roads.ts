@@ -34,6 +34,7 @@ import { groundTop } from "../core/pits";
 import { breathe } from "../core/chunks";
 import { getMemory, getPlaces, updateMemory } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
+import { squareCells } from "./square";
 import { shelter } from "./capabilities";
 import { gradeAlong, MAX_FILL, planRoad, roadLanes, type Land } from "./roadGrade";
 
@@ -427,10 +428,15 @@ async function groundRound(centre: P3, goOn: () => boolean, besides: Segment[] =
  */
 async function planNext(goOn: () => boolean): Promise<Segment | null> {
   const all = await entrances();
-  const cells = new Set(roads().flatMap((s) => s.cells.map(([x, z]) => `${x},${z}`)));
+  const roadCells = new Set(roads().flatMap((s) => s.cells.map(([x, z]) => `${x},${z}`)));
+  // Its round square is where every road leads: its cells count as road for the ones that come to it
+  const { squareCells } = await import("./square");
+  const cells = new Set([...roadCells, ...squareCells().map(([x, z]) => `${x},${z}`)]);
+  // (the square's own entrance joins it to the roads there are, not to itself)
+  const netOf = (e: Entrance): Set<string> => (e.name === "my square" ? roadCells : cells);
   const tried = getMemory().roads?.noWay ?? {};
   const { gameDay } = await import("../planner/diary");
-  const open = all.filter((e) => !joined(e.at, cells) && tried[key(e.at)] !== gameDay());
+  const open = all.filter((e) => !(e.name === "my square" && roadCells.size === 0) && !joined(e.at, netOf(e)) && tried[key(e.at)] !== gameDay());
   if (open.length === 0) {
     // (all joined: what's left counts nothing more today; a building near no
     // road by its middle but with its door on one sent it here day after day)
@@ -460,9 +466,10 @@ async function planNext(goOn: () => boolean): Promise<Segment | null> {
   // The nearest to the roads first; one with no way is left for the day and the next tried
   for (const next of [...open].sort((a, b) => byNetwork(a) - byNetwork(b))) {
     if (!goOn()) return null;
-    const nearest = [...cells].map((k) => k.split(",").map(Number) as [number, number]).sort((a, b) => Math.abs(a[0] - next.at.x) + Math.abs(a[1] - next.at.z) - (Math.abs(b[0] - next.at.x) + Math.abs(b[1] - next.at.z)))[0]!;
+    const net = netOf(next);
+    const nearest = [...net].map((k) => k.split(",").map(Number) as [number, number]).sort((a, b) => Math.abs(a[0] - next.at.x) + Math.abs(a[1] - next.at.z) - (Math.abs(b[0] - next.at.x) + Math.abs(b[1] - next.at.z)))[0]!;
     const width = next.main ? MAIN : SIDE;
-    const road = await planRoad(ground.graded, next.at, (p) => cells.has(key(p)), { x: nearest[0], z: nearest[1] }, width, breathe);
+    const road = await planRoad(ground.graded, next.at, (p) => net.has(key(p)), { x: nearest[0], z: nearest[1] }, width, breathe);
     if (road) return { cells: road.cells.map((p) => [p.x, p.z]), width, done: 0, redone: true, heights: road.heights, look: LOOK };
     await noWay(next, getMemory().roads?.noWay ?? tried, gameDay());
     await breathe();
@@ -645,7 +652,10 @@ export function roadsLeft(): number | null {
   // (an entrance found with no way today waits for tomorrow; one from days ago doesn't)
   const today = getMemory().dayCount?.day;
   const triedToday = (getMemory().roads?.joinedDay === today || Object.values(getMemory().roads?.noWay ?? {}).some((d) => d === today)) && left === 0 && cells.length > 0;
-  return left + (far && !triedToday ? 1 : 0);
+  // Its round square with no road to it yet
+  const square = squareCells();
+  const unjoined = square.length > 0 && cells.length > 0 && !cells.some(([x, z]) => Math.abs(x - square[0]![0]) + Math.abs(z - square[0]![1]) <= UNJOINED + 12);
+  return left + ((far || unjoined) && !triedToday ? 1 : 0);
 }
 
 /** What it takes for `n` centre cells of a road `width` wide, carried before it goes. */

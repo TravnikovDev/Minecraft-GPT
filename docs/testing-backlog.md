@@ -779,3 +779,8 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] Having cut a trunk from an arm off its pillar, it steps back onto the pillar and takes it all down, with no "stays: no way to its foot"
 - [ ] A tunnel to a fortress that stops inside a tunnel dug before leaves no wall across it; at a real open end it still closes it off
 - [ ] Right after felling a leafy tree from a tall pillar, it breaks its way through the leaves to the pillar and takes it down, digging no ground
+- [ ] The way down to a fortress gets a walled and roofed L-shaped hall at the foot of its ladder, built from the ladder; the covered way to the spawner starts at the hall's open end
+- [ ] With a few buildings standing, a round square is made in the middle of them (not between its fields), paved, with its campfire; the one from before is given up and its campfire taken up
+- [ ] Once the round square is paved, what the architect drew for it (seats, lamp posts, planters) is put in, leaving its middle, the bell's cell and the four road mouths free
+- [ ] Roads from every building reach the round square: new roads end at its edge or at another road, and the square is joined to the roads that were there before
+- [ ] A blaze trip with no golden apples or carrots packs the dishes it can make and its most saturating food, and fights on it
