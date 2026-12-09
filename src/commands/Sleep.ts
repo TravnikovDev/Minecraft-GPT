@@ -8,7 +8,8 @@ import { bot } from "../core/body";
 import { reportOnce } from "../core/narrator";
 import { giveWay } from "../core/arbiter";
 import { daylight } from "../core/daylight";
-import { lookAt, sleepIn, useBlock, useEntity, withinReach } from "../core/primitives";
+import { lookAt, sleepIn, useBlock, withinReach } from "../core/primitives";
+import { rareNear } from "../core/chunks";
 import { setSheltered } from "../core/sheltered";
 import { holdPosition } from "../managers/stuckWatch";
 import { describeFailure, wasStopped } from "../core/result";
@@ -220,23 +221,25 @@ export async function goToBed(args: any = {}): Promise<Block | null> {
   return bed;
 }
 
-// How near a bed a villager in it is (the bed's two halves), and how long it takes to get up
-const IN_THE_BED = 2;
-const GETTING_UP_MS = 1_500;
+// How far off another bed may be, when its own is taken
+const OTHER_BED = 32;
 
-/** A villager asleep in `bed` woken by a touch (never hit: that angers the village's golems). True once one was. */
-async function wakeVillagerIn(bed: Block): Promise<boolean> {
-  const sleeper = Object.values(bot.entities).find((e) => e.name === "villager" && e.position.distanceTo(bed.position.offset(0.5, 0.5, 0.5)) <= IN_THE_BED);
-  if (!sleeper) return false;
-  console.log(`Sleep: a villager is in my bed at ${bed.position}; waking it.`);
-  const touched = await useEntity(sleeper);
-  if (!touched.ok) return false;
-  await new Promise((resolve) => setTimeout(resolve, GETTING_UP_MS));
-  return true;
+/** The nearest bed with nobody in it, but `taken` (either half of it), or null. */
+function freeBedNear(taken: Block): Block | null {
+  const states = new Set<number>();
+  for (const b of bot.registry.blocksArray) if (catalog().isBed(b.name)) for (let s = b.minStateId ?? b.defaultState; s <= (b.maxStateId ?? b.defaultState); s++) states.add(s);
+  const me = bot.entity.position;
+  return (
+    rareNear(me, OTHER_BED, states)
+      .filter((p) => p.distanceTo(taken.position) > 1.5)
+      .map((p) => bot.blockAt(p))
+      .filter((b): b is Block => b !== null && b.getProperties()["occupied"] === false)
+      .sort((a, b) => a.position.distanceTo(me) - b.position.distanceTo(me))[0] ?? null
+  );
 }
 
 /** Goes to this bed and sleeps in it (by day: makes it its spawn point), and remembers it as its own. */
-export async function sleepAt(bed: Block): Promise<void> {
+export async function sleepAt(bed: Block, otherBed = false): Promise<void> {
   // (its own scaffolding in a doorway on the way: down first, then once more)
   const there = async (): Promise<boolean> => goToPosition(bed.position.x, bed.position.y, bed.position.z, 2);
   const doorways = async (): Promise<boolean> => !isCommandCancelled() && (await (await import("../actions/scaffolding")).clearDoorways(bed.position)) > 0;
@@ -248,9 +251,15 @@ export async function sleepAt(bed: Block): Promise<void> {
 
   const where = `${bed.position.x}, ${bed.position.y}, ${bed.position.z}`;
   let slept = await sleepIn(bed);
-  // A villager asleep in its bed (they take any bed they find): woken by a
-  // touch, it gets up, and the bed is free
-  if (!slept.ok && /occupied/i.test(slept.detail) && (await wakeVillagerIn(bed))) slept = await sleepIn(bed);
+  // Taken (villagers take any bed they find, and a touch doesn't wake one):
+  // the nearest free bed instead, once
+  if (!slept.ok && /occupied/i.test(slept.detail) && !otherBed) {
+    const free = freeBedNear(bed);
+    if (free) {
+      console.log(`Sleep: my bed at ${bed.position} is taken; sleeping in the free one at ${free.position}.`);
+      return sleepAt(free, true);
+    }
+  }
   if (slept.ok) {
     await noteRested();
     await rememberBed(bed);
