@@ -1145,6 +1145,8 @@ async function finishWay(tunnel: Stretch[], turnBack: () => string | null): Prom
     const at = up(add(S, side), 1);
     const sign = bot.inventory.items().find((i) => i.name.endsWith("_sign"))?.name;
     if (!sign) return (console.log("Nether way: no sign on me for it; next time."), false);
+    // (along its tunnel to where the walkway starts: from its base that's too far for one walk)
+    if (!(await alongTunnel(tunnel, total(tunnel) - 1))) return (console.log("Nether way: no way along my tunnel to where its sign goes."), false);
     await goTo(new pf.goals.GoalBlock(S.x, S.y, S.z));
     const { placeBlockResult } = await import("../../actions/blockPlacing");
     const { writeSign } = await import("../../core/primitives");
