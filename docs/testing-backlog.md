@@ -776,3 +776,4 @@ Every action now checks the world afterwards and says why it failed: *I can't fi
 - [ ] With search tunnels dug before and no fortress known, the next trip goes back to the end of each and looks round (it reports a fortress within 128 blocks of one); its tunnel to a fortress over 160 blocks from the portal can be walked all the way
 - [ ] With its Nether base's chests well stocked with stone, it packs only a stack at home, takes the rest out of those chests on arrival, and leaves none there
 - [ ] A Nether tunnel with a soul sand floor is walked and dug on along it, with no "no way into column"
+- [ ] Having cut a trunk from an arm off its pillar, it steps back onto the pillar and takes it all down, with no "stays: no way to its foot"

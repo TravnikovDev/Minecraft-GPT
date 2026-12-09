@@ -319,6 +319,21 @@ async function takeDownTallPillar(column: Array<{ x: number; y: number; z: numbe
 }
 
 /**
+ * Out on an arm off its own pillar (it cut a trunk from there): back onto the
+ * column it came up, to take it all down from. From out there nothing comes
+ * down, no walk led to the pillar's foot, and it was left standing.
+ */
+async function backOntoItsColumn(): Promise<void> {
+  const under = bot.entity.position.offset(0, -0.1, 0).floored();
+  if (!isOwnScaffold(under) || !highOn(under) || overWater(under)) return;
+  const away = (s: { x: number; z: number }): number => Math.max(Math.abs(s.x - under.x), Math.abs(s.z - under.z));
+  const column = ownScaffolds()
+    .filter((s) => s.y === under.y && away(s) <= ARM && !highOn(new Vec3(s.x, s.y, s.z)))
+    .sort((a, b) => away(a) - away(b))[0];
+  if (column) await pathing.withRules(NO_BUILDING, () => goTo(new pf.goals.GoalBlock(column.x, column.y + 1, column.z)));
+}
+
+/**
  * Takes down its own scaffolding around it: the pillar it stands on first,
  * then what it can reach, then (when `walk`) what it can walk up to without
  * building anything new, a pillar too tall for that by one of its own beside
@@ -326,6 +341,7 @@ async function takeDownTallPillar(column: Array<{ x: number; y: number; z: numbe
  * near the owner as an idle chore is. Returns how many blocks it removed.
  */
 export async function takeDownScaffolding(walk = false, keepGoing: () => boolean = () => !isCommandCancelled(), ownJob = false): Promise<number> {
+  await backOntoItsColumn();
   let removed = await climbDownOwnPillar(keepGoing);
   removed += await breakWithinReach(keepGoing);
   if (walk) {
