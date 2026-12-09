@@ -263,7 +263,8 @@ export function keepSafeInTheNether(on: boolean): void {
     if (!byMyWays(b.position)) return false;
     if (b.boundingBox === "block") return true;
     const p = b.position;
-    if (portal && Math.hypot(p.x - portal.x, p.z - portal.z) > NETHER_LEASH) return false;
+    // (along its own tunnels it goes as far as they do: a fortress is often further)
+    if (portal && Math.hypot(p.x - portal.x, p.z - portal.z) > NETHER_LEASH && !(passageSet().size > 0 && inMyWays(passageSet(), p))) return false;
     if (Date.now() - cellsFrom > CELLS_MS) {
       cells.clear();
       cellsFrom = Date.now();
