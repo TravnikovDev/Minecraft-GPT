@@ -22,6 +22,7 @@ import { describeFailure, fail, ok, type ActionResult } from "../../core/result"
 import type { Axis, P3 } from "./geometry";
 import { BASE_VERSION } from "./portalSite";
 import { count, dimensionNow, endgame, noteEndgame } from "./state";
+import { signWood } from "../tripGear";
 
 /** One straight stretch: its first column's left cell (at its feet), the way it goes, its side (where the second cell is), how many columns, and how much lower each next column is (0, or 1 for stairs down). */
 export type Stretch = { from: P3; dir: P3; side: P3; length: number; down?: number };
@@ -1239,7 +1240,8 @@ export function tunnelDue(): boolean {
   const e = endgame();
   if (!e.netherPortal || !e.netherAxis || !e.fortress || (e.netherBaseVersion ?? 0) < BASE_VERSION || dimensionNow() !== "overworld") return false;
   const way = e.netherWay;
-  return !(way ? way.open && way.wide && way.signed : e.netherSleeve?.open);
+  // (its sign alone is no trip: only with one to put up, or the wood for it)
+  return !(way ? way.open && way.wide && (way.signed || signWood() === null) : e.netherSleeve?.open);
 }
 
 /** A trip of its own to dig on at its tunnel. */

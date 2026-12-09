@@ -23,7 +23,7 @@ import { equipItem, goTo, syncInventory } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
 import { storeItems, storedNear, storedThere, takeItems } from "../../actions/storage";
 import { wornArmor } from "../../actions/armor";
-import { CLIMB, filling, fromMyChests, IRON, keepSome, leaveTheRest, myChestsHere, saturation, takeGearBack, wearIron } from "../tripGear";
+import { CLIMB, filling, fromMyChests, IRON, keepSome, leaveTheRest, myChestsHere, saturation, signWood, takeGearBack, wearIron } from "../tripGear";
 import { count, dimensionNow, endgame, goToDimension, portalHeldBack } from "./state";
 import { BASE_VERSION, netherBase } from "./portalSite";
 
@@ -514,8 +514,14 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   // A sign for its way down, till that has one
   const sign = endgame().fortress && !endgame().netherWay?.signed ? 1 : 0;
   const signs = (): number => bot.inventory.items().filter((i) => i.name.endsWith("_sign")).reduce((n, i) => n + i.count, 0);
-  if (sign > 0 && signs() === 0) await fromMyChests("oak_sign", 1);
-  if (sign > 0 && signs() === 0 && !isCommandCancelled()) await acquire("oak_sign", 1, liveWorld);
+  if (sign > 0 && signs() === 0) {
+    const wood = signWood();
+    if (wood) {
+      if (storedNear(`${wood}_sign`) > 0) await fromMyChests(`${wood}_sign`, 1);
+      else if (count(`${wood}_log`) < 2) await fromMyChests(`${wood}_log`, 2);
+    }
+    if (signs() === 0 && !isCommandCancelled()) await acquire(`${wood ?? "oak"}_sign`, 1, liveWorld);
+  }
   // Its base's doors, a double door in each of its four ways out: never in without them
   if (forBase) {
     const { DOORS, packDoors } = await import("./portalSite");

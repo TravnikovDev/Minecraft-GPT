@@ -271,3 +271,13 @@ export async function takeGearBack(): Promise<boolean> {
   if (iron.length > 0 && !isCommandCancelled()) await putInMine(iron);
   return true;
 }
+
+const WOODS = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry"];
+
+/**
+ * The wood its sign can be made of right now: a sign or two logs it has on it
+ * or in its chests, whatever the tree. Null with none.
+ */
+export function signWood(): string | null {
+  return WOODS.find((w) => count(`${w}_sign`) > 0 || storedNear(`${w}_sign`) > 0 || count(`${w}_log`) + storedNear(`${w}_log`) >= 2) ?? null;
+}
