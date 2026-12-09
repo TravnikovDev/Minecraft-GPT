@@ -59,7 +59,7 @@ const KINDS: Array<[RegExp, Kind]> = [
   // (a front, faced like a furnace)
   [/^(furnace|smoker|blast_furnace|lectern|loom|stonecutter)$/, "furnace"],
   // (clicked, they open or take something too; no front to face)
-  [/^(crafting_table|smithing_table|cauldron|composter|cartography_table|fletching_table|brewing_stand|enchanting_table|anvil)$/, "table"],
+  [/^(crafting_table|smithing_table|cauldron|composter|cartography_table|fletching_table|brewing_stand|enchanting_table|anvil|grindstone)$/, "table"],
   [/^torch$/, "torch"],
   [/^wall_torch$/, "wall_torch"],
   [/^lantern$/, "lantern"],
