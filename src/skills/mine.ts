@@ -6103,8 +6103,17 @@ async function toFloor(level: number, way: MineRecord): Promise<ActionResult> {
   const pos = bot.entity.position;
   const standing = floorHolding(rec, pos);
   if (standing && standing.hub.equals(stepAt(way.start, way.direction, to, way.turns))) return ok();
+  // Not in its mine at all (by its house, which is lower than its own
+  // entrance's ground): in by its entrance, from the top of its stairs, never
+  // to the stair nearest its height (it tunnelled through the hill to it)
+  const by = pathBy(rec, pos.floored());
+  if (!standing && ownEntrance(rec) && (!by || by.off > JUST_OFF)) {
+    const top = await intoMineTop(rec);
+    if (!top.ok) return top;
+    return alongStairs(way, 0, to);
+  }
   // The way down it's on: the floor's it stands on, or else the nearest
-  const on = standing?.path ?? pathBy(rec, pos.floored())?.path ?? rec;
+  const on = standing?.path ?? by?.path ?? rec;
   let i = standing ? withShortFlights(on.shortFlights, () => hubStep(standing.level)) : (nearestStairStep(pos, on.start, on.direction, on.stairs, on.turns) ?? to);
   const meet = waysMeet(on, way);
   if (i > meet) {
