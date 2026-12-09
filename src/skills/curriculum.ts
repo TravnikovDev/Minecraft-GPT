@@ -369,6 +369,19 @@ function nightTask(): TaskSpec {
     // The owner called it out at night: back in afterwards
     resume: () => (isNight() && autonomyOn() ? nightTask() : null),
     run: async () => {
+      // In the Nether (the night came while it was there; the clock there is
+      // the overworld's): home through its portal first. A shelter dug there
+      // is no home, and the night is no reason to walk about out there
+      if ((bot.game as { dimension?: string } | undefined)?.dimension?.includes("nether")) {
+        const { homeFromTheNether } = await import("./endgame/netherTrip");
+        const back = await homeFromTheNether();
+        if (isCommandCancelled()) return;
+        if (!back.ok) {
+          reportOnce(`I couldn't get home from the Nether for the night: ${describeFailure(back)}.`);
+          nightRetryAt = Date.now() + NIGHT_RETRY_MS;
+          return;
+        }
+      }
       // Once every few nights, a hunt round home first (skills/nightHunt)
       const { noHuntBecause, huntTonight, stringHuntTonight } = await import("./nightHunt");
       // (spiders only come out at night: short of string, it goes out for them
