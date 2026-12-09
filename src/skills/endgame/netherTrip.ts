@@ -25,6 +25,7 @@ import { storeItems, storedNear, storedThere, takeItems } from "../../actions/st
 import { wornArmor } from "../../actions/armor";
 import { CLIMB, filling, fromMyChests, IRON, keepSome, leaveTheRest, myChestsHere, saturation, signWood, takeGearBack, wearIron } from "../tripGear";
 import { count, dimensionNow, endgame, goToDimension, portalHeldBack } from "./state";
+import { carriedHealing, HEAL_FOOD, HEAL_SATURATION, packHealingFood } from "./healing";
 import { BASE_VERSION, netherBase } from "./portalSite";
 
 /** How far from its portal its walks in the Nether go. */
@@ -372,7 +373,8 @@ function timeToGoBack(since: number, trip: TripFor = {}): string | null {
   if (bagNearlyFull()) return "my bag is full";
   if (food === 0) return "I'm out of food";
   if (trip.blazes && !shieldInHand() && count("shield") === 0) return "my shield broke";
-  if (trip.blazes && count(...GOLDEN) > 0) {
+  // (with no golden food, the filling food it carries heals it the same way)
+  if (trip.blazes && (count(...GOLDEN) > 0 || carriedHealing() >= HEAL_SATURATION / 3)) {
     if (bot.health <= BLAZE_BACK_HEALTH && count("golden_apple", "enchanted_golden_apple") === 0) return "I'm hurt and out of golden apples";
     return null;
   }
@@ -434,6 +436,7 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   for (const [piece] of GOLD) if (GOLD.filter(([p]) => count(p) > 0).length < GOLD_PIECES && count(piece) === 0) await fromMyChests(piece, 1);
   for (const piece of GOLD_MADE) if (GOLD.filter(([p]) => count(p) > 0).length < GOLD_PIECES && count(piece) === 0) await acquire(piece, 1, liveWorld);
   const gold = GOLD.filter(([p]) => count(p) > 0).slice(0, GOLD_PIECES);
+  let healedByFood = false;
   // For blazes: its diamond sword, and golden food to heal by (golden carrots made at home from its gold)
   if (trip.blazes) {
     if (count("diamond_sword") === 0) await fromMyChests("diamond_sword", 1);
@@ -448,7 +451,13 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
     // (made only when it's short of golden apples: their gold came from its mine, a trip down and back while packing)
     if (count("golden_apple", "enchanted_golden_apple") < GOLDEN_APPLES && count("golden_carrot") < GOLDEN_CARROTS && count("carrot") + storedNear("carrot") > 0 && !isCommandCancelled()) await acquire("golden_carrot", GOLDEN_CARROTS, liveWorld);
     const apples = count("golden_apple", "enchanted_golden_apple");
-    if (apples < MIN_APPLES && !(apples >= 1 && count("golden_carrot") >= MIN_CARROTS)) return fail("missing_items", `I have only ${apples} golden apples and ${count("golden_carrot")} golden carrots to heal by against blazes`);
+    // Golden food first; with too little of it (no apples or carrots to be had in some biomes), the food that heals most
+    if (apples < MIN_APPLES && !(apples >= 1 && count("golden_carrot") >= MIN_CARROTS)) {
+      const healing = await packHealingFood();
+      if (healing < HEAL_SATURATION) return fail("missing_items", `I have only ${apples} golden apples and ${count("golden_carrot")} golden carrots, and too little other food (${Math.round(healing)} of ${HEAL_SATURATION} saturation) to heal by against blazes`);
+      healedByFood = true;
+      console.log(`Blazes: no golden food (${apples} golden apples, ${count("golden_carrot")} golden carrots): healing by ${Math.round(healing)} saturation of other food.`);
+    }
     // A bow and arrows: a blaze that flies off out of its sword's reach is shot
     if (count("bow") === 0) await fromMyChests("bow", 1);
     if (count("bow") === 0 && !isCommandCancelled()) await acquire("bow", 1, liveWorld);
@@ -552,7 +561,7 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   keep.set("iron_sword", 1);
   if (trip.blazes) for (const it of ["diamond_sword", ...GOLDEN, "arrow"]) if (count(it) > 0) keep.set(it, count(it));
   keepSome(keep, CLIMB, blocks);
-  keepSome(keep, foods(), FOOD);
+  keepSome(keep, foods(), healedByFood ? HEAL_FOOD : FOOD);
   keep.set("chest", Math.min(CHESTS, count("chest")));
   keep.set("torch", Math.min(TORCHES, count("torch")));
   if (ladders > 0) keep.set("ladder", Math.min(ladders, count("ladder")));
