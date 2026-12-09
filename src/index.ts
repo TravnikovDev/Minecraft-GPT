@@ -98,6 +98,9 @@ console.log(`Owner: ${OWNER_USERNAME} (the bot ignores everyone else's chat)`);
 let restartRecoveryChecked = false;
 
 /** Loads plugins and per-connection behavior once a connection first spawns. */
+// Seconds with no land loaded under it before it rejoins the server
+const LANDLESS_S = 10;
+
 onConnectionReady((currentBot) => {
   installPlugins(currentBot); // plugins, safe walking rules, dig/place hooks, eating (core/setup)
 
@@ -121,6 +124,19 @@ onConnectionReady((currentBot) => {
   onConnectionEnd(currentBot, abortForDisconnect); // a running task must not drive the next connection
   registerCombatReflex(); // fights back when mobs attack, pausing the task
   everyWhileConnected(currentBot, 2_000, eatWhenHungry); // eats between the task's actions (actions/upkeep)
+  // No land loaded under it: mineflayer runs no physics there (it can't
+  // move, walk or fight, and every action waiting for a tick times out).
+  // Out of a boat it found itself so, and stood still till a zombie killed
+  // it; rejoining has the server send the land round it again
+  let landless = 0;
+  everyWhileConnected(currentBot, 1_000, () => {
+    const me = currentBot.entity?.position;
+    if (!me || !(currentBot.health > 0) || currentBot.blockAt(me.floored()) !== null) return void (landless = 0);
+    if (++landless < LANDLESS_S) return;
+    console.log(`No land loaded under me at ${me.floored()} for ${LANDLESS_S} s (I can't move there): rejoining the server.`);
+    landless = 0;
+    void import("./core/body").then((m) => m.relogBot("no land loaded under it"));
+  });
   // Hurt or starving with food just picked up: eats then, not 2 seconds later
   currentBot.on("health", () => void eatWhenHungry());
   currentBot.on("playerCollect", (collector, collected) => {
