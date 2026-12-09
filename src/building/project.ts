@@ -725,9 +725,14 @@ async function begin(): Promise<void> {
   const ground = home && liveGround(home);
   // In the middle of the place it was designed for; another only if that's no good any more
   const place = getMemory().housePlace;
-  const inIt = place && ground && house.width <= place.side && house.depth <= place.side ? { x: place.site.x + Math.floor((place.side - house.width) / 2), z: place.site.z + Math.floor((place.side - house.depth) / 2) } : null;
-  const level = inIt && ground ? levelled(inIt.x, inIt.z, house.width, house.depth, ground) : null;
-  const site = inIt && level ? { ...inIt, y: level.y } : home && ground && bestSite(house.width, house.depth, home, SITE_RANGE, ground);
+  // (its place's ground is read from the place's own height: a mine entrance
+  // stood on a hill 20 over its home, out of reach of a look from there)
+  const placeGround = place ? liveGround(place.site) : ground;
+  const inIt = place && placeGround && house.width <= place.side && house.depth <= place.side ? { x: place.site.x + Math.floor((place.side - house.width) / 2), z: place.site.z + Math.floor((place.side - house.depth) / 2) } : null;
+  const level = inIt && placeGround ? levelled(inIt.x, inIt.z, house.width, house.depth, placeGround) : null;
+  // (a mine entrance goes only where it was designed for, never near home)
+  const anywhere = place?.kind !== "mine_entrance";
+  const site = inIt && level ? { ...inIt, y: level.y } : anywhere && home && ground && bestSite(house.width, house.depth, home, SITE_RANGE, ground);
   if (!site) {
     // (out of sight of its home by now: when it's back; not over and over)
     if (++noPlace < TRIES) return;
