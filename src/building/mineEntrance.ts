@@ -22,6 +22,15 @@ const MOST_OFF = 90;
 const LOOK_STEP = 10;
 export const NEW_MINE_DEPTH = 40;
 const FIRST_MINE = "first mine";
+// How far over and under the old mine's mouth the ground there is looked for
+const GROUND_UP = 48;
+const GROUND_DOWN = 24;
+// After a look that found no site, how long before the next
+const LOOK_AGAIN_MS = 10 * 60_000;
+let lookedInVain = 0;
+
+/** Its last look for a site found none: the next one waits a while (its other work goes on). */
+export const noSiteFound = (): void => void (lookedInVain = Date.now());
 
 const OFFSET: Record<DirectionType, { x: number; z: number }> = { north: { x: 0, z: -1 }, south: { x: 0, z: 1 }, east: { x: 1, z: 0 }, west: { x: -1, z: 0 } };
 const OPPOSITE: Record<DirectionType, DirectionType> = { north: "south", south: "north", east: "west", west: "east" };
@@ -34,7 +43,7 @@ export function mineEntranceWantedNow(): boolean {
   const dim = currentDimension();
   const mine = (getMemory().places ?? []).find((p) => p.kind === "mine" && p.name === "shelter mine" && p.dimension === dim);
   const home = (getMemory().places ?? []).find((p) => p.kind === "basement" && p.dimension === dim);
-  if (!mine || mine.details?.["exhausted"] !== true) return false;
+  if (!mine || mine.details?.["exhausted"] !== true || Date.now() - lookedInVain < LOOK_AGAIN_MS) return false;
   return !!home && Math.hypot(mine.x - home.x, mine.z - home.z) <= 16;
 }
 
@@ -89,12 +98,17 @@ export function withStairsOpen<T extends Pick<Design, "width" | "depth" | "layer
 export async function entranceSite(side: number): Promise<{ x: number; y: number; z: number } | null> {
   const { mineRecord } = await import("../skills/mine");
   const { bestSite, liveGround } = await import("./site");
+  const { topAt } = await import("./land");
   const rec = mineRecord();
   if (!rec) return null;
   const away = OFFSET[OPPOSITE[rec.direction]];
   for (let off = LEAST_OFF + side; off <= MOST_OFF; off += LOOK_STEP) {
-    const centre = { x: rec.start.x + away.x * off, y: rec.start.y, z: rec.start.z + away.z * off };
-    if (!bot.blockAt(new Vec3(centre.x, centre.y, centre.z))) continue; // not in sight from here
+    const x = rec.start.x + away.x * off;
+    const z = rec.start.z + away.z * off;
+    // (the ground there, not the old mine's height: it was a hill 20 higher)
+    const top = topAt(x, z, rec.start.y, GROUND_UP, GROUND_DOWN);
+    if (!top) continue; // out of sight, wet or built on
+    const centre = { x, y: top.y, z };
     const site = bestSite(side, side, centre, LOOK_STEP, liveGround(centre), 4);
     if (!site) continue;
     const mid = { x: site.x + side / 2, z: site.z + side / 2 };

@@ -455,7 +455,10 @@ async function pickPlace(): Promise<void> {
     const kind = kindById("mine_entrance")!;
     const side = Math.min(MAX_SIDE, plotFor(kind.side[1]));
     const site = await entranceSite(side);
-    if (!site) return report("My mine is dug out, but I found no level ground for my next mine's entrance in sight of the old one.");
+    if (!site) {
+      (await import("./mineEntrance")).noSiteFound();
+      return report("My mine is dug out, but I found no level ground for my next mine's entrance in sight of the old one.");
+    }
     await updateMemory({ housePlace: { site, side, height: kind.height[1], kind: kind.id, gathered: true, kit: true } });
     report(`My mine is dug out: next I'm building a mine entrance house at ${site.x}, ${site.y}, ${site.z}, and my new mine goes down from inside it.`);
     return;
