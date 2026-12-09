@@ -308,6 +308,10 @@ async function takeDownTallPillar(column: Array<{ x: number; y: number; z: numbe
       break;
     }
     const feet = bot.entity.position.floored();
+    // (a felled tree's leaves over its head leave no room to jump: they come out first)
+    const over = feet.offset(0, 2, 0);
+    const above = bot.blockAt(over);
+    if (above && above.boundingBox !== "empty" && above.name.endsWith("_leaves")) await breakBlockAt(over.x, over.y, over.z);
     const up = await pillarUp(name);
     if (!up.ok) {
       stopped = `: ${describeFailure(up)}`;
