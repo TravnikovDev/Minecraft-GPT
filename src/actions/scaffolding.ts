@@ -284,7 +284,9 @@ async function takeDownTallPillar(column: Array<{ x: number; y: number; z: numbe
     there = await pathing.withRules(NO_BUILDING, () => goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z)));
     if (there.ok || wasStopped(there)) break;
   }
-  if (!there?.ok) return there && wasStopped(there) ? 0 : stays(`no way to its foot (${there ? describeFailure(there) : "nowhere to stand"})`);
+  const me = bot.entity.position;
+  const on = bot.blockAt(me.offset(0, -0.1, 0))?.name ?? "?";
+  if (!there?.ok) return there && wasStopped(there) ? 0 : stays(`no way to its foot (${there ? describeFailure(there) : "nowhere to stand"}), from ${me.x.toFixed(2)}, ${me.y.toFixed(2)}, ${me.z.toFixed(2)} on ${on}`);
   // Up its own column till the old top is within reach
   let stopped = "";
   while (keepGoing() && bot.entity.position.y < top.y - 2) {
@@ -324,8 +326,13 @@ async function takeDownTallPillar(column: Array<{ x: number; y: number; z: numbe
  * down, no walk led to the pillar's foot, and it was left standing.
  */
 async function backOntoItsColumn(): Promise<void> {
-  const under = bot.entity.position.offset(0, -0.1, 0).floored();
-  if (!isOwnScaffold(under) || !highOn(under) || overWater(under)) return;
+  const middle = bot.entity.position.offset(0, -0.1, 0).floored();
+  if (isOwnScaffold(middle) && !highOn(middle)) return;
+  // (it may stand out over an edge: all that's under its feet is looked at)
+  const under = [-0.3, 0.3]
+    .flatMap((dx) => [-0.3, 0.3].map((dz) => bot.entity.position.offset(dx, -0.1, dz).floored()))
+    .find((c) => isOwnScaffold(c));
+  if (!under || overWater(under)) return;
   const away = (s: { x: number; z: number }): number => Math.max(Math.abs(s.x - under.x), Math.abs(s.z - under.z));
   const column = ownScaffolds()
     .filter((s) => s.y === under.y && away(s) <= ARM && !highOn(new Vec3(s.x, s.y, s.z)))
