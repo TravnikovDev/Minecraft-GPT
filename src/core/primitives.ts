@@ -685,21 +685,6 @@ async function cutLedge(): Promise<ActionResult> {
   return fail("unreachable", "no way up out of the water");
 }
 
-/**
- * Waits till it stands, when it's still settling onto a block that isn't full
- * (soul sand, a path, a slab): in the air there, the pathfinder started its
- * search from inside the block and found no way anywhere.
- */
-async function settled(): Promise<void> {
-  const settling = (): boolean => {
-    const p = bot.entity?.position;
-    if (!p || bot.entity.onGround !== false || p.y - Math.floor(p.y) <= 0.001 || typeof bot.blockAt !== "function") return false;
-    const in_ = bot.blockAt(p.floored());
-    return in_?.boundingBox === "block" && !/ladder|vine/.test(in_.name);
-  };
-  for (let tick = 0; tick < 10 && settling(); tick++) await bot.waitForTicks(1);
-}
-
 async function walkTo(goal: Goal, options: { timeoutMs?: number } = {}): Promise<ActionResult> {
   const g = goal as unknown as Partial<Pos>;
   const spot = typeof g.x === "number" && typeof g.y === "number" && typeof g.z === "number" ? { x: g.x, y: g.y, z: g.z } : null;
@@ -755,7 +740,6 @@ async function walkTo(goal: Goal, options: { timeoutMs?: number } = {}): Promise
       `; ${controlsNow(nextStep)}, server moved me back ${movedBack} times`
   );
   try {
-    await settled();
     const walked = await guarded("walking", (signal) => pathing.goto(goal, signal), {
       timeoutMs: options.timeoutMs ?? 10 * 60_000, // the watchdog ends stuck walks long before this
       watchdog: watchdog.signal,

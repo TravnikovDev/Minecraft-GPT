@@ -28,6 +28,7 @@ import "./managers/fallWatch"; // its last steps before each fall that hurts it
 import "./core/vehicle"; // out of a boat when the server says so
 import "./core/shifted"; // bamboo and dripstone where they really stand, on every connection
 import "./core/ladders"; // into a ladder from the floor by the middle of its rung
+import "./core/lowBlocks"; // a walk from soul sand starts on top of it
 import { bot, connect, everyWhileConnected, listen, onBotCreated, onChatSent, onConnectionEnd, onConnectionReady } from "./core/body";
 import { syncRidingPosition, trackOwnerPosition } from "./managers/ownerDialog";
 import { saveBed } from "./core/session";
