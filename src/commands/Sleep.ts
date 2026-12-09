@@ -8,7 +8,7 @@ import { bot } from "../core/body";
 import { reportOnce } from "../core/narrator";
 import { giveWay } from "../core/arbiter";
 import { daylight } from "../core/daylight";
-import { lookAt, sleepIn, useBlock, withinReach } from "../core/primitives";
+import { lookAt, sleepIn, useBlock, useEntity, withinReach } from "../core/primitives";
 import { setSheltered } from "../core/sheltered";
 import { holdPosition } from "../managers/stuckWatch";
 import { describeFailure, wasStopped } from "../core/result";
@@ -220,6 +220,21 @@ export async function goToBed(args: any = {}): Promise<Block | null> {
   return bed;
 }
 
+// How near a bed a villager in it is (the bed's two halves), and how long it takes to get up
+const IN_THE_BED = 2;
+const GETTING_UP_MS = 1_500;
+
+/** A villager asleep in `bed` woken by a touch (never hit: that angers the village's golems). True once one was. */
+async function wakeVillagerIn(bed: Block): Promise<boolean> {
+  const sleeper = Object.values(bot.entities).find((e) => e.name === "villager" && e.position.distanceTo(bed.position.offset(0.5, 0.5, 0.5)) <= IN_THE_BED);
+  if (!sleeper) return false;
+  console.log(`Sleep: a villager is in my bed at ${bed.position}; waking it.`);
+  const touched = await useEntity(sleeper);
+  if (!touched.ok) return false;
+  await new Promise((resolve) => setTimeout(resolve, GETTING_UP_MS));
+  return true;
+}
+
 /** Goes to this bed and sleeps in it (by day: makes it its spawn point), and remembers it as its own. */
 export async function sleepAt(bed: Block): Promise<void> {
   // (its own scaffolding in a doorway on the way: down first, then once more)
@@ -232,7 +247,10 @@ export async function sleepAt(bed: Block): Promise<void> {
   if (isCommandCancelled()) return;
 
   const where = `${bed.position.x}, ${bed.position.y}, ${bed.position.z}`;
-  const slept = await sleepIn(bed);
+  let slept = await sleepIn(bed);
+  // A villager asleep in its bed (they take any bed they find): woken by a
+  // touch, it gets up, and the bed is free
+  if (!slept.ok && /occupied/i.test(slept.detail) && (await wakeVillagerIn(bed))) slept = await sleepIn(bed);
   if (slept.ok) {
     await noteRested();
     await rememberBed(bed);
