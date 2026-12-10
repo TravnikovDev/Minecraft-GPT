@@ -4,11 +4,11 @@
 
 ## Why
 
-<!-- The bug or the missing behaviour. Link the issue if there is one. -->
+<!-- The bug, or the behaviour that was missing. Link the issue if there is one. -->
 
 ## How it was checked
 
 - [ ] `bun run check` passes
 - [ ] Tried in a real game (Minecraft version: )
-- [ ] Not tried in a game: a line is added to `docs/testing-backlog.md`
-- [ ] One change only, with no `.env`, `db.json`, `worlds/` or `usage.json`
+- [ ] Parts not tried in a game have a line in `docs/testing-backlog.md`
+- [ ] One change only, with none of `.env`, `db.json`, `worlds/`, `usage.json`

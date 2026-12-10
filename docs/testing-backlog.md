@@ -1,18 +1,18 @@
 # Testing backlog
 
-What was built or fixed and has **not yet been seen working in a real game**. Try a line in a world of your own (the setup is in the [real-game checklist](real-game-checklist.md)), tick it when it works, and open an issue when it doesn't.
+This file lists what was built or fixed without yet being seen working in a real game. Try a line in a world of your own (the setup is in the [real-game checklist](real-game-checklist.md)). Tick it when it works. Open an issue when it doesn't.
 
-How to read a line: the situation or what to do in the game, then what to expect in the game, in chat or in the bot's log.
+Each line gives the situation, or what to do in the game. After that comes what to expect in the game, in chat or in the bot's log.
 
 ## How to add a line
 
-One line for each thing the bot now does, at the end of this file under [New entries](#new-entries):
+Add one line for each thing the bot now does, at the end of this file under [New entries](#new-entries):
 
 ```
 - [ ] <the situation, or what to do>: <what to expect in the game, in chat or in the log>
 ```
 
-Say what the bot does, not how the code does it. No dates and no player names.
+Describe what the bot does in the game. Leave out dates, player names and how the code works.
 
 ## Contents
 
@@ -26,7 +26,7 @@ Say what the bot does, not how the code does it. No dates and no player names.
 - [Fights, deaths and dangers](#fights-deaths-and-dangers): 27 lines
 - [Other](#other): 9 lines
 - [New entries](#new-entries)
-- Older lines from the project's first phases: [archive/testing-backlog-phases.md](archive/testing-backlog-phases.md)
+- [archive/testing-backlog-phases.md](archive/testing-backlog-phases.md) has the older lines, from the project's first phases
 
 ## Its own life, plans and chat
 
@@ -488,4 +488,4 @@ Say what the bot does, not how the code does it. No dates and no player names.
 
 ## New entries
 
-New lines go here, at the end of the file. They are sorted into the sections above from time to time.
+New lines go here, at the end of the file. From time to time they are sorted into the sections above.

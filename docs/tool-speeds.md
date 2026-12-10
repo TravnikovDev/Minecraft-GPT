@@ -1,8 +1,8 @@
 # Tool speeds
 
-How much faster each material digs, cuts and mines, for Minecraft Java 1.20.4
-(the version the bot is played on). Use these figures when something about
-tools, mining or gathering is optimised.
+These figures show how much faster each material digs, cuts and mines. They are
+for Minecraft Java 1.20.4, the version the bot is played on. Use them when
+something about tools, mining or gathering is made faster.
 
 ## In short
 
@@ -16,15 +16,15 @@ tools, mining or gathering is optimised.
 | Log (axe), one block | 1.50 s | 0.75 s | 0.50 s | 0.40 s |
 | Dirt (shovel), one block | 0.40 s | 0.20 s | 0.15 s | 0.10 s |
 
-- **Each step up saves time on almost everything.** On plain stone, stone
-  takes 48% less time than wooden, iron 33% less than stone, and diamond 25%
-  less than iron. Diamond takes half as long as stone.
-- **Diamond also lasts over 6 times as long as iron** (1561 blocks against
-  250), so there are far fewer tools to make again on the way.
-- **The harder the block, the more seconds each step saves:** iron instead of
-  stone saves 0.20 s on a block of stone and 0.40 s on one of deepslate.
-- **Only iron and diamond pickaxes** (and netherite) get gold, redstone,
-  diamonds and emeralds. Obsidian takes diamond or netherite.
+- Each step up saves time on almost everything. On plain stone, a stone
+  pickaxe takes 48% less time than a wooden one. Iron takes 33% less than
+  stone. Diamond takes 25% less than iron, which is half the time of stone.
+- Diamond lasts over 6 times as long as iron (1561 blocks against 250), so
+  far fewer tools have to be made again on the way.
+- The harder the block, the more seconds each step saves. Iron in place of
+  stone saves 0.20 s on a block of stone. On deepslate it saves 0.40 s.
+- Gold needs an iron pickaxe or better. So do redstone, diamonds and emeralds.
+  Obsidian takes diamond or netherite.
 
 ## The rule the bot follows
 
@@ -40,8 +40,8 @@ The one place that decides what to make is `src/skills/gearUp.ts`.
 
 ## How long one block takes
 
-Seconds for one block, with no enchantments, standing on the ground and out of
-the water. **x** means it breaks but drops nothing.
+Seconds for one block, with no enchantments, standing on the ground and out
+of the water. An x means the block breaks without dropping anything.
 
 ### Pickaxe
 
@@ -85,10 +85,11 @@ The diamond one still lasts over 6 times as long.
 | Hay bale | 0.75 | 0.40 | 0.20 | 0.15 | 0.10 | 0.10 | 0.10 |
 
 According to a summary of the wiki's page, tilling a block takes no time with
-any hoe and costs one use. So a better hoe doesn't till faster: it lasts
-longer and breaks leaves faster. (The page's own text on this wasn't checked.)
+any hoe, at the cost of one use. So a better hoe tills at the same speed. It
+lasts longer and breaks leaves faster. (The page's own text on this wasn't
+checked.)
 
-Golden tools are the fastest but last only 32 blocks, and a golden pickaxe
+Golden tools are the fastest, yet they last only 32 blocks. A golden pickaxe
 gets no iron, gold, redstone, diamonds or obsidian.
 
 ## Which pickaxe gets what
@@ -135,28 +136,29 @@ above it:
 | Iron | 0.40 s | 0.51 s (134 blocks) |
 | Stone | 0.60 s | 0.70 s (299 blocks) |
 
-The pickaxe used wasn't recorded: the times fall into clear groups, and these
-two match the game's times plus 0.1 s. Other times (144 of the 577 measured)
+The pickaxe used wasn't recorded. The times fall into separate groups, with
+these two matching the game's times plus 0.1 s. Other times (144 of the 577 measured)
 were left out. Diamond wasn't measured. With the same 0.1 s it would be about
 0.40 s.
 
-- **The bot adds about 0.1 s to every block.** After each one it waits for the
+- The bot adds about 0.1 s to every block. After each one it waits for the
   server's answer, because a protected area can put the block back
   (`settleMs()` in `breakBlockNow`, `src/core/primitives.ts`). This wait is
   the same with every tool, so it counts for more with faster ones: about a
-  seventh of the time for each block with stone, and a quarter with diamond.
-- **On whole mining trips it took about 1.4 s for each block it broke**, of
-  all kinds and with both pickaxes. So about half of a trip or more isn't
-  breaking blocks: it's walking, picking things up, placing torches, checking
-  for caves, getting ore and emptying its bag.
-- **An estimate, not measured:** in a trip mostly through plain stone, iron
-  instead of stone saves about 0.2 s of those 1.4 s (some 14% of the trip),
-  and diamond instead of stone about 0.3 s (some 21%). Deeper down, in
+  seventh of the time for each block with stone, a quarter with diamond.
+- On whole mining trips it took about 1.4 s for each block it broke, of all
+  kinds, with both pickaxes. So half of a trip or more goes on other things:
+  walking, picking things up, placing torches, checking for caves, getting
+  ore and emptying its bag.
+- This last figure is an estimate. In a trip mostly through plain stone, iron
+  in place of stone saves about 0.2 s of those 1.4 s, some 14% of the trip.
+  Diamond in place of stone saves about 0.3 s, some 21%. Deeper down, in
   deepslate, the savings are bigger.
 
-A player who holds the button down also waits 0.3 s (6 ticks) between two
-blocks that don't break at once. The bot doesn't: it starts each block with a
-new message to the server. That's why its times are shorter than a player's.
+A player who holds the button down waits 0.3 s (6 ticks) between two blocks
+that don't break at once. The bot starts each block with a new message to the
+server, so it skips that wait. That's why its times are shorter than a
+player's.
 
 ## Enchantments
 
@@ -182,8 +184,8 @@ adds 10, V adds 26). Seconds for one block:
 
 ## Fighting
 
-Not mining, but the sword is made along with the other tools. Swords of every
-material hit 1.6 times a second.
+The sword is made along with the other tools, so its figures are here too.
+Swords of every material hit 1.6 times a second.
 
 | | Wooden | Stone | Iron | Diamond | Netherite |
 |---|---|---|---|---|---|
@@ -203,43 +205,43 @@ after each block.
 
 Done:
 
-- **Picking up.** A fresh drop can't be picked up for half a second, and it
-  stood there waiting after every column. What it's handed on its next step
-  is left till then; ore's drops are still waited for, and at the end of a
-  tunnel it picks up what's left.
-- **The wait after each block** (0.1 s or more, by the ping): once for a
-  column of a straight tunnel, and all its blocks are looked at, so a
+- Picking up. A fresh drop can't be picked up for half a second, so the bot
+  stood waiting after every column. Now it leaves what it is handed on its
+  next step anyway. Ore's drops are still waited for. At the end of a tunnel
+  it picks up what's left.
+- The wait after each block (0.1 s or more, by the ping). It now waits once
+  for a whole column of a straight tunnel, then looks at all its blocks, so a
   protected area that puts blocks back is still noticed.
-- **Iron for its tools** comes from the chests near by in its mine, smelted
-  or not, before it climbs home for the ingots there.
+- Iron for its tools comes from the chests near by in its mine, smelted or
+  raw, before it climbs home for the ingots there.
 
-Ideas, not done:
+Ideas that are not done yet:
 
-1. **Efficiency.** Even Efficiency III cuts the time on stone by half or more.
-   It takes an enchanting table, lapis lazuli and experience, and the bot
-   doesn't enchant yet.
-2. **Fewer stops to make tools.** Each pickaxe that breaks down in the mine
-   can mean a walk to a crafting table. Diamond ones break least often.
+1. Efficiency. Even Efficiency III cuts the time on stone by half or more.
+   The bot enchants its gear at its table now, taking the strongest offer. It
+   doesn't aim for Efficiency yet.
+2. Fewer stops to make tools. Each pickaxe that breaks down in the mine can
+   mean a walk to a crafting table. Diamond ones break least often.
 
 ## Where the figures come from
 
-- **The formula:** each tick, a block takes `speed ÷ hardness ÷ 30` damage, or
+- The formula. Each tick, a block takes `speed ÷ hardness ÷ 30` damage, or
   `÷ 100` when the tool gets nothing from it. It breaks once the total reaches
   1, so the time is `1 ÷ damage`, rounded up to whole ticks (20 a second). At
   1 damage or more in one tick, it breaks at once.
-- **Block hardness, uses and which tool gets what:** the 1.20.4 game data the
-  bot itself uses (`minecraft-data`), worked out in single precision like the
-  game does. The speeds come from the wiki.
-- **Checked against the Minecraft Wiki:** 56 of 58 times on nine blocks match
+- Block hardness, uses and which tool gets what. These come from the 1.20.4 game
+  data the bot itself uses (`minecraft-data`), worked out in single precision
+  like the game does. The speeds come from the wiki.
+- The check against the Minecraft Wiki. 56 of 58 times on nine blocks match
   exactly. The other two are one tick apart because of rounding (golden on
   iron ore: 1.30 s there, 1.25 s here; stone on obsidian: 62.55 s there,
-  62.50 s here). Some of the wiki's times (deepslate, cobblestone, iron ore,
-  deepslate diamond ore, obsidian and logs) were read through a summary of the
-  page, not from its own table.
-- **Fighting:** from the wiki only, not the game data. Damage a second is
-  damage times hits a second.
-- The wiki's pages are for the newest version of the game, not 1.20.4. Its
-  copper tools don't exist in 1.20.4, so they're left out.
+  62.50 s here). Some of the wiki's times were read through a summary of the
+  page, with its own table unread: deepslate, cobblestone, iron ore,
+  deepslate diamond ore, obsidian and logs.
+- Fighting. These figures are from the wiki alone. Damage a second is damage
+  times hits a second.
+- The wiki's pages describe the newest version of the game. Its copper tools
+  don't exist in 1.20.4, so they're left out.
 
 Pages: [Breaking](https://minecraft.wiki/w/Breaking),
 [Tiers](https://minecraft.wiki/w/Tiers),
