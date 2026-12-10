@@ -240,7 +240,9 @@ function nextStop(home: Vec3, bearing: number): { at: Vec3; bearing: number } | 
       const x = Math.floor(me.x + leg * Math.cos(a));
       const z = Math.floor(me.z + leg * Math.sin(a));
       const at = new Vec3(x, 0, z);
-      if (fromHome(at, home) > farOut) {
+      // (out past its ground when night came: any stop that brings it nearer, so it hunts its way back)
+      const outside = fromHome(me, home) > farOut;
+      if (outside ? fromHome(at, home) > fromHome(me, home) - leg / 2 : fromHome(at, home) > farOut) {
         why.far++;
         continue;
       }
