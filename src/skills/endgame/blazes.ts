@@ -28,8 +28,8 @@ import { CLIMB, filling, saturation } from "../tripGear";
 import { regenerating } from "../../actions/upkeep";
 import type { P3 } from "./geometry";
 
-// How far round the bottom of its shaft it looks for the spawner (chunks)
-const SPAWNER_ROUND = 5;
+// How far round the bottom of its shaft it looks for the spawner (chunks: all it has in view; a fortress spreads that far)
+const SPAWNER_ROUND = 10;
 // It stands this close to the spawner, and hits blazes this close to it
 // (feet to feet: they hover a few blocks up, and the server takes a hit from
 // up to 6 blocks off; at 3.4 they stayed just out of it and it only burned)

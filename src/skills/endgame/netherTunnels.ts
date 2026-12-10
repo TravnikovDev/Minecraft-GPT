@@ -535,7 +535,7 @@ export function netherPassageCells(): P3[] {
 const WAY_TO_SPAWNER = 3;
 // It's looked for no further than this round the spawner
 const WAY_ROUND = 48;
-const WAY_NODES = 20_000;
+const WAY_NODES = 60_000;
 // A torch every this many steps along it
 const WAY_TORCH_EVERY = 6;
 const keyOf = (p: P3): string => `${p.x},${p.y},${p.z}`;
@@ -552,8 +552,10 @@ export function planSpawnerWay(from: P3, to: P3, w: Looks = { name: nameAt, open
   const prev = new Map<string, string | null>([[keyOf(from), null]]);
   const queue: P3[] = [from];
   let goal: P3 | null = null;
-  while (queue.length > 0 && prev.size < WAY_NODES) {
-    const p = queue.shift()!;
+  // (a fortress spreads over a hundred blocks and more: the search box reaches back to where it starts)
+  const round = Math.max(WAY_ROUND, Math.abs(from.x - to.x) + Math.abs(from.z - to.z) + 16);
+  for (let head = 0; head < queue.length && prev.size < WAY_NODES; ) {
+    const p = queue[head++]!;
     if (Math.abs(p.x - to.x) + Math.abs(p.z - to.z) <= WAY_TO_SPAWNER && Math.abs(p.y - to.y) <= 2) {
       goal = p;
       break;
@@ -561,7 +563,7 @@ export function planSpawnerWay(from: P3, to: P3, w: Looks = { name: nameAt, open
     for (const d of AROUND) {
       for (const dy of [0, 1, -1]) {
         const n = { x: p.x + d.x, y: p.y + dy, z: p.z + d.z };
-        if (prev.has(keyOf(n)) || Math.abs(n.x - to.x) > WAY_ROUND || Math.abs(n.z - to.z) > WAY_ROUND || !stand(n)) continue;
+        if (prev.has(keyOf(n)) || Math.abs(n.x - to.x) > round || Math.abs(n.z - to.z) > round || !stand(n)) continue;
         // (a step up needs room over where it stands, a step down over where it goes)
         if ((dy === 1 && !w.open(up(p, 2))) || (dy === -1 && !w.open(up(n, 2)))) continue;
         prev.set(keyOf(n), keyOf(p));
