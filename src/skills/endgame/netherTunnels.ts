@@ -746,7 +746,12 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
     // Built from the step before it, which is walled in already: a step by
     // lava is walked onto only once its walls have closed that off
     const at = path[k - 1] ?? p;
-    const there = await goTo(new pf.goals.GoalBlock(at.x, at.y, at.z));
+    let there = await goTo(new pf.goals.GoalBlock(at.x, at.y, at.z));
+    // (once more after a moment: a fireball bursting on it, or a mob in the way, fails one walk and not the way)
+    if (!there.ok && v(at).distanceTo(bot.entity.position) > 2 && !isCommandCancelled()) {
+      await pause(1_500);
+      there = await goTo(new pf.goals.GoalBlock(at.x, at.y, at.z));
+    }
     if (!there.ok && v(at).distanceTo(bot.entity.position) > 2) {
       report(`I couldn't get along my way to the blaze spawner (step ${k} of ${path.length}).`);
       console.log(`Covered way: to step ${k - 1} at (${at.x}, ${at.y}, ${at.z}) from ${bot.entity.position.floored()}: ${describeFailure(there)}.`);
