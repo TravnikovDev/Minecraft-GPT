@@ -482,13 +482,26 @@ const TOO_MUCH_WATER = `that takes me through more than ${MOST_WATER} blocks of 
 
 /** Out in water it may not be in, or can't get out of by the rule: to the nearest land, however far. True when it's there. */
 async function toLand(why = "too far out"): Promise<boolean> {
-  const land = await nearestLand();
-  console.log(`In the water at ${bot.entity.position.floored()}, ${why}: ${land ? `to land at ${land}` : "I see no land"}.`);
-  if (!land) return false;
-  const there = await inEmergency(() => goTo(new pf.goals.GoalNear(land.x, land.y, land.z, 1), { ashore: true }));
-  if (!there.ok) console.log(`Couldn't get to land at ${land}: ${describeFailure(there)}.`);
-  return there.ok;
+  // Land a swimmer can climb onto first (a block over the water at most):
+  // its own walkway a block higher in a lake was the nearest, and there was
+  // no way up onto it from the water
+  let last: Vec3 | null = null;
+  for (const highest of [CLIMBS_OUT, 3]) {
+    const land = await nearestLand(highest);
+    if (!land || (last && land.equals(last))) continue;
+    last = land;
+    console.log(`In the water at ${bot.entity.position.floored()}, ${why}: to land at ${land}.`);
+    const there = await inEmergency(() => goTo(new pf.goals.GoalNear(land.x, land.y, land.z, 1), { ashore: true }));
+    if (there.ok) return true;
+    console.log(`Couldn't get to land at ${land}: ${describeFailure(there)}.`);
+    if (wasStopped(there)) return false;
+  }
+  if (!last) console.log(`In the water at ${bot.entity.position.floored()}, ${why}: I see no land.`);
+  return false;
 }
+
+// How far over its feet in the water land may be for it to climb out onto it
+const CLIMBS_OUT = 1;
 
 type GoOptions = { timeoutMs?: number; climbedDown?: boolean; thoughtLonger?: boolean; offLedge?: boolean; ashore?: boolean };
 export async function goTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult> {

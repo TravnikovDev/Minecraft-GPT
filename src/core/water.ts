@@ -99,7 +99,7 @@ export function adrift(): boolean {
 
 const FAR = 64;
 /** The nearest land it can see to stand on, else where it last stood; null: neither. With turns for everything else in between. */
-export async function nearestLand(): Promise<Vec3 | null> {
+export async function nearestLand(highest = 3): Promise<Vec3 | null> {
   const me = bot.entity.position.floored();
   const dry = (p: Vec3): boolean => {
     const [feet, head, floor] = [p, p.offset(0, 1, 0), p.offset(0, -1, 0)].map((q) => bot.blockAt(q));
@@ -110,7 +110,7 @@ export async function nearestLand(): Promise<Vec3 | null> {
     if (!bot.entity) return null;
     for (let k = -r; k <= r; k++)
       for (const [dx, dz] of [[k, -r], [k, r], [-r, k], [r, k]] as const)
-        for (const dy of [1, 0, 2, 3]) {
+        for (const dy of [1, 0, 2, 3].filter((d) => d <= highest)) {
           const p = me.offset(dx, dy, dz);
           if (dry(p) && mayGo(monuments(), p, me)) return p;
         }
