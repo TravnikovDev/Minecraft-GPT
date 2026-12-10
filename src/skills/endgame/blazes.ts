@@ -82,6 +82,8 @@ const NOTE_MS = 30_000;
 const LURE_AFTER_MS = 20_000;
 const LURE_MS = 8_000;
 const LURE_EVERY_MS = 30_000;
+// Fighting from its walled spot, it goes back round the bend below this health
+const BACK_TO_HEAL = 12;
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -446,6 +448,14 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     // (its shield broke: the spare up at once)
     if (!shieldInHand() && count("shield") > 0) await equipItem("shield", "off-hand");
     await heal();
+    // Hurt at its spot: back round the bend out of their sight to heal, out again later
+    const postAt = endgame().blazePost ?? wayEnd;
+    if (postAt && trap && bot.health < BACK_TO_HEAL && bot.entity.position.distanceTo(new Vec3(postAt.x + 0.5, postAt.y, postAt.z + 0.5)) < 2) {
+      console.log(`Blazes: back round the bend to heal (health ${bot.health.toFixed(0)}).`);
+      await toTrap();
+      lastEngaged = Date.now();
+      continue;
+    }
     const apples = count("golden_apple", "enchanted_golden_apple");
     // (the food it packed to heal by instead of golden apples keeps it fighting longer, as that was its point)
     const onFood = apples < LEAVE_APPLES && carriedHealing() >= HEAL_SATURATION / 2;
@@ -525,8 +535,12 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
         await sleep(100);
       }
       const seen = blazeWithin(SHOOT_RANGE) !== null;
-      if (seen) blazeSeenAt = Date.now();
-      console.log(`Blazes: out to my spot to be seen (${about} about): ${seen ? "one saw me" : "none came in sight"}.`);
+      console.log(`Blazes: out to my spot to be seen (${about} about): ${seen ? "one saw me; I fight from there" : "none came in sight"}.`);
+      // (one in sight: it stays and fights from its walled spot, shield toward it; they don't come round the bend after it)
+      if (seen) {
+        blazeSeenAt = Date.now();
+        continue;
+      }
       await toTrap();
       continue;
     }
