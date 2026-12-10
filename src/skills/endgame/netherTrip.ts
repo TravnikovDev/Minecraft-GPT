@@ -64,6 +64,10 @@ const PICKAXES = 2;
 // breaks over 600 blocks): more of them, up to MOST_PICKAXES, till there are
 const PICKAXE_USES = 750;
 const MOST_PICKAXES = 4;
+// With this many diamonds or more (its chests' counted) and short of iron for
+// those pickaxes, a diamond pickaxe goes along instead: lost in lava it costs
+// 3 of them, and mining deep for the iron took it hours
+const DIAMONDS_FOR_A_PICK = 16;
 const CHESTS = 2;
 // For its way down to the fortress (a ladder all down its shaft)
 const LADDERS = 16;
@@ -492,13 +496,26 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   const c0 = catalog();
   const pickaxes = (): number => bot.inventory.items().filter((i) => c0.toolKind(i.name) === "pickaxe" && c0.toolTier(i.name) < c0.toolTier("diamond_pickaxe")).length;
   if (pickaxes() < PICKAXES) await fromMyChests("iron_pickaxe", PICKAXES - pickaxes());
-  for (let n = pickaxes(); n < PICKAXES && !isCommandCancelled(); n++) await acquire("iron_pickaxe", count("iron_pickaxe") + 1, liveWorld);
   const usesLeft = (): number =>
     bot.inventory
       .items()
       .filter((i) => c0.toolKind(i.name) === "pickaxe" && c0.toolTier(i.name) < c0.toolTier("diamond_pickaxe"))
       .reduce((n, i) => n + ((i as { maxDurability?: number }).maxDurability ?? 0) - ((i as { durabilityUsed?: number }).durabilityUsed ?? 0), 0);
+  // Its iron pickaxes from its chests first; short of uses after that, with
+  // diamonds to spare, a diamond pickaxe instead of a trip down for iron
   while (pickaxes() < MOST_PICKAXES && usesLeft() < PICKAXE_USES && !isCommandCancelled()) {
+    const had = pickaxes();
+    await fromMyChests("iron_pickaxe", 1);
+    if (pickaxes() === had) break;
+  }
+  const { owned } = await import("../milestones");
+  const diamondPick = usesLeft() < PICKAXE_USES && owned(["diamond"]) >= DIAMONDS_FOR_A_PICK;
+  if (diamondPick && count("diamond_pickaxe") === 0) await fromMyChests("diamond_pickaxe", 1);
+  if (diamondPick && count("diamond_pickaxe") === 0 && !isCommandCancelled()) await acquire("diamond_pickaxe", 1, liveWorld);
+  const withDiamond = diamondPick && count("diamond_pickaxe") > 0;
+  if (withDiamond) console.log("Nether: a diamond pickaxe goes along (short of iron for pickaxes, diamonds to spare).");
+  for (let n = pickaxes(); n < PICKAXES && !withDiamond && !isCommandCancelled(); n++) await acquire("iron_pickaxe", count("iron_pickaxe") + 1, liveWorld);
+  while (!withDiamond && pickaxes() < MOST_PICKAXES && usesLeft() < PICKAXE_USES && !isCommandCancelled()) {
     const had = pickaxes();
     await fromMyChests("iron_pickaxe", 1);
     if (pickaxes() === had) await acquire("iron_pickaxe", count("iron_pickaxe") + 1, liveWorld);
@@ -561,6 +578,7 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   const keep = new Map<string, number>([["flint_and_steel", 1], ["shield", trip.blazes ? SHIELDS : 1], ["bow", 1], ["arrow", ARROWS]]);
   for (const pick of bot.inventory.items().filter((i) => c.toolKind(i.name) === "pickaxe" && c.toolTier(i.name) < c.toolTier("diamond_pickaxe")).sort((a, b) => c.toolTier(b.name) - c.toolTier(a.name)).slice(0, MOST_PICKAXES)) keep.set(pick.name, (keep.get(pick.name) ?? 0) + 1);
   keep.set("iron_sword", 1);
+  if (withDiamond) keep.set("diamond_pickaxe", 1);
   if (trip.blazes) for (const it of ["diamond_sword", ...GOLDEN, "arrow"]) if (count(it) > 0) keep.set(it, count(it));
   keepSome(keep, CLIMB, blocks);
   keepSome(keep, foods(), healedByFood ? HEAL_FOOD : FOOD);
@@ -593,7 +611,7 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   // opened in between, a piece put on can come off again), put right
   let wrong = await dress(dressFor);
   // Anything good it has on it again by now goes back too
-  const isPrecious = (name: string): boolean => /^(diamond|netherite)/.test(name) && !(trip.blazes && name === "diamond_sword");
+  const isPrecious = (name: string): boolean => /^(diamond|netherite)/.test(name) && !(trip.blazes && name === "diamond_sword") && !(withDiamond && name === "diamond_pickaxe");
   if (bot.inventory.items().some((i) => isPrecious(i.name))) {
     console.log(`Nether: my good gear is on me again after packing (${bot.inventory.items().filter((i) => isPrecious(i.name)).map((i) => i.name).join(", ")}; wearing ${wornArmor().join(", ")}); putting it away once more.`);
     const again = await leaveTheRest(keep);
