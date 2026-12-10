@@ -4,12 +4,14 @@
 // iron, carrots, potatoes, and the pearls of endermen with diamond gear:
 // one it sees is looked at in the head, that angers it, and it comes). It
 // goes for every hostile mob it can reach, never one kind only, and picks up
-// all they drop. Never far: it wanders within HUNT_ROUND of its buildings
-// and its shelter, a stop at a time, waiting a little at each for what
-// comes. Only on open ground (no dark caves, no pits: keepOutside), and home
-// again hurt, after HUNT_MS or at dawn. While its eyes of ender wait for
-// pearls (blaze rods in), an enderman in sight comes first and the hunt
-// lasts most of the night (PEARL_HUNT_MS, home by PEARL_HOME_BY to sleep). A hit doesn't end a hunt (that's
+// all they drop. Never far: it wanders within HUNT_ROUND of its torches up
+// on the ground round its home (`lightsRound`; its buildings and shelter
+// count too), a stop at a time, waiting a little at each for what comes.
+// Only on open ground (no dark caves, no pits: keepOutside). It hunts the
+// whole night, home only at dawn or badly hurt (LEAVE_HEALTH); a night it
+// must sleep (none the night before) the night routine sends it to bed
+// instead. While its eyes of ender wait for pearls (blaze rods in), an
+// enderman in sight comes first. A hit doesn't end a hunt (that's
 // what it's out for); what else comes at it the fight reflexes deal with
 // as always. Out for string only (no iron armour yet) it hunts spiders alone.
 
@@ -23,6 +25,8 @@ import { STOP_COLLECTING } from "../core/limits";
 import { report } from "../core/narrator";
 import { keepOutside } from "../core/overGround";
 import { groundTop } from "../core/pits";
+import { underRock } from "../core/underRock";
+import { rareNear, statesOf } from "../core/chunks";
 import { fighting } from "../core/plugins";
 import { goTo, lookAt } from "../core/primitives";
 import { canSeePoint, type SightWorld } from "../actions/sight";
@@ -32,8 +36,12 @@ import { shelter } from "./capabilities";
 
 // At most one hunt in this many game days
 const EVERY_DAYS = 1;
-// How long one lasts at most: it sleeps the rest of the night (alone on the server a night is skipped, but only if it's in bed)
-const HUNT_MS = 4 * 60_000;
+// How long one lasts at most: till dawn (a whole night is about 9 minutes); this is only a stop for a night that never ends
+const HUNT_MS = 12 * 60_000;
+// Its torches up on the ground this near its buildings and shelter count for its ground (a village's or a ruin's further off don't)
+const LIGHTS_FROM_HOME = 64;
+// One torch this near another one kept adds nothing
+const LIGHTS_APART = 8;
 // Coming home a little hungry, it eats this many times at most before it sets off
 const BITES = 4;
 // And waits this long at most for its health to come back once it's full
@@ -69,15 +77,13 @@ const CLOSE_ROUND = 3.5;
 const ENDER_SIGHT = 24;
 const ENDER_HEALTH = 16;
 // While its eyes of ender wait for pearls (its blaze rods are in): endermen
-// first, looked for this far off, fought this long (40 health, and they
-// teleport), and a hunt this long, home by this time of the night (game
-// ticks) so it still sleeps
+// first, looked for this far off, fought this long (40 health, and they teleport)
 const PEARL_SIGHT = 48;
 const ENDER_FIGHT_MS = 25_000;
-const PEARL_HUNT_MS = 8 * 60_000;
-const PEARL_HOME_BY = 21_000;
-// Tonight's: endermen first and a long hunt
+// Tonight's: endermen first
 let forPearls = false;
+// Tonight's ground: its buildings, its shelter and its torches up top (lightsRound)
+let ground: Vec3[] = [];
 // It looks at one's head this long at most to anger it
 const STARE_MS = 4_000;
 // Its eyes and an enderman's head
@@ -238,12 +244,37 @@ async function fight(mob: Entity): Promise<void> {
 /** How far apart two places are, along the ground. */
 const flat = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.z - b.z);
 
-/** How far `p` is from the nearest of its buildings (its houses, fields' not), or from `home` with none. */
-function fromHome(p: Vec3, home: Vec3): number {
+/** Its buildings (houses, fields' not) in this dimension, and `home`. */
+function buildingsAnd(home: Vec3): Vec3[] {
   // (the game says "minecraft:overworld", its places "overworld")
   const dim = String((bot.game as { dimension?: string }).dimension ?? "overworld").replace(/^minecraft:/, "");
   const spots = getPlaces("house").filter((h) => h.dimension === undefined || String(h.dimension).replace(/^minecraft:/, "") === dim).map((h) => new Vec3(h.x, h.y ?? home.y, h.z));
-  return Math.min(flat(p, home), ...spots.map((h) => flat(p, h)));
+  return [home, ...spots];
+}
+
+/**
+ * Its ground for the night: its buildings and shelter, and the torches and
+ * lanterns up on the ground (no rock over them: never its mine's) within
+ * LIGHTS_FROM_HOME of them, one every LIGHTS_APART. Looked for once a hunt:
+ * its lights don't move at night.
+ */
+function lightsRound(home: Vec3): Vec3[] {
+  const built = buildingsAnd(home);
+  const reach = Math.max(...built.map((b) => flat(b, home))) + LIGHTS_FROM_HOME;
+  const lights = rareNear(home, reach, statesOf(["torch", "wall_torch", "lantern"]));
+  const kept = [...built];
+  for (const t of lights) {
+    if (Math.min(...built.map((b) => flat(t, b))) > LIGHTS_FROM_HOME || underRock(t)) continue;
+    if (kept.some((k) => flat(k, t) < LIGHTS_APART)) continue;
+    kept.push(t);
+  }
+  return kept;
+}
+
+/** How far `p` is from its ground: the nearest of its buildings, its shelter and its torches up top. */
+function fromHome(p: Vec3, home: Vec3): number {
+  const spots = ground.length ? ground : buildingsAnd(home);
+  return Math.min(...spots.map((h) => flat(p, h)));
 }
 
 // Turns tried from the way it's going, in order (radians)
@@ -286,7 +317,7 @@ function nextStop(home: Vec3, bearing: number): { at: Vec3; bearing: number } | 
       return { at: new Vec3(x, top + 1, z), bearing: a };
     }
   }
-  console.log(`Night hunt: no stop from ${me.floored()} (${fromHome(me, home).toFixed(0)} from my buildings): ${why.far} too far, ${why.unknown} not loaded, ${why.climb} too high or low, ${why.wet} in water.`);
+  console.log(`Night hunt: no stop from ${me.floored()} (${fromHome(me, home).toFixed(0)} from my torches): ${why.far} too far, ${why.unknown} not loaded, ${why.climb} too high or low, ${why.wet} in water.`);
   return null;
 }
 
@@ -334,6 +365,8 @@ export async function huntTonight(): Promise<void> {
   report(`I'm out hunting tonight: ${what}.`);
   const at = shelter();
   const home = at ? new Vec3(at.x, at.y, at.z) : bot.entity.position.clone();
+  ground = lightsRound(home);
+  console.log(`Night hunt: my ground is within ${farOut} of ${ground.length} spots (my buildings, my shelter and my torches up top).`);
   const before = { arrows: count("arrow"), bows: count("bow"), pearls: count("ender_pearl"), string: count("string") };
   const { holdPosition } = await import("../managers/stuckWatch");
   // Dusk: it waits for the mobs to come out
@@ -342,16 +375,14 @@ export async function huntTonight(): Promise<void> {
     holdPosition(5_000);
     await sleep(2_000);
   }
-  const until = Date.now() + (forPearls ? PEARL_HUNT_MS : HUNT_MS);
-  // (a long hunt still leaves it the time to walk home and sleep)
-  const lateNow = (): boolean => forPearls && (bot.time?.timeOfDay ?? 0) >= PEARL_HOME_BY;
+  const until = Date.now() + HUNT_MS;
   let bearing = Math.random() * 2 * Math.PI;
   let waitedHere = Date.now();
   let furthest = 0;
   let nowhere = 0;
   keepOutside("nightHunt", true);
   try {
-    while (!isCommandCancelled() && mobsOut() && Date.now() < until && !lateNow() && bot.health > leaveHealth) {
+    while (!isCommandCancelled() && mobsOut() && Date.now() < until && bot.health > leaveHealth) {
       holdPosition(5_000); // waiting for what comes is standing still on purpose
       // (out for string only: home once it has enough)
       if (onlyString && !quarry().spiders) break;
@@ -385,7 +416,7 @@ export async function huntTonight(): Promise<void> {
       if (!went.ok) bearing += Math.PI / 2;
       const out = Math.round(fromHome(bot.entity.position, home));
       // (past its ground: where, and how it got there, so a hunt that strays can be told from one a fight took out)
-      if (out > farOut) console.log(`Night hunt: ${out} from my buildings at ${bot.entity.position.floored()}, after a walk to ${stop.at} (${went.ok ? "there" : went.reason}).`);
+      if (out > farOut) console.log(`Night hunt: ${out} from my torches at ${bot.entity.position.floored()}, after a walk to ${stop.at} (${went.ok ? "there" : went.reason}).`);
       furthest = Math.max(furthest, out);
       waitedHere = Date.now();
     }
@@ -394,5 +425,5 @@ export async function huntTonight(): Promise<void> {
     fighting.stop();
   }
   const got = { arrows: count("arrow") - before.arrows, bows: count("bow") - before.bows, pearls: count("ender_pearl") - before.pearls, string: count("string") - before.string };
-  report(`Done hunting, ${furthest} blocks from my buildings at most: ${got.arrows} arrows, ${got.bows} bows${q.spiders ? `, ${got.string} string` : ""}${q.endermen ? `, ${got.pearls} ender pearls` : ""}.`);
+  report(`Done hunting${bot.health <= leaveHealth ? " (hurt)" : ""}, ${furthest} blocks from my torches at most: ${got.arrows} arrows, ${got.bows} bows${q.spiders ? `, ${got.string} string` : ""}${q.endermen ? `, ${got.pearls} ender pearls` : ""}.`);
 }
