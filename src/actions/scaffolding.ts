@@ -109,9 +109,14 @@ async function breakWithinReach(keepGoing: () => boolean, which: (p: Vec3) => bo
   let removed = 0;
   for (let round = 0; round < MAX_PILLAR && keepGoing(); round++) {
     let now = 0;
+    // (a walkway over water comes down only from the land: from on it, it
+    // took down the blocks it stood on and was left out in a lake)
+    const under = bot.entity.position.offset(0, -0.1, 0).floored();
+    const onLand = !isOwnScaffold(under) && !overWater(under);
     for (const s of ownScaffolds()) {
       if (!keepGoing() || highOnWalkway() || swimming()) return removed + now;
       if (!which(new Vec3(s.x, s.y, s.z))) continue;
+      if (!onLand && overWater(new Vec3(s.x, s.y, s.z))) continue;
       if (eyes().distanceTo(center(s)) > REACH || strands(s)) continue;
       if (await breakBlockAt(s.x, s.y, s.z)) now++;
     }
