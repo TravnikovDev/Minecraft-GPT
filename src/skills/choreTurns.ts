@@ -489,8 +489,19 @@ export async function lookAtChores(): Promise<void> {
   // (past its first day: a dark spot or a hole at home holds their turns up, not the count)
   if (!(tier1Reached() || reachedAt()["tier1"]) || Date.now() - lookedAt < LOOK_EVERY_MS) return;
   lookedAt = Date.now();
-  for (const c of CHORES) await look(c);
+  // (a turn for everything else between them, and the slow one named: one
+  // look of 42 seconds froze it till the server dropped it)
+  const { breathe } = await import("../core/chunks");
+  for (const c of CHORES) {
+    const t0 = Date.now();
+    await look(c);
+    if (Date.now() - t0 > SLOW_LOOK_MS) console.log(`Chores: looking at "${c.id}" took ${Date.now() - t0} ms.`);
+    await breathe();
+  }
 }
+
+// A chore's look this long or longer is logged
+const SLOW_LOOK_MS = 1_000;
 
 /** True when a chore may go before its plan: its basics are fine, and it hasn't had one today. */
 const mayHaveTurn = (): boolean => getMemory().choreTurn?.day !== gameDay() && basicsFine();
