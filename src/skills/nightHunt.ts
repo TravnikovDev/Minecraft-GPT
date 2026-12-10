@@ -7,7 +7,9 @@
 // all they drop. Never far: it wanders within HUNT_ROUND of its buildings
 // and its shelter, a stop at a time, waiting a little at each for what
 // comes. Only on open ground (no dark caves, no pits: keepOutside), and home
-// again hurt, after HUNT_MS or at dawn. A hit doesn't end a hunt (that's
+// again hurt, after HUNT_MS or at dawn. While its eyes of ender wait for
+// pearls (blaze rods in), an enderman in sight comes first and the hunt
+// lasts most of the night (PEARL_HUNT_MS, home by PEARL_HOME_BY to sleep). A hit doesn't end a hunt (that's
 // what it's out for); what else comes at it the fight reflexes deal with
 // as always. Out for string only (no iron armour yet) it hunts spiders alone.
 
@@ -66,6 +68,16 @@ const CLOSE_ROUND = 3.5;
 // Endermen: with diamond gear only, seen this near, provoked only this well
 const ENDER_SIGHT = 24;
 const ENDER_HEALTH = 16;
+// While its eyes of ender wait for pearls (its blaze rods are in): endermen
+// first, looked for this far off, fought this long (40 health, and they
+// teleport), and a hunt this long, home by this time of the night (game
+// ticks) so it still sleeps
+const PEARL_SIGHT = 48;
+const ENDER_FIGHT_MS = 25_000;
+const PEARL_HUNT_MS = 8 * 60_000;
+const PEARL_HOME_BY = 21_000;
+// Tonight's: endermen first and a long hunt
+let forPearls = false;
 // It looks at one's head this long at most to anger it
 const STARE_MS = 4_000;
 // Its eyes and an enderman's head
@@ -106,6 +118,12 @@ function quarry(): { skeletons: boolean; endermen: boolean; spiders: boolean } {
     // (an eye of ender is a pearl made into one: it counts)
     endermen: diamondGear() && owned("ender_pearl") + owned("ender_eye") < STOP_COLLECTING.nightHunt.enderPearls,
   };
+}
+
+/** True while its eyes of ender wait only for pearls: its blaze rods are in, the eyes aren't made, and it's geared for endermen. */
+function pearlsWanted(q: { endermen: boolean }): boolean {
+  const done = getMemory().milestones ?? {};
+  return q.endermen && Boolean(done["blaze_rods"]) && !done["ender_eyes"];
 }
 
 /** Why tonight is no night to hunt, or null when it is (see the file's header). */
@@ -165,6 +183,15 @@ function nextQuarry(home: Vec3, q: { skeletons: boolean; endermen: boolean; spid
   const me = bot.entity.position;
   const near = Object.values(bot.entities).filter((e) => e.isValid && fromHome(e.position, home) <= farOut);
   const byDistance = (a: Entity, b: Entity): number => a.position.distanceTo(me) - b.position.distanceTo(me);
+  // (not one stood in water or by it: it would only teleport off)
+  const dry = (e: Entity): boolean => !/water/.test(bot.blockAt(e.position.floored())?.name ?? "");
+  const enderman = (sight: number): Entity | null =>
+    q.endermen && bot.health >= ENDER_HEALTH
+      ? (near.filter((e) => e.name === "enderman" && e.position.distanceTo(me) <= sight && dry(e) && inSight(e, ENDER_HEAD)).sort(byDistance)[0] ?? null)
+      : null;
+  // Out for pearls: an enderman in sight comes before everything else
+  const first = forPearls ? enderman(PEARL_SIGHT) : null;
+  if (first) return first;
   const skeleton = q.skeletons ? near.filter((e) => SKELETONS.has(e.name ?? "") && e.position.distanceTo(me) <= SIGHT && inSight(e, 1)).sort(byDistance)[0] : undefined;
   if (skeleton) return skeleton;
   // Any other mob it can fight that it sees, the nearest first (everything they drop is something)
@@ -172,10 +199,7 @@ function nextQuarry(home: Vec3, q: { skeletons: boolean; endermen: boolean; spid
   if (any) return any;
   const spider = q.spiders ? near.filter((e) => e.name === "spider" && e.position.distanceTo(me) <= SIGHT && inSight(e, 0.5)).sort(byDistance)[0] : undefined;
   if (spider) return spider;
-  if (!q.endermen || bot.health < ENDER_HEALTH) return null;
-  // (not one stood in water or by it: it would only teleport off)
-  const dry = (e: Entity): boolean => !/water/.test(bot.blockAt(e.position.floored())?.name ?? "");
-  return near.filter((e) => e.name === "enderman" && e.position.distanceTo(me) <= ENDER_SIGHT && dry(e) && inSight(e, ENDER_HEAD)).sort(byDistance)[0] ?? null;
+  return enderman(ENDER_SIGHT);
 }
 
 /** Looks an enderman in the head till it's angry (it comes then); true once it is. */
@@ -194,7 +218,7 @@ async function fight(mob: Entity): Promise<void> {
   const { attackEntity } = await import("../actions/combat");
   const { pickupNearbyItems } = await import("../actions/pickup");
   await attackEntity(mob, false);
-  const until = Date.now() + FIGHT_MS;
+  const until = Date.now() + (mob.name === "enderman" ? ENDER_FIGHT_MS : FIGHT_MS);
   let target = mob;
   while (Date.now() < until && bot.entities[mob.id] && bot.health > leaveHealth && !isCommandCancelled()) {
     // (the nearest mob at it, if it isn't the one it's after)
@@ -279,6 +303,7 @@ export async function huntTonight(): Promise<void> {
     q.skeletons = false;
     q.endermen = false;
   }
+  forPearls = pearlsWanted(q);
   // Full first, then well: it came home from work a little hungry most evenings
   const { eatToHeal } = await import("../actions/upkeep");
   for (let k = 0; k < BITES && (bot.food ?? 0) < START_FOOD && !isCommandCancelled(); k++) if (!(await eatToHeal())) break;
@@ -301,7 +326,11 @@ export async function huntTonight(): Promise<void> {
     }
   }
   await updateMemory({ nightHunt: { day: gameDay() } });
-  const what = onlyString ? "spiders for their string" : ["every mob I meet", q.skeletons ? "skeletons for their arrows" : null, q.endermen ? "endermen for their pearls" : null].filter(Boolean).join(", ");
+  const what = onlyString
+    ? "spiders for their string"
+    : forPearls
+      ? "endermen first, for the pearls my eyes of ender take, and every other mob I meet"
+      : ["every mob I meet", q.skeletons ? "skeletons for their arrows" : null, q.endermen ? "endermen for their pearls" : null].filter(Boolean).join(", ");
   report(`I'm out hunting tonight: ${what}.`);
   const at = shelter();
   const home = at ? new Vec3(at.x, at.y, at.z) : bot.entity.position.clone();
@@ -313,14 +342,16 @@ export async function huntTonight(): Promise<void> {
     holdPosition(5_000);
     await sleep(2_000);
   }
-  const until = Date.now() + HUNT_MS;
+  const until = Date.now() + (forPearls ? PEARL_HUNT_MS : HUNT_MS);
+  // (a long hunt still leaves it the time to walk home and sleep)
+  const lateNow = (): boolean => forPearls && (bot.time?.timeOfDay ?? 0) >= PEARL_HOME_BY;
   let bearing = Math.random() * 2 * Math.PI;
   let waitedHere = Date.now();
   let furthest = 0;
   let nowhere = 0;
   keepOutside("nightHunt", true);
   try {
-    while (!isCommandCancelled() && mobsOut() && Date.now() < until && bot.health > leaveHealth) {
+    while (!isCommandCancelled() && mobsOut() && Date.now() < until && !lateNow() && bot.health > leaveHealth) {
       holdPosition(5_000); // waiting for what comes is standing still on purpose
       // (out for string only: home once it has enough)
       if (onlyString && !quarry().spiders) break;
