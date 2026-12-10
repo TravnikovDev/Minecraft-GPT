@@ -383,7 +383,10 @@ export async function huntTonight(): Promise<void> {
       bearing = stop.bearing;
       const went = await goTo(new pf.goals.GoalNear(stop.at.x, stop.at.y, stop.at.z, 3));
       if (!went.ok) bearing += Math.PI / 2;
-      furthest = Math.max(furthest, Math.round(fromHome(bot.entity.position, home)));
+      const out = Math.round(fromHome(bot.entity.position, home));
+      // (past its ground: where, and how it got there, so a hunt that strays can be told from one a fight took out)
+      if (out > farOut) console.log(`Night hunt: ${out} from my buildings at ${bot.entity.position.floored()}, after a walk to ${stop.at} (${went.ok ? "there" : went.reason}).`);
+      furthest = Math.max(furthest, out);
       waitedHere = Date.now();
     }
   } finally {
