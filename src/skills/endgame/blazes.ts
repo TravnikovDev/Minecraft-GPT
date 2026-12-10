@@ -424,6 +424,13 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
   await buildNook();
   // Then back round its last turn, to wait for them in its way
   const trap = trapSpot(spawner) ?? wayEnd ?? null;
+  // The corner of its L: the cell of its way beside its nook. Seen at its spot, it steps back there, so a blaze
+  // has to come into line with its way to see it again, one at a time, and it fights from there
+  const nook = endgame().spawnerNook;
+  const corner = nook ? ((endgame().spawnerWay?.path ?? []) as P3[]).find((p) => p.y === nook.y && Math.abs(p.x - nook.x) + Math.abs(p.z - nook.z) === 1) ?? null : null;
+  const toCorner = async (): Promise<void> => {
+    if (corner) await goTo(new pf.goals.GoalBlock(corner.x, corner.y, corner.z));
+  };
   const toTrap = async (): Promise<void> => {
     if (trap) await goTo(new pf.goals.GoalBlock(trap.x, trap.y, trap.z));
     else await toPost();
@@ -450,7 +457,8 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     await heal();
     // Hurt at its spot: back round the bend out of their sight to heal, out again later
     const postAt = endgame().blazePost ?? wayEnd;
-    if (postAt && trap && bot.health < BACK_TO_HEAL && bot.entity.position.distanceTo(new Vec3(postAt.x + 0.5, postAt.y, postAt.z + 0.5)) < 2) {
+    const near = (c: P3 | null | undefined): boolean => !!c && bot.entity.position.distanceTo(new Vec3(c.x + 0.5, c.y, c.z + 0.5)) < 2;
+    if (trap && bot.health < BACK_TO_HEAL && (near(postAt) || (near(corner) && !near(trap)))) {
       console.log(`Blazes: back round the bend to heal (health ${bot.health.toFixed(0)}).`);
       await toTrap();
       lastEngaged = Date.now();
@@ -535,10 +543,12 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
         await sleep(100);
       }
       const seen = blazeWithin(SHOOT_RANGE) !== null;
-      console.log(`Blazes: out to my spot to be seen (${about} about): ${seen ? "one saw me; I fight from there" : "none came in sight"}.`);
-      // (one in sight: it stays and fights from its walled spot, shield toward it; they don't come round the bend after it)
+      console.log(`Blazes: out to my spot to be seen (${about} about): ${seen ? (corner ? "one saw me; back to the corner of my way to fight" : "one saw me; I fight from there") : "none came in sight"}.`);
+      // (one in sight: back to the corner of its L, where only one in line with its way sees it, and it fights from there;
+      // with no L, from its walled spot)
       if (seen) {
         blazeSeenAt = Date.now();
+        await toCorner();
         continue;
       }
       await toTrap();
