@@ -88,7 +88,7 @@ function scaffoldsHome(): P3[] | null {
   const home = shelter();
   if (!home || currentDimension() !== "overworld" || !knownBlock(new Vec3(home.x, home.y, home.z))) return null;
   return ownScaffolds().filter(
-    (s) => Math.hypot(s.x - home.x, s.z - home.z) <= HOME_ROUND && s.y >= home.y - UNDER_HOME && !inOwnPassage(s) && !notNow.has(key(s)) && knownBlock(new Vec3(s.x, s.y, s.z)) !== null && !onACliff(s) && !overWater(new Vec3(s.x, s.y, s.z))
+    (s) => Math.hypot(s.x - home.x, s.z - home.z) <= HOME_ROUND && s.y >= home.y - UNDER_HOME && !inOwnPassage(s) && !notNow.has(key(s)) && knownBlock(new Vec3(s.x, s.y, s.z)) !== null && !byDropOrWater(s)
   );
 }
 
@@ -100,7 +100,22 @@ const PLACE = 24;
 
 // By a drop or over water: never taken down. Only told where the land is loaded: what isn't known reads as a
 // drop, so everything out of sight counted as by a cliff, and a turn ended after a few places with nothing left
-const unsafeToTake = (s: P3): boolean => knownBlock(new Vec3(s.x, s.y, s.z)) !== null && (onACliff(s) || overWater(new Vec3(s.x, s.y, s.z)));
+const unsafeToTake = (s: P3): boolean => knownBlock(new Vec3(s.x, s.y, s.z)) !== null && byDropOrWater(s);
+
+// Whether a block of its scaffolding stands by a drop or over water, kept a
+// while: the cliff test over every block (hundreds of them about the land)
+// took seconds each time its chores were looked at, and once froze it till
+// the server dropped it
+const DROP_KEPT_MS = 5 * 60_000;
+const dropOrWater = new Map<string, { is: boolean; at: number }>();
+function byDropOrWater(s: P3): boolean {
+  const k = key(s);
+  const known = dropOrWater.get(k);
+  if (known && Date.now() - known.at < DROP_KEPT_MS) return known.is;
+  const is = onACliff(s) || overWater(new Vec3(s.x, s.y, s.z));
+  dropOrWater.set(k, { is, at: Date.now() });
+  return is;
+}
 
 /** All its scaffolding up on the ground, round its home and further off, by its record alone (most of it is out of sight). */
 function scaffoldsFar(): P3[] {
