@@ -762,12 +762,13 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
     // lava is walked onto only once its walls have closed that off
     const at = path[k - 1] ?? p;
     let there = await goTo(new pf.goals.GoalBlock(at.x, at.y, at.z));
-    // (once more after a moment: a fireball bursting on it, or a mob in the way, fails one walk and not the way)
-    if (!there.ok && v(at).distanceTo(bot.entity.position) > 2 && !isCommandCancelled()) {
-      // (a ghast's fireball leaves fire, and its walks keep off fire as they do off lava: put out what burns round it and the step)
+    // (again after a moment, up to twice: a fireball bursting on it leaves fire, and its walks keep off fire as they do off lava;
+    // the fire is put out and what its walks remember of it forgotten)
+    for (let again = 0; again < 2 && !there.ok && v(at).distanceTo(bot.entity.position) > 2 && !isCommandCancelled(); again++) {
       const out = await putOutFires(at);
       if (out > 0) console.log(`Covered way: put out ${out} fires round step ${k - 1}.`);
-      await pause(1_500);
+      forgetLavaCells();
+      await pause(2_000);
       there = await goTo(new pf.goals.GoalBlock(at.x, at.y, at.z));
     }
     if (!there.ok && v(at).distanceTo(bot.entity.position) > 2) {
