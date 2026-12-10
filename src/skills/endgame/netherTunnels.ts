@@ -274,6 +274,18 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     // Lava that has flowed up to what it dug, from ahead too: shut off before
     // it walks in (its walks keep off lava beside them, and found no way)
     for (const p of dig) await sealAround(p);
+    // ... and all that its walks count as beside its feet (above and below
+    // the cells round them too: lava a step ahead and a block down left no
+    // way into the column it had dug, and the tunnel ended there)
+    const digKeys = new Set(dig.map((p) => `${p.x},${p.y},${p.z}`));
+    for (const w of [0, 1]) {
+      const feet = add(col.at, col.side, w);
+      for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const)
+        for (const dy of [-1, 0, 1]) {
+          const q = { x: feet.x + dx, y: feet.y + dy, z: feet.z + dz };
+          if (!digKeys.has(`${q.x},${q.y},${q.z}`) && isLiquid(q)) await place(q);
+        }
+    }
     // Lava a few blocks under: its walks only cross there on a floor of its
     // own strong blocks, so the rock it stands on there is changed for one
     // (left as it was, there was no way into the column it had just dug)
@@ -309,6 +321,8 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     if (torchDue && count("torch") > 0 && (await hangTorch(col))) torchDue = false;
     // On into it (never counted as dug till it stands in it: with that
     // walk failing, its record ran on past where it could go)
+    // (what it knew of lava there is out of date now it's sealed)
+    forgetLavaCells();
     const into = await goTo(new pf.goals.GoalBlock(col.at.x, col.at.y, col.at.z));
     if (!into.ok) {
       const me = bot.entity.position;
