@@ -35,7 +35,7 @@ const SPAWNER_ROUND = 10;
 // (feet to feet: they hover a few blocks up, and the server takes a hit from
 // up to 6 blocks off; at 3.4 they stayed just out of it and it only burned)
 const POST = 2;
-const REACH = 5;
+const REACH = 5.8;
 // Swords hit hardest once their swing is back (diamond: 1.6 a second)
 const SWING_MS = 650;
 // Out of its sword's reach, blazes this near (and in sight) are shot
@@ -424,6 +424,8 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
   let blazeSeenAt = Date.now();
   let lastNote = 0;
   let lastLure = 0;
+  // (the last time it shot or swung at one: one hovering out of reach with no arrows left doesn't count as a fight)
+  let lastEngaged = Date.now();
   const outOfReach = new Set<number>();
   while (!isCommandCancelled() && dimensionNow() === "the_nether" && rodsOwned() < goal) {
     const why = turnBack();
@@ -454,8 +456,10 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     // Out of its sword's reach (flown off): the bow
     if (blaze && blaze.position.distanceTo(bot.entity.position) > REACH) {
       // (never a bow drawn while one is about to fire: the shield goes its way)
-      if (count("bow") > 0 && count("arrow") > 0 && !chargingBlaze()) await shoot(blaze);
-      else guardFrom();
+      if (count("bow") > 0 && count("arrow") > 0 && !chargingBlaze()) {
+        await shoot(blaze);
+        lastEngaged = Date.now();
+      } else guardFrom();
       await sleep(100);
       continue;
     }
@@ -467,6 +471,7 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
         await lookAt(blaze.position.offset(0, (blaze.height ?? 1.8) / 2, 0)).catch(() => {});
         hitEntity(blaze);
         lastSwing = Date.now();
+        lastEngaged = Date.now();
       }
       guardFrom(); // shield up again against its fireballs
       await sleep(100);
@@ -502,7 +507,7 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     // Blazes only go for what they can see, and its spot round the turn is out of sight of their room: with some
     // about and none come, out to its walled spot a few seconds with its shield up, back round the turn once one sees it
     const about = Object.values(bot.entities).filter((e) => e.name === "blaze" && e.isValid && e.position.distanceTo(bot.entity.position) <= 32).length;
-    if (about > 0 && Date.now() - blazeSeenAt > LURE_AFTER_MS && Date.now() - lastLure > LURE_EVERY_MS) {
+    if (about > 0 && Date.now() - lastEngaged > LURE_AFTER_MS && Date.now() - lastLure > LURE_EVERY_MS) {
       lastLure = Date.now();
       await toPost();
       const until = Date.now() + LURE_MS;

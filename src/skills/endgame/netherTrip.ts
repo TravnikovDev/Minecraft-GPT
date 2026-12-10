@@ -55,6 +55,8 @@ const CARRIED_THERE = 64;
 const TORCHES = 16;
 // (blazes are few by a lit spawner: a craft makes 4, so 32)
 const ARROWS = 32;
+// For blazes: a stack (32 were all shot in a few minutes at the ones that hover out of its sword's reach)
+const ARROWS_FOR_BLAZES = 64;
 // Shields for a fight with blazes: the one in its hand and a spare
 const SHIELDS = 2;
 const PICKAXES = 2;
@@ -461,7 +463,7 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
     // A bow and arrows: a blaze that flies off out of its sword's reach is shot
     if (count("bow") === 0) await fromMyChests("bow", 1);
     if (count("bow") === 0 && !isCommandCancelled()) await acquire("bow", 1, liveWorld);
-    if (count("arrow") < ARROWS) await fromMyChests("arrow", ARROWS - count("arrow"));
+    if (count("arrow") < ARROWS_FOR_BLAZES) await fromMyChests("arrow", ARROWS_FOR_BLAZES - count("arrow"));
     if (count("arrow") < ARROWS && !isCommandCancelled()) await acquire("arrow", ARROWS, liveWorld);
     // (not for a trip that only picks up its things where it died there,
     // its arrows among them: no blaze is fought on that one)
