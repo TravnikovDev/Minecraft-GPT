@@ -1,10 +1,10 @@
 // Path: src/skills/workshop.ts
 // Keeping its furnaces at home busy (its shelter's and its houses'), like a
 // player: the ores in its chests are smelted, and what there's a lot of is
-// made into something better (stone, glass; only past a pile, when it
-// piles up). A furnace smelts on its own, so it's loaded and left: each
+// made into something better (glass; only past a pile, when it piles up;
+// stone only for the smooth stone it wants). A furnace smelts on its own, so it's loaded and left: each
 // visit takes out what's done, puts in the next batch from its chests (raw
-// ores first; sand into glass and cobblestone into stone once they pile up)
+// ores first; sand into glass once it piles up)
 // and fuel for it, and goes. And torches are made from stored coal when its
 // torches run low.
 
@@ -29,7 +29,9 @@ export const SMELT_JOBS: Array<{ input: string; output: string; above: number }>
   // Smooth stone for its shelter's walls (stone smelted again; only while it's wanted, see tendFurnace)
   { input: "stone", output: "smooth_stone", above: 0 },
   { input: "sand", output: "glass", above: 32 },
-  { input: "cobblestone", output: "stone", above: 256 },
+  // (only for smooth stone it wants: past a pile it smelted thousands for
+  // nothing, a coal for every 8)
+  { input: "cobblestone", output: "stone", above: Infinity },
 ];
 // A batch: at most a stack; one coal (or charcoal) smelts 8
 const BATCH = 64;
