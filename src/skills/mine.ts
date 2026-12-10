@@ -441,6 +441,27 @@ export async function openMouth(rec: MineRecord): Promise<void> {
   }
 }
 
+// Torches enough for a trip down, without coal to make more
+const TORCHES_DOWN = 16;
+// Less coal than this on it isn't worth a walk to a chest for more
+const COAL_WORTH = 8;
+
+/**
+ * Coal for its torches down there, from any of its chests at home, its
+ * buildings' too: its shelter's chests were full, its coal went into its
+ * buildings', and it went down with none, its stairs left dark. Up to the
+ * fuel it carries (KEEP.carried), charcoal where there's no coal.
+ */
+async function coalForTheMine(): Promise<void> {
+  const { KEEP } = await import("../core/limits");
+  const { fromMyChests } = await import("./tripGear");
+  const fuel = (): number => carried(["coal", "charcoal"]);
+  if (carried(["torch"]) >= TORCHES_DOWN || KEEP.carried.fuel - fuel() < COAL_WORTH) return;
+  const before = fuel();
+  for (const name of ["coal", "charcoal"]) if (KEEP.carried.fuel - fuel() >= COAL_WORTH && !isCommandCancelled()) await fromMyChests(name, KEEP.carried.fuel - fuel());
+  if (fuel() > before) console.log(`Mine: took ${fuel() - before} coal from my chests for torches down there.`);
+}
+
 /** A step's height kept under the surface (`surfaceY`: the surface's feet level), never under 2. Pure. */
 export const capUnderSurface = (full: number, surfaceY: number, feetY: number): number => Math.max(2, Math.min(full, surfaceY - UNDER_SURFACE - feetY));
 
@@ -4918,6 +4939,7 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
     const hurt = fitForTheMine(bot.health, MIN_FOOD_TO_GO_DOWN);
     if (!hurt.ok) return hurt;
     await (await import("./gearUp")).toolsForTheMine();
+    if (!isCommandCancelled()) await coalForTheMine();
     if (!isCommandCancelled()) await (await import("./homeChores")).lightForTheMine(wants.flatMap((w) => [w.item, ...w.counts]));
     if (isCommandCancelled()) return fail("aborted", "stopped");
   }
