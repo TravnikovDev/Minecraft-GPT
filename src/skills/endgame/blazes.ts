@@ -78,6 +78,10 @@ const SET_OFF_HEALTH = 18;
 const HEAL_MS = 90_000;
 // A line in the log this often while it waits by the spawner
 const NOTE_MS = 30_000;
+// Quiet this long with blazes about: out to its spot to be seen, for this long, at most this often
+const LURE_AFTER_MS = 20_000;
+const LURE_MS = 8_000;
+const LURE_EVERY_MS = 30_000;
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -419,6 +423,7 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
   let lastSwing = 0;
   let blazeSeenAt = Date.now();
   let lastNote = 0;
+  let lastLure = 0;
   const outOfReach = new Set<number>();
   while (!isCommandCancelled() && dimensionNow() === "the_nether" && rodsOwned() < goal) {
     const why = turnBack();
@@ -492,6 +497,23 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
       await toTrap();
       if (count("blaze_rod") > had) chatter(`${count("blaze_rod")} blaze rods so far.`, "blazes");
       blazeSeenAt = Date.now();
+      continue;
+    }
+    // Blazes only go for what they can see, and its spot round the turn is out of sight of their room: with some
+    // about and none come, out to its walled spot a few seconds with its shield up, back round the turn once one sees it
+    const about = Object.values(bot.entities).filter((e) => e.name === "blaze" && e.isValid && e.position.distanceTo(bot.entity.position) <= 32).length;
+    if (about > 0 && Date.now() - blazeSeenAt > LURE_AFTER_MS && Date.now() - lastLure > LURE_EVERY_MS) {
+      lastLure = Date.now();
+      await toPost();
+      const until = Date.now() + LURE_MS;
+      while (Date.now() < until && !isCommandCancelled() && !blazeWithin(SHOOT_RANGE)) {
+        guardFrom();
+        await sleep(100);
+      }
+      const seen = blazeWithin(SHOOT_RANGE) !== null;
+      if (seen) blazeSeenAt = Date.now();
+      console.log(`Blazes: out to my spot to be seen (${about} about): ${seen ? "one saw me" : "none came in sight"}.`);
+      await toTrap();
       continue;
     }
     await sleep(250);
