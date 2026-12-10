@@ -216,8 +216,9 @@ const flat = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** How far `p` is from the nearest of its buildings (its houses, fields' not), or from `home` with none. */
 function fromHome(p: Vec3, home: Vec3): number {
-  const dim = String((bot.game as { dimension?: string }).dimension ?? "overworld");
-  const spots = getPlaces("house").filter((h) => h.dimension === dim || h.dimension === undefined).map((h) => new Vec3(h.x, h.y ?? home.y, h.z));
+  // (the game says "minecraft:overworld", its places "overworld")
+  const dim = String((bot.game as { dimension?: string }).dimension ?? "overworld").replace(/^minecraft:/, "");
+  const spots = getPlaces("house").filter((h) => h.dimension === undefined || String(h.dimension).replace(/^minecraft:/, "") === dim).map((h) => new Vec3(h.x, h.y ?? home.y, h.z));
   return Math.min(flat(p, home), ...spots.map((h) => flat(p, h)));
 }
 
@@ -231,17 +232,35 @@ const TURNS = [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.2, -2.2, Math.PI];
  */
 function nextStop(home: Vec3, bearing: number): { at: Vec3; bearing: number } | null {
   const me = bot.entity.position;
-  for (const turn of TURNS) {
-    const a = bearing + turn;
-    const x = Math.floor(me.x + LEG * Math.cos(a));
-    const z = Math.floor(me.z + LEG * Math.sin(a));
-    const at = new Vec3(x, 0, z);
-    if (fromHome(at, home) > farOut) continue;
-    const top = groundTop(x, z);
-    if (top === null || Math.abs(top - me.y) > MOST_CLIMB) continue;
-    if (/water|lava/.test(bot.blockAt(new Vec3(x, top + 1, z))?.name ?? "")) continue;
-    return { at: new Vec3(x, top + 1, z), bearing: a };
+  const why = { far: 0, unknown: 0, climb: 0, wet: 0 };
+  // (a shorter leg where a full one finds nowhere: by water or a slope)
+  for (const leg of [LEG, LEG / 2]) {
+    for (const turn of TURNS) {
+      const a = bearing + turn;
+      const x = Math.floor(me.x + leg * Math.cos(a));
+      const z = Math.floor(me.z + leg * Math.sin(a));
+      const at = new Vec3(x, 0, z);
+      if (fromHome(at, home) > farOut) {
+        why.far++;
+        continue;
+      }
+      const top = groundTop(x, z);
+      if (top === null) {
+        why.unknown++;
+        continue;
+      }
+      if (Math.abs(top - me.y) > MOST_CLIMB) {
+        why.climb++;
+        continue;
+      }
+      if (/water|lava/.test(bot.blockAt(new Vec3(x, top + 1, z))?.name ?? "")) {
+        why.wet++;
+        continue;
+      }
+      return { at: new Vec3(x, top + 1, z), bearing: a };
+    }
   }
+  console.log(`Night hunt: no stop from ${me.floored()} (${fromHome(me, home).toFixed(0)} from my buildings): ${why.far} too far, ${why.unknown} not loaded, ${why.climb} too high or low, ${why.wet} in water.`);
   return null;
 }
 
