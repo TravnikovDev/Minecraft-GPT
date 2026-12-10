@@ -41,13 +41,25 @@ export const isNatural = (name: string): boolean => !name.includes("glazed") && 
 
 // Doors that didn't open when the bot used them (a protected area, adventure
 // mode): the path search treats them as walls again until the next connection
-const solidDoors = new Set<string>();
+// Doors that wouldn't open, and till when they're walls: one that didn't open
+// once (a laggy server, someone in its doorway) was a wall for good, and shut
+// it inside its own castle
+const solidDoors = new Map<string, number>();
+const SOLID_DOOR_MS = 60_000;
+const doorSolid = (k: string): boolean => {
+  const until = solidDoors.get(k);
+  if (until === undefined) return false;
+  if (until > Date.now()) return true;
+  solidDoors.delete(k);
+  return false;
+};
 const posKey = (p: { x: number; y: number; z: number }): string => `${p.x},${p.y},${p.z}`;
 
 /** A door that wouldn't open: route around it (both halves). */
 export function markDoorSolid(lower: { x: number; y: number; z: number }): void {
-  solidDoors.add(posKey(lower));
-  solidDoors.add(posKey({ x: lower.x, y: lower.y + 1, z: lower.z }));
+  const until = Date.now() + SOLID_DOOR_MS;
+  solidDoors.set(posKey(lower), until);
+  solidDoors.set(posKey({ x: lower.x, y: lower.y + 1, z: lower.z }), until);
 }
 
 /** Forgets doors that wouldn't open (a new connection). */
@@ -512,7 +524,7 @@ export function safeMovements(bot: Bot): pf.Movements {
 
     getBlock(...args: Parameters<pf.Movements["getBlock"]>): ReturnType<pf.Movements["getBlock"]> {
       const block = super.getBlock(...args);
-      if (block && doorIds.has(block.type) && !solidDoors.has(posKey(block.position))) {
+      if (block && doorIds.has(block.type) && !doorSolid(posKey(block.position))) {
         block.safe = true;
         block.physical = false;
         block.replaceable = false;

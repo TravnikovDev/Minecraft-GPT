@@ -90,7 +90,8 @@ function doorToOpen(): Block | null {
 
 /** Waits briefly for the server to show the door open. */
 async function becameOpen(pos: Vec3): Promise<boolean> {
-  for (let i = 0; i < 8; i++) {
+  // (1.5 s: on a busy server the door's new state came late)
+  for (let i = 0; i < 20; i++) {
     const door = bot.blockAt(pos);
     if (door && isWoodenDoor(door.name) && isOpen(door)) return true;
     await new Promise((r) => setTimeout(r, 75));
