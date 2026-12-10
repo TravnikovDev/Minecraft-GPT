@@ -24,6 +24,7 @@ import { canSeePoint, type SightWorld } from "../../actions/sight";
 import { type ActionResult, fail, ok } from "../../core/result";
 import { getMemory } from "../../managers/persistenceManager";
 import { count, dimensionNow, endgame, noteEndgame } from "./state";
+import { carriedHealing, HEAL_SATURATION } from "./healing";
 import { CLIMB, filling, saturation } from "../tripGear";
 import { regenerating } from "../../actions/upkeep";
 import type { P3 } from "./geometry";
@@ -50,6 +51,8 @@ const APPLE_AT = 15;
 // This hurt with fewer golden apples than this, it leaves the blazes
 const LEAVE_AT = 12;
 const LEAVE_APPLES = 2;
+// With no golden apples but the food it packed for healing (see healing.ts), this hurt
+const LEAVE_AT_ON_FOOD = 8;
 // Rods dropped this close to it are picked up (only on the spawner's
 // platform); on getting there, what lies round it (its own things, from a
 // death there) this far
@@ -428,8 +431,10 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     if (!shieldInHand() && count("shield") > 0) await equipItem("shield", "off-hand");
     await heal();
     const apples = count("golden_apple", "enchanted_golden_apple");
-    if (bot.health <= LEAVE_AT && apples < LEAVE_APPLES) {
-      report(`Leaving the blazes: I'm hurt with ${apples} golden apple${apples === 1 ? "" : "s"} left.`);
+    // (the food it packed to heal by instead of golden apples keeps it fighting longer, as that was its point)
+    const onFood = apples < LEAVE_APPLES && carriedHealing() >= HEAL_SATURATION / 2;
+    if (apples < LEAVE_APPLES && bot.health <= (onFood ? LEAVE_AT_ON_FOOD : LEAVE_AT)) {
+      report(`Leaving the blazes: I'm hurt with ${apples} golden apple${apples === 1 ? "" : "s"} left${onFood ? " and little else to heal by" : ""}.`);
       break;
     }
     const blaze = blazeWithin(SHOOT_RANGE);
