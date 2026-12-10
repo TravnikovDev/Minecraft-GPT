@@ -106,7 +106,7 @@ const unsafeToTake = (s: P3): boolean => knownBlock(new Vec3(s.x, s.y, s.z)) !==
 // while: the cliff test over every block (hundreds of them about the land)
 // took seconds each time its chores were looked at, and once froze it till
 // the server dropped it
-const DROP_KEPT_MS = 5 * 60_000;
+const DROP_KEPT_MS = 30 * 60_000;
 const dropOrWater = new Map<string, { is: boolean; at: number }>();
 function byDropOrWater(s: P3): boolean {
   const k = key(s);
