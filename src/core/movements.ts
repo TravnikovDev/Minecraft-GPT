@@ -108,6 +108,8 @@ const STUCK_STEP_COST = 15;
 // What a step right beside lava costs more (a cost, under the pathfinder's 100: never a ban)
 const BESIDE_LAVA_COST = 20;
 // No block a walk places has more open air than this under it (a ravine)
+// How many of its own blocks a walk builds up on, at most (see tooTall)
+const TOWER_MOST = 8;
 const DROP_UNDER_PLACED = 5;
 // Its own shelter's stairs, doorways and room, and its mine stairs: never avoided
 const ownPassages = new Map<string, Set<string>>();
@@ -716,8 +718,24 @@ export function safeMovements(bot: Bot): pf.Movements {
     }
     return 10_000;
   };
+  // No tower of its own blocks taller than TOWER_MOST by a walk: on its way
+  // up to ore on a hill it built one 25 high by its shelter and stepped off
+  // its top. Climbing on purpose (houses, trees, out of a hole: 1x1 towers
+  // allowed then) and walled in, it may go higher
+  const tooTall = (block: { position?: { x: number; y: number; z: number } }): number => {
+    const p = block.position;
+    if (!p || moves.allow1by1towers || walledIn()) return 0;
+    let own = 0;
+    for (let d = 1; d <= TOWER_MOST + 1; d++) {
+      const under = new Vec3(p.x, p.y - d, p.z);
+      const b = bot.blockAt(under);
+      if (!b || b.boundingBox !== "block" || !isOwnScaffold(under, b.name)) break;
+      own++;
+    }
+    return own > TOWER_MOST ? 10_000 : 0;
+  };
   const placeRules = (block: { position?: { x: number; y: number; z: number } }): number =>
-    keepOut(block) + ownSpace(block) + byADoor(block) + overADrop(block) + (block.position && placeOnly !== null && !walledIn() && !placeOnly(block.position) ? 10_000 : 0);
+    keepOut(block) + ownSpace(block) + byADoor(block) + overADrop(block) + tooTall(block) + (block.position && placeOnly !== null && !walledIn() && !placeOnly(block.position) ? 10_000 : 0);
   moves.exclusionAreasPlace = [placeRules] as typeof moves.exclusionAreasPlace;
   moves.canOpenDoors = true; // fence gates
   // Everything else is mineflayer-pathfinder's own defaults (drops, digging,
