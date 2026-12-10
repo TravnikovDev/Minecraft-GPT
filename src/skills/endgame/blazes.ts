@@ -21,7 +21,7 @@ import { chatter, report } from "../../core/narrator";
 import { fighting, shieldInHand } from "../../core/plugins";
 import { consumeItem, equipItem, goTo, hitEntity, knownBlock, lookAt, stopUsingItem, useHeldItemToward } from "../../core/primitives";
 import { canSeePoint, type SightWorld } from "../../actions/sight";
-import { type ActionResult, fail, ok } from "../../core/result";
+import { type ActionResult, describeFailure, fail, ok } from "../../core/result";
 import { getMemory } from "../../managers/persistenceManager";
 import { count, dimensionNow, endgame, noteEndgame } from "./state";
 import { carriedHealing, HEAL_SATURATION } from "./healing";
@@ -82,6 +82,8 @@ const NOTE_MS = 30_000;
 const LURE_AFTER_MS = 20_000;
 const LURE_MS = 8_000;
 const LURE_EVERY_MS = 30_000;
+// Its covered way is walked in legs this long
+const WAY_LEG = 30;
 // Fighting from its walled spot, it goes back round the bend below this health
 const BACK_TO_HEAL = 12;
 
@@ -383,13 +385,31 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
   // (its walled-in spot once there is one, else the end of its covered way,
   // walled already: it goes nowhere off that)
   const wayEnd = (endgame().spawnerWay?.path ?? []).at(-1);
-  const toPost = (): Promise<unknown> => {
+  const toPost = (): Promise<ActionResult> => {
     const post = endgame().blazePost ?? wayEnd;
     return post ? goTo(new pf.goals.GoalBlock(post.x, post.y, post.z)) : goTo(new pf.goals.GoalNear(spawner.x, spawner.y, spawner.z, POST));
   };
-  await toPost();
+  // Along its covered way in legs first (one walk of over a hundred blocks along it found no way in time)
+  const wayPath = (endgame().spawnerWay?.path ?? []) as P3[];
+  if (wayPath.length > 0) {
+    const me = bot.entity.position;
+    let from = 0;
+    wayPath.forEach((p, k) => {
+      if (new Vec3(p.x + 0.5, p.y, p.z + 0.5).distanceTo(me) < new Vec3(wayPath[from]!.x + 0.5, wayPath[from]!.y, wayPath[from]!.z + 0.5).distanceTo(me)) from = k;
+    });
+    for (let k = Math.min(from + WAY_LEG, wayPath.length - 1); k < wayPath.length - 1 && !isCommandCancelled(); k = Math.min(k + WAY_LEG, wayPath.length - 1)) {
+      const p = wayPath[k]!;
+      const went = await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
+      if (!went.ok && new Vec3(p.x + 0.5, p.y, p.z + 0.5).distanceTo(bot.entity.position) > 2) {
+        console.log(`Blazes: along my covered way to step ${k} at (${p.x}, ${p.y}, ${p.z}) from ${bot.entity.position.floored()}: ${describeFailure(went)}.`);
+        break;
+      }
+    }
+  }
+  const atPost = await toPost();
   if (bot.entity.position.distanceTo(spawner.offset(0.5, 0.5, 0.5)) > POST + 2) {
     report("I couldn't get to the blaze spawner.");
+    console.log(`Blazes: to my spot from ${bot.entity.position.floored()}: ${atPost.ok ? "got there, but not by the spawner" : describeFailure(atPost)}.`);
     return false;
   }
   report("I'm by the blaze spawner.");
