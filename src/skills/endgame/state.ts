@@ -41,6 +41,8 @@ export type Endgame = {
   blazePost?: P3;
   /** Its covered way from the foot of its shaft to the blaze spawner (skills/endgame/netherTunnels): the steps, how many are walled in, whole once all are. */
   spawnerWay?: { path: P3[]; done: number; whole?: boolean };
+  /** Its waiting nook off its covered way, a bend out of sight of the spawner's room (skills/endgame/netherTunnels `buildNook`). */
+  spawnerNook?: P3;
   /** Where it died in the Nether: its next trip there picks its things up there first, then goes home to heal. */
   netherDropped?: P3;
   netherWay?: { start: P3; path: P3[]; shaft: { x: number; z: number; top: number; bottom: number }; exit: P3; done: number; levels: number; open?: boolean; wide?: boolean; signed?: boolean; hall?: { room: P3[]; mouth: P3; done?: boolean } };

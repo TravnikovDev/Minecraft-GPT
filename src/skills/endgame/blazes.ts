@@ -262,6 +262,8 @@ async function lightUp(spawner: Vec3): Promise<number> {
  * sword, and drop their rods where it stands.
  */
 function trapSpot(spawner: Vec3): P3 | null {
+  const nook = endgame().spawnerNook;
+  if (nook) return nook;
   const path = (endgame().spawnerWay?.path ?? []) as P3[];
   if (path.length === 0) return null;
   const end = path.length - 1;
@@ -311,9 +313,11 @@ async function walledIn(spawner: Vec3): Promise<void> {
   const sides = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)].filter((d) => !d.equals(front));
   const back = front.scaled(-1);
   // Walls bottom up, then a block over its back wall and the roof against it
-  // (where the front is a step up, the spawner's room, its roof is a block higher: it steps up there for the rods)
+  // Where the front is a step up (the spawner's room) the exit stays plain: its sides only, no roof of its own
+  // (its way's roof is a block higher there, openFront), so it steps up and in for the rods
   const stepUp = knownBlock(stand.plus(front))?.boundingBox === "block";
-  const cells = [...sides.map((d) => stand.plus(d)), ...sides.map((d) => stand.plus(d).offset(0, 1, 0)), stand.plus(back).offset(0, 2, 0), ...(stepUp ? [...sides.map((d) => stand.plus(d).offset(0, 2, 0)), stand.plus(back).offset(0, 3, 0)] : []), stand.offset(0, stepUp ? 3 : 2, 0)];
+  const walls = [...sides.map((d) => stand.plus(d)), ...sides.map((d) => stand.plus(d).offset(0, 1, 0))];
+  const cells = stepUp ? walls : [...walls, stand.plus(back).offset(0, 2, 0), stand.offset(0, 2, 0)];
   if (!kept) await noteEndgame({ blazePost: { x: stand.x, y: stand.y, z: stand.z } });
   const { placeBlockResult } = await import("../../actions/blockPlacing");
   let put = 0;
@@ -413,6 +417,9 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     report(`I've put ${lit} torches on and round the blaze spawner, so no swarm comes from it.`);
   }
   await walledIn(spawner);
+  // (its covered way bent into an L: a nook off it, out of the room's sight, to wait in)
+  const { buildNook } = await import("./netherTunnels");
+  await buildNook();
   // Then back round its last turn, to wait for them in its way
   const trap = trapSpot(spawner) ?? wayEnd ?? null;
   const toTrap = async (): Promise<void> => {

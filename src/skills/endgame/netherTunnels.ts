@@ -697,7 +697,62 @@ export function spawnerWayLeft(unknown: number): number {
 
 /** The cells of its covered way: where it walks in it. */
 export function spawnerWayCells(): P3[] {
-  return ((endgame().spawnerWay?.path ?? []) as P3[]).flatMap((p) => [p, up(p)]);
+  const nook = endgame().spawnerNook as P3 | undefined;
+  return [...((endgame().spawnerWay?.path ?? []) as P3[]), ...(nook ? [nook] : [])].flatMap((p) => [p, up(p)]);
+}
+
+/** The nook is this many steps back from the end of its way (past the steps up into the room). */
+const NOOK_BACK = 5;
+
+/**
+ * Its covered way bent into an L where it waits: one cell off a straight,
+ * level stretch a few steps back from the end, walled on its far side and
+ * roofed by the way's own roof, so from the spawner's room only the way
+ * itself shows and blazes that come in after it reach it one at a time, round
+ * the corner. Made from the way's own side wall (its far side put up first, then
+ * the wall taken out), kept in endgame.spawnerNook. Null where no stretch
+ * of the way allows it (then it waits in the way itself).
+ */
+export async function buildNook(): Promise<P3 | null> {
+  const path = (endgame().spawnerWay?.path ?? []) as P3[];
+  const kept = endgame().spawnerNook as P3 | undefined;
+  if (kept) return kept;
+  if (path.length < NOOK_BACK + 4) return null;
+  const end = path.length - 1;
+  const { breakBlockAtResult } = await import("../../actions/blockBreaking");
+  const { placeBlockResult } = await import("../../actions/blockPlacing");
+  const onPath = new Set(path.map((q) => `${q.x},${q.z}`));
+  for (let j = end - NOOK_BACK; j >= Math.max(1, end - NOOK_BACK - 8); j--) {
+    const p = path[j]!;
+    const a = path[j - 1]!;
+    const c = path[j + 1]!;
+    const along = a.x === p.x && c.x === p.x ? { x: 0, z: 1 } : a.z === p.z && c.z === p.z ? { x: 1, z: 0 } : null;
+    if (!along || a.y !== p.y || c.y !== p.y) continue;
+    for (const d of [{ x: -along.z, z: along.x }, { x: along.z, z: -along.x }]) {
+      const n = { x: p.x + d.x, y: p.y, z: p.z + d.z };
+      const outer = { x: n.x + d.x, y: p.y, z: n.z + d.z };
+      if (onPath.has(`${n.x},${n.z}`) || onPath.has(`${outer.x},${outer.z}`)) continue;
+      // Shut in along the way by the way's own walls, with a floor under it
+      const walled = [-1, 1].every((s) => [0, 1].every((h) => solid({ x: n.x + along.x * s, y: p.y + h, z: n.z + along.z * s })));
+      if (!walled || !solid(up(n, -1))) continue;
+      if ([-1, 0, 1, 2].some((h) => isLiquid(up(outer, h)) || isLiquid(up(n, h)))) continue;
+      if (!(await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z))).ok) continue;
+      const b = block();
+      if (!b) return null;
+      // The far side first (against the wall that's still there), then the wall out
+      for (const h of [-1, 0, 1, 2]) {
+        const c2 = up(outer, h);
+        if (knownBlock(v(c2))?.boundingBox === "empty" && !isLiquid(c2)) await placeBlockResult(b, c2.x, c2.y, c2.z, "side");
+      }
+      if (![0, 1].every((h) => solid(up(outer, h)))) continue;
+      for (const h of [0, 1]) if (OWN.test(nameAt(up(n, h)))) await breakBlockAtResult(n.x, n.y + h, n.z);
+      if (![0, 1].every((h) => isOpenCell(up(n, h)))) continue;
+      await noteEndgame({ spawnerNook: n });
+      console.log(`Covered way: a nook for waiting, round a bend at (${n.x}, ${n.y}, ${n.z}).`);
+      return n;
+    }
+  }
+  return null;
 }
 
 /** Fire in the cells right round `at` and round where it stands put out (a punch); how many. */
