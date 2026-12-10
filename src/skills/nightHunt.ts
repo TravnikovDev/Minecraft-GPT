@@ -1,15 +1,15 @@
 // Path: src/skills/nightHunt.ts
-// Night hunts round its home, once its iron armour is done and at most once
-// every EVERY_DAYS game days (every night while it's short of ender pearls
-// and has the diamond gear for endermen): skeletons (and strays) for their arrows and
-// now and then a bow (worn ones are put together, skills/mergeTools), and
-// with diamond gear endermen for their pearls: one it sees is looked at in
-// the head (that angers it, and it comes) and fought. Its own land is lit,
-// and hardly anything spawns there: it walks out in legs, away from home,
-// up to FAR_OUT, and waits a little at each stop for what comes. Only on
-// open ground (no dark caves, no pits: keepOutside), and home again hurt,
-// after HUNT_MS or at dawn. A hit doesn't end a hunt (that's what it's out
-// for); what else comes at it the fight reflexes deal with as always.
+// Night hunts round its home, once its iron armour is done, every night
+// (what mobs drop is a source of nearly everything: arrows, bows, string,
+// iron, carrots, potatoes, and the pearls of endermen with diamond gear:
+// one it sees is looked at in the head, that angers it, and it comes). It
+// goes for every hostile mob it can reach, never one kind only, and picks up
+// all they drop. Never far: it wanders within HUNT_ROUND of its buildings
+// and its shelter, a stop at a time, waiting a little at each for what
+// comes. Only on open ground (no dark caves, no pits: keepOutside), and home
+// again hurt, after HUNT_MS or at dawn. A hit doesn't end a hunt (that's
+// what it's out for); what else comes at it the fight reflexes deal with
+// as always. Out for string only (no iron armour yet) it hunts spiders alone.
 
 import pf from "mineflayer-pathfinder";
 import type { Entity } from "prismarine-entity";
@@ -25,13 +25,13 @@ import { fighting } from "../core/plugins";
 import { goTo, lookAt } from "../core/primitives";
 import { canSeePoint, type SightWorld } from "../actions/sight";
 import { gameDay } from "../planner/diary";
-import { getMemory, updateMemory } from "../managers/persistenceManager";
+import { getMemory, getPlaces, updateMemory } from "../managers/persistenceManager";
 import { shelter } from "./capabilities";
 
 // At most one hunt in this many game days
-const EVERY_DAYS = 5;
-// How long one lasts at most: the night (mobs are out for about 8 minutes)
-const HUNT_MS = 9 * 60_000;
+const EVERY_DAYS = 1;
+// How long one lasts at most: it sleeps the rest of the night (alone on the server a night is skipped, but only if it's in bed)
+const HUNT_MS = 4 * 60_000;
 // Coming home a little hungry, it eats this many times at most before it sets off
 const BITES = 4;
 // And waits this long at most for its health to come back once it's full
@@ -40,8 +40,9 @@ const HEAL_MS = 40_000;
 const START_HEALTH = 18;
 const START_FOOD = 18;
 const LEAVE_HEALTH = 10;
-// It hunts out to this far from its home, and goes for what it sees this near
-const FAR_OUT = 600;
+// It hunts within this far of its buildings and its shelter, and goes for what it sees this near
+const HUNT_ROUND = 50;
+const FAR_OUT = HUNT_ROUND;
 // Out for string only, with no iron armour or shield: this near home, and
 // home this hurt (the first went 270 blocks out, three mobs came at once at
 // 13 health, and it died with all it had on it)
@@ -51,11 +52,9 @@ const STRING_LEAVE_HEALTH = 14;
 let farOut = FAR_OUT;
 let leaveHealth = LEAVE_HEALTH;
 const SIGHT = 32;
-// Its lit land round home: it walks out past this before it waits anywhere
-const LIT_ROUND_HOME = 64;
-// It walks out in legs this long, and waits this long at each stop for what comes
-const LEG = 48;
-const WAIT_AT_STOP_MS = 15_000;
+// It wanders in legs this long, and waits this long at each stop for what comes
+const LEG = 24;
+const WAIT_AT_STOP_MS = 10_000;
 // With no stop to walk on to this many times in a row, the hunt is over
 const NOWHERE_TRIES = 3;
 // A stop on land this much higher or lower than where it is isn't one
@@ -77,6 +76,10 @@ const EVENING_TO = 22_000;
 const WAIT_FOR_DARK_MS = 2 * 60_000;
 
 const SKELETONS = new Set(["skeleton", "stray"]);
+// Whatever else comes out at night it fights as well (never creepers, witches or a patrol: the reflexes deal with those)
+const HUNTABLE = new Set(["zombie", "zombie_villager", "husk", "drowned", "skeleton", "stray", "spider"]);
+// Out for everything (false: spiders only, before its iron armour)
+let huntAll = true;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const count = (name: string): number => bot.inventory.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
 
@@ -112,10 +115,7 @@ export function noHuntBecause(): string | null {
   // (its night routine starts at dusk, before mobs are out: the evening counts)
   const t = bot.time?.timeOfDay ?? 0;
   if (t < EVENING_FROM || t > EVENING_TO) return "not the evening";
-  const q = quarry();
-  if (!q.skeletons && !q.endermen && !q.spiders) return diamondGear() ? "arrows and pearls enough" : "arrows enough, and no diamond chestplate and sword for endermen";
-  // (endermen every night while short of pearls)
-  const every = q.endermen || q.spiders ? 1 : EVERY_DAYS;
+  const every = EVERY_DAYS;
   if (gameDay() - (getMemory().nightHunt?.day ?? -Infinity) < every) return `hunted ${gameDay() - (getMemory().nightHunt?.day ?? 0)} days ago`;
   // (a little hungry or hurt is fine: it eats and heals before it sets off)
   if (bot.health < LEAVE_HEALTH + 2) return `hurt (health ${Math.round(bot.health)})`;
@@ -161,10 +161,13 @@ function inSight(e: Entity, up: number): boolean {
 /** The next one to go for: a skeleton first, else (with diamond gear and well) an enderman; null with none. */
 function nextQuarry(home: Vec3, q: { skeletons: boolean; endermen: boolean; spiders: boolean }): Entity | null {
   const me = bot.entity.position;
-  const near = Object.values(bot.entities).filter((e) => e.isValid && flat(e.position, home) <= FAR_OUT + SIGHT);
+  const near = Object.values(bot.entities).filter((e) => e.isValid && fromHome(e.position, home) <= FAR_OUT + SIGHT);
   const byDistance = (a: Entity, b: Entity): number => a.position.distanceTo(me) - b.position.distanceTo(me);
   const skeleton = q.skeletons ? near.filter((e) => SKELETONS.has(e.name ?? "") && e.position.distanceTo(me) <= SIGHT && inSight(e, 1)).sort(byDistance)[0] : undefined;
   if (skeleton) return skeleton;
+  // Any other mob it can fight that it sees, the nearest first (everything they drop is something)
+  const any = huntAll ? near.filter((e) => HUNTABLE.has(e.name ?? "") && e.position.distanceTo(me) <= SIGHT && inSight(e, 1)).sort(byDistance)[0] : undefined;
+  if (any) return any;
   const spider = q.spiders ? near.filter((e) => e.name === "spider" && e.position.distanceTo(me) <= SIGHT && inSight(e, 0.5)).sort(byDistance)[0] : undefined;
   if (spider) return spider;
   if (!q.endermen || bot.health < ENDER_HEALTH) return null;
@@ -198,6 +201,13 @@ async function fight(mob: Entity): Promise<void> {
 /** How far apart two places are, along the ground. */
 const flat = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.z - b.z);
 
+/** How far `p` is from the nearest of its buildings (its houses, fields' not), or from `home` with none. */
+function fromHome(p: Vec3, home: Vec3): number {
+  const dim = String((bot.game as { dimension?: string }).dimension ?? "overworld");
+  const spots = getPlaces("house").filter((h) => h.dimension === dim || h.dimension === undefined).map((h) => new Vec3(h.x, h.y ?? home.y, h.z));
+  return Math.min(flat(p, home), ...spots.map((h) => flat(p, h)));
+}
+
 // Turns tried from the way it's going, in order (radians)
 const TURNS = [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.2, -2.2, Math.PI];
 
@@ -208,14 +218,12 @@ const TURNS = [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.2, -2.2, Math.PI];
  */
 function nextStop(home: Vec3, bearing: number): { at: Vec3; bearing: number } | null {
   const me = bot.entity.position;
-  // Still in its own lit land: straight out, away from home
-  const out = flat(me, home) < LIT_ROUND_HOME && flat(me, home) > 2 ? Math.atan2(me.z - home.z, me.x - home.x) : bearing;
   for (const turn of TURNS) {
-    const a = out + turn;
+    const a = bearing + turn;
     const x = Math.floor(me.x + LEG * Math.cos(a));
     const z = Math.floor(me.z + LEG * Math.sin(a));
     const at = new Vec3(x, 0, z);
-    if (flat(at, home) > farOut) continue;
+    if (fromHome(at, home) > farOut) continue;
     const top = groundTop(x, z);
     if (top === null || Math.abs(top - me.y) > MOST_CLIMB) continue;
     if (/water|lava/.test(bot.blockAt(new Vec3(x, top + 1, z))?.name ?? "")) continue;
@@ -231,6 +239,7 @@ export async function huntTonight(): Promise<void> {
   // after, near home, and home sooner
   const onlyString = stringOnly();
   farOut = onlyString ? STRING_FAR_OUT : FAR_OUT;
+  huntAll = !onlyString;
   leaveHealth = onlyString ? STRING_LEAVE_HEALTH : LEAVE_HEALTH;
   if (onlyString) {
     q.skeletons = false;
@@ -258,8 +267,8 @@ export async function huntTonight(): Promise<void> {
     }
   }
   await updateMemory({ nightHunt: { day: gameDay() } });
-  const what = [q.skeletons ? "skeletons for their arrows" : null, q.spiders ? "spiders for their string" : null, q.endermen ? "endermen for their pearls" : null].filter(Boolean).join(" and ");
-  report(`I'm out hunting ${what} tonight.`);
+  const what = onlyString ? "spiders for their string" : ["every mob I meet", q.skeletons ? "skeletons for their arrows" : null, q.endermen ? "endermen for their pearls" : null].filter(Boolean).join(", ");
+  report(`I'm out hunting tonight: ${what}.`);
   const at = shelter();
   const home = at ? new Vec3(at.x, at.y, at.z) : bot.entity.position.clone();
   const before = { arrows: count("arrow"), bows: count("bow"), pearls: count("ender_pearl"), string: count("string") };
@@ -280,7 +289,7 @@ export async function huntTonight(): Promise<void> {
     while (!isCommandCancelled() && mobsOut() && Date.now() < until && bot.health > leaveHealth) {
       holdPosition(5_000); // waiting for what comes is standing still on purpose
       // (out for string only: home once it has enough)
-      if (!q.skeletons && !q.endermen && !quarry().spiders) break;
+      if (onlyString && !quarry().spiders) break;
       const mob = nextQuarry(home, q);
       if (mob?.name === "enderman") {
         if (await provoke(mob)) await fight(mob);
@@ -292,9 +301,8 @@ export async function huntTonight(): Promise<void> {
         waitedHere = Date.now();
         continue;
       }
-      // Nothing here: a while out in the dark land, then on
-      const lit = flat(bot.entity.position, home) < LIT_ROUND_HOME;
-      if (!lit && Date.now() - waitedHere < WAIT_AT_STOP_MS) {
+      // Nothing here: a while at this stop for what comes, then on
+      if (Date.now() - waitedHere < WAIT_AT_STOP_MS) {
         await sleep(1_000);
         continue;
       }
