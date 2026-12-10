@@ -387,7 +387,10 @@ function nightTask(): TaskSpec {
       // (spiders only come out at night: short of string, it goes out for them
       // first on a night after one it slept, then to bed)
       const forString = stringHuntTonight() && gameDay() - (getMemory().restedDay ?? -Infinity) < REST_EVERY;
-      const noHunt = restDue() && !forString ? (alone() ? "to bed: alone on the server, I sleep every night" : "to bed first: no sleep for two days") : noHuntBecause();
+      // (alone on the server it sleeps every night, so a hunt that's due goes first, the evening before bed: it slept last night, and
+      // a hunt that came only on a night with no bed due never came at all, so no skeleton's arrows ever)
+      const sleptLately = gameDay() - (getMemory().restedDay ?? -Infinity) < REST_EVERY;
+      const noHunt = restDue() && !forString && !(alone() && sleptLately) ? (alone() ? "to bed: alone on the server, I sleep every night" : "to bed first: no sleep for two days") : noHuntBecause();
       if (noHunt === null) await huntTonight();
       else console.log(`Night hunt: not tonight (${noHunt}).`);
       if (isCommandCancelled()) return;
