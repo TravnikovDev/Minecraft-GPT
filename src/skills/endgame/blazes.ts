@@ -311,7 +311,9 @@ async function walledIn(spawner: Vec3): Promise<void> {
   const sides = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)].filter((d) => !d.equals(front));
   const back = front.scaled(-1);
   // Walls bottom up, then a block over its back wall and the roof against it
-  const cells = [...sides.map((d) => stand.plus(d)), ...sides.map((d) => stand.plus(d).offset(0, 1, 0)), stand.plus(back).offset(0, 2, 0), stand.offset(0, 2, 0)];
+  // (where the front is a step up, the spawner's room, its roof is a block higher: it steps up there for the rods)
+  const stepUp = knownBlock(stand.plus(front))?.boundingBox === "block";
+  const cells = [...sides.map((d) => stand.plus(d)), ...sides.map((d) => stand.plus(d).offset(0, 1, 0)), stand.plus(back).offset(0, 2, 0), ...(stepUp ? [...sides.map((d) => stand.plus(d).offset(0, 2, 0)), stand.plus(back).offset(0, 3, 0)] : []), stand.offset(0, stepUp ? 3 : 2, 0)];
   if (!kept) await noteEndgame({ blazePost: { x: stand.x, y: stand.y, z: stand.z } });
   const { placeBlockResult } = await import("../../actions/blockPlacing");
   let put = 0;
