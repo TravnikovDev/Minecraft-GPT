@@ -451,7 +451,7 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
       lastNote = Date.now();
       const all = Object.values(bot.entities).filter((e) => e.name === "blaze" && e.isValid);
       const near = all.filter((e) => e.position.distanceTo(bot.entity.position) <= 32).length;
-      console.log(`Blazes: ${all.length} loaded, ${near} within 32, ${blazesWithin(SHOOT_RANGE).length} in sight; ${count("blaze_rod")} rods on me, ${rodsLying(bot.entity.position, 12).length} lying near; health ${bot.health.toFixed(0)}, ${count("arrow")} arrows.`);
+      console.log(`Blazes: ${all.length} loaded, ${near} within 32, ${blazesWithin(SHOOT_RANGE).length} in sight; ${count("blaze_rod")} rods on me, ${rodsLying(bot.entity.position, 12).length} lying near${rodsLying(bot.entity.position, 12).map((r) => ` (${r.position.x.toFixed(0)}, ${r.position.y.toFixed(0)}, ${r.position.z.toFixed(0)}${outOfReach.has(r.id) ? ", left" : ""})`).join("")}; health ${bot.health.toFixed(0)}, ${count("arrow")} arrows.`);
     }
     // Out of its sword's reach (flown off): the bow
     if (blaze && blaze.position.distanceTo(bot.entity.position) > REACH) {
