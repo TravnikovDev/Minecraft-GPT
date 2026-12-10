@@ -275,15 +275,19 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     // it walks in (its walks keep off lava beside them, and found no way)
     for (const p of dig) await sealAround(p);
     // ... and all that its walks count as beside its feet (above and below
-    // the cells round them too: lava a step ahead and a block down left no
-    // way into the column it had dug, and the tunnel ended there)
+    // the cells round them too: fire burning a step ahead, which its walks
+    // count as lava, left no way into the column it had dug, and the tunnel
+    // ended there)
     const digKeys = new Set(dig.map((p) => `${p.x},${p.y},${p.z}`));
     for (const w of [0, 1]) {
       const feet = add(col.at, col.side, w);
       for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const)
         for (const dy of [-1, 0, 1]) {
           const q = { x: feet.x + dx, y: feet.y + dy, z: feet.z + dz };
-          if (!digKeys.has(`${q.x},${q.y},${q.z}`) && isLiquid(q)) await place(q);
+          if (digKeys.has(`${q.x},${q.y},${q.z}`)) continue;
+          if (isLiquid(q)) await place(q);
+          // (fire on the netherrack counts as lava to its walks: put out)
+          else if (/^(soul_)?fire$/.test(nameAt(q))) await breakBlockAtResult(q.x, q.y, q.z, { allowWithoutHarvest: true });
         }
     }
     // Lava a few blocks under: its walks only cross there on a floor of its
