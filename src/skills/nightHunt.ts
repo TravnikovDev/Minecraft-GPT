@@ -60,7 +60,9 @@ const NOWHERE_TRIES = 3;
 // A stop on land this much higher or lower than where it is isn't one
 const MOST_CLIMB = 16;
 // One fight at most this long (one it can't get at mustn't take the night)
-const FIGHT_MS = 20_000;
+const FIGHT_MS = 12_000;
+// Something else this close that's at it comes first: it never stands hitting at a skeleton with a zombie on it
+const CLOSE_ROUND = 3.5;
 // Endermen: with diamond gear only, seen this near, provoked only this well
 const ENDER_SIGHT = 24;
 const ENDER_HEALTH = 16;
@@ -161,7 +163,7 @@ function inSight(e: Entity, up: number): boolean {
 /** The next one to go for: a skeleton first, else (with diamond gear and well) an enderman; null with none. */
 function nextQuarry(home: Vec3, q: { skeletons: boolean; endermen: boolean; spiders: boolean }): Entity | null {
   const me = bot.entity.position;
-  const near = Object.values(bot.entities).filter((e) => e.isValid && fromHome(e.position, home) <= FAR_OUT + SIGHT);
+  const near = Object.values(bot.entities).filter((e) => e.isValid && fromHome(e.position, home) <= farOut);
   const byDistance = (a: Entity, b: Entity): number => a.position.distanceTo(me) - b.position.distanceTo(me);
   const skeleton = q.skeletons ? near.filter((e) => SKELETONS.has(e.name ?? "") && e.position.distanceTo(me) <= SIGHT && inSight(e, 1)).sort(byDistance)[0] : undefined;
   if (skeleton) return skeleton;
@@ -193,7 +195,18 @@ async function fight(mob: Entity): Promise<void> {
   const { pickupNearbyItems } = await import("../actions/pickup");
   await attackEntity(mob, false);
   const until = Date.now() + FIGHT_MS;
-  while (Date.now() < until && bot.entities[mob.id] && bot.health > leaveHealth && !isCommandCancelled()) await sleep(250);
+  let target = mob;
+  while (Date.now() < until && bot.entities[mob.id] && bot.health > leaveHealth && !isCommandCancelled()) {
+    // (the nearest mob at it, if it isn't the one it's after)
+    const close = Object.values(bot.entities)
+      .filter((e) => e.isValid && HUNTABLE.has(e.name ?? "") && e.position.distanceTo(bot.entity.position) <= CLOSE_ROUND)
+      .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))[0];
+    if (close && close.id !== target.id) {
+      target = close;
+      await attackEntity(close, false);
+    }
+    await sleep(250);
+  }
   fighting.stop();
   if (!bot.entities[mob.id]) await pickupNearbyItems(bot, 8);
 }
