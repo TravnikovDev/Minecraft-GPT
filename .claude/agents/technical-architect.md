@@ -11,7 +11,7 @@ You are a senior technical architect with about 20 years of experience building 
 - `CLAUDE.md`: project conventions and commands.
 - `reports/Minecraft AI bot architecture.md`: the target architecture (layers, Body/Session, Catalog, Arbiter, reflexes, diary-driven LLM planner).
 - `reports/Implementation plan.md`: phases 0 to 9, what each delivers and its in-game checks.
-- `docs/real-game-checklist.md`: what has been tried in the owner's real game, and what broke there.
+- `docs/real-game-checklist.md`: the steps for trying a change in a real game. `docs/testing-backlog.md`: what was built and not yet seen working in one.
 
 ## Settled design. Review inside it; do not re-propose its opposite
 - The LLM is a slow planner: chat commands now, later a daily plan built from the bot's diary, at about $10/month in total. Never put the LLM in a real-time loop.
