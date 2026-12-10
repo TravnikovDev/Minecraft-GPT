@@ -111,15 +111,37 @@ async function healFirst(): Promise<boolean> {
   return bot.health >= SET_OFF_HEALTH;
 }
 
-/** The spawner by the fortress, found once from the bottom of its shaft and kept. */
+/**
+ * The spawner by the fortress, found once from the bottom of its shaft and
+ * kept: the nearest of those a way along the fortress's floor leads to (a
+ * fortress has several, and the nearest in a straight line may sit in a room
+ * no floor of the fortress joins to its way down). With none reachable, the
+ * nearest, and its covered way says so.
+ */
 async function findSpawner(): Promise<Vec3 | null> {
   const known = endgame().blazeSpawner;
-  if (known) return new Vec3(known.x, known.y, known.z);
+  // (a spawner kept before its way was ever planned is looked at again: a way along the floor may not lead to it)
+  if (known && endgame().spawnerWay) return new Vec3(known.x, known.y, known.z);
   const found = await findStates(bot.entity.position, SPAWNER_ROUND, statesOf(["spawner"]), () => !isCommandCancelled() && Boolean(bot.entity));
-  const at = found?.map((f) => f.at).sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position))[0];
-  if (!at) return null;
+  const near = found?.map((f) => f.at).sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position)) ?? [];
+  if (near.length === 0) return known ? new Vec3(known.x, known.y, known.z) : null;
+  const { planSpawnerWay } = await import("./netherTunnels");
+  const way = endgame().netherWay;
+  const start = (way?.hall && way.hall.room.length > 0 ? way.hall.mouth : way?.exit) as P3 | undefined;
+  const room = (way?.hall?.room ?? []) as P3[];
+  let at = near[0]!;
+  if (start) {
+    for (const c of near) {
+      if (planSpawnerWay(start, c, undefined, room)) {
+        at = c;
+        break;
+      }
+      await sleep(0);
+    }
+  }
+  if (known && known.x === at.x && known.y === at.y && known.z === at.z) return at;
   await noteEndgame({ blazeSpawner: { x: at.x, y: at.y, z: at.z } });
-  console.log(`Blazes: their spawner is at ${at.x}, ${at.y}, ${at.z}.`);
+  console.log(`Blazes: their spawner is at ${at.x}, ${at.y}, ${at.z} (${near.length} found).`);
   return at;
 }
 
