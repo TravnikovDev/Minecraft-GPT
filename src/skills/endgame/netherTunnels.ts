@@ -34,8 +34,23 @@ const TORCH_EVERY = 16;
 const LOOK_EVERY = 16;
 // With fewer blocks than this it goes home for more
 const BLOCKS_LEFT = 24;
-// How far out its tunnels looking for a fortress go, one out of each door in turn
+// How far out its tunnels looking for a fortress go, one out of each door in
+// turn; with none seen from all four, each goes on this much further, round
+// after round (a fortress can lie further off than one round sees), up to
+// MOST_REACH
 const EXPLORE_LENGTH = 150;
+const MOST_REACH = 3000;
+// Its base's doors it looks out of
+const DOORS_OUT = 4;
+
+type Explore = NonNullable<ReturnType<typeof endgame>["netherExplore"]>;
+/** How far out this round's tunnels go. */
+const reachOf = (l: Explore): number => l.reach ?? EXPLORE_LENGTH;
+/** How far the tunnel out of door `d` is dug: the doors before this round's are at its reach, the ones after at the last round's. Pure. */
+function doorDug(l: Explore, d: number): number {
+  const door = l.door ?? 0;
+  return d < door ? reachOf(l) : d === door ? l.dug : reachOf(l) - EXPLORE_LENGTH;
+}
 // How far round it looks for a fortress's bricks from them, in chunks (the
 // land the server sends)
 const LOOK_FAR = 8;
@@ -91,15 +106,15 @@ export function tunnelTo(inner: P3, axis: Axis, target: P3): Stretch[] {
 }
 
 /** Its tunnel looking for a fortress out of one of its doors (waysOut). */
-function lookingFrom(inner: P3, axis: Axis, door: number): Stretch {
+function lookingFrom(inner: P3, axis: Axis, door: number, length: number): Stretch {
   const way = waysOut(inner, axis)[door]!;
-  return { from: way.from, dir: way.out, side: way.side, length: EXPLORE_LENGTH };
+  return { from: way.from, dir: way.out, side: way.side, length };
 }
 
 /** True once it has looked out of every door of its base as far as it goes. */
 export function lookedEveryWay(): boolean {
   const looked = endgame().netherExplore;
-  return Boolean(looked?.far && looked.whole && looked.dug >= EXPLORE_LENGTH && (looked.door ?? 0) >= 3);
+  return Boolean(looked?.far && looked.whole && looked.dug >= reachOf(looked) && reachOf(looked) >= MOST_REACH && (looked.door ?? 0) >= 3);
 }
 
 /** Column `k` of the whole tunnel: where it is, which way it goes, its side, and whether it's a stair. */
@@ -361,10 +376,12 @@ function dugBefore(at: P3): boolean {
   const e = endgame();
   const looked = e.netherExplore;
   if (!looked || !e.netherPortal || !e.netherAxis) return false;
-  for (let door = 0; door <= (looked.door ?? 0); door++) {
-    const s = lookingFrom(e.netherPortal, e.netherAxis, door);
+  for (let door = 0; door < DOORS_OUT; door++) {
+    const dug = doorDug(looked, door);
+    if (dug <= 0) continue;
+    const s = lookingFrom(e.netherPortal, e.netherAxis, door, dug);
     const i = (at.x - s.from.x) * s.dir.x + (at.z - s.from.z) * s.dir.z;
-    if (i >= 0 && i < (door < (looked.door ?? 0) ? EXPLORE_LENGTH : looked.dug) && add(s.from, s.dir, i).x === at.x && add(s.from, s.dir, i).z === at.z && at.y === s.from.y) return true;
+    if (i >= 0 && i < dug && add(s.from, s.dir, i).x === at.x && add(s.from, s.dir, i).z === at.z && at.y === s.from.y) return true;
   }
   return false;
 }
@@ -526,11 +543,12 @@ export function netherPassageCells(): P3[] {
   };
   if (e.fortress && (e.netherTunnel?.dug ?? 0) > 0) along(tunnelTo(e.netherPortal, e.netherAxis, e.fortress), e.netherTunnel!.dug);
   if (e.netherSleeve && e.netherSleeve.dug > 0) along(e.netherSleeve.stretches as Stretch[], e.netherSleeve.dug);
-  // (the doors before the one it looks out of now are dug to their ends)
+  // (every door's tunnel as far as it's dug; the one it digs now a little
+  // further, where it goes next)
   const looked = e.netherExplore;
-  for (let door = 0; looked && door <= (looked.door ?? 0); door++) {
-    const dug = door < (looked.door ?? 0) ? EXPLORE_LENGTH : looked.dug;
-    if (dug > 0 || door > 0) along([lookingFrom(e.netherPortal, e.netherAxis, door)], dug);
+  for (let door = 0; looked && door < DOORS_OUT; door++) {
+    const dug = doorDug(looked, door);
+    if (dug > 0 || door === (looked.door ?? 0)) along([lookingFrom(e.netherPortal, e.netherAxis, door, door === (looked.door ?? 0) ? reachOf(looked) : dug)], dug);
   }
   cells.push(...spawnerWayCells());
   const way = e.netherWay;
@@ -1401,10 +1419,10 @@ export async function exploreForFortress(turnBack: () => string | null): Promise
   const old = endgame().netherExplore!;
   if (!old.far) {
     for (let d = 0; d <= (old.door ?? 0); d++) {
-      const dug = d < (old.door ?? 0) ? EXPLORE_LENGTH : old.dug;
+      const dug = doorDug(old, d);
       if (dug < LOOK_EVERY) continue;
       if (isCommandCancelled() || turnBack()) return false;
-      const s = lookingFrom(e.netherPortal, e.netherAxis, d);
+      const s = lookingFrom(e.netherPortal, e.netherAxis, d, dug);
       const end = add(s.from, s.dir, dug - 1);
       report("I'm going back along a tunnel I dug, to look further round from its end.");
       const there = await goTo(new pf.goals.GoalBlock(end.x, end.y, end.z));
@@ -1416,12 +1434,20 @@ export async function exploreForFortress(turnBack: () => string | null): Promise
   }
   const last = endgame().netherExplore!;
   let door = last.door ?? 0;
-  if (last.whole && last.dug >= EXPLORE_LENGTH && door < 3) {
-    door++;
-    await noteEndgame({ netherExplore: { ...last, dug: 0, door, whole: false } });
-    report("No fortress that way; I'll look out of another door.");
+  let reach = reachOf(last);
+  if (last.whole && last.dug >= reach) {
+    if (door < DOORS_OUT - 1) {
+      door++;
+      report("No fortress that way; I'll look out of another door.");
+    } else {
+      // All four as far as this round goes: each on further, from the first
+      door = 0;
+      reach += EXPLORE_LENGTH;
+      report(`No fortress out of any door as far as ${reach - EXPLORE_LENGTH} blocks; my tunnels go on to ${reach}.`);
+    }
+    await noteEndgame({ netherExplore: { ...last, door, reach, whole: false, dug: Math.max(0, reach - EXPLORE_LENGTH) } });
   }
-  const stretches: Stretch[] = [lookingFrom(e.netherPortal, e.netherAxis, door)];
+  const stretches: Stretch[] = [lookingFrom(e.netherPortal, e.netherAxis, door, reach)];
   const went = await digAlong("explore", stretches, turnBack, seen);
   if (went !== null && went !== "done") {
     await noteEndgame({ fortress: { x: went.x, y: went.y, z: went.z } });
