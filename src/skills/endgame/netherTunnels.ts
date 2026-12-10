@@ -192,9 +192,11 @@ async function wallUp(stretches: Stretch[], k: number, cells: P3[]): Promise<num
   const windows = new Set(windowCells(stretches, k).map(keyOf));
   let gaps = 0;
   for (const p of cells) {
+    // (one that's there by now is no gap)
+    if (solid(p)) continue;
     if (windows.has(keyOf(p)) && count(WINDOW) > 0 && (await placeBlockResult(WINDOW, p.x, p.y, p.z)).ok) continue;
     const b = block();
-    if (b === null || !(await placeBlockResult(b, p.x, p.y, p.z)).ok) gaps++;
+    if ((b === null || !(await placeBlockResult(b, p.x, p.y, p.z)).ok) && !solid(p)) gaps++;
   }
   return gaps;
 }
@@ -501,7 +503,9 @@ async function fillShells(stretches: Stretch[], from: number, to: number): Promi
       console.log(`Nether tunnel: no way to column ${Math.max(0, k - 1)} at ${stand.x}, ${stand.y}, ${stand.z} to fill its gaps, from ${me.x.toFixed(1)}, ${me.y.toFixed(1)}, ${me.z.toFixed(1)}.`);
       return null;
     }
-    gaps += await wallUp(stretches, k, open);
+    // (looked at again once it's there: from afar what it couldn't see
+    // counted as open, and its own walls there as gaps it never filled)
+    gaps += await wallUp(stretches, k, shellOf(stretches, col).filter((p) => !solid(p)));
   }
   return gaps;
 }
