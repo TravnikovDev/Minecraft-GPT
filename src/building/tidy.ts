@@ -84,13 +84,25 @@ const notNow = new Set<string>();
 const key = (p: P3): string => `${p.x},${p.y},${p.z}`;
 
 /** Its scaffolding round its home, the highest first; null without a home, or with that out of sight. */
-function scaffoldsHome(): P3[] | null {
+async function scaffoldsHome(): Promise<P3[] | null> {
   const home = shelter();
   if (!home || currentDimension() !== "overworld" || !knownBlock(new Vec3(home.x, home.y, home.z))) return null;
-  return ownScaffolds().filter(
-    (s) => Math.hypot(s.x - home.x, s.z - home.z) <= HOME_ROUND && s.y >= home.y - UNDER_HOME && !inOwnPassage(s) && !notNow.has(key(s)) && knownBlock(new Vec3(s.x, s.y, s.z)) !== null && !byDropOrWater(s)
-  );
+  const near = ownScaffolds().filter((s) => Math.hypot(s.x - home.x, s.z - home.z) <= HOME_ROUND && s.y >= home.y - UNDER_HOME && !inOwnPassage(s) && !notNow.has(key(s)) && knownBlock(new Vec3(s.x, s.y, s.z)) !== null);
+  return keptOffDrops(near, () => false);
 }
+
+/** `all` but those by a drop or over water (`skip`: what isn't looked at), a turn for everything else every few. */
+async function keptOffDrops(all: P3[], skip: (s: P3) => boolean): Promise<P3[]> {
+  const { breathe } = await import("../core/chunks");
+  const out: P3[] = [];
+  for (let i = 0; i < all.length; i++) {
+    if (i % DROP_TESTS_A_TURN === DROP_TESTS_A_TURN - 1) await breathe();
+    const s = all[i]!;
+    if (skip(s) || !byDropOrWater(s)) out.push(s);
+  }
+  return out;
+}
+const DROP_TESTS_A_TURN = 16;
 
 // Further off (where it cut wood, on its trips): how far under its home's
 // level still counts as up on the ground, and how many places a turn goes to
@@ -118,15 +130,22 @@ function byDropOrWater(s: P3): boolean {
 }
 
 /** All its scaffolding up on the ground, round its home and further off, by its record alone (most of it is out of sight). */
-function scaffoldsFar(): P3[] {
+async function scaffoldsFar(): Promise<P3[]> {
   const home = shelter();
   if (!home || currentDimension() !== "overworld") return [];
-  return ownScaffolds().filter((s) => s.y >= home.y - FAR_UNDER && !inOwnPassage(s) && !notNow.has(key(s)) && !unsafeToTake(s));
+  const up = ownScaffolds().filter((s) => s.y >= home.y - FAR_UNDER && !inOwnPassage(s) && !notNow.has(key(s)));
+  // (only what's loaded can be told by a drop: the rest is kept)
+  return keptOffDrops(up, (s) => knownBlock(new Vec3(s.x, s.y, s.z)) === null);
 }
 
 /** How many blocks of its scaffolding are up, round its home and further off (null: it can't see its home's from here). */
 export const scaffoldsLeft = (): number | null => {
-  return scaffoldsHome() === null ? null : scaffoldsFar().length;
+  // (by quick checks only: the cliff test over hundreds of blocks, here
+  // every time its chores were looked at, froze it till the server dropped
+  // it; what's by a drop is set aside as it goes to them)
+  const home = shelter();
+  if (!home || currentDimension() !== "overworld" || !knownBlock(new Vec3(home.x, home.y, home.z))) return null;
+  return ownScaffolds().filter((s) => s.y >= home.y - FAR_UNDER && !inOwnPassage(s) && !notNow.has(key(s)) && !dropOrWater.get(key(s))?.is).length;
 };
 
 /** Goes to the places further off where its scaffolding still stands (those `which` allows), the nearest first, and takes it down there. How many blocks. */
@@ -135,7 +154,7 @@ async function tidyFarScaffolds(goOn: () => boolean, which: (s: P3) => boolean):
   let gone = 0;
   for (let place = 0; place < FAR_PLACES && goOn(); place++) {
     const me = bot.entity.position;
-    const left = scaffoldsFar().filter(which);
+    const left = (await scaffoldsFar()).filter(which);
     if (left.length === 0) break;
     const s = left.reduce((a, b) => (Math.hypot(b.x - me.x, b.z - me.z) < Math.hypot(a.x - me.x, a.z - me.z) ? b : a));
     const here = (p: P3): boolean => Math.hypot(p.x - s.x, p.z - s.z) <= PLACE;
@@ -169,7 +188,7 @@ async function tidyFarScaffolds(goOn: () => boolean, which: (s: P3) => boolean):
     // picked from home and gone to over and over (which is why this isn't taken from scaffoldsFar)
     if (goOn()) for (const p of ownScaffolds().filter((q) => here(q) && (tried(q) || unsafeToTake(q)))) notNow.add(key(p));
   }
-  if (gone > 0) console.log(`Tidying up: ${gone} more blocks of my scaffolding are down, place by place; ${scaffoldsFar().length} left.`);
+  if (gone > 0) console.log(`Tidying up: ${gone} more blocks of my scaffolding are down, place by place; ${(await scaffoldsFar()).length} left.`);
   return gone;
 }
 
@@ -182,9 +201,9 @@ export const byHouse = (h: Box): ((s: P3) => boolean) => (s) => inBox(h, s, PLAC
  * place where `further` allows: all it left about the land, by default. How many.
  */
 export async function tidyScaffolds(goOn: () => boolean = () => !isCommandCancelled(), further: (s: P3) => boolean = () => true): Promise<number> {
-  const before = scaffoldsHome()?.length ?? 0;
+  const before = (await scaffoldsHome())?.length ?? 0;
   let failed = 0;
-  for (let left = scaffoldsHome() ?? []; left.length > 0 && failed < MOST_FAILED && goOn(); left = scaffoldsHome() ?? []) {
+  for (let left = (await scaffoldsHome()) ?? []; left.length > 0 && failed < MOST_FAILED && goOn(); left = (await scaffoldsHome()) ?? []) {
     const me = bot.entity.position;
     // (what stands in a doorway first: it shuts a way)
     const far = (s: P3): number => Math.hypot(s.x - me.x, s.z - me.z) - s.y / 100 - (besideADoor(s) ? 1000 : 0);
@@ -215,7 +234,7 @@ export async function tidyScaffolds(goOn: () => boolean = () => !isCommandCancel
     } else failed = 0;
   }
   await overGround(() => pickupNearbyItems(bot, 12));
-  const now = scaffoldsHome()?.length ?? before;
+  const now = (await scaffoldsHome())?.length ?? before;
   const gone = Math.max(0, before - now);
   if (gone > 0) console.log(`Tidying up: ${gone} blocks of my scaffolding round home are down, ${now} left.`);
   // Then place after place, the nearest first, round its home as well: there it takes down all that
