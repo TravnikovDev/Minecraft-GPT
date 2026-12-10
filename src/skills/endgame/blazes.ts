@@ -73,6 +73,8 @@ const TORCH_RING = 3;
 // It sets off for blazes only this well (healed at home first)
 const SET_OFF_HEALTH = 18;
 const HEAL_MS = 90_000;
+// A line in the log this often while it waits by the spawner
+const NOTE_MS = 30_000;
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -413,6 +415,7 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
   await fillUp();
   let lastSwing = 0;
   let blazeSeenAt = Date.now();
+  let lastNote = 0;
   const outOfReach = new Set<number>();
   while (!isCommandCancelled() && dimensionNow() === "the_nether" && rodsOwned() < goal) {
     const why = turnBack();
@@ -431,6 +434,13 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     }
     const blaze = blazeWithin(SHOOT_RANGE);
     if (blaze) blazeSeenAt = Date.now();
+    // (a line every half minute: what it sees, so a quiet trip can be told from a busy one)
+    if (Date.now() - lastNote >= NOTE_MS) {
+      lastNote = Date.now();
+      const all = Object.values(bot.entities).filter((e) => e.name === "blaze" && e.isValid);
+      const near = all.filter((e) => e.position.distanceTo(bot.entity.position) <= 32).length;
+      console.log(`Blazes: ${all.length} loaded, ${near} within 32, ${blazesWithin(SHOOT_RANGE).length} in sight; ${count("blaze_rod")} rods on me, ${rodsLying(bot.entity.position, 12).length} lying near; health ${bot.health.toFixed(0)}, ${count("arrow")} arrows.`);
+    }
     // Out of its sword's reach (flown off): the bow
     if (blaze && blaze.position.distanceTo(bot.entity.position) > REACH) {
       // (never a bow drawn while one is about to fire: the shield goes its way)
