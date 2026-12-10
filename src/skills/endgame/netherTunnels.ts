@@ -700,6 +700,21 @@ export function spawnerWayCells(): P3[] {
   return ((endgame().spawnerWay?.path ?? []) as P3[]).flatMap((p) => [p, up(p)]);
 }
 
+/** Fire in the cells right round `at` and round where it stands put out (a punch); how many. */
+async function putOutFires(at: P3): Promise<number> {
+  const { breakBlockAtResult } = await import("../../actions/blockBreaking");
+  const me = bot.entity.position.floored();
+  let out = 0;
+  for (const c of [at, { x: me.x, y: me.y, z: me.z }]) {
+    for (let dx = -2; dx <= 2; dx++) for (let dy = -1; dy <= 3; dy++) for (let dz = -2; dz <= 2; dz++) {
+      const p = { x: c.x + dx, y: c.y + dy, z: c.z + dz };
+      if (!/^(fire|soul_fire)$/.test(nameAt(p)) || v(p).distanceTo(bot.entity.position) > 5) continue;
+      if ((await breakBlockAtResult(p.x, p.y, p.z)).ok) out++;
+    }
+  }
+  return out;
+}
+
 /**
  * Its covered way to the blaze spawner (see above) built on, from the foot
  * of its shaft, till it's whole, `turnBack()` says or it's out of blocks.
@@ -749,12 +764,22 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
     let there = await goTo(new pf.goals.GoalBlock(at.x, at.y, at.z));
     // (once more after a moment: a fireball bursting on it, or a mob in the way, fails one walk and not the way)
     if (!there.ok && v(at).distanceTo(bot.entity.position) > 2 && !isCommandCancelled()) {
+      // (a ghast's fireball leaves fire, and its walks keep off fire as they do off lava: put out what burns round it and the step)
+      const out = await putOutFires(at);
+      if (out > 0) console.log(`Covered way: put out ${out} fires round step ${k - 1}.`);
       await pause(1_500);
       there = await goTo(new pf.goals.GoalBlock(at.x, at.y, at.z));
     }
     if (!there.ok && v(at).distanceTo(bot.entity.position) > 2) {
       report(`I couldn't get along my way to the blaze spawner (step ${k} of ${path.length}).`);
       console.log(`Covered way: to step ${k - 1} at (${at.x}, ${at.y}, ${at.z}) from ${bot.entity.position.floored()}: ${describeFailure(there)}.`);
+      const me = bot.entity.position.floored();
+      const seen = new Set<string>();
+      for (const c of [me, at]) for (let dx = -2; dx <= 2; dx++) for (let dy = -1; dy <= 3; dy++) for (let dz = -2; dz <= 2; dz++) {
+        const n = nameAt({ x: c.x + dx, y: c.y + dy, z: c.z + dz });
+        if (/fire|lava|magma|torch/.test(n)) seen.add(`${n}@${c.x + dx},${c.y + dy},${c.z + dz}`);
+      }
+      console.log(`Covered way: round it: ${[...seen].slice(0, 12).join(" ") || "no fire, lava or torch"}; on ${nameAt(up(me, -1))}, the step on ${nameAt(up(at, -1))}.`);
       return false;
     }
     // (the way out at its shaft's foot, and the shaft's own cell beside it, kept clear)
