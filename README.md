@@ -1,6 +1,6 @@
 # Minecraft-GPT
 
-An AI companion for Minecraft Java Edition. The bot joins your server as a player and takes orders from its owner in chat. Left alone, it lives its own life in your world for weeks: it digs a mine, farms, designs and builds its own houses, joins them with roads, and works its way from wooden tools to the Nether.
+An autonomous AI companion for Minecraft Java Edition. The bot joins your server as a player, plays the game by itself and takes orders from its owner in chat. Left alone, it lives in your world for weeks: it digs a mine, farms, designs and builds its own houses, joins them with roads, and works its way from wooden tools toward the Ender Dragon.
 
 <p align="center">
   <img src="docs/images/castle.webp" alt="A grey stone castle with a tall tower, an arched gate, wooden window bars and a flower bed, standing on a block of grassy ground." width="48%">
@@ -27,7 +27,14 @@ Website and docs: [minecraft-gpt.com](https://minecraft-gpt.com) ([docs](https:/
 </p>
 <p align="center"><em>Its mine, cut open: the stairs run down past every floor.</em></p>
 
-Newer and less tried: eyes of ender and the way to the stronghold. Switched off for now: the End. Planned: a one-click app, and several bots working together.
+## Where it stands
+
+The goal is a companion you play with that can also do everything by itself. The work comes in two stages:
+
+1. **Now: the basics.** The bot learns to play through the whole game on its own. Each stretch of the game it gets through adds things it can do and tries them in a real world. So far it has reached the Nether fortress and its blaze rods. Eyes of ender and the way to the stronghold are newer and less tried, and the End is switched off for now.
+2. **Next: a real companion.** With those actions in place, the work turns to playing well alongside you.
+
+Also planned: a one-click app, and several bots working together.
 
 ## How it differs
 
