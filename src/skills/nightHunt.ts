@@ -6,7 +6,8 @@
 // goes for every hostile mob it can reach, never one kind only, and picks up
 // all they drop. Never far: it wanders within HUNT_ROUND of its torches up
 // on the ground round its home (`lightsRound`; its buildings and shelter
-// count too), a stop at a time, waiting a little at each for what comes.
+// count too), a stop at a time, dark stops first (where mobs come: never
+// round its lit village), waiting a little at each for what comes.
 // Only on open ground (no dark caves, no pits: keepOutside). It hunts the
 // whole night, home only at dawn or badly hurt (LEAVE_HEALTH); a night it
 // must sleep (none the night before) the night routine sends it to bed
@@ -277,6 +278,11 @@ function fromHome(p: Vec3, home: Vec3): number {
   return Math.min(...spots.map((h) => flat(p, h)));
 }
 
+// Block light this low or lower is dark: where mobs come (0 since 1.18)
+const DARK_LIGHT = 0;
+/** True where no torch or lamp lights `p` (the cell its feet would be in). */
+const darkAt = (p: Vec3): boolean => ((bot.blockAt(p) as unknown as { light?: number } | null)?.light ?? 0) <= DARK_LIGHT;
+
 // Turns tried from the way it's going, in order (radians)
 const TURNS = [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.2, -2.2, Math.PI];
 
@@ -287,9 +293,12 @@ const TURNS = [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.2, -2.2, Math.PI];
  */
 function nextStop(home: Vec3, bearing: number): { at: Vec3; bearing: number } | null {
   const me = bot.entity.position;
-  const why = { far: 0, unknown: 0, climb: 0, wet: 0 };
-  // (a shorter leg where a full one finds nowhere: by water or a slope)
-  for (const leg of [LEG, LEG / 2]) {
+  const why = { far: 0, unknown: 0, climb: 0, wet: 0, lit: 0 };
+  // Dark stops first (no light of torches or lamps there): mobs only come
+  // where it's dark, and it wandered round its lit village finding none;
+  // anywhere only with none dark in reach. A shorter leg where a full one
+  // finds nowhere: by water or a slope
+  for (const [leg, darkOnly] of [[LEG, true], [LEG / 2, true], [LEG, false], [LEG / 2, false]] as const) {
     for (const turn of TURNS) {
       const a = bearing + turn;
       const x = Math.floor(me.x + leg * Math.cos(a));
@@ -314,10 +323,14 @@ function nextStop(home: Vec3, bearing: number): { at: Vec3; bearing: number } | 
         why.wet++;
         continue;
       }
+      if (darkOnly && !darkAt(new Vec3(x, top + 1, z))) {
+        why.lit++;
+        continue;
+      }
       return { at: new Vec3(x, top + 1, z), bearing: a };
     }
   }
-  console.log(`Night hunt: no stop from ${me.floored()} (${fromHome(me, home).toFixed(0)} from my torches): ${why.far} too far, ${why.unknown} not loaded, ${why.climb} too high or low, ${why.wet} in water.`);
+  console.log(`Night hunt: no stop from ${me.floored()} (${fromHome(me, home).toFixed(0)} from my torches): ${why.far} too far, ${why.unknown} not loaded, ${why.climb} too high or low, ${why.wet} in water, ${why.lit} lit.`);
   return null;
 }
 
