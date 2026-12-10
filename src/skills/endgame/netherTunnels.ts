@@ -969,6 +969,17 @@ export async function downToTheFortress(): Promise<boolean> {
   if (there()) return true;
   const path = plan.path as P3[];
   const entrance = path[path.length - 1] ?? (plan.start as P3);
+  // Along its tunnel from its portal first, a leg at a time: the walkway is hundreds of blocks off, and one walk that far finds no way
+  const e = endgame();
+  if (e.netherPortal && e.netherAxis && e.fortress && bot.entity.position.distanceTo(v(entrance)) > LEG) {
+    const { waitForLand } = await import("../../core/chunks");
+    await waitForLand(undefined, isCommandCancelled);
+    const tunnel = tunnelTo(e.netherPortal, e.netherAxis, e.fortress);
+    if (!(await alongTunnel(tunnel, total(tunnel) - 1))) {
+      console.log("Nether way: no way along my tunnel to my way down.");
+      return false;
+    }
+  }
   await goTo(new pf.goals.GoalBlock(entrance.x, entrance.y, entrance.z));
   if (isCommandCancelled()) return false;
   try {
