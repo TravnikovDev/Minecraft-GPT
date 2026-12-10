@@ -331,7 +331,7 @@ export async function huntTonight(): Promise<void> {
       bearing = stop.bearing;
       const went = await goTo(new pf.goals.GoalNear(stop.at.x, stop.at.y, stop.at.z, 3));
       if (!went.ok) bearing += Math.PI / 2;
-      furthest = Math.max(furthest, Math.round(flat(bot.entity.position, home)));
+      furthest = Math.max(furthest, Math.round(fromHome(bot.entity.position, home)));
       waitedHere = Date.now();
     }
   } finally {
@@ -339,5 +339,5 @@ export async function huntTonight(): Promise<void> {
     fighting.stop();
   }
   const got = { arrows: count("arrow") - before.arrows, bows: count("bow") - before.bows, pearls: count("ender_pearl") - before.pearls, string: count("string") - before.string };
-  report(`Done hunting, ${furthest} blocks out at most: ${got.arrows} arrows, ${got.bows} bows${q.spiders ? `, ${got.string} string` : ""}${q.endermen ? `, ${got.pearls} ender pearls` : ""}.`);
+  report(`Done hunting, ${furthest} blocks from my buildings at most: ${got.arrows} arrows, ${got.bows} bows${q.spiders ? `, ${got.string} string` : ""}${q.endermen ? `, ${got.pearls} ender pearls` : ""}.`);
 }
