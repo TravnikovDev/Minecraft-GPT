@@ -10,12 +10,14 @@ import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { borrow, release, runAs, takeUrgently, type Holder } from "../core/leases";
 import { consumeItem } from "../core/primitives";
-import { bodyAtRest, takeOverBody } from "../core/plugins";
+import { bodyAtRest, fighting, takeOverBody } from "../core/plugins";
 import { describeFailure } from "../core/result";
 
 const HUNGRY_AT = 14; // food points (of 20), like auto-eat's default
 const STARVING_AT = 6;
 const HURT_AT = 10; // health: eat to heal, even if not very hungry
+// A mob this near what it fights: a fight on, no meal then
+const IN_A_FIGHT = 6;
 // Under this much health it eats as soon as its food is too low for any of it
 // to come back (Minecraft heals only from 18 food up). Else, a bit hurt and a
 // bit hungry, it would neither eat nor heal, and what needs its health (its
@@ -127,6 +129,10 @@ export async function eatWhenHungry(): Promise<void> {
   if (!apple && !wantsFood(bot.health, bot.food)) return;
   const food = apple ?? pickFood(bot.inventory.items(), (bot.registry.foodsByName ?? {}) as never, starving, hurt);
   if (!food || !catalog().isFood(food)) return;
+  // Not with a fight on, a mob right by it, but nearly dead (or a golden
+  // apple): its food and its sword took turns in its hand, it did neither,
+  // and zombies wore it down for 47 seconds (backing off, it eats as it goes)
+  if (!apple && !mustEatNow(bot.health, bot.food) && fighting.target() && fighting.target()!.position.distanceTo(bot.entity.position) <= IN_A_FIGHT) return;
 
   eating = true;
   const holder: Holder = { name: "eating", bucket: starving || hurt ? 1 : 4 };
