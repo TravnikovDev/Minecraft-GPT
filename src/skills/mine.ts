@@ -9,7 +9,7 @@
 // mine, so the next trip carries on where the last one stopped.
 
 import { catalog } from "../core/catalog";
-import { oreCapped } from "./oreCaps";
+import { oreCapped, oreKindOf } from "./oreCaps";
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import type { Block } from "prismarine-block";
@@ -6318,6 +6318,19 @@ export function carriedFor(item: string): number {
   return carried(item === "coal" ? COAL.counts : item === "raw_iron" ? IRON.counts : [item]);
 }
 
+// The lowest an ore lies (the game's ore placement): none deeper
+const LOWEST_ORE: Record<string, number> = { copper: -16 };
+
+/** Why its mine won't give this ore where it digs now (it lies higher), or null. */
+function notThatDeep(item: string): string | null {
+  const lowest = LOWEST_ORE[oreKindOf(item) ?? ""];
+  const rec = mineRecord();
+  const job = rec && lowest !== undefined ? nextJob(rec) : null;
+  if (!rec || !job || lowest === undefined) return null;
+  const y = withShortFlights(rec.shortFlights, () => stepAt(rec.start, rec.direction, hubStep(job.level), rec.turns).y);
+  return y < lowest ? `${item.replace(/_/g, " ")} lies higher up than where my mine is dug now` : null;
+}
+
 export async function mineFor(item: string, count: number): Promise<ActionResult> {
   const counts = item === "coal" ? COAL.counts : item === "raw_iron" ? IRON.counts : [item];
   const target = carried(counts) + count;
@@ -6347,6 +6360,11 @@ export async function mineFor(item: string, count: number): Promise<ActionResult
     if (!dug.ok) return dug;
     if (enough()) return ok();
   }
+  // Ore that never lies as deep as its mine is dug now (copper: not under
+  // y -16) isn't gone down for: it dug its deepest floors for copper for
+  // hours, a house waiting on it
+  const higher = notThatDeep(item);
+  if (higher) return fail("not_found", higher);
   const mined = await branchMine([{ item, enough: target, counts }], 16);
   // Its mine needs blocks before it can be worked in, so cobblestone can't
   // come from there: the stone it sees up top
