@@ -428,16 +428,18 @@ function tick(): void {
     const threat = threats.find((e) => e.id === fleeing!.id && distanceTo(e) < distanceTo(nearest!) + NEARER) ?? nearest;
     // (withered, it doesn't go back at it however well it is)
     if (!threat || (bot.health >= SAFE_HEALTH && !witheredNow())) return stopRetreat(threat ? "healed, fighting again if needed" : "got away");
-    // An archer close by: at it, not away from it
-    const archer = archerToCharge();
+    // Several on it: on along its way, never standing to fight one of them
+    const many = outnumbered();
+    // An archer close by: at it, not away from it (not with several on it:
+    // charging it ended the backing off, which several on it began again the
+    // next moment, by turns three times a second till it was dead)
+    const archer = many ? null : archerToCharge();
     if (archer) {
       stopRetreat(`charging the ${archer.name}`);
       engage(archer);
       return;
     }
     if (Date.now() - fleeStartedAt > MAX_FLEE_MS) return stopRetreat("can't get away, standing my ground");
-    // Several on it: on along its way, never standing to fight one of them
-    const many = outnumbered();
     // Cornered by whatever is right on it, not only the one it runs from
     const onMe = many ? null : rightOnMe() ?? (distanceTo(threat) <= CORNERED_RANGE ? threat : null);
     if (onMe) {
