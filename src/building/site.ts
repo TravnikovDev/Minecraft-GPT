@@ -84,7 +84,7 @@ export const FIRST_HOUSE_REACH = 8;
 export const FIRST_AWAY_COST = 4;
 
 /** How far from its home it builds. */
-export const SITE_RANGE = 56;
+export const SITE_RANGE = 50;
 const UP = 16; // how far over and under its home it looks for the ground
 const FIELD_GAP = 4;
 const HOUSE_GAP = 4;

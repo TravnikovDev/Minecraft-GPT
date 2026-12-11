@@ -507,7 +507,7 @@ async function pickPlace(): Promise<void> {
 }
 
 // How far off it looks for a place for a building when there's none within SITE_RANGE
-const FURTHER_RANGES = [Math.round(SITE_RANGE * 1.5), SITE_RANGE * 2];
+const FURTHER_RANGES = [75, 100, 125, 150];
 
 // Slots of its bag left free, and this many tries to get there
 const SPARE_SLOTS = 4;
