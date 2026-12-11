@@ -187,6 +187,8 @@ function spiderNightBecause(): string | null {
   const t = bot.time?.timeOfDay ?? 0;
   if (t < EVENING_FROM || t > EVENING_TO) return "not the evening";
   if (bot.health < LEAVE_HEALTH + 2) return `hurt (health ${Math.round(bot.health)})`;
+  // (a shield it must have, armour or not: with none, two skeletons' arrows killed it)
+  if (!shieldAtHand()) return "no shield";
   return bot.inventory.items().some((i) => /_sword$/.test(i.name)) ? null : "no sword";
 }
 
@@ -438,9 +440,10 @@ export async function huntTonight(): Promise<void> {
   // A spare shield in its bag (a shield wears out in a couple of hunts, and
   // with none it can't stop the arrows): from its chests, or made from their
   // planks and an iron ingot. Short of it, it goes with the one it holds
-  if (!onlyString) await spareShield();
+  // (a hunt for string too: a shield it needs, armour only helps)
+  await spareShield();
   if (isCommandCancelled()) return;
-  if (!onlyString && bot.inventory.slots[45]?.name !== "shield" && count("shield") === 0) {
+  if (bot.inventory.slots[45]?.name !== "shield" && count("shield") === 0) {
     console.log("Night hunt: not tonight (no shield to be had).");
     return;
   }
