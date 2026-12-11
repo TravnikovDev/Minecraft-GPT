@@ -1512,12 +1512,29 @@ export function nextMilestone(list: Milestone[], blocked: (id: string) => boolea
  */
 export function heldBy(m: Milestone, list: Milestone[] = MILESTONES, here: (m: Milestone) => boolean = milestoneHere): string[] {
   const needs = (m.requires ?? []).filter((id) => list.find((x) => x.id === id)?.done() === false);
+  const stillToDo = (x: Milestone): boolean => here(x) && !x.done() && !x.optional && !(x.supply && reachedAt()[x.id]);
+  // What its requirements require, all the way down: one done by something
+  // better (diamonds, by a diamond pickaxe) no longer holds its own back, so a
+  // shield lost since would let diamond armour send it deep without one
+  const below: string[] = [];
+  const seen = new Set<string>([m.id]);
+  const walk = (ids: string[]): void => {
+    for (const id of ids) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const x = list.find((y) => y.id === id);
+      if (!x) continue;
+      if (stillToDo(x)) below.push(x.id);
+      walk(x.requires ?? []);
+    }
+  };
+  walk((m.requires ?? []).flatMap((id) => list.find((x) => x.id === id)?.requires ?? []));
   // (a low-priority job also waits for the rest of its own tier: the day
   // plan put the smooth stone shelter ahead of iron)
   const earlier = list
-    .filter((x) => (x.tier < m.tier || (m.idle && x.tier === m.tier && !x.idle)) && here(x) && !x.done() && !x.optional && !(x.supply && reachedAt()[x.id]))
+    .filter((x) => (x.tier < m.tier || (m.idle && x.tier === m.tier && !x.idle)) && stillToDo(x))
     .map((x) => x.id);
-  return [...new Set([...needs, ...earlier])];
+  return [...new Set([...needs, ...below, ...earlier])];
 }
 
 /**
