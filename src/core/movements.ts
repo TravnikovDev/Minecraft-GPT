@@ -440,7 +440,10 @@ export function safeMovements(bot: Bot): pf.Movements {
   const crossable = new Map<string, boolean>();
   let rule = { when: 0, free: false, swum: 0 };
   const throughLittleWater = (from: Swimming, moves: Swimming[]): Swimming[] => {
-    if (Date.now() - rule.when > WATER_MS) {
+    // (worked out again at once when an emergency begins: kept from before
+    // it, every way through the water to land was refused, and it stayed in
+    // a lake two blocks from the shore with "no path")
+    if (Date.now() - rule.when > WATER_MS || (!rule.free && swimsFreely())) {
       rule = { when: Date.now(), free: swimsFreely() || adrift(), swum: swumSoFar() };
       crossable.clear();
       known.clear();
