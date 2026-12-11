@@ -701,6 +701,7 @@ export function across(cells: [number, number][], i: number, width: number): XZ[
 
 // A building, field or bridge this far from all its roads has none to it yet
 const UNJOINED = 12;
+const HOUSE_JOINED = 8;
 
 /** How many centre cells are still to pave, on all its roads; with a place it has no road to yet (and a way tried for it not today), one more. */
 export function roadsLeft(): number | null {
@@ -711,7 +712,9 @@ export function roadsLeft(): number | null {
   const cells = roads().flatMap((s) => s.cells);
   const dim = currentDimension();
   const places = getPlaces().filter((p) => p.dimension === dim && (p.kind === "house" || p.kind === "farm" || p.kind === "bridge"));
-  const far = places.some((p) => !cells.some(([x, z]) => Math.abs(x - p.x) + Math.abs(z - p.z) <= UNJOINED + Number(p.details?.["width"] ?? 0)));
+  // (a house's place is its corner: its road ends in front of its door, a width and a ring or so off at most;
+  // twelve more on top of that called a house 21 blocks from the nearest road joined, and its road was never made)
+  const far = places.some((p) => !cells.some(([x, z]) => Math.abs(x - p.x) + Math.abs(z - p.z) <= (p.kind === "house" ? HOUSE_JOINED : UNJOINED) + Number(p.details?.["width"] ?? 0)));
   // (an entrance found with no way today waits for tomorrow; one from days ago doesn't)
   const today = getMemory().dayCount?.day;
   const triedToday = (getMemory().roads?.joinedDay === today || Object.values(getMemory().roads?.noWay ?? {}).some((d) => d === today)) && left === 0 && cells.length > 0;
