@@ -384,6 +384,7 @@ export async function huntTonight(): Promise<void> {
     if (isCommandCancelled()) return;
     console.log(`Night hunt: ${bot.inventory.emptySlotCount()} slots free to set out with.`);
   }
+  const lastHunt = getMemory().nightHunt?.day ?? gameDay() - EVERY_DAYS;
   await updateMemory({ nightHunt: { day: gameDay() } });
   const what = onlyString
     ? "spiders for their string"
@@ -451,6 +452,14 @@ export async function huntTonight(): Promise<void> {
   } finally {
     keepOutside("nightHunt", false);
     fighting.stop();
+  }
+  // Cut off by other work (new gear made, a job of the owner's) with the
+  // night still on: not counted, so the night routine hunts on once it's
+  // back (it took the night for hunted, and spent it on other work)
+  if (isCommandCancelled() && mobsOut() && bot.health > leaveHealth) {
+    await updateMemory({ nightHunt: { day: lastHunt } });
+    console.log("Night hunt: cut off; it goes on once I'm back.");
+    return;
   }
   const got = { arrows: count("arrow") - before.arrows, bows: count("bow") - before.bows, pearls: count("ender_pearl") - before.pearls, string: count("string") - before.string };
   report(`Done hunting${bot.health <= leaveHealth ? " (hurt)" : ""}, ${furthest} blocks from my torches at most: ${got.arrows} arrows, ${got.bows} bows${q.spiders ? `, ${got.string} string` : ""}${q.endermen ? `, ${got.pearls} ender pearls` : ""}.`);

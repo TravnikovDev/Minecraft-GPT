@@ -26,7 +26,7 @@ import { isSheltered } from "../core/sheltered";
 import { isCreeperReflexActive } from "./creeperReflex";
 import { isDrowningReflexActive } from "./drowningReflex";
 import { isLavaReflexActive } from "./lavaReflex";
-import { eatGoldenApple, eatToHeal, goldenAppleDue } from "./upkeep";
+import { eatGoldenApple, eatToHeal, goldenAppleDue, isEating } from "./upkeep";
 import { mobsOut } from "../core/daylight";
 
 const CHECK_MS = 300;
@@ -345,6 +345,7 @@ function eatOnTheRun(): boolean {
   if (bot.food >= 20 || bot.health >= SAFE_HEALTH) return false;
   const nearest = threatsWithin(EAT_CLEAR)[0];
   if (nearest) return false;
+  if (isEating()) return true; // (eating already: no second go, which said it ate)
   eatingInFight = true;
   void eatToHeal()
     .then((ate) => ate && console.log(`Combat reflex: ate while backing off (health ${Math.round(bot.health)}/20).`))
@@ -389,7 +390,9 @@ function tick(): void {
   // Badly hurt in a fight: a golden apple now, from here, before fighting
   // on or backing off (eating otherwise waits for its hands, which the
   // fight keeps: it died with six in its bag)
-  if (eatingInFight) return;
+  // (nor while it eats any other way: a swing, a sword taken out or the
+  // shield raised stops the eating, and cornered at 5 hearts it never ate)
+  if (eatingInFight || isEating()) return;
   if ((target || fleeing) && goldenAppleDue()) {
     eatingInFight = true;
     if (fighting.target()) fighting.stop();

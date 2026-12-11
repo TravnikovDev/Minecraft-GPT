@@ -51,6 +51,8 @@ export const regenerating = (): boolean => {
 };
 
 let eating = false;
+/** True while it's eating (any of its ways to eat). */
+export const isEating = (): boolean => eating;
 
 type Food = { name: string; foodPoints: number; saturation: number };
 

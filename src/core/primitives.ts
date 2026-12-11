@@ -15,7 +15,7 @@ import { Vec3 } from "vec3";
 import { bot } from "./body";
 import { guarded } from "./guard";
 import { paceClicks } from "./pace";
-import { pathing, shieldInHand, tools } from "./plugins";
+import { pathing, setMeal, shieldInHand, tools } from "./plugins";
 import { adrift, inEmergency, inWater, MOST_WATER, nearestLand, swamTooFar } from "./water";
 import { landLoaded, waitForLand } from "./chunks";
 import { tooNear } from "./monuments";
@@ -1110,6 +1110,7 @@ async function consumeItemNow(itemName: string): Promise<ActionResult> {
     const started = Date.now();
     // A shield still up from a fight: nothing else can be used until it's down
     if (shieldInHand()) bot.deactivateItem();
+    setMeal(true);
     const done = await guarded(
       `eating ${itemName}`,
       async () => {
@@ -1117,7 +1118,7 @@ async function consumeItemNow(itemName: string): Promise<ActionResult> {
         await until(() => eaten() || bot.heldItem?.name !== itemName, EAT_MS);
       },
       { timeoutMs: CONSUME_TIMEOUT_MS, onStop: () => bot.deactivateItem() }
-    );
+    ).finally(() => setMeal(false));
     if (!done.ok) return done;
     if (eaten() || (bot.heldItem?.name !== itemName && (await until(eaten, CONFIRM_MS)))) return ok();
     console.log(`Eating ${itemName}: not eaten after ${((Date.now() - started) / 1000).toFixed(1)} s (try ${bite} of ${BITES}), ${bot.heldItem?.name ?? "nothing"} in hand, food ${bot.food}.`);

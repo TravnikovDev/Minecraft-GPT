@@ -260,6 +260,8 @@ export const fighting = {
     // (down after a swing of its own: up again at once, or it stayed down
     // for up to a second, when what it hit fires back)
     if (!shieldInHand() || (shieldUp() && Date.now() - guardedAt < GUARD_EVERY_MS)) return;
+    // (never while it eats: raised, the shield stops the eating)
+    if (mealOn) return;
     guardedAt = Date.now();
     if (!shieldUp()) raiseShield();
   },
@@ -280,6 +282,13 @@ export const fighting = {
     return (bot.pvp?.target as Entity | undefined) ?? null;
   },
 };
+
+// While it eats (consumeItem in core/primitives): no shield, no swing
+let mealOn = false;
+/** Says it has started (true) or stopped (false) eating. */
+export function setMeal(on: boolean): void {
+  mealOn = on;
+}
 
 // Blocking one on one: within reach of a mob that swings to hit, the shield
 // stays up facing it and comes down only for one swing right after the
@@ -335,7 +344,14 @@ function blockTick(): void {
   const pvp = bot.pvp as unknown as { target?: Entity; timeToNextAttack: number } | undefined;
   const mob = pvp?.target;
   const archer = ARCHERS.has(mob?.name ?? "");
-  if (!pvp || !mob || !bot.entity || !(SWINGERS.has(mob.name ?? "") || archer) || !shieldInHand()) return;
+  if (!pvp || !mob || !bot.entity) return;
+  // While it eats: no shield raised and no swing, either stops
+  // the eating (cornered at 5 hearts, it never ate and was killed)
+  if (mealOn) {
+    if (pvp.timeToNextAttack <= 1) pvp.timeToNextAttack = 1;
+    return;
+  }
+  if (!(SWINGERS.has(mob.name ?? "") || archer) || !shieldInHand()) return;
   if (mob.position.distanceTo(bot.entity.position) > BLOCK_REACH) return;
   const now = Date.now();
   if (blockingOff !== mob.id) {
