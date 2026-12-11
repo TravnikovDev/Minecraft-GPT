@@ -377,7 +377,7 @@ async function spareShield(): Promise<void> {
     const { equipItem } = await import("../core/primitives");
     await equipItem("shield", "off-hand");
   }
-  if (got.ok) console.log(`Night hunt: a spare shield in my bag (${count("shield") + held} in all).`);
+  if (got.ok) console.log(`Night hunt: a spare shield in my bag (${count("shield") + (bot.inventory.slots[45]?.name === "shield" ? 1 : 0)} in all).`);
   else console.log(`Night hunt: no spare shield tonight (${describeFailure(got)}).`);
 }
 
