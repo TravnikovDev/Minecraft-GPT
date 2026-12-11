@@ -144,6 +144,9 @@ function end(why: string, mine = true): void {
 function tick(): void {
   if (!bot.entity || !(bot.health > 0)) {
     patrol = [];
+    // (a death starts it over: the minute they kept it from its way before
+    // it died isn't a reason to take them on again, newly risen with nothing)
+    blockedSince = null;
     setStepRule("patrol", null);
     return end("gone");
   }
@@ -270,6 +273,7 @@ export function registerPatrolReflex(): void {
   patrol = [];
   away = null;
   notBefore = 0;
+  blockedSince = null; // (a new body, as after a death, starts the minute over)
   setStepRule("patrol", null);
   keepOutside("patrol-away", false);
   setReflexActive("patrol", false);
