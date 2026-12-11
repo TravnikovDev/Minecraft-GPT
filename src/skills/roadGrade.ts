@@ -29,7 +29,7 @@ const MOST_LOOKED = 250_000;
 /** The cells across a road at a cell its way goes through in direction (dx, dz): its middle first. Pure. */
 export function lanesAt(at: XZ, dx: number, dz: number, width: number): XZ[] {
   const side = { x: -Math.sign(dz), z: Math.sign(dx) };
-  const offs = width >= 3 ? [0, -1, 1] : [0, 1];
+  const offs = width >= 3 ? [0, -1, 1] : width === 2 ? [0, 1] : [0];
   return offs.map((o) => ({ x: at.x + side.x * o, z: at.z + side.z * o }));
 }
 

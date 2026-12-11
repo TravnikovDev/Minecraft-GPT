@@ -67,6 +67,9 @@ const MOST_LOOKED = 60_000;
 const MAIN = 3;
 const SIDE = 2;
 
+/** The widths a road is tried at: its own, then each narrower down to one cell (a squeeze between a field and its shelter). Pure. */
+export const widthsFor = (width: number): number[] => Array.from({ length: width }, (_, i) => width - i);
+
 const MIDDLE = "deepslate_bricks";
 const EDGE = "cobbled_deepslate";
 const STEP_SLAB = "cobbled_deepslate_slab";
@@ -206,7 +209,13 @@ export async function entrances(): Promise<Entrance[]> {
   // Its shelter's door (the way down its mine)
   const { shelterEntrance } = await import("../actions/building");
   const door = shelterEntrance();
-  if (door) out.push({ at: { x: door.x + 2 * door.away.x, y: door.y, z: door.z + 2 * door.away.z }, name: "my shelter's door", main: true });
+  if (door) {
+    // (two out from its door; one out when a field's ring took that: the road began inside it and found no way)
+    const kept = keptOff();
+    const out2 = { x: door.x + 2 * door.away.x, z: door.z + 2 * door.away.z };
+    const at = kept.has(key(out2)) ? { x: door.x + door.away.x, z: door.z + door.away.z } : out2;
+    out.push({ at: { x: at.x, y: door.y, z: at.z }, name: "my shelter's door", main: true });
+  }
   // Its village's square, at its side nearest its shelter's door
   const { squareEntrance } = await import("./square");
   const square = squareEntrance(door);
@@ -472,21 +481,24 @@ async function planNext(goOn: () => boolean): Promise<Segment | null> {
     const rest = open.filter((e) => e !== first).sort((a, b) => Math.abs(a.at.x - first.at.x) + Math.abs(a.at.z - first.at.z) - (Math.abs(b.at.x - first.at.x) + Math.abs(b.at.z - first.at.z)));
     const to = rest[0];
     if (!to) return null;
-    const width = first.main && to.main ? MAIN : SIDE;
     let why = "";
-    const road = await planRoad(ground.graded, first.at, (p) => Math.abs(p.x - to.at.x) <= 1 && Math.abs(p.z - to.at.z) <= 1, to.at, width, breathe, (w) => (why = w));
-    if (!road) return noWay(to, tried, gameDay(), `from ${first.name} at ${first.at.x}, ${first.at.z}: ${why}`);
-    return { cells: road.cells.map((p) => [p.x, p.z]), width, done: 0, redone: true, heights: road.heights, look: LOOK };
+    // (its full width, else narrower: between a field and its shelter's stairs there was one cell)
+    for (const width of widthsFor(first.main && to.main ? MAIN : SIDE)) {
+      const road = await planRoad(ground.graded, first.at, (p) => Math.abs(p.x - to.at.x) <= 1 && Math.abs(p.z - to.at.z) <= 1, to.at, width, breathe, (w) => (why = w));
+      if (road) return { cells: road.cells.map((p) => [p.x, p.z]), width, done: 0, redone: true, heights: road.heights, look: LOOK };
+    }
+    return noWay(to, tried, gameDay(), `from ${first.name} at ${first.at.x}, ${first.at.z}: ${why}`);
   }
   // The nearest to the roads first; one with no way is left for the day and the next tried
   for (const next of [...open].sort((a, b) => byNetwork(a) - byNetwork(b))) {
     if (!goOn()) return null;
     const net = netOf(next);
     const nearest = [...net].map((k) => k.split(",").map(Number) as [number, number]).sort((a, b) => Math.abs(a[0] - next.at.x) + Math.abs(a[1] - next.at.z) - (Math.abs(b[0] - next.at.x) + Math.abs(b[1] - next.at.z)))[0]!;
-    const width = next.main ? MAIN : SIDE;
     let why = "";
-    const road = await planRoad(ground.graded, next.at, (p) => net.has(key(p)), { x: nearest[0], z: nearest[1] }, width, breathe, (w) => (why = w));
-    if (road) return { cells: road.cells.map((p) => [p.x, p.z]), width, done: 0, redone: true, heights: road.heights, look: LOOK };
+    for (const width of widthsFor(next.main ? MAIN : SIDE)) {
+      const road = await planRoad(ground.graded, next.at, (p) => net.has(key(p)), { x: nearest[0], z: nearest[1] }, width, breathe, (w) => (why = w));
+      if (road) return { cells: road.cells.map((p) => [p.x, p.z]), width, done: 0, redone: true, heights: road.heights, look: LOOK };
+    }
     await noWay(next, getMemory().roads?.noWay ?? tried, gameDay(), why);
     await breathe();
   }
@@ -648,7 +660,7 @@ export function across(cells: [number, number][], i: number, width: number): XZ[
   const dz = Math.sign(nz - pz);
   // Across: square to the way along
   const side = { x: -dz, z: dx };
-  const offs = width >= 3 ? [0, -1, 1] : [0, 1];
+  const offs = width >= 3 ? [0, -1, 1] : width === 2 ? [0, 1] : [0];
   return offs.map((o) => ({ x: x + side.x * o, z: z + side.z * o }));
 }
 
