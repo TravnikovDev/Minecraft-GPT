@@ -142,6 +142,11 @@ function pearlsWanted(q: { endermen: boolean }): boolean {
   return q.endermen && Boolean(done["blaze_rods"]) && !done["ender_eyes"];
 }
 
+/** True when it has a shield, or one in its chests, or the iron ingot one takes (`spareShield` gets it before it sets off). */
+function shieldAtHand(): boolean {
+  return bot.inventory.slots[45]?.name === "shield" || count("shield") > 0 || owned("shield") > 0 || owned("iron_ingot") > 0;
+}
+
 /** Why tonight is no night to hunt, or null when it is (see the file's header). */
 export function noHuntBecause(): string | null {
   // (spiders for string: any night, with a sword; the rest once its iron armour and a shield are done)
@@ -155,7 +160,7 @@ export function noHuntBecause(): string | null {
   if (gameDay() - (getMemory().nightHunt?.day ?? -Infinity) < every) return `hunted ${gameDay() - (getMemory().nightHunt?.day ?? 0)} days ago`;
   // (a little hungry or hurt is fine: it eats and heals before it sets off)
   if (bot.health < LEAVE_HEALTH + 2) return `hurt (health ${Math.round(bot.health)})`;
-  const shield = bot.inventory.slots[45]?.name === "shield" || count("shield") > 0;
+  const shield = shieldAtHand();
   if (!shield) return "no shield";
   return bot.inventory.items().some((i) => /_sword$/.test(i.name)) ? null : "no sword";
 }
@@ -164,7 +169,7 @@ export function noHuntBecause(): string | null {
 function stringOnly(): boolean {
   const q = quarry();
   if (!q.spiders) return false;
-  const shield = bot.inventory.slots[45]?.name === "shield" || count("shield") > 0;
+  const shield = shieldAtHand();
   return !(getMemory().milestones ?? {})["iron_armor"] || !shield;
 }
 
@@ -367,6 +372,11 @@ async function spareShield(): Promise<void> {
   const { acquire } = await import("./acquire");
   const { liveWorld, SOURCES } = await import("./world");
   const got = await acquire("shield", want, { ...liveWorld, sources: SOURCES.filter((s) => s.name === "taking from my chests") });
+  // (none held before: one goes up in its off hand now, the other stays in its bag)
+  if (!held && count("shield") > 0) {
+    const { equipItem } = await import("../core/primitives");
+    await equipItem("shield", "off-hand");
+  }
   if (got.ok) console.log(`Night hunt: a spare shield in my bag (${count("shield") + held} in all).`);
   else console.log(`Night hunt: no spare shield tonight (${describeFailure(got)}).`);
 }
@@ -420,6 +430,11 @@ export async function huntTonight(): Promise<void> {
   // with none it can't stop the arrows): from its chests, or made from their
   // planks and an iron ingot. Short of it, it goes with the one it holds
   if (!onlyString) await spareShield();
+  if (isCommandCancelled()) return;
+  if (!onlyString && bot.inventory.slots[45]?.name !== "shield" && count("shield") === 0) {
+    console.log("Night hunt: not tonight (no shield to be had).");
+    return;
+  }
   const lastHunt = getMemory().nightHunt?.day ?? gameDay() - EVERY_DAYS;
   await updateMemory({ nightHunt: { day: gameDay() } });
   const what = onlyString
