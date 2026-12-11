@@ -263,9 +263,13 @@ async function take(kind: Kind, goOn: () => boolean): Promise<number> {
   const all = (await inSight(kind, goOn)) ?? [];
   const left: Vec3[] = [];
   let took = 0;
+  // Nothing deeper than the block under its feet where it began: the nearest
+  // sand was always the next one down the pit it had just dug, 4 deep in a
+  // dune with walls of sand it couldn't climb or dig (sand falls in)
+  const lowest = here().y - 1;
   while (short(kind) > 0 && left.length < MOST_MISSED && goOn()) {
     const feet = here();
-    const next = all.filter((p) => takeable(kind, p) && !left.some((l) => l.distanceTo(p) <= ROUND)).sort((a, b) => a.distanceTo(feet) - b.distanceTo(feet))[0];
+    const next = all.filter((p) => p.y >= lowest && takeable(kind, p) && !left.some((l) => l.distanceTo(p) <= ROUND)).sort((a, b) => a.distanceTo(feet) - b.distanceTo(feet))[0];
     if (!next) break;
     if (took === 0) await remember(kind, next);
     const before = owned(kind);
