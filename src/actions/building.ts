@@ -473,7 +473,7 @@ export async function buildShelter(roomSize: RoomSize = DEFAULT_ROOM, tunnelDept
   const gaps = plan.shell.filter((p) => knownBlock(p) && (knownBlock(p)!.boundingBox !== "block" || isTreeBlock(knownBlock(p)!.name))).length;
   const filler = bot.inventory.items().filter((i) => PATCH_FILLERS.includes(i.name) || catalog().isPlanks(i.name)).reduce((c, i) => c + i.count, 0);
   if (gaps > filler) await collectBlock("dirt", gaps - filler + 4, 16, { seenOnly: true, only: noPitAt });
-  const patched = await patchShell(plan.shell);
+  const patched = await patchShell(plan.shell, plan.cells);
   if (!patched.ok) {
     // Twice and still gaps: this site won't do; the next try picks another
     const tries = await noteFailedPatch(start, dir, roomSize, tunnelDepth);
@@ -650,7 +650,7 @@ async function repairShelter(): Promise<ActionResult> {
   if (gaps > 0) {
     const filler = bot.inventory.items().filter((i) => PATCH_FILLERS.includes(i.name) || catalog().isPlanks(i.name)).reduce((c, i) => c + i.count, 0);
     if (gaps > filler) await collectBlock("dirt", gaps - filler + 4, 16, { seenOnly: true, only: noPitAt });
-    const patched = await patchShell(plan.shell);
+    const patched = await patchShell(plan.shell, plan.cells);
     if (!patched.ok) return patched;
   }
   for (const at of [plan.entrance, plan.exit]) await putInDoor(at);
@@ -671,9 +671,13 @@ const fillerFor = (): string | null =>
  * Fills every gap in the shell, from the ones next to something solid
  * outwards (a gap in the roof over open air has nothing to be placed
  * against until its neighbour is filled). Fails, naming the gaps, if it runs
- * out of filler or can't place.
+ * out of filler or can't place. `inside` is what must stay open (stairs,
+ * doorways, room): a gap with nothing solid next to it (a blown-out floor
+ * over a cave) first gets a block beside it, outside the shelter, to be placed against.
  */
-async function patchShell(shell: Vec3[]): Promise<ActionResult> {
+async function patchShell(shell: Vec3[], inside: Vec3[] = []): Promise<ActionResult> {
+  const kept = new Set(inside.map(cellKey));
+  const inShell = new Set(shell.map(cellKey));
   // A tree's leaves and logs count as gaps: each is broken out and built over
   // in one go when its turn comes (placing breaks what's in the way), so
   // running out of filler never leaves more holes than there were. A log
@@ -689,7 +693,20 @@ async function patchShell(shell: Vec3[]): Promise<ActionResult> {
     if (gaps.length === 0) return ok();
     // This pass: gaps that have a solid neighbour to place against
     const placeable = gaps.filter((p) => NEIGHBOURS.some((n) => solid(p.plus(n))));
-    if (placeable.length === 0) break;
+    if (placeable.length === 0) {
+      // Open air all round the gap: put a block in the open cell beside it that has something to stand against
+      const support = gaps
+        .flatMap((g) => NEIGHBOURS.map((n) => g.plus(n)))
+        .find((c) => !kept.has(cellKey(c)) && !inShell.has(cellKey(c)) && ["air", "cave_air"].includes(knownBlock(c)?.name ?? "") && NEIGHBOURS.some((n) => solid(c.plus(n))));
+      const how = fillerFor();
+      if (!support || !how) break;
+      const put = await placeBlockResult(how, support.x, support.y, support.z, "side");
+      if (!put.ok) {
+        console.log(`Couldn't put a block under the shelter wall at ${support}: ${describeFailure(put)}`);
+        break;
+      }
+      continue;
+    }
     for (const p of placeable) {
       if (isCommandCancelled()) return fail("aborted", "stopped");
       let filler = fillerFor();
