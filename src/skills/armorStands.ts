@@ -20,6 +20,8 @@ import { endgame, noteEndgame } from "./endgame/state";
 
 // Its stands this near are used (they're in view: what it wears is known)
 const STANDS_NEAR = 48;
+// How many quarter seconds it waits for a stand it knows to show up
+const ENTITIES_WAIT_TRIES = 12;
 
 type Kept = { x: number; y: number; z: number; pieces: string[] };
 const SLOTS: [RegExp, ArmourSlot][] = [[/_helmet$/, "head"], [/_chestplate$/, "torso"], [/_leggings$/, "legs"], [/_boots$/, "feet"]];
@@ -109,6 +111,10 @@ export async function takeFromStands(names: string[]): Promise<string[]> {
     const wanted = record.pieces.filter((p) => names.includes(p) && !got.includes(p));
     if (wanted.length === 0 || isCommandCancelled()) continue;
     const find = (): Entity | undefined => myStands().find((s) => keyOf(s.position) === keyOf(record));
+    // (just back from a death, the server hasn't sent the entities round it
+    // again yet: a stand in view is there a moment later)
+    const inView = new Vec3(record.x, record.y, record.z).distanceTo(bot.entity.position) <= STANDS_NEAR;
+    for (let t = 0; inView && !find() && t < ENTITIES_WAIT_TRIES && !isCommandCancelled(); t++) await new Promise((r) => setTimeout(r, 250));
     if (!find()) {
       // Out of sight from here (its shelter can be a way off): to where it stands, as to anything it knows
       const { goToKnown } = await import("../actions/goToKnown");
