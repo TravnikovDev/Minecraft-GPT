@@ -83,6 +83,8 @@ const PEARL_SIGHT = 48;
 const ENDER_FIGHT_MS = 25_000;
 // Tonight's: endermen first
 let forPearls = false;
+// Free slots it sets out with: fewer, and it empties its bag at home first
+const ROOM_TO_HUNT = 9;
 // Tonight's ground: its buildings, its shelter and its torches up top (lightsRound)
 let ground: Vec3[] = [];
 // It looks at one's head this long at most to anger it
@@ -223,7 +225,7 @@ async function provoke(enderman: Entity): Promise<boolean> {
 /** Fights `mob` till it's gone, it's too hurt, or FIGHT_MS; then picks up what lies round it. */
 async function fight(mob: Entity): Promise<void> {
   const { attackEntity } = await import("../actions/combat");
-  const { pickupNearbyItems } = await import("../actions/pickup");
+  const { collectValuables, pickupNearbyItems } = await import("../actions/pickup");
   await attackEntity(mob, false);
   const until = Date.now() + (mob.name === "enderman" ? ENDER_FIGHT_MS : FIGHT_MS);
   let target = mob;
@@ -239,7 +241,11 @@ async function fight(mob: Entity): Promise<void> {
     await sleep(250);
   }
   fighting.stop();
-  if (!bot.entities[mob.id]) await pickupNearbyItems(bot, 8);
+  if (bot.entities[mob.id]) return;
+  await pickupNearbyItems(bot, 8);
+  // What's worth the most (an enderman's pearl) it makes room for, throwing
+  // out what it can best do without: with its bag full the pearl lay there
+  await collectValuables(mob.position, 8, () => true);
 }
 
 /** How far apart two places are, along the ground. */
@@ -368,6 +374,15 @@ export async function huntTonight(): Promise<void> {
       console.log("Night hunt: not tonight (no way up out of my mine).");
       return;
     }
+  }
+  // Its bag emptied into its chests first (what it carries to work with
+  // stays): from a day in its mine it set out nearly full, and what the mobs
+  // dropped had no room
+  if (bot.inventory.emptySlotCount() < ROOM_TO_HUNT) {
+    const { storeItems } = await import("../actions/storage");
+    await storeItems("unload");
+    if (isCommandCancelled()) return;
+    console.log(`Night hunt: ${bot.inventory.emptySlotCount()} slots free to set out with.`);
   }
   await updateMemory({ nightHunt: { day: gameDay() } });
   const what = onlyString
