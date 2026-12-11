@@ -289,6 +289,8 @@ let mealOn = false;
 export function setMeal(on: boolean): void {
   mealOn = on;
 }
+/** Whether food is in its mouth right now (a bite under way, not a wait for its hands between two). */
+export const atMeal = (): boolean => mealOn;
 
 // Blocking one on one: within reach of a mob that swings to hit, the shield
 // stays up facing it and comes down only for one swing right after the

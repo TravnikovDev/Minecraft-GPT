@@ -10,7 +10,7 @@ import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { borrow, release, runAs, takeUrgently, type Holder } from "../core/leases";
 import { consumeItem } from "../core/primitives";
-import { bodyAtRest, fighting, takeOverBody } from "../core/plugins";
+import { atMeal, bodyAtRest, fighting, takeOverBody } from "../core/plugins";
 import { describeFailure } from "../core/result";
 
 const HUNGRY_AT = 14; // food points (of 20), like auto-eat's default
@@ -59,7 +59,10 @@ let eating = false;
 // 0 swings in 25 seconds while a spider bit it to death
 let chewing = false;
 /** Whether it's eating right now (not only waiting for its hands to eat). */
-export const isEating = (): boolean => chewing;
+// (a bite under way only: between two bites the meal waits for its hands,
+// and a fight that held them while it waited for the meal stood still for
+// 40 seconds, each waiting on the other, till a stray had shot it dead)
+export const isEating = (): boolean => chewing && atMeal();
 /** Whether it's eating or about to (waiting for its hands): no second go at it. */
 export const aboutToEat = (): boolean => eating;
 
