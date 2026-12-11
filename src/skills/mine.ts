@@ -3470,7 +3470,15 @@ async function mineExposedOresNow(): Promise<number> {
       const cell = DIRS6.map((d) => ore.plus(d)).find((c) => openSet.has(c.toString()));
       let from = cell;
       while (from && openSet.has(from.offset(0, -1, 0).toString())) from = from.offset(0, -1, 0);
-      if (from && bot.entity.position.distanceTo(ore) > 4 && !(await goTo(new pf.goals.GoalNear(from.x, from.y, from.z, 1))).ok) continue;
+      // Along its mine only: a plain walk here (gathering digs anything) cut a
+      // shaft straight down from floor 1 to floor 3 for one ore, through its
+      // room's floor. On the floor it's on, straight there; else by its stairs
+      if (from && bot.entity.position.distanceTo(ore) > 4) {
+        const rec = mineRecord();
+        const floor = rec ? floorHolding(rec, from) : null;
+        const there = floor ? await goToRoomOrStay(floor, from) : await walkInMine(from, 1);
+        if (!there.ok) continue;
+      }
       const broken = await breakBlockAtResult(ore.x, ore.y, ore.z);
       if (broken.ok) {
         got++;
@@ -3700,6 +3708,9 @@ export async function lookAfterFloors(): Promise<void> {
     if (isCommandCancelled()) return;
     await look();
   }
+  // What the ore work opened (a hole through a floor) is closed the same visit
+  await breathe();
+  if (!isCommandCancelled()) await sealTunnelCaves();
 }
 
 /** Open sky straight over a cell (up to 40 blocks; leaves count as sky, a tree's). */
