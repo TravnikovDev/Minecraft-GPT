@@ -18,6 +18,7 @@ import { chatter } from "../core/narrator";
 import { shelterLayout } from "../actions/building";
 import { forbiddenAt } from "../core/forbidden";
 import { isNatural, isProtected } from "../core/movements";
+import { openSkyOnce } from "../core/underRock";
 import { gameDay } from "../planner/diary";
 
 type P2 = { x: number; z: number };
@@ -134,6 +135,7 @@ function lightPlan(grade = 0): LightPlan {
   const top = new Vec3(home.start.x, home.start.y, home.start.z);
   const torches = torchesAround(top, g.radius + 8);
   const shell = new Set(home.shell.map((c) => `${c.x},${c.y},${c.z}`));
+  const sky = openSkyOnce();
   // Inside: the room's cells at head height, with a wall of the shell beside them
   const inside: LightPlan["inside"] = [];
   const headCells = home.room.filter((c) => c.y === Math.min(...home.room.map((r) => r.y)) + 1);
@@ -159,6 +161,8 @@ function lightPlan(grade = 0): LightPlan {
     }
     const spot = groundSpot(p.x, p.z, home.start.y, groundCellAt, g.search);
     if (!spot || shell.has(`${spot.x},${spot.y},${spot.z}`)) continue;
+    // (the ground, never a cave's floor under a hill: it walked down into one for a torch, and died there)
+    if (!sky(spot)) continue;
     // Never where it must keep out or keeps (its shelter, its stairs), nor a spot it just failed at
     const v = new Vec3(spot.x, spot.y, spot.z);
     if (forbiddenAt(v) || isProtected(spot) || isProtected({ ...spot, y: spot.y - 1 }) || failedLately(spot)) continue;
