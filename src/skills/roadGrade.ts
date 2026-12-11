@@ -15,7 +15,7 @@
 export type XZ = { x: number; z: number };
 
 /** The land as a road is worked out over it: its height, and what a cell costs (Infinity: never). */
-export type Land = { top: (x: number, z: number) => number | null; cost: (x: number, z: number) => number };
+export type Land = { top: (x: number, z: number) => number | null; cost: (x: number, z: number) => number; why?: (x: number, z: number) => string };
 
 /** At most this many blocks cut out of the land under a road, or filled in. */
 export const MAX_CUT = 2;
@@ -78,9 +78,22 @@ function laneCost(land: Land, lanes: XZ[], h: number): number {
 // out in one go, it froze the bot for 7 s
 const TURN_EVERY = 1_500;
 
-export async function planRoad(land: Land, from: XZ, to: (p: XZ) => boolean, aim: XZ, width: number, breathe: () => Promise<void> = async () => {}): Promise<{ cells: XZ[]; heights: number[] } | null> {
+export async function planRoad(
+  land: Land,
+  from: XZ,
+  to: (p: XZ) => boolean,
+  aim: XZ,
+  width: number,
+  breathe: () => Promise<void> = async () => {},
+  // Says why there was no way (how far it got, and what stopped it there)
+  report: (why: string) => void = () => {},
+): Promise<{ cells: XZ[]; heights: number[] } | null> {
   const h0 = land.top(from.x, from.z);
-  if (h0 === null) return null;
+  if (h0 === null) {
+    report(`no land known at the start ${from.x}, ${from.z}`);
+    return null;
+  }
+  let closest = { x: from.x, z: from.z, d: Math.abs(from.x - aim.x) + Math.abs(from.z - aim.z) };
   const key = (x: number, z: number, h: number): string => `${x},${z},${h}`;
   // (`lev`: it came to this cell level: only from such a cell may it turn,
   // and only on at its height, or the corner's lanes would need two heights)
@@ -126,6 +139,8 @@ export async function planRoad(land: Land, from: XZ, to: (p: XZ) => boolean, aim
     done.add(k);
     const n = nodes.get(k)!;
     const g = dist.get(k)!;
+    const near = Math.abs(n.x - aim.x) + Math.abs(n.z - aim.z);
+    if (near < closest.d) closest = { x: n.x, z: n.z, d: near };
     const ground = land.top(n.x, n.z);
     if (k !== key(from.x, from.z, h0) && to(n) && ground !== null && Math.abs(n.h - ground) <= 1) {
       const cells: XZ[] = [];
@@ -162,6 +177,14 @@ export async function planRoad(land: Land, from: XZ, to: (p: XZ) => boolean, aim
       }
     }
   }
+  // Nothing found: where it got to, and what the cells round there are
+  const round: string[] = [];
+  for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    const x = closest.x + dx;
+    const z = closest.z + dz;
+    round.push(`${x},${z}: ${land.why?.(x, z) ?? `land ${land.top(x, z) ?? "unknown"}, cost ${land.cost(x, z)}`}`);
+  }
+  report(`looked at ${looked} states, started at height ${h0}, got to ${closest.x}, ${closest.z} (${closest.d} off its end); there: ${round.join("; ")}`);
   return null;
 }
 

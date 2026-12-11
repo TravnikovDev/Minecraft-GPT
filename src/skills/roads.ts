@@ -418,7 +418,21 @@ async function groundRound(centre: P3, goOn: () => boolean, besides: Segment[] =
     if (!drops && (isProtected(new Vec3(x, y, z)) || isProtected(new Vec3(x, y + 1, z)))) return Infinity;
     return 1 + (over.some((n) => /_leaves$/.test(n)) ? UNDER_LEAVES : 0);
   };
-  return { byADrop, top, cost: costOf(true), graded: { top, cost: costOf(false) } };
+  // Why a cell is out of the question for a graded road (what the diagnosis says)
+  const whyOf = (x: number, z: number): string => {
+    const i = idx(x, z);
+    if (i < 0 || map.kind[i] !== LAND) return "no land (water, or not seen)";
+    if (off.has(`${x},${z}`)) return "kept (a building or a field)";
+    const y = topOf(i, x, z);
+    const over = [1, 2].map((dy) => knownBlock(new Vec3(x, y + dy, z))?.name ?? "");
+    if (over.some((n) => TREE.test(n))) return `a tree or cactus over it (${over.join(", ")})`;
+    if (byACliff(x, z, y)) return "by a cliff";
+    const top = knownBlock(new Vec3(x, y, z))?.name;
+    if (top && !isNatural(top) && !ROAD_BLOCKS.has(top) && !CLEARED.test(top)) return `built on (${top})`;
+    if (isProtected(new Vec3(x, y, z)) || isProtected(new Vec3(x, y + 1, z))) return "protected (something of its own)";
+    return `free at height ${y}`;
+  };
+  return { byADrop, top, cost: costOf(true), graded: { top, cost: costOf(false), why: whyOf } };
 }
 
 /**
@@ -459,8 +473,9 @@ async function planNext(goOn: () => boolean): Promise<Segment | null> {
     const to = rest[0];
     if (!to) return null;
     const width = first.main && to.main ? MAIN : SIDE;
-    const road = await planRoad(ground.graded, first.at, (p) => Math.abs(p.x - to.at.x) <= 1 && Math.abs(p.z - to.at.z) <= 1, to.at, width, breathe);
-    if (!road) return noWay(to, tried, gameDay());
+    let why = "";
+    const road = await planRoad(ground.graded, first.at, (p) => Math.abs(p.x - to.at.x) <= 1 && Math.abs(p.z - to.at.z) <= 1, to.at, width, breathe, (w) => (why = w));
+    if (!road) return noWay(to, tried, gameDay(), `from ${first.name} at ${first.at.x}, ${first.at.z}: ${why}`);
     return { cells: road.cells.map((p) => [p.x, p.z]), width, done: 0, redone: true, heights: road.heights, look: LOOK };
   }
   // The nearest to the roads first; one with no way is left for the day and the next tried
@@ -469,16 +484,17 @@ async function planNext(goOn: () => boolean): Promise<Segment | null> {
     const net = netOf(next);
     const nearest = [...net].map((k) => k.split(",").map(Number) as [number, number]).sort((a, b) => Math.abs(a[0] - next.at.x) + Math.abs(a[1] - next.at.z) - (Math.abs(b[0] - next.at.x) + Math.abs(b[1] - next.at.z)))[0]!;
     const width = next.main ? MAIN : SIDE;
-    const road = await planRoad(ground.graded, next.at, (p) => net.has(key(p)), { x: nearest[0], z: nearest[1] }, width, breathe);
+    let why = "";
+    const road = await planRoad(ground.graded, next.at, (p) => net.has(key(p)), { x: nearest[0], z: nearest[1] }, width, breathe, (w) => (why = w));
     if (road) return { cells: road.cells.map((p) => [p.x, p.z]), width, done: 0, redone: true, heights: road.heights, look: LOOK };
-    await noWay(next, getMemory().roads?.noWay ?? tried, gameDay());
+    await noWay(next, getMemory().roads?.noWay ?? tried, gameDay(), why);
     await breathe();
   }
   return null;
 }
 
-async function noWay(e: Entrance, tried: Record<string, number>, day: number): Promise<null> {
-  console.log(`Roads: no way for a road to ${e.name} at ${e.at.x}, ${e.at.z}; another day.`);
+async function noWay(e: Entrance, tried: Record<string, number>, day: number, why = ""): Promise<null> {
+  console.log(`Roads: no way for a road to ${e.name} at ${e.at.x}, ${e.at.z}; another day.${why ? ` (${why})` : ""}`);
   await updateMemory({ roads: { ...getMemory().roads, segments: roads(), noWay: { ...tried, [key(e.at)]: day } } });
   return null;
 }
