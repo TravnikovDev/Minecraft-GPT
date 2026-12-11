@@ -74,6 +74,12 @@ const MOST_CLIMB = 16;
 const FIGHT_MS = 12_000;
 // Something else this close that's at it comes first: it never stands hitting at a skeleton with a zombie on it
 const CLOSE_ROUND = 3.5;
+// A mob it never got this near in a whole fight it can't get at (up on a
+// ledge, shooting down into a pit it's in): left alone for UNREACHABLE_MS,
+// or it was picked again and again and the hunt never walked on
+const GOT_AT = 4;
+const UNREACHABLE_MS = 60_000;
+const outOfReach = new Map<number, number>();
 // Endermen: with diamond gear only, seen this near, provoked only this well
 const ENDER_SIGHT = 24;
 const ENDER_HEALTH = 16;
@@ -190,7 +196,7 @@ function inSight(e: Entity, up: number): boolean {
 /** The next one to go for: a skeleton first, else (with diamond gear and well) an enderman; null with none. */
 function nextQuarry(home: Vec3, q: { skeletons: boolean; endermen: boolean; spiders: boolean }): Entity | null {
   const me = bot.entity.position;
-  const near = Object.values(bot.entities).filter((e) => e.isValid && fromHome(e.position, home) <= farOut);
+  const near = Object.values(bot.entities).filter((e) => e.isValid && fromHome(e.position, home) <= farOut && (outOfReach.get(e.id) ?? 0) < Date.now());
   const byDistance = (a: Entity, b: Entity): number => a.position.distanceTo(me) - b.position.distanceTo(me);
   // (not one stood in water or by it: it would only teleport off)
   const dry = (e: Entity): boolean => !/water/.test(bot.blockAt(e.position.floored())?.name ?? "");
@@ -229,7 +235,9 @@ async function fight(mob: Entity): Promise<void> {
   await attackEntity(mob, false);
   const until = Date.now() + (mob.name === "enderman" ? ENDER_FIGHT_MS : FIGHT_MS);
   let target = mob;
+  let nearest = mob.position.distanceTo(bot.entity.position);
   while (Date.now() < until && bot.entities[mob.id] && bot.health > leaveHealth && !isCommandCancelled()) {
+    nearest = Math.min(nearest, mob.position.distanceTo(bot.entity.position));
     // (the nearest mob at it, if it isn't the one it's after)
     const close = Object.values(bot.entities)
       .filter((e) => e.isValid && HUNTABLE.has(e.name ?? "") && e.position.distanceTo(bot.entity.position) <= CLOSE_ROUND)
@@ -241,7 +249,13 @@ async function fight(mob: Entity): Promise<void> {
     await sleep(250);
   }
   fighting.stop();
-  if (bot.entities[mob.id]) return;
+  if (bot.entities[mob.id]) {
+    if (nearest > GOT_AT && !isCommandCancelled()) {
+      outOfReach.set(mob.id, Date.now() + UNREACHABLE_MS);
+      console.log(`Night hunt: can't get at the ${mob.name} (${nearest.toFixed(1)} away at the nearest); leaving it be for now.`);
+    }
+    return;
+  }
   await pickupNearbyItems(bot, 8);
   // What's worth the most (an enderman's pearl) it makes room for, throwing
   // out what it can best do without: with its bag full the pearl lay there
@@ -354,6 +368,7 @@ export async function huntTonight(): Promise<void> {
     q.endermen = false;
   }
   forPearls = pearlsWanted(q);
+  outOfReach.clear();
   // Full first, then well: it came home from work a little hungry most evenings
   const { eatToHeal } = await import("../actions/upkeep");
   for (let k = 0; k < BITES && (bot.food ?? 0) < START_FOOD && !isCommandCancelled(); k++) if (!(await eatToHeal())) break;
