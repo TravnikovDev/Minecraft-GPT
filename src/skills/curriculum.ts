@@ -29,7 +29,7 @@ import { chatter, report } from "../core/narrator";
 import { setSheltered } from "../core/sheltered";
 import { describeFailure, fail } from "../core/result";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
-import { heldBy, MILESTONES, milestoneHere, nextMilestone, noteReached, smeltIronAndMakePickaxe, STARVING_FOOD, stoneToolsFromBag, tier1Reached, type Milestone } from "./milestones";
+import { heldBy, MILESTONES, milestoneHere, nextMilestone, noteReached, reachedAt, smeltIronAndMakePickaxe, STARVING_FOOD, stoneToolsFromBag, tier1Reached, type Milestone } from "./milestones";
 import { foodPoints, hasBed, shelter, TIER, toolTier } from "./capabilities";
 import { Vec3 } from "vec3";
 import { fitForTheMine } from "./mine";
@@ -630,6 +630,13 @@ export async function considerNextStep(): Promise<void> {
   await backToMyHouse();
   lap("back to its house");
   if (busyWith(Bucket.Self)) return;
+  // Its fighting gear lost (a death) is made again before its house's next
+  // shift: without it its nights go on without a shield or its armour
+  const lost = !isNight() && buildingFirst() ? gearToRemake() : null;
+  if (lost) {
+    propose(milestoneTask(lost));
+    return;
+  }
   // A house it has begun, shift after shift, before all the rest of its own:
   // the sooner it's done, the shorter its store stands out in the open
   if (!isNight() && buildingFirst() && buildingProposed()) return;
@@ -709,6 +716,22 @@ export async function considerNextStep(): Promise<void> {
   }
   const next = nextMilestone(MILESTONES, isBlocked);
   if (next) propose(milestoneTask(next));
+}
+
+// Its fighting gear, in the order it's made again once lost
+const FIGHTING_GEAR = ["shield", "iron_sword", "iron_armor", "diamond_sword", "diamond_chestplate", "diamond_armor"];
+
+/** The first of its fighting gear it had and has lost, with what it takes in hand; null with none. */
+function gearToRemake(): Milestone | null {
+  const reached = reachedAt();
+  const done = (id: string): boolean => MILESTONES.find((m) => m.id === id)?.done() ?? false;
+  for (const id of FIGHTING_GEAR) {
+    const m = MILESTONES.find((x) => x.id === id);
+    if (!m || !reached[id] || m.done() || isBlocked(id) || !milestoneHere(m)) continue;
+    if (m.waits?.()) continue;
+    if ((m.requires ?? []).every(done)) return m;
+  }
+  return null;
 }
 
 /** True when its Nether portal is what comes next, and there's no house to finish first. */
