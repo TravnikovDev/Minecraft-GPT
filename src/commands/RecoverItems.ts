@@ -133,6 +133,12 @@ export async function execute(): Promise<void> {
  * it dropped is gone 5 minutes after, and waiting for full gear lost it all.
  */
 async function gearForTheWayBack(death: DeathRecord): Promise<void> {
+  // The armour on its stands at home first: it went back without it, by
+  // night, and died twice more on the way
+  const { betterOnStands, takeFromStands } = await import("../skills/armorStands");
+  const better = betterOnStands();
+  if (better.length > 0 && (await takeFromStands(better)).length > 0) await autoWearArmor();
+  if (isCommandCancelled()) return;
   await armFromChests();
   if (isCommandCancelled()) return;
   if (aging(death)) {
