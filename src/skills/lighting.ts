@@ -86,7 +86,7 @@ export function groundSpot(x: number, z: number, y: number, look: (x: number, y:
 // What a torch goes in place of (cleared first): thin snow, grass, flowers
 // (game test: in a snowy world every spot had a snow layer, no spot counted
 // as open, and the home was "lit" with no torch out)
-const SOFT = /^(snow|short_grass|grass|fern|dead_bush|dandelion|poppy|[a-z_]+_tulip|azure_bluet|oxeye_daisy|cornflower|allium|blue_orchid|lily_of_the_valley)$/;
+const SOFT = /^(snow|short_grass|grass|fern|dead_bush|dandelion|poppy|[a-z_]+_tulip|azure_bluet|oxeye_daisy|cornflower|allium|blue_orchid|lily_of_the_valley|pink_petals|torchflower)$/;
 
 export function groundCellAt(x: number, y: number, z: number): GroundCell {
   const b = knownBlock(new Vec3(x, y, z));

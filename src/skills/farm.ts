@@ -217,7 +217,7 @@ export function myFarm(): Field | null {
 // Plants it clears off the plot (never anything else: an owner's fence,
 // lantern or table on it stays, review)
 // (and thin snow: owner, in a snowy world the plot is under a snow layer)
-const CLEARABLE = /^(short_grass|grass|tall_grass|fern|large_fern|dandelion|poppy|[a-z_]+_tulip|azure_bluet|oxeye_daisy|cornflower|allium|blue_orchid|snow)$/;
+const CLEARABLE = /^(short_grass|grass|tall_grass|fern|large_fern|dandelion|poppy|[a-z_]+_tulip|azure_bluet|oxeye_daisy|cornflower|allium|blue_orchid|lily_of_the_valley|pink_petals|torchflower|wither_rose|sunflower|lilac|rose_bush|peony|dead_bush|snow)$/;
 
 /**
  * A plot cell as the site search sees it (null: not loaded): grass or dirt
@@ -989,6 +989,8 @@ async function sowPlot(middle: P3, seed: string, half = FARM_HALF): Promise<numb
       if (!CLEARABLE.test(over.name)) continue;
       const { breakBlock } = await import("../core/primitives");
       await breakBlock(over.position, { allowWithoutHarvest: true });
+      // (the server's answer: tilled at once it still saw the grass there, "cannot till")
+      for (let waited = 0; waited < 20 && knownBlock(g.offset(0, 1, 0))?.name !== "air"; waited++) await new Promise((r) => setTimeout(r, 50));
     }
     if (await tillAndSow(g.x, g.y, g.z, what)) sown++;
   }

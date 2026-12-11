@@ -67,7 +67,7 @@ export function blueprintFor(target: string | null): { name: string; plan: Bluep
 }
 
 /** Plants and the like: cleared freely (flowers, grass, saplings, crops, snow layers). */
-const PLANT = /^(short_grass|tall_grass|fern|large_fern|dead_bush|dandelion|poppy|[a-z_]+_tulip|azure_bluet|oxeye_daisy|cornflower|lily_of_the_valley|allium|blue_orchid|sunflower|lilac|rose_bush|peony|[a-z_]+_sapling|sweet_berry_bush|vine|snow|[a-z_]+_mushroom|sugar_cane)$/;
+const PLANT = /^(short_grass|tall_grass|fern|large_fern|dead_bush|dandelion|poppy|[a-z_]+_tulip|azure_bluet|oxeye_daisy|cornflower|lily_of_the_valley|allium|blue_orchid|sunflower|lilac|rose_bush|peony|pink_petals|torchflower|wither_rose|[a-z_]+_sapling|sweet_berry_bush|vine|snow|[a-z_]+_mushroom|sugar_cane)$/;
 
 /**
  * What to do about each spot of the blueprint, given what's there now:

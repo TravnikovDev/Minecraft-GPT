@@ -76,7 +76,7 @@ const POST = "cobbled_deepslate_wall";
 const PAVED_OVER = /^(grass_block|dirt|coarse_dirt|podzol|rooted_dirt|mycelium|sand|red_sand|gravel|mud|moss_block|dirt_path|snow_block|clay|stone|andesite|diorite|granite|tuff|sandstone|red_sandstone|terracotta)$/;
 const ROAD_BLOCKS = new Set([MIDDLE, EDGE, STEP_SLAB, "polished_deepslate", "deepslate_tiles", "dirt_path"]);
 // What's cleared off a road: plants and leaves, never vines or saplings
-const CLEARED = /^(short_grass|grass|tall_grass|fern|large_fern|dead_bush|dandelion|poppy|blue_orchid|allium|azure_bluet|[a-z]+_tulip|oxeye_daisy|cornflower|lily_of_the_valley|sweet_berry_bush|snow|[a-z_]+_leaves)$/;
+const CLEARED = /^(short_grass|grass|tall_grass|fern|large_fern|dead_bush|dandelion|poppy|blue_orchid|allium|azure_bluet|[a-z]+_tulip|oxeye_daisy|cornflower|lily_of_the_valley|pink_petals|torchflower|sunflower|lilac|rose_bush|peony|sweet_berry_bush|snow|[a-z_]+_leaves)$/;
 const TREE = /_(log|wood|stem)$|^(bamboo|cactus|[a-z_]*_sapling)$/;
 
 const key = (p: XZ): string => `${p.x},${p.z}`;

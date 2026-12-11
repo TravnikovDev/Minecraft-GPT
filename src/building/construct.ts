@@ -32,7 +32,7 @@ export const worldOf = (site: Site, p: P3): Vec3 => new Vec3(site.x + p.x, site.
 const vec = (side: Side): Vec3 => new Vec3(OFFSET[side].x, OFFSET[side].y, OFFSET[side].z);
 
 /** Plants and the like, cleared without a thought. */
-const PLANT = /^(short_grass|tall_grass|grass|fern|large_fern|dead_bush|dandelion|poppy|[a-z_]+_tulip|azure_bluet|oxeye_daisy|cornflower|lily_of_the_valley|allium|blue_orchid|sunflower|lilac|rose_bush|peony|[a-z_]+_sapling|sweet_berry_bush|vine|snow|[a-z_]+_mushroom|sugar_cane|bush|firefly_bush|leaf_litter|wildflowers|short_dry_grass|tall_dry_grass|pumpkin)$/;
+const PLANT = /^(short_grass|tall_grass|grass|fern|large_fern|dead_bush|dandelion|poppy|[a-z_]+_tulip|azure_bluet|oxeye_daisy|cornflower|lily_of_the_valley|allium|blue_orchid|sunflower|lilac|rose_bush|peony|[a-z_]+_sapling|sweet_berry_bush|vine|snow|[a-z_]+_mushroom|sugar_cane|bush|firefly_bush|leaf_litter|pink_petals|torchflower|wither_rose|wildflowers|short_dry_grass|tall_dry_grass|pumpkin)$/;
 export const isAir = (b: { name: string } | null): boolean => b !== null && /^(cave_|void_)?air$/.test(b.name);
 
 /** How a cell of the house stands now: in, still to put in (with nothing in the way), to clear first, in the way for good (never broken), or out of sight. */

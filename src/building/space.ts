@@ -84,7 +84,7 @@ export function spaceWork(h: Box, look: (p: P3) => Seen, slope = SLOPE): SpaceWo
   return work;
 }
 
-const OPEN = /^((cave_|void_)?air|short_grass|grass|tall_grass|fern|large_fern|dead_bush|vine|snow|torch|wall_torch|dandelion|poppy|blue_orchid|allium|azure_bluet|[a-z]+_tulip|oxeye_daisy|cornflower|lily_of_the_valley)$/;
+const OPEN = /^((cave_|void_)?air|short_grass|grass|tall_grass|fern|large_fern|dead_bush|vine|snow|torch|wall_torch|dandelion|poppy|blue_orchid|allium|azure_bluet|[a-z]+_tulip|oxeye_daisy|cornflower|lily_of_the_valley|pink_petals|torchflower|sunflower|lilac|rose_bush|peony)$/;
 
 // What low places may be filled with where it can't be seen: under the
 // floor's level it's ground like any other, or a column it didn't finish
