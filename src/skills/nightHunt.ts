@@ -24,6 +24,7 @@ import { isCommandCancelled } from "../core/commandContext";
 import { mobsOut } from "../core/daylight";
 import { STOP_COLLECTING } from "../core/limits";
 import { report } from "../core/narrator";
+import { describeFailure } from "../core/result";
 import { keepOutside } from "../core/overGround";
 import { groundTop } from "../core/pits";
 import { underRock } from "../core/underRock";
@@ -354,6 +355,22 @@ function nextStop(home: Vec3, bearing: number): { at: Vec3; bearing: number } | 
   return null;
 }
 
+// Shields it sets out with: the one in its off hand and one in its bag
+const SHIELDS = 2;
+
+/** Takes or makes the shields it's short of for a hunt, from its chests only (never a trip for iron at dusk). */
+async function spareShield(): Promise<void> {
+  const held = bot.inventory.slots[45]?.name === "shield" ? 1 : 0;
+  // (`carried` counts its bag, not its off hand)
+  const want = SHIELDS - held;
+  if (count("shield") >= want) return;
+  const { acquire } = await import("./acquire");
+  const { liveWorld, SOURCES } = await import("./world");
+  const got = await acquire("shield", want, { ...liveWorld, sources: SOURCES.filter((s) => s.name === "taking from my chests") });
+  if (got.ok) console.log(`Night hunt: a spare shield in my bag (${count("shield") + held} in all).`);
+  else console.log(`Night hunt: no spare shield tonight (${describeFailure(got)}).`);
+}
+
 /** Tonight's hunt (see the file's header); home again after. */
 export async function huntTonight(): Promise<void> {
   const q = quarry();
@@ -399,6 +416,10 @@ export async function huntTonight(): Promise<void> {
     if (isCommandCancelled()) return;
     console.log(`Night hunt: ${bot.inventory.emptySlotCount()} slots free to set out with.`);
   }
+  // A spare shield in its bag (a shield wears out in a couple of hunts, and
+  // with none it can't stop the arrows): from its chests, or made from their
+  // planks and an iron ingot. Short of it, it goes with the one it holds
+  if (!onlyString) await spareShield();
   const lastHunt = getMemory().nightHunt?.day ?? gameDay() - EVERY_DAYS;
   await updateMemory({ nightHunt: { day: gameDay() } });
   const what = onlyString
