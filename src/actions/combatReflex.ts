@@ -463,6 +463,15 @@ function tick(): void {
   }
   if (bot.health <= RETREAT_HEALTH && Date.now() >= standUntil) {
     const threat = threatsWithin(HIT_BACK_RANGE)[0] ?? nearestArcher();
+    // Badly hurt with nothing on it: no going after what's further off. It
+    // stood 80 seconds at 2 health after a skeleton it couldn't get at, its
+    // shield up, its hunt held up, till a zombie came; its task now goes on
+    // (home, to heal)
+    if (!threat && target) {
+      ignored.set(target.id, Date.now() + IGNORE_MS);
+      finish(`too hurt to go after the ${target.name} (health ${Math.round(bot.health)})`);
+      return;
+    }
     if (threat && distanceTo(threat) > CORNERED_RANGE) {
       // Hurt, but an archer close by is charged: its arrows hit a back too
       // (and the fight below goes on); anything else, it backs off from
