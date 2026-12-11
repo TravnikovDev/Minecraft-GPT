@@ -488,6 +488,15 @@ async function pickPlace(): Promise<void> {
     side = biggestPlot(least, most, centre, SITE_RANGE, ground);
     site = side > 0 ? bestSite(side, side, centre, SITE_RANGE, ground, FIRST_AWAY_COST) : null;
   }
+  // Nothing that near (round a settlement its land is all built on, fields,
+  // roads and houses: no farmhouse was built for days), further off a step
+  // at a time; the walk there still weighs as ever
+  for (const far of FURTHER_RANGES) {
+    if (site || !centre || !ground) break;
+    side = biggestPlot(least, most, centre, far, ground);
+    site = side > 0 ? bestSite(side, side, centre, far, ground) : null;
+    if (site) console.log(`Building: no ground for a ${kind.name} within ${SITE_RANGE} blocks of where it goes; found some within ${far}.`);
+  }
   if (!site) {
     report(`My chests are full enough to build a ${kind.name}, but I found no ground for one near where it goes.`);
     return;
@@ -496,6 +505,9 @@ async function pickPlace(): Promise<void> {
   console.log(`Building: a place for a ${offered.map((k) => k.name).join(" or a ")} up to ${side} by ${side} and ${high} high at ${atSite(site)}. ${biomesRound(middleOf({ site, side, height: high }))}`);
   report(`Next I'm building a ${kind.name}: ${kind.job.toLowerCase()} I found a place for it at ${site.x}, ${site.y}, ${site.z}. First I'm collecting some of what there is round there.`);
 }
+
+// How far off it looks for a place for a building when there's none within SITE_RANGE
+const FURTHER_RANGES = [Math.round(SITE_RANGE * 1.5), SITE_RANGE * 2];
 
 // Slots of its bag left free, and this many tries to get there
 const SPARE_SLOTS = 4;
