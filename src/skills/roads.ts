@@ -182,29 +182,64 @@ export type Entrance = { at: P3; name: string; main: boolean };
 
 const STEP: Record<string, XZ> = { north: { x: 0, z: -1 }, south: { x: 0, z: 1 }, east: { x: 1, z: 0 }, west: { x: -1, z: 0 } };
 
+/**
+ * Where a road to a building's doors ends, as cells of its plot (relative to
+ * its corner): for each door out of it on its entrance level (the lowest of
+ * them: a balcony's door up above has no road), the first cell out in front
+ * of it, at least two out, that's off the plot and the margin round it, where
+ * roads may go (a plot is the walls and a ring of `ring` cells round them: two
+ * out from a door was always inside it, and no house had a road). A door
+ * between its rooms (what's in front of it is inside its walls) has none.
+ * Pure.
+ */
+export function doorEntrances(plot: { width: number; depth: number }, doors: Array<{ x: number; y: number; z: number; facing: string }>, ring: number): XZ[] {
+  // (the walls: the plot but for its ring)
+  const walls = (x: number, z: number): boolean => x >= ring && x <= plot.width - 1 - ring && z >= ring && z <= plot.depth - 1 - ring;
+  const outer = doors.filter((d) => STEP[d.facing] && !walls(d.x - STEP[d.facing]!.x, d.z - STEP[d.facing]!.z));
+  if (outer.length === 0) return [];
+  const level = Math.min(...outer.map((d) => d.y));
+  const off = (x: number, z: number): boolean => x < -1 || x > plot.width || z < -1 || z > plot.depth;
+  const out = new Map<string, XZ>();
+  for (const d of outer.filter((d) => d.y === level)) {
+    const f = STEP[d.facing]!;
+    for (let k = 2; k <= ring + 6; k++) {
+      const at = { x: d.x - k * f.x, z: d.z - k * f.z };
+      if (!off(at.x, at.z)) continue;
+      out.set(key(at), at);
+      break;
+    }
+  }
+  return [...out.values()];
+}
+
 /** Every entrance of its settlement here (see the file's header). */
 export async function entrances(): Promise<Entrance[]> {
   const dim = currentDimension();
   const out: Entrance[] = [];
-  // Its buildings' doors, two out in front of them (the way in looks the door's way)
+  // Its buildings' doors out of them (`doorEntrances`)
   const { readDesign } = await import("../building/design");
   const { kindOf } = await import("../building/pieces");
+  const { RING } = await import("../building/kinds");
   for (const h of getPlaces("house").filter((p) => p.dimension === dim)) {
     const design = h.details?.["design"];
     if (!design) continue;
     const { house } = readDesign(design as Parameters<typeof readDesign>[0], () => true);
+    const doors: Array<{ x: number; y: number; z: number; facing: string }> = [];
     for (const [k, piece] of house.cells) {
       if (kindOf(piece.block) !== "door" || piece.part || !piece.facing) continue;
       const [x, y, z] = k.split(",").map(Number) as [number, number, number];
-      if (y !== 1) continue;
-      const f = STEP[piece.facing]!;
-      const at = { x: h.x + x - 2 * f.x, y: h.y + 1, z: h.z + z - 2 * f.z };
-      // (only a door out of it: one into its courtyard has no road)
-      const w = Number(h.details?.["width"] ?? 0);
-      const d = Number(h.details?.["depth"] ?? 0);
-      if (at.x >= h.x - 1 && at.x <= h.x + w && at.z >= h.z - 1 && at.z <= h.z + d) continue;
-      out.push({ at, name: `the door of "${h.name ?? "my house"}"`, main: true });
+      doors.push({ x, y, z, facing: piece.facing });
     }
+    const plot = { width: Number(h.details?.["width"] ?? 0), depth: Number(h.details?.["depth"] ?? 0) };
+    const ways = doorEntrances(plot, doors, RING).map((rel) => ({ x: h.x + rel.x, z: h.z + rel.z }));
+    // No door out to the land in its drawing (an arch, a gap, a door up a floor): a road to its plot on the side that faces its shelter
+    const home = shelter();
+    if (ways.length === 0 && home) {
+      const ax = home.x - (h.x + plot.width / 2);
+      const az = home.z - (h.z + plot.depth / 2);
+      ways.push(Math.abs(ax) >= Math.abs(az) ? { x: ax > 0 ? h.x + plot.width + 1 : h.x - 2, z: h.z + Math.floor(plot.depth / 2) } : { x: h.x + Math.floor(plot.width / 2), z: az > 0 ? h.z + plot.depth + 1 : h.z - 2 });
+    }
+    for (const at of ways) out.push({ at: { x: at.x, y: h.y + 1, z: at.z }, name: `the door of "${h.name ?? "my house"}"`, main: true });
   }
   // Its shelter's door (the way down its mine)
   const { shelterEntrance } = await import("../actions/building");

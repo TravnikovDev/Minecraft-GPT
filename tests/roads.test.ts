@@ -100,3 +100,23 @@ test("an old way with a turn gets the turn level", () => {
   const heights = gradeAlong(cells, 3, (x, z) => 64 + Math.round(4 * Math.sin((x + z) / 3)));
   checkRoad(cells, heights, 3, false);
 });
+
+// A plot is the walls and a ring of 2 round them: the cell two out from a door
+// is always inside it, and no house had a road (every world's houses had none)
+test("a door out of a house gets a road end outside its plot, never inside it", async () => {
+  const { doorEntrances, widthsFor } = await import(`${ROOT}/src/skills/roads.ts`);
+  // An 11 x 11 plot, its walls rows 2 to 8; a door on its south wall facing north (in)
+  const south = doorEntrances({ width: 11, depth: 11 }, [{ x: 5, y: 1, z: 8, facing: "north" }], 2);
+  expect(south).toEqual([{ x: 5, z: 12 }]);
+  // The same on its west wall facing east
+  expect(doorEntrances({ width: 11, depth: 11 }, [{ x: 2, y: 1, z: 5, facing: "east" }], 2)).toEqual([{ x: -2, z: 5 }]);
+  // A door between its rooms has none; nor one up above when there's one on the ground
+  expect(doorEntrances({ width: 11, depth: 11 }, [{ x: 5, y: 1, z: 5, facing: "north" }], 2)).toEqual([]);
+  const two = doorEntrances({ width: 11, depth: 11 }, [{ x: 5, y: 1, z: 8, facing: "north" }, { x: 2, y: 5, z: 5, facing: "east" }], 2);
+  expect(two).toEqual([{ x: 5, z: 12 }]);
+  // The entrance level is the lowest of its doors, however high its floor stands
+  expect(doorEntrances({ width: 11, depth: 11 }, [{ x: 5, y: 6, z: 8, facing: "north" }], 2)).toEqual([{ x: 5, z: 12 }]);
+  // A road is tried at its width, then narrower down to one cell
+  expect(widthsFor(3)).toEqual([3, 2, 1]);
+  expect(widthsFor(2)).toEqual([2, 1]);
+});
