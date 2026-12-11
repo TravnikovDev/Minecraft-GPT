@@ -42,13 +42,19 @@ export function edgeToward(to: { x: number; z: number }, aheads: number[] = STEP
   const me = bot.entity.position;
   const far = Math.hypot(to.x - me.x, to.z - me.z);
   if (typeof bot.blockAt !== "function" || far < 0.1 || isLiquidAt(me)) return false;
-  const y = Math.floor(me.y + 0.1);
+  let y = Math.floor(me.y + 0.1);
   for (const ahead of aheads) {
     const x = Math.floor(me.x + ((to.x - me.x) / far) * ahead);
     const z = Math.floor(me.z + ((to.z - me.z) / far) * ahead);
     const at = (dy: number) => bot.blockAt(new Vec3(x, y + dy, z));
-    // A wall or a step up: it won't get over an edge through that
-    if (at(0)?.boundingBox === "block") return false;
+    if (at(0)?.boundingBox === "block") {
+      // A wall: it won't get over an edge through that
+      if (at(1)?.boundingBox === "block") return false;
+      // A step up: it goes on from on top of it (sprinting up a step at a
+      // cliff's edge, it ran on over the far side and fell 10 blocks)
+      y++;
+      continue;
+    }
     let ground = false;
     for (let down = 0; down <= MOST_STEP + 1 && !ground; down++) {
       const b = at(-down);
