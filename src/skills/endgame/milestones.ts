@@ -49,6 +49,12 @@ const ownedAll = (name: string): number =>
 export const eyesWait = (pearls: number, eyes: number, wanted: number): string | null =>
   pearls + eyes >= wanted ? null : `I have ${pearls + eyes} of the ${wanted} ender pearls my eyes of ender take; my night hunts get the rest`;
 
+// It sets out to find the stronghold once it has this many eyes (pearls
+// count: it makes them into eyes then), not all it needs: the frame often
+// has a few in already, and the walk shows early how far it is. What its
+// throws showed is kept, so a search cut short goes on from there
+export const EYES_TO_LOOK = 6;
+
 // Arrows for the end crystals on the pillars (they heal the dragon): eight
 // of the ten can be shot from the ground, and not every arrow lands
 export const ARROWS_WANTED = 32;
@@ -203,16 +209,32 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     title: "the stronghold",
     tier: 5,
     dimension: "any",
-    requires: ["ender_eyes"],
+    requires: ["blaze_rods", "diamond_armor"],
     done: () => Boolean(endgame().endPortal),
+    // (found already: on to its portal room, no eyes needed for that)
+    waits: () => (endgame().stronghold ? null : eyesWait(ownedAll("ender_pearl"), ownedAll("ender_eye"), EYES_TO_LOOK)),
     achieve: async () => {
       const back = await goToDimension("overworld");
       if (!back.ok) return back;
-      const { fromMyChests } = await import("../tripGear");
-      await fromMyChests("ender_eye", eyesWanted());
       const s = await import("./stronghold");
-      const located = await s.locateStronghold();
-      return located.ok ? s.findPortalRoom() : located;
+      if (!endgame().stronghold) {
+        // All its eyes, and its pearls made into more, to throw
+        const { fromMyChests } = await import("../tripGear");
+        const want = eyesWanted();
+        await fromMyChests("ender_eye", want);
+        if (count("ender_eye") < want) {
+          await fromMyChests("ender_pearl", want - count("ender_eye"));
+          const more = Math.min(count("ender_pearl"), want - count("ender_eye"));
+          if (more > 0) {
+            await fromMyChests("blaze_rod", Math.ceil((more - count("blaze_powder")) / 2));
+            const made = await (await import("./pearls")).craftEyes(count("ender_eye") + more);
+            if (!made.ok && count("ender_eye") === 0) return made;
+          }
+        }
+        const located = await s.locateStronghold();
+        if (!located.ok) return located;
+      }
+      return s.findPortalRoom();
     },
   },
   // Off for now: everything after the stronghold
