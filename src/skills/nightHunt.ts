@@ -382,7 +382,10 @@ async function spareShield(): Promise<void> {
   if (count("shield") >= want) return;
   const { acquire } = await import("./acquire");
   const { liveWorld, SOURCES } = await import("./world");
-  const got = await acquire("shield", want, { ...liveWorld, sources: SOURCES.filter((s) => s.name === "taking from my chests") });
+  const world = { ...liveWorld, sources: SOURCES.filter((s) => s.name === "taking from my chests") };
+  // One at a time: with the iron for only one, asked for both it made none
+  let got = await acquire("shield", Math.min(want, count("shield") + 1), world);
+  if (got.ok && count("shield") < want) got = await acquire("shield", want, world);
   // (none held before: one goes up in its off hand now, the other stays in its bag)
   if (!held && count("shield") > 0) {
     const { equipItem } = await import("../core/primitives");
