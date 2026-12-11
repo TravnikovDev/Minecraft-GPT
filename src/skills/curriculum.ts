@@ -11,7 +11,7 @@
 // The owner's "stop" pauses all of it (the same quiet minute as the chores).
 
 import { gameDay, note } from "../planner/diary";
-import { huntDue as huntDueNow } from "./nightHunt";
+import { huntDue as huntDueNow, huntingForPearls } from "./nightHunt";
 import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planner/diaryHooks";
 import { failureKey, goesOn, heldForFurnace, heldForMine, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
@@ -179,8 +179,14 @@ const BED_TO = 23_459;
 /** True when no one else is on the server. */
 const alone = (): boolean => Object.keys(bot.players ?? {}).every((name) => name === bot.username);
 
-/** True when it hasn't slept for REST_EVERY game days; alone on the server, every night (its sleep then skips the night). */
-const restDue = (): boolean => alone() || gameDay() - (getMemory().restedDay ?? -Infinity) >= REST_EVERY;
+// While its eyes of ender wait for pearls, one night more between two in
+// bed: two hunts for each night's sleep (phantoms come only after three)
+const REST_EVERY_FOR_PEARLS = REST_EVERY + 1;
+/** Game days it may go between two nights in bed. */
+const restEveryDays = (): number => (huntingForPearls() ? REST_EVERY_FOR_PEARLS : REST_EVERY);
+
+/** True when it hasn't slept for `restEvery` game days; alone on the server, every night (its sleep then skips the night). */
+const restDue = (): boolean => alone() || gameDay() - (getMemory().restedDay ?? -Infinity) >= restEveryDays();
 
 /** True on a night it goes to bed for: dark enough for a bed, and its rest is due. */
 function restNight(): boolean {
@@ -384,12 +390,13 @@ function nightTask(): TaskSpec {
       }
       // Once every few nights, a hunt round home first (skills/nightHunt)
       const { noHuntBecause, huntTonight, stringHuntTonight } = await import("./nightHunt");
+      const restEvery = restEveryDays();
       // (spiders only come out at night: short of string, it goes out for them
       // first on a night after one it slept, then to bed)
-      const forString = stringHuntTonight() && gameDay() - (getMemory().restedDay ?? -Infinity) < REST_EVERY;
+      const forString = stringHuntTonight() && gameDay() - (getMemory().restedDay ?? -Infinity) < restEvery;
       // (alone on the server it sleeps every night, so a hunt that's due goes first, the evening before bed: it slept last night, and
       // a hunt that came only on a night with no bed due never came at all, so no skeleton's arrows ever)
-      const sleptLately = gameDay() - (getMemory().restedDay ?? -Infinity) < REST_EVERY;
+      const sleptLately = gameDay() - (getMemory().restedDay ?? -Infinity) < restEvery;
       const noHunt = restDue() && !forString && !(alone() && sleptLately) ? (alone() ? "to bed: alone on the server, I sleep every night" : "to bed first: no sleep for two days") : noHuntBecause();
       if (noHunt === null) await huntTonight();
       else console.log(`Night hunt: not tonight (${noHunt}).`);

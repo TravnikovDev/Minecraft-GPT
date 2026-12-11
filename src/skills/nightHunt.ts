@@ -87,6 +87,9 @@ const ENDER_HEALTH = 16;
 // While its eyes of ender wait for pearls (its blaze rods are in): endermen
 // first, looked for this far off, fought this long (40 health, and they teleport)
 const PEARL_SIGHT = 48;
+// ... and gone for this far from its ground, out in the dark past its lights
+// where they spawn (everything else stays within farOut)
+const PEARL_FAR_OUT = 100;
 const ENDER_FIGHT_MS = 25_000;
 // Tonight's: endermen first
 let forPearls = false;
@@ -140,6 +143,11 @@ function quarry(): { skeletons: boolean; endermen: boolean; spiders: boolean } {
 function pearlsWanted(q: { endermen: boolean }): boolean {
   const done = getMemory().milestones ?? {};
   return q.endermen && Boolean(done["blaze_rods"]) && !done["ender_eyes"];
+}
+
+/** True while its eyes of ender wait for pearls (its night hunts go for endermen first then, and it hunts more nights). */
+export function huntingForPearls(): boolean {
+  return pearlsWanted(quarry());
 }
 
 /** True when it has a shield, or one in its chests, or the iron ingot one takes (`spareShield` gets it before it sets off). */
@@ -202,7 +210,8 @@ function inSight(e: Entity, up: number): boolean {
 /** The next one to go for: a skeleton first, else (with diamond gear and well) an enderman; null with none. */
 function nextQuarry(home: Vec3, q: { skeletons: boolean; endermen: boolean; spiders: boolean }): Entity | null {
   const me = bot.entity.position;
-  const near = Object.values(bot.entities).filter((e) => e.isValid && fromHome(e.position, home) <= farOut && (outOfReach.get(e.id) ?? 0) < Date.now());
+  const reach = (e: Entity): number => (forPearls && e.name === "enderman" ? Math.max(farOut, PEARL_FAR_OUT) : farOut);
+  const near = Object.values(bot.entities).filter((e) => e.isValid && fromHome(e.position, home) <= reach(e) && (outOfReach.get(e.id) ?? 0) < Date.now());
   const byDistance = (a: Entity, b: Entity): number => a.position.distanceTo(me) - b.position.distanceTo(me);
   // (not one stood in water or by it: it would only teleport off)
   const dry = (e: Entity): boolean => !/water/.test(bot.blockAt(e.position.floored())?.name ?? "");
