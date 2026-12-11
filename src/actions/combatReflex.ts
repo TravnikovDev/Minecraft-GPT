@@ -26,7 +26,7 @@ import { isSheltered } from "../core/sheltered";
 import { isCreeperReflexActive } from "./creeperReflex";
 import { isDrowningReflexActive } from "./drowningReflex";
 import { isLavaReflexActive } from "./lavaReflex";
-import { eatGoldenApple, eatToHeal, goldenAppleDue, isEating } from "./upkeep";
+import { aboutToEat, eatGoldenApple, eatToHeal, goldenAppleDue, isEating } from "./upkeep";
 import { mobsOut } from "../core/daylight";
 
 const CHECK_MS = 300;
@@ -141,7 +141,10 @@ const NEARER_HITTER = 1;
 function hittingFromNearer(fought: Entity): Entity | null {
   const now = Date.now();
   return getPriorityTargets(MELEE_RANGE)
-    .filter((e) => e.id !== fought.id && (hitBy.get(e.id) ?? 0) > now && isAlive(e) && !FLYING.has(e.name ?? "") && canFight(e))
+    // (one that hit it, or any right by it while what it fights is out of
+    // reach: a spider bit it to death in 15 seconds, its hits never put down
+    // to it, while it stood after a skeleton 15 blocks off)
+    .filter((e) => e.id !== fought.id && ((hitBy.get(e.id) ?? 0) > now || distanceTo(fought) > MELEE_RANGE + 1) && isAlive(e) && !FLYING.has(e.name ?? "") && canFight(e))
     .filter((e) => distanceTo(e) + NEARER_HITTER <= distanceTo(fought))
     .sort((a, b) => distanceTo(a) - distanceTo(b))[0] ?? null;
 }
@@ -356,7 +359,7 @@ function eatOnTheRun(): boolean {
   if (bot.food >= 20 || bot.health >= SAFE_HEALTH) return false;
   const nearest = threatsWithin(EAT_CLEAR)[0];
   if (nearest) return false;
-  if (isEating()) return true; // (eating already: no second go, which said it ate)
+  if (aboutToEat()) return true; // (eating already: no second go, which said it ate)
   eatingInFight = true;
   void eatToHeal()
     .then((ate) => ate && console.log(`Combat reflex: ate while backing off (health ${Math.round(bot.health)}/20).`))

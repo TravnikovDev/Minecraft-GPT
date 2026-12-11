@@ -54,7 +54,14 @@ export const regenerating = (): boolean => {
 
 let eating = false;
 /** True while it's eating (any of its ways to eat). */
-export const isEating = (): boolean => eating;
+// Food in its mouth right now; `eating` is also set while it waits for a
+// gap to eat in, and a fight that took that wait for eating stood still:
+// 0 swings in 25 seconds while a spider bit it to death
+let chewing = false;
+/** Whether it's eating right now (not only waiting for its hands to eat). */
+export const isEating = (): boolean => chewing;
+/** Whether it's eating or about to (waiting for its hands): no second go at it. */
+export const aboutToEat = (): boolean => eating;
 
 type Food = { name: string; foodPoints: number; saturation: number };
 
@@ -86,11 +93,11 @@ export async function eatToHeal(): Promise<boolean> {
   if (eating) return true;
   const food = pickFood(bot.inventory.items(), (bot.registry.foodsByName ?? {}) as never, false, true);
   if (!food) return false;
-  eating = true;
+  eating = chewing = true;
   try {
     return (await consumeItem(food)).ok;
   } finally {
-    eating = false;
+    eating = chewing = false;
   }
 }
 
@@ -109,13 +116,13 @@ export const goldenAppleDue = (): string | null => (bot.entity ? appleNow(bot.in
 export async function eatGoldenApple(): Promise<boolean> {
   const apple = goldenAppleDue();
   if (!apple || eating) return false;
-  eating = true;
+  eating = chewing = true;
   try {
     const result = await consumeItem(apple);
     console.log(result.ok ? `Ate a ${apple.replace(/_/g, " ")} in a fight (health ${Math.round(bot.health)}/20).` : `Couldn't eat a ${apple.replace(/_/g, " ")} in a fight: ${describeFailure(result)}`);
     return result.ok;
   } finally {
-    eating = false;
+    eating = chewing = false;
   }
 }
 
@@ -137,7 +144,8 @@ export async function eatWhenHungry(): Promise<void> {
   eating = true;
   const holder: Holder = { name: "eating", bucket: starving || hurt ? 1 : 4 };
   const job = async (): Promise<void> => {
-    const result = await consumeItem(food);
+    chewing = true;
+    const result = await consumeItem(food).finally(() => (chewing = false));
     if (result.ok) console.log(`Ate ${food.replace(/_/g, " ")} (food ${bot.food}/20, health ${Math.round(bot.health)}/20).`);
     else console.log(`Couldn't eat ${food}: ${describeFailure(result)}`);
   };
