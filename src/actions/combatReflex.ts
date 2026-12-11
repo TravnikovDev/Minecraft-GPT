@@ -135,6 +135,17 @@ function rightOnMe(): Entity | null {
     .sort((a, b) => distanceTo(a) - distanceTo(b))[0] ?? null;
 }
 
+// A mob hitting it this much nearer than the one it fights is fought first
+const NEARER_HITTER = 1;
+/** One that hit it lately, in reach and nearer than `fought` by NEARER_HITTER, or null. */
+function hittingFromNearer(fought: Entity): Entity | null {
+  const now = Date.now();
+  return getPriorityTargets(MELEE_RANGE)
+    .filter((e) => e.id !== fought.id && (hitBy.get(e.id) ?? 0) > now && isAlive(e) && !FLYING.has(e.name ?? "") && canFight(e))
+    .filter((e) => distanceTo(e) + NEARER_HITTER <= distanceTo(fought))
+    .sort((a, b) => distanceTo(a) - distanceTo(b))[0] ?? null;
+}
+
 let fleeing: Entity | null = null; // the mob it's running from
 let fleeStartedAt = 0;
 let lastRetreatNotice = 0;
@@ -480,6 +491,15 @@ function tick(): void {
     }
     if (!over) {
       lostAt = null;
+      // Another one hitting it from nearer: that one first (it stood after a
+      // skeleton up a slope, its shield the wrong way, while a zombie at its
+      // back hit it every second from 17 health to 4)
+      const hitter = hittingFromNearer(target);
+      if (hitter) {
+        console.log(`Combat reflex: the ${hitter.name} ${distanceTo(hitter).toFixed(1)} blocks off is hitting me, not the ${target.name} ${distanceTo(target).toFixed(1)} off: at it first.`);
+        engage(hitter);
+        return;
+      }
       noteStanding(target);
       // Re-assert every tick: if something else cleared pvp's target, attack
       // again instead of standing "in combat" doing nothing
