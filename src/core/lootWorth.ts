@@ -6,7 +6,8 @@ const WORTH: ReadonlyArray<readonly [RegExp, number]> = [
   [/^netherite_|^ancient_debris$|^elytra$|shulker_box$|^totem_of_undying$|^enchanted_golden_apple$/, 60],
   [/^diamond_./, 30],
   [/^(diamond|emerald|ender_eye|ender_pearl|blaze_rod|golden_apple|enchanted_book)$/, 10],
-  [/^iron_(helmet|chestplate|leggings|boots|sword|pickaxe|axe)$|^(shield|bow|crossbow|trident)$/, 5],
+  // (iron gear: hours to get again, and two pieces were never "cheap")
+  [/^iron_(helmet|chestplate|leggings|boots|sword|pickaxe|axe)$|^(shield|bow|crossbow|trident)$/, 10],
   [/^(iron|gold)_ingot$|^raw_(iron|gold)$/, 1],
 ];
 

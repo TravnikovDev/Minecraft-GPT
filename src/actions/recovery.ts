@@ -39,6 +39,8 @@ let lastDeath: DeathRecord | null = null;
 // The newest death (the one above can be an earlier one that dropped more)
 let newest: DeathRecord | null = null;
 let loadedFromSession = false;
+// An earlier death with valuable things still lying there (it died again before it got them): gone back for once the newest is seen to
+let older: DeathRecord | null = null;
 // The world the death above is from: each world has its own memory, and a
 // reconnect to another world (a new one) never sends it after the old one's things
 let deathWorld: string | null = null;
@@ -50,6 +52,7 @@ function sameWorld(): void {
   deathWorld = w;
   lastDeath = null;
   newest = null;
+  older = null;
   loadedFromSession = false;
   recoveryPending = false;
 }
@@ -84,6 +87,9 @@ export function recordDeath(): void {
   // Always the newest death's things: an earlier death's, worth more, kept it
   // walking back there while the newest lay by the cliff it had just fallen
   // from (and what's left of the earlier one may be gone, or picked up)
+  // (what the one before dropped, if it's worth going back for and still lies there: not forgotten for the newest)
+  const before = lastDeath;
+  older = before && !before.burned && before.dimension === newest.dimension && !stale(before) && (before.tries ?? 0) < MOST_TRIES && lootWorth(before.items) >= VALUABLE ? before : older && !stale(older) ? older : null;
   lastDeath = newest;
   recoveryPending = true;
   loadedFromSession = true;
@@ -211,7 +217,27 @@ export function clearLastDeath(): void {
   lastDeath = null;
   loadedFromSession = true;
   void saveDeath(null);
+  // The newest is seen to: the earlier death's valuable things next, if they still lie there
+  promoteOlder();
 }
+
+/**
+ * The earlier death's valuable things become the ones it goes back for, when
+ * they still lie there (the newest one's are cheap, or got back). True when it did.
+ */
+export function promoteOlder(): boolean {
+  const next = older;
+  older = null;
+  if (!next || stale(next) || !worthGoingBack(next)) return false;
+  lastDeath = { ...next, ticked: Math.max(next.ticked ?? 0, Date.now() - next.at) };
+  loadedFromSession = true;
+  void saveDeath(savedOf(lastDeath));
+  console.log(`Recovery: what I dropped at ${next.position.floored()} earlier is still there; going back for that.`);
+  return true;
+}
+
+/** True when what a death dropped has surely vanished (5 minutes since, by the clock on the wall). */
+const stale = (d: DeathRecord): boolean => despawned(d) || Date.now() - d.at >= ITEM_DESPAWN_MS;
 
 /**
  * It was there, but some of what's worth going back for is still lying

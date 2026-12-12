@@ -59,7 +59,7 @@ import { checkLost, resetLostWatch } from "./managers/lostWatch";
 import { watchOwnItems } from "./core/ownItems";
 import { resetTrips } from "./actions/goToKnown";
 import { waitForLand } from "./core/chunks";
-import { byMonument, despawnClock, getLastDeath, MOST_TRIES, needsRecoveryAfterRestart, noteWhatItKept, recordDeath, takeRecoveryPending, worthGoingBack } from "./actions/recovery";
+import { byMonument, despawnClock, getLastDeath, MOST_TRIES, needsRecoveryAfterRestart, noteWhatItKept, promoteOlder, recordDeath, takeRecoveryPending, worthGoingBack } from "./actions/recovery";
 import { BotCommands } from "./commands/types";
 import { autonomyOn, considerNextStep, greetOwner, resetCurriculum } from "./skills/curriculum";
 import { watchItsSleep } from "./skills/endgame/obsidianTrip";
@@ -333,8 +333,13 @@ async function startRecovery(currentBot: mineflayer.Bot): Promise<void> {
   // go only when a newer death takes their place)
   // (but never for cheap things where it's dangerous, nor again and again
   // for what it keeps dying for)
-  const death = getLastDeath();
-  const goes = death !== null && worthGoingBack(death);
+  let death = getLastDeath();
+  let goes = death !== null && worthGoingBack(death);
+  // (the newest death's things not worth it, an earlier death's valuable things still lying there: those)
+  if (!goes && promoteOlder()) {
+    death = getLastDeath();
+    goes = death !== null;
+  }
   if (death && !goes) {
     const p = death.position.floored();
     if (death.burned) report(`My things at ${p.x}, ${p.y}, ${p.z} burned in the lava.`);
