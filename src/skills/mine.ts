@@ -4952,6 +4952,7 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
     await (await import("./gearUp")).toolsForTheMine();
     if (!isCommandCancelled()) await coalForTheMine();
     if (!isCommandCancelled()) await (await import("./homeChores")).lightForTheMine(wants.flatMap((w) => [w.item, ...w.counts]));
+    if (!isCommandCancelled()) await logsForTheFloors();
     if (isCommandCancelled()) return fail("aborted", "stopped");
   }
   // Spares for the trip (owner: craft them in bulk, 3 in the bag; one stone
@@ -5391,6 +5392,21 @@ async function digFloorRoom(hub: Vec3, arrive: DirectionType, level: number, _si
   // What fell in from over its roof as it dug (a room in gravel)
   dug += await clearRoomCells(roomCellsAt(hub, arrive));
   console.log(`Mine: the ${floorName(level)}'s room dug (${dug} blocks).`);
+}
+
+// Logs it takes down for a new floor's table, two chests and sign
+const FLOOR_LOGS = 8;
+const FLOOR_WOODS = ["oak", "cherry", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove"];
+
+/** Takes logs for what a new floor needs from its chests, if it carries too few (down there no tree can be had: floor after floor went without its chest). */
+async function logsForTheFloors(): Promise<void> {
+  const have = (): number => bot.inventory.items().filter((i) => /_log$/.test(i.name)).reduce((n, i) => n + i.count, 0);
+  if (have() >= FLOOR_LOGS) return;
+  const { fromMyChests } = await import("./tripGear");
+  for (const wood of FLOOR_WOODS) {
+    if (have() >= FLOOR_LOGS || isCommandCancelled()) return;
+    await fromMyChests(`${wood}_log`, FLOOR_LOGS - have());
+  }
 }
 
 /** One `item` made from what it carries alone (nothing fetched, mined or chopped). */
