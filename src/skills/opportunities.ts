@@ -448,6 +448,9 @@ async function toolsNow(): Promise<boolean> {
   const onIt = (name: string): boolean => name === TOOLS_TASK || name.startsWith(GEAR_TASK_PREFIX);
   if ((currentTask() && onIt(currentTask()!.name)) || pendingTasks().some((t) => onIt(t.name))) return true;
   if (Date.now() - gearTriedAt < GEAR_RETRY_MS) return false;
+  // Not on the climb home to bed: with its iron in the furnaces up there, it cut the climb off
+  // every two minutes to find the same nothing, and was seven minutes getting up its stairs
+  if (currentTask()?.name.startsWith("night:") && downInMyMine(bot.entity.position)) return false;
   const due = await toolsDueNow();
   if (due.length === 0 || (downInMyMine(bot.entity.position) && !due.some((d) => d.tool === "pickaxe" || d.material === "diamond"))) return false;
   console.log(`Tools: I can have better ones (${due.map((d) => `${d.material} ${d.tool}`).join(", ")}); getting them now, then back to what I was doing.`);
