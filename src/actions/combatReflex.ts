@@ -274,6 +274,9 @@ function engage(mob: Entity): void {
 const STOOD_MS = 2_000;
 const IN_REACH = 3;
 let stood: { at: Vec3; since: number; told: boolean } | null = null;
+// A lost walk to its mob is set again at most this often
+const REGOAL_MS = 1_000;
+let regoalAt = 0;
 
 /** Writes down what its walk is doing when it doesn't go after the mob it fights (each fight once). */
 function noteStanding(mob: Entity): void {
@@ -520,6 +523,14 @@ function tick(): void {
       if (SHOOTERS.has(target.name ?? "") && distanceTo(target) > MELEE_RANGE) fighting.guard();
       if (fighting.target()?.id !== target.id) void fighting.attack(target, ARCHERS.has(target.name ?? ""));
       else if (fighting.unstick()) console.log(`Combat reflex: the attack timer was stuck; hitting the ${target.name} again (${howItWent()}).`);
+      // Another reflex cleared the walk after it: the fight still "had" its
+      // mob, so it stood 30 seconds being shot without a step or a swing
+      else if (distanceTo(target) > IN_REACH && !pathing.hasGoal() && Date.now() - regoalAt > REGOAL_MS) {
+        regoalAt = Date.now();
+        console.log(`Combat reflex: my walk to the ${target.name} was gone; after it again.`);
+        fighting.stop();
+        void fighting.attack(target, ARCHERS.has(target.name ?? ""));
+      }
       return;
     }
     if (over === "gone" && counted !== target.id) {
