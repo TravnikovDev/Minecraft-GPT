@@ -1280,6 +1280,7 @@ async function shift(): Promise<void> {
   inShift = true;
   gathering = false;
   try {
+    await leaveOutTheLastFew();
     const j = job();
     if (j?.mending !== undefined && !blastedIn(j) && !owedIn(j)) {
       // Nothing of it was broken: someone changed it, and it stays that way
@@ -1295,6 +1296,31 @@ async function shift(): Promise<void> {
   } finally {
     inShift = false;
   }
+}
+
+// So few pieces left, the same ones shift after shift: left out after this many
+const FEW_LEFT = 5;
+const FEW_SHIFTS = 4;
+let lastLeft = "";
+let sameLeft = 0;
+
+/**
+ * A new house down to its last few pieces that shift after shift puts none of
+ * in (a torch high up a tower: it got up there, couldn't get down, and held
+ * the building and everything after it for two hours): it does without them.
+ */
+async function leaveOutTheLastFew(): Promise<void> {
+  const j = job();
+  if (!j || stands(j)) return;
+  const { house, order } = houseNow(j);
+  const left = leftOf(j, house, order);
+  if (!left || left.length === 0 || left.length > FEW_LEFT) return;
+  const which = `${atSite(j.site)} ${left.join(" ")}`;
+  sameLeft = which === lastLeft ? sameLeft + 1 : 0;
+  lastLeft = which;
+  if (sameLeft < FEW_SHIFTS || guessedKeepOutIn(j.site, { x: j.site.x + house.width - 1, y: j.site.y + house.height - 1, z: j.site.z + house.depth - 1 })) return;
+  console.log(`Building: the last ${left.length} won't go in: leaving out ${left.map((k) => `${house.cells.get(k)!.block} at ${worldOf(j.site, cellOf(k))}`).join("; ")}.`);
+  await saveJob({ skipped: [...j.skipped, ...left] });
 }
 
 // What people change of it while it's built stays the way they made it: a
