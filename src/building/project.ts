@@ -893,6 +893,7 @@ async function mended(j: Job, house: House): Promise<void> {
   await updateMemory({ building: undefined });
   protectHouses();
   failedIn.clear();
+  startsOf.clear();
   const name = String(j.design["name"]);
   report(without > 0 ? `I mended "${name}" as far as I could; ${without} of its blocks have to wait.` : `"${name}" is whole again: I put back ${j.mending} block${j.mending === 1 ? "" : "s"}.`);
   await note(`Mended my house "${name}" (${j.mending} blocks were gone).`);
@@ -1110,6 +1111,7 @@ async function isRenewed(j: Job, house: House): Promise<void> {
   await updateMemory({ building: undefined, houseDays: { ...getMemory().houseDays, done: gameDay() } });
   protectHouses();
   failedIn.clear();
+  startsOf.clear();
   const what = newWindows(j) ? "new windows, furniture and lights" : "its furniture is out of the way and where it belongs";
   report(`"${String(j.design["name"])}" is up to date: ${what}. Come and see it!`);
   await note(`Brought my house "${String(j.design["name"])}" up to date: ${what}.`);
@@ -1369,6 +1371,10 @@ const STUCK_AFTER = 5;
 const MOST_LEFT_OUT = 24;
 let tooMany = 0; // times in a row that was so, furnishing it
 const failedIn = new Map<string, number>(); // by cell, for pieces that wouldn't go in
+// By cell, how often it set out to put a piece in without finishing: a walk that never gets there is
+// cut off before any failure is counted (a tower's last torch kept it at a castle for an hour and a half)
+const startsOf = new Map<string, number>();
+const PLACE_STARTS = 4;
 
 /**
  * A house whose place turned out to be inside a mountain, with nothing of it
@@ -1578,11 +1584,19 @@ async function buildOn(): Promise<number> {
     for (const k of at.cells) {
       if (!goOn() || outOfReach >= STUCK_AFTER) break;
       if (!itemCarried(house.cells.get(k)!) || (failedIn.get(k) ?? 0) >= TRIES) continue;
+      const starts = (startsOf.get(k) ?? 0) + 1;
+      startsOf.set(k, starts);
+      if (starts > PLACE_STARTS) {
+        console.log(`Building: ${house.cells.get(k)!.block} at ${worldOf(now.site, cellOf(k))}: ${PLACE_STARTS} goes and never in.`);
+        failedIn.set(k, TRIES);
+        continue;
+      }
       const put = await putIn(now.site, house, k);
       if (put.ok) {
         placed++;
         outOfReach = 0;
         failedIn.delete(k);
+        startsOf.delete(k);
       } else if (wasStopped(put)) break;
       // (nothing to go against yet: its turn comes)
       else if (put.reason === "no_support") unsupported.push(k);
@@ -1701,6 +1715,7 @@ async function down(site: Site, house: House): Promise<boolean> {
   if (await comeDown(site, house)) return true;
   if (!isCommandCancelled()) console.log(`Building: I can't get down from ${bot.entity.position.floored()}.`);
   failedIn.clear();
+  startsOf.clear();
   return false;
 }
 
@@ -1775,6 +1790,7 @@ async function giveUp(j: Job, left: string[]): Promise<void> {
   // (furniture where it can't get at all doesn't hold up the house for ever)
   if (out.length > MOST_LEFT_OUT && !(inside && ++tooMany >= TRIES)) {
     console.log(`Building: ${out.length} pieces won't go in, too many to leave out; trying them all again.`);
+    startsOf.clear();
     return failedIn.clear();
   }
   tooMany = 0;
@@ -1863,6 +1879,7 @@ async function finish(j: Job, house: House): Promise<void> {
   if (entrance) await (await import("./mineEntrance")).startNewMine(j.site, design);
   protectHouses();
   failedIn.clear();
+  startsOf.clear();
   report(`My house is finished! "${design.name}", ${house.width} by ${house.depth}, at ${j.site.x}, ${j.site.y}, ${j.site.z}. Come and see it!`);
   await note(`Finished my house, "${design.name}", at ${j.site.x}, ${j.site.y}, ${j.site.z}.`);
 }
