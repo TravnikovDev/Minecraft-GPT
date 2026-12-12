@@ -900,7 +900,8 @@ export const MILESTONES: Milestone[] = [
     tier: 3,
     dimension: "any",
     requires: ["shield"],
-    done: () => shieldsOwned() >= SPARE_SHIELDS && owned(["iron_pickaxe"]) >= IRON_PICKAXES || awayWith("iron_spares"),
+    // (once reached it stays: the pickaxes wear out in a trip or two, and made again at every check they took all the iron the armour was waiting for)
+    done: () => Boolean(reachedAt()["iron_spares"]) || (shieldsOwned() >= SPARE_SHIELDS && owned(["iron_pickaxe"]) >= IRON_PICKAXES),
     achieve: async () => {
       // One at a time: with the iron for one only, asked for several it made none
       for (const [item, wanted, have] of [["shield", SPARE_SHIELDS, shieldsOwned], ["iron_pickaxe", IRON_PICKAXES, () => owned(["iron_pickaxe"])]] as const) {
