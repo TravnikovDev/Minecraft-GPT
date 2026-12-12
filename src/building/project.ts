@@ -24,6 +24,7 @@ import { overGround } from "../core/overGround";
 import { carried, goTo, knownBlock, setUnhem } from "../core/primitives";
 import { describeFailure, wasStopped } from "../core/result";
 import { loadChests } from "../core/session";
+import { forbiddenAt, guessedKeepOutIn } from "../core/forbidden";
 import { addPlace, getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { pickupNearbyItems } from "../actions/pickup";
@@ -1585,6 +1586,8 @@ async function buildOn(): Promise<number> {
       } else if (wasStopped(put)) break;
       // (nothing to go against yet: its turn comes)
       else if (put.reason === "no_support") unsupported.push(k);
+      // (kept out on a guess: it waits till that runs out, no try counted)
+      else if (put.reason === "forbidden" && forbiddenAt(worldOf(now.site, cellOf(k)))?.source === "server") continue;
       else if (put.reason !== "missing_items") {
         failedIn.set(k, (failedIn.get(k) ?? 0) + 1);
         outOfReach = put.reason === "unreachable" || put.reason === "timeout" ? outOfReach + 1 : 0;
@@ -1756,6 +1759,13 @@ async function cameShort(item: string, why: string, most: number): Promise<void>
 /** Pieces that won't go in, however often it tried, are left out. */
 async function giveUp(j: Job, left: string[]): Promise<void> {
   if (await shutIn()) return;
+  // Part of it in a keep-out that was only guessed (a slow server's blocks came
+  // back): a shed was left without one side for good over half an hour's guess
+  const whole = houseNow(j).house;
+  if (guessedKeepOutIn(j.site, { x: j.site.x + whole.width - 1, y: j.site.y + whole.height - 1, z: j.site.z + whole.depth - 1 })) {
+    console.log("Building: part of it is in a keep-out I only guessed at; nothing is left out till that's over.");
+    return;
+  }
   for (const k of left) failedIn.set(k, (failedIn.get(k) ?? 0) + 1);
   const out = left.filter((k) => (failedIn.get(k) ?? 0) > TRIES);
   if (out.length === 0) return;

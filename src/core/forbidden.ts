@@ -69,6 +69,18 @@ async function save(areas: ForbiddenArea[]): Promise<void> {
   }
 }
 
+/**
+ * True while an area it only guessed is protected reaches into this box: the
+ * guess runs out, so what's to go there waits for that and is never given up.
+ */
+export function guessedKeepOutIn(min: Pos, max: Pos): boolean {
+  const here = dimension();
+  const within = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+  return forbiddenAreas().some(
+    (a) => a.source === "server" && a.dimension === here && distance(a, { x: within(a.x, min.x, max.x), y: within(a.y, min.y, max.y), z: within(a.z, min.z, max.z) }) <= a.radius
+  );
+}
+
 /** The owner marks an area (default 16 blocks around `center`). */
 export async function markForbidden(center: Pos, radius: number, reason: string, source: "owner" | "server" = "owner", forMs?: number): Promise<void> {
   const area: ForbiddenArea = {
