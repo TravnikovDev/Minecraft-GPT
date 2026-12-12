@@ -868,9 +868,23 @@ export async function cameBack(broken: Broken[]): Promise<Broken | null> {
 // This near its own passages the server lets it build: it dug them
 const BY_PASSAGES = 8;
 
-/** The server undid something at `at`: several close together are a protected area, but never by its own passages. */
+// How long the server's clock is watched, and the ticks it must move on in that time (60 when it keeps up)
+const LAG_LOOK_MS = 3_000;
+const LAG_TICKS = 45;
+
+/** True while the server is well behind: what it hasn't got to yet looks like something it undid. */
+async function serverLagging(): Promise<boolean> {
+  const before = Number(bot.time.age);
+  await sleep(LAG_LOOK_MS);
+  return Number(bot.time.age) - before < LAG_TICKS;
+}
+
+/** The server undid something at `at`: several close together are a protected area, but never by its own passages, nor while it lags. */
 async function noteUndone(at: Vec3): Promise<void> {
-  if (!byOwnPassage(at, BY_PASSAGES)) await noteRevert(at);
+  if (byOwnPassage(at, BY_PASSAGES)) return;
+  // (a server 10 seconds behind had it keeping out of half its own building site)
+  if (await serverLagging()) return console.log(`The server is behind: not taking what didn't stay at ${at} for a protected area.`);
+  await noteRevert(at);
 }
 
 // --- Placing blocks -------------------------------------------------------------
