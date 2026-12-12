@@ -60,17 +60,36 @@ async function until(check: () => boolean, ms: number): Promise<boolean> {
   return check();
 }
 
+/**
+ * A window's opening, with a time limit. One that comes after the wait was
+ * given up (its task stopped) is closed as it comes: left open, the next
+ * thing done found it (an iron pickaxe crafted "at" a double chest).
+ */
+function openedOrClosed<W>(label: string, open: () => Promise<W>): Promise<ActionResult<W>> {
+  let givenUp = false;
+  return guarded(
+    label,
+    async () => {
+      const window = await open();
+      if (givenUp) closeWindow(window as { id?: number });
+      return window;
+    },
+    {
+      timeoutMs: OPEN_TIMEOUT_MS,
+      onStop: () => {
+        givenUp = true;
+        if (bot.currentWindow) bot.closeWindow(bot.currentWindow);
+      },
+    }
+  );
+}
+
 /** Opens a chest or barrel within reach, with a time limit. */
 async function openStorageNow(block: Block): Promise<ActionResult<OpenContainer>> {
   if (!STORAGE_BLOCKS.has(block.name)) return fail("not_found", `${block.name} is not a chest or barrel`);
   if (!withinReach(block.position)) return fail("out_of_reach", `${block.name} at ${block.position}`);
   await paceClicks();
-  return guarded(`opening the ${block.name}`, async () => (await bot.openContainer(block)) as unknown as OpenContainer, {
-    timeoutMs: OPEN_TIMEOUT_MS,
-    onStop: () => {
-      if (bot.currentWindow) bot.closeWindow(bot.currentWindow);
-    },
-  });
+  return openedOrClosed(`opening the ${block.name}`, async () => (await bot.openContainer(block)) as unknown as OpenContainer);
 }
 
 /** Closes an open container (never throws). */
@@ -145,12 +164,7 @@ export type OpenFurnace = Furnace;
 async function openFurnaceAtNow(block: Block): Promise<ActionResult<OpenFurnace>> {
   if (!withinReach(block.position)) return fail("out_of_reach", `${block.name} at ${block.position}`);
   await paceClicks();
-  return guarded(`opening the ${block.name}`, () => bot.openFurnace(block), {
-    timeoutMs: OPEN_TIMEOUT_MS,
-    onStop: () => {
-      if (bot.currentWindow) bot.closeWindow(bot.currentWindow);
-    },
-  });
+  return openedOrClosed(`opening the ${block.name}`, () => bot.openFurnace(block));
 }
 
 /**
@@ -170,12 +184,7 @@ export async function enchantAt(block: Block, item: Item, least: number): Promis
     const lapis = bot.inventory.items().find((i) => i.name === "lapis_lazuli" && i.count >= 3);
     if (!lapis) return fail("missing_items", "not 3 lapis lazuli in one stack", "lapis_lazuli");
     await paceClicks();
-    const opened = await guarded("opening the enchanting table", () => bot.openEnchantmentTable(block), {
-      timeoutMs: OPEN_TIMEOUT_MS,
-      onStop: () => {
-        if (bot.currentWindow) bot.closeWindow(bot.currentWindow);
-      },
-    });
+    const opened = await openedOrClosed("opening the enchanting table", async () => (await bot.openEnchantmentTable(block)) as unknown as { id?: number });
     if (!opened.ok) return opened;
     const table = opened.value as unknown as {
       enchantments: { level: number }[];
