@@ -98,7 +98,7 @@ export function charcoalBatch(light: number, spareLogs: number): number {
 // it keeps for plugs and floors)
 const KEEP_CARRIED: Record<string, number> = { coal: 16, charcoal: 16, cobblestone: 32 };
 // Milestones that use iron: raw iron stays out of the furnace while one is open (it smelts it itself)
-const IRON_MILESTONES = ["iron_pickaxe", "iron_sword", "shield", "bucket", "iron_armor", "iron_tools"];
+const IRON_MILESTONES = ["iron_pickaxe", "iron_sword", "shield", "iron_spares", "bucket", "iron_armor", "iron_tools"];
 
 /** Part of making smooth stone: cobblestone into stone, stone into smooth stone. */
 export const isStoneJob = (job: { output: string }): boolean => job.output === "stone" || job.output === "smooth_stone";

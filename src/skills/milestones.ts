@@ -892,6 +892,28 @@ export const MILESTONES: Milestone[] = [
       return ok();
     },
   },
+  // Before any armour: a spare shield and two spare iron pickaxes (a death or
+  // a worn pickaxe cost an hour of iron each time), the shield first
+  {
+    id: "iron_spares",
+    title: "a spare shield and two spare iron pickaxes",
+    tier: 3,
+    dimension: "any",
+    requires: ["shield"],
+    done: () => shieldsOwned() >= SPARE_SHIELDS && owned(["iron_pickaxe"]) >= IRON_PICKAXES || awayWith("iron_spares"),
+    achieve: async () => {
+      // One at a time: with the iron for one only, asked for several it made none
+      for (const [item, wanted, have] of [["shield", SPARE_SHIELDS, shieldsOwned], ["iron_pickaxe", IRON_PICKAXES, () => owned(["iron_pickaxe"])]] as const) {
+        while (have() < wanted && !isCommandCancelled()) {
+          const before = have();
+          const got = await acquire(item, carriedOf([item]) + 1, liveWorld);
+          if (!got.ok) return got;
+          if (have() <= before) return fail("missing_items", `no ${item.replace(/_/g, " ")} made`);
+        }
+      }
+      return ok();
+    },
+  },
   {
     id: "bucket",
     title: "a water bucket",
@@ -918,7 +940,7 @@ export const MILESTONES: Milestone[] = [
     id: "iron_armor",
     title: "iron armor",
     tier: 3,
-    requires: ["iron_tools"],
+    requires: ["iron_tools", "iron_spares"],
     // A better piece is as good: counting only iron ones, it made another each
     // time and took the diamond one off for it
     done: () => IRON_ARMOR.every(([piece]) => ownsArmor(piece)) || awayWith("iron_armor"),
@@ -1152,6 +1174,12 @@ const PAVE_AFTER = 200;
 
 /** Cobblestone it carries and has in its chests (as last seen). */
 /** How many of these items it has, carried and in its chests (as last seen). */
+// Shields (one up, one spare) and iron pickaxes (one in use, two spare) it has before its armour
+const SPARE_SHIELDS = 2;
+const IRON_PICKAXES = 3;
+/** Its shields: in its off hand, its bag and its chests. */
+const shieldsOwned = (): number => owned(["shield"]) + (bot.inventory.slots[45]?.name === "shield" ? 1 : 0);
+
 export function owned(names: string[]): number {
   const stored = (getMemory().chests ?? []).reduce((n, c) => n + names.reduce((m, name) => m + ((c.contents as Record<string, number> | null)?.[name] ?? 0), 0), 0);
   return carriedOf(names) + stored;
