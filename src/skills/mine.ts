@@ -821,6 +821,9 @@ export function areasByDigging(rec: MineRecord, from: Pos, free: (c: Vec3) => bo
   return out.sort((a, b) => a.length - b.length);
 }
 
+// How long it tries to walk up out of a cave before it digs to its mine
+const UP_MS = 90_000;
+
 // Areas of its mine it tries to dig to in one go (water, lava or something
 // built can be in the way of the closest)
 const AREAS_TRIED = 3;
@@ -841,6 +844,16 @@ export async function backToMyMine(): Promise<boolean> {
   const place = minePlace(here);
   if (place && place.where !== "out" && place.off <= BY_MY_MINE) return true;
   if (!isTrapped(here)) return (await intoMineTop(rec, true)).ok;
+  // Whatever way it came down, a tunnel it dug or a cave it fell into, is still there: up it first, with
+  // pillars where the way goes up more than it climbs (a fall of 4 blocks into a cave was "trapped",
+  // and it dug 70 blocks of its own to its mine with the surface 30 blocks over it)
+  const home = shelter();
+  if (home) {
+    const up = await pathing.withRules({ allow1by1towers: true }, () => goTo(new pf.goals.GoalNear(home.x, home.y, home.z, 3), { timeoutMs: UP_MS }));
+    if (up.ok) return !isCommandCancelled();
+    if (isCommandCancelled()) return false;
+    console.log(`Mine: no way up the way I came (${describeFailure(up)}); digging to my mine.`);
+  }
   const tried = new Set<string>();
   const closest = (): MineArea | undefined => areasToDigTo(rec).find((a) => !tried.has(a.area));
   const first = closest();
