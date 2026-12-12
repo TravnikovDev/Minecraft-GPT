@@ -250,11 +250,27 @@ async function fight(mob: Entity): Promise<void> {
   const { attackEntity } = await import("../actions/combat");
   const { collectValuables, pickupNearbyItems } = await import("../actions/pickup");
   await attackEntity(mob, false);
-  const until = Date.now() + (mob.name === "enderman" ? ENDER_FIGHT_MS : FIGHT_MS);
+  let until = Date.now() + (mob.name === "enderman" ? ENDER_FIGHT_MS : FIGHT_MS);
   let target = mob;
   let nearest = mob.position.distanceTo(bot.entity.position);
+  const { combatHasBody } = await import("../actions/combatReflex");
+  const { isCreeperReflexActive } = await import("../actions/creeperReflex");
+  let interrupted = false;
   while (Date.now() < until && bot.entities[mob.id] && bot.health > leaveHealth && !isCommandCancelled()) {
     nearest = Math.min(nearest, mob.position.distanceTo(bot.entity.position));
+    // While a reflex has the body (a zombie on it, a creeper) this fight has
+    // no go at its mob: that time doesn't count, or skeletons on open ground
+    // were written off as out of reach and shot it as it walked on
+    if (combatHasBody() || isCreeperReflexActive()) {
+      interrupted = true;
+      until += 250;
+      await sleep(250);
+      continue;
+    }
+    if (interrupted) {
+      interrupted = false;
+      await attackEntity(target, false);
+    }
     // (the nearest mob at it, if it isn't the one it's after)
     const close = Object.values(bot.entities)
       .filter((e) => e.isValid && HUNTABLE.has(e.name ?? "") && e.position.distanceTo(bot.entity.position) <= CLOSE_ROUND)
