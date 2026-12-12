@@ -233,9 +233,26 @@ async function oreInView(): Promise<Ore[]> {
     if (i % A_TURN === 0) await breathe();
     if (!bot.entity || isCommandCancelled()) break;
     // (never in a forest, a jungle or a swamp: oreBiomes)
-    if (openToSky(at, look, OUTSIDE_LIGHT) && mayTake(at) && oreBiome(biomeAt(at))) out.push({ x: at.x, y: at.y, z: at.z, kind: kinds.get(state)! });
+    if (openToSky(at, look, OUTSIDE_LIGHT) && mayTake(at) && shallow(at) && oreBiome(biomeAt(at))) out.push({ x: at.x, y: at.y, z: at.z, kind: kinds.get(state)! });
   }
   return out;
+}
+
+// Ore this far under the ground round it or less is out in the open (a cliff, a slope, a cave's mouth); deeper, in a ravine or a big cave, it is down among the mobs: five of its deaths were there
+const MOST_DEEP = 10;
+
+/** True when `p` is no deeper than MOST_DEEP under the highest ground round it (its own column and four 6 blocks off). */
+function shallow(p: Vec3): boolean {
+  const top = (x: number, z: number): number | null => {
+    for (let y = p.y + 40; y >= p.y; y--) {
+      const b = bot.blockAt(new Vec3(x, y, z));
+      if (!b) return null;
+      if (b.boundingBox === "block" && !b.name.endsWith("_leaves") && !/_log$/.test(b.name)) return y;
+    }
+    return null;
+  };
+  const tops = [[0, 0], [6, 0], [-6, 0], [0, 6], [0, -6]].map(([dx, dz]) => top(p.x + dx!, p.z + dz!)).filter((y): y is number => y !== null);
+  return tops.length === 0 || Math.max(...tops) - p.y <= MOST_DEEP;
 }
 
 /** Ore it may dig: not in anything it keeps, or must keep out of, with no water or lava behind it, and not down in an open hole. */
