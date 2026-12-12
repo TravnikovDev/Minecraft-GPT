@@ -1299,7 +1299,7 @@ async function shift(): Promise<void> {
 }
 
 // So few pieces left, the same ones shift after shift: left out after this many
-const FEW_LEFT = 5;
+const FEW_LEFT = 10;
 const FEW_SHIFTS = 4;
 let lastLeft = "";
 let sameLeft = 0;
@@ -1314,10 +1314,11 @@ async function leaveOutTheLastFew(): Promise<void> {
   if (!j || stands(j)) return;
   const { house, order } = houseNow(j);
   const left = leftOf(j, house, order);
-  if (!left || left.length === 0 || left.length > FEW_LEFT) return;
+  if (!left || left.length === 0 || left.length > FEW_LEFT) return void (left && console.log(`Building: ${left.length} pieces left.`));
   const which = `${atSite(j.site)} ${left.join(" ")}`;
   sameLeft = which === lastLeft ? sameLeft + 1 : 0;
   lastLeft = which;
+  console.log(`Building: the same ${left.length} pieces left for ${sameLeft} shift${sameLeft === 1 ? "" : "s"}.`);
   if (sameLeft < FEW_SHIFTS || guessedKeepOutIn(j.site, { x: j.site.x + house.width - 1, y: j.site.y + house.height - 1, z: j.site.z + house.depth - 1 })) return;
   console.log(`Building: the last ${left.length} won't go in: leaving out ${left.map((k) => `${house.cells.get(k)!.block} at ${worldOf(j.site, cellOf(k))}`).join("; ")}.`);
   await saveJob({ skipped: [...j.skipped, ...left] });
