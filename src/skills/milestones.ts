@@ -1131,6 +1131,12 @@ export function diamondPieceDue(): [string, number] | null {
  * the ones its chests don't hold.
  */
 export async function mineDiamonds(total: number): Promise<ActionResult> {
+  // With floors still to go down for them, the reserve it takes that deep first (skills/mine: DIAMOND_BELOW)
+  const { geared, shortOfDiamondDepth, DEPTH_IRON } = await import("./mine");
+  if (shortOfDiamondDepth() && (await geared()) && owned(["iron_ingot"]) < DEPTH_IRON) {
+    const stocked = await stockIngots(DEPTH_IRON);
+    if (!stocked.ok) return stocked;
+  }
   const inChests = owned(["diamond"]) - carriedOf(["diamond"]);
   return branchMine([{ item: "diamond", enough: Math.max(1, total - inChests), counts: ["diamond"] }], 20);
 }

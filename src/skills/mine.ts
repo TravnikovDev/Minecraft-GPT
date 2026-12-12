@@ -4943,6 +4943,8 @@ export async function tendMine(): Promise<ActionResult> {
 async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineTrip): Promise<ActionResult> {
   const first = myMine();
   if (!first) return fail("not_found", "no mine yet");
+  // (asked before its spare pickaxes are made out of the reserve)
+  const goDeep = wants.some((w) => w.item === "diamond") && (await geared()) && (await import("./milestones")).owned(["iron_ingot"]) >= DEPTH_IRON;
   // Its pickaxe lost (a death) or worn out: a stone one made first, from the
   // cobblestone it carries or keeps (game test: back from a death with no
   // tools, every coal and iron trip was refused, "I have none yet", while
@@ -5066,6 +5068,9 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
     const { start, direction: dir } = rec;
     const capWaits = Date.now() < stairsBlockedUntil;
     let job = nextJob(rec, capWaits);
+    // Diamonds lie deep: kitted for it, straight down first, floor after floor
+    const deeper = goDeep ? diamondDepthJob(rec, capWaits) : null;
+    if (deeper) job = deeper;
     // Short of iron for a pickaxe and a sword (or of coal for torches) with
     // one whole sleeve dug here: on down first (iron is scarce up high); this
     // floor's other sleeves are dug when it comes back up to them
@@ -5700,6 +5705,31 @@ type Ways = Pick<MineRecord, "start" | "direction" | "turns" | "tried" | "stairs
 
 /** What it digs next: a floor's sleeve, or the stairs down from a floor. */
 export type MineJob = { do: "sleeve"; level: number; arm: ArmName } | { do: "down"; level: number };
+
+// For diamonds, kitted (iron tools and armour, and this many ingots by), it
+// digs its stairs straight down till its floor is below this
+export const DIAMOND_BELOW = -42;
+export const DEPTH_IRON = 24;
+
+/** The stairs on from its lowest floor, while that floor isn't below DIAMOND_BELOW and there's a way down; else null. Pure. */
+export function diamondDepthJob(rec: MineRecord, capWaits = false): MineJob | null {
+  const y = withShortFlights(rec.shortFlights, () => stepAt(rec.start, rec.direction, hubStep(rec.level), rec.turns).y);
+  if (y < DIAMOND_BELOW) return null;
+  return withShortFlights(rec.shortFlights, () => wayDownLeft(rec, rec.level, capWaits)) ? { do: "down", level: rec.level } : null;
+}
+
+/** Iron tools and iron armour (or better): the first of what it wants with it that deep, the reserve of ingots the other. */
+export async function geared(): Promise<boolean> {
+  const { MILESTONES } = await import("./milestones");
+  const done = (id: string): boolean => MILESTONES.find((m) => m.id === id)?.done() ?? false;
+  return done("iron_tools") && done("iron_armor");
+}
+
+/** True while its mine has floors still to go down for diamonds. */
+export function shortOfDiamondDepth(): boolean {
+  const rec = mineRecord();
+  return rec !== null && rec !== undefined && diamondDepthJob(rec) !== null;
+}
 
 /**
  * What to dig next: a sleeve it goes back to (what stopped it is dug through
