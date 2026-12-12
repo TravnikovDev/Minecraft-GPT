@@ -123,8 +123,11 @@ export function keepHouse(site: Site, house: House, name: string): void {
 }
 
 /** A walk to or round a house it builds: over the ground, never a way dug to it. */
+// A walk round its house takes seconds: one that placed and took down the same pillar for a
+// torch out of reach ran on for minutes at a time, and was cut off before it ever counted as failed
+const WALK_MS = 60_000;
 const walk = (goal: unknown, rules: Parameters<typeof pathing.withRules>[0]): Promise<ActionResult> =>
-  diggingOnly((p) => isOwnScaffold(new Vec3(p.x, p.y, p.z)), () => pathing.withRules(rules, () => goTo(goal as pf.goals.Goal)));
+  diggingOnly((p) => isOwnScaffold(new Vec3(p.x, p.y, p.z)), () => pathing.withRules(rules, () => goTo(goal as pf.goals.Goal, { timeoutMs: WALK_MS })));
 
 // Its ground may lie this much lower than its floor, before it's made ready
 const LOWER = 2;
