@@ -707,6 +707,7 @@ async function sideQuestProposed(withMain: boolean): Promise<boolean> {
     propose({ name: "tending my animal pens", bucket: Bucket.Self, maxMs: 10 * 60_000, run: pens.tendPens });
     return true;
   }
+  console.log(`Pens: not this turn (${!basicsFine() ? "basics first" : !daylight() ? "not by day" : pens.pensIdle()}).`);
   const planting = basicsFine() ? plantingTask(autonomyOn) : null;
   if (planting) {
     propose(planting);
