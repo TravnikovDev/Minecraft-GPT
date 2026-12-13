@@ -27,7 +27,7 @@ import { holdPosition } from "../managers/stuckWatch";
 import { gameDay } from "../planner/diary";
 import { shelter } from "./capabilities";
 import { levelPlot, myFarms, penSpot } from "./farm";
-import { ahead, herdWays, joinUp, onWay } from "./herdWays";
+import { herdWays, joinUp, onWay } from "./herdWays";
 import { inPen, penned, PEN_HALF as HALF, PEN_RING as RING } from "./penned";
 
 /** The animals it keeps, in the order it gets them, and what each is led and fed with. */
@@ -53,11 +53,11 @@ const LAG_MS = 60_000;
 const LEAD_MS = 6 * 60_000;
 // Blocks it puts down, at most, so an animal can walk to the pen
 const MOST_STEPS = 4;
-// How far round the gate its ground for walking is mapped, and how far ahead
-// of them the bot goes (over 2.5 and within the 10 they see food from)
+// How far round the gate its ground for walking is mapped, how far ahead of
+// them the bot goes, and how far off they stop seeing its food
 const LEAD_RANGE = 110;
-const AHEAD = 4.5;
-const MOST_AHEAD = 9;
+const AHEAD = 5;
+const SEES = 9;
 // A second one is led along only this near the first
 const TOGETHER = 8;
 // Its food taken out of a chest at once
@@ -170,11 +170,14 @@ async function stepTo(cell: Vec3): Promise<boolean> {
   setControl("forward", true);
   try {
     for (const until = Date.now() + 4_000; Date.now() < until && off() > 0.3 && !isCommandCancelled(); ) {
+      // (up a block)
+      setControl("jump", cell.y > bot.entity.position.y + 0.5);
       await sleep(50);
       if (off() > 1) await lookAt(to.offset(0, 1.62, 0));
     }
   } finally {
     setControl("forward", false);
+    setControl("jump", false);
   }
   return off() <= 0.6;
 }
@@ -377,7 +380,7 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   while (followers().length > 0 && Date.now() < until && !isCommandCancelled()) {
     holdPosition(5_000);
     // (whatever else took its hand, they follow only the food)
-    await holdFood(kept, 1);
+    if (!kept.food.some((f) => f === bot.heldItem?.name)) await holdFood(kept, 1);
     let rear: Entity | null = null;
     let most = -1;
     for (const e of followers()) {
@@ -397,17 +400,20 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
       console.log(`Pens: leading from ${bot.entity.position.floored()}: ${followers().map((f) => `${kept.animal} at ${f.position.floored()}, ${onWay(ways, f.position)?.left ?? "off the way"} left`).join("; ")}; holding ${bot.heldItem?.name ?? "nothing"}.`);
     }
     if (rear && most <= 2) break;
-    // Ahead of the hindmost, far enough that it has to walk (within 2.5
-    // blocks of the food an animal counts as there); off the way, to it
-    const next = rear ? ahead(ways, rear.position, AHEAD, MOST_AHEAD) : null;
-    const first = followers()[0];
-    const went = next
-      ? await walk(new pf.goals.GoalBlock(next.x, next.y, next.z))
-      : first
-        ? await walk(new pf.goals.GoalNear(first.position.x, first.position.y, first.position.z, 2))
-        : ok();
-    if (!went.ok && !wasStopped(went)) console.log(`Pens: couldn't get on to ${next ?? "it"} (${describeFailure(went)}).`);
-    for (const wait = Date.now() + 3_000; Date.now() < wait && !isCommandCancelled() && followers().some((e) => e.position.distanceTo(bot.entity.position) > 3); ) await sleep(500);
+    // Cell by cell along the way the animals walk (the pathfinder took other
+    // ways, or wedged), far enough ahead of the hindmost that it has to walk
+    // (within 2.5 blocks of the food it counts as there) and near enough to
+    // see the food (within 10)
+    const lagger = rear ?? followers()[0];
+    if (!lagger) break;
+    const off = lagger.position.distanceTo(bot.entity.position);
+    const here = onWay(ways, bot.entity.position);
+    if (off > SEES || !here) {
+      const went = await walk(new pf.goals.GoalNear(lagger.position.x, lagger.position.y, lagger.position.z, 2));
+      if (!went.ok && !wasStopped(went)) console.log(`Pens: couldn't get back to it (${describeFailure(went)}).`);
+      await sleep(1_000);
+    } else if (off < AHEAD && here.next !== null) await stepTo(ways.get(here.next)!.at);
+    else await sleep(250);
   }
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (followers().length === 0) return fail("unreachable", `the ${kept.animal}s didn't come along`);

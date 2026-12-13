@@ -136,14 +136,3 @@ export function onWay(ways: HerdWays, p: Vec3): { at: Vec3; next: string | null;
   }
   return null;
 }
-
-/**
- * The first cell on along the way from `p` that's `away` from it in a straight
- * line (the end of the way if it's nearer), `most` steps on at most; null off
- * the map.
- */
-export function ahead(ways: HerdWays, p: Vec3, away: number, most: number): Vec3 | null {
-  let cell = onWay(ways, p);
-  for (let i = 0; cell && cell.next !== null && i < most && cell.at.distanceTo(p) < away; i++) cell = ways.get(cell.next)!;
-  return cell ? cell.at : null;
-}
