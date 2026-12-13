@@ -1651,6 +1651,8 @@ async function buildOn(): Promise<number> {
     } else if (load.size > 0 || next.length === 0) await giveUp(now, at.cells);
     break;
   }
+  // (with nothing in, the house goes behind the rest of its work: say why)
+  if (placed === 0 && !gathering) console.log(`Building: nothing went in this shift (${isCommandCancelled() ? "cut off" : without.size > 0 ? `short of ${[...without].join(", ")}` : "I couldn't get to it or to what it takes"}; at ${bot.entity.position.floored()}).`);
   // Not left up there for what comes next
   const j2 = job();
   if (j2 && !isCommandCancelled()) await comeDown(j2.site, houseNow(j2).house);
