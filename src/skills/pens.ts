@@ -83,7 +83,10 @@ export function protectPens(): void {
   // (one still being built is walked into: its ground is levelled from inside)
   const pens = myPens().filter(built);
   protectCells(pens.flatMap((p) => ringCells(p).flatMap((c) => [c, c.offset(0, -1, 0)])), "pen");
-  setStepRule("pens", pens.length === 0 ? null : (b) => !pens.some((p) => inPen(p, b.position, RING) && Math.abs(b.position.y - (p.y + 1)) <= 2));
+  // From inside one (left there by a crossing cut short) the way out is open,
+  // or it would be shut in for good
+  const within = (p: Place, at: { x: number; y: number; z: number }): boolean => inPen(p, at, RING) && Math.abs(at.y - (p.y + 1)) <= 2;
+  setStepRule("pens", pens.length === 0 ? null : (b) => !pens.some((p) => within(p, b.position) && !within(p, bot.entity.position)));
 }
 
 const adult = (e: Entity): boolean => (e.metadata as unknown[] | undefined)?.[BABY] !== true;
@@ -255,6 +258,11 @@ async function buildPen(kept: Kept, begun: Place | null): Promise<ActionResult> 
     if (!blocked) break;
   }
   if (blocked && !blocked.ok) return blocked;
+  // (torches before the gate: it goes in and out by the gap for the far ones)
+  for (const [dx, dz] of [[-RING, -RING], [-RING, RING], [RING, -RING], [RING, RING]] as const) {
+    if (count("torch") === 0) break;
+    await placeBlockResult("torch", middle.x + dx, middle.y + 2, middle.z + dz, "bottom");
+  }
   // The gate from in front of it, so it opens along the way through
   const front = await walk(new pf.goals.GoalBlock(g.out.x, g.out.y, g.out.z));
   if (!front.ok) return front;
@@ -262,10 +270,6 @@ async function buildPen(kept: Kept, begun: Place | null): Promise<ActionResult> 
   if (!/_fence_gate$/.test(knownBlock(g.gate)?.name ?? "")) {
     const put = await placeBlockResult(`${planks}_fence_gate`, g.gate.x, g.gate.y, g.gate.z);
     if (!put.ok) return put;
-  }
-  for (const [dx, dz] of [[-RING, -RING], [-RING, RING], [RING, -RING], [RING, RING]] as const) {
-    if (count("torch") === 0) break;
-    await placeBlockResult("torch", middle.x + dx, middle.y + 2, middle.z + dz, "bottom");
   }
   await record(true);
   protectPens();
