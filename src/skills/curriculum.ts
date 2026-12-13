@@ -711,8 +711,12 @@ async function pensProposed(): Promise<boolean> {
     pensSaidOn = gameDay();
     return false;
   }
-  await updateMemory({ penDay: gameDay() });
-  propose({ name: "tending my animal pens", bucket: Bucket.Self, maxMs: 10 * 60_000, run: pens.tendPens });
+  // (its turn is used when it starts, not when proposed: another task may get in first)
+  const run = async (): ReturnType<typeof pens.tendPens> => {
+    await updateMemory({ penDay: gameDay() });
+    return pens.tendPens();
+  };
+  propose({ name: "tending my animal pens", bucket: Bucket.Self, maxMs: 10 * 60_000, run });
   return true;
 }
 // Main quests short of iron go on a trip for ore outside first
