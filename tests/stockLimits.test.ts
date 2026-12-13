@@ -20,7 +20,7 @@ test("the limits: 128 seeds, 512 dirt, 256 smooth basalt and each kind of stone 
   for (const n of ["oak_sapling", "dark_oak_sapling", "mangrove_propagule"]) expect(stockLimit(n)).toBe(64);
   expect(["amethyst_block", "calcite", "smooth_basalt"].map(stockLimit)).toEqual([null, null, 256]);
   for (const n of ["pink_petals", "bone", "stone", "string"]) expect(stockLimit(n)).toBe(384);
-  for (const n of ["cobblestone", "cobbled_deepslate"]) expect(stockLimit(n)).toBe(1280);
+  for (const n of ["cobblestone", "cobbled_deepslate"]) expect(stockLimit(n)).toBe(2560);
   expect(["cooked_beef", "baked_potato", "golden_carrot", "potato", "cod"].map(stockLimit)).toEqual([64, 64, 64, 128, 128]);
   // (and a stack of it stays on it)
   expect([carriedSurplus("bone", 64, 5000), carriedSurplus("bone", 100, 384)]).toEqual([0, 36]);
@@ -55,7 +55,7 @@ test("odds and ends: stair blocks while nothing is paved, a fence or two", () =>
 
 test("putting away stops at the limit, over several stacks; no limit, no stop", () => {
   const d = (name: string, count: number): any => ({ stack: { name, count, type: 1 }, count });
-  const got = withinLimits([d("granite", 64), d("granite", 64), d("cobblestone", 64), d("tuff", 10)], (n: string) => ({ granite: 178, cobblestone: 1270, tuff: 256 })[n] ?? 0);
+  const got = withinLimits([d("granite", 64), d("granite", 64), d("cobblestone", 64), d("tuff", 10)], (n: string) => ({ granite: 178, cobblestone: 2550, tuff: 256 })[n] ?? 0);
   expect(got.map((x: any) => [x.stack.name, x.count])).toEqual([["granite", 64], ["granite", 14], ["cobblestone", 10]]);
 });
 
