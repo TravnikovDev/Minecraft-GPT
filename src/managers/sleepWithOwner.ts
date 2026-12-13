@@ -28,8 +28,10 @@ const UP_MS = 5_000;
 // It couldn't get to bed: the next try
 const AGAIN_MS = 60_000;
 const MAX_MS = 30 * 60_000;
-// Further from its bed than this, it goes on with what it's doing
-const TOO_FAR = 100;
+// Further from its bed than this, it wouldn't get there in time (the owner
+// going to bed is no night of its own: how near it keeps those to home
+// doesn't count here)
+const TOO_FAR = 400;
 const SLEEPING = 2; // the pose
 const EVENING = 12_000;
 
