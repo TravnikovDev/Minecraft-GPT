@@ -48,6 +48,8 @@ function whyNoSleep(message: string): string {
   if (/monster/i.test(message)) return "There are monsters nearby, so I can't sleep.";
   if (/occupied/i.test(message)) return "Someone is already in that bed.";
   if (/far/i.test(message)) return "I couldn't get close enough to the bed.";
+  // (mineflayer's words for a click the server didn't answer with sleep)
+  if (/not sleeping/i.test(message)) return "The bed didn't let me sleep just now.";
   return `I couldn't sleep: ${message}`;
 }
 
@@ -275,6 +277,8 @@ export async function sleepAt(bed: Block, otherBed = false): Promise<void> {
       bot.chat(result.text);
       return;
     }
+    // The night skipped as it lay down again: it's morning, nothing to say
+    if (/not sleeping/i.test(message) && daylight()) return console.log("Sleep: it's morning already.");
     // The night routine tries the bed every few seconds: the same "can't
     // sleep" is said once, not every 30 seconds all night
     reportOnce("no sleep", `${whyNoSleep(message)} My bed is at ${where}.`);
