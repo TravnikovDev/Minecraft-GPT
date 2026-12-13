@@ -229,6 +229,12 @@ async function buildPen(kept: Kept, begun: Place | null): Promise<ActionResult> 
   await record(false);
   const g = gateOf({ ...middle, details: { side } }, home);
   const { placeBlockResult } = await import("../actions/blockPlacing");
+  // (a post already where the gate now goes comes out first)
+  if (/_fence$/.test(knownBlock(g.gate)?.name ?? "")) {
+    const { breakBlockAtResult } = await import("../actions/blockBreaking");
+    const out = await breakBlockAtResult(g.gate.x, g.gate.y, g.gate.z);
+    if (!out.ok) return out;
+  }
   // (a post something is in the way of is left, and tried once more after the rest)
   let blocked: ActionResult | null = null;
   for (let pass = 0; pass < 2; pass++) {
@@ -236,9 +242,12 @@ async function buildPen(kept: Kept, begun: Place | null): Promise<ActionResult> 
     for (const cell of ringCells(middle)) {
       if (isCommandCancelled()) return fail("aborted", "stopped");
       if (cell.equals(g.gate) || /_fence$/.test(knownBlock(cell)?.name ?? "")) continue;
-      // (from outside it, never fencing itself in)
+      // From outside it, or from inside where that side has no ground (the
+      // gate's cell stays open till the end, so it never fences itself in)
       const away = cell.minus(new Vec3(middle.x, cell.y, middle.z));
-      const stand = cell.offset(Math.sign(away.x), 0, Math.sign(away.z));
+      const outward = new Vec3(Math.sign(away.x), 0, Math.sign(away.z));
+      const outside = cell.plus(outward);
+      const stand = level(outside) ? outside : cell.minus(outward);
       await walk(new pf.goals.GoalNear(stand.x, stand.y, stand.z, 1));
       const put = await placeBlockResult(`${planks}_fence`, cell.x, cell.y, cell.z);
       if (!put.ok) blocked = put;
