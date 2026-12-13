@@ -120,11 +120,15 @@ const loaded = (pen: Place): boolean => knownBlock(new Vec3(pen.x, pen.y, pen.z)
 const foodFor = (k: Kept): string | null => k.food.find((f) => count(f) > 0) ?? null;
 
 /** What its pens need now: the next one, more animals for one, feeding or culling; null with nothing. */
-function penWork(): { what: "build" | "lure" | "breed" | "cull"; kept: Kept; pen: Place | null } | null {
+function penWork(): { what: "build" | "shut" | "lure" | "breed" | "cull"; kept: Kept; pen: Place | null } | null {
   if (!shelter() || myFarms().length < FARMS_FIRST) return null;
   // One it began is finished first, where it began it
   const begun = myPens().find((p) => !built(p));
   if (begun && kindOfPen(begun)) return { what: "build", kept: kindOfPen(begun)!, pen: begun };
+  // A gate standing open first: they walk out of it
+  const home = shelter()!;
+  const open = myPens().filter(built).find((p) => knownBlock(gateOf(p, home).gate)?.getProperties()["open"] === true);
+  if (open && kindOfPen(open)) return { what: "shut", kept: kindOfPen(open)!, pen: open };
   for (const pen of myPens().filter(built)) {
     const kept = kindOfPen(pen);
     if (!kept || !loaded(pen)) continue;
@@ -151,7 +155,9 @@ export async function tendPens(): Promise<void> {
   // (held to the end: ore seen on the way cut in, and the animals were left)
   gateHeld = false;
   const got = await holdingOn(async () =>
-    work.what === "build"
+    work.what === "shut"
+      ? await shutGate(work.pen!)
+      : work.what === "build"
       ? await buildPen(work.kept, work.pen)
       : work.what === "lure"
         ? await lure(work.pen!, work.kept)
@@ -218,6 +224,16 @@ export async function shutPenGates(): Promise<void> {
     // (not while it's still in the gateway)
     if (off > 1.3 && off <= 4) await useBlock(block);
   }
+}
+
+/** Over to a pen's gate, and it's shut. */
+async function shutGate(pen: Place): Promise<ActionResult> {
+  const home = shelter();
+  if (!home) return fail("not_found", "no home");
+  const g = gateOf(pen, home);
+  const there = await walk(new pf.goals.GoalNear(g.out.x, g.out.y, g.out.z, 2));
+  if (!there.ok) return there;
+  return (await setGate(g.gate, false)) ? ok() : fail("refused", "the pen's gate didn't shut");
 }
 
 /** Through a pen's gate, in or out, closing it behind (`open`: left open, for what follows). */
