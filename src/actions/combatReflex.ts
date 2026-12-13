@@ -357,6 +357,13 @@ function archerToCharge(): Entity | null {
 /** True with two or more that hit in close (not archers) on it at once. */
 const outnumbered = (): boolean => threatsWithin(SWARM_RANGE).filter((e) => !ARCHERS.has(e.name ?? "")).length >= 2;
 
+/**
+ * Too many to take on: outnumbered, or hurt with two or more about, archers
+ * too. It charges none of them then: at 3 hearts it charged a witch and a
+ * skeleton in turn with a spider on it, and was killed.
+ */
+const swarmed = (): boolean => outnumbered() || (bot.health <= RETREAT_HEALTH && threatsWithin(ARCHER_CHARGE).length >= 2);
+
 /** Backing off with the mobs some way behind: food that heals, eaten as it goes (food not full: it can't eat then). */
 function eatOnTheRun(): boolean {
   if (bot.food >= 20 || bot.health >= SAFE_HEALTH) return false;
@@ -432,7 +439,7 @@ function tick(): void {
     // (withered, it doesn't go back at it however well it is)
     if (!threat || (bot.health >= SAFE_HEALTH && !witheredNow())) return stopRetreat(threat ? "healed, fighting again if needed" : "got away");
     // Several on it: on along its way, never standing to fight one of them
-    const many = outnumbered();
+    const many = swarmed();
     // An archer close by: at it, not away from it (not with several on it:
     // charging it ended the backing off, which several on it began again the
     // next moment, by turns three times a second till it was dead)
@@ -480,11 +487,12 @@ function tick(): void {
       finish(`too hurt to go after the ${target.name} (health ${Math.round(bot.health)})`);
       return;
     }
-    if (threat && distanceTo(threat) > CORNERED_RANGE) {
+    const many = swarmed();
+    if (threat && (many || distanceTo(threat) > CORNERED_RANGE)) {
       // Hurt, but an archer close by is charged: its arrows hit a back too
       // (and the fight below goes on); anything else, it backs off from
       // (the one it would turn on the moment it ran, not only the nearest mob)
-      const charged = chargeArcher(threat) ? threat : archerToCharge();
+      const charged = many ? null : chargeArcher(threat) ? threat : archerToCharge();
       if (!charged) {
         retreat(threat);
         return;
