@@ -52,6 +52,8 @@ const count = (name: string): number => bot.inventory.items().filter((i) => i.na
 
 export const myPens = (): Place[] => getPlaces("pen").filter((p) => p.dimension === "overworld");
 const kindOfPen = (p: Place): Kept | null => PEN_ANIMALS.find((a) => a.animal === p.details?.["animal"]) ?? null;
+/** True once its fence and gate are all up. */
+const built = (p: Place): boolean => p.details?.["built"] !== false;
 
 /** The gate, on the side facing home, with the cells in front of it and behind. Pure. */
 export function gateOf(pen: { x: number; y: number; z: number }, home: { x: number; z: number }): { gate: Vec3; out: Vec3; in: Vec3 } {
@@ -71,7 +73,8 @@ function ringCells(pen: { x: number; y: number; z: number }): Vec3[] {
 
 /** Its pens kept: no walk into one or through its gate, and no fence broken. */
 export function protectPens(): void {
-  const pens = myPens();
+  // (one still being built is walked into: its ground is levelled from inside)
+  const pens = myPens().filter(built);
   protectCells(pens.flatMap((p) => ringCells(p).flatMap((c) => [c, c.offset(0, -1, 0)])), "pen");
   setStepRule("pens", pens.length === 0 ? null : (b) => !pens.some((p) => inPen(p, b.position, RING) && Math.abs(b.position.y - (p.y + 1)) <= 2));
 }
@@ -90,7 +93,10 @@ const foodFor = (k: Kept): string | null => k.food.find((f) => count(f) > 0) ?? 
 /** What its pens need now: the next one, more animals for one, feeding or culling; null with nothing. */
 function penWork(): { what: "build" | "lure" | "breed" | "cull"; kept: Kept; pen: Place | null } | null {
   if (!shelter() || myFarms().length < FARMS_FIRST) return null;
-  for (const pen of myPens()) {
+  // One it began is finished first, where it began it
+  const begun = myPens().find((p) => !built(p));
+  if (begun && kindOfPen(begun)) return { what: "build", kept: kindOfPen(begun)!, pen: begun };
+  for (const pen of myPens().filter(built)) {
     const kept = kindOfPen(pen);
     if (!kept || !loaded(pen)) continue;
     const grown = inside(pen, kept.animal).filter(adult);
@@ -115,7 +121,7 @@ export async function tendPens(): Promise<void> {
   if (!work) return;
   const got =
     work.what === "build"
-      ? await buildPen(work.kept)
+      ? await buildPen(work.kept, work.pen)
       : work.what === "lure"
         ? await lure(work.pen!, work.kept)
         : work.what === "breed"
@@ -183,12 +189,17 @@ async function mostWood(): Promise<string> {
 }
 
 /** Level ground, a fence round it with a gate toward home, torches on its corners. */
-async function buildPen(kept: Kept): Promise<ActionResult> {
+async function buildPen(kept: Kept, begun: Place | null): Promise<ActionResult> {
   const home = shelter();
   if (!home) return fail("not_found", "no home");
-  const { byMyHouse } = await import("../building/project");
-  const middle = await penSpot(home, HALF, (p) => myPens().some((pen) => inPen(pen, p, 2 * RING + 1)) || byMyHouse(new Vec3(p.x, p.y, p.z), RING + 1));
+  let middle: { x: number; y: number; z: number } | null = begun;
+  if (!middle) {
+    const { byMyHouse } = await import("../building/project");
+    middle = await penSpot(home, HALF, (p) => myPens().some((pen) => inPen(pen, p, 2 * RING + 1)) || byMyHouse(new Vec3(p.x, p.y, p.z), RING + 1));
+  }
   if (!middle) return fail("not_found", `no level ground for a ${kept.animal} pen near home`);
+  const record = (done: boolean): Promise<void> => addPlace({ kind: "pen", name: `${kept.animal} pen`, x: middle!.x, y: middle!.y, z: middle!.z, details: { animal: kept.animal, built: done } });
+  await record(false);
   const { acquire } = await import("./acquire");
   const { liveWorld } = await import("./world");
   const planks = await mostWood();
@@ -203,16 +214,23 @@ async function buildPen(kept: Kept): Promise<ActionResult> {
   if (isCommandCancelled()) return fail("aborted", "stopped");
   const g = gateOf(middle, home);
   const { placeBlockResult } = await import("../actions/blockPlacing");
-  for (const cell of ringCells(middle)) {
-    if (isCommandCancelled()) return fail("aborted", "stopped");
-    if (cell.equals(g.gate) || /_fence$/.test(knownBlock(cell)?.name ?? "")) continue;
-    // (from outside it, never fencing itself in)
-    const away = cell.minus(new Vec3(middle.x, cell.y, middle.z));
-    const stand = cell.offset(Math.sign(away.x), 0, Math.sign(away.z));
-    await walk(new pf.goals.GoalNear(stand.x, stand.y, stand.z, 1));
-    const put = await placeBlockResult(`${planks}_fence`, cell.x, cell.y, cell.z);
-    if (!put.ok) return put;
+  // (a post something is in the way of is left, and tried once more after the rest)
+  let blocked: ActionResult | null = null;
+  for (let pass = 0; pass < 2; pass++) {
+    blocked = null;
+    for (const cell of ringCells(middle)) {
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      if (cell.equals(g.gate) || /_fence$/.test(knownBlock(cell)?.name ?? "")) continue;
+      // (from outside it, never fencing itself in)
+      const away = cell.minus(new Vec3(middle.x, cell.y, middle.z));
+      const stand = cell.offset(Math.sign(away.x), 0, Math.sign(away.z));
+      await walk(new pf.goals.GoalNear(stand.x, stand.y, stand.z, 1));
+      const put = await placeBlockResult(`${planks}_fence`, cell.x, cell.y, cell.z);
+      if (!put.ok) blocked = put;
+    }
+    if (!blocked) break;
   }
+  if (blocked && !blocked.ok) return blocked;
   // The gate from in front of it, so it opens along the way through
   const front = await walk(new pf.goals.GoalBlock(g.out.x, g.out.y, g.out.z));
   if (!front.ok) return front;
@@ -225,7 +243,7 @@ async function buildPen(kept: Kept): Promise<ActionResult> {
     if (count("torch") === 0) break;
     await placeBlockResult("torch", middle.x + dx, middle.y + 2, middle.z + dz, "bottom");
   }
-  await addPlace({ kind: "pen", name: `${kept.animal} pen`, ...middle, details: { animal: kept.animal } });
+  await record(true);
   protectPens();
   report(`My ${kept.animal} pen stands. Next I'll bring two ${kept.animal}s to it.`);
   return ok();
