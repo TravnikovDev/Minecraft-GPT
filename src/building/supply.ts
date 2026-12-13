@@ -149,6 +149,13 @@ const spare = (item: string): number => (/_log$/.test(item) ? 2 : /^(cobblestone
 // This many go through the furnace while it waits; more are made in the background
 const SMELT_HERE = 16;
 
+/** True for a chest within `within` of `from`, or of home: a site further off than that still builds from home's chests. */
+function closeBy(c: P3, from: Vec3, within: number): boolean {
+  const at = new Vec3(c.x, c.y, c.z);
+  const home = shelter();
+  return from.distanceTo(at) <= within || (home !== null && at.distanceTo(new Vec3(home.x, home.y, home.z)) <= within);
+}
+
 /** The chests of its store by the house it builds (building/depot); none without one. */
 let depot: P3[] = [];
 export function useDepot(chests: P3[]): void {
@@ -162,11 +169,14 @@ const elsewhere = (c: KnownChest): boolean => !depot.some((p) => isChestAt(c, { 
 // down to them led through the caves beside it, or nowhere at all)
 export async function fromChests(item: string, n: number, within: number, toDepot = false, notDeep = true): Promise<number> {
   const had = carried(item);
-  const which = (c: KnownChest): boolean => (!toDepot || elsewhere(c)) && (!notDeep || !isDeep(c));
+  const which = (c: KnownChest): boolean => closeBy(c, bot.entity.position, within) && (!toDepot || elsewhere(c)) && (!notDeep || !isDeep(c));
   for (let tries = 0; tries < 8 && carried(item) < had + n && !isCommandCancelled(); tries++) {
-    if (storedNear(item, within, which) <= 0) break;
+    // (home's chests may be further than `within` from where it stands)
+    const home = shelter();
+    const reach = within + (home ? bot.entity.position.distanceTo(new Vec3(home.x, home.y, home.z)) : 0);
+    if (storedNear(item, reach, which) <= 0) break;
     const before = carried(item);
-    const took = await takeItems([{ name: item, count: had + n - before }], true, undefined, within, false, toDepot || notDeep ? loadChests().filter((c) => !which(c)).map((c) => new Vec3(c.x, c.y, c.z)) : []);
+    const took = await takeItems([{ name: item, count: had + n - before }], true, undefined, reach, false, loadChests().filter((c) => !which(c)).map((c) => new Vec3(c.x, c.y, c.z)));
     if (!took || took.full || (carried(item) <= before && took.taken.size === 0)) break;
   }
   return carried(item) - had;
@@ -323,7 +333,7 @@ export async function gatherAll(wanted: Map<string, number>, wood: string, goOn:
 export function atHand(from = bot.entity.position): Map<string, number> {
   const stock = new Map<string, number>();
   for (const i of bot.inventory.items()) tally(stock, i.name, i.count);
-  for (const c of loadChests().filter((c) => ownChest(c) && from.distanceTo(new Vec3(c.x, c.y, c.z)) <= HOME_CHESTS && !isDeep(c)))
+  for (const c of loadChests().filter((c) => ownChest(c) && closeBy(c, from, HOME_CHESTS) && !isDeep(c)))
     for (const [name, n] of Object.entries(c.contents ?? {})) tally(stock, name, n);
   return stock;
 }
