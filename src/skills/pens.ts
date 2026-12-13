@@ -53,10 +53,13 @@ const LAG_MS = 60_000;
 const LEAD_MS = 6 * 60_000;
 // Blocks it puts down, at most, so an animal can walk to the pen
 const MOST_STEPS = 4;
-// How far round the gate its ground for walking is mapped, and how many of
-// its steps ahead of them the bot goes
+// How far round the gate its ground for walking is mapped, and how far ahead
+// of them the bot goes (over 2.5 and within the 10 they see food from)
 const LEAD_RANGE = 110;
-const AHEAD = 4;
+const AHEAD = 4.5;
+const MOST_AHEAD = 9;
+// A second one is led along only this near the first
+const TOGETHER = 8;
 // Its food taken out of a chest at once
 const FOOD_TAKEN = 16;
 
@@ -358,6 +361,8 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   // To them first (one already with it trails along)
   for (const e of picks) {
     if (isCommandCancelled()) break;
+    // (one at a time unless they're side by side: a far one sees no food)
+    if (following.size > 0 && ![...following].some((f) => f.position.distanceTo(e.position) <= TOGETHER)) continue;
     await holdFood(kept, 1);
     const to = await walk(new pf.goals.GoalNear(e.position.x, e.position.y, e.position.z, 3));
     if (to.ok || e.position.distanceTo(bot.entity.position) <= 6) following.add(e);
@@ -392,11 +397,16 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
       console.log(`Pens: leading from ${bot.entity.position.floored()}: ${followers().map((f) => `${kept.animal} at ${f.position.floored()}, ${onWay(ways, f.position)?.left ?? "off the way"} left`).join("; ")}; holding ${bot.heldItem?.name ?? "nothing"}.`);
     }
     if (rear && most <= 2) break;
-    // A few steps ahead of the hindmost; off the way (mid-jump, up on something), to it
-    const next = rear ? ahead(ways, rear.position, AHEAD) : null;
+    // Ahead of the hindmost, far enough that it has to walk (within 2.5
+    // blocks of the food an animal counts as there); off the way, to it
+    const next = rear ? ahead(ways, rear.position, AHEAD, MOST_AHEAD) : null;
     const first = followers()[0];
-    if (next) await walk(new pf.goals.GoalBlock(next.x, next.y, next.z));
-    else if (first) await walk(new pf.goals.GoalNear(first.position.x, first.position.y, first.position.z, 2));
+    const went = next
+      ? await walk(new pf.goals.GoalBlock(next.x, next.y, next.z))
+      : first
+        ? await walk(new pf.goals.GoalNear(first.position.x, first.position.y, first.position.z, 2))
+        : ok();
+    if (!went.ok && !wasStopped(went)) console.log(`Pens: couldn't get on to ${next ?? "it"} (${describeFailure(went)}).`);
     for (const wait = Date.now() + 3_000; Date.now() < wait && !isCommandCancelled() && followers().some((e) => e.position.distanceTo(bot.entity.position) > 3); ) await sleep(500);
   }
   if (isCommandCancelled()) return fail("aborted", "stopped");
