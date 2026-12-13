@@ -199,8 +199,8 @@ async function setGate(at: Vec3, open: boolean): Promise<boolean> {
   return isOpen(at) === open;
 }
 
-/** Through a pen's gate, in or out, closing it behind. */
-async function crossGate(pen: Place, way: "in" | "out"): Promise<ActionResult> {
+/** Through a pen's gate, in or out, closing it behind (`open`: left open, for what follows). */
+async function crossGate(pen: Place, way: "in" | "out", open = false): Promise<ActionResult> {
   const home = shelter();
   if (!home) return fail("not_found", "no home");
   const g = gateOf(pen, home);
@@ -211,7 +211,7 @@ async function crossGate(pen: Place, way: "in" | "out"): Promise<ActionResult> {
   } else if (!(await stepTo(from))) return fail("unreachable", "I couldn't get to the gate from inside the pen");
   if (!(await setGate(g.gate, true))) return fail("refused", "the pen's gate didn't open");
   const through = (await stepTo(g.gate)) && (await stepTo(to));
-  if (!(await setGate(g.gate, false))) console.log(`Pens: couldn't close the gate at ${g.gate}.`);
+  if (!(open && through) && !(await setGate(g.gate, false))) console.log(`Pens: couldn't close the gate at ${g.gate}.`);
   return through ? ok() : fail("unreachable", "I couldn't get through the pen's gate");
 }
 
@@ -423,16 +423,22 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (followers().length === 0) return fail("unreachable", `the ${kept.animal}s didn't come along`);
   if (followers().every((e) => (onWay(ways, e.position)?.left ?? 99) > 6)) return fail("timeout", `it took too long to bring the ${kept.animal}s home`);
-  const entered = await crossGate(pen, "in");
+  // In, the gate left open behind it for them
+  const entered = await crossGate(pen, "in", true);
   if (!entered.ok) return entered;
   await holdFood(kept, 1);
-  // to the far side, so they follow in
-  const far = new Vec3(2 * pen.x, 0, 2 * pen.z).minus(new Vec3(g.in.x, 0, g.in.z)).offset(0, pen.y + 1, 0);
-  await stepTo(far);
-  for (const wait = Date.now() + 20_000; Date.now() < wait && followers().some((e) => !inPen(pen, e.position)) && !isCommandCancelled(); ) {
+  // On across toward the far side as they come: near enough to the gate for
+  // the food to be seen, far enough that they have to walk in
+  const way = g.in.minus(g.gate);
+  const cells = Array.from({ length: 2 * HALF + 1 }, (_, i) => g.in.plus(way.scaled(i)));
+  for (const wait = Date.now() + 45_000; Date.now() < wait && followers().some((e) => !inPen(pen, e.position)) && !isCommandCancelled(); ) {
     holdPosition(5_000);
+    const late = followers().find((e) => !inPen(pen, e.position))!;
+    const spot = [...cells].reverse().find((c) => late.position.distanceTo(c) <= SEES - 1) ?? cells[0]!;
+    if (Math.hypot(spot.x + 0.5 - bot.entity.position.x, spot.z + 0.5 - bot.entity.position.z) > 0.6) await stepTo(spot);
     await sleep(500);
   }
+  await sleep(1_500);
   await putFoodAway();
   const left = await crossGate(pen, "out");
   const got = inside(pen, kept.animal).length;
