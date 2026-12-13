@@ -48,6 +48,8 @@ const BABY = 16;
 // An animal led that stays behind this long, or gets no nearer the gate, is left
 const LAG_MS = 45_000;
 const NO_GAIN_MS = 120_000;
+// How long the way home with them may take
+const LEAD_MS = 5 * 60_000;
 // Two are led at once when this near each other
 const TOGETHER = 24;
 const FOOD_TAKEN = 16;
@@ -344,7 +346,7 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
     if (!was || near < was.near - 2) gain.set(e, { near, at: Date.now() });
     return Date.now() - (lagging.get(e) ?? Date.now()) > LAG_MS || (near > 4 && Date.now() - gain.get(e)!.at > NO_GAIN_MS);
   };
-  const until = Date.now() + 5 * 60_000;
+  let until = Date.now() + LEAD_MS;
   const noDoors = (b: { position: { x: number; y: number; z: number } }): boolean => !/_door$/.test(bot.blockAt(new Vec3(b.position.x, b.position.y, b.position.z))?.name ?? "");
   let told = 0;
   try {
@@ -364,6 +366,7 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
     }
     if (following.size === 0) return fail("unreachable", `I couldn't get to any ${kept.animal}`);
     report(`Leading ${following.size} ${kept.animal}${following.size === 1 ? "" : "s"} to the pen.`);
+    until = Date.now() + LEAD_MS; // (the way out to them took what it took)
     setStepRule("leading", noDoors);
     while (followers().length > 0 && Date.now() < until && !isCommandCancelled()) {
       holdPosition(5_000);
@@ -396,6 +399,7 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   }
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (followers().length === 0) return fail("unreachable", `the ${kept.animal}s couldn't follow me`);
+  if (g.out.distanceTo(bot.entity.position) > 4) return fail("timeout", `it took too long to bring the ${kept.animal}s home`);
   const entered = await crossGate(pen, "in");
   if (!entered.ok) return entered;
   await holdFood(kept, 1);

@@ -725,7 +725,7 @@ async function pensProposed(): Promise<boolean> {
     await updateMemory({ penDay: gameDay() });
     return pens.tendPens();
   };
-  propose({ name: "tending my animal pens", bucket: Bucket.Self, maxMs: 10 * 60_000, run });
+  propose({ name: "tending my animal pens", bucket: Bucket.Self, maxMs: 15 * 60_000, run });
   return true;
 }
 // Main quests short of iron go on a trip for ore outside first
