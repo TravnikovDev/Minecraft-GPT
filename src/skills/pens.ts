@@ -174,6 +174,14 @@ async function crossGate(pen: Place, way: "in" | "out"): Promise<ActionResult> {
   return through ? ok() : fail("unreachable", "I couldn't get through the pen's gate");
 }
 
+/** The wood it has most of, on it and in its chests, in planks (a log is 4): what its fence is made of. */
+async function mostWood(): Promise<string> {
+  const { storedOwn } = await import("../actions/storage");
+  const has = (name: string): number => count(name) + storedOwn(name);
+  const woods = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry"];
+  return woods.map((w) => ({ w, n: has(`${w}_planks`) + 4 * has(`${w}_log`) })).sort((a, b) => b.n - a.n)[0]!.w;
+}
+
 /** Level ground, a fence round it with a gate toward home, torches on its corners. */
 async function buildPen(kept: Kept): Promise<ActionResult> {
   const home = shelter();
@@ -183,7 +191,7 @@ async function buildPen(kept: Kept): Promise<ActionResult> {
   if (!middle) return fail("not_found", `no level ground for a ${kept.animal} pen near home`);
   const { acquire } = await import("./acquire");
   const { liveWorld } = await import("./world");
-  const planks = bot.inventory.items().find((i) => i.name.endsWith("_planks"))?.name.replace(/_planks$/, "") ?? "oak";
+  const planks = await mostWood();
   const fences = ringCells(middle).length - 1;
   for (const [item, n] of [[`${planks}_fence`, fences], [`${planks}_fence_gate`, 1], ["torch", 4]] as const) {
     if (count(item) >= n) continue;
