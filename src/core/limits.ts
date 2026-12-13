@@ -7,7 +7,7 @@
 /** What it keeps, and what it throws away. */
 export const KEEP = {
   // The most it has of each, its chests and its bag together: what's over
-  // that is thrown away. What isn't in this table has no limit.
+  // that is thrown away. What isn't named here has `otherStacks`.
   /** Stones it digs through: with its bag full, what's over goes at once. */
   stones: { andesite: 256, diorite: 256, granite: 256, tuff: 256, gravel: 64 } as Record<string, number>,
   // (snow: its snowballs are packed 4 to a block before they're put away,
@@ -28,6 +28,19 @@ export const KEEP = {
   carried: { food: 32, fuel: 32, arrows: 64 },
   /** Gear that waits in its chests till a job takes it out (never thrown away either). */
   storedGear: ["bucket", "water_bucket", "flint_and_steel", "crossbow", "shears"],
+
+  /** Of anything else that stacks: this many stacks in its chests, and one on it besides. */
+  otherStacks: 6,
+  /** ...but for these, kept however much there is: what it builds with, burns and saves to eat, and what's worth having (ores too). */
+  noLimit: [
+    "cobblestone", "cobbled_deepslate", "netherrack", "blackstone", "basalt",
+    "coal", "coal_block", "charcoal", "bread", "wheat",
+    "iron_ingot", "iron_nugget", "iron_block", "raw_iron", "raw_iron_block",
+    "gold_ingot", "gold_nugget", "gold_block", "raw_gold", "raw_gold_block",
+    "diamond", "diamond_block", "emerald", "emerald_block", "lapis_lazuli", "lapis_block", "redstone", "redstone_block",
+    "quartz", "amethyst_shard", "obsidian", "ancient_debris", "netherite_scrap", "netherite_ingot",
+    "blaze_rod", "blaze_powder", "ender_eye", "golden_apple", "enchanted_golden_apple", "golden_carrot", "experience_bottle",
+  ] as readonly string[],
 
   /** Never thrown away, not even to make room: what only geodes have (taken out of one, it doesn't come back), and its lava for obsidian. */
   never: ["amethyst_block", "calcite", "lava_bucket", "ender_pearl"],
@@ -84,8 +97,8 @@ export const STOP_COLLECTING = {
   fish: 32,
   /** Beetroot soup (one a slot), on it and in its chests (skills/kitchen). */
   beetroot_soup: 8,
-  /** Any other block it collects to build with, that has no limit of its own (it never has to have that many). */
-  blocks: 640,
+  /** Any other block it collects to build with, that has no limit of its own (it never has to have that many): as many as it keeps (KEEP.otherStacks). */
+  blocks: 384,
   /** All kinds together, on it and in its chests. */
   saplings: 64,
 } as const;

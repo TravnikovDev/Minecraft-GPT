@@ -1,11 +1,13 @@
 // Path: src/core/stockLimits.ts
 // How much of the cheap things it keeps (the numbers are in core/limits).
 // Seeds, dirt, wooden and stone tools (core/commonTools: plain ones only),
-// saplings, flowers and the stones it digs through pile up faster than
-// they're used and would fill every chest; what's over the limit is thrown
-// away. Cobblestone and cobbled deepslate have no limit (they're building
-// material), and nothing without one is ever thrown away for being too much.
+// saplings, flowers, the stones it digs through and everything else that
+// stacks (petals, bones, string...) pile up faster than they're used and
+// would fill every chest; what's over the limit is thrown away. What's in
+// KEEP.noLimit (cobblestone, coal, minerals...), what's never thrown, what
+// doesn't stack and what's enchanted or named has no limit.
 
+import { bot } from "./body";
 import { isCommonTool } from "./commonTools";
 import { KEEP } from "./limits";
 
@@ -31,7 +33,10 @@ function limitFor(name: string): Limit | null {
   if (most !== undefined) return { chests: most, carried: 0 };
   // (3 pickaxes go down its mine with it)
   if (isCommonTool(name)) return { chests: KEEP.tools.chests, carried: name.endsWith("_pickaxe") ? KEEP.tools.pickaxesInBag : KEEP.tools.bag };
-  return null;
+  // (a name with a space is an enchanted or named thing: never too many)
+  if (name.includes(" ") || neverThrown(name) || KEEP.noLimit.includes(name) || name.endsWith("_ore")) return null;
+  const stack = bot?.registry?.itemsByName?.[name]?.stackSize ?? 64;
+  return stack > 1 ? { chests: KEEP.otherStacks * stack, carried: stack } : null;
 }
 
 /** What shares its limit with `name` has the same key (saplings, all kinds); anything else its own. */

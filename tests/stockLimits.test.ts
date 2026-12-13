@@ -9,9 +9,9 @@ const { withinLimits } = await import(`${ROOT}/src/actions/storage.ts`);
 const { clutterToDrop } = await import(`${ROOT}/src/actions/pickup.ts`);
 
 // Building material, and things worth having: never thrown away for being too much
-const KEPT = ["cobblestone", "cobbled_deepslate", "stone", "deepslate", "smooth_stone", "sand", "oak_log", "oak_planks", "coal", "raw_copper", "copper_ingot", "lapis_lazuli", "bread", "wheat", "carrot", "beetroot_seeds", "flint", "bone", "wither_rose"];
+const KEPT = ["cobblestone", "cobbled_deepslate", "coal", "iron_ingot", "diamond", "lapis_lazuli", "obsidian", "bread", "wheat", "diamond_ore", "special bow"];
 
-test("the limits: 128 seeds, 512 dirt, 256 smooth basalt and each kind of stone it digs through, 64 gravel and saplings, 32 of each flower; nothing else has one, amethyst and calcite neither", () => {
+test("the limits: 128 seeds, 512 dirt, 256 smooth basalt and each kind of stone it digs through, 64 gravel and saplings, 32 of each flower, 6 stacks of anything else that stacks; amethyst, calcite and what's worth having none", () => {
   expect(stockLimit("wheat_seeds")).toBe(128);
   for (const n of ["poppy", "peony"]) expect(stockLimit(n)).toBe(32);
   for (const n of ["andesite", "diorite", "granite", "tuff"]) expect(stockLimit(n)).toBe(256);
@@ -19,6 +19,9 @@ test("the limits: 128 seeds, 512 dirt, 256 smooth basalt and each kind of stone 
   expect(stockLimit("gravel")).toBe(64);
   for (const n of ["oak_sapling", "dark_oak_sapling", "mangrove_propagule"]) expect(stockLimit(n)).toBe(64);
   expect(["amethyst_block", "calcite", "smooth_basalt"].map(stockLimit)).toEqual([null, null, 256]);
+  for (const n of ["pink_petals", "bone", "stone", "rotten_flesh"]) expect(stockLimit(n)).toBe(384);
+  // (and a stack of it stays on it)
+  expect([carriedSurplus("bone", 64, 5000), carriedSurplus("bone", 100, 384)]).toEqual([0, 36]);
   for (const n of KEPT) {
     expect([n, stockLimit(n), carriedSurplus(n, 5000, 5000), oddAndEnd(n, 5000, false), trimmed(n, 5001, 64)]).toEqual([n, null, 0, false, 0]);
   }

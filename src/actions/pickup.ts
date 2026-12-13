@@ -24,7 +24,7 @@ import { isAnyReflexActive } from "../core/reflexes";
 import { areChoresMuted, inChore, isChoreRunning, runChore } from "../core/chores";
 import { canSeePoint, type SightWorld } from "./sight";
 import { KEEP, STOP_COLLECTING } from "../core/limits";
-import { carriedSurplus, isSapling, isStone, stockLimit } from "../core/stockLimits";
+import { carriedSurplus, isSapling, isStone } from "../core/stockLimits";
 import { storedOwnWhere } from "./storage";
 import { canFillIn, goByWay, handedOver, wayFromHere } from "./dropWay";
 import { ownerEntity } from "../managers/ownerDialog";
@@ -474,7 +474,7 @@ const isClutter = (name: string): boolean => isStone(name) || [...KEEP.noUse, ..
 export function clutterToDrop(carried: Map<string, number>, stored: (name: string) => number): Array<{ name: string; count: number }> {
   return [...carried]
     .filter(([name]) => isClutter(name))
-    .map(([name, n]) => ({ name, count: stockLimit(name) === null ? n : carriedSurplus(name, n, stored(name)) }))
+    .map(([name, n]) => ({ name, count: isStone(name) ? carriedSurplus(name, n, stored(name)) : n }))
     .filter((c) => c.count > 0);
 }
 
