@@ -57,6 +57,9 @@ const MOST_STEPS = 4;
 // them the bot goes, and how far off they stop seeing its food
 const LEAD_RANGE = 110;
 const AHEAD = 5;
+// Steps left at which one is at the gate: with the food in front of it, it
+// comes no nearer by itself
+const AT_GATE = 4;
 const SEES = 9;
 // A second one is led along only this near the first
 const TOGETHER = 8;
@@ -390,7 +393,7 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
       const left = cell?.left ?? Number.MAX_SAFE_INTEGER;
       const was = gain.get(e);
       if (!was || (cell && left < was.left)) gain.set(e, { left, at: Date.now() });
-      else if (left > 2 && Date.now() - was.at > LAG_MS) {
+      else if (left > AT_GATE && Date.now() - was.at > LAG_MS) {
         console.log(`Pens: a ${kept.animal} at ${e.position.floored()} got no further; leaving it.`);
         following.delete(e);
         continue;
@@ -401,7 +404,7 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
       told = Date.now();
       console.log(`Pens: leading from ${bot.entity.position.floored()}: ${followers().map((f) => `${kept.animal} at ${f.position.floored()}, ${onWay(ways, f.position)?.left ?? "off the way"} left`).join("; ")}; holding ${bot.heldItem?.name ?? "nothing"}.`);
     }
-    if (rear && most <= 2) break;
+    if (rear && most <= AT_GATE) break;
     // Cell by cell along the way the animals walk (the pathfinder took other
     // ways, or wedged), far enough ahead of the hindmost that it has to walk
     // (within 2.5 blocks of the food it counts as there) and near enough to
