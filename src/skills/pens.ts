@@ -109,7 +109,7 @@ export const pensDue = (): boolean => penWork() !== null;
 
 /** Why there's nothing to do with pens, for the log. */
 export const pensIdle = (): string =>
-  `${myFarms().length} fields, ${myPens().length} pens; wild adults near home: ${PEN_ANIMALS.map((k) => `${wild(k.animal).length} ${k.animal}`).join(", ")}`;
+  `${myFarms().length} fields, ${myPens().length} pens; wild adults near home: ${PEN_ANIMALS.map((k) => `${wild(k.animal).length} of ${animals(k.animal).length} ${k.animal}`).join(", ")}`;
 
 /** One go at its pens. */
 export async function tendPens(): Promise<void> {

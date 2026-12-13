@@ -679,6 +679,7 @@ export async function considerNextStep(): Promise<void> {
   }
   // (the first side quest only after SIDE_EVERY days of the main one)
   if (getMemory().sideQuestDay === undefined) await updateMemory({ sideQuestDay: gameDay() });
+  if (await pensProposed()) return;
   const sideDue = gameDay() - (getMemory().sideQuestDay ?? gameDay()) >= SIDE_EVERY;
   if ((!main || sideDue) && (await sideQuestProposed(main !== null))) {
     if (main) await updateMemory({ sideQuestDay: gameDay() });
@@ -696,18 +697,30 @@ export async function considerNextStep(): Promise<void> {
 
 // A side quest at most once in this many game days while the main quest has work
 const SIDE_EVERY = 3;
+// Its animal pens have a turn of their own, this often: animals breed only
+// while tended, and as one more chore they'd wait weeks
+const PENS_EVERY = 2;
+let pensSaidOn = -1;
+
+/** Its pens' turn (skills/pens): building, leading, breeding or culling. True when it took one. */
+async function pensProposed(): Promise<boolean> {
+  if (gameDay() - (getMemory().penDay ?? -Infinity) < PENS_EVERY || !basicsFine() || !daylight()) return false;
+  const pens = await import("./pens");
+  if (!pens.pensDue()) {
+    if (pensSaidOn !== gameDay()) console.log(`Pens: nothing to do (${pens.pensIdle()}).`);
+    pensSaidOn = gameDay();
+    return false;
+  }
+  await updateMemory({ penDay: gameDay() });
+  propose({ name: "tending my animal pens", bucket: Bucket.Self, maxMs: 10 * 60_000, run: pens.tendPens });
+  return true;
+}
 // Main quests short of iron go on a trip for ore outside first
 const IRON_QUESTS = new Set(["iron", "iron_pickaxe", "iron_tools", "shield", "iron_spares", "iron_sword", "iron_armor"]);
 
 /** A side quest: saplings, a chore that waited, a house's work, a trip for sand or ore. True when one was proposed. */
 async function sideQuestProposed(withMain: boolean): Promise<boolean> {
   // Its animals first: they were asked for, and breed only while tended
-  const pens = await import("./pens");
-  if (basicsFine() && daylight() && pens.pensDue()) {
-    propose({ name: "tending my animal pens", bucket: Bucket.Self, maxMs: 10 * 60_000, run: pens.tendPens });
-    return true;
-  }
-  console.log(`Pens: not this turn (${!basicsFine() ? "basics first" : !daylight() ? "not by day" : pens.pensIdle()}).`);
   const planting = basicsFine() ? plantingTask(autonomyOn) : null;
   if (planting) {
     propose(planting);

@@ -86,6 +86,8 @@ export const MemorySchema = z.object({
   restedDay: z.number().optional(),
   // The game day of its last side quest (curriculum: one every few days)
   sideQuestDay: z.number().optional(),
+  // The game day its pens last had a turn (curriculum)
+  penDay: z.number().optional(),
   lastDeath: z
     .object({
       x: z.number(),
