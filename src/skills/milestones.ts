@@ -1009,11 +1009,23 @@ export const MILESTONES: Milestone[] = [
   // All its diamond tools, then the armour, the chestplate first (it stops
   // the most damage). The Nether waits for the sword and the chestplate, the
   // End for the rest
+  // Two more in its chests: one breaks or is lost in a death, and the mine
+  // goes on with the next
+  {
+    id: "diamond_spares",
+    title: "two spare diamond pickaxes",
+    tier: 3,
+    supply: true,
+    dimension: "any",
+    requires: ["diamond_pickaxe"],
+    done: () => owned(["diamond_pickaxe"]) >= DIAMOND_PICKAXES || awayWith("diamond_spares"),
+    achieve: () => makeSpareDiamondPickaxes(),
+  },
   {
     id: "diamond_tools",
     title: "diamond tools",
     tier: 3,
-    requires: ["diamond_pickaxe"],
+    requires: ["diamond_spares"],
     done: () => DIAMOND_TOOLS.every(([piece]) => owns(piece)) || awayWith("diamond_tools"),
     achieve: async () => {
       for (const [piece] of DIAMOND_TOOLS) {
@@ -1174,6 +1186,34 @@ export async function makeDiamondGear(piece: string, mine = true): Promise<Actio
   }
   report(`Made a ${what}!`);
   return ok();
+}
+// Diamond pickaxes it keeps: one in use, two spare
+const DIAMOND_PICKAXES = 3;
+
+/** The spare diamond pickaxes it's short of, made and left in its chests. */
+async function makeSpareDiamondPickaxes(): Promise<ActionResult> {
+  const missing = DIAMOND_PICKAXES - owned(["diamond_pickaxe"]);
+  if (missing <= 0) return ok();
+  if (owned(["diamond"]) < 3 * missing) {
+    const mined = await mineDiamonds(3 * missing);
+    if (!mined.ok && owned(["diamond"]) < 3) return mined;
+  }
+  await enterShelter(); // its table, and its chests with the diamonds and wood
+  await takeFromAll("diamond", 3 * missing - carriedOf(["diamond"]));
+  for (let k = 0; k < missing && !isCommandCancelled(); k++) {
+    const had = carriedOf(["diamond_pickaxe"]);
+    const made = await acquire("diamond_pickaxe", had + 1, liveWorld);
+    if (!made.ok) return made;
+    if (carriedOf(["diamond_pickaxe"]) <= had) return fail("missing_items", "no diamond pickaxe made");
+    report("Made a spare diamond pickaxe!");
+  }
+  // One stays on it; the spares wait in its chests
+  const spare = carriedOf(["diamond_pickaxe"]) - 1;
+  if (spare > 0) {
+    const { storeItems } = await import("../actions/storage");
+    await storeItems("items", [{ name: "diamond_pickaxe", count: spare }]);
+  }
+  return owned(["diamond_pickaxe"]) >= DIAMOND_PICKAXES ? ok() : fail("partial", "not all the spare pickaxes yet", "diamond_pickaxe");
 }
 const TORCHES = 16;
 const TORCHES_LOW = 8;

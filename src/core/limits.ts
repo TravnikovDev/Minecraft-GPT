@@ -12,6 +12,8 @@ export const KEEP = {
   stones: { andesite: 256, diorite: 256, granite: 256, tuff: 256, gravel: 64 } as Record<string, number>,
   // (snow: its snowballs are packed 4 to a block before they're put away,
   // actions/surplus packSnow; what's left loose is under a block's worth)
+  // (20 stacks: they fill chest after chest; a stack or two stays on it to build with)
+  rock: { cobblestone: 1280, cobbled_deepslate: 1280 } as Record<string, number>,
   others: { wheat_seeds: 128, dirt: 512, smooth_basalt: 256, snow_block: 64, snowball: 16 } as Record<string, number>,
   /** Saplings, all kinds together. */
   saplings: 64,
@@ -41,7 +43,7 @@ export const KEEP = {
   otherStacks: 6,
   /** ...but for these, kept however much there is: what it builds with, burns and saves to eat, and what's worth having (ores too). */
   noLimit: [
-    "cobblestone", "cobbled_deepslate", "netherrack", "blackstone", "basalt",
+    "netherrack", "blackstone", "basalt",
     "coal", "coal_block", "charcoal", "bread", "wheat",
     "iron_ingot", "iron_nugget", "iron_block", "raw_iron", "raw_iron_block",
     "gold_ingot", "gold_nugget", "gold_block", "raw_gold", "raw_gold_block",

@@ -39,6 +39,8 @@ export type TaskSpec = {
   run: () => Promise<void>;
   /** May cut in on a running task of the same bucket (an owner's "come here", "follow me"). */
   interrupts?: boolean;
+  /** Upkeep that can't wait for its own work to end (hurt, lost). */
+  urgent?: boolean;
   /**
    * Cut off by a more urgent task (`cutInBy`): the task to carry on with
    * later, from where things stand then, or null to drop it. Never called
@@ -150,6 +152,9 @@ export async function holdingOn<T>(fn: () => Promise<T>): Promise<T> {
 
 /** Whether `next` may cut in on `current`. */
 function cutsIn(next: TaskSpec, current: TaskSpec): boolean {
+  // Its own work is finished before upkeep takes its turn: it switched
+  // between things all the time, climbing up and down its mine for each
+  if (next.bucket === Bucket.Upkeep && current.bucket === Bucket.Self && !next.urgent) return Boolean(current.yields);
   return next.bucket < current.bucket || (next.bucket === current.bucket && Boolean(next.interrupts || current.yields));
 }
 

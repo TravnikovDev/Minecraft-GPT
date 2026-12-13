@@ -288,6 +288,9 @@ export const fighting = {
   },
 };
 
+// What a stone pickaxe digs, and nothing is lost with
+const PLAIN_ROCK = /^(stone|cobblestone|deepslate|cobbled_deepslate|andesite|diorite|granite|tuff)$/;
+
 // While it eats (consumeItem in core/primitives): no shield, no swing
 let mealOn = false;
 /** Says it has started (true) or stopped (false) eating. */
@@ -430,6 +433,12 @@ let unsubscribeHitLast: (() => void) | null = null;
 /** Picking the right tool (mineflayer-tool). */
 export const tools = {
   equipForBlock(block: Block): Promise<void> {
+    // Plain rock with a stone pickaxe, which costs next to nothing: its iron
+    // and diamond ones wore out on it, and are kept for the ore that needs them
+    if (PLAIN_ROCK.test(block.name)) {
+      const stone = bot.inventory.items().find((i) => i.name === "stone_pickaxe" && !(i.enchants ?? []).length);
+      if (stone) return bot.equip(stone, "hand");
+    }
     return bot.tool ? bot.tool.equipForBlock(block) : Promise.resolve();
   },
 };

@@ -629,8 +629,6 @@ export async function considerNextStep(): Promise<void> {
       return;
     }
   }
-  await backToMyHouse();
-  lap("back to its house");
   if (busyWith(Bucket.Self)) return;
   // Its fighting gear lost (a death) is made again before its house's next
   // shift: without it its nights go on without a shield or its armour
@@ -823,26 +821,6 @@ const nightStep = (goal: string, args: Record<string, unknown>): boolean =>
 // A shift on its house after another; once one gets nothing done, in turns
 // with the plan's steps
 let builtLast = false;
-// When the work of its own began that a night in its mine left it with
-let nightWorkFrom: number | null = null;
-
-/**
- * Its night work (a mining trip it began when it couldn't work outside)
- * doesn't go on into the day while it has a house to build: it's stopped,
- * with nothing counted against it, and goes on later.
- */
-async function backToMyHouse(): Promise<void> {
-  const running = currentTask();
-  const own = running !== null && running.bucket === Bucket.Self && [PLAN_PREFIX, MILESTONE_PREFIX].some((p) => running.name.startsWith(p));
-  if (isNight()) {
-    nightWorkFrom = own ? running.startedAt : null;
-    return;
-  }
-  if (!own || running.startedAt !== nightWorkFrom || !buildingFirst() || buildingTask(autonomyOn) === null) return;
-  nightWorkFrom = null;
-  // (nothing waits behind it: what's next is chosen right after)
-  await cancelRunning("the night is over: back to building my house", false);
-}
 
 /** Proposes a shift on its house when it's its turn. */
 function buildingProposed(): boolean {
@@ -938,7 +916,7 @@ setMilestoneAside((id) => isBlocked(id));
 // for a shield or a bucket comes from the mine). Game test: the shield and
 // the bucket were missing here, so the night after its iron pickaxe it had
 // "no mine work" and stood by a bed it couldn't use (monsters outside) all night
-const UNDERGROUND = new Set(["mine", "coal", "torches", "iron", "iron_pickaxe", "iron_sword", "shield", "iron_spares", "bucket", "iron_armor", "iron_tools", "paved_stairs", "diamonds", "diamond_pickaxe", "diamond_sword", "diamond_tools", "diamond_chestplate", "diamond_armor", "obsidian", ...ENDGAME_NIGHT_OK]);
+const UNDERGROUND = new Set(["mine", "coal", "torches", "iron", "iron_pickaxe", "iron_sword", "shield", "iron_spares", "bucket", "iron_armor", "iron_tools", "paved_stairs", "diamonds", "diamond_pickaxe", "diamond_spares", "diamond_sword", "diamond_tools", "diamond_chestplate", "diamond_armor", "obsidian", ...ENDGAME_NIGHT_OK]);
 
 /** True when a milestone is worked on at night (under ground or at home). */
 export const worksAtNight = (id: string): boolean => UNDERGROUND.has(id) || (INDOORS[id]?.() ?? false);
@@ -985,7 +963,6 @@ export function resetCurriculum(): void {
   resetGrove();
   resetBuilding();
   builtLast = false;
-  nightWorkFrom = null;
   for (const look of looks) clearTimeout(look);
   looks.clear();
   blockedUntil.clear();

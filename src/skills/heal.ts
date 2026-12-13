@@ -35,6 +35,7 @@ export function healTask(): TaskSpec {
   return {
     name: HEALING,
     bucket: Bucket.Upkeep,
+    urgent: true,
     watchProgress: false,
     run: async () => {
       notBefore = Date.now() + AGAIN_MS;
