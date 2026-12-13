@@ -150,6 +150,12 @@ export const pensIdle = (): string =>
 /** One go at its pens. */
 export async function tendPens(): Promise<void> {
   protectPens();
+  for (const pen of myPens().filter(built).filter(loaded)) {
+    const kept = kindOfPen(pen);
+    if (!kept) continue;
+    const here = inside(pen, kept.animal);
+    console.log(`Pens: in the ${kept.animal} pen: ${here.filter(adult).length} grown, ${here.length - here.filter(adult).length} young (${here.map((e) => e.position.floored()).join(" ")}).`);
+  }
   const work = penWork();
   if (!work) return;
   // (held to the end: ore seen on the way cut in, and the animals were left)
@@ -389,7 +395,7 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   const g = gateOf(pen, home);
   const near = wild(kept.animal);
   if (near.length === 0) return fail("not_found", `no ${kept.animal}s near home`);
-  const want = Math.max(1, 2 - inside(pen, kept.animal).length);
+  const want = Math.max(1, 2 - inside(pen, kept.animal).filter(adult).length);
   const spots = (): Vec3[] => near.map((e) => e.position);
   let ways = await herdWays(g.out, LEAD_RANGE, spots());
   // Too few can walk here: a step or two put down for the nearest that can't
@@ -488,7 +494,7 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   await putFoodAway();
   gateHeld = false;
   const left = await crossGate(pen, "out");
-  const got = inside(pen, kept.animal).length;
+  const got = inside(pen, kept.animal).filter(adult).length;
   report(got > 0 ? `${got} ${kept.animal}${got === 1 ? " is" : "s are"} in the pen.` : `The ${kept.animal}s didn't follow me in this time.`);
   return left.ok && got > 0 ? ok() : left.ok ? fail("missing_items", `no ${kept.animal}s followed into the pen`) : left;
 }
