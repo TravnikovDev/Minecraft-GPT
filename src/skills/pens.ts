@@ -169,7 +169,9 @@ async function stepTo(cell: Vec3): Promise<boolean> {
   await lookAt(to.offset(0, 1.62, 0));
   setControl("forward", true);
   try {
-    for (const until = Date.now() + 4_000; Date.now() < until && off() > 0.3 && !isCommandCancelled(); ) {
+    // (down too: held by the lip of the block above, it never dropped)
+    const up = (): boolean => bot.entity.position.y > cell.y + 0.6;
+    for (const until = Date.now() + 4_000; Date.now() < until && (off() > 0.2 || up()) && !isCommandCancelled(); ) {
       // (up a block)
       setControl("jump", cell.y > bot.entity.position.y + 0.5);
       await sleep(50);
