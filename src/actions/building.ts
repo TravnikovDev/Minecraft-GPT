@@ -7,7 +7,7 @@ import { breakBlockAt, breakBlockAtResult } from "./blockBreaking";
 import { placeBlock, placeBlockResult } from "./blockPlacing";
 import { pickupNearbyItems } from "./pickup";
 import { goTo, knownBlock, useBlock, withinReach } from "../core/primitives";
-import { describeFailure, fail, ok, type ActionResult } from "../core/result";
+import { wasStopped, describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { chatter, report } from "../core/narrator";
 import { isCommandCancelled } from "../core/commandContext";
 import { catalog } from "../core/catalog";
@@ -623,6 +623,15 @@ async function digOutFallenInRoom(plan: ReturnType<typeof shelterPlan>): Promise
   return dug;
 }
 
+/** Fills the gaps round its room and stairs, getting dirt for it when it's short. */
+async function fillShellGaps(plan: ReturnType<typeof shelterPlan>): Promise<ActionResult> {
+  const gaps = plan.shell.filter(shellHole).length;
+  if (gaps === 0) return ok();
+  const filler = bot.inventory.items().filter((i) => PATCH_FILLERS.includes(i.name) || catalog().isPlanks(i.name)).reduce((c, i) => c + i.count, 0);
+  if (gaps > filler) await collectBlock("dirt", gaps - filler + 4, 16, { seenOnly: true, only: noPitAt });
+  return patchShell(plan.shell, plan.cells);
+}
+
 /** Goes home and mends the shelter: fills holes in its walls, roof and floor, and puts in any missing door. */
 async function repairShelter(): Promise<ActionResult> {
   const mine = myShelterPlan();
@@ -642,17 +651,20 @@ async function repairShelter(): Promise<ActionResult> {
     await breakBlockAt(c.x, c.y, c.z);
     if (furniture) await pickupNearbyItems(bot, 4);
   }
-  const home = await walkHome(room);
+  let home = await walkHome(room);
+  // Its stairs' floor blown out (a creeper by the door): there's no way in
+  // till the gaps are filled, from up here
+  if (!home.ok && !wasStopped(home) && plan.shell.some(shellHole)) {
+    console.log(`Shelter: no way in (${describeFailure(home)}); filling the gaps first.`);
+    const patched = await fillShellGaps(plan);
+    if (!patched.ok) return patched;
+    home = await walkHome(room);
+  }
   if (!home.ok) return home;
   if (fallen > 0) await digOutFallenInRoom(plan);
   // (digging out what fell can open the roof over it: counted again)
-  const gaps = plan.shell.filter(shellHole).length;
-  if (gaps > 0) {
-    const filler = bot.inventory.items().filter((i) => PATCH_FILLERS.includes(i.name) || catalog().isPlanks(i.name)).reduce((c, i) => c + i.count, 0);
-    if (gaps > filler) await collectBlock("dirt", gaps - filler + 4, 16, { seenOnly: true, only: noPitAt });
-    const patched = await patchShell(plan.shell, plan.cells);
-    if (!patched.ok) return patched;
-  }
+  const patched = await fillShellGaps(plan);
+  if (!patched.ok) return patched;
   for (const at of [plan.entrance, plan.exit]) await putInDoor(at);
   protectShelter();
   return shelterIntact() ? ok() : fail("refused", "my shelter still isn't whole");
