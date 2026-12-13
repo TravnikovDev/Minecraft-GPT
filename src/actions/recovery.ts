@@ -87,9 +87,12 @@ export function recordDeath(): void {
   // Always the newest death's things: an earlier death's, worth more, kept it
   // walking back there while the newest lay by the cliff it had just fallen
   // from (and what's left of the earlier one may be gone, or picked up)
-  // (what the one before dropped, if it's worth going back for and still lies there: not forgotten for the newest)
-  const before = lastDeath;
-  older = before && !before.burned && before.dimension === newest.dimension && !stale(before) && (before.tries ?? 0) < MOST_TRIES && lootWorth(before.items) >= VALUABLE ? before : older && !stale(older) ? older : null;
+  // (what earlier ones dropped, if it's worth going back for and still lies
+  // there, isn't forgotten for the newest: of two, the one worth more. Its
+  // second death in a row on the way back kept the first one's scraps and
+  // forgot the diamond gear)
+  const still = [lastDeath, older].filter((d): d is DeathRecord => d !== null && !d.burned && d.dimension === newest!.dimension && !stale(d) && (d.tries ?? 0) < MOST_TRIES && lootWorth(d.items) >= VALUABLE);
+  older = still.sort((a, b) => lootWorth(b.items) - lootWorth(a.items))[0] ?? null;
   lastDeath = newest;
   recoveryPending = true;
   loadedFromSession = true;
