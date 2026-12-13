@@ -1164,6 +1164,18 @@ export const farmedEnough = (): boolean => stopsFarming(breadOwned(), wheatOwned
 /** True with all it keeps of what a stem gives, on it and in its chests: those stay standing. */
 const enoughOf = ({ gives, enough }: Stem): boolean => count(gives) + storedOwn(gives) >= enough;
 
+// Crops eaten as they are, or baked: each stops at its own number
+const FOOD_CROPS: Record<string, { items: string[]; enough: number }> = {
+  potatoes: { items: ["potato", "baked_potato"], enough: STOP_COLLECTING.potato },
+  carrots: { items: ["carrot"], enough: STOP_COLLECTING.carrot },
+};
+
+/** True with all it keeps of what a food crop gives, on it and in its chests. */
+const cropFull = (crop: string): boolean => {
+  const food = FOOD_CROPS[crop];
+  return food !== undefined && food.items.reduce((n, item) => n + count(item) + storedOwn(item), 0) >= food.enough;
+};
+
 /** True with nothing more wanted of any of its fields. */
 export const fieldsRest = (): boolean => farmedEnough() && myFarms().every((f) => !STEMS[f.seed] || enoughOf(STEMS[f.seed]!));
 
@@ -1177,7 +1189,7 @@ function leftToStand(field: Field, crop: string, hungry: boolean): boolean {
   const stem = Object.values(STEMS).find((st) => st.crop === crop);
   if (stem) return enoughOf(stem);
   if (STEMS[field.seed]) return false;
-  return farmedEnough() || (crop === "wheat" && enoughWheat());
+  return farmedEnough() || (crop === "wheat" && enoughWheat()) || cropFull(crop);
 }
 
 /**
@@ -1241,8 +1253,9 @@ export function farmRipe(hungry = false): number {
 /**
  * Looks after its farm: harvests what's ripe (replanting), sows any bare
  * farmland, bakes the wheat into bread, then clears round its fields. With
- * enough wheat that stays standing, with enough bread too all of it does,
- * unless it's `hungry` (its chests gave it nothing to eat).
+ * enough wheat, potatoes or carrots, those stay standing, with enough bread
+ * and wheat all of it does, unless it's `hungry` (its chests gave it nothing
+ * to eat).
  * How many crops it harvested.
  */
 export async function tendFarm(hungry = false): Promise<number> {

@@ -91,6 +91,9 @@ export const STOP_COLLECTING = {
   /** On it and in its chests. */
   bread: 128,
   wheat: 192,
+  /** Potatoes, raw and baked together, and carrots, on it and in its chests: its fields' then stand. */
+  potato: 128,
+  carrot: 128,
   /** Melons of its fields. */
   melon_slice: 128,
   /** Fish, raw and cooked, all kinds together, on it and in its chests (skills/fishing). */
