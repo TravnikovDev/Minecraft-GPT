@@ -1604,7 +1604,9 @@ async function buildOn(): Promise<number> {
         // Some of it, if not all: it can be had (a big load is often a few short)
         if (has(item) > had.get(item)!) continue;
         without.add(item);
-        const why = got.short.get(item);
+        // (no reason given, and nothing of it on the way: it can't be had. With
+        // none counted, the shift for two flowers ran again every few seconds)
+        const why = got.short.get(item) ?? (got.waiting.has(item) ? undefined : "none to be had");
         if (why !== undefined) await cameShort(item, why, got.uncrafted.has(item) ? CRAFT_TRIES : TRIES);
       }
       // Had after all: whatever went wrong before doesn't count any more
