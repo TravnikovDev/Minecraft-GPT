@@ -165,6 +165,7 @@ onConnectionReady((currentBot) => {
   everyWhileConnected(currentBot, 5_000, checkProgress); // nudge, replan, give up (managers/stuckWatch)
   registerSleepWithOwner();
   everyWhileConnected(currentBot, 1_000, sleepWithOwner); // to bed when the owner goes (managers/sleepWithOwner)
+  everyWhileConnected(currentBot, 1_000, async () => (await import("./skills/pens")).shutPenGates()); // one left open beside it
   resetLostWatch();
   resetTrips();
   everyWhileConnected(currentBot, 5_000, checkLost); // back to its mine when a mining trip got away from it (managers/lostWatch)

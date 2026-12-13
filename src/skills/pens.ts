@@ -149,6 +149,7 @@ export async function tendPens(): Promise<void> {
   const work = penWork();
   if (!work) return;
   // (held to the end: ore seen on the way cut in, and the animals were left)
+  gateHeld = false;
   const got = await holdingOn(async () =>
     work.what === "build"
       ? await buildPen(work.kept, work.pen)
@@ -197,6 +198,26 @@ async function setGate(at: Vec3, open: boolean): Promise<boolean> {
     await sleep(300);
   }
   return isOpen(at) === open;
+}
+
+// While a gate is held open on purpose (animals coming through it)
+let gateHeld = false;
+
+/**
+ * Called every second: a pen gate standing open beside it is shut. A walk
+ * opens a fence gate on its way and leaves it so, and the animals walk out.
+ */
+export async function shutPenGates(): Promise<void> {
+  const home = shelter();
+  if (gateHeld || !bot.entity || !home) return;
+  for (const pen of myPens().filter(built)) {
+    const g = gateOf(pen, home);
+    const block = knownBlock(g.gate);
+    if (!block || block.getProperties()["open"] !== true) continue;
+    const off = bot.entity.position.distanceTo(g.gate.offset(0.5, 0, 0.5));
+    // (not while it's still in the gateway)
+    if (off > 1.3 && off <= 4) await useBlock(block);
+  }
 }
 
 /** Through a pen's gate, in or out, closing it behind (`open`: left open, for what follows). */
@@ -427,6 +448,7 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   if (followers().length === 0) return fail("unreachable", `the ${kept.animal}s didn't come along`);
   if (followers().every((e) => (onWay(ways, e.position)?.left ?? 99) > 6)) return fail("timeout", `it took too long to bring the ${kept.animal}s home`);
   // In, the gate left open behind it for them
+  gateHeld = true;
   const entered = await crossGate(pen, "in", true);
   if (!entered.ok) return entered;
   await holdFood(kept, 1);
@@ -443,6 +465,7 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   }
   await sleep(1_500);
   await putFoodAway();
+  gateHeld = false;
   const left = await crossGate(pen, "out");
   const got = inside(pen, kept.animal).length;
   report(got > 0 ? `${got} ${kept.animal}${got === 1 ? " is" : "s are"} in the pen.` : `The ${kept.animal}s didn't follow me in this time.`);
