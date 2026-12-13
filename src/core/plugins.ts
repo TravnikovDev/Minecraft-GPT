@@ -135,7 +135,7 @@ export const pathing = {
    * one task (e.g. mining digs cheaply; plain walking prefers to go around).
    */
   async withRules<T>(
-    patch: Partial<Pick<Movements, "digCost" | "placeCost" | "allowSprinting" | "allow1by1towers" | "allowParkour" | "scafoldingBlocks" | "maxDropDown">>,
+    patch: Partial<Pick<Movements, "digCost" | "placeCost" | "allowSprinting" | "allow1by1towers" | "scafoldingBlocks" | "maxDropDown">>,
     fn: () => Promise<T>
   ): Promise<T> {
     const rules = bot.pathfinder?.movements as unknown as Record<string, unknown> | undefined;
@@ -161,10 +161,6 @@ export const pathing = {
       await new Promise((r) => setImmediate(r));
     }
     return false;
-  },
-  /** A way to `goal` worked out by the rules of the walk going on, not walked. */
-  wayTo(goal: Goal, timeout?: number) {
-    return bot.pathfinder.getPathTo(bot.pathfinder.movements, goal, timeout);
   },
   getPathTo(movements: Movements, goal: Goal, timeout?: number) {
     return bot.pathfinder.getPathTo(movements, goal, timeout);

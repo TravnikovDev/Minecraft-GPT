@@ -6,8 +6,8 @@
 //   block beside it or dug under, and animals climb out on such a block.
 // - It goes through the gate by a move of its own: stands in front, opens it,
 //   walks straight through and closes it behind.
-// - It leads two animals home by holding their food, going a few blocks at a
-//   time and waiting for them; feeds two adults so they breed; and takes only
+// - It leads two animals home by holding their food, a few steps ahead along
+//   ground they can walk (skills/herdWays); feeds two adults so they breed; and takes only
 //   the adults over PEN_ADULTS, for their meat, feathers and leather.
 
 import pf from "mineflayer-pathfinder";
@@ -26,6 +26,7 @@ import { holdPosition } from "../managers/stuckWatch";
 import { gameDay } from "../planner/diary";
 import { shelter } from "./capabilities";
 import { levelPlot, myFarms, penSpot } from "./farm";
+import { ahead, herdWays, onWay } from "./herdWays";
 import { inPen, penned, PEN_HALF as HALF, PEN_RING as RING } from "./penned";
 
 /** The animals it keeps, in the order it gets them, and what each is led and fed with. */
@@ -45,13 +46,15 @@ const FARMS_FIRST = 2;
 const WILD_ROUND = 128;
 // Animal entity data: a baby
 const BABY = 16;
-// An animal led that stays behind this long, or gets no nearer the gate, is left
-const LAG_MS = 45_000;
-const NO_GAIN_MS = 120_000;
+// An animal led that gets no further along its way for this long is left
+const LAG_MS = 60_000;
 // How long the way home with them may take
-const LEAD_MS = 5 * 60_000;
-// Two are led at once when this near each other
-const TOGETHER = 24;
+const LEAD_MS = 6 * 60_000;
+// How far round the gate its ground for walking is mapped, and how many of
+// its steps ahead of them the bot goes
+const LEAD_RANGE = 110;
+const AHEAD = 4;
+// Its food taken out of a chest at once
 const FOOD_TAKEN = 16;
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -148,23 +151,8 @@ export async function tendPens(): Promise<void> {
 }
 
 /** Walks outside its pens: over the ground, digging and putting nothing. */
-const walk = (goal: pf.goals.Goal): Promise<ActionResult> => asWalker(() => goTo(goal));
-const asWalker = <T>(fn: () => Promise<T>, more: { maxDropDown?: number; allowParkour?: boolean } = {}): Promise<T> =>
-  overGround(() => diggingOnly(() => false, () => pathing.withRules({ allow1by1towers: false, scafoldingBlocks: [] as number[], allowSprinting: false, ...more }, fn)));
-
-// Steps of its way walked at a time while leading
-const HOP = 3;
-/**
- * Leading to `to`: a few steps of a real way there, at their own heights (a
- * spot on the map took it up a cliff no animal follows up), with no drop over
- * a block.
- */
-const hopToward = (to: Vec3): Promise<ActionResult> =>
-  asWalker(async () => {
-    const found = await pathing.wayTo(new pf.goals.GoalBlock(to.x, to.y, to.z), 1_000);
-    const node = found.path[Math.min(HOP, found.path.length) - 1];
-    return node ? goTo(new pf.goals.GoalBlock(Math.floor(node.x), Math.floor(node.y), Math.floor(node.z))) : fail("unreachable", "there's no way on to the pen");
-  }, { maxDropDown: 2, allowParkour: false });
+const walk = (goal: pf.goals.Goal): Promise<ActionResult> =>
+  overGround(() => diggingOnly(() => false, () => pathing.withRules({ allow1by1towers: false, scafoldingBlocks: [] as number[], allowSprinting: false }, () => goTo(goal))));
 
 /** Straight to the middle of a cell by its own legs (inside a pen, or through its gate). */
 async function stepTo(cell: Vec3): Promise<boolean> {
@@ -316,97 +304,74 @@ async function putFoodAway(): Promise<void> {
   if (tool) await equipItem(tool.name, "hand");
 }
 
-/** Two wild ones led home by their food, a few blocks at a time, and into the pen. */
+/**
+ * Two wild ones led home by their food and into the pen, along ground they can
+ * walk (skills/herdWays): the bot goes a few steps ahead of the hindmost.
+ */
 async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   const home = shelter();
   if (!home) return fail("not_found", "no home");
   if (!(await holdFood(kept, 1))) return fail("missing_items", `no food to lead ${kept.animal}s with`);
   const g = gateOf(pen, home);
-  // The nearest first, height counting three times over
-  const cost = (e: Entity): number => e.position.distanceTo(g.gate) + 3 * Math.abs(e.position.y - g.gate.y);
-  const picks = wild(kept.animal).sort((a, b) => cost(a) - cost(b));
-  if (picks.length === 0) return fail("not_found", `no ${kept.animal}s near home`);
+  const near = wild(kept.animal);
+  if (near.length === 0) return fail("not_found", `no ${kept.animal}s near home`);
+  const ways = await herdWays(g.out, LEAD_RANGE, near.map((e) => e.position));
   const want = Math.max(1, 2 - inside(pen, kept.animal).length);
+  const picks = near
+    .filter((e) => onWay(ways, e.position))
+    .sort((a, b) => onWay(ways, a.position)!.left - onWay(ways, b.position)!.left)
+    .slice(0, want);
+  console.log(`Pens: ${near.length} ${kept.animal}(s) near home, ${near.filter((e) => onWay(ways, e.position)).length} with a way to walk to the pen: ${near.map((e) => `${e.position.floored()} ${onWay(ways, e.position)?.left ?? "no way"}`).join(", ")}.`);
+  if (picks.length === 0) return fail("not_found", `no ${kept.animal} can walk from where it is to the pen`);
   const following = new Set<Entity>();
   const followers = (): Entity[] => [...following].filter((e) => e.isValid);
-  // Since when each has been behind, and how near the gate it has got: one
-  // that stays behind, or gets no nearer, isn't waited for
-  const lagging = new Map<Entity, number>();
-  const gain = new Map<Entity, { near: number; at: number }>();
-  const behind = (): Entity | undefined => {
-    for (const e of followers()) {
-      if (e.position.distanceTo(bot.entity.position) <= 6) lagging.delete(e);
-      else if (!lagging.has(e)) lagging.set(e, Date.now());
-    }
-    return followers().find((e) => lagging.has(e));
-  };
-  const stuck = (e: Entity): boolean => {
-    const near = e.position.distanceTo(g.out);
-    const was = gain.get(e);
-    if (!was || near < was.near - 2) gain.set(e, { near, at: Date.now() });
-    return Date.now() - (lagging.get(e) ?? Date.now()) > LAG_MS || (near > 4 && Date.now() - gain.get(e)!.at > NO_GAIN_MS);
-  };
-  let until = Date.now() + LEAD_MS;
-  const noDoors = (b: { position: { x: number; y: number; z: number } }): boolean => !/_door$/.test(bot.blockAt(new Vec3(b.position.x, b.position.y, b.position.z))?.name ?? "");
+  // To them first (one already with it trails along)
+  for (const e of picks) {
+    if (isCommandCancelled()) break;
+    await holdFood(kept, 1);
+    const to = await walk(new pf.goals.GoalNear(e.position.x, e.position.y, e.position.z, 3));
+    if (to.ok || e.position.distanceTo(bot.entity.position) <= 6) following.add(e);
+    else console.log(`Pens: couldn't get to the ${kept.animal} at ${e.position.floored()} (${describeFailure(to)}).`);
+  }
+  if (following.size === 0) return fail("unreachable", `I couldn't get to any ${kept.animal}`);
+  report(`Leading ${following.size} ${kept.animal}${following.size === 1 ? "" : "s"} to the pen.`);
+  // Steps left and since when it got no further, for each
+  const gain = new Map<Entity, { left: number; at: number }>();
+  const until = Date.now() + LEAD_MS;
   let told = 0;
-  // Up to a few seconds for them to come along
-  const caughtUp = async (): Promise<void> => {
-    for (const wait = Date.now() + 4_000; Date.now() < wait && !isCommandCancelled() && followers().some((e) => e.position.distanceTo(bot.entity.position) > 3.5); ) await sleep(500);
-  };
-  try {
-    // To them first (those already with it trail along), then home with all
-    let first: Entity | null = null;
-    for (const e of picks) {
-      if (following.size >= want || Date.now() >= until || isCommandCancelled()) break;
-      // (one far from the first is for another time)
-      if (first && e.position.distanceTo(first.position) > TOGETHER) continue;
-      await holdFood(kept, 1);
-      // (never through a house with one behind it: a door shut shuts it out)
-      setStepRule("leading", following.size > 0 ? noDoors : null);
-      const to = await walk(new pf.goals.GoalNear(e.position.x, e.position.y, e.position.z, 3));
-      if (!to.ok) continue;
-      following.add(e);
-      first ??= e;
-    }
-    if (following.size === 0) return fail("unreachable", `I couldn't get to any ${kept.animal}`);
-    report(`Leading ${following.size} ${kept.animal}${following.size === 1 ? "" : "s"} to the pen.`);
-    until = Date.now() + LEAD_MS; // (the way out to them took what it took)
-    setStepRule("leading", noDoors);
-    while (followers().length > 0 && Date.now() < until && !isCommandCancelled()) {
-      holdPosition(5_000);
-      // (whatever else took its hand, they follow only the food)
-      await holdFood(kept, 1);
-      const late = behind();
-      if (Date.now() - told >= 10_000) {
-        told = Date.now();
-        console.log(`Pens: leading from ${bot.entity.position.floored()} to ${g.out}: ${followers().map((f) => `${kept.animal} at ${f.position.floored()}`).join(", ")}; holding ${bot.heldItem?.name ?? "nothing"}.`);
-      }
-      if (late && stuck(late)) {
-        console.log(`Pens: a ${kept.animal} at ${late.position.floored()} can't follow; leaving it.`);
-        following.delete(late);
+  while (followers().length > 0 && Date.now() < until && !isCommandCancelled()) {
+    holdPosition(5_000);
+    // (whatever else took its hand, they follow only the food)
+    await holdFood(kept, 1);
+    let rear: Entity | null = null;
+    let most = -1;
+    for (const e of followers()) {
+      const cell = onWay(ways, e.position);
+      const left = cell?.left ?? Number.MAX_SAFE_INTEGER;
+      const was = gain.get(e);
+      if (!was || (cell && left < was.left)) gain.set(e, { left, at: Date.now() });
+      else if (left > 2 && Date.now() - was.at > LAG_MS) {
+        console.log(`Pens: a ${kept.animal} at ${e.position.floored()} got no further; leaving it.`);
+        following.delete(e);
         continue;
       }
-      if (late) {
-        setStepRule("leading", null);
-        // (down beside it, on its level: from a couple of blocks above it
-        // counted as there and never moved, and the way on is worked out from
-        // where the bot stands)
-        await walk(new pf.goals.GoalNear(late.position.x, late.position.y, late.position.z, 1));
-        setStepRule("leading", noDoors);
-        await caughtUp();
-        continue;
-      }
-      if (g.out.distanceTo(bot.entity.position) <= 2) break;
-      const went = await hopToward(g.out);
-      if (!went.ok && !wasStopped(went)) return went;
-      await caughtUp();
+      if (cell && left > most) [rear, most] = [e, left];
     }
-  } finally {
-    setStepRule("leading", null);
+    if (Date.now() - told >= 10_000) {
+      told = Date.now();
+      console.log(`Pens: leading from ${bot.entity.position.floored()}: ${followers().map((f) => `${kept.animal} at ${f.position.floored()}, ${onWay(ways, f.position)?.left ?? "off the way"} left`).join("; ")}; holding ${bot.heldItem?.name ?? "nothing"}.`);
+    }
+    if (rear && most <= 2) break;
+    // A few steps ahead of the hindmost; off the way (mid-jump, up on something), to it
+    const next = rear ? ahead(ways, rear.position, AHEAD) : null;
+    const first = followers()[0];
+    if (next) await walk(new pf.goals.GoalBlock(next.x, next.y, next.z));
+    else if (first) await walk(new pf.goals.GoalNear(first.position.x, first.position.y, first.position.z, 2));
+    for (const wait = Date.now() + 3_000; Date.now() < wait && !isCommandCancelled() && followers().some((e) => e.position.distanceTo(bot.entity.position) > 3); ) await sleep(500);
   }
   if (isCommandCancelled()) return fail("aborted", "stopped");
-  if (followers().length === 0) return fail("unreachable", `the ${kept.animal}s couldn't follow me`);
-  if (g.out.distanceTo(bot.entity.position) > 4) return fail("timeout", `it took too long to bring the ${kept.animal}s home`);
+  if (followers().length === 0) return fail("unreachable", `the ${kept.animal}s didn't come along`);
+  if (followers().every((e) => (onWay(ways, e.position)?.left ?? 99) > 6)) return fail("timeout", `it took too long to bring the ${kept.animal}s home`);
   const entered = await crossGate(pen, "in");
   if (!entered.ok) return entered;
   await holdFood(kept, 1);
