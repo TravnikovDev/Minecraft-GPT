@@ -1771,7 +1771,11 @@ async function shutIn(): Promise<boolean> {
 // Cut off by its own work while it builds (building/construct)
 setUnhem(async () => {
   const j = job();
-  return j ? unhemmed(j.site, houseNow(j).house) : false;
+  if (!j) return false;
+  const { house, layers, walls } = houseNow(j);
+  const { freed, out } = await unhemmed(j.site, house, new Set(layers.slice(walls).flat()));
+  if (out.length > 0) await saveJob({ skipped: [...j.skipped, ...out] });
+  return freed;
 });
 
 /** Something couldn't be had: after a few times the house is changed to do without it. */

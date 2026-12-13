@@ -301,9 +301,11 @@ const AROUND = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Ve
  * Up on its own furniture indoors, a lantern hung beside it at head height
  * shuts every step off (it stood on two barrels for good, and left out of the
  * house all it couldn't walk to). The lanterns of its plan right round it come
- * down; the building hangs them again. True when any did.
+ * down; the building hangs them again. With none, the nearest piece of its
+ * furniture (`furniture`) by it comes out and is left out: a smoker and the
+ * stairs over a gap boxed it in. `out`: what's left out; `freed`: any came down.
  */
-export async function unhemmed(site: Site, house: House): Promise<boolean> {
+export async function unhemmed(site: Site, house: House, furniture: Set<string> = new Set()): Promise<{ freed: boolean; out: string[] }> {
   const feet = bot.entity.position.floored();
   const lanterns = [...house.cells]
     .filter(([, p]) => /lantern$/.test(p.block))
@@ -311,8 +313,21 @@ export async function unhemmed(site: Site, house: House): Promise<boolean> {
     .filter((p) => Math.max(Math.abs(p.x - feet.x), Math.abs(p.z - feet.z)) === 1 && p.y >= feet.y && p.y <= feet.y + 2 && /lantern$/.test(knownBlock(p)?.name ?? ""));
   let down = 0;
   for (const p of lanterns) if ((await breakBlock(p, { allowWithoutHarvest: true })).ok) down++;
-  if (down > 0) console.log(`Building: shut in at ${feet} by my own lantern${down > 1 ? "s" : ""}; taken down, to hang again.`);
-  return down > 0;
+  if (down > 0) {
+    console.log(`Building: shut in at ${feet} by my own lantern${down > 1 ? "s" : ""}; taken down, to hang again.`);
+    return { freed: true, out: [] };
+  }
+  const near = [...furniture]
+    .map((k) => ({ k, at: worldOf(site, cellOf(k)) }))
+    .filter(({ k, at }) => house.cells.has(k) && Math.max(Math.abs(at.x - feet.x), Math.abs(at.z - feet.z)) <= 2 && at.y >= feet.y && at.y <= feet.y + 1 && knownBlock(at)?.boundingBox === "block")
+    .sort((a, b) => a.at.distanceTo(feet) - b.at.distanceTo(feet));
+  for (const { k, at } of near) {
+    const name = knownBlock(at)?.name ?? "thing";
+    if (!(await breakBlock(at, { allowWithoutHarvest: true })).ok) continue;
+    console.log(`Building: shut in at ${feet} by my own furniture; took out the ${name} at ${at} and left it out.`);
+    return { freed: true, out: [k] };
+  }
+  return { freed: false, out: [] };
 }
 
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
