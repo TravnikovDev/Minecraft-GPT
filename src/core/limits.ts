@@ -29,6 +29,14 @@ export const KEEP = {
   /** Gear that waits in its chests till a job takes it out (never thrown away either). */
   storedGear: ["bucket", "water_bucket", "flint_and_steel", "crossbow", "shears"],
 
+  /** Food, of each kind, in its chests (and its meals on it besides): 2 stacks raw, 1 cooked. */
+  food: {
+    beef: 128, porkchop: 128, chicken: 128, mutton: 128, rabbit: 128, cod: 128, salmon: 128, rotten_flesh: 128,
+    potato: 128, carrot: 128, beetroot: 128, apple: 128, melon_slice: 128, sweet_berries: 128, glow_berries: 128,
+    cooked_beef: 64, cooked_porkchop: 64, cooked_chicken: 64, cooked_mutton: 64, cooked_rabbit: 64, cooked_cod: 64, cooked_salmon: 64,
+    baked_potato: 64, golden_carrot: 64,
+  } as Record<string, number>,
+
   /** Of anything else that stacks: this many stacks in its chests, and one on it besides. */
   otherStacks: 6,
   /** ...but for these, kept however much there is: what it builds with, burns and saves to eat, and what's worth having (ores too). */
@@ -39,7 +47,7 @@ export const KEEP = {
     "gold_ingot", "gold_nugget", "gold_block", "raw_gold", "raw_gold_block",
     "diamond", "diamond_block", "emerald", "emerald_block", "lapis_lazuli", "lapis_block", "redstone", "redstone_block",
     "quartz", "amethyst_shard", "obsidian", "ancient_debris", "netherite_scrap", "netherite_ingot",
-    "blaze_rod", "blaze_powder", "ender_eye", "golden_apple", "enchanted_golden_apple", "golden_carrot", "experience_bottle",
+    "blaze_rod", "blaze_powder", "ender_eye", "golden_apple", "enchanted_golden_apple", "experience_bottle",
   ] as readonly string[],
 
   /** Never thrown away, not even to make room: what only geodes have (taken out of one, it doesn't come back), and its lava for obsidian. */
@@ -91,9 +99,6 @@ export const STOP_COLLECTING = {
   /** On it and in its chests. */
   bread: 128,
   wheat: 192,
-  /** Potatoes, raw and baked together, and carrots, on it and in its chests: its fields' then stand. */
-  potato: 128,
-  carrot: 128,
   /** Melons of its fields. */
   melon_slice: 128,
   /** Fish, raw and cooked, all kinds together, on it and in its chests (skills/fishing). */

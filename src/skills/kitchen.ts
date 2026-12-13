@@ -8,7 +8,7 @@
 
 import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
-import { STOP_COLLECTING } from "../core/limits";
+import { KEEP, STOP_COLLECTING } from "../core/limits";
 import { report } from "../core/narrator";
 import { fail, ok, type ActionResult } from "../core/result";
 import { RAW_FOODS } from "../actions/furnaces";
@@ -22,11 +22,11 @@ const BEETROOT_A_SOUP = 6;
 const carried = (name: string): number => bot.inventory.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
 const owned = (name: string): number => carried(name) + storedNear(name);
 
-/** Raw food it has (on it and in its chests near home) to cook, by name. */
+/** Raw food it has (on it and in its chests near home) to cook, by name: no more than it keeps cooked. */
 function rawToCook(): Map<string, number> {
   const out = new Map<string, number>();
-  for (const name of Object.keys(RAW_FOODS)) {
-    const n = owned(name);
+  for (const [name, cooked] of Object.entries(RAW_FOODS)) {
+    const n = Math.min(owned(name), Math.max(0, (KEEP.food[cooked] ?? Infinity) - owned(cooked)));
     if (n > 0) out.set(name, n);
   }
   return out;

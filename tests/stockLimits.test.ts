@@ -19,7 +19,8 @@ test("the limits: 128 seeds, 512 dirt, 256 smooth basalt and each kind of stone 
   expect(stockLimit("gravel")).toBe(64);
   for (const n of ["oak_sapling", "dark_oak_sapling", "mangrove_propagule"]) expect(stockLimit(n)).toBe(64);
   expect(["amethyst_block", "calcite", "smooth_basalt"].map(stockLimit)).toEqual([null, null, 256]);
-  for (const n of ["pink_petals", "bone", "stone", "rotten_flesh"]) expect(stockLimit(n)).toBe(384);
+  for (const n of ["pink_petals", "bone", "stone", "string"]) expect(stockLimit(n)).toBe(384);
+  expect(["cooked_beef", "baked_potato", "golden_carrot", "potato", "cod"].map(stockLimit)).toEqual([64, 64, 64, 128, 128]);
   // (and a stack of it stays on it)
   expect([carriedSurplus("bone", 64, 5000), carriedSurplus("bone", 100, 384)]).toEqual([0, 36]);
   for (const n of KEPT) {

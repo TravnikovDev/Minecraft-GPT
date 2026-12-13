@@ -33,6 +33,8 @@ function limitFor(name: string): Limit | null {
   if (most !== undefined) return { chests: most, carried: 0 };
   // (3 pickaxes go down its mine with it)
   if (isCommonTool(name)) return { chests: KEEP.tools.chests, carried: name.endsWith("_pickaxe") ? KEEP.tools.pickaxesInBag : KEEP.tools.bag };
+  const food = KEEP.food[name];
+  if (food !== undefined) return { chests: food, carried: KEEP.carried.food };
   // (a name with a space is an enchanted or named thing: never too many)
   if (name.includes(" ") || neverThrown(name) || KEEP.noLimit.includes(name) || name.endsWith("_ore")) return null;
   const stack = bot?.registry?.itemsByName?.[name]?.stackSize ?? 64;

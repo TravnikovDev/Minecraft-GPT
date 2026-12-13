@@ -9,7 +9,7 @@
 
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
-import { STOP_COLLECTING } from "../core/limits";
+import { STOP_COLLECTING, KEEP } from "../core/limits";
 import { bot } from "../core/body";
 import { breathe } from "../core/chunks";
 import { goTo, knownBlock } from "../core/primitives";
@@ -1164,16 +1164,13 @@ export const farmedEnough = (): boolean => stopsFarming(breadOwned(), wheatOwned
 /** True with all it keeps of what a stem gives, on it and in its chests: those stay standing. */
 const enoughOf = ({ gives, enough }: Stem): boolean => count(gives) + storedOwn(gives) >= enough;
 
-// Crops eaten as they are, or baked: each stops at its own number
-const FOOD_CROPS: Record<string, { items: string[]; enough: number }> = {
-  potatoes: { items: ["potato", "baked_potato"], enough: STOP_COLLECTING.potato },
-  carrots: { items: ["carrot"], enough: STOP_COLLECTING.carrot },
-};
+// Crops eaten as they are, or baked, by what they give: each stops at what it keeps of it (KEEP.food)
+const FOOD_CROPS: Record<string, string> = { potatoes: "potato", carrots: "carrot", beetroots: "beetroot" };
 
 /** True with all it keeps of what a food crop gives, on it and in its chests. */
 const cropFull = (crop: string): boolean => {
-  const food = FOOD_CROPS[crop];
-  return food !== undefined && food.items.reduce((n, item) => n + count(item) + storedOwn(item), 0) >= food.enough;
+  const item = FOOD_CROPS[crop];
+  return item !== undefined && count(item) + storedOwn(item) >= KEEP.food[item]!;
 };
 
 /** True with nothing more wanted of any of its fields. */
