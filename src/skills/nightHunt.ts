@@ -67,6 +67,9 @@ const SIGHT = 32;
 // It wanders in legs this long, and waits this long at each stop for what comes
 const LEG = 24;
 const WAIT_AT_STOP_MS = 10_000;
+// What lies this close after a fight is picked up, then looked for again this much later
+const DROPS_ROUND = 16;
+const DROPS_EVERY_MS = 5_000;
 // With no stop to walk on to this many times in a row, the hunt is over
 const NOWHERE_TRIES = 3;
 // A stop on land this much higher or lower than where it is isn't one
@@ -494,12 +497,23 @@ export async function huntTonight(): Promise<void> {
   let waitedHere = Date.now();
   let furthest = 0;
   let nowhere = 0;
+  let gatherAt = 0;
+  const { dropsLyingNear, pickupNearbyItems } = await import("../actions/pickup");
+  const { combatHasBody } = await import("../actions/combatReflex");
+  const { isCreeperReflexActive } = await import("../actions/creeperReflex");
   keepOutside("nightHunt", true);
   try {
     while (!isCommandCancelled() && mobsOut() && Date.now() < until && bot.health > leaveHealth) {
       holdPosition(5_000); // waiting for what comes is standing still on purpose
       // (out for string only: home once it has enough)
       if (onlyString && !quarry().spiders) break;
+      // What a fight left: its reflexes kill most of what comes at it and
+      // pick nothing up, and the arrows lay there
+      if (!combatHasBody() && !isCreeperReflexActive() && Date.now() >= gatherAt && dropsLyingNear(DROPS_ROUND) > 0) {
+        await pickupNearbyItems(bot, DROPS_ROUND);
+        gatherAt = Date.now() + DROPS_EVERY_MS;
+        continue;
+      }
       const mob = nextQuarry(home, q);
       if (mob?.name === "enderman") {
         if (await provoke(mob)) await fight(mob);
