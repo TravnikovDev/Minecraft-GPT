@@ -143,8 +143,23 @@ export async function tendPens(): Promise<void> {
 }
 
 /** Walks outside its pens: over the ground, digging and putting nothing. */
-const walk = (goal: pf.goals.Goal): Promise<ActionResult> =>
-  overGround(() => diggingOnly(() => false, () => pathing.withRules({ allow1by1towers: false, scafoldingBlocks: [] as number[], allowSprinting: false }, () => goTo(goal))));
+const walk = (goal: pf.goals.Goal): Promise<ActionResult> => asWalker(() => goTo(goal));
+const asWalker = <T>(fn: () => Promise<T>, maxDropDown?: number): Promise<T> =>
+  overGround(() => diggingOnly(() => false, () => pathing.withRules({ allow1by1towers: false, scafoldingBlocks: [] as number[], allowSprinting: false, ...(maxDropDown === undefined ? {} : { maxDropDown }) }, fn)));
+
+// Steps of its way walked at a time while leading
+const HOP = 5;
+/**
+ * Leading to `to`: a few steps of a real way there, at their own heights (a
+ * spot on the map took it up a cliff no animal follows up), with no drop over
+ * a block.
+ */
+const hopToward = (to: Vec3): Promise<ActionResult> =>
+  asWalker(async () => {
+    const found = await pathing.wayTo(new pf.goals.GoalBlock(to.x, to.y, to.z), 1_000);
+    const node = found.path[Math.min(HOP, found.path.length) - 1];
+    return node ? goTo(new pf.goals.GoalBlock(Math.floor(node.x), Math.floor(node.y), Math.floor(node.z))) : fail("unreachable", "there's no way on to the pen");
+  }, 1);
 
 /** Straight to the middle of a cell by its own legs (inside a pen, or through its gate). */
 async function stepTo(cell: Vec3): Promise<boolean> {
@@ -318,13 +333,17 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   };
   const behind = (): Entity | undefined => followers().find((e) => e.position.distanceTo(bot.entity.position) > 6);
   const until = Date.now() + 5 * 60_000;
+  const noDoors = (b: { position: { x: number; y: number; z: number } }): boolean => !/_door$/.test(bot.blockAt(new Vec3(b.position.x, b.position.y, b.position.z))?.name ?? "");
   try {
     for (const e of two) {
       if (!following.has(e)) continue;
       const to = await walk(new pf.goals.GoalNear(e.position.x, e.position.y, e.position.z, 3));
-      if (!to.ok) return to;
+      if (!to.ok) {
+        following.delete(e);
+        continue;
+      }
       // (never through a house from here on: a door shut behind it shuts them out)
-      setStepRule("leading", (b) => !/_door$/.test(bot.blockAt(new Vec3(b.position.x, b.position.y, b.position.z))?.name ?? ""));
+      setStepRule("leading", noDoors);
       // on toward the gate, waiting for it
       while (following.has(e) && e.isValid && !inPen(pen, e.position) && Date.now() < until && !isCommandCancelled()) {
         holdPosition(5_000);
@@ -337,15 +356,14 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
           continue;
         }
         if (late) {
+          setStepRule("leading", null);
           await walk(new pf.goals.GoalNear(late.position.x, late.position.y, late.position.z, 3));
+          setStepRule("leading", noDoors);
           await sleep(1_500);
           continue;
         }
-        const me = bot.entity.position;
-        const left = g.out.distanceTo(me);
-        if (left <= 2) break;
-        const next = me.plus(g.out.minus(me).normalize().scaled(Math.min(5, left)));
-        const went = await walk(left <= 6 ? new pf.goals.GoalBlock(g.out.x, g.out.y, g.out.z) : new pf.goals.GoalNearXZ(next.x, next.z, 1));
+        if (g.out.distanceTo(bot.entity.position) <= 2) break;
+        const went = await hopToward(g.out);
         if (!went.ok && !wasStopped(went)) return went;
         await sleep(1_500);
       }

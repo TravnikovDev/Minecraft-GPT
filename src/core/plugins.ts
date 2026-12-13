@@ -162,6 +162,10 @@ export const pathing = {
     }
     return false;
   },
+  /** A way to `goal` worked out by the rules of the walk going on, not walked. */
+  wayTo(goal: Goal, timeout?: number) {
+    return bot.pathfinder.getPathTo(bot.pathfinder.movements, goal, timeout);
+  },
   getPathTo(movements: Movements, goal: Goal, timeout?: number) {
     return bot.pathfinder.getPathTo(movements, goal, timeout);
   },
