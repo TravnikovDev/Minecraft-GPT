@@ -61,6 +61,8 @@ export type Endgame = {
   cameHome?: number;
   /** Eyes thrown so far: where from and which way each flew (kept between tries). */
   throws?: { x: number; z: number; dx: number; dz: number; down: boolean }[];
+  /** Lava it has seen lying open to the sky (skills/endgame/lavaPools). */
+  pools?: { x: number; y: number; z: number; sources: number }[];
   /** Ruined portals it has seen (skills/endgame/ruins). */
   ruins?: { x: number; y: number; z: number; open: boolean; done?: boolean }[];
   /**

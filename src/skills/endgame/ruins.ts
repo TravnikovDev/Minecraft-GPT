@@ -12,6 +12,7 @@ import { bot, onConnectionEnd } from "../../core/body";
 import { columnAt, rareNear, statesIn, statesOf } from "../../core/chunks";
 import { currentDimension } from "../../actions/perception";
 import { openToSky } from "../surfaceOres";
+import { notePool, openLavaIn } from "./lavaPools";
 import { endgame, noteEndgame } from "./state";
 
 type XZ = { x: number; z: number };
@@ -83,6 +84,9 @@ export function registerRuinWatch(): void {
       const [cx, cz] = key.split(",").map(Number) as [number, number];
       const at = portalIn(cx, cz, netherrack);
       if (at && (await noteRuin(at))) console.log(`Ruins: a ruined portal in the open at ${at.x}, ${at.y}, ${at.z}; kept for its obsidian.`);
+      // (and lava lying out in the open, for obsidian too)
+      const lava = openLavaIn(cx, cz);
+      if (lava.length > 0 && (await notePool(lava))) console.log(`Lava: a pool in the open at ${lava[0]!.x}, ${lava[0]!.y}, ${lava[0]!.z} (${lava.length} sources here); kept for obsidian.`);
     }
   };
   mine.on("chunkColumnLoad", came);

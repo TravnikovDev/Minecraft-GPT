@@ -13,6 +13,8 @@
 //   through them with its bucket and closes them again (./lavaWay peeksInto).
 // - Home again, and its gear back, it turns the lava to obsidian one bucket
 //   at a time, in a niche of its own off one of its tunnels.
+// - Lava it knows of out in the open (./lavaPools) comes first: nothing is
+//   dug, and it fills its buckets from the rim.
 // Cut off by anything, the next go on it starts from what it has by then:
 // nothing it leaves open can be walked or fallen into.
 
@@ -34,6 +36,8 @@ import { setClosedOff } from "../../actions/caveLighting";
 import { ensureBlock, placeWallTorch } from "../../actions/digging";
 import { pickupNearbyItems } from "../../actions/pickup";
 import { storedNear, storeItems } from "../../actions/storage";
+import { goToKnown } from "../../actions/goToKnown";
+import { daylight } from "../../core/daylight";
 import { holdPosition } from "../../managers/stuckWatch";
 import { note } from "../../planner/diary";
 import { acquire } from "../acquire";
@@ -42,6 +46,7 @@ import { backTo, floorHolding, floorName, goToRoom, mineFloors, mineRecord, onEr
 import { CLIMB, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, MEALS, myChestsHere, takeGearBack, wearIron } from "../tripGear";
 import { liveWorld } from "../world";
 import { aimAt, inReach, looksAt, nicheCells, nicheFor, peekSafe, peeksInto, wayToLava, type Blocks, type Hole, type LavaWay, type Niche, type Peek } from "./lavaWay";
+import { clearOfLava, forgetPool, poolToGoTo, sourceState, standByLava, type Pool } from "./lavaPools";
 import { count, endgame, LAVA_LOOK, noteEndgame } from "./state";
 
 type Pos = { x: number; y: number; z: number };
@@ -388,6 +393,62 @@ async function oneWay(goal: number, looks: MineFloor[]): Promise<ActionResult | 
   return onErrand(() => fetchLava(its, goal));
 }
 
+/** Fills its buckets from a pool out in the open, standing back from it. */
+async function fillFromPool(pool: Pool, goal: number): Promise<ActionResult> {
+  const travel = await goToKnown(vec(pool), false);
+  if (!travel.ok) return travel;
+  const state = sourceState();
+  const tried = new Set<string>();
+  // (no step of its walks here goes by lava, and nothing is dug)
+  setStepRule("pool", (b) => clearOfLava(nameAt, vec(b.position)));
+  try {
+    await diggingOnly(() => false, async () => {
+      while (count("lava_bucket") < goal && !isCommandCancelled()) {
+        holdPosition();
+        const found = state === undefined ? null : await findStates(vec(pool), 2, new Set([state]), () => !isCommandCancelled(), pool.y - 4, pool.y + 4);
+        const next = found?.map((f) => f.at).filter((p) => !tried.has(String(p))).sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position))[0];
+        if (!next) return;
+        tried.add(String(next));
+        const spot = standByLava(nameAt, next);
+        if (!spot || !(await step(spot.feet)).ok || !(await equipItem("bucket", "hand")).ok) continue;
+        // (looked at again from where it really stands)
+        const eyes = bot.entity.position.offset(0, EYES, 0);
+        const aim = aimAt(eyes, [next], 0.8, REACH, (to) => looksAt(eyes, to, SEES, nameAt, source), (hit) => hit.cell.equals(next));
+        if (!aim) continue;
+        const had = count("lava_bucket");
+        await useHeldItemToward(aim);
+        for (let i = 0; i < 15 && count("lava_bucket") === had; i++) await sleep(100);
+        await sleep(300);
+      }
+    });
+  } finally {
+    setStepRule("pool", null);
+  }
+  return isCommandCancelled() ? fail("aborted", "stopped") : ok();
+}
+
+/** The buckets of lava it's short of, from the pool it knows: packed as for its mine, there and home again. */
+async function fromPool(pool: Pool, wanted: number): Promise<ActionResult> {
+  if (!daylight()) return fail("not_ready", "I'll get lava from the pool I know in the morning");
+  const need = wanted - have("lava_bucket");
+  const packed = await pack(need);
+  if (!packed.ok) {
+    if (!wasStopped(packed)) await takeGearBack();
+    return packed;
+  }
+  report(`I'm off to get ${need} buckets of lava from a pool out in the open at ${pool.x}, ${pool.y}, ${pool.z}, for obsidian. My diamond gear stays in my chests.`);
+  await note(`Went for ${need} buckets of lava at the open pool, for obsidian.`);
+  const had = count("lava_bucket");
+  const went = await fillFromPool(pool, had + need);
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  // Nothing got from it (empty, or no way there): not gone to again till it's seen anew
+  if (count("lava_bucket") === had) await forgetPool(pool);
+  const { comeHome } = await import("../choreTurns");
+  const back = await comeHome();
+  if (!back.ok) return back;
+  return have("lava_bucket") > 0 ? ok() : went.ok ? fail("missing_items", "I got no lava from that pool") : went;
+}
+
 /**
  * `wanted` buckets of lava in all on it or in its chests: packed at home
  * first (what falls in lava is gone), then down to the deepest floor of its
@@ -605,7 +666,8 @@ export async function makeObsidian(wanted: number): Promise<ActionResult> {
 async function makeIt(wanted: number): Promise<ActionResult> {
   const had = have("obsidian");
   if (have("lava_bucket") < wanted) {
-    const got = await getLava(wanted);
+    const pool = poolToGoTo();
+    const got = pool ? await fromPool(pool, wanted) : await getLava(wanted);
     if (!got.ok && (wasStopped(got) || have("lava_bucket") === 0)) return got;
   }
   if (isCommandCancelled()) return fail("aborted", "stopped");

@@ -11,6 +11,7 @@ import { fail, ok, type ActionResult } from "../../core/result";
 import { bot } from "../../core/body";
 import { storedNear } from "../../actions/storage";
 import { eyesNeeded } from "./geometry";
+import { poolToGoTo } from "./lavaPools";
 import { portalWaits, somewhereToGo } from "./obsidianTrip";
 import { rodsOwned } from "./blazes";
 import { STOP_COLLECTING } from "../../core/limits";
@@ -171,7 +172,7 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     waits: () => {
       if (hasObsidianFor()) return null;
       if (somewhereToGo() && endgame().overworldPortal) return "its obsidian comes from the ruined portal I know";
-      return noLavaLately() ? "no lava I can get to safely from my mine for its obsidian" : null;
+      return !poolToGoTo() && noLavaLately() ? "no lava I can get to safely from my mine for its obsidian" : null;
     },
     achieve: async () => {
       const back = await goToDimension("overworld");
