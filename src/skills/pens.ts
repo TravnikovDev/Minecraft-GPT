@@ -14,6 +14,7 @@ import pf from "mineflayer-pathfinder";
 import type { Entity } from "prismarine-entity";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
+import { holdingOn } from "../core/arbiter";
 import { isCommandCancelled } from "../core/commandContext";
 import { diggingOnly, isProtected, protectCells, setStepRule } from "../core/movements";
 import { report } from "../core/narrator";
@@ -141,14 +142,15 @@ export async function tendPens(): Promise<void> {
   protectPens();
   const work = penWork();
   if (!work) return;
-  const got =
+  // (held to the end: ore seen on the way cut in, and the animals were left)
+  const got = await holdingOn(async () =>
     work.what === "build"
       ? await buildPen(work.kept, work.pen)
       : work.what === "lure"
         ? await lure(work.pen!, work.kept)
         : work.what === "breed"
           ? await breed(work.pen!, work.kept)
-          : await cull(work.pen!, work.kept);
+          : await cull(work.pen!, work.kept));
   if (!got.ok && !wasStopped(got)) console.log(`Pens: ${work.what} for the ${work.kept.animal}s didn't come off (${describeFailure(got)}).`);
 }
 
