@@ -721,15 +721,23 @@ export async function considerNextStep(): Promise<void> {
 // Its fighting gear, in the order it's made again once lost
 const FIGHTING_GEAR = ["shield", "iron_sword", "iron_armor", "diamond_sword", "diamond_chestplate", "diamond_armor"];
 
-/** The first of its fighting gear it had and has lost, with what it takes in hand; null with none. */
+/**
+ * The first of its fighting gear it had and has lost; with what it takes lost
+ * too (its iron pickaxe, for all of it), that first. Null with none it can make.
+ */
 function gearToRemake(): Milestone | null {
   const reached = reachedAt();
-  const done = (id: string): boolean => MILESTONES.find((m) => m.id === id)?.done() ?? false;
+  const find = (id: string): Milestone | undefined => MILESTONES.find((m) => m.id === id);
+  const next = (m: Milestone): Milestone | null => {
+    if (!reached[m.id] || isBlocked(m.id) || !milestoneHere(m) || m.waits?.()) return null;
+    const lost = (m.requires ?? []).map(find).find((r) => !r?.done());
+    if (!lost) return m;
+    return next(lost);
+  };
   for (const id of FIGHTING_GEAR) {
-    const m = MILESTONES.find((x) => x.id === id);
-    if (!m || !reached[id] || m.done() || isBlocked(id) || !milestoneHere(m)) continue;
-    if (m.waits?.()) continue;
-    if ((m.requires ?? []).every(done)) return m;
+    const m = find(id);
+    const todo = m && !m.done() ? next(m) : null;
+    if (todo) return todo;
   }
   return null;
 }
