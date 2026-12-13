@@ -332,7 +332,11 @@ function smeltsLeft(): Map<string, number> {
   if (!j) return new Map();
   const { house, order } = houseNow(j);
   const left = leftOf(j, house, order) ?? order;
-  return billFor(countPieces(left.map((k) => house.cells.get(k)!)), recipes(j.wood), everything().all).smelts;
+  // (never from the deep chests in its mine, so what's there saves no smelting:
+  // counted, it never made the stone it came short of)
+  const { all, far } = everything();
+  const near = new Map([...all].map(([name, n]): [string, number] => [name, n - (far.get(name) ?? 0)]).filter(([, n]) => n > 0));
+  return billFor(countPieces(left.map((k) => house.cells.get(k)!)), recipes(j.wood), near).smelts;
 }
 
 /**
