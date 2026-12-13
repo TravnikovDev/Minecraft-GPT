@@ -256,7 +256,9 @@ async function crossGate(pen: Place, way: "in" | "out", open = false): Promise<A
     return fail("unreachable", "I couldn't get to the gate from inside the pen");
   }
   if (!(await setGate(g.gate, true))) return fail("refused", "the pen's gate didn't open");
-  const through = (await stepTo(g.gate)) && (await stepTo(to));
+  let through = (await stepTo(g.gate)) && (await stepTo(to));
+  // (an animal standing in the gateway: a walk finds its way out round it)
+  if (!through && way === "out") through = (await walk(new pf.goals.GoalBlock(to.x, to.y, to.z))).ok;
   if (!(open && through) && !(await setGate(g.gate, false))) console.log(`Pens: couldn't close the gate at ${g.gate}.`);
   return through ? ok() : fail("unreachable", "I couldn't get through the pen's gate");
 }
