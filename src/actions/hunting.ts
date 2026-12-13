@@ -7,6 +7,7 @@
 // The planning is pure (plain data in, plain data out) so it can be tested
 // without a game; the scan reads the world.
 
+import { penned } from "../skills/penned";
 import type { Entity } from "prismarine-entity";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
@@ -84,7 +85,7 @@ export function lookForAnimals(): Prey[] {
   const found: Prey[] = [];
   const hidden: string[] = [];
   for (const e of Object.values(bot.entities)) {
-    if (e === bot.entity || !e.name || !catalog().isHuntable(e.name)) continue; // animals, by game data
+    if (e === bot.entity || !e.name || !catalog().isHuntable(e.name) || penned(e)) continue; // animals, by game data; never its pens'
     const distance = e.position.distanceTo(bot.entity.position);
     if (distance > SIGHT_RANGE) continue;
     const middle = e.position.offset(0, (e.height ?? 1) / 2, 0);
@@ -120,7 +121,7 @@ export function knownAnimals(range = KNOWN_RANGE): Prey[] {
   const me = bot.entity.position;
   const look = (x: number, y: number, z: number) => bot.blockAt(new Vec3(x, y, z));
   return Object.values(bot.entities)
-    .filter((e) => e !== bot.entity && !!e.name && catalog().isHuntable(e.name) && e.position.distanceTo(me) <= range)
+    .filter((e) => e !== bot.entity && !!e.name && catalog().isHuntable(e.name) && e.position.distanceTo(me) <= range && !penned(e))
     .filter((e) => skyAbove(e.position, look))
     .map((e) => toPrey(e, e.position.distanceTo(me)))
     .sort((a, b) => a.distance - b.distance);

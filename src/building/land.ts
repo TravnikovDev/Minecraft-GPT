@@ -5,6 +5,8 @@
 // only the edges of what's higher go, a layer at a time, well away from
 // what it has built or planted.
 
+import { inPen, PEN_RING } from "../skills/penned";
+import { getPlaces } from "../managers/persistenceManager";
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
@@ -108,6 +110,7 @@ function homeSpots(): Array<{ x: number; z: number }> {
 export function keptLand(p: P3): boolean {
   if (homeSpots().some((h) => Math.hypot(p.x - h.x, p.z - h.z) <= CLEAR_RADIUS)) return true;
   if (myFarms().some((f) => Math.max(Math.abs(p.x - f.x), Math.abs(p.z - f.z)) <= f.reserve + OFF_HOUSES)) return true;
+  if (getPlaces("pen").some((pen) => inPen(pen, p, PEN_RING + OFF_HOUSES))) return true;
   return nearMyHouses(p, OFF_HOUSES) || isProtected(p) || nearOwnPassage(p) || noDig(p) || forbiddenAt(new Vec3(p.x, p.y, p.z)) !== null;
 }
 

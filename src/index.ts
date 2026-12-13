@@ -215,6 +215,8 @@ onConnectionReady((currentBot) => {
     .catch((error: unknown) => console.error("Couldn't protect my houses:", error));
   void import("./skills/farm")
     .then((m) => m.protectFields()) // and its fields' ground
+      .then(() => import("./skills/pens"))
+      .then((m) => m.protectPens()) // and its pens
     .catch((error: unknown) => console.error("Couldn't protect my fields:", error));
   everyWhileConnected(currentBot, 5_000, considerOpportunities); // ores in sight go on the task list at their priority (skills/opportunities)
   everyWhileConnected(currentBot, 5_000, considerFood); // starving: food now; low: a restock by day (skills/foodWatch)

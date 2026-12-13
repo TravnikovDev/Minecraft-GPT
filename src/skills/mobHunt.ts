@@ -4,6 +4,7 @@
 // on to look when there are none. A mob it couldn't kill (out of reach on a
 // wall, across a ravine) is passed over for the rest of the hunt.
 
+import { penned } from "./penned";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
@@ -42,7 +43,7 @@ export async function huntMobsFor(mob: string, item: string, want: number, minut
     // (never one down in a cave, far below it or in water: after a spider
     // in a cave under it, its walk dug its way down to it at night, and
     // zombies there knocked it into lava)
-    return nextQuarry(Object.values(bot.entities).filter((e) => e.name !== mob || !downOrWet(e)).map((e) => ({ id: e.id, name: e.name, distance: e.position.distanceTo(here), entity: e })), mob, skipped);
+    return nextQuarry(Object.values(bot.entities).filter((e) => (e.name !== mob || !downOrWet(e)) && !penned(e)).map((e) => ({ id: e.id, name: e.name, distance: e.position.distanceTo(here), entity: e })), mob, skipped);
   };
   while (carried() < want && Date.now() < until && !isCommandCancelled() && stillOn()) {
     const quarry = next();

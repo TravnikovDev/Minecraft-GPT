@@ -576,7 +576,7 @@ async function findPlot(home: P3): Promise<{ middle: P3; half: number; clear: bo
  * filled, like its shelter's walls; what grows on one for a crop with a
  * `stem` isn't a bump). How many blocks it moved.
  */
-async function levelPlot(middle: P3, reserve: number, stem: Stem | null = null): Promise<number> {
+export async function levelPlot(middle: P3, reserve: number, stem: Stem | null = null): Promise<number> {
   const look = (x: number, y: number, z: number): LevelCell => {
     const c = levelCellAt(x, y, z);
     return stem && c?.name === stem.crop && y === middle.y + 1 ? { ...c, solid: false } : c;

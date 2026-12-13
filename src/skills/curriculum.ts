@@ -701,6 +701,12 @@ const IRON_QUESTS = new Set(["iron", "iron_pickaxe", "iron_tools", "shield", "ir
 
 /** A side quest: saplings, a chore that waited, a house's work, a trip for sand or ore. True when one was proposed. */
 async function sideQuestProposed(withMain: boolean): Promise<boolean> {
+  // Its animals first: they were asked for, and breed only while tended
+  const pens = await import("./pens");
+  if (basicsFine() && daylight() && pens.pensDue()) {
+    propose({ name: "tending my animal pens", bucket: Bucket.Self, maxMs: 10 * 60_000, run: pens.tendPens });
+    return true;
+  }
   const planting = basicsFine() ? plantingTask(autonomyOn) : null;
   if (planting) {
     propose(planting);

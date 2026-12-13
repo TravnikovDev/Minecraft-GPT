@@ -1,0 +1,342 @@
+// Path: src/skills/pens.ts
+// Its animal pens: one kind of animal each, fenced, with one gate. Chickens
+// first, then sheep, cows, pigs and rabbits, by which live near its home.
+// - Its walks never go into a pen or through its gate (a step rule), and
+//   nothing is put down by it: a walk that can't take a gate jumped, built a
+//   block beside it or dug under, and animals climb out on such a block.
+// - It goes through the gate by a move of its own: stands in front, opens it,
+//   walks straight through and closes it behind.
+// - It leads two animals home by holding their food, going a few blocks at a
+//   time and waiting for them; feeds two adults so they breed; and takes only
+//   the adults over PEN_ADULTS, for their meat, feathers and leather.
+
+import pf from "mineflayer-pathfinder";
+import type { Entity } from "prismarine-entity";
+import { Vec3 } from "vec3";
+import { bot } from "../core/body";
+import { isCommandCancelled } from "../core/commandContext";
+import { diggingOnly, protectCells, setStepRule } from "../core/movements";
+import { report } from "../core/narrator";
+import { overGround } from "../core/overGround";
+import { fighting, pathing } from "../core/plugins";
+import { equipItem, goTo, hitEntity, knownBlock, lookAt, setControl, useBlock, useEntity } from "../core/primitives";
+import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../core/result";
+import { bestSite, liveGround } from "../building/site";
+import { addPlace, getPlaces, type Place } from "../managers/persistenceManager";
+import { holdPosition } from "../managers/stuckWatch";
+import { gameDay } from "../planner/diary";
+import { shelter } from "./capabilities";
+import { levelPlot, myFarms } from "./farm";
+import { inPen, penned, PEN_HALF as HALF, PEN_RING as RING } from "./penned";
+
+/** The animals it keeps, in the order it gets them, and what each is led and fed with. */
+export const PEN_ANIMALS = [
+  { animal: "chicken", food: ["wheat_seeds", "melon_seeds", "pumpkin_seeds", "beetroot_seeds"] },
+  { animal: "sheep", food: ["wheat"] },
+  { animal: "cow", food: ["wheat"] },
+  { animal: "pig", food: ["carrot", "potato", "beetroot"] },
+  { animal: "rabbit", food: ["carrot"] },
+] as const;
+type Kept = (typeof PEN_ANIMALS)[number];
+
+// Adults it keeps in a pen; over that, the extras are taken
+const PEN_ADULTS = 8;
+// Pens only once it has two fields; animals this near home are led there
+const FARMS_FIRST = 2;
+const WILD_ROUND = 128;
+// Where a pen goes: this near home
+const SITE_ROUND = 40;
+// Animal entity data: a baby
+const BABY = 16;
+const FOOD_TAKEN = 16;
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const count = (name: string): number => bot.inventory.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
+
+export const myPens = (): Place[] => getPlaces("pen").filter((p) => p.dimension === "overworld");
+const kindOfPen = (p: Place): Kept | null => PEN_ANIMALS.find((a) => a.animal === p.details?.["animal"]) ?? null;
+
+/** The gate, on the side facing home, with the cells in front of it and behind. Pure. */
+export function gateOf(pen: { x: number; y: number; z: number }, home: { x: number; z: number }): { gate: Vec3; out: Vec3; in: Vec3 } {
+  const ax = home.x - pen.x;
+  const az = home.z - pen.z;
+  const way = Math.abs(ax) >= Math.abs(az) ? new Vec3(Math.sign(ax) || 1, 0, 0) : new Vec3(0, 0, Math.sign(az) || 1);
+  const gate = new Vec3(pen.x, pen.y + 1, pen.z).plus(way.scaled(RING));
+  return { gate, out: gate.plus(way), in: gate.minus(way) };
+}
+
+/** The ring's cells, the gate's among them, one over the ground. */
+function ringCells(pen: { x: number; y: number; z: number }): Vec3[] {
+  const out: Vec3[] = [];
+  for (let dx = -RING; dx <= RING; dx++) for (let dz = -RING; dz <= RING; dz++) if (Math.max(Math.abs(dx), Math.abs(dz)) === RING) out.push(new Vec3(pen.x + dx, pen.y + 1, pen.z + dz));
+  return out;
+}
+
+/** Its pens kept: no walk into one or through its gate, and no fence broken. */
+export function protectPens(): void {
+  const pens = myPens();
+  protectCells(pens.flatMap((p) => ringCells(p).flatMap((c) => [c, c.offset(0, -1, 0)])), "pen");
+  setStepRule("pens", pens.length === 0 ? null : (b) => !pens.some((p) => inPen(p, b.position, RING) && Math.abs(b.position.y - (p.y + 1)) <= 2));
+}
+
+const adult = (e: Entity): boolean => (e.metadata as unknown[] | undefined)?.[BABY] !== true;
+const animals = (animal: string): Entity[] => Object.values(bot.entities).filter((e) => e.isValid && e.name === animal);
+/** Wild adults near home, not in a pen. */
+const wild = (animal: string): Entity[] => {
+  const home = shelter();
+  return home ? animals(animal).filter((e) => adult(e) && !penned(e) && Math.hypot(e.position.x - home.x, e.position.z - home.z) <= WILD_ROUND) : [];
+};
+const inside = (pen: Place, animal: string): Entity[] => animals(animal).filter((e) => inPen(pen, e.position));
+const loaded = (pen: Place): boolean => knownBlock(new Vec3(pen.x, pen.y, pen.z)) !== null;
+const foodFor = (k: Kept): string | null => k.food.find((f) => count(f) > 0) ?? null;
+
+/** What its pens need now: the next one, more animals for one, feeding or culling; null with nothing. */
+function penWork(): { what: "build" | "lure" | "breed" | "cull"; kept: Kept; pen: Place | null } | null {
+  if (!shelter() || myFarms().length < FARMS_FIRST) return null;
+  for (const pen of myPens()) {
+    const kept = kindOfPen(pen);
+    if (!kept || !loaded(pen)) continue;
+    const grown = inside(pen, kept.animal).filter(adult);
+    if (grown.length > PEN_ADULTS) return { what: "cull", kept, pen };
+    if (grown.length < 2 && wild(kept.animal).length > 0) return { what: "lure", kept, pen };
+    if (grown.length >= 2 && grown.length < PEN_ADULTS && pen.details?.["fed"] !== gameDay()) return { what: "breed", kept, pen };
+  }
+  const next = PEN_ANIMALS.find((k) => !myPens().some((p) => p.details?.["animal"] === k.animal) && wild(k.animal).length >= 2);
+  return next ? { what: "build", kept: next, pen: null } : null;
+}
+
+export const pensDue = (): boolean => penWork() !== null;
+
+/** One go at its pens. */
+export async function tendPens(): Promise<void> {
+  protectPens();
+  const work = penWork();
+  if (!work) return;
+  const got =
+    work.what === "build"
+      ? await buildPen(work.kept)
+      : work.what === "lure"
+        ? await lure(work.pen!, work.kept)
+        : work.what === "breed"
+          ? await breed(work.pen!, work.kept)
+          : await cull(work.pen!, work.kept);
+  if (!got.ok && !wasStopped(got)) console.log(`Pens: ${work.what} for the ${work.kept.animal}s didn't come off (${describeFailure(got)}).`);
+}
+
+/** Walks outside its pens: over the ground, digging and putting nothing. */
+const walk = (goal: pf.goals.Goal): Promise<ActionResult> =>
+  overGround(() => diggingOnly(() => false, () => pathing.withRules({ allow1by1towers: false, scafoldingBlocks: [] as number[], allowSprinting: false }, () => goTo(goal))));
+
+/** Straight to the middle of a cell by its own legs (inside a pen, or through its gate). */
+async function stepTo(cell: Vec3): Promise<boolean> {
+  const to = cell.offset(0.5, 0, 0.5);
+  const off = (): number => Math.hypot(bot.entity.position.x - to.x, bot.entity.position.z - to.z);
+  pathing.stop();
+  await lookAt(to.offset(0, 1.62, 0));
+  setControl("forward", true);
+  try {
+    for (const until = Date.now() + 4_000; Date.now() < until && off() > 0.3 && !isCommandCancelled(); ) {
+      await sleep(50);
+      if (off() > 1) await lookAt(to.offset(0, 1.62, 0));
+    }
+  } finally {
+    setControl("forward", false);
+  }
+  return off() <= 0.6;
+}
+
+const isOpen = (at: Vec3): boolean => knownBlock(at)?.getProperties()["open"] === true;
+
+async function setGate(at: Vec3, open: boolean): Promise<boolean> {
+  for (let tries = 0; tries < 3 && isOpen(at) !== open; tries++) {
+    const block = knownBlock(at);
+    if (!block) return false;
+    await useBlock(block);
+    await sleep(300);
+  }
+  return isOpen(at) === open;
+}
+
+/** Through a pen's gate, in or out, closing it behind. */
+async function crossGate(pen: Place, way: "in" | "out"): Promise<ActionResult> {
+  const home = shelter();
+  if (!home) return fail("not_found", "no home");
+  const g = gateOf(pen, home);
+  const [from, to] = way === "in" ? [g.out, g.in] : [g.in, g.out];
+  if (way === "in") {
+    const there = await walk(new pf.goals.GoalBlock(from.x, from.y, from.z));
+    if (!there.ok) return there;
+  } else if (!(await stepTo(from))) return fail("unreachable", "I couldn't get to the gate from inside the pen");
+  if (!(await setGate(g.gate, true))) return fail("refused", "the pen's gate didn't open");
+  const through = (await stepTo(g.gate)) && (await stepTo(to));
+  if (!(await setGate(g.gate, false))) console.log(`Pens: couldn't close the gate at ${g.gate}.`);
+  return through ? ok() : fail("unreachable", "I couldn't get through the pen's gate");
+}
+
+/** Level ground, a fence round it with a gate toward home, torches on its corners. */
+async function buildPen(kept: Kept): Promise<ActionResult> {
+  const home = shelter();
+  if (!home) return fail("not_found", "no home");
+  const side = 2 * RING + 3;
+  const ground = liveGround(home);
+  const site = ground && bestSite(side, side, home, SITE_ROUND, ground);
+  if (!site) return fail("not_found", `no level ground for a ${kept.animal} pen near home`);
+  const middle = { x: site.x + Math.floor(side / 2), y: site.y, z: site.z + Math.floor(side / 2) };
+  const { acquire } = await import("./acquire");
+  const { liveWorld } = await import("./world");
+  const planks = bot.inventory.items().find((i) => i.name.endsWith("_planks"))?.name.replace(/_planks$/, "") ?? "oak";
+  const fences = ringCells(middle).length - 1;
+  for (const [item, n] of [[`${planks}_fence`, fences], [`${planks}_fence_gate`, 1], ["torch", 4]] as const) {
+    if (count(item) >= n) continue;
+    const made = await acquire(item, n, liveWorld);
+    if (!made.ok) return made;
+  }
+  report(`I'm building a pen for ${kept.animal}s by my fields, at ${middle.x}, ${middle.z}.`);
+  await levelPlot(new Vec3(middle.x, middle.y, middle.z), HALF);
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  const g = gateOf(middle, home);
+  const { placeBlockResult } = await import("../actions/blockPlacing");
+  for (const cell of ringCells(middle)) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    if (cell.equals(g.gate) || /_fence$/.test(knownBlock(cell)?.name ?? "")) continue;
+    // (from outside it, never fencing itself in)
+    const away = cell.minus(new Vec3(middle.x, cell.y, middle.z));
+    const stand = cell.offset(Math.sign(away.x), 0, Math.sign(away.z));
+    await walk(new pf.goals.GoalNear(stand.x, stand.y, stand.z, 1));
+    const put = await placeBlockResult(`${planks}_fence`, cell.x, cell.y, cell.z);
+    if (!put.ok) return put;
+  }
+  // The gate from in front of it, so it opens along the way through
+  const front = await walk(new pf.goals.GoalBlock(g.out.x, g.out.y, g.out.z));
+  if (!front.ok) return front;
+  await lookAt(g.in.offset(0.5, 1, 0.5));
+  if (!/_fence_gate$/.test(knownBlock(g.gate)?.name ?? "")) {
+    const put = await placeBlockResult(`${planks}_fence_gate`, g.gate.x, g.gate.y, g.gate.z);
+    if (!put.ok) return put;
+  }
+  for (const [dx, dz] of [[-RING, -RING], [-RING, RING], [RING, -RING], [RING, RING]] as const) {
+    if (count("torch") === 0) break;
+    await placeBlockResult("torch", middle.x + dx, middle.y + 2, middle.z + dz, "bottom");
+  }
+  await addPlace({ kind: "pen", name: `${kept.animal} pen`, ...middle, details: { animal: kept.animal } });
+  protectPens();
+  report(`My ${kept.animal} pen stands. Next I'll bring two ${kept.animal}s to it.`);
+  return ok();
+}
+
+/** Its food for them, out of its chests if it has none on it, and into its hand. */
+async function holdFood(kept: Kept, n: number): Promise<string | null> {
+  if (!foodFor(kept) || count(foodFor(kept)!) < n) {
+    const { storedInReach, takeItems } = await import("../actions/storage");
+    const stored = kept.food.find((f) => storedInReach(f) > 0);
+    if (stored) await takeItems([{ name: stored, count: FOOD_TAKEN }], true);
+  }
+  const food = foodFor(kept);
+  return food && (await equipItem(food, "hand")).ok ? food : null;
+}
+
+/** Its food away, so they don't follow it out. */
+async function putFoodAway(): Promise<void> {
+  const tool = bot.inventory.items().find((i) => /_(sword|pickaxe|axe|shovel)$/.test(i.name));
+  if (tool) await equipItem(tool.name, "hand");
+}
+
+/** Two wild ones led home by their food, a few blocks at a time, and into the pen. */
+async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
+  const home = shelter();
+  if (!home) return fail("not_found", "no home");
+  if (!(await holdFood(kept, 1))) return fail("missing_items", `no food to lead ${kept.animal}s with`);
+  const g = gateOf(pen, home);
+  const two = wild(kept.animal).sort((a, b) => a.position.distanceTo(g.gate) - b.position.distanceTo(g.gate)).slice(0, 2);
+  if (two.length === 0) return fail("not_found", `no ${kept.animal}s near home`);
+  report(`Leading ${two.length} ${kept.animal}s to their pen.`);
+  const followers = (): Entity[] => two.filter((e) => e.isValid);
+  const behind = (): Entity | undefined => followers().find((e) => e.position.distanceTo(bot.entity.position) > 6);
+  const until = Date.now() + 5 * 60_000;
+  for (const e of two) {
+    const to = await walk(new pf.goals.GoalNear(e.position.x, e.position.y, e.position.z, 3));
+    if (!to.ok) return to;
+    await holdFood(kept, 1);
+    // on toward the gate, waiting for it
+    while (e.isValid && !inPen(pen, e.position) && Date.now() < until && !isCommandCancelled()) {
+      holdPosition(5_000);
+      const late = behind();
+      if (late) {
+        await walk(new pf.goals.GoalNear(late.position.x, late.position.y, late.position.z, 3));
+        await sleep(1_500);
+        continue;
+      }
+      const me = bot.entity.position;
+      const left = g.out.distanceTo(me);
+      if (left <= 2) break;
+      const next = me.plus(g.out.minus(me).normalize().scaled(Math.min(5, left)));
+      const went = await walk(left <= 6 ? new pf.goals.GoalBlock(g.out.x, g.out.y, g.out.z) : new pf.goals.GoalNearXZ(next.x, next.z, 1));
+      if (!went.ok && !wasStopped(went)) return went;
+      await sleep(1_500);
+    }
+    if (Date.now() >= until) break;
+  }
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  const entered = await crossGate(pen, "in");
+  if (!entered.ok) return entered;
+  await holdFood(kept, 1);
+  // to the far side, so they follow in
+  const far = new Vec3(2 * pen.x, 0, 2 * pen.z).minus(new Vec3(g.in.x, 0, g.in.z)).offset(0, pen.y + 1, 0);
+  await stepTo(far);
+  for (const wait = Date.now() + 20_000; Date.now() < wait && followers().some((e) => !inPen(pen, e.position)) && !isCommandCancelled(); ) {
+    holdPosition(5_000);
+    await sleep(500);
+  }
+  await putFoodAway();
+  const left = await crossGate(pen, "out");
+  const got = inside(pen, kept.animal).length;
+  report(got > 0 ? `${got} ${kept.animal}${got === 1 ? " is" : "s are"} in the pen.` : `The ${kept.animal}s didn't follow me in this time.`);
+  return left.ok && got > 0 ? ok() : left.ok ? fail("missing_items", `no ${kept.animal}s followed into the pen`) : left;
+}
+
+/** Two adults fed, so they breed. */
+async function breed(pen: Place, kept: Kept): Promise<ActionResult> {
+  if (!(await holdFood(kept, 2))) return fail("missing_items", `no food for the ${kept.animal}s`);
+  const entered = await crossGate(pen, "in");
+  if (!entered.ok) return entered;
+  let fed = 0;
+  for (const e of inside(pen, kept.animal).filter(adult)) {
+    if (fed >= 2 || isCommandCancelled() || !(await holdFood(kept, 1))) break;
+    if (e.position.distanceTo(bot.entity.position) > 2.5) await stepTo(e.position.floored());
+    if (e.position.distanceTo(bot.entity.position) <= 3.5 && (await useEntity(e)).ok) {
+      fed++;
+      await sleep(500);
+    }
+  }
+  await putFoodAway();
+  const left = await crossGate(pen, "out");
+  await addPlace({ kind: "pen", name: pen.name ?? `${kept.animal} pen`, x: pen.x, y: pen.y, z: pen.z, details: { ...pen.details, fed: gameDay() } });
+  if (fed === 2) report(`Fed two ${kept.animal}s: there'll be a young one.`);
+  return left.ok ? ok() : left;
+}
+
+/** The adults over PEN_ADULTS taken, and what they drop picked up. */
+async function cull(pen: Place, kept: Kept): Promise<ActionResult> {
+  const sword = bot.inventory.items().find((i) => /_sword$/.test(i.name));
+  if (sword) await equipItem(sword.name, "hand");
+  const entered = await crossGate(pen, "in");
+  if (!entered.ok) return entered;
+  let taken = 0;
+  const extra = inside(pen, kept.animal).filter(adult).length - PEN_ADULTS;
+  for (const e of inside(pen, kept.animal).filter(adult).slice(0, Math.max(0, extra))) {
+    for (const until = Date.now() + 10_000; e.isValid && Date.now() < until && !isCommandCancelled(); ) {
+      if (e.position.distanceTo(bot.entity.position) > 2.5) await stepTo(e.position.floored());
+      await lookAt(e.position.offset(0, 0.5, 0));
+      hitEntity(e);
+      await sleep(650);
+    }
+    if (!e.isValid) taken++;
+  }
+  fighting.stop();
+  await sleep(500);
+  for (const drop of Object.values(bot.entities).filter((d) => d.name === "item" && inPen(pen, d.position))) if (!isCommandCancelled()) await stepTo(drop.position.floored());
+  const left = await crossGate(pen, "out");
+  if (taken > 0) report(`Took ${taken} ${kept.animal}${taken === 1 ? "" : "s"} over the ${PEN_ADULTS} I keep.`);
+  return left;
+}
+
