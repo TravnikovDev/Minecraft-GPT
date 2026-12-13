@@ -84,6 +84,8 @@ export const ForbiddenAreaSchema = z.object({
 export const MemorySchema = z.object({
   // The game day it last slept in a bed (phantoms come after three without)
   restedDay: z.number().optional(),
+  // The game day of its last side quest (curriculum: one every few days)
+  sideQuestDay: z.number().optional(),
   lastDeath: z
     .object({
       x: z.number(),

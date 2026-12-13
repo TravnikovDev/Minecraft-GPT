@@ -41,7 +41,8 @@ import { BUILD_PREFIX, buildingFirst, buildingTask, houseBegun, resetBuilding } 
 import { basicsFine, CHORE_PREFIX, choreTurn, lookAtChores, resetChoreLooks } from "./choreTurns";
 import { milkTask } from "./badOmen";
 import { plantingTask, resetGrove } from "./grove";
-import { attackedTonight, daylight, workingTime } from "../core/daylight";
+import { daylight, workingTime } from "../core/daylight";
+import { loadBed } from "../core/session";
 
 // A milestone that failed waits a little (10 minutes left it idle in a field)
 const BLOCKED_FOR_MS = 2 * 60_000;
@@ -161,12 +162,19 @@ const busyWith = (bucket: number): boolean => {
   const running = currentTask();
   return (running !== null && running.bucket <= bucket) || pendingTasks().some((t) => t.bucket <= bucket);
 };
-const isNight = (): boolean => {
-  // Night for it is a night a mob has attacked it (owner, 2026-11-28: it
-  // works on at night until it's attacked; then it runs to its shelter).
-  // In the overworld only (the Nether and the End have no night).
-  return attackedTonight() || restNight() || huntNight();
-};
+// Its bed this near or nearer, it may sleep between tasks; further off, the
+// night is like any other time
+const BED_NEAR = 100;
+
+/** True with its bed (or its shelter) within BED_NEAR. */
+export function bedNear(): boolean {
+  const bed = loadBed() ?? shelter();
+  return bed !== null && !!bot.entity && bot.entity.position.distanceTo(new Vec3(bed.x, bed.y, bed.z)) <= BED_NEAR;
+}
+
+// A night it's about to go to bed (or on a hunt) for, and hasn't yet: nothing
+// it's doing is cut off for it
+const isNight = (): boolean => (nightOf !== (bot.time?.day ?? 0) && (restNight() || huntNight())) || false;
 
 // It sleeps at least every this many game days: three without a bed and
 // phantoms come for it every dusk (they did, night after night, and each
@@ -194,7 +202,7 @@ function restNight(): boolean {
   if (!/overworld/.test(dimension)) return false;
   const t = bot.time?.timeOfDay ?? 0;
   if (t < BED_FROM || t > BED_TO) return false;
-  return restDue();
+  return restDue() && bedNear() && !buildingFirst();
 }
 
 /**
@@ -203,7 +211,7 @@ function restNight(): boolean {
  * had (and with no one else on, its sleep skips the night at once).
  */
 function huntNight(): boolean {
-  return !restDue() && huntDueNow();
+  return !restDue() && bedNear() && huntDueNow();
 }
 
 /** Keeps the day it last slept, while it's in bed. */
@@ -302,10 +310,6 @@ function milestoneTask(m: Milestone): TaskSpec {
 }
 
 let nightOf = -1; // the day number of the night already handled
-// The night it was sent in for being attacked: a night routine that ran
-// before the attack (at dusk, a rest night with no bed yet) doesn't count,
-// or it worked on outside after the hit, and died
-let attackSentIn = -1;
 let bedTonight = -1; // the night it came back from its mine for bed: it stays in
 
 /** The night routine: shelter, seal, sleep if there's a bed; open up in the morning. */
@@ -607,11 +611,9 @@ export async function considerNextStep(): Promise<void> {
   // The world's day (it moves on when someone sleeps; the age doesn't)
   const day = bot.time?.day ?? 0;
   const retryDue = nightRetryAt > 0 && Date.now() >= nightRetryAt;
-  // Attacked at night, in its mine too: up and into its shelter (owner)
-  const hitSince = attackedTonight() && attackSentIn !== day;
-  if (isNight() && !bot.isSleeping && (nightOf !== day || retryDue || hitSince) && !busyWith(Bucket.Upkeep)) {
+  // Only between tasks: what it's doing goes on through the night
+  if ((isNight() || retryDue) && !bot.isSleeping && !busyWith(Bucket.Self)) {
     nightOf = day;
-    if (attackedTonight()) attackSentIn = day;
     nightRetryAt = 0;
     propose(nightTask());
     return;
@@ -637,13 +639,11 @@ export async function considerNextStep(): Promise<void> {
     propose(milestoneTask(lost));
     return;
   }
-  // A house it has begun, shift after shift, before all the rest of its own:
-  // the sooner it's done, the shorter its store stands out in the open
-  if (!isNight() && buildingFirst() && buildingProposed()) return;
-  // Between tasks, by day: what's lying about picked up first (owner: it cut
-  // trees, made a field and went home leaving logs, saplings and sticks
-  // behind; "after each action it must check for items to collect")
-  if (!isNight() && Date.now() >= nextPickupAt && (await import("../actions/pickup")).dropsLyingNear(PICKUP_RADIUS) > 0) {
+  // A house it has begun is built without a break, shift after shift
+  if (buildingFirst() && buildingProposed()) return;
+  // Between tasks: what's lying about picked up first (owner: it cut trees,
+  // made a field and went home leaving logs, saplings and sticks behind)
+  if (Date.now() >= nextPickupAt && (await import("../actions/pickup")).dropsLyingNear(PICKUP_RADIUS) > 0) {
     nextPickupAt = Date.now() + PICKUP_GAP_MS; // a drop it can't reach never holds its day up
     propose(pickupTask());
     return;
@@ -651,7 +651,7 @@ export async function considerNextStep(): Promise<void> {
   // A furnace it loaded and left is done: emptied now, its task over (owner:
   // "load the furnace, go do another action, and after it is finished check
   // the furnace")
-  if (!isNight() && (await import("../actions/furnaces")).ovenToCheck()) {
+  if ((await import("../actions/furnaces")).ovenToCheck()) {
     propose(ovenTask());
     return;
   }
@@ -663,59 +663,58 @@ export async function considerNextStep(): Promise<void> {
     return;
   }
   // Bad Omen, and a cow close by
-  const milk = !isNight() && basicsFine() ? milkTask() : null;
+  const milk = basicsFine() ? milkTask() : null;
   lap("checks up to milk");
   if (milk) {
     propose(milk);
     return;
   }
-  // Its saplings, planted near its home
-  const planting = !isNight() && basicsFine() ? plantingTask(autonomyOn) : null;
-  lap("planting");
+  // The main quest (skills/milestones, in its order) comes before everything
+  // else; side quests get one turn every SIDE_EVERY game days, and fill the
+  // time when the main quest can't go on right now
+  const main = nextMilestone(MILESTONES, isBlocked);
+  // (short of iron for it, a trip for ore outside is part of it)
+  const forMain = main && IRON_QUESTS.has(main.id) && !houseBegun() && !busyWith(Bucket.Upkeep) ? newOreTrip(autonomyOn) : null;
+  if (forMain) {
+    propose(forMain);
+    return;
+  }
+  // (the first side quest only after SIDE_EVERY days of the main one)
+  if (getMemory().sideQuestDay === undefined) await updateMemory({ sideQuestDay: gameDay() });
+  const sideDue = gameDay() - (getMemory().sideQuestDay ?? gameDay()) >= SIDE_EVERY;
+  if ((!main || sideDue) && (await sideQuestProposed(main !== null))) {
+    if (main) await updateMemory({ sideQuestDay: gameDay() });
+    return;
+  }
+  lap("side quests");
+  if (main) {
+    propose(milestoneTask(main));
+    return;
+  }
+  // Nothing of the main quest to do now: the day plan's next step
+  await planStepProposed();
+  lap("plan step");
+}
+
+// A side quest at most once in this many game days while the main quest has work
+const SIDE_EVERY = 3;
+// Main quests short of iron go on a trip for ore outside first
+const IRON_QUESTS = new Set(["iron", "iron_pickaxe", "iron_tools", "shield", "iron_spares", "iron_sword", "iron_armor"]);
+
+/** A side quest: saplings, a chore that waited, a house's work, a trip for sand or ore. True when one was proposed. */
+async function sideQuestProposed(withMain: boolean): Promise<boolean> {
+  const planting = basicsFine() ? plantingTask(autonomyOn) : null;
   if (planting) {
     propose(planting);
-    return;
+    return true;
   }
-  // A chore that has waited days for its turn goes before the plan's next
-  // step, or between two plans (skills/choreTurns)
-  if (!isNight() && (await choreProposed())) return;
-  lap("chore");
-  // A house to start, or one that waits for something (building/project)
-  if (!isNight() && buildingProposed()) return;
-  lap("houses");
-  // To find ore outside, in the morning, while it has little: after all of
-  // that, with no house begun. (After its plan's steps it would never go:
-  // there's always a next one.)
-  // (and for sand and clay for its buildings, skills/sandTrip, on a morning no trip for ore is due)
-  const oreTrip = isNight() || busyWith(Bucket.Upkeep) || portalTripFirst(portalNext()) || houseBegun() ? null : (newOreTrip(autonomyOn) ?? newSandTrip(autonomyOn));
-  lap("ore trip");
-  if (oreTrip) {
-    propose(oreTrip);
-    return;
-  }
-  // Past its first day the day plan decides what's next (Phase 7); with no
-  // plan step to do (not made yet, the model unavailable, the money spent)
-  // the next milestone below is the fallback
-  const planned = await planStepProposed();
-  lap("plan step");
-  if (planned) return;
-  // At night only work underground, and only once it's home (the night
-  // routine ran: in through the shelter, doors shut): in the mine day and
-  // night are the same, it only needs torches (owner)
-  if (isNight()) {
-    const tonight = nightOf === day ? nextNightMilestone() : null;
-    if (tonight) propose(milestoneTask(tonight));
-    // Its mine work done (or blocked) and the night not over: back home to
-    // bed, not standing about in the mine or by the back door till morning
-    // (review). Not while a failed night routine waits for its retry.
-    else if (nightOf === day && nightRetryAt === 0 && !bot.isSleeping) {
-      bedTonight = day;
-      propose(nightTask());
-    }
-    return;
-  }
-  const next = nextMilestone(MILESTONES, isBlocked);
-  if (next) propose(milestoneTask(next));
+  if (await choreProposed()) return true;
+  if (buildingProposed()) return true;
+  if (busyWith(Bucket.Upkeep) || houseBegun() || portalTripFirst(portalNext())) return false;
+  const trip = newSandTrip(autonomyOn) ?? (withMain ? null : newOreTrip(autonomyOn));
+  if (!trip) return false;
+  propose(trip);
+  return true;
 }
 
 // Its fighting gear, in the order it's made again once lost
@@ -861,11 +860,9 @@ const inFurnaces = (step: { goal: string; args: Record<string, unknown> }): bool
 
 /** Proposes the chore whose turn it is. True when one was (or something else got in first). */
 async function choreProposed(): Promise<boolean> {
-  const { nextStep } = await import("../planner/plan");
-  const { thinkingItOver } = await import("../planner/planner");
   if (busyWith(Bucket.Self)) return true;
-  // (steps waiting for its furnaces don't keep a chore waiting)
-  const task = choreTurn(nextStep(undefined, inFurnaces) === null && !thinkingItOver(), autonomyOn);
+  // (a side quest's turn: the plan doesn't hold it back)
+  const task = choreTurn(true, autonomyOn);
   if (task) propose(task);
   return task !== null;
 }

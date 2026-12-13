@@ -133,7 +133,9 @@ export function insteadOf(piece: Piece, wood: string, others: string[] = [], lan
 }
 
 // What of a building may come from outside its stock (the rest is changed for what's in stock)
-const FROM_OUTSIDE = 0.1;
+const FROM_OUTSIDE = 0.08;
+// A house after its first is begun only with its chests this full, all together
+const CHESTS_FOR_NEXT = 0.5;
 
 /**
  * At least 90% of a building out of what's in stock: the kinds of block it
@@ -758,7 +760,7 @@ async function begin(): Promise<void> {
     return void (await updateMemory({ houseDesign: undefined, housePlace: undefined }));
   }
   noPlace = 0;
-  // At least 90% of it from what's in stock: what's over that from outside is changed
+  // All but FROM_OUTSIDE of it from what's in stock: what's over that from outside is changed
   const swaps = fromStock(house, wood, everything().all, recipes(wood), knownToGame, design.palette ?? undefined);
   if (Object.keys(swaps).length > 0) console.log(`Building: from stock instead of gathering: ${Object.entries(swaps).map(([a, b]) => `${a} as ${b}`).join(", ")}.`);
   await updateMemory({ houseDesign: undefined, housePlace: undefined, building: { design: design as unknown as Record<string, unknown>, ...(getMemory().houseDesign?.furnishing ? { furnishing: getMemory().houseDesign!.furnishing } : {}), ...(waiting.kind ? { kind: waiting.kind } : {}), site, wood, day: gameDay(), swaps, skipped: [], short: {} } });
@@ -1187,12 +1189,15 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
       if (!isCommandCancelled()) await begin();
     }, goOn);
   const place = getMemory().housePlace;
-  if (place && !place.gathered) return task("collecting materials for my house", () => collectFor(place), goOn);
-  if (place && !place.kit) return task("getting wood and leaves for my house", () => kitFor(place), goOn);
+  // (only for its first: a later one is built from what its chests hold, so
+  // there's nothing to collect for it before it's drawn)
+  const first = getPlaces("house").length === 0;
+  if (place && first && !place.gathered) return task("collecting materials for my house", () => collectFor(place), goOn);
+  if (place && first && !place.kit) return task("getting wood and leaves for my house", () => kitFor(place), goOn);
   if (place) return mayDesign() && getMemory().houseDays?.designed !== gameDay() ? task("looking at the place for my house", () => askForOne(place), goOn) : null;
   // (a mine entrance doesn't wait for its turn: its mine is dug out)
   const entranceWanted = mineEntranceWantedNow();
-  if ((!entranceWanted && !timeToBuild(gameDay(), getMemory().houseDays ?? {}, getPlaces("house").length, firstDay())) || !mayDesign()) return null;
+  if ((!entranceWanted && (!timeToBuild(gameDay(), getMemory().houseDays ?? {}, getPlaces("house").length, firstDay()) || (!first && chestsFull() < CHESTS_FOR_NEXT))) || !mayDesign()) return null;
   return task("looking for a place for a house", pickPlace, goOn);
 }
 
@@ -1489,6 +1494,12 @@ async function buildOn(): Promise<number> {
       // Once, with both its plans there: what's still to be found for all of it
       gathering = true;
       const wanted = countPieces(all.map((k) => house.cells.get(k)!));
+      // (its bag emptied into its chests first, but for what the house takes)
+      if (!now.gathered) {
+        const { putAwayHaul } = await import("../skills/homeChores");
+        await putAwayHaul([...wanted.keys()]);
+        if (!goOn()) break;
+      }
       wanted.set("torch", (wanted.get("torch") ?? 0) + torchesRound({ ...now.site, width: house.width, depth: house.depth, height: house.height }));
       if (!(await down(now.site, house))) break;
       chatter("First I'm gathering what my house still needs.", "building");

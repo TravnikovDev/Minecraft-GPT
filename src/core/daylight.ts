@@ -55,9 +55,13 @@ export function attackedTonight(): boolean {
   return !daylight() && attackedOn === (bot.time?.day ?? 0);
 }
 
-/** Working hours: by day, and at night until a mob has attacked it. */
+/**
+ * Working hours: always. What it's doing is never cut off by the night or a
+ * hit at night (the reflexes fight off what comes); it sleeps between tasks
+ * when its bed is near (skills/curriculum).
+ */
 export function workingTime(): boolean {
-  return !attackedTonight();
+  return true;
 }
 
 /** Hostile mobs are out in the open now (always, in the Nether and the End). */

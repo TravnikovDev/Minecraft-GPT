@@ -36,8 +36,10 @@ import { gameDay } from "../planner/diary";
 import { getMemory, getPlaces, updateMemory } from "../managers/persistenceManager";
 import { shelter } from "./capabilities";
 
-// At most one hunt in this many game days
-const EVERY_DAYS = 1;
+// At most one hunt in this many game days (rare: the main quest comes first),
+// but every second night while its eyes of ender wait for pearls
+const EVERY_DAYS = 5;
+const PEARL_EVERY_DAYS = 2;
 // How long one lasts at most: till dawn (a whole night is about 9 minutes); this is only a stop for a night that never ends
 const HUNT_MS = 12 * 60_000;
 // Its torches up on the ground this near its buildings and shelter count for its ground (a village's or a ruin's further off don't)
@@ -167,7 +169,7 @@ export function noHuntBecause(): string | null {
   // (its night routine starts at dusk, before mobs are out: the evening counts)
   const t = bot.time?.timeOfDay ?? 0;
   if (t < EVENING_FROM || t > EVENING_TO) return "not the evening";
-  const every = EVERY_DAYS;
+  const every = pearlsWanted(quarry()) ? PEARL_EVERY_DAYS : EVERY_DAYS;
   if (gameDay() - (getMemory().nightHunt?.day ?? -Infinity) < every) return `hunted ${gameDay() - (getMemory().nightHunt?.day ?? 0)} days ago`;
   // (a little hungry or hurt is fine: it eats and heals before it sets off)
   if (bot.health < LEAVE_HEALTH + 2) return `hurt (health ${Math.round(bot.health)})`;
@@ -189,6 +191,7 @@ function spiderNightBecause(): string | null {
   if (!/overworld/.test(String((bot.game as { dimension?: string }).dimension ?? "overworld"))) return "not in the overworld";
   const t = bot.time?.timeOfDay ?? 0;
   if (t < EVENING_FROM || t > EVENING_TO) return "not the evening";
+  if (gameDay() - (getMemory().nightHunt?.day ?? -Infinity) < EVERY_DAYS) return `hunted ${gameDay() - (getMemory().nightHunt?.day ?? 0)} days ago`;
   if (bot.health < LEAVE_HEALTH + 2) return `hurt (health ${Math.round(bot.health)})`;
   // (a shield it must have, armour or not: with none, two skeletons' arrows killed it)
   if (!shieldAtHand()) return "no shield";
