@@ -45,6 +45,8 @@ const FARMS_FIRST = 2;
 const WILD_ROUND = 128;
 // Animal entity data: a baby
 const BABY = 16;
+// An animal is led only from this near the pen's height
+const LEAD_CLIMB = 8;
 // An animal led that gets no nearer the gate for this long is left
 const NO_GAIN_MS = 60_000;
 const FOOD_TAKEN = 16;
@@ -317,8 +319,11 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   if (!home) return fail("not_found", "no home");
   if (!(await holdFood(kept, 1))) return fail("missing_items", `no food to lead ${kept.animal}s with`);
   const g = gateOf(pen, home);
-  const two = wild(kept.animal).sort((a, b) => a.position.distanceTo(g.gate) - b.position.distanceTo(g.gate)).slice(0, 2);
-  if (two.length === 0) return fail("not_found", `no ${kept.animal}s near home`);
+  // Those near the pen's height: one up a mountain can't be led down to it
+  const climb = (e: Entity): number => Math.abs(e.position.y - g.gate.y);
+  const cost = (e: Entity): number => e.position.distanceTo(g.gate) + 3 * climb(e);
+  const two = wild(kept.animal).filter((e) => climb(e) <= LEAD_CLIMB).sort((a, b) => cost(a) - cost(b)).slice(0, 2);
+  if (two.length === 0) return fail("not_found", `no ${kept.animal}s near the pen's height`);
   report(`Leading ${two.length} ${kept.animal}s to their pen.`);
   const following = new Set(two);
   const followers = (): Entity[] => [...following].filter((e) => e.isValid);
@@ -334,6 +339,7 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   const behind = (): Entity | undefined => followers().find((e) => e.position.distanceTo(bot.entity.position) > 6);
   const until = Date.now() + 5 * 60_000;
   const noDoors = (b: { position: { x: number; y: number; z: number } }): boolean => !/_door$/.test(bot.blockAt(new Vec3(b.position.x, b.position.y, b.position.z))?.name ?? "");
+  let told = 0;
   try {
     for (const e of two) {
       if (!following.has(e)) continue;
@@ -349,6 +355,10 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
         holdPosition(5_000);
         // (whatever else took its hand, they follow only the food)
         await holdFood(kept, 1);
+        if (Date.now() - told >= 10_000) {
+          told = Date.now();
+          console.log(`Pens: leading from ${bot.entity.position.floored()} to ${g.out}: ${followers().map((f) => `${kept.animal} at ${f.position.floored()}`).join(", ")}; holding ${bot.heldItem?.name ?? "nothing"}.`);
+        }
         const late = behind();
         if (late && stuck(late)) {
           console.log(`Pens: a ${kept.animal} at ${late.position.floored()} can't follow; leaving it.`);
