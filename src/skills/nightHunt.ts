@@ -438,17 +438,6 @@ export async function huntTonight(): Promise<void> {
     console.log(`Night hunt: not well enough tonight (health ${Math.round(bot.health)}, food ${bot.food}).`);
     return;
   }
-  // Down in its mine at dusk: up its stairs first. The hunt walks out from
-  // home over the ground, and from down there no stop up top is in reach
-  const { downInTheMine, upFromTheMine } = await import("./mine");
-  if (downInTheMine()) {
-    await upFromTheMine();
-    if (isCommandCancelled()) return;
-    if (downInTheMine()) {
-      console.log("Night hunt: not tonight (no way up out of my mine).");
-      return;
-    }
-  }
   // Its bag emptied into its chests first (what it carries to work with
   // stays): from a day in its mine it set out nearly full, and what the mobs
   // dropped had no room
@@ -467,6 +456,18 @@ export async function huntTonight(): Promise<void> {
   if (bot.inventory.slots[45]?.name !== "shield" && count("shield") === 0) {
     console.log("Night hunt: not tonight (no shield to be had).");
     return;
+  }
+  // Down in its mine at dusk, or gone down there just now for its shield's
+  // iron: up its stairs first. The hunt walks out from home over the ground,
+  // and from down there no stop up top is in reach
+  const { downInTheMine, upFromTheMine } = await import("./mine");
+  if (downInTheMine()) {
+    await upFromTheMine();
+    if (isCommandCancelled()) return;
+    if (downInTheMine()) {
+      console.log("Night hunt: not tonight (no way up out of my mine).");
+      return;
+    }
   }
   const lastHunt = getMemory().nightHunt?.day ?? gameDay() - EVERY_DAYS;
   await updateMemory({ nightHunt: { day: gameDay() } });
