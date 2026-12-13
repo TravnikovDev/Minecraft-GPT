@@ -255,6 +255,11 @@ export const fighting = {
     // after the last one it stays up, and nothing else can be used meanwhile
     if (fought && shieldInHand()) bot.deactivateItem();
   },
+  hasShield: (): boolean => shieldInHand(),
+  /** The shield down again: raised against a blast, and it didn't come. */
+  lower(): void {
+    if (shieldInHand()) bot.deactivateItem();
+  },
   /** The shield up on the way to a mob that shoots (pvp lowers it for its swings, and raises it after each). */
   guard(): void {
     // (down after a swing of its own: up again at once, or it stayed down

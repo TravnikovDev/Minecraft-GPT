@@ -173,8 +173,20 @@ export function engagementStalled(progressAt: number, now: number, stallMs = STA
   return now - progressAt > stallMs;
 }
 
+// Hissing this near, it isn't outrun for sure (a slope, a wall behind it):
+// its shield facing the blast takes all of it
+const BRACE_WITHIN = 5;
+let braced = false;
+
+function unbrace(): void {
+  if (!braced) return;
+  braced = false;
+  fighting.lower();
+}
+
 function finish(reason = "clear"): void {
   trackedId = null;
+  unbrace();
   if (!active) return;
   active = false;
   setReflexActive("creeper", false);
@@ -286,6 +298,16 @@ async function tick(): Promise<void> {
       closest = distance;
       progressAt = Date.now();
     }
+    if (isFusing(creeper) && distance < BRACE_WITHIN && !swimming && fighting.hasShield()) {
+      if (!braced) console.log(`Creeper reflex: it's hissing ${distance.toFixed(1)} blocks away: shield up.`);
+      braced = true;
+      progressAt = Date.now();
+      setOnly({});
+      await lookAt(creeper.position.offset(0, 1.2, 0));
+      fighting.guard();
+      return;
+    }
+    unbrace();
     const weapon = bestWeapon();
     const mustRun = runFromCreeper(weapon !== null && weapon !== undefined, isFusing(creeper), distance, bot.health ?? 20);
     const way = mustRun || swimming ? wayAwayFrom(creeper.position) : null;
