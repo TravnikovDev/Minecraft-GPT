@@ -18,6 +18,9 @@ const STARVING_AT = 6;
 const HURT_AT = 10; // health: eat to heal, even if not very hungry
 // A mob this near what it fights: a fight on, no meal then
 const IN_A_FIGHT = 6;
+// ...and this near, it's in the mob's reach: not even nearly dead. Eating
+// takes its shield down and its sword out of its hand for longer than it has
+const AT_ARMS_REACH = 3.5;
 // Under this much health it eats as soon as its food is too low for any of it
 // to come back (Minecraft heals only from 18 food up). Else, a bit hurt and a
 // bit hungry, it would neither eat nor heal, and what needs its health (its
@@ -142,7 +145,9 @@ export async function eatWhenHungry(): Promise<void> {
   // Not with a fight on, a mob right by it, but nearly dead (or a golden
   // apple): its food and its sword took turns in its hand, it did neither,
   // and zombies wore it down for 47 seconds (backing off, it eats as it goes)
-  if (!apple && !mustEatNow(bot.health, bot.food) && fighting.target() && fighting.target()!.position.distanceTo(bot.entity.position) <= IN_A_FIGHT) return;
+  const foe = fighting.target();
+  const off = foe ? foe.position.distanceTo(bot.entity.position) : Infinity;
+  if (!apple && (off <= AT_ARMS_REACH || (off <= IN_A_FIGHT && !mustEatNow(bot.health, bot.food)))) return;
 
   eating = true;
   const holder: Holder = { name: "eating", bucket: starving || hurt ? 1 : 4 };
