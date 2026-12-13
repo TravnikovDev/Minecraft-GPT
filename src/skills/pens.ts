@@ -55,11 +55,18 @@ const kindOfPen = (p: Place): Kept | null => PEN_ANIMALS.find((a) => a.animal ==
 /** True once its fence and gate are all up. */
 const built = (p: Place): boolean => p.details?.["built"] !== false;
 
-/** The gate, on the side facing home, with the cells in front of it and behind. Pure. */
-export function gateOf(pen: { x: number; y: number; z: number }, home: { x: number; z: number }): { gate: Vec3; out: Vec3; in: Vec3 } {
+/** The sides a gate may go on, the one facing home first. Pure. */
+function sidesToward(pen: { x: number; z: number }, home: { x: number; z: number }): Vec3[] {
   const ax = home.x - pen.x;
   const az = home.z - pen.z;
-  const way = Math.abs(ax) >= Math.abs(az) ? new Vec3(Math.sign(ax) || 1, 0, 0) : new Vec3(0, 0, Math.sign(az) || 1);
+  const across = Math.abs(ax) >= Math.abs(az) ? [new Vec3(Math.sign(ax) || 1, 0, 0), new Vec3(0, 0, Math.sign(az) || 1)] : [new Vec3(0, 0, Math.sign(az) || 1), new Vec3(Math.sign(ax) || 1, 0, 0)];
+  return [...across, ...across.map((v) => v.scaled(-1))];
+}
+
+/** The gate, on its chosen side (else the one facing home), with the cells in front of it and behind. Pure. */
+export function gateOf(pen: { x: number; y: number; z: number; details?: Record<string, unknown> }, home: { x: number; z: number }): { gate: Vec3; out: Vec3; in: Vec3 } {
+  const side = pen.details?.["side"] as [number, number] | undefined;
+  const way = side ? new Vec3(side[0], 0, side[1]) : sidesToward(pen, home)[0]!;
   const gate = new Vec3(pen.x, pen.y + 1, pen.z).plus(way.scaled(RING));
   return { gate, out: gate.plus(way), in: gate.minus(way) };
 }
@@ -198,7 +205,8 @@ async function buildPen(kept: Kept, begun: Place | null): Promise<ActionResult> 
     middle = await penSpot(home, HALF, (p) => myPens().some((pen) => inPen(pen, p, 2 * RING + 1)) || byMyHouse(new Vec3(p.x, p.y, p.z), RING + 1));
   }
   if (!middle) return fail("not_found", `no level ground for a ${kept.animal} pen near home`);
-  const record = (done: boolean): Promise<void> => addPlace({ kind: "pen", name: `${kept.animal} pen`, x: middle!.x, y: middle!.y, z: middle!.z, details: { animal: kept.animal, built: done } });
+  let side = begun?.details?.["side"] as [number, number] | undefined;
+  const record = (done: boolean): Promise<void> => addPlace({ kind: "pen", name: `${kept.animal} pen`, x: middle!.x, y: middle!.y, z: middle!.z, details: { animal: kept.animal, built: done, ...(side ? { side } : {}) } });
   await record(false);
   const { acquire } = await import("./acquire");
   const { liveWorld } = await import("./world");
@@ -212,7 +220,14 @@ async function buildPen(kept: Kept, begun: Place | null): Promise<ActionResult> 
   report(`I'm building a pen for ${kept.animal}s by my fields, at ${middle.x}, ${middle.z}.`);
   await levelPlot(new Vec3(middle.x, middle.y, middle.z), HALF);
   if (isCommandCancelled()) return fail("aborted", "stopped");
-  const g = gateOf(middle, home);
+  // The gate on a side with ground to stand on in front of it (on a slope, the
+  // one facing home hung over a drop)
+  const level = (at: Vec3): boolean => knownBlock(at.offset(0, -1, 0))?.boundingBox === "block" && knownBlock(at)?.boundingBox !== "block" && knownBlock(at.offset(0, 1, 0))?.boundingBox !== "block";
+  const way = sidesToward(middle, home).find((v) => level(gateOf({ ...middle!, details: { side: [v.x, v.z] } }, home).out));
+  if (!way) return fail("not_found", "no side of the pen has ground in front to put its gate on");
+  side = [way.x, way.z];
+  await record(false);
+  const g = gateOf({ ...middle, details: { side } }, home);
   const { placeBlockResult } = await import("../actions/blockPlacing");
   // (a post something is in the way of is left, and tried once more after the rest)
   let blocked: ActionResult | null = null;
