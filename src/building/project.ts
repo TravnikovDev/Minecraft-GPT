@@ -1238,7 +1238,12 @@ async function waitForFurnace(): Promise<boolean> {
   const cooking = (): boolean => [...smeltsLeft()].some(([output, count]) => count > 0 && beingMade(output) > 0);
   const n = smeltForHouse(has)?.count ?? 0;
   if (n === 0 && !cooking()) return false;
+  const outputs = [...smeltsLeft().keys()];
+  const made = (): number => outputs.reduce((sum, output) => sum + has(output), 0);
+  const had = made();
   const did = await (await import("../skills/workshop")).tendFurnace();
+  // What it took out for the house is progress: the house stays first
+  if (made() > had) gathering = true;
   if (isCommandCancelled()) return false;
   // All that's short of something is in its furnaces already, so no more of
   // it goes in: without fetching it from those further off, it would wait
