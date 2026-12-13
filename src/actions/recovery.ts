@@ -84,6 +84,15 @@ export function recordDeath(): void {
     under: shutUnderground(pos),
     ...(burned ? { burned: true } : {}),
   };
+  // Dead again by where it just died, going back: a try, for that death and
+  // this one, so it stops after MOST_TRIES (with a witch camped there it
+  // died five times in four minutes, unarmed)
+  const before = lastDeath;
+  if (before && before.dimension === newest.dimension && newest.at - before.at < ITEM_DESPAWN_MS && before.position.distanceTo(newest.position) <= SAME_FIGHT) {
+    newest.tries = (before.tries ?? 0) + 1;
+    before.tries = newest.tries;
+    if (older && older.position.distanceTo(newest.position) <= SAME_FIGHT) older.tries = newest.tries;
+  }
   // Always the newest death's things: an earlier death's, worth more, kept it
   // walking back there while the newest lay by the cliff it had just fallen
   // from (and what's left of the earlier one may be gone, or picked up)
@@ -146,6 +155,8 @@ export async function despawnClock(): Promise<void> {
 
 // Died this often going back for the same things: no more by itself (an order still goes)
 export const MOST_TRIES = 3;
+// A death this near the one before, within its items' five minutes: the same fight
+const SAME_FIGHT = 48;
 
 // This far under its home is deep; another death this near and this lately says it's no safe place
 const DEEP = 16;
