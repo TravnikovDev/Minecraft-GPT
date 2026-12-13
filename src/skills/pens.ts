@@ -15,7 +15,7 @@ import type { Entity } from "prismarine-entity";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
-import { diggingOnly, protectCells, setStepRule } from "../core/movements";
+import { diggingOnly, isProtected, protectCells, setStepRule } from "../core/movements";
 import { report } from "../core/narrator";
 import { overGround } from "../core/overGround";
 import { fighting, pathing } from "../core/plugins";
@@ -26,7 +26,7 @@ import { holdPosition } from "../managers/stuckWatch";
 import { gameDay } from "../planner/diary";
 import { shelter } from "./capabilities";
 import { levelPlot, myFarms, penSpot } from "./farm";
-import { ahead, herdWays, onWay } from "./herdWays";
+import { ahead, herdWays, joinUp, onWay } from "./herdWays";
 import { inPen, penned, PEN_HALF as HALF, PEN_RING as RING } from "./penned";
 
 /** The animals it keeps, in the order it gets them, and what each is led and fed with. */
@@ -50,6 +50,8 @@ const BABY = 16;
 const LAG_MS = 60_000;
 // How long the way home with them may take
 const LEAD_MS = 6 * 60_000;
+// Blocks it puts down, at most, so an animal can walk to the pen
+const MOST_STEPS = 4;
 // How far round the gate its ground for walking is mapped, and how many of
 // its steps ahead of them the bot goes
 const LEAD_RANGE = 110;
@@ -304,6 +306,25 @@ async function putFoodAway(): Promise<void> {
   if (tool) await equipItem(tool.name, "hand");
 }
 
+/** Puts down the blocks an animal needs to walk over (skills/herdWays). */
+async function laySteps(cells: Vec3[]): Promise<boolean> {
+  const item = ["dirt", "cobblestone"].find((n) => count(n) >= cells.length) ?? "cobblestone";
+  if (count(item) < cells.length) {
+    const { acquire } = await import("./acquire");
+    const { liveWorld } = await import("./world");
+    if (!(await acquire(item, cells.length, liveWorld)).ok) return false;
+  }
+  const { placeBlockResult } = await import("../actions/blockPlacing");
+  for (const cell of cells) {
+    if (isCommandCancelled()) return false;
+    await walk(new pf.goals.GoalNear(cell.x, cell.y, cell.z, 3));
+    const put = await placeBlockResult(item, cell.x, cell.y, cell.z);
+    if (!put.ok) return false;
+    console.log(`Pens: put ${item} at ${cell} so they can walk to the pen.`);
+  }
+  return true;
+}
+
 /**
  * Two wild ones led home by their food and into the pen, along ground they can
  * walk (skills/herdWays): the bot goes a few steps ahead of the hindmost.
@@ -315,8 +336,15 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   const g = gateOf(pen, home);
   const near = wild(kept.animal);
   if (near.length === 0) return fail("not_found", `no ${kept.animal}s near home`);
-  const ways = await herdWays(g.out, LEAD_RANGE, near.map((e) => e.position));
   const want = Math.max(1, 2 - inside(pen, kept.animal).length);
+  const spots = (): Vec3[] => near.map((e) => e.position);
+  let ways = await herdWays(g.out, LEAD_RANGE, spots());
+  // Too few can walk here: a step or two put down for the nearest that can't
+  for (const e of near.filter((a) => !onWay(ways, a.position)).sort((a, b) => a.position.distanceTo(g.out) - b.position.distanceTo(g.out))) {
+    if (near.filter((a) => onWay(ways, a.position)).length >= want || isCommandCancelled()) break;
+    const put = await joinUp(ways, e.position, MOST_STEPS, isProtected);
+    if (put && (await laySteps(put))) ways = await herdWays(g.out, LEAD_RANGE, spots());
+  }
   const picks = near
     .filter((e) => onWay(ways, e.position))
     .sort((a, b) => onWay(ways, a.position)!.left - onWay(ways, b.position)!.left)
