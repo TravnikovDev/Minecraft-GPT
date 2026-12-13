@@ -474,7 +474,12 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   const cells = Array.from({ length: 2 * HALF + 1 }, (_, i) => g.in.plus(way.scaled(i)));
   for (const wait = Date.now() + 45_000; Date.now() < wait && followers().some((e) => !inPen(pen, e.position)) && !isCommandCancelled(); ) {
     holdPosition(5_000);
+    if (!kept.food.some((f) => f === bot.heldItem?.name)) await holdFood(kept, 1);
     const late = followers().find((e) => !inPen(pen, e.position))!;
+    if (Date.now() - told >= 8_000) {
+      told = Date.now();
+      console.log(`Pens: waiting in the pen at ${bot.entity.position.floored()} for the ${kept.animal} at ${late.position.floored()}; gate ${isOpen(g.gate) ? "open" : "shut"}, holding ${bot.heldItem?.name ?? "nothing"}.`);
+    }
     const spot = [...cells].reverse().find((c) => late.position.distanceTo(c) <= SEES - 1) ?? cells[0]!;
     if (Math.hypot(spot.x + 0.5 - bot.entity.position.x, spot.z + 0.5 - bot.entity.position.z) > 0.6) await stepTo(spot);
     await sleep(500);
