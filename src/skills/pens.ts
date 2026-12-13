@@ -21,12 +21,11 @@ import { overGround } from "../core/overGround";
 import { fighting, pathing } from "../core/plugins";
 import { equipItem, goTo, hitEntity, knownBlock, lookAt, setControl, useBlock, useEntity } from "../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../core/result";
-import { bestSite, liveGround } from "../building/site";
 import { addPlace, getPlaces, type Place } from "../managers/persistenceManager";
 import { holdPosition } from "../managers/stuckWatch";
 import { gameDay } from "../planner/diary";
 import { shelter } from "./capabilities";
-import { levelPlot, myFarms } from "./farm";
+import { levelPlot, myFarms, penSpot } from "./farm";
 import { inPen, penned, PEN_HALF as HALF, PEN_RING as RING } from "./penned";
 
 /** The animals it keeps, in the order it gets them, and what each is led and fed with. */
@@ -44,8 +43,6 @@ const PEN_ADULTS = 8;
 // Pens only once it has two fields; animals this near home are led there
 const FARMS_FIRST = 2;
 const WILD_ROUND = 128;
-// Where a pen goes: this near home
-const SITE_ROUND = 40;
 // Animal entity data: a baby
 const BABY = 16;
 const FOOD_TAKEN = 16;
@@ -181,11 +178,9 @@ async function crossGate(pen: Place, way: "in" | "out"): Promise<ActionResult> {
 async function buildPen(kept: Kept): Promise<ActionResult> {
   const home = shelter();
   if (!home) return fail("not_found", "no home");
-  const side = 2 * RING + 3;
-  const ground = liveGround(home);
-  const site = ground && bestSite(side, side, home, SITE_ROUND, ground);
-  if (!site) return fail("not_found", `no level ground for a ${kept.animal} pen near home`);
-  const middle = { x: site.x + Math.floor(side / 2), y: site.y, z: site.z + Math.floor(side / 2) };
+  const { byMyHouse } = await import("../building/project");
+  const middle = await penSpot(home, HALF, (p) => myPens().some((pen) => inPen(pen, p, 2 * RING + 1)) || byMyHouse(new Vec3(p.x, p.y, p.z), RING + 1));
+  if (!middle) return fail("not_found", `no level ground for a ${kept.animal} pen near home`);
   const { acquire } = await import("./acquire");
   const { liveWorld } = await import("./world");
   const planks = bot.inventory.items().find((i) => i.name.endsWith("_planks"))?.name.replace(/_planks$/, "") ?? "oak";

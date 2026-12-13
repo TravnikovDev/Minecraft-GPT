@@ -494,6 +494,45 @@ export function hydratedCells(middle: P3, half: number, isWater: (x: number, y: 
   return n;
 }
 
+// A pen needs no water, only ground it can level: looked for further out
+const PEN_SEARCH = 48;
+
+/**
+ * Level ground for a pen `half` across inside (its fence a cell out), off its
+ * fields and what `taken` says: the nearest within a field's budget, else the
+ * cheapest within twice that; null with none.
+ */
+export async function penSpot(home: P3, half: number, taken: (p: P3) => boolean): Promise<P3 | null> {
+  const fields = myFarms();
+  const mineWay = shelterExitWay();
+  const kept = (p: P3): boolean => isProtected(p) || nearOwnPassage(p) || forbiddenAt(new Vec3(p.x, p.y, p.z)) !== null || onMineWay(p, mineWay);
+  const budget = LEVEL_BUDGET[half] ?? LEVEL_BUDGET[3]!;
+  let best = null as { middle: P3; cost: number } | null;
+  let checked = 0;
+  for (let r = half + 4; r <= PEN_SEARCH; r++) {
+    for (let dx = -r; dx <= r; dx++) {
+      for (let dz = -r; dz <= r; dz++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+        const x = home.x + dx;
+        const z = home.z + dz;
+        if (fields.some((f) => Math.max(Math.abs(x - f.x), Math.abs(z - f.z)) <= f.reserve + half + 3) || taken({ x, y: home.y, z })) continue;
+        // (on a slope its ground is well over or under its home's)
+        const y = groundAt(x, z, home.y - 1) ?? groundAt(x, z, home.y + 6) ?? groundAt(x, z, home.y - 8);
+        if (y === null) continue;
+        const middle = { x, y, z };
+        const cost = levelCost(middle, half + 1, levelCellAt, kept, half);
+        checked++;
+        if (cost !== null && (!best || cost < best.cost)) best = { middle, cost };
+      }
+    }
+    await breathe();
+    if (best && best.cost <= budget) return best.middle;
+  }
+  if (best && best.cost <= 2 * budget) return best.middle;
+  console.log(`Pens: no level ground near home: ${checked} spots checked, ${best ? `the cheapest needs ${best.cost} blocks moved` : "none levellable"}.`);
+  return null;
+}
+
 // How many of the best spots it works out the space round them for
 const MOST_WEIGHED = 12;
 
