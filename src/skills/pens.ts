@@ -45,6 +45,8 @@ const FARMS_FIRST = 2;
 const WILD_ROUND = 128;
 // Animal entity data: a baby
 const BABY = 16;
+// An animal led that gets no nearer the gate for this long is left
+const NO_GAIN_MS = 60_000;
 const FOOD_TAKEN = 16;
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -303,33 +305,57 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   const two = wild(kept.animal).sort((a, b) => a.position.distanceTo(g.gate) - b.position.distanceTo(g.gate)).slice(0, 2);
   if (two.length === 0) return fail("not_found", `no ${kept.animal}s near home`);
   report(`Leading ${two.length} ${kept.animal}s to their pen.`);
-  const followers = (): Entity[] => two.filter((e) => e.isValid);
+  const following = new Set(two);
+  const followers = (): Entity[] => [...following].filter((e) => e.isValid);
+  // How near the gate each has got, and when it last got nearer: one that
+  // can't follow (behind a wall, a fence) isn't waited for
+  const gain = new Map<Entity, { near: number; at: number }>();
+  const stuck = (e: Entity): boolean => {
+    const near = e.position.distanceTo(g.out);
+    const was = gain.get(e);
+    if (!was || near < was.near - 2) gain.set(e, { near, at: Date.now() });
+    return was !== undefined && near > 3 && Date.now() - gain.get(e)!.at > NO_GAIN_MS;
+  };
   const behind = (): Entity | undefined => followers().find((e) => e.position.distanceTo(bot.entity.position) > 6);
   const until = Date.now() + 5 * 60_000;
-  for (const e of two) {
-    const to = await walk(new pf.goals.GoalNear(e.position.x, e.position.y, e.position.z, 3));
-    if (!to.ok) return to;
-    await holdFood(kept, 1);
-    // on toward the gate, waiting for it
-    while (e.isValid && !inPen(pen, e.position) && Date.now() < until && !isCommandCancelled()) {
-      holdPosition(5_000);
-      const late = behind();
-      if (late) {
-        await walk(new pf.goals.GoalNear(late.position.x, late.position.y, late.position.z, 3));
+  try {
+    for (const e of two) {
+      if (!following.has(e)) continue;
+      const to = await walk(new pf.goals.GoalNear(e.position.x, e.position.y, e.position.z, 3));
+      if (!to.ok) return to;
+      // (never through a house from here on: a door shut behind it shuts them out)
+      setStepRule("leading", (b) => !/_door$/.test(bot.blockAt(new Vec3(b.position.x, b.position.y, b.position.z))?.name ?? ""));
+      // on toward the gate, waiting for it
+      while (following.has(e) && e.isValid && !inPen(pen, e.position) && Date.now() < until && !isCommandCancelled()) {
+        holdPosition(5_000);
+        // (whatever else took its hand, they follow only the food)
+        await holdFood(kept, 1);
+        const late = behind();
+        if (late && stuck(late)) {
+          console.log(`Pens: a ${kept.animal} at ${late.position.floored()} can't follow; leaving it.`);
+          following.delete(late);
+          continue;
+        }
+        if (late) {
+          await walk(new pf.goals.GoalNear(late.position.x, late.position.y, late.position.z, 3));
+          await sleep(1_500);
+          continue;
+        }
+        const me = bot.entity.position;
+        const left = g.out.distanceTo(me);
+        if (left <= 2) break;
+        const next = me.plus(g.out.minus(me).normalize().scaled(Math.min(5, left)));
+        const went = await walk(left <= 6 ? new pf.goals.GoalBlock(g.out.x, g.out.y, g.out.z) : new pf.goals.GoalNearXZ(next.x, next.z, 1));
+        if (!went.ok && !wasStopped(went)) return went;
         await sleep(1_500);
-        continue;
       }
-      const me = bot.entity.position;
-      const left = g.out.distanceTo(me);
-      if (left <= 2) break;
-      const next = me.plus(g.out.minus(me).normalize().scaled(Math.min(5, left)));
-      const went = await walk(left <= 6 ? new pf.goals.GoalBlock(g.out.x, g.out.y, g.out.z) : new pf.goals.GoalNearXZ(next.x, next.z, 1));
-      if (!went.ok && !wasStopped(went)) return went;
-      await sleep(1_500);
+      if (Date.now() >= until) break;
     }
-    if (Date.now() >= until) break;
+  } finally {
+    setStepRule("leading", null);
   }
   if (isCommandCancelled()) return fail("aborted", "stopped");
+  if (followers().length === 0) return fail("unreachable", `the ${kept.animal}s couldn't follow me`);
   const entered = await crossGate(pen, "in");
   if (!entered.ok) return entered;
   await holdFood(kept, 1);
