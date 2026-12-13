@@ -149,11 +149,11 @@ export async function tendPens(): Promise<void> {
 
 /** Walks outside its pens: over the ground, digging and putting nothing. */
 const walk = (goal: pf.goals.Goal): Promise<ActionResult> => asWalker(() => goTo(goal));
-const asWalker = <T>(fn: () => Promise<T>, maxDropDown?: number): Promise<T> =>
-  overGround(() => diggingOnly(() => false, () => pathing.withRules({ allow1by1towers: false, scafoldingBlocks: [] as number[], allowSprinting: false, ...(maxDropDown === undefined ? {} : { maxDropDown }) }, fn)));
+const asWalker = <T>(fn: () => Promise<T>, more: { maxDropDown?: number; allowParkour?: boolean } = {}): Promise<T> =>
+  overGround(() => diggingOnly(() => false, () => pathing.withRules({ allow1by1towers: false, scafoldingBlocks: [] as number[], allowSprinting: false, ...more }, fn)));
 
 // Steps of its way walked at a time while leading
-const HOP = 5;
+const HOP = 3;
 /**
  * Leading to `to`: a few steps of a real way there, at their own heights (a
  * spot on the map took it up a cliff no animal follows up), with no drop over
@@ -164,7 +164,7 @@ const hopToward = (to: Vec3): Promise<ActionResult> =>
     const found = await pathing.wayTo(new pf.goals.GoalBlock(to.x, to.y, to.z), 1_000);
     const node = found.path[Math.min(HOP, found.path.length) - 1];
     return node ? goTo(new pf.goals.GoalBlock(Math.floor(node.x), Math.floor(node.y), Math.floor(node.z))) : fail("unreachable", "there's no way on to the pen");
-  }, 2);
+  }, { maxDropDown: 2, allowParkour: false });
 
 /** Straight to the middle of a cell by its own legs (inside a pen, or through its gate). */
 async function stepTo(cell: Vec3): Promise<boolean> {
@@ -349,6 +349,10 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   let until = Date.now() + LEAD_MS;
   const noDoors = (b: { position: { x: number; y: number; z: number } }): boolean => !/_door$/.test(bot.blockAt(new Vec3(b.position.x, b.position.y, b.position.z))?.name ?? "");
   let told = 0;
+  // Up to a few seconds for them to come along
+  const caughtUp = async (): Promise<void> => {
+    for (const wait = Date.now() + 4_000; Date.now() < wait && !isCommandCancelled() && followers().some((e) => e.position.distanceTo(bot.entity.position) > 3.5); ) await sleep(500);
+  };
   try {
     // To them first (those already with it trail along), then home with all
     let first: Entity | null = null;
@@ -384,15 +388,18 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
       }
       if (late) {
         setStepRule("leading", null);
-        await walk(new pf.goals.GoalNear(late.position.x, late.position.y, late.position.z, 3));
+        // (down beside it, on its level: from a couple of blocks above it
+        // counted as there and never moved, and the way on is worked out from
+        // where the bot stands)
+        await walk(new pf.goals.GoalNear(late.position.x, late.position.y, late.position.z, 1));
         setStepRule("leading", noDoors);
-        await sleep(1_500);
+        await caughtUp();
         continue;
       }
       if (g.out.distanceTo(bot.entity.position) <= 2) break;
       const went = await hopToward(g.out);
       if (!went.ok && !wasStopped(went)) return went;
-      await sleep(1_500);
+      await caughtUp();
     }
   } finally {
     setStepRule("leading", null);
