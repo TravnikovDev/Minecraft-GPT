@@ -179,6 +179,15 @@ const toolsOver = (name: string, here: number): number => Math.min(here, Math.ma
 
 // (fewer than toolsWorthAWalk aren't worth a walk out to throw them away: they wait for more)
 
+/** What's over its limit by a whole stack or more: it goes, chests full or not. Pure. */
+export function stacksOver(name: string, all: number, like: number): number {
+  const limit = stockLimit(name);
+  return limit === null || like - limit < stackOf(name) ? 0 : Math.min(all, like - limit);
+}
+
+const anyStackOver = (chests: Stored[]): boolean =>
+  planCare(chests, stackOf, 1, { tooMany: (name, all, like) => (isCommonTool(name) ? 0 : stacksOver(name, all, like)) }).toss.length > 0;
+
 /** True when these chests hold so many cheap tools too many that they're worth a walk out. */
 function anyToolsOver(chests: Stored[]): boolean {
   const here = new Map<string, number>();
@@ -416,7 +425,7 @@ export function resetCare(): void {
  */
 export async function careForChests(now = false): Promise<void> {
   const day = bot.time?.day ?? 0;
-  const due = (chests: Stored[]): boolean => fillingUp(chests, stackOf) || anyToolsOver(chests);
+  const due = (chests: Stored[]): boolean => fillingUp(chests, stackOf) || anyToolsOver(chests) || anyStackOver(chests);
   if ((caredOn === day && !now) || !due(seen(homeChests()))) return;
   let full = false;
   let left = MOST_STACKS;
@@ -431,7 +440,7 @@ export async function careForChests(now = false): Promise<void> {
     const budget = Math.min(left, bot.inventory.emptySlotCount() - 1);
     if (budget <= 0) return console.log("Chests: no room in my bag to clean them out; later.");
     const { PAVING } = await import("./mine");
-    const tooMany: TooMany = (name, all, like) => (isCommonTool(name) ? toolsOver(name, all) : full ? tooManyOf(name, all, like, stackOf(name), PAVING) : 0);
+    const tooMany: TooMany = (name, all, like) => (isCommonTool(name) ? toolsOver(name, all) : full ? tooManyOf(name, all, like, stackOf(name), PAVING) : stacksOver(name, all, like));
     const plan = planCare(chests, stackOf, budget, { mayThrow: workingTime(), paving: PAVING, tooMany });
     const moves = full ? plan.moves : [];
     if (plan.toss.length === 0 && moves.length === 0) return;
