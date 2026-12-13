@@ -483,7 +483,9 @@ function tick(): void {
     // shield up, its hunt held up, till a zombie came; its task now goes on
     // (home, to heal)
     if (!threat && target) {
-      ignored.set(target.id, Date.now() + IGNORE_MS);
+      // (not a fast one: an enderman that teleported off comes straight back,
+      // and ignored, it wasn't fought while it hit from behind all the way)
+      if (!isFast(target)) ignored.set(target.id, Date.now() + IGNORE_MS);
       finish(`too hurt to go after the ${target.name} (health ${Math.round(bot.health)})`);
       return;
     }
