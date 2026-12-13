@@ -114,6 +114,9 @@ export function autonomyOn(): boolean {
   return getMemory().autonomy?.on ?? process.env["AUTONOMY"] !== "off";
 }
 
+// How long after joining with no owner on before it chooses what to do
+const SETTLE_MS = 8_000;
+
 /**
  * Joining the world with the owner on: hello, where it is on its way, and it
  * walks over and follows them for 30 seconds, asking if they need it; with no
@@ -125,7 +128,13 @@ export function greetOwner(): void {
     const { isOwner } = await import("../managers/chatGateway");
     const owner = Object.keys(bot.players ?? {}).find(isOwner);
     if (owner) ownerCameOn(owner);
-    else void considerNextStep();
+    else {
+      // (the land and the animals round it come in over the first seconds:
+      // chosen at once, what needs them looked like nothing to do)
+      ownLifeFrom = Date.now() + SETTLE_MS;
+      if (greetingTimer) clearTimeout(greetingTimer);
+      greetingTimer = setTimeout(() => void considerNextStep(), SETTLE_MS + 500);
+    }
   })();
 }
 
