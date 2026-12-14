@@ -489,3 +489,9 @@ Describe what the bot does in the game. Leave out dates, player names and how th
 ## New entries
 
 New lines go here, at the end of the file. From time to time they are sorted into the sections above.
+- [ ] Two worlds asked for the same kind of building get different ones: the log's request names another way its parts are put together, another roof and another feature in each, and the buildings come out so
+- [ ] A building's walls, roof and frame are of the tones its request names, and the next building in that world gets other ones
+- [ ] A design with more than 5% of its blocks to gather has the most-used of those changed for stock ("from stock instead of gathering"), and blocks made from stock (polished, cut, bricks) aren't counted
+- [ ] A design that draws iron, gold, diamond or emerald blocks is built with those changed for another of its materials
+- [ ] Before its second building the log shows it asking which kind to build next, then "next a ..." with the reason, and its place is picked for that kind; with no answer it goes by its own order
+- [ ] A first home in a new world is one of the three types its request offers, and another world is offered another three
