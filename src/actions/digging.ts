@@ -791,7 +791,14 @@ async function digColumns(direction: "north" | "south" | "east" | "west", length
         if (y === 0 && !(await floorUnder(blockPos, keepClear, direction))) return false;
       }
     }
-    const back = await cameBack(broken);
+    let back = await cameBack(broken);
+    // One block of a column the server kept (the one between its foot and its
+    // top, again and again: a pokehole with a bar across its mouth): dug once
+    // more before the tunnel ends there
+    if (back && !isCommandCancelled()) {
+      const again: Broken[] = [];
+      if (await digTunnelBlock(back.at, again, true)) back = await cameBack(again);
+    }
     if (back) {
       lastStop = "dig_failed";
       console.log(`Tunnel stopped: the ${back.name} at ${back.at} came back.`);

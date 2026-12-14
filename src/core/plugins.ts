@@ -436,6 +436,9 @@ export const tools = {
     // Plain rock with a stone pickaxe, which costs next to nothing: its iron
     // and diamond ones wore out on it, and are kept for the ore that needs them
     if (PLAIN_ROCK.test(block.name)) {
+      // (the one in its hand, if it's one: with several on it, each block took another out of its bag)
+      const plain = (i: { name: string; enchants?: unknown[] } | null): boolean => i?.name === "stone_pickaxe" && !(i.enchants ?? []).length;
+      if (plain(bot.heldItem as { name: string; enchants?: unknown[] } | null)) return Promise.resolve();
       const stone = bot.inventory.items().find((i) => i.name === "stone_pickaxe" && !(i.enchants ?? []).length);
       if (stone) return bot.equip(stone, "hand");
     }

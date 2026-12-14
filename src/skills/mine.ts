@@ -5150,20 +5150,8 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
       if (isCommandCancelled()) return fail("aborted", "stopped");
       continue;
     }
-    if (job.do === "down") {
-      const stopped = await goDown(level);
-      if (stopped && !bagNearlyFull()) return stopped;
-      continue;
-    }
-    if (level < rec.level && saidBack !== level) {
-      saidBack = level;
-      report(armsAt(rec, level)[job.arm].again
-        ? `Back on the ${floorName(level)} to finish its ${job.arm} tunnel: I can dig what stopped it.`
-        : `Nothing more to dig further down: back on the ${floorName(level)} for its ${job.arm} tunnel.`);
-    }
-    const arm = job.arm;
-    let arms = armsAt(rec, level);
-    // Down to where this tunnel ends now, then on a few blocks
+    // Every floor it works on or goes down from has its room first, dug and
+    // fitted out (going straight down, it left floor after floor without one)
     const hub = stepAt(start, dir, hubStep(level), rec.turns);
     const arrive = dirAt(dir, hubStep(level), rec.turns);
     // The floor's room first
@@ -5197,6 +5185,19 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
       }
       if (isCommandCancelled()) return fail("aborted", "stopped");
     }
+    if (job.do === "down") {
+      const stopped = await goDown(level);
+      if (stopped && !bagNearlyFull()) return stopped;
+      continue;
+    }
+    if (level < rec.level && saidBack !== level) {
+      saidBack = level;
+      report(armsAt(rec, level)[job.arm].again
+        ? `Back on the ${floorName(level)} to finish its ${job.arm} tunnel: I can dig what stopped it.`
+        : `Nothing more to dig further down: back on the ${floorName(level)} for its ${job.arm} tunnel.`);
+    }
+    const arm = job.arm;
+    let arms = armsAt(rec, level);
     // The floor's sleeves go by the way its stairs came in (owner's plan)
     const way = armDirection(arm, arrive);
     const base = sleeveBase(hub, arrive, arm);
@@ -5370,6 +5371,36 @@ export async function mendFloor(hub: Vec3): Promise<void> {
     if ((await breakBlock(c)).ok) cleared++;
   }
   if (cleared > 0) console.log(`Mine: took ${cleared} block${cleared === 1 ? "" : "s"} I'd left standing out of the ${floorName(level)}'s tunnels.`);
+  // A pokehole's column with rock left in it between open cells (a block the
+  // server kept as it was dug): finished, from its mouth
+  const halves: { mouth: Vec3; rock: Vec3[] }[] = [];
+  withShortFlights(path.shortFlights, () =>
+    eachPoke(path, (l, _arm, _k, _sd, cell, across) => {
+      if (l !== level || cell.distanceTo(here) > MEND_RANGE) return;
+      const rock: Vec3[] = [];
+      for (let q = 1; q <= POKE_LENGTH; q++) {
+        const column = Array.from({ length: POKE_HEIGHT }, (_, dy) => cell.plus(across.scaled(q)).offset(0, dy, 0));
+        const solid = column.filter((c) => {
+          const b = bot.blockAt(c);
+          // (never gravel or sand: more may lie on it, and water on that)
+          return b !== null && b.boundingBox === "block" && isNatural(b.name) && !/gravel|sand$/.test(b.name);
+        });
+        const open = column.filter((c) => /^(cave_)?air$/.test(bot.blockAt(c)?.name ?? ""));
+        // (all rock: its end; anything else in it: left as it is)
+        if (solid.length === 0) continue;
+        if (open.length === 0 || open.length + solid.length < column.length) break;
+        rock.push(...solid);
+      }
+      if (rock.length > 0) halves.push({ mouth: cell, rock });
+    })
+  );
+  let finished = 0;
+  for (const { mouth, rock } of halves) {
+    if (isCommandCancelled()) return;
+    if (!(await goToStep(mouth)).ok) continue;
+    for (const c of rock) if ((await breakBlock(c)).ok) finished++;
+  }
+  if (finished > 0) console.log(`Mine: finished ${finished} block${finished === 1 ? "" : "s"} left in the ${floorName(level, path)}'s pokeholes.`);
   // The room's and the sleeves' floor only (owner: pokeholes aren't
   // restored, nor any roof)
   for (const c of floorCells(hub, arrive, level, side, dugTo, false)) {
@@ -5388,6 +5419,11 @@ function roomCellsAt(hub: Vec3, arrive: DirectionType): Vec3[] {
   for (const [a, b] of ROOM_CELLS) for (let dy = 0; dy < ROOM_HEIGHT; dy++) out.push(hub.plus(STEP[RIGHT[arrive]].scaled(a)).plus(STEP[arrive].scaled(b)).offset(0, dy, 0));
   return out;
 }
+
+// A room with this many of its cells still rock was never dug out
+const UNDUG_CELLS = 6;
+/** True for a floor whose room was never dug out (its stairs only pass through it), where it's loaded. */
+export const roomUndug = (floor: MineFloor): boolean => roomFilled(roomCellsAt(floor.hub, arriveAt(floor))).length >= UNDUG_CELLS;
 
 /** The room's cells that rock, gravel or sand fill (never one that holds water or lava back). */
 const roomFilled = (cells: Vec3[]): Vec3[] => cells.filter((c) => fillsStep(bot.blockAt(c)) && !holdsBackLiquid(c));
