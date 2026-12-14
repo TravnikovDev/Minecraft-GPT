@@ -713,12 +713,20 @@ async function walkTo(goal: Goal, options: { timeoutMs?: number } = {}): Promise
   // The pathfinder's last word on this walk (a path, no path, a timeout)
   let lastPath = "no path computed yet";
   let nextStep: { x: number; y: number; z: number } | null = null;
-  const onPath = (r: { status: string; path: Array<{ x: number; y: number; z: number; toBreak?: unknown[]; toPlace?: unknown[] }> }): void => {
+  // Searches reported and goals set, for a walk that stands still with no way
+  // worked out: still searching, or begun again and again
+  let searches = 0;
+  let goalsSet = 0;
+  const onGoal = (): void => void goalsSet++;
+  bot.on?.("goal_updated" as never, onGoal as never);
+  const onPath = (r: { status: string; visitedNodes?: number; time?: number; path: Array<{ x: number; y: number; z: number; toBreak?: unknown[]; toPlace?: unknown[] }> }): void => {
+    searches++;
     // The next step too: where a stalled walk was trying to go first
     const next = r.path[0];
     nextStep = next ?? null;
     const how = next ? ` (next ${Math.floor(next.x)}, ${Math.floor(next.y)}, ${Math.floor(next.z)}${next.toBreak?.length ? `, breaking ${next.toBreak.length}` : ""}${next.toPlace?.length ? `, placing ${next.toPlace.length}` : ""})` : "";
     lastPath = `${r.status}, ${r.path.length} moves${how}`;
+    if (r.path.length === 0) lastPath += `; ${searches} searches, ${goalsSet} goals set, ${r.visitedNodes ?? "?"} nodes in ${Math.round(r.time ?? 0)} ms`;
   };
   bot.on?.("path_update" as never, onPath as never);
   // Times the server put it back where it was (it refused a move): a stall
@@ -784,6 +792,7 @@ async function walkTo(goal: Goal, options: { timeoutMs?: number } = {}): Promise
   } finally {
     watchdog.stop();
     bot.removeListener?.("path_update" as never, onPath as never);
+    bot.removeListener?.("goal_updated" as never, onGoal as never);
     bot.removeListener?.("forcedMove" as never, onForced as never);
     client?.removeListener?.("position", onTeleport);
     // Only a walk in progress can be blamed for being stuck (not one that ended, at a chest or a table)
