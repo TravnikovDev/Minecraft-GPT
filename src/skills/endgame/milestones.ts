@@ -164,7 +164,9 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     title: "an enchanting table",
     tier: 4,
     dimension: "any",
-    requires: ["diamond_armor"],
+    // (after its portal: it built the table out of 4 of the portal's 10
+    // obsidian and was back to gathering them)
+    requires: ["diamond_armor", "nether_portal"],
     optional: true,
     done: () => getPlaces("enchanting").length > 0,
     // (its obsidian comes from lava by its mine; once its portal stands, from
