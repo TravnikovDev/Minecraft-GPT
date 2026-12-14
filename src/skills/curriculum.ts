@@ -378,6 +378,14 @@ const indoors = <T>(work: () => Promise<T>): Promise<T> => keepNear(ROOM_CHESTS,
 // How far from where it waits in its shelter its bed there may be
 const NIGHT_BED_RANGE = 24;
 
+// Still the night, for the night routine itself: isNight is false from the
+// moment it starts (the night is marked handled), so going by it the routine
+// waited for nothing, and it walked out into the dark seconds after going in
+const stillDark = (): boolean => {
+  const t = bot.time?.timeOfDay ?? 0;
+  return t >= BED_FROM && t <= BED_TO;
+};
+
 function nightTask(): TaskSpec {
   return {
     name: NIGHT_NAME,
@@ -386,7 +394,7 @@ function nightTask(): TaskSpec {
     watchProgress: false,
     maxMs: NIGHT_MAX_MS,
     // The owner called it out at night: back in afterwards
-    resume: () => (isNight() && autonomyOn() ? nightTask() : null),
+    resume: () => (stillDark() && autonomyOn() ? nightTask() : null),
     run: async () => {
       // In the Nether (the night came while it was there; the clock there is
       // the overworld's): home through its portal first. A shelter dug there
@@ -428,7 +436,7 @@ function nightTask(): TaskSpec {
         }
         if (isCommandCancelled()) return;
         if (inMyHouse(bot.entity.position)) {
-          await stayTheNight(() => !isNight(), await keepOnMe());
+          await stayTheNight(() => !stillDark(), await keepOnMe());
           if (!isCommandCancelled()) await note("Spent the night in my house.");
           return;
         }
@@ -455,7 +463,7 @@ function nightTask(): TaskSpec {
       let inside;
       try {
         inside = await enterShelter();
-        for (let tries = 1; !inside.ok && tries < NIGHT_TRIES && isNight() && !isCommandCancelled(); tries++) {
+        for (let tries = 1; !inside.ok && tries < NIGHT_TRIES && stillDark() && !isCommandCancelled(); tries++) {
           console.log(`Night: couldn't get into my shelter (${describeFailure(inside)}); trying again.`);
           await sleep(3_000);
           inside = await enterShelter();
@@ -547,7 +555,7 @@ function nightTask(): TaskSpec {
         let lastTry = 0;
         let toldNoBed = false;
         let backIn = false;
-        while (isNight() && !isCommandCancelled()) {
+        while (stillDark() && !isCommandCancelled()) {
           if (hasBed() && !bot.isSleeping && Date.now() - lastTry > BED_RETRY_MS) {
             lastTry = Date.now();
             // (its own bed is in its house: the one down here for tonight,
