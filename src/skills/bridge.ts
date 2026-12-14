@@ -489,12 +489,15 @@ async function takeDown(p: Place): Promise<ActionResult> {
       if (isCommandCancelled()) return fail("aborted", "stopped");
       if (!own(part, knownBlock(at)?.name)) continue;
       const stand = cellOfBridge(plan, part === "deck" ? row - 1 : row, 0, 1);
+      // (for its deck on that very cell, the row behind: a step nearer and it breaks what it stands on)
       if (part === "deck" || !withinReach(at)) {
-        const stood = await goTo(new pf.goals.GoalNear(stand.x, stand.y, stand.z, 1));
+        const stood = await goTo(part === "deck" ? new pf.goals.GoalBlock(stand.x, stand.y, stand.z) : new pf.goals.GoalNear(stand.x, stand.y, stand.z, 1));
         if (wasStopped(stood)) return stood;
       }
-      const broke = await breakBlock(at, { allowWithoutHarvest: true });
+      // (the river is beside every block of it: that's no reason to leave one)
+      const broke = await breakBlock(at, { allowWithoutHarvest: true, intoLiquid: true });
       if (!broke.ok && wasStopped(broke)) return broke;
+      if (!broke.ok) console.log(`Bridge: the ${knownBlock(at)?.name ?? "block"} at ${at} of my old one stays for now (${broke.detail ?? broke.reason}).`);
     }
     return ok();
   });
@@ -507,7 +510,7 @@ async function takeDown(p: Place): Promise<ActionResult> {
     console.log(`Bridge: try ${tries} took down ${before - left} of ${before} blocks of the old one at (${p.x}, ${p.y}, ${p.z}).`);
     // (left as it is after a few tries: kept for good then)
     await keep(p, plan, look, tornOf(p), tries >= MOST_TRIES, tries);
-    return fail("refused", `${left} blocks of my old bridge are still there`);
+    return fail("held_back", `${left} blocks of my old bridge are still there`);
   }
   await forgetPlaces((q) => q.kind === "bridge" && q.x === p.x && q.y === p.y && q.z === p.z);
   await remember({ looked: undefined });
