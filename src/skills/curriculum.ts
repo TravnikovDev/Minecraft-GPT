@@ -37,6 +37,7 @@ import { HEALING, healingDue, healTask } from "./heal";
 import { keepNear } from "../actions/goToKnown";
 import { buildShelter, enterShelter, leaveShelter, shelterIntact } from "../actions/building";
 import { clearDemotions } from "./acquire";
+import { libraryWanted } from "../building/library";
 import { BUILD_PREFIX, buildingFirst, buildingTask, houseBegun, resetBuilding } from "../building/project";
 import { basicsFine, CHORE_PREFIX, choreTurn, lookAtChores, resetChoreLooks } from "./choreTurns";
 import { milkTask } from "./badOmen";
@@ -654,8 +655,9 @@ export async function considerNextStep(): Promise<void> {
     propose(milestoneTask(lost));
     return;
   }
-  // A house it has begun is built without a break, shift after shift
-  if (buildingFirst() && buildingProposed()) return;
+  // A house it has begun is built without a break, shift after shift; its
+  // library's place and design don't wait for a side quest's turn either
+  if ((buildingFirst() || (libraryWanted() && !busyWith(Bucket.Self))) && buildingProposed()) return;
   // Between tasks: what's lying about picked up first (owner: it cut trees,
   // made a field and went home leaving logs, saplings and sticks behind)
   if (Date.now() >= nextPickupAt && (await import("../actions/pickup")).dropsLyingNear(PICKUP_RADIUS) > 0) {
@@ -747,8 +749,10 @@ async function sideQuestProposed(withMain: boolean): Promise<boolean> {
     propose(planting);
     return true;
   }
-  if (await choreProposed()) return true;
+  // (a house before the chores: with one nearly always due, no house ever got
+  // the turn; after its turn the next is a chore's: buildingProposed)
   if (buildingProposed()) return true;
+  if (await choreProposed()) return true;
   if (busyWith(Bucket.Upkeep) || houseBegun() || portalTripFirst(portalNext())) return false;
   const trip = newSandTrip(autonomyOn) ?? (withMain ? null : newOreTrip(autonomyOn));
   if (!trip) return false;
