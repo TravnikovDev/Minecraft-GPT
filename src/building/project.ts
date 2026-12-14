@@ -639,18 +639,27 @@ const LEAVES_FIRST = 64;
 // Shifts it spends on that before it asks with what it has
 const KIT_SHIFTS = 4;
 
-/** Stocks up on wood (its usual wood-cutting, till its chests have LOGS_FIRST logs) and on leaves cut with shears, then marks its place ready to ask for. */
+/** Stocks up on wood (till it has LOGS_FIRST logs, in its chests and on it) and on leaves cut with shears, then marks its place ready to ask for. */
 async function kitFor(place: HousePlace): Promise<void> {
   const { woodStored } = await import("../skills/woodStock");
   const shifts = place.kitTries ?? 0;
-  if (woodStored().logs < LOGS_FIRST && shifts < KIT_SHIFTS) {
-    if (shifts === 0) report(`Before I have my house designed I'm cutting wood: ${LOGS_FIRST} logs in my chests first.`);
-    const { stockWood } = await import("../skills/choreTurns");
-    const cut = await stockWood();
+  // What it carries counts (cut off and gone on with, it cut it all again), and it cuts
+  // only what this is short of, never its whole stock of wood (290 logs for a house of 125)
+  const onMe = (): number => bot.inventory.items().filter((i) => catalog().isLog(i.name)).reduce((n, i) => n + i.count, 0);
+  const have = (): number => woodStored().logs + onMe();
+  if (have() < LOGS_FIRST && shifts < KIT_SHIFTS) {
+    if (shifts === 0) report(`Before I have my house designed I'm cutting wood: ${LOGS_FIRST} logs first (I have ${have()}).`);
+    const { gatherWood } = await import("../actions/gatherWood");
+    await gatherWood(LOGS_FIRST - have());
     if (isCommandCancelled()) return;
-    console.log(`Building: wood first: ${woodStored().logs} of ${LOGS_FIRST} logs in my chests${cut.ok ? "" : ` (${describeFailure(cut)})`}.`);
-    if (woodStored().logs < LOGS_FIRST) return void (await updateMemory({ housePlace: { ...place, kitTries: shifts + 1 } }));
   }
+  if (onMe() > 0) {
+    const { putAwayHaul } = await import("../skills/homeChores");
+    await putAwayHaul([]);
+    if (isCommandCancelled()) return;
+  }
+  console.log(`Building: wood first: ${woodStored().logs} of ${LOGS_FIRST} logs in my chests, ${onMe()} on me.`);
+  if (have() < LOGS_FIRST && shifts < KIT_SHIFTS) return void (await updateMemory({ housePlace: { ...place, kitTries: shifts + 1 } }));
   const short = LEAVES_FIRST - leavesOwned();
   if (short > 0 && workingTime()) {
     await (await import("../skills/mine")).upFromTheMine();
