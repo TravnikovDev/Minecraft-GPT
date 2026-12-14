@@ -504,3 +504,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] A first field by a river is made on the bank at the water's level, never on the river bed; a field lying under water with nothing growing is given up and another made
 - [ ] Its bridges lie on its ways out from home: one north, east, south or west of it where a river is met that way, running that way, 5 blocks long at least; none over a 2-block strip of water
 - [ ] A bridge from before that runs across its way out (or is shorter than 5) is taken down, lights and railings first, then its deck from the far end; then the new one that way is built
+- [ ] With its home lit (a torch every 9 blocks), its first house still goes right by its shelter, its plot within 8 blocks of the top of its stairs; the torches on the plot are taken up and the ground round the finished house is lit again

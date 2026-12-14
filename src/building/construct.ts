@@ -6,6 +6,7 @@
 // of it is done from on top or outside, as its fields are: its walks there
 // dig nothing but that scaffolding, and it never works from under the floor.
 
+import { onLightGrid } from "../skills/lighting";
 import { Vec3 } from "vec3";
 import type { Block } from "prismarine-block";
 import pf from "mineflayer-pathfinder";
@@ -601,6 +602,8 @@ export function groundLeft(site: Site, house: House, mending = false): { empty: 
       if (REGROWS.test(b.name)) return false;
       // (and what's left of the trees felled on its plot: the branches of a
       // big oak stayed up in the air where its walls go)
+      // (and its own light where its house goes: put up again round it once it stands)
+      if (b.name === "torch" && onLightGrid(worldOf(site, p))) return true;
       return PLANT.test(b.name) || GROWTH.test(b.name) || isNatural(b.name) || /_log$/.test(b.name);
     }
   );

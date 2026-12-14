@@ -5,6 +5,7 @@
 // built), water or a cave's roof. Trees on it are felled first (space.ts
 // fellTreesOn): in a forest every plot has some, and none was ever found.
 
+import { onLightGrid } from "../skills/lighting";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { forbiddenAt } from "../core/forbidden";
@@ -120,6 +121,10 @@ export function liveGround(home: P3, alsoGround?: RegExp): GroundAt {
       const b = knownBlock(new Vec3(x, y, z));
       if (!b || /^(water|lava)$/.test(b.name) || b.getProperties()["waterlogged"] === true) return null;
       if (b.boundingBox !== "block") {
+        // (its own lights round its home are no one's building: with one every
+        // 9 blocks, no plot for a house ever fitted near its shelter; they're
+        // taken up where its house goes)
+        if (b.name === "torch" && onLightGrid({ x, z })) continue;
         // (a torch, a sign: someone put it there)
         if (/torch|_sign$|rail|redstone/.test(b.name)) return null;
         continue;

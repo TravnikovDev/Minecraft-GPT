@@ -57,6 +57,18 @@ export function torchGrid(center: P2, radius = LIGHT_RADIUS, spacing = LIGHT_SPA
   return points;
 }
 
+/**
+ * True for a spot of its own lighting grid round its home, of any grade: a
+ * torch standing there is its own light, not something someone built.
+ */
+export function onLightGrid(p: P2): boolean {
+  const home = shelterLayout();
+  if (!home) return false;
+  const dx = Math.floor(p.x) - home.start.x;
+  const dz = Math.floor(p.z) - home.start.z;
+  return LIGHT_GRADES.some((g) => Math.max(Math.abs(dx), Math.abs(dz)) <= g.radius && dx % g.spacing === 0 && dz % g.spacing === 0);
+}
+
 /** True when a torch is within `within` blocks (horizontally, and 4 up or down) of `p`. Pure. */
 export function torchNear(p: P3, torches: P3[], within = TORCH_NEAR): boolean {
   return torches.some((t) => Math.abs(t.y - p.y) <= 4 && Math.hypot(t.x - p.x, t.z - p.z) <= within);
