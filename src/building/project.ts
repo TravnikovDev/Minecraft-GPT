@@ -25,7 +25,7 @@ import { carried, goTo, knownBlock, setUnhem } from "../core/primitives";
 import { describeFailure, wasStopped } from "../core/result";
 import { loadChests } from "../core/session";
 import { forbiddenAt, guessedKeepOutIn } from "../core/forbidden";
-import { addPlace, getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
+import { addPlace, currentWorldId, getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { pickupNearbyItems } from "../actions/pickup";
 import { lookIntoAt, noteChest, ownChest, sameChest, slotsOf, slotsUsed, storedNear } from "../actions/storage";
@@ -33,7 +33,8 @@ import { gameDay, note, renderDay, rawDays, summaries } from "../planner/diary";
 import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
-import { askForFurnishing, askForHouse, mayDesign, stationsText, type Brief, type FurnishingBrief } from "./architect";
+import { askForFurnishing, askForHouse, askWhichKind, mayDesign, stationsText, type Brief, type FurnishingBrief } from "./architect";
+import { isPrecious } from "./tones";
 import { mineEntranceWantedNow } from "./mineEntrance";
 import { hasBeds, inOne, kindById, kindOfOld, KINDS_OFFERED, nextKind, nextKinds, plotFor, whyNow, withoutBeds, type Kind, type Needs } from "./kinds";
 import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, stripLeft, takeOut, toLevel, toMend, unhemmed, worldOf, type Site } from "./construct";
@@ -132,15 +133,18 @@ export function insteadOf(piece: Piece, wood: string, others: string[] = [], lan
   return swap === piece.block ? null : swap;
 }
 
-// What of a building may come from outside its stock (the rest is changed for what's in stock)
-const FROM_OUTSIDE = 0.08;
+// What of a building may come from outside its stock (the rest is changed for what's in stock): every
+// such block is a trip, so it's for the local touch only. What its stock makes isn't from outside
+const FROM_OUTSIDE = 0.05;
 // A house after its first is begun only with its chests this full, all together
 const CHESTS_FOR_NEXT = 0.5;
 
 /**
- * At least 90% of a building out of what's in stock: the kinds of block it
+ * All but FROM_OUTSIDE of a building out of what's in stock: the kinds of block it
  * would have to gather, the most-used first, changed for what the rest of it
- * is made of (insteadOf) while they're over 10% of its blocks. What it
+ * is made of (insteadOf) while they're over that share of its blocks. Blocks
+ * that cost too much to build with (tones' isPrecious: iron, gold, diamond,
+ * emerald) are always changed, in stock or not. What it
  * changes, by block. Of the building only, never its furniture. Pure over
  * what it's given.
  */
@@ -155,10 +159,15 @@ export function fromStock(house: House, wood: string, stock: Map<string, number>
   const total = [...counts.values()].reduce((a, b) => a + b, 0);
   // (`n` of it: as many as what it would stand in for, when it isn't in the building itself)
   const outside = (block: string, n = counts.get(block) ?? 0): boolean => billFor(new Map([[billItem(block), n]]), recipeOf, stock).raw.size > 0;
-  const out = [...counts.keys()].filter((b) => outside(b)).sort((a, b) => counts.get(b)! - counts.get(a)!);
-  const inStock = [...counts.keys()].filter((b) => !out.includes(b)).sort((a, b) => counts.get(b)! - counts.get(a)!);
+  const dear = [...counts.keys()].filter(isPrecious);
+  const out = [...counts.keys()].filter((b) => !dear.includes(b) && outside(b)).sort((a, b) => counts.get(b)! - counts.get(a)!);
+  const inStock = [...counts.keys()].filter((b) => !dear.includes(b) && !out.includes(b)).sort((a, b) => counts.get(b)! - counts.get(a)!);
   let over = out.reduce((n, b) => n + counts.get(b)!, 0);
   const swaps: Record<string, string> = {};
+  for (const block of dear) {
+    const instead = insteadOf(pieces.get(block)!, wood, inStock, null, exists);
+    if (instead && instead !== block) swaps[block] = instead;
+  }
   for (const block of out) {
     if (over <= total * FROM_OUTSIDE) break;
     // (its roof never becomes its walls' material, nor its frame's while there's anything else: that's what made it a roof)
@@ -443,6 +452,53 @@ function blocksBuilt(): Set<string> {
   return out;
 }
 
+// Its other places a new building could stand by or crowd, in words
+const LAID_OUT: Partial<Record<Place["kind"], string>> = { basement: "its shelter, with the way down to its mine and its workshop", farm: "a field", bridge: "a bridge", pier: "a pier", storage: "a store", enchanting: "its enchanting nook", square: "its square, where its roads meet", pen: "an animal pen" };
+
+/**
+ * Where everything of its settlement stands in this dimension, a line each:
+ * its buildings with their kind and size, then its shelter, fields, bridges
+ * and the rest. For whoever chooses what's built next. `built`: its
+ * buildings' kinds, in order.
+ */
+function layoutNow(built: string[]): string[] {
+  const here = (p: Place): boolean => p.dimension === currentDimension();
+  const at = (p: Place): string => `x ${Math.round(p.x)}, y ${Math.round(p.y)}, z ${Math.round(p.z)}`;
+  const n = (p: Place, k: string): number => Number(p.details?.[k] ?? 0);
+  const houses = getPlaces("house").flatMap((p, i) => (here(p) ? [`${p.name ?? "a house"} (${kindById(built[i])?.name ?? "house"}): at ${at(p)}, ${n(p, "width")} wide (east), ${n(p, "depth")} deep (south), ${n(p, "height")} high`] : []));
+  const rest = getPlaces().flatMap((p) => (here(p) && LAID_OUT[p.kind] ? [`${LAID_OUT[p.kind]}: at ${at(p)}`] : []));
+  return [...houses, ...rest];
+}
+
+/**
+ * Sends off for the kind of its next building (its `n`th before this one),
+ * told how things stand with it and all it could build now; the answer is
+ * kept with that number, so each building is asked for once. With no answer
+ * its own first choice is kept as "none", and its own order goes.
+ */
+function askForKind(n: number, biomes: string, ranked: Kind[]): void {
+  const needs = needsNow();
+  const built = kindsBuilt();
+  const today = rawDays().find((d) => d.day === gameDay());
+  const history = [...summaries().slice(-5).map((s) => `Day ${s.day}: ${s.text}`), ...(today ? [`Today: ${renderDay(today)}`] : [])];
+  const before = getPlaces("house").map((p, i) => `${p.name ?? "a house"} (${kindById(built[i])?.name ?? "house"}): ${String(p.details?.["description"] ?? "")}`);
+  console.log(`Building: asking which kind to build next, of ${ranked.map((k) => k.id).join(", ")}.`);
+  asking = true;
+  // (near where each would go: so it sees what a new one would stand beside)
+  void Promise.all(ranked.map(async (kind) => ({ kind, why: whyNow(kind, built, biomes, needs), at: (await centreFor(kind)) ?? undefined })))
+    .then((options) => askWhichKind({ biomes, before, ...needs, stock: everything().all, history, layout: layoutNow(built), options }))
+    .then(async (answer) => {
+      console.log(answer ? `Building: next a ${answer.kind.name}: ${answer.why}` : `Building: no answer on which kind to build next; my own first choice, a ${ranked[0]?.name ?? "house"}.`);
+      await updateMemory({ houseKind: { built: n, kind: answer?.kind.id ?? "none", ...(answer ? { why: answer.why } : {}) } });
+    })
+    // (a request that failed isn't sent again for this building: its own order goes)
+    .catch(async (error: Error) => {
+      console.error(`Building: asking which kind to build failed: ${error.message}`);
+      await updateMemory({ houseKind: { built: n, kind: "none" } }).catch(() => undefined);
+    })
+    .finally(() => (asking = false));
+}
+
 // The place it has picked for its next house, kept until that's begun
 type HousePlace = NonNullable<ReturnType<typeof getMemory>["housePlace"]>;
 const middleOf = (p: HousePlace): Site => ({ x: p.site.x + Math.floor(p.side / 2), y: p.site.y, z: p.site.z + Math.floor(p.side / 2) });
@@ -470,13 +526,24 @@ async function pickPlace(): Promise<void> {
     report(`My mine is dug out: next I'm building a mine entrance house at ${site.x}, ${site.y}, ${site.z}, and my new mine goes down from inside it.`);
     return;
   }
-  await updateMemory({ houseDays: { ...getMemory().houseDays, asked: gameDay() } });
   // What it builds next, its size by its kind, and near what it serves
   const home0 = await homeCentre();
-  // (its own first choice, which says where it goes; with a bigger building the architect chooses between that and what else would suit)
-  const ranked = nextKinds(kindsBuilt(), home0 ? biomesRound(home0) : "", needsNow());
-  const kind = ranked[0]!;
-  const offered = inOne(kind) ? [kind] : ranked.filter((k) => !inOne(k)).slice(0, KINDS_OFFERED);
+  const built = kindsBuilt();
+  const biomes = home0 ? biomesRound(home0) : "";
+  const ranked = nextKinds(built, biomes, needsNow());
+  // Which kind, after its first: asked for once for each building, with how things stand with it and all
+  // it could build; the answer comes while it lives on, and its place is picked once it's there
+  const chosen = getMemory().houseKind?.built === built.length ? getMemory().houseKind : undefined;
+  if (built.length > 0 && !chosen) {
+    if (!asking) askForKind(built.length, biomes, ranked);
+    return;
+  }
+  await updateMemory({ houseDays: { ...getMemory().houseDays, asked: gameDay() } });
+  // (with no answer, its own first choice, which says where it goes; with a bigger building the architect
+  // then chooses between that and what else would suit)
+  const named = ranked.find((k) => k.id === chosen?.kind);
+  const kind = named ?? ranked[0]!;
+  const offered = named || inOne(kind) ? [kind] : ranked.filter((k) => !inOne(k)).slice(0, KINDS_OFFERED);
   const centre = (await centreFor(kind)) ?? home0;
   const ground = centre && liveGround(centre);
   // (on the biggest plot its kind takes that there's room for: the architect chooses what goes on it)
@@ -613,7 +680,9 @@ async function askForOne(place: HousePlace): Promise<void> {
   const { wood } = about;
   const kind = kindById(place.kind) ?? nextKind(kindsBuilt(), about.brief.biomes, needsNow());
   const options = (place.options ?? []).map(kindById).filter((k): k is Kind => k !== undefined).map((k) => ({ kind: k, why: whyNow(k, kindsBuilt(), about.brief.biomes, needsNow()) }));
-  const brief: Brief = { ...about.brief, size: { side: place.side, height: place.height }, before, kind, ...(options.length > 1 ? { options } : {}) };
+  // (its own shape and colours are drawn by its world and its number: building/concept)
+  const draw = { seed: currentWorldId() ?? "world", turn: before.length };
+  const brief: Brief = { ...about.brief, size: { side: place.side, height: place.height }, before, kind, draw, ...(options.length > 1 ? { options } : {}) };
   console.log(`Building: a house up to ${place.side} by ${place.side} and ${place.height} high. ${brief.biomes} Finds ${JSON.stringify([...brief.supplies.finds])}.`);
   report("I'm having a house designed for its place, out of what I've got and what there is round there.");
   asking = true;

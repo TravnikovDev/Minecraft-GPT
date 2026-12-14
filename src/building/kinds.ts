@@ -4,7 +4,9 @@
 // its most valuable things. The bot picks the kind (what it lacks most,
 // never the same twice in a row, what suits the place); the architect only
 // draws how it looks. Each kind says how big it is, how many floors it has,
-// what rooms it needs and what it's for. Pure.
+// what rooms it needs, what it's for and what shows that from outside; how
+// one building of a kind is put together is drawn apart for each
+// (building/concept), so no two worlds get the same one. Pure.
 
 /** A range: the least and the most. */
 export type Range = [min: number, max: number];
@@ -24,8 +26,12 @@ export type Kind = {
   rooms: string[];
   /** What it's for, in a sentence for the architect. */
   job: string;
-  /** What such a building looks like: its shape and what shows its job, never what it's made of (that comes from its stock, by tone). Told to the architect first. */
+  /** What shows its job from outside, never how its parts are put together or what it's made of (those are drawn for each building: building/concept, building/tones). Told to the architect first. */
   look: string;
+  /** Its own ways of being put together, where the general ones don't suit it (a tower, a castle); one is drawn for each building. */
+  massings?: string[];
+  /** Its own roofs, drawn the same way; empty where its look fixes its roof. */
+  roofs?: string[];
   /** What goes in it: its furniture and what shows its job, told to whoever furnishes it. */
   inside: string;
   /** The biomes it suits best (by their names). */
@@ -131,7 +137,7 @@ export const KINDS: Kind[] = [
     id: "farmhouse", name: "farmhouse", group: "home", side: [9, 11], floors: [2, 2], height: [9, 12], near: "fields", suits: /plains|meadow|sunflower|forest/,
     rooms: ["kitchen", "main room", "pantry", "bedrooms upstairs"],
     job: "A home by its fields, of two floors.",
-    look: "A two-storey farmhouse: an upper floor that juts out a little over the ground floor, a big gable roof with a dormer or two, a chimney, and a porch facing its fields.",
+    look: "A farmhouse: a home that faces its fields, with a porch or a sheltered door on that side, a chimney over its kitchen, and room under its roof for the harvest.",
     inside: "A big kitchen table with seats, furnaces and a smoker by the hearth, a pantry of barrels, hay bales by the back door, beds upstairs (a double bed in the main bedroom), rugs and paintings.",
   },
   {
@@ -139,6 +145,7 @@ export const KINDS: Kind[] = [
     rooms: ["main room or a small courtyard", "kitchen", "bedroom", "storeroom"],
     job: "A home with thick walls and a flat roof to stand on.",
     look: "An adobe house: thick earthen walls (terracotta, sandstone or mud bricks), a flat roof with a low wall round it to stand on, wooden beams sticking out under the roof's edge, small deep windows, and a shaded porch or courtyard.",
+    roofs: [],
     inside: "A courtyard with a cauldron of water and potted cacti, a kitchen with a smoker, barrels and chests in its storeroom, a bed, and rugs of warm colours.",
   },
   // --- Work buildings ---
@@ -154,49 +161,56 @@ export const KINDS: Kind[] = [
     id: "smelting_house", name: "smelting house", group: "work", side: [8, 11], floors: [1, 2], height: [6, 10], near: "shelter",
     rooms: ["furnace room with a row of 4 to 6 furnaces", "store for fuel and ore", "a room above"],
     job: "Where it smelts: a row of furnaces with chests for fuel, ore and what comes out.",
-    look: "A smelting house: a hall with a wide chimney over its furnaces, a big open doorway to carry ore in, a lean-to fuel shed on one side, few windows, and a heavy roof.",
+    look: "A smelting house: a wide chimney over its furnaces, a big open doorway to carry ore in, a fuel store on one side, and few windows.",
     inside: "A row of 4 to 6 furnaces and blast furnaces with chests beside them for fuel, ore and ingots, barrels of coal, and a crafting table.",
   },
   {
     id: "smithy", name: "smithy", group: "work", side: [7, 10], floors: [1, 1], height: [6, 9], near: "shelter",
     rooms: ["the forge: a blast furnace, an anvil, a smithing table and a grindstone", "a store for ingots and gear at the back"],
     job: "Where it mends and upgrades its tools, weapons and armour: anvil, smithing table, grindstone, blast furnace.",
-    look: "A smithy: an open-fronted forge under a heavy roof on stout pillars, a big chimney over its blast furnace, an anvil and a water trough (a cauldron) by the forge, and a walled store at the back.",
+    look: "A smithy: a forge open to the front on stout pillars, a big chimney over its blast furnace, an anvil and a water trough (a cauldron) by the forge, and a walled store behind it.",
     inside: "An anvil, a smithing table, a blast furnace, a cauldron of water by the forge, armour stands, and chests for ingots and tools.",
   },
   {
     id: "workshop", name: "workshop", group: "work", side: [8, 11], floors: [1, 2], height: [6, 10], near: "shelter",
     rooms: ["workshop with crafting tables, a stonecutter, a loom and a cartography table", "a store for wood, stone and wool", "a room above"],
     job: "Where it crafts: crafting tables, a stonecutter, a loom, a cartography table.",
-    look: "A workshop: a ground floor with wide doors, another floor above it, a gable roof, a workbench under an awning outside, and stacks of wood and stone by its walls.",
+    look: "A workshop: wide doors on its ground floor, a workbench under an awning outside, and stacks of wood and stone by its walls.",
     inside: "Crafting tables, a stonecutter, a loom, a cartography table and a fletching table, each with room round it, and chests and barrels of wood, stone and wool.",
   },
   {
     id: "farm_building", name: "field shed", group: "work", side: [6, 9], floors: [1, 2], height: [5, 7], near: "fields", suits: /plains|meadow|sunflower|savanna|desert|forest/,
     rooms: ["a closed crop and seed store", "an open-sided work bay under the roof, with composters and hay"],
     job: "By its fields: where its harvest and seeds are kept, and where it works in the shade.",
-    look: "A small field shed, as farmers build them: one roof on posts over a closed store at one end and an open work bay at the other, a low pitched roof with wide eaves for shade, walls of whatever the land gives.",
+    look: "A small field shed, as farmers build them: one roof on posts over a closed store at one end and an open work bay at the other, with wide eaves for shade, walls of whatever the land gives.",
+    roofs: [
+      "a low gable roof",
+      "a single slope, high over its open bay and low over its store",
+      "a hipped roof: four slopes up to a short ridge",
+      "a barn roof in two pitches: steep at the sides, flatter on top",
+      "a nearly flat roof of slabs on stout beams that run past its posts",
+    ],
     inside: "Hay bales stacked in its work bay (and up to the roof in a corner), composters, barrels and chests for crops and seeds, a smoker for food, a crafting table, a cauldron of water and flower pots: a place to work the harvest, nothing for sleeping.",
   },
   {
     id: "fishing_house", name: "fishing house", group: "work", side: [7, 10], floors: [1, 2], height: [6, 9], near: "home", suits: /river|ocean|beach|swamp|mangrove/,
     rooms: ["a tackle room with barrels for rods and the catch", "a smoker kitchen for the fish", "a bunk room", "a porch or jetty on posts"],
     job: "Where it keeps its fishing rods, boats and catch, and smokes the fish.",
-    look: "A fishing house: a hut on a low footing with a porch or jetty on posts, barrels and crates stacked by its door, a smoker's chimney, a low roof with wide eaves, and lights on posts.",
+    look: "A fishing house: a porch or jetty on posts, barrels and crates stacked by its door, a smoker's chimney, and lights on posts.",
     inside: "Barrels for the catch, a smoker, chests for rods and boats' gear, a crafting table, a cauldron of water, and lanterns along its porch or jetty.",
   },
   {
     id: "potion_house", name: "potion house", group: "work", side: [7, 10], floors: [1, 2], height: [7, 11], near: "home",
     rooms: ["brewing room with brewing stands and a cauldron of water", "ingredient store with shelves of barrels and chests", "a little garden of flowers and nether wart (on soul sand) by its door", "a back room"],
     job: "Where it brews potions: brewing stands, a cauldron, its ingredients, and a little garden for what goes into them.",
-    look: "A potion house: a narrow, tall-roofed little house, a steep pointed roof with a crooked chimney, small windows (of coloured glass where there is any), leaves hanging under its eaves, and a herb garden by its door.",
+    look: "A potion house: narrow and tall for its size, a crooked chimney, small windows (of coloured glass where there is any), leaves hanging under its eaves, and a herb garden by its door.",
     inside: "A brewing stand on a counter (where it has what it takes), a cauldron of water, shelves of barrels and chests for ingredients, bookshelves, a lectern, and potted flowers and herbs.",
   },
   {
     id: "storehouse", name: "storehouse", group: "work", side: [9, 13], floors: [1, 2], height: [8, 12], near: "home",
     rooms: ["big storeroom with rows of double chests and barrels", "a second storeroom upstairs", "small office"],
     job: "Where its everyday goods are kept: wood, stone, food.",
-    look: "A storehouse: a long sturdy hall on two levels, a big gable roof, wide double doors in its gable end, small high windows, and a loading door high in the gable.",
+    look: "A storehouse: sturdy, on two levels, with wide double doors, small high windows, and a loading door high up.",
     inside: "Rows of double chests and barrels along every wall and down the middle, hay bales and wood stacked by its doors, a crafting table, and ladders up to its loft.",
   },
   {
@@ -208,14 +222,27 @@ export const KINDS: Kind[] = [
       "a study upstairs",
     ],
     job: "Where it enchants its gear (an enchanting table with all 15 bookshelves) and keeps its books.",
-    look: "A library: a tall hall with buttresses, tall narrow arched windows, a steep roof, and a round or eight-sided tower over its enchanting room; inside, a gallery of bookshelves round its two-storey hall. The most detailed building after the castle.",
+    look: "A library: tall narrow windows, its enchanting room showing from outside as a part of its own, and inside a gallery of bookshelves round its two-storey hall. The most detailed building after the castle.",
     inside: "In the enchanting room, the enchanting table among its 15 bookshelves as the room says; elsewhere walls of bookshelves, lecterns, tables with seats, a cartography table, rugs and hanging lanterns.",
   },
   {
     id: "watchtower", name: "watchtower", group: "work", side: [5, 7], floors: [3, 5], height: [12, 18], near: "home", suits: /hill|mountain|peak|slope|plateau|windswept/,
     rooms: ["guard room", "a room to rest in", "storeroom", "a lookout on top"],
     job: "A tall tower to look out over its settlement, lit all round.",
-    look: "A watchtower: a narrow tall tower, a little wider at its foot, a ladder or a stair winding up inside, narrow windows, and a roofed lookout on top with a railing and lanterns all round.",
+    look: "A watchtower: a narrow tall tower with narrow windows, a ladder or a stair winding up inside, and a lookout on top with a railing and lanterns all round.",
+    massings: [
+      "a straight shaft, a little wider at its foot, its lookout a cell wider than the shaft all round on upside-down stairs",
+      "stepping in as it rises: its upper levels a cell narrower all round than its lower ones, with a ledge at the step",
+      "a slim shaft growing out of a low, wider guard house at its foot, whose roof wraps round it",
+      "a timber tower: four stout posts its whole height, closed rooms only at its foot and under its lookout, the levels between them open platforms with railings",
+      "a shaft with a narrow stair turret up one side, ending beside the lookout under a small cap of its own",
+    ],
+    roofs: [
+      "over its lookout, a pointed cap with wide eaves on four posts",
+      "its lookout open to the sky behind a railing, with a small roofed shelter in its middle",
+      "over its lookout, a low pyramid of slabs on posts, with a light hung under its middle",
+      "its lookout closed in, with a window to each side, under a steep roof in two tiers",
+    ],
     inside: "Ladders or a stair up through it, a guard room with an armour stand and a chest of arrows and food, seats to rest on, and lanterns all round its lookout.",
   },
   // --- Its treasury ---
@@ -223,7 +250,22 @@ export const KINDS: Kind[] = [
     id: "castle", name: "castle", group: "treasury", side: [10, 12], floors: [2, 4], height: [12, 18], near: "home", suits: /meadow|plains|hill|mountain|forest/,
     rooms: ["in the tower, at its foot, the treasury: double chests round its walls", "above it the armoury, with armour stands", "a lookout at the tower's top", "in the hall, a great hall with a long table and a hearth", "a store in the hall's loft"],
     job: "Its treasury: where its most valuable things are kept (diamonds, gold, enchanted gear, ender pearls, blaze rods).",
-    look: "A small castle, made of a tower and a hall: one tall round tower, and a lower hall joined to it at a corner, with the door in the angle between them or in the hall's gable. The tower is what makes it a castle: about 7 across and at least twice as high as the hall's walls, its corners set in a cell so that it reads as round, a post or a strip of another material up each inner corner, a band of a darker material or a ledge with leaves on it between its storeys, a framed window on each storey, and a crown that stands out past its walls: a pointed roof in tiers with wide eaves, or a top that flares out a cell on upside-down stairs and ends in battlements, with a flag of wool on a pole where there's wool. The hall is a framed house beside it: a footing in the tower's material, posts, lighter walls between them, and a gable roof. Never a square keep and never walls round a courtyard. The only building with battlements.",
+    look: "A small castle, made of a tower and a hall. The tower is what makes it a castle: about 7 across and at least twice as high as the hall's walls, round (its corners set in a cell) or eight-sided, with a band of a darker material or a ledge between its storeys, a window on each storey, and a crown that stands out past its walls, with a flag of wool on a pole where there's wool. The hall is a framed house: a footing in the tower's material, posts, lighter walls between them. Never a square keep and never walls round a courtyard. The only building with battlements.",
+    massings: [
+      "the tower at a corner of the hall, the door in the angle between them",
+      "the tower in the middle of the hall's long front, standing half out of it, the door at its foot and the hall's two halves reaching out left and right",
+      "the tower at one end of a long hall, on its axis, the hall's roof running into the tower's side",
+      "the tower free of the hall, 2 or 3 cells off, joined to it at the upper level by a covered bridge with a way through under it",
+      "the hall bent in an L round the tower's foot, the tower rising out of the angle",
+      "the tower rising out of the hall itself: the hall wraps its foot on three sides, and only its upper storeys stand free",
+    ],
+    roofs: [
+      "the tower's top flares out a cell on upside-down stairs and ends in battlements; the hall has a gable roof",
+      "the tower ends in a tall pointed roof in two tiers with wide eaves; the hall has a steep gable roof",
+      "the tower ends in an open lookout of posts and a railing under a low pointed cap; the hall has a hipped roof",
+      "the tower's top storey is a cell wider than its shaft, under a pyramid roof; the hall has a barn roof in two pitches",
+      "the tower ends in battlements round a smaller top room set back from them, with a pointed cap of its own; the hall has a lopsided gable, its long slope away from the tower",
+    ],
     inside: "In the tower: the treasury's double chests and barrels round its lowest room, armour stands on the level above, a ladder up one wall, a lantern hung on every level. In the hall: a long table with seats, a hearth with furnaces and a smoker, chests in its loft, rugs and paintings.",
   },
 ];

@@ -3,6 +3,8 @@
 // block it is clicked on, and which way it must be looking for it to face
 // the right way. Pure: nothing here looks at the game.
 
+import { isPrecious } from "./tones";
+
 export type Dir = "north" | "south" | "east" | "west";
 export type Axis = "x" | "y" | "z";
 export type P3 = { x: number; y: number; z: number };
@@ -82,7 +84,8 @@ const COLOURS = /^(white|light_gray|gray|black|brown|red|orange|yellow|lime|gree
 
 /** The full blocks there are to build with, out of all the game has (`all`), those that come in every colour told once. Pure. */
 export function fullBlocks(all: string[]): string[] {
-  const full = all.filter((name) => ["cube", "pillar"].includes(kindOf(name) ?? ""));
+  // (but for those that cost too much to build with: tones' isPrecious)
+  const full = all.filter((name) => ["cube", "pillar"].includes(kindOf(name) ?? "") && !isPrecious(name));
   return [...new Set(full.map((name) => name.replace(COLOURS, "<colour>_")))];
 }
 

@@ -11,13 +11,14 @@
 
 import OpenAI, { type ClientOptions } from "openai";
 import { zodResponsesFunction } from "openai/helpers/zod";
-import type { z } from "zod";
+import { z as zod, type z } from "zod";
 import { OPENAI_API_KEY } from "../config/env";
 import { overBudget, buildingPaced, recordCall } from "../planner/cost";
 import { ArchitectSchema, FurnishingSchema, MIN_HEIGHT, MIN_SIDE, type Design, type Furnishing } from "./design";
 import type { Supplies } from "./materials";
-import { inOne as drawnInOne, RING, type Kind } from "./kinds";
-import { roofsText, tonesText } from "./tones";
+import { FIRST_HOME, inOne as drawnInOne, RING, type Kind } from "./kinds";
+import { conceptFor, conceptText, shuffled, type Draw } from "./concept";
+import { roofsText, themeText, tonesText } from "./tones";
 
 const MODEL = "gpt-6.2-sol";
 // A big house thought over takes minutes
@@ -45,6 +46,8 @@ export type Brief = {
   kind?: Kind;
   /** The kinds the architect chooses between, the bot's own first choice first, each with why it would suit now. */
   options?: Array<{ kind: Kind; why: string }>;
+  /** What this building's own shape and colours are drawn by (building/concept): its world and how many it has built. */
+  draw?: Draw;
 };
 
 const DRAWN = `- Never put a space in a row: '.' is empty, and a space moves all that comes after it.
@@ -81,17 +84,17 @@ const PALETTE = `THREE MATERIALS, ONE JOB EACH. Before you draw, choose and name
 - its roof: what its roof, or the bands round its levels, are made of: never the fill's material, and of another colour than the fill and than the structure (dark over pale, cool over warm, or the other way). It stands out against the land too: where snow or pale sand lies round it, a dark or a coloured roof, never a pale one;
 - its floors, the ground's and those between its levels: of another material than its walls, as its roof is. Walls of one material, floors and roof of another: planks or slabs of a wood, or a stone of another tone than the walls' (the structure's or the roof's material, in one of its forms, does well). In layer 0 the cells under its walls are the walls' own footing, of the walls' or the structure's material; only the cells inside them are floor. Looking in from above, one sees at once where a wall ends and the floor begins;
 - one accent, used a few times only. Copper and its cut forms turn green in the open air within days: take it only where that green is wanted, and for what it suits (a roof's cap, a chimney's top, a band), never for sills, frames or anything at a window.
-The three are three tones one can tell apart from far off: a dark one, a pale one and one between them or of a colour. Two forms of one wood or of one stone (a log and its planks, a stone and its bricks or tiles) are one tone, and fill one job only. The grey stones are one tone between them (stone, cobblestone, andesite, tuff, gravel and all their forms): at most one of the three is a grey stone; the others are a wood, a pale block, a dark one or a coloured one.
-Take them from what's in stock first, as the place has them. The request sorts the stock by tone and says which of it could pay for a roof: take the three from three different tones, the strongest for the roof. Count the roof before you choose its material: all of it must come out of the stock (stairs take 6 blocks for 4), or the bot builds it of something else. A metal's blocks take 9 ingots each, about 14 ingots for every stair of a roof: copper roofs only a small building, a dormer or a tower's cap, never a big roof without thousands of ingots. Use each for its job everywhere, and nothing else in bulk.`;
+The three are three tones one can tell apart from far off: most often a dark one, a pale one and one between them or of a colour. Two forms of one wood or of one stone (a log and its planks, a stone and its bricks or tiles) are one tone, and fill one job only. The grey stones are one tone between them (stone, cobblestone, andesite, tuff, gravel and all their forms): at most one of the three is a grey stone; the others are a wood, a pale block, a dark one or a coloured one.
+Take them from what's in stock first, as the place has them. The request sorts the stock by tone, says which of it could pay for a roof, and where it can names which tone does which job this time: keep to that, so this building's colours are its own and not those of the last one; within a tone the block is yours to choose. Where it names none, take the three from three different tones, the strongest for the roof. Count the roof before you choose its material: all of it must come out of the stock (stairs take 6 blocks for 4), or the bot builds it of something else. A metal's blocks take 9 ingots each, about 14 ingots for every stair of a roof: copper roofs only a small building, a dormer or a tower's cap, never a big roof without thousands of ingots. Use each for its job everywhere, and nothing else in bulk.`;
 
 const FLUSH = `NOTHING IS FLUSH:
 - The roof is wider than the walls: its lowest row lies 1 cell outside them along the eaves, and it runs 1 cell past the wall at each gable end too, in the ring, and no further. A flat roof is one layer of slabs that does the same.
-- A pitched roof is of stairs that climb to a ridge: each row runs its whole length, the cell past each gable end included; its two slopes are mirror images; its ridge is one row of slabs or blocks of the roof's material, never two rows high. One layer thick: under it is the room or the loft, not more roof.
+- Whatever its shape (the request may say which), a sloping roof is of stairs, each row one cell in and one up from the last and running its whole length, the cell past each gable end included; slopes of one pitch that face each other are mirror images; its ridge or its top is one row of slabs or blocks of the roof's material, never two rows high. One layer thick: under it is the room or the loft, not more roof.
 - Its rim, at each gable end: the outermost stair of every row, in the roof's material or, where the lists have one, a second, darker or paler one. In the cell under each stair of the rim sits an upside-down stair (half top) of the same material climbing the other way, so the rim is a band two thick whose underside slopes too, not a row of steps. The wall under the gable is closed, 1 cell back from the rim.
 - Its posts show: at its corners, and one every third or fourth cell between, from the ground to the roof, in the structure's material; the fill stands between them.
 - No stretch of wall longer than 4 cells is bare: a post, a window or a door breaks it.`;
 
-const PARTS = `NEVER ONE BOX. It's put together of two or three parts of different height and width, joined at a side or a corner: a hall and a lower wing, a tower at a corner, a lean-to, a porch under its own roof. One part is clearly the tallest, and each has its own roof. Its materials tie them together: the stone of its footing comes back as a band or as the rim of its roofs, and its roofs are all of the one roof material. Its look is its outline against the sky, never its size: a small building with a strong outline beats a big plain one.`;
+const PARTS = `NEVER ONE BOX. It's put together of two or three parts of different height and width, the way the request says for this one. One part is clearly the tallest, and each has its own roof. Its materials tie them together: the stone of its footing comes back as a band or as the rim of its roofs, and its roofs are all of the one roof material. Its look is its outline against the sky, never its size: a small building with a strong outline beats a big plain one.`;
 
 export const ARCHITECT = `You're a master Minecraft builder. Design one building of the kind you're asked for, for the job it's asked for. A bot crafts its blocks and places them just as you draw them. Nobody corrects your drawing, so take care with it. Someone else furnishes it afterwards: leave its rooms empty, and good to furnish. Answer by calling submitHouse once.
 
@@ -99,13 +102,13 @@ ITS KIND AND SIZE come first: the request says what it is, what it's for, how bi
 
 ${PLOT}
 
-ITS LOOK comes from its kind first: the request says what such a building looks like, and that's what you build. A shed looks like a shed and a barn like a barn, never a castle or a fort: battlements and towers only where the kind says so. The biome gives its materials, colours and details, not its shape.
+ITS LOOK has two sources, both in the request. Its kind says what shows its job: a shed looks like a shed and a barn like a barn, never a castle or a fort, with battlements and towers only where the kind says so. And this one's own shape is given with it: how its parts are put together, its roof and one feature of its own, drawn for this building alone so that no two of its kind are alike. Build both: what its kind needs, in that shape. The biome gives its materials, colours and details.
 
 BUILT AS PEOPLE BUILT. Take your ideas from the houses people built by hand in times past, out of what they had round them, and make one of your own that belongs to this place:
 - A small house of one floor is mostly wood, with some stone; or, where the land gives it, sandstone, terracotta or whatever else the place is made of, instead of the wood.
 - A bigger one, with more floors, stands on a strong base that keeps creepers out: its floor and the lowest 2 layers of its walls and corners of blocks as hard as stone (stone, cobblestone and deepslate in any of their forms, bricks, copper blocks), not of wood, sandstone, terracotta, wool or glass; the floor of another of them than the walls. Only those 2 layers: above them its walls, the floors over it, its roof and its details are yours to be creative with, anything from round there that suits the biome and its kind.
 
-MOSTLY WHAT'S IN STOCK. The bot's chests come first: most of the building is made of what it has. What it can gather round there is for the local touch, the details and what the stock lacks.
+ALL BUT A FEW BLOCKS FROM STOCK. The building is made of what the bot has in its chests, and of what that makes (a stone polished, cut or made into bricks, stairs and slabs is still its stock). What it would have to go and gather is for the local touch and the details only: a few blocks, never a material or a part.
 
 ${PARTS}
 
@@ -183,7 +186,7 @@ const WOOD_FIRST = `WOOD FIRST. Where the stock has logs, a small building is of
 /** The request for a small building drawn whole in one go: itself, what's in it and what's round it. */
 export const HOUSE_IN_ONE = `You're a master Minecraft builder. Design one small building, whole: its walls and roof, everything in it, and what stands round it. A bot crafts its blocks and places them just as you draw them. Nobody corrects your drawing and nobody adds to it, so take care with it. Answer by calling submitHouse once.
 
-ITS KIND AND SIZE come first: the request says what it is, what it's for and how big. Where the request offers types, you choose one: the one that fits where the bot is in its journey (what it has built so far, how much it has in stock, what its land gives), and one it hasn't built yet. Name it in \`type\`, and build that type as described, at its own size. It's small and stays small: its look comes from how it's put together, never from its size.
+ITS KIND AND SIZE come first: the request says what it is, what it's for and how big; where it gives this one a roof or a feature of its own, build those. Where the request offers types, you choose one: the one that fits where the bot is in its journey (what it has built so far, how much it has in stock, what its land gives), and one it hasn't built yet. Name it in \`type\`, and build that type as described, at its own size. It's small and stays small: its look comes from how it's put together, never from its size.
 
 ${PLOT}
 
@@ -211,7 +214,7 @@ ITS WAY IN: its door has something over it (an awning of slabs or stairs, or the
 
 AT ITS FOOT, in the ring: where the lists have leaves, a hedge 1 high along at least two of its sides, right against the wall, or bushes at its corners; a lantern hung under each front corner of its roof or ledge.
 
-MOSTLY WHAT'S IN STOCK. The bot's chests come first: most of it is made of what it has. What it can gather round there is for the local touch and what the stock lacks. Its place gives it its materials and colours: the wood, the stones and the plants of the biome it stands in. Make it unlike the ones it has built before.
+ALL BUT A FEW BLOCKS FROM STOCK. It's made of what the bot has in its chests, and of what that makes. What it would have to go and gather is for the local touch and the details only: a few blocks. Its place gives it its materials and colours: the wood, the stones and the plants of the biome it stands in. Make it unlike the ones it has built before.
 
 It keeps mobs out: its rooms have walls, floors and a roof with no gaps, but for doors, windows and the way up. Terraces, porches and roofs to stand on can be open.
 
@@ -248,8 +251,12 @@ export function limitsText(stock: Map<string, number>, building = false): string
   const clay = bricks === 0 && n("bricks") === 0
     ? "There are no bricks and no clay: no brick blocks, brick stairs, slabs or walls, flower pots or terracotta made from clay (only terracotta the land round there has)."
     : `Bricks only from the clay it has: ${bricks} bricks in all${n("bricks") > 0 ? ` and ${n("bricks")} brick blocks` : ""}, so at most ${blocks} brick blocks (4 bricks each; stairs, slabs and walls take as many blocks as said above), or ${Math.floor(bricks / 3)} flower pots (3 bricks each), not both. Count what you draw of them against that.`;
-  const share = building ? `\n- At least 90% of its blocks are made of what's in stock (the list above); what's gathered round there is 10% at most, for the local touch. Whatever comes from outside over that is changed for what's in stock.` : "";
-  return `LIMITS (keep to these):\n- Clay: the bot can't swim or dig under water, where most clay is, so it has only what's in stock. ${clay}${share}`;
+  // (what its stock makes is its stock: only what it must go and get counts)
+  const share = building
+    ? `\n- At least 95% of its blocks are what's in stock (the list above) or made from it: deepslate made into polished deepslate, a log into planks, stone into bricks, stairs and slabs all count as stock. What the bot would have to go and gather (anything it has none of and can't make from what it has) is 5% of its blocks at most: every such block is a trip. Whatever is over that is changed for what's in stock.`
+    : `\n- What the bot has none of and can't make from its stock (a flower, a plant, sand, anything from the land) is a few pieces at most, 5% of what you draw: every such piece is a trip. Beyond that, use what's in stock.`;
+  const precious = `\n- No blocks of iron, gold, diamond, emerald or netherite anywhere (nor of raw iron or raw gold), however many ingots or gems the lists show: each takes 9, and those are for its tools, its armour and its way forward. Copper blocks are fine.`;
+  return `LIMITS (keep to these):\n- Clay: the bot can't swim or dig under water, where most clay is, so it has only what's in stock. ${clay}${share}${precious}`;
 }
 
 /** How grown up its houses are by now, with so many built before. Pure. */
@@ -270,11 +277,12 @@ export function briefText(b: Brief): string {
   return inOne([
     versionText(b.version),
     `The place. ${b.biomes}`,
-    b.kind ? kindText(b.kind, b.size, journeyStep(b.before.length), b.options) : `Room for it, its garden and anything that sticks out included: up to ${b.size.side} by ${b.size.side}, and up to ${b.size.height} layers high (no less than ${MIN_SIDE} by ${MIN_SIDE} and ${MIN_HEIGHT} high). It needn't be square. ${grownTo(b.before.length)}`,
+    b.kind ? kindText(b.kind, b.size, journeyStep(b.before.length), b.options, b.draw) : `Room for it, its garden and anything that sticks out included: up to ${b.size.side} by ${b.size.side}, and up to ${b.size.height} layers high (no less than ${MIN_SIDE} by ${MIN_SIDE} and ${MIN_HEIGHT} high). It needn't be square. ${grownTo(b.before.length)}`,
     b.kind && drawnInOne(b.kind) ? `What goes in it: ${b.kind.inside}` : "",
     ...suppliesText(b),
     tonesText(b.supplies.stock),
     roofsText(b.supplies.stock, Math.max(MIN_SIDE, Math.min(b.kind?.side[1] ?? b.size.side, b.size.side - 2 * RING))),
+    b.draw ? themeText(b.supplies.stock, Math.max(MIN_SIDE, Math.min(b.kind?.side[1] ?? b.size.side, b.size.side - 2 * RING)), b.biomes, b.draw, drawnInOne(b.kind)) : "",
     `Full blocks that can be built with, where there's what they're made of: ${b.blocks}.`,
     b.kind && drawnInOne(b.kind) ? woolText(b.kind) : "",
     b.kind && drawnInOne(b.kind) ? (b.stations ?? "") : "",
@@ -289,13 +297,22 @@ export function briefText(b: Brief): string {
 const leastWall = (walls: string): number => Math.max(...walls.split(" by ").map((part) => Number(/\d+/.exec(part)?.[0] ?? 0)));
 const leastHigh = (levels: string): number => Number(/(\d+)(?: to \d+)? high/.exec(levels)?.[1] ?? 0);
 
-export function kindText(kind: Kind, size: { side: number; height: number }, step = "", options: Array<{ kind: Kind; why: string }> = []): string {
+// How many types of small home a request offers: a world's own few, so no two worlds start from the same list
+const TYPES_OFFERED = 3;
+
+export function kindText(kind: Kind, size: { side: number; height: number }, step = "", options: Array<{ kind: Kind; why: string }> = [], draw?: Draw): string {
   const range = ([a, b]: [number, number]): string => (a === b ? `${a}` : `${a} to ${b}`);
   // (its walls: what its plot leaves inside the ring)
   const inner = Math.max(MIN_SIDE, size.side - 2 * RING);
   const side: [number, number] = [Math.min(kind.side[0], inner), Math.min(kind.side[1], inner)];
   const high: [number, number] = [Math.min(kind.height[0], size.height), Math.min(kind.height[1], size.height)];
-  const fitting = (kind.types ?? []).filter((t) => leastWall(t.walls) <= inner && leastHigh(t.levels) <= size.height);
+  const allFitting = (kind.types ?? []).filter((t) => leastWall(t.walls) <= inner && leastHigh(t.levels) <= size.height);
+  // (its very first home: of the types that suit a first one, where there are two or more)
+  const forFirst = allFitting.filter((t) => /first/.test(t.fits));
+  const pool = kind.id === FIRST_HOME && forFirst.length > 1 ? forFirst : allFitting;
+  const fitting = draw ? shuffled(pool, `${draw.seed}:types:${draw.turn}`).slice(0, TYPES_OFFERED) : pool;
+  // What's drawn for this building alone (a kind built for one need keeps its kind's shape)
+  const card = (k: Kind, turn = 0): string => (draw && !k.special ? ` ${conceptText(conceptFor(k, inner, { seed: draw.seed, turn: draw.turn + turn }))}` : "");
   if (fitting.length > 1) {
     const types = fitting.map((t) => `- ${t.name} (its walls ${t.walls}; ${t.levels}; fits ${t.fits}): ${t.look}.`).join("\n");
     return `What to build: a ${kind.name}. ${kind.job} ${step} Choose its type from these, and say which in \`type\`:\n${types}\nIts plot, and the most the drawing can be: ${size.side} by ${size.side} and ${size.height} layers high, its walls in the middle and the ring of ${RING} cells round them on every side; it uses what its type needs, not all the room there is. Its rooms: ${kind.rooms.join("; ")}.`;
@@ -305,11 +322,11 @@ export function kindText(kind: Kind, size: { side: number; height: number }, ste
     const one = ({ kind: k, why }: { kind: Kind; why: string }): string => {
       const walls: [number, number] = [Math.min(k.side[0], inner), Math.min(k.side[1], inner)];
       const tall: [number, number] = [Math.min(k.height[0], size.height), Math.min(k.height[1], size.height)];
-      return `- ${k.name} (${why}). ${k.job} What it looks like: ${k.look} Its walls ${range(walls)} blocks a side, ${range(k.floors)} floor${k.floors[1] > 1 ? "s" : ""}, ${range(tall)} layers high, roof included. Its rooms: ${k.rooms.join("; ")}.`;
+      return `- ${k.name} (${why}). ${k.job} What shows its job: ${k.look}${card(k, options.findIndex((o) => o.kind === k))} Its walls ${range(walls)} blocks a side, ${range(k.floors)} floor${k.floors[1] > 1 ? "s" : ""}, ${range(tall)} layers high, roof included. Its rooms: ${k.rooms.join("; ")}.`;
     };
     return `What to build: you choose between these kinds, the one that serves the bot best at this step of its journey (what it has built, what it has in stock, what it's doing lately). ${step} Say which in \`type\`, by its name, and build that one at its own size; it needn't be square, and it uses what it needs, not all the room there is.\n${options.map(one).join("\n")}\nIts plot, and the most the drawing can be: ${size.side} by ${size.side} and ${size.height} layers high, its walls in the middle and the ring of ${RING} cells round them on every side.`;
   }
-  return `What to build: a ${kind.name}. ${kind.job} What it looks like: ${kind.look} Its own size (its walls): ${range(side)} blocks a side, ${range(kind.floors)} floor${kind.floors[1] > 1 ? "s" : ""}, ${range(high)} layers high, roof included; it needn't be square, and it uses what it needs, not all the room there is. Its plot, and the most the drawing can be: ${size.side} by ${size.side}, its walls in the middle and the ring of ${RING} cells round them on every side. Its rooms: ${kind.rooms.join("; ")}.`;
+  return `What to build: a ${kind.name}. ${kind.job} What shows its job: ${kind.look}${card(kind)} Its own size (its walls): ${range(side)} blocks a side, ${range(kind.floors)} floor${kind.floors[1] > 1 ? "s" : ""}, ${range(high)} layers high, roof included; it needn't be square, and it uses what it needs, not all the room there is. Its plot, and the most the drawing can be: ${size.side} by ${size.side}, its walls in the middle and the ring of ${RING} cells round them on every side. Its rooms: ${kind.rooms.join("; ")}.`;
 }
 
 /** What's said of beds, paintings and carpets, by what a kind is (beds only in homes: a field shed came out with one). */
@@ -449,6 +466,58 @@ export const askForHouse = (brief: Brief): Promise<Design | null> =>
   drawnInOne(brief.kind)
     ? ask("submitHouse", "The whole building with what's in it and round it: its materials, its size, its key, its 3D matrix and its rooms.", ArchitectSchema, HOUSE_IN_ONE, briefText(brief), "high")
     : ask("submitHouse", "The whole building: its materials, its size, its key, its 3D matrix and its rooms.", ArchitectSchema, ARCHITECT, briefText(brief), "high");
+
+/** The one who chooses what's built next: told the bot's situation and what it could build. */
+export const CHOOSER = `You plan what a Minecraft bot builds next in its settlement. It lives on its own in a survival world: it mines, farms, smelts, fights at night and works its way to diamond gear, the Nether and the End. It puts up one building at a time, many game days apart, so each one matters. You're told how things stand with it (what it has built, what it owns, what it has been doing lately, the land round its home) and every kind of building it could put up now.
+
+Choose the one kind that helps it most as things stand: what it lacks, what its stock and its work call for, what its land suits. You're also told where everything it has stands, in the game's coordinates (x grows east, z grows south, in blocks), and near where each kind would go: look at how its settlement is laid out, what stands by what, which side of it is bare and what would crowd what's there, and let that weigh in your choice. Read its situation before the list: a bot whose chests are full needs room to store, one that smelts a lot a place to smelt, one with fields a place by them, one deep in its mine's ore and gear a smithy or a treasury, and so on. Where several would serve it about as well, take the one that makes its settlement more varied: a kind it has none of before a second of one it has. Answer by calling chooseBuilding once, with the kind's id just as it's listed.`;
+
+/** What the chooser is told. */
+export type Situation = {
+  biomes: string;
+  /** Its buildings so far, in order, each as "name (kind): what it is". */
+  before: string[];
+  /** How full its chests and barrels are together (0..1), its fields, the furnaces it runs. */
+  full: number;
+  fields: number;
+  furnaces: number;
+  stock: Map<string, number>;
+  history: string[];
+  /** Where each of its buildings and other places stands, one a line, with its coordinates and size. */
+  layout: string[];
+  /** Every kind it could build now, its own first choice first, each with why it would suit and near where it would go. */
+  options: Array<{ kind: Kind; why: string; at?: { x: number; z: number } }>;
+};
+
+/** The chooser's request, in words. Pure. */
+export function situationText(s: Situation): string {
+  const range = ([a, b]: [number, number]): string => (a === b ? `${a}` : `${a} to ${b}`);
+  const near = { fields: "by its fields", shelter: "by its shelter, where its mine and workshop are", home: "by the house it lives in" };
+  return inOne([
+    `The land round its home. ${s.biomes}`,
+    s.before.length > 0 ? `It has built, in order:\n${s.before.map((b, i) => `${i + 1}. ${b}`).join("\n")}` : "It has built nothing yet.",
+    `How things stand: its chests and barrels are ${Math.round(s.full * 100)}% full; it has ${s.fields} field${s.fields === 1 ? "" : "s"}; it runs ${s.furnaces} furnace${s.furnaces === 1 ? "" : "s"}.`,
+    `What it owns (in all its chests and its bag): ${list(s.stock)}.`,
+    s.history.length > 0 ? `What it has been doing lately:\n${s.history.join("\n")}` : "",
+    s.layout.length > 0 ? `Where everything stands (x east, z south, y up, in blocks; a building's place is its north-west corner):\n${s.layout.map((l) => `- ${l}`).join("\n")}` : "",
+    `What it could build now:\n${s.options.map(({ kind: k, why, at }) => `- ${k.id}: ${/^[aeiou]/.test(k.name) ? "an" : "a"} ${k.name}. ${k.job} It goes ${near[k.near]}${at ? `, near x ${at.x}, z ${at.z}` : ""}. Walls ${range(k.side)} a side, ${range(k.floors)} floor${k.floors[1] > 1 ? "s" : ""}. In it: ${k.inside} (${why})`).join("\n")}`,
+  ]);
+}
+
+const ChoiceSchema = zod.object({
+  kind: zod.string().describe("The id of the kind you chose, just as it's listed."),
+  why: zod.string().describe("One or two sentences: why this one serves the bot best now."),
+});
+
+/**
+ * Asks which kind of building comes next, once: the kind it named, if it's
+ * one of those offered, and why. Null with no answer or another kind.
+ */
+export async function askWhichKind(s: Situation): Promise<{ kind: Kind; why: string } | null> {
+  const answer = await ask("chooseBuilding", "The kind of building the bot puts up next, and why.", ChoiceSchema, CHOOSER, situationText(s));
+  const kind = answer && s.options.find((o) => o.kind.id === answer.kind.trim())?.kind;
+  return kind ? { kind, why: answer.why } : null;
+}
 
 /** Asks for what goes on its village's square, once, and takes it as it is. Null when there's no answer. */
 export const askForSquare = (brief: FurnishingBrief, buildings: string[]): Promise<Furnishing | null> =>

@@ -361,6 +361,8 @@ export const MemorySchema = z.object({
   housePlace: z.object({ site: z.object({ x: z.number(), y: z.number(), z: z.number() }), side: z.number(), height: z.number(), gathered: z.boolean().optional(), kit: z.boolean().optional(), kitTries: z.number().optional(), kind: z.string().optional(), options: z.array(z.string()).optional() }).optional(),
   // The day it last looked for a place for a house, asked for one and for its
   // furnishing, and the day it finished its last one
+  // The kind of its next building as the model chose it, for the building after so many built ("none": no answer, its own order goes)
+  houseKind: z.object({ built: z.number(), kind: z.string(), why: z.string().optional() }).optional(),
   houseDays: z.object({ asked: z.number().optional(), designed: z.number().optional(), furnished: z.number().optional(), done: z.number().optional() }).optional(),
   // What explosions broke of its houses and bridges, and the blocks people
   // put by its houses, as "x,y,z" in the overworld (core/changes)
