@@ -4326,6 +4326,8 @@ const hasStonePickaxe = (): boolean => toolTier("pickaxe") >= TIER.stone;
 export const SPARE_PICKAXES = 3;
 // How near a chest with some is to take them from it, rather than make new ones
 const SPARES_NEAR = 32;
+/** Stone pickaxes it carries. */
+const stonePickaxes = (): number => bot.inventory.items().filter((i) => i.name === "stone_pickaxe").reduce((n, i) => n + i.count, 0);
 /** Stone-or-better pickaxes it carries. */
 const pickaxesForTrip = (): number =>
   bot.inventory.items().filter((i) => i.name.endsWith("_pickaxe") && i.name !== "wooden_pickaxe" && i.name !== "golden_pickaxe").reduce((n, i) => n + i.count, 0);
@@ -4978,10 +4980,12 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
   // Spares for the trip (owner: craft them in bulk, 3 in the bag; one stone
   // pickaxe lasts about 3 minutes of tunnelling, and it walked to a table
   // for each new one)
-  if (pickaxesForTrip() < SPARE_PICKAXES && toolTier("pickaxe") < TIER.iron) {
+  // Stone ones, however good its others: plain rock is dug with them (with
+  // one along, it broke and the iron and diamond ones wore out on the rock)
+  if (stonePickaxes() < SPARE_PICKAXES) {
     // Those put away in its chests right here first, or new ones pile up there
     const { storedNear, takeItems } = await import("../actions/storage");
-    if (storedNear("stone_pickaxe", SPARES_NEAR) > 0) await takeItems([{ name: "stone_pickaxe", count: SPARE_PICKAXES - pickaxesForTrip() }], true, undefined, SPARES_NEAR);
+    if (storedNear("stone_pickaxe", SPARES_NEAR) > 0) await takeItems([{ name: "stone_pickaxe", count: SPARE_PICKAXES - stonePickaxes() }], true, undefined, SPARES_NEAR);
     const { acquire } = await import("./acquire");
     const { liveWorld } = await import("./world");
     // Never by mining stone for them: that's a trip down this mine, which

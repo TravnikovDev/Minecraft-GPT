@@ -58,7 +58,7 @@ const MEALS_DOWN = 16;
 
 /**
  * What it carries that's no use down its mine: seeds and saplings, a stone or
- * wooden tool it has an iron or better one of (of its pickaxes, two), and
+ * wooden tool it has an iron or better one of (never a stone pickaxe), and
  * with enough meals, any other food. Pure over the catalog.
  */
 export function noUseDownThere(items: Array<{ name: string; count: number }>, meals: readonly string[], seeds: readonly string[]): Array<{ name: string; count: number }> {
@@ -67,7 +67,8 @@ export function noUseDownThere(items: Array<{ name: string; count: number }>, me
   const enough = items.reduce((n, i) => n + (meals.includes(i.name) ? i.count : 0), 0) >= MEALS_DOWN / 2;
   return items.filter((i) => {
     const kind = c.toolKind(i.name);
-    if (kind !== null) return /^(wooden|stone)_/.test(i.name) && good(kind) >= (kind === "pickaxe" ? 2 : 1);
+    // (stone pickaxes go down whatever else it has: they dig the plain rock)
+    if (kind !== null) return i.name !== "stone_pickaxe" && /^(wooden|stone)_/.test(i.name) && good(kind) >= (kind === "pickaxe" ? 2 : 1);
     if (seeds.includes(i.name) || i.name.endsWith("_sapling")) return true;
     return enough && c.isFood(i.name) && !meals.includes(i.name) && !/golden/.test(i.name);
   });
