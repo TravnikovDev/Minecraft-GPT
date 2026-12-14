@@ -631,10 +631,12 @@ async function collectFor(place: HousePlace): Promise<void> {
   if (got.length > 0) report(`For my house I collected ${got.join(", ")}.`);
 }
 
-// Before a building is asked for: this much wood and this many leaves in its
-// chests, so the request can count on them (a house drawn from a stock of
-// stone alone has no timber, no shutters and no green)
-const LOGS_FIRST = 128;
+// Before a building is asked for: a reserve of this much wood, and this many
+// leaves, so the request has some to count on (a house drawn from a stock of
+// stone alone has no timber, no shutters and no green; the trees round there
+// are offered too). What its drawing then takes over that is cut once it's
+// drawn, and only that (it cut 128 before a house of 64)
+const LOGS_FIRST = 42;
 const LEAVES_FIRST = 64;
 // Shifts it spends on that before it asks with what it has
 const KIT_SHIFTS = 4;
@@ -648,7 +650,7 @@ async function kitFor(place: HousePlace): Promise<void> {
   const onMe = (): number => bot.inventory.items().filter((i) => catalog().isLog(i.name)).reduce((n, i) => n + i.count, 0);
   const have = (): number => woodStored().logs + onMe();
   if (have() < LOGS_FIRST && shifts < KIT_SHIFTS) {
-    if (shifts === 0) report(`Before I have my house designed I'm cutting wood: ${LOGS_FIRST} logs first (I have ${have()}).`);
+    if (shifts === 0) report(`Before I have my house designed I'm cutting a little wood: ${LOGS_FIRST} logs to start with (I have ${have()}); the rest once I know what it takes.`);
     const { gatherWood } = await import("../actions/gatherWood");
     await gatherWood(LOGS_FIRST - have());
     if (isCommandCancelled()) return;
