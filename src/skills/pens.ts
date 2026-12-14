@@ -473,8 +473,14 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
       if (went.ok) lost = 0;
       else if (!wasStopped(went) && ++lost >= MOST_LOST) return fail("unreachable", `I couldn't get back to the ${kept.animal}s (${describeFailure(went)})`);
       await sleep(1_000);
-    } else if (off < AHEAD && here.next !== null) await stepTo(ways.get(here.next)!.at);
-    else await sleep(250);
+    } else if (off < AHEAD && here.next !== null) {
+      const next = ways.get(here.next)!.at;
+      // (a step its legs alone didn't make: the pathfinder's way to that cell)
+      if (!(await stepTo(next)) && !isCommandCancelled()) {
+        console.log(`Pens: couldn't step from ${bot.entity.position} to ${next}; walking there.`);
+        await walk(new pf.goals.GoalNear(next.x, next.y, next.z, 0));
+      }
+    } else await sleep(250);
   }
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (followers().length === 0) return fail("unreachable", `the ${kept.animal}s didn't come along`);
