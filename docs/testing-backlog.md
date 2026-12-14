@@ -501,3 +501,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] A floor on a later way down (6.2 after 6.1) gets its crafting table, furnace and sign, and rooms on earlier stairs are mended too
 - [ ] In a new world its first milestone is "a place for my home": from a dense forest or a bad biome it walks on by day before cutting any wood, and its shelter is dug at the place it chose
 - [ ] With no good place by dusk it digs in for the night (a hole 3 deep with a block over its head, never by water), climbs out in the morning and looks on; on the third day it settles for the best it saw
+- [ ] A first field by a river is made on the bank at the water's level, never on the river bed; a field lying under water with nothing growing is given up and another made

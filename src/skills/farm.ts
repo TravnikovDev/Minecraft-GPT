@@ -327,6 +327,8 @@ export type ColumnWork = { x: number; z: number; bumps: number[]; swap: boolean;
  * water. Null when it can't be (a trunk, a bump over MAX_BUMP high, a dip
  * deeper than `maxDip`, a roof over a planted cell). Pure over `look`.
  */
+const WATER = /^(water|bubble_column)$/;
+
 export function columnWork(middle: P3, x: number, z: number, planted: number, look: (x: number, y: number, z: number) => LevelCell, maxDip = MAX_DIP): ColumnWork | null {
   const y = middle.y;
   const ring = Math.max(Math.abs(x - middle.x), Math.abs(z - middle.z));
@@ -340,6 +342,8 @@ export function columnWork(middle: P3, x: number, z: number, planted: number, lo
     const c = look(x, y + dy, z);
     if (!c) return null;
     if (/_log$/.test(c.name)) return null;
+    // Water over the ground: a level under the river's, which runs in over all of it
+    if (dy === 1 && WATER.test(c.name)) return null;
     // Its fence stays only where it belongs: on the ring, right on the flat
     // ground. A post left over from before the levelling (floating over a
     // dug-out bump, or one too high) is taken down and put up again level
@@ -388,6 +392,7 @@ function pathWork(x: number, y: number, z: number, look: (x: number, y: number, 
     if (!c) return null;
     if (/_log$/.test(c.name)) return null;
     if (ON_FIELD.test(c.name)) break; // a neighbour field's fence: left standing
+    if (dy === 1 && WATER.test(c.name)) return null;
     const plant = CLEARABLE.test(c.name);
     if ((c.solid && PATH_BUMP.test(c.name)) || plant) {
       if (dy > MAX_BUMP) return null;
@@ -495,6 +500,21 @@ export function hydratedCells(middle: P3, half: number, isWater: (x: number, y: 
   return n;
 }
 
+// How far past a plot's path water over its level still runs in
+const FLOOD_REACH = 2;
+
+/**
+ * True when water stands a block over a plot's ground, on it or just beyond
+ * its path: its level is under the river's, and levelled, the river runs in
+ * over it (water at the ground's own level is what keeps it moist). Pure
+ * over `isWater`.
+ */
+export function floodsFrom(middle: P3, half: number, isWater: (x: number, y: number, z: number) => boolean): boolean {
+  const out = half + 2 + FLOOD_REACH;
+  for (let dx = -out; dx <= out; dx++) for (let dz = -out; dz <= out; dz++) if (isWater(middle.x + dx, middle.y + 1, middle.z + dz)) return true;
+  return false;
+}
+
 // A pen needs no water, only ground it can level: looked for further out
 const PEN_SEARCH = 48;
 
@@ -579,7 +599,7 @@ async function findPlot(home: P3): Promise<{ middle: P3; half: number; clear: bo
           const middle = { x, y, z };
           const cost = levelCost(middle, half + 1, levelCellAt, kept, half);
           checked++;
-          if (cost === null) continue;
+          if (cost === null || floodsFrom(middle, half, isWater)) continue;
           if (cheapest === null || cost < cheapest) cheapest = cost;
           if (cost > LEVEL_BUDGET[half]!) continue;
           // By water first (owner: the field by the river grew faster: its
@@ -1297,10 +1317,33 @@ export function farmRipe(hungry = false): number {
  * to eat).
  * How many crops it harvested.
  */
+/** True for a field with water lying over much of it and nothing growing on it: one begun under a river's level. */
+function drowned(f: Field): boolean {
+  let wet = 0;
+  for (let dx = -f.half; dx <= f.half; dx++) {
+    for (let dz = -f.half; dz <= f.half; dz++) {
+      const over = knownBlock(new Vec3(f.x + dx, f.y + 1, f.z + dz));
+      if (over === null || GROWING.test(over.name)) return false;
+      if (WATER.test(over.name)) wet++;
+    }
+  }
+  return wet >= DROWNED_CELLS;
+}
+const GROWING = /^(wheat|carrots|potatoes|beetroots|melon_stem|pumpkin_stem|attached_melon_stem|attached_pumpkin_stem|melon|pumpkin)$/;
+const DROWNED_CELLS = 5;
+
 export async function tendFarm(hungry = false): Promise<number> {
   let harvested = 0;
   for (const [i, made] of myFarms().entries()) {
     if (isCommandCancelled()) break;
+    // One begun under the river's level is given up: another is made on dry ground
+    if (drowned(made)) {
+      const { forgetPlaces } = await import("../managers/persistenceManager");
+      await forgetPlaces((p) => p.kind === "farm" && p.x === made.x && p.y === made.y && p.z === made.z);
+      protectFields();
+      report(`My field at ${made.x}, ${made.z} lies under water: I'm giving it up and making another on dry ground.`);
+      continue;
+    }
     const farm = i > 0 && !hungry ? await toMelons(made) : made;
     const stem = STEMS[farm.seed] ?? null;
     const field = new Vec3(farm.x, farm.y + 1, farm.z);
