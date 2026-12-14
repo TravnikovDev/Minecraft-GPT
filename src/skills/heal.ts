@@ -29,10 +29,12 @@ export const HEALING = "healing";
 /** True when it's too hurt to go on with what it's doing: building, or at BADLY_HURT anything of its own, with a shelter to heal in. */
 export function healingDue(): boolean {
   const task = currentTask();
-  if (!(bot.health > 0) || Date.now() < notBefore || !task) return false;
+  if (!(bot.health > 0) || Date.now() < notBefore || !task || task.name === HEALING) return false;
   if (task.name.startsWith(BUILD_PREFIX)) return bot.health < TOO_HURT;
-  // (it went on hunting sheep for its bed at night on a heart and a half)
-  return task.bucket === Bucket.Self && bot.health <= BADLY_HURT && shelter() !== null;
+  // (it went on hunting sheep for its bed at night on a heart and a half, and
+  // on restocking its food on one till a skeleton finished it)
+  const ownWork = task.bucket === Bucket.Self || task.bucket === Bucket.Upkeep;
+  return ownWork && bot.health <= BADLY_HURT && shelter() !== null;
 }
 
 /** Home (off the house first), and eating until it's healed. It cuts in on the work, which goes on after it. */
@@ -42,6 +44,7 @@ export function healTask(): TaskSpec {
     name: HEALING,
     bucket: Bucket.Upkeep,
     urgent: true,
+    interrupts: true, // its upkeep jobs too
     watchProgress: false,
     run: async () => {
       notBefore = Date.now() + AGAIN_MS;

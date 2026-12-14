@@ -781,7 +781,7 @@ function portalNext(): boolean {
 
 /** Too hurt to go on with its work: home to heal first. True when it's off to. */
 function healIfHurt(): boolean {
-  if (!healingDue() || !autonomyOn() || areChoresMuted() || busyWith(Bucket.Upkeep)) return false;
+  if (!healingDue() || !autonomyOn() || areChoresMuted() || busyWith(Bucket.Role) || pendingTasks().some((t) => t.name === HEALING)) return false;
   propose(healTask());
   return true;
 }
