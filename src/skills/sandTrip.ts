@@ -43,7 +43,7 @@ import { count, dimensionNow } from "./endgame/state";
 import { reachedAt } from "./milestones";
 import { flat, outside, stopsRound } from "./oreSpots";
 import { homeInTime, restDays, sinceDawn } from "./oreTrip";
-import { boatAlong, CLIMB, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, MEALS, myChestsHere, putInMine, takeGearBack, wearIron } from "./tripGear";
+import { boatAlong, CLIMB, doorAlong, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, MEALS, myChestsHere, putInMine, takeGearBack, wearIron } from "./tripGear";
 
 type P3 = { x: number; y: number; z: number };
 type Kind = "sand" | "clay";
@@ -192,11 +192,13 @@ async function pack(): Promise<ActionResult> {
   if (!hasShield()) await fromMyChests("shield", 1);
   if (count(...CLIMB) < BLOCKS_ALONG) await fromMyChests("cobblestone", BLOCKS_ALONG - count(...CLIMB));
   const boat = await boatAlong();
+  const door = await doorAlong();
   if (isCommandCancelled()) return fail("aborted", "stopped");
 
   // What goes along: its best shovel, sword and pickaxe, its meals, some blocks, a shield and a boat
   const keep = new Map<string, number>([["shield", 1]]);
   if (boat) keep.set(boat, 1);
+  if (door) keep.set(door, 1);
   const c = catalog();
   const best = (kind: string): string | undefined =>
     bot.inventory.items().filter((i) => c.toolKind(i.name) === kind).sort((a, b) => c.toolTier(b.name) - c.toolTier(a.name))[0]?.name;

@@ -98,6 +98,8 @@ export async function lightForTheMine(keep: string[]): Promise<void> {
     const meals = (): number => bot.inventory.items().filter((i) => MEALS.includes(i.name)).reduce((n, i) => n + i.count, 0);
     for (const name of MEALS) if (meals() < MEALS_DOWN && storedNear(name, AT_HAND) > 0) await takeItems([{ name, count: MEALS_DOWN - meals() }], true, undefined, AT_HAND);
     if (isCommandCancelled()) return;
+    // (a door comes down with it: air, where the way is flooded)
+    await (await import("./tripGear")).doorAlong();
     await putAwayIn(await whatStays(keep, false));
     const rest = new Map<string, number>();
     for (const i of noUseDownThere(bot.inventory.items(), MEALS, SEED_NAMES)) if (!keep.includes(i.name)) rest.set(i.name, (rest.get(i.name) ?? 0) + i.count);

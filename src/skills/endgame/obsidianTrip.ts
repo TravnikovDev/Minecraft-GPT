@@ -35,7 +35,7 @@ import { eatToHeal } from "../../actions/upkeep";
 import { gameDay, note } from "../../planner/diary";
 import { acquire } from "../acquire";
 import { shelter, TIER, toolTier } from "../capabilities";
-import { boatAlong, CLIMB, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, leftGear, MEALS, myChestsHere, putInMine, takeGearBack, wearIron } from "../tripGear";
+import { boatAlong, CLIMB, doorAlong, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, leftGear, MEALS, myChestsHere, putInMine, takeGearBack, wearIron } from "../tripGear";
 import { liveWorld } from "../world";
 import { ruinKey, ruinToGoTo, usedUp, type Ruin } from "./ruins";
 import { getMemory, getPlaces } from "../../managers/persistenceManager";
@@ -293,11 +293,13 @@ async function pack(): Promise<ActionResult> {
     await fromMyChests(name, n);
   }
   const rest = await boatAlong();
+  const door = await doorAlong();
   if (isCommandCancelled()) return fail("aborted", "stopped");
 
   // What goes along
   const keep = new Map<string, number>([["diamond_pickaxe", 1], ["diamond_sword", 1], ["shield", 1], ["water_bucket", 1]]);
   if (rest) keep.set(rest, 1);
+  if (door) keep.set(door, 1);
   keepSome(keep, MEALS, FOOD);
   keepSome(keep, CLIMB, BLOCKS);
 

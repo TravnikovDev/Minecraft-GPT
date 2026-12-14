@@ -43,7 +43,7 @@ import { count, dimensionNow } from "./endgame/state";
 import { reachedAt } from "./milestones";
 import { oreCapped } from "./oreCaps";
 import { carriedItems, flat, gained, outside, searchForOre, stopsRound } from "./oreSpots";
-import { boatAlong, CLIMB, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, MEALS, myChestsHere, putInMine, takeGearBack, wearIron } from "./tripGear";
+import { boatAlong, CLIMB, doorAlong, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, MEALS, myChestsHere, putInMine, takeGearBack, wearIron } from "./tripGear";
 import { liveWorld, SOURCES } from "./world";
 
 // What a block of each is worth to it: the best come first
@@ -250,11 +250,13 @@ async function pack(): Promise<ActionResult> {
   if (count("water_bucket") === 0) await fromMyChests("water_bucket", 1);
   if (count(...CLIMB) < BLOCKS) await fromMyChests("cobblestone", BLOCKS - count(...CLIMB));
   const boat = await boatAlong();
+  const door = await doorAlong();
   if (isCommandCancelled()) return fail("aborted", "stopped");
 
   // What goes along
   const keep = new Map<string, number>([["shield", 1], ["water_bucket", 1]]);
   if (boat) keep.set(boat, 1);
+  if (door) keep.set(door, 1);
   const c = catalog();
   const best = (kind: string, n: number): string[] =>
     bot.inventory.items().filter((i) => c.toolKind(i.name) === kind).sort((a, b) => c.toolTier(b.name) - c.toolTier(a.name)).slice(0, n).map((i) => i.name);

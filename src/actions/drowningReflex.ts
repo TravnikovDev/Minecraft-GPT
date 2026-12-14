@@ -6,7 +6,9 @@
 
 import { bot, onConnectionEnd } from "../core/body";
 import { Vec3 } from "vec3";
-import { lookToward, setControl } from "../core/primitives";
+import { lookToward, placeBlockAt, setControl } from "../core/primitives";
+import { describeFailure } from "../core/result";
+import { report } from "../core/narrator";
 import { avoidStep, pullsDown } from "../core/movements";
 import { pathing, takeOverBody } from "../core/plugins";
 import { asReflex, isAnyReflexActive, setReflexActive } from "../core/reflexes";
@@ -22,10 +24,23 @@ const SAFE_AIR = 270;
 // Backup when the air value is missing: underwater this long counts as low
 const MAX_UNDERWATER_MS = 5000;
 
+// A way up longer than this many cells, or none: it puts a door round itself
+// for air (a door holds no water) rather than swim for it
+const DOOR_BEYOND = 6;
+// Not again this soon after the last one
+const DOOR_AGAIN_MS = 20_000;
+// Air it waits for in the door before it swims on
+const BREATHED = 285;
+// What a door's two cells may hold to be put there
+const WET = new Set(["water", "air", "cave_air", "seagrass", "tall_seagrass"]);
+
 // Blocks the bot's head can be "in water" inside of
 const WATER_BLOCKS = new Set(["water", "bubble_column", "kelp", "kelp_plant", "seagrass", "tall_seagrass"]);
 
 let active = false;
+// In (or going into) a door's pocket of air: the reflex's keys are its own
+let inPocket = false;
+let pocketAt = 0;
 let floating = false;
 let underwaterSince: number | null = null;
 let lastWayLogAt = 0;
@@ -208,6 +223,70 @@ async function digUpForAir(feet: Vec3): Promise<void> {
   }
 }
 
+/** The cell a door can stand in here or just under it: water two high, on a whole block. */
+function doorSpot(): Vec3 | null {
+  const feet = bot.entity.position.floored();
+  for (let d = 0; d <= 3; d++) {
+    const cell = feet.offset(0, -d, 0);
+    const [under, lower, upper] = [-1, 0, 1].map((dy) => bot.blockAt(cell.offset(0, dy, 0)));
+    if (!under || !lower || !upper || !WET.has(lower.name) || !WET.has(upper.name)) return null;
+    const whole = under.boundingBox === "block" && under.shapes?.some((s) => s[0]! <= 0 && s[2]! <= 0 && s[3]! >= 1 && s[4]! >= 1 && s[5]! >= 1);
+    if (whole) return cell;
+  }
+  return null;
+}
+
+/**
+ * The door trick: a door put where it is holds no water, so there's air to
+ * stand in. It breathes there, takes the door down again and swims on. With no
+ * way up at all it digs its roof open from inside, and till there's one it
+ * stays where it can breathe.
+ */
+async function doorPocket(door: string, cell: Vec3): Promise<void> {
+  inPocket = true;
+  pocketAt = Date.now();
+  const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  try {
+    setControl("jump", false);
+    setControl("forward", false);
+    // Into the middle of the cell first: the door's panel goes along its edge
+    for (const until = Date.now() + 1_000; Date.now() < until && offCentre() > CENTRED; ) {
+      const p = bot.entity.position;
+      await lookToward(Math.atan2(-(cell.x + 0.5 - p.x), -(cell.z + 0.5 - p.z)), 0);
+      setControl("forward", true);
+      await pause(50);
+    }
+    setControl("forward", false);
+    // Its panel goes on the side behind the way it looks: away from where it is
+    const dx = bot.entity.position.x - (cell.x + 0.5);
+    const dz = bot.entity.position.z - (cell.z + 0.5);
+    const look = Math.abs(dx) > Math.abs(dz) ? new Vec3(Math.sign(dx) || 1, 0, 0) : new Vec3(0, 0, Math.sign(dz) || 1);
+    const put = await placeBlockAt(door, cell, { against: new Vec3(0, -1, 0), exactly: true, look, around: true });
+    if (!put.ok) {
+      console.log(`Drowning reflex: couldn't put a door round me (${describeFailure(put)}); swimming for it.`);
+      return;
+    }
+    console.log(`Drowning reflex: put a ${door} at ${cell} for air.`);
+    // Down into it, and there till it has its breath back
+    for (const until = Date.now() + 12_000; Date.now() < until && bot.health > 0 && (ownAir() < BREATHED || bot.entity.position.y > cell.y + 0.2); ) await pause(100);
+    const wayUp = (): boolean => wayToAir({ x: cell.x, y: cell.y, z: cell.z }, waterCellAt) !== null;
+    let told = false;
+    while (bot.health > 0 && !wayUp()) {
+      await digUpForAir(cell);
+      if (wayUp()) break;
+      if (!told) report(`I'm standing in a door under water at ${cell.x}, ${cell.y}, ${cell.z} and can't find a way up.`);
+      told = true;
+      await pause(5_000);
+    }
+    const { breakBlock } = await import("../core/primitives");
+    const down = await breakBlock(cell, { allowWithoutHarvest: true, intoLiquid: true });
+    console.log(down.ok ? `Drowning reflex: had my breath in the door's air; swimming on.` : `Drowning reflex: couldn't take the door down again (${down.detail}).`);
+  } finally {
+    setControl("forward", false);
+    inPocket = false;
+  }
+}
+
 function finish(): void {
   if (!active) return;
   active = false;
@@ -317,7 +396,7 @@ async function getOntoLand(): Promise<void> {
 }
 
 function tick(): void {
-  if (!bot.entity || !(bot.health > 0)) return;
+  if (!bot.entity || !(bot.health > 0) || inPocket) return;
   const air = ownAir();
   const underwater = headUnderwater();
   underwaterSince = underwater ? (underwaterSince ?? Date.now()) : null;
@@ -365,6 +444,15 @@ function tick(): void {
   const path = wayToAir({ x: feet.x, y: feet.y, z: feet.z }, whirlpool ? outOfWhirlpool : waterCellAt);
   // Walled in at a whirlpool's bottom: the magma that makes it goes
   if (whirlpool && !path) void breakMagma(feet);
+  // Far to swim, or no way: a door round it for air, where one can stand
+  if (!whirlpool && underwater && (air <= LOW_AIR || longUnderwater) && Date.now() - pocketAt > DOOR_AGAIN_MS && (!path || path.length - 1 > DOOR_BEYOND)) {
+    const door = bot.inventory.items().find((i) => i.name.endsWith("_door"))?.name;
+    const spot = door ? doorSpot() : null;
+    if (door && spot) {
+      void asReflex("drowning", () => doorPocket(door, spot));
+      return;
+    }
+  }
   const aside = path?.find((c) => c.x !== feet.x || c.z !== feet.z);
   const next = path?.[1];
   if (aside) {
@@ -411,6 +499,8 @@ function offCentre(): number {
 /** Starts the reflex for the current bot instance. */
 export function registerDrowningReflex(): void {
   active = false; // fresh state for this connection
+  inPocket = false;
+  pocketAt = 0;
   floating = false;
   underwaterSince = null;
   // Its moves run as the drowning reflex: they never wait for the task it paused

@@ -160,6 +160,9 @@ export async function travelToResult(
     if (!(await ensureBoat())) console.log("Long trip: no boat (no wood); going without.");
     if (isCommandCancelled()) return fail("aborted", "stopped");
   }
+  // And a door, for air if it goes under (from the wood on it: no walk for one)
+  if (total >= BOAT_TRIP_BLOCKS) await (await import("../skills/tripGear")).doorAlong(false);
+  if (isCommandCancelled()) return fail("aborted", "stopped");
 
   // Out by the front first: a long trip to somewhere on the surface, starting
   // down in its shelter or its mine, goes up its stairs and over the land,

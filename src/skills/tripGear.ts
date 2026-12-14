@@ -105,6 +105,30 @@ export function keepSome(keep: Map<string, number>, names: string[], n: number):
   }
 }
 
+/** The door it carries, if any. */
+export const doorOnIt = (): string | undefined => bot.inventory.items().find((i) => i.name.endsWith("_door"))?.name;
+
+/**
+ * A door to take along (it makes air under water): one it carries, one out of
+ * its chests (`fetch`), or made of the planks or logs it has on it.
+ */
+export async function doorAlong(fetch = true): Promise<string | undefined> {
+  if (!doorOnIt() && fetch) {
+    const stored = WOODS.map((w) => `${w}_door`).find((n) => storedNear(n) > 0);
+    if (stored) await fromMyChests(stored, 1);
+  }
+  if (!doorOnIt()) {
+    // (6 planks: no tree is cut for it)
+    const wood = WOODS.find((w) => count(`${w}_planks`) + 4 * count(`${w}_log`) >= 6);
+    if (wood) {
+      const { acquire } = await import("./acquire");
+      const { liveWorld } = await import("./world");
+      await acquire(`${wood}_door`, 1, liveWorld);
+    }
+  }
+  return doorOnIt();
+}
+
 /** A boat to take along: the one it carries, or one out of its chests. Which, if it has any. */
 export async function boatAlong(): Promise<string | undefined> {
   const boat = (): string | undefined => bot.inventory.items().find((i) => /_boat$/.test(i.name) && !i.name.includes("chest"))?.name;

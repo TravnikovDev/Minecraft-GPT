@@ -961,6 +961,8 @@ export type PlaceOptions = {
   half?: "top" | "bottom";
   /** Looks along this (level) while it places: stairs, doors, beds, chests... turn by it. */
   look?: Vec3;
+  /** A door put round itself for air under water: into the cell it stands in (the panel keeps to the edge), in a way through its mine too (it comes out again). */
+  around?: boolean;
 };
 
 /** Looks level along `way`, and waits until the server knows (it's told on the next ticks; what's placed faces by it). */
@@ -1000,7 +1002,7 @@ async function placeOnce(itemName: string, pos: Pos, options: PlaceOptions): Pro
   const keepOut = forbiddenAt(at);
   if (keepOut) return fail("forbidden", keepOut.reason);
   // Never a full block in a way through its own mine
-  const inMine = bot.registry?.blocksByName?.[itemName]?.boundingBox === "block" ? blocksMyMine(at, (p) => knownBlock(p)?.name) : null;
+  const inMine = !options.around && bot.registry?.blocksByName?.[itemName]?.boundingBox === "block" ? blocksMyMine(at, (p) => knownBlock(p)?.name) : null;
   if (inMine) return fail("refused", inMine);
   if (!isReplaceable(target)) return fail("occupied", `${target.name} at ${at}`);
   const exact = options.exactly && options.against ? knownBlock(at.plus(options.against)) : undefined;
@@ -1009,7 +1011,7 @@ async function placeOnce(itemName: string, pos: Pos, options: PlaceOptions): Pro
   if (!withinReach(support.reference.position)) return fail("out_of_reach", `${at}`);
   // A solid block can't go where the bot stands; torches, rails, seeds and the
   // like can (an item that isn't a block by the same name is never solid here)
-  if (standingIn(at, itemName) && bot.registry.blocksByName[itemName]?.boundingBox === "block") return fail("occupied", "I'm standing there");
+  if (!options.around && standingIn(at, itemName) && bot.registry.blocksByName[itemName]?.boundingBox === "block") return fail("occupied", "I'm standing there");
   const equipped = await equipItem(itemName, "hand");
   if (!equipped.ok) return equipped;
   await guarded("looking", () => (options.look ? lookAlong(options.look) : bot.lookAt(middle(support.reference.position), true)), { timeoutMs: 2_000 });

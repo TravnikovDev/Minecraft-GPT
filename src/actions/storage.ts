@@ -244,8 +244,11 @@ export function chooseToStore(stacks: Stack[], mode: StoreMode, wanted: Wanted[]
     const isFuel = (n: string): boolean => n === "coal" || n === "charcoal";
     const food = oneKind(isFood, "bread");
     const fuel = oneKind(isFuel, "coal");
+    // and a door, for air under water (actions/drowningReflex)
+    const isDoor = (n: string): boolean => n.endsWith("_door");
+    const door = oneKind(isDoor, "oak_door");
     const carries = (name: string): number | null =>
-      isFood(name) ? (name === food ? KEEP.carried.food : 0) : isFuel(name) ? (name === fuel ? KEEP.carried.fuel : 0) : name === "arrow" ? KEEP.carried.arrows : null;
+      isFood(name) ? (name === food ? KEEP.carried.food : 0) : isFuel(name) ? (name === fuel ? KEEP.carried.fuel : 0) : name === "arrow" ? KEEP.carried.arrows : isDoor(name) ? (name === door ? KEEP.carried.doors : 0) : null;
     const toStore = new Map<string, number>();
     for (const [name, total] of totals) {
       if (keep.includes(name)) continue;
