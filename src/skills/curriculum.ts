@@ -38,7 +38,7 @@ import { keepNear } from "../actions/goToKnown";
 import { buildShelter, enterShelter, leaveShelter, shelterIntact } from "../actions/building";
 import { clearDemotions } from "./acquire";
 import { libraryWanted } from "../building/library";
-import { BUILD_PREFIX, buildingFirst, buildingTask, houseBegun, resetBuilding } from "../building/project";
+import { BUILD_PREFIX, buildingFirst, buildingTask, houseBegun, houseNeedsNoTurn, resetBuilding } from "../building/project";
 import { basicsFine, CHORE_PREFIX, choreTurn, lookAtChores, resetChoreLooks } from "./choreTurns";
 import { milkTask } from "./badOmen";
 import { plantingTask, resetGrove } from "./grove";
@@ -660,7 +660,8 @@ export async function considerNextStep(): Promise<void> {
   }
   // A house it has begun is built without a break, shift after shift; its
   // library's place and design don't wait for a side quest's turn either
-  if ((buildingFirst() || (libraryWanted() && !busyWith(Bucket.Self))) && buildingProposed()) return;
+  // (nor do its first house when it's due, and a house's steps before its first layer)
+  if ((buildingFirst() || ((libraryWanted() || houseNeedsNoTurn()) && !busyWith(Bucket.Self))) && buildingProposed()) return;
   // Between tasks: what's lying about picked up first (owner: it cut trees,
   // made a field and went home leaving logs, saplings and sticks behind)
   if (Date.now() >= nextPickupAt && (await import("../actions/pickup")).dropsLyingNear(PICKUP_RADIUS) > 0) {
@@ -870,10 +871,15 @@ const nightStep = (goal: string, args: Record<string, unknown>): boolean =>
 // with the plan's steps
 let builtLast = false;
 
+// A house's steps before its first layer: its place, its materials, its drawing
+const HOUSE_STEP = /(place for (a|my) house|for my house)$/;
+
 /** Proposes a shift on its house when it's its turn. */
 function buildingProposed(): boolean {
   if (busyWith(Bucket.Self)) return true;
-  const task = builtLast && !buildingFirst() ? null : buildingTask(autonomyOn);
+  // (a house's own steps before its first layer follow one another; its odd jobs take turns with the rest)
+  const next = builtLast && !buildingFirst() && !houseNeedsNoTurn() ? null : buildingTask(autonomyOn);
+  const task = next && builtLast && !buildingFirst() && !HOUSE_STEP.test(next.name) ? null : next;
   // (going back to its bed is no work on a house: counted as one, it used up the morning's turn before a long
   // step of its plan, every day it had slept in its shelter, and no new house was ever looked for)
   builtLast = task !== null && !task.name.startsWith(`${BUILD_PREFIX}moving into `);

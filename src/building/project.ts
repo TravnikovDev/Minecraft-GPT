@@ -66,7 +66,7 @@ const SHIFT_MS = 12 * 60_000;
 
 // Game days before its first building (from its first day in this world),
 // and after each one it finishes
-const FIRST_WAIT_DAYS = 10;
+const FIRST_WAIT_DAYS = 7;
 const WAIT_DAYS = 20;
 
 /**
@@ -1355,6 +1355,19 @@ async function waitForFurnace(): Promise<boolean> {
 
 /** True with a house it has begun (or is mending or bringing up to date). */
 export const houseBegun = (): boolean => job() !== null;
+
+/**
+ * True when a house's next step doesn't wait for a side quest's turn: its
+ * place is picked or its drawing is in hand (what comes before the first
+ * layer goes on at once: it stood waiting for a turn between each), or its
+ * first house is due.
+ */
+export function houseNeedsNoTurn(): boolean {
+  if (job() !== null) return false;
+  const m = getMemory();
+  if (m.housePlace || m.houseDesign) return true;
+  return getPlaces("house").length === 0 && mayDesign() && timeToBuild(gameDay(), m.houseDays ?? {}, 0, firstDay());
+}
 
 /**
  * True during a shift on its house, also one cut off that waits to go on
