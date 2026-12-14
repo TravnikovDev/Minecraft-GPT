@@ -779,7 +779,7 @@ function portalNext(): boolean {
   return (portal.requires ?? []).every((id) => MILESTONES.find((m) => m.id === id)?.done()) && heldBy(portal).length === 0;
 }
 
-/** Too hurt to go on building: home to heal first. True when it's off to. */
+/** Too hurt to go on with its work: home to heal first. True when it's off to. */
 function healIfHurt(): boolean {
   if (!healingDue() || !autonomyOn() || areChoresMuted() || busyWith(Bucket.Upkeep)) return false;
   propose(healTask());
