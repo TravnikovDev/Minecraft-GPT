@@ -53,6 +53,8 @@ const SAFE_HEALTH = 14; // healed enough to fight again
 const FLEE_DISTANCE = 16; // how far to get from the mobs
 const CORNERED_RANGE = 1.5; // a mob this close while running: hit it
 const MAX_FLEE_MS = 25_000;
+// It backs off at least this long once it starts
+const MIN_FLEE_MS = 3_000;
 const RETREAT_NOTICE_MS = 60_000;
 // Archers shoot from further than it hits back: one hitting it from up to
 // here is fought (when it can) or run from. Game test: a skeleton 6-7 blocks
@@ -435,7 +437,11 @@ function tick(): void {
   if (fleeing) {
     const threats = threatsWithin(FLEE_DISTANCE);
     const nearest = threats[0];
-    const threat = threats.find((e) => e.id === fleeing!.id && distanceTo(e) < distanceTo(nearest!) + NEARER) ?? nearest;
+    // (once off, it goes on a moment though it can't be seen: an archer behind
+    // a trunk for a step was "got away" from, then run from again, three times
+    // a second, and it stood there being shot without ever moving)
+    const unseen = Date.now() - fleeStartedAt < MIN_FLEE_MS && isAlive(fleeing) ? fleeing : undefined;
+    const threat = threats.find((e) => e.id === fleeing!.id && distanceTo(e) < distanceTo(nearest!) + NEARER) ?? nearest ?? unseen;
     // (withered, it doesn't go back at it however well it is)
     if (!threat || (bot.health >= SAFE_HEALTH && !witheredNow())) return stopRetreat(threat ? "healed, fighting again if needed" : "got away");
     // Several on it: on along its way, never standing to fight one of them
