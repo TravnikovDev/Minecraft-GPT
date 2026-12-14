@@ -5352,6 +5352,19 @@ export async function mendFloor(hub: Vec3): Promise<void> {
   const { isHoleBlock, ensureBlock } = await import("../actions/digging");
   const keepClear = (p: Vec3): boolean => openSet.has(p.toString()) || stairs.has(p.toString());
   let mended = 0;
+  // Its own table or furnace standing in any of its stairs through this room
+  // (moved there out of one way down, onto another): taken out, so the floors
+  // under it can be got to again; furnishFloor puts it where it's free
+  const { breakBlock: take } = await import("../core/primitives");
+  const { pickupNearbyItems: pickUp } = await import("../actions/pickup");
+  for (const c of roomCellsAt(hub, arrive)) {
+    const name = bot.blockAt(c)?.name;
+    if ((name !== "furnace" && name !== "crafting_table") || !stairs.has(c.toString()) || isCommandCancelled()) continue;
+    if (c.distanceTo(bot.entity.position) > MEND_RANGE) continue;
+    if (!(await take(c)).ok) continue;
+    await pickUp(bot, 4);
+    console.log(`Mine: took the ${name.replace(/_/g, " ")} at ${c} out of my stairs in the ${floorName(level, path)}'s room.`);
+  }
   // Blocks it left standing in the floor's tunnels (footholds a walk put
   // down): taken out first (owner: weird blocks in the shafts)
   const { isOwnScaffold } = await import("../core/scaffold");
@@ -5411,6 +5424,14 @@ export async function mendFloor(hub: Vec3): Promise<void> {
     if (await ensureBlock(under, keepClear)) mended++;
   }
   if (mended > 0) console.log(`Mine: mended ${mended} hole${mended === 1 ? "" : "s"} in the ${floorName(level)}'s floor.`);
+}
+
+/** True when its own table or furnace stands in one of its stairs through a floor's room (where it's loaded). */
+export function furnitureInStairs(floor: MineFloor): boolean {
+  const rec = mineRecord();
+  if (!rec) return false;
+  const stairs = allStairs(rec);
+  return roomCellsAt(floor.hub, arriveAt(floor)).some((c) => /^(furnace|crafting_table)$/.test(bot.blockAt(c)?.name ?? "") && stairs.has(c.toString()));
 }
 
 /** A floor's room's own cells, 3 by 3 and its height, as its stairs come in. */
@@ -6308,7 +6329,10 @@ async function clearTheWay(rec: MineRecord, level: number): Promise<void> {
     if (!(await breakBlock(c)).ok) continue;
     await pickupNearbyItems(bot, 4);
     const to = roomCell(hub, arrive, MOVED_CELL);
-    if (flat.some((f) => f.equals(to)) || bot.blockAt(to)?.boundingBox !== "empty") continue;
+    // (never onto another way down from here: its forward stairs went on from
+    // that very cell, and the furnace put there shut the floors under it off)
+    const stairs = allStairs(mineRecord() ?? rec);
+    if (flat.some((f) => f.equals(to)) || stairs.has(to.toString()) || bot.blockAt(to)?.boundingBox !== "empty") continue;
     const { placeBlockResult } = await import("../actions/blockPlacing");
     if (!(await plannedInMine(() => placeBlockResult(name, to.x, to.y, to.z, "bottom"))).ok) continue;
     await (name === "crafting_table" ? saveCraftingTableLocation(to, currentDimension()) : saveFurnaceLocation(to, currentDimension()));

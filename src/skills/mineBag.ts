@@ -18,7 +18,7 @@ import { throwAway, surplusCarried } from "../actions/surplus";
 import { clutterToDrop } from "../actions/pickup";
 import { slotsOf, slotsUsed, storedOwn, tally } from "../actions/storage";
 import type { KnownChest } from "../core/session";
-import { chestsByRoom, chestsMissing, floorHolding, floorName, furnishFloor, goToRoom, mendFloor, mineFloors, minePlace, mineRecord, needsFurniture, needsSign, onErrand, roomUndug, putFloorChests, putFloorSign, throwSpot, upFromTheMine, type MineFloor } from "./mine";
+import { chestsByRoom, chestsMissing, floorHolding, floorName, furnishFloor, goToRoom, mendFloor, mineFloors, minePlace, mineRecord, furnitureInStairs, needsFurniture, needsSign, onErrand, roomUndug, putFloorChests, putFloorSign, throwSpot, upFromTheMine, type MineFloor } from "./mine";
 import { careForMineChests, needCare } from "./chestCare";
 import { putAwayAt, putAwayHaul } from "./homeChores";
 
@@ -223,10 +223,12 @@ export async function seeToFloorChests(): Promise<void> {
     const bare = !leftBare.has(hub.toString()) && needsFurniture(floor);
     // (a room its stairs only passed through: dug out now, see mendFloor)
     const undug = roomUndug(floor);
-    if ((!missing && !care && !sign && !bare && !undug) || Date.now() < (nextLook.get(hub.toString()) ?? 0)) continue;
+    // (and its table or furnace standing in its way down: out of it)
+    const inTheWay = furnitureInStairs(floor);
+    if ((!missing && !care && !sign && !bare && !undug && !inTheWay) || Date.now() < (nextLook.get(hub.toString()) ?? 0)) continue;
     nextLook.set(hub.toString(), Date.now() + AGAIN_MS);
     if (!(await goToRoom(level, undefined, path)).ok) continue;
-    if (undug) await mendFloor(hub);
+    if (undug || inTheWay) await mendFloor(hub);
     if (isCommandCancelled()) return;
     if (bare) {
       // (its chests and sign with its table and furnace)
