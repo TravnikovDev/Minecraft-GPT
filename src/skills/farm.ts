@@ -1317,19 +1317,22 @@ export function farmRipe(hungry = false): number {
  * to eat).
  * How many crops it harvested.
  */
-/** True for a field with water lying over much of it and nothing growing on it: one begun under a river's level. */
+/**
+ * True for a field begun under a river's level: still water lies over several
+ * of its cells (water spilt from its own bucket is one source and what runs
+ * from it, which takeUpSpill takes up).
+ */
 function drowned(f: Field): boolean {
-  let wet = 0;
+  let still = 0;
   for (let dx = -f.half; dx <= f.half; dx++) {
     for (let dz = -f.half; dz <= f.half; dz++) {
       const over = knownBlock(new Vec3(f.x + dx, f.y + 1, f.z + dz));
-      if (over === null || GROWING.test(over.name)) return false;
-      if (WATER.test(over.name)) wet++;
+      if (over === null) return false;
+      if (WATER.test(over.name) && Number(over.getProperties()?.["level"] ?? 0) === 0) still++;
     }
   }
-  return wet >= DROWNED_CELLS;
+  return still >= DROWNED_CELLS;
 }
-const GROWING = /^(wheat|carrots|potatoes|beetroots|melon_stem|pumpkin_stem|attached_melon_stem|attached_pumpkin_stem|melon|pumpkin)$/;
 const DROWNED_CELLS = 5;
 
 export async function tendFarm(hungry = false): Promise<number> {
