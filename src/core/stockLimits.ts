@@ -44,6 +44,13 @@ function limitFor(name: string): Limit | null {
 }
 
 /** What shares its limit with `name` has the same key (saplings, all kinds); anything else its own. */
+/**
+ * What a job is gathering right now (the house's materials): never thrown away
+ * or put away till it has them. The mine threw out the diorite it had just
+ * mined for the house, its deep chests being full of it, and mined it again.
+ */
+export const gathering = new Set<string>();
+
 export const limitKey = (name: string): string => (isSapling(name) ? "saplings" : name);
 
 /** True for what's never thrown away, not even to make room. */

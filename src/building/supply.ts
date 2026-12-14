@@ -5,6 +5,7 @@
 // is made of, sand, flowers), smelted and crafted in order.
 
 import { Vec3 } from "vec3";
+import { gathering } from "../core/stockLimits";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
@@ -286,47 +287,53 @@ export async function gatherAll(wanted: Map<string, number>, wood: string, goOn:
   const late = (item: string): number => (item.endsWith("wool") ? 2 : catalog().isLog(item) ? 0 : 1);
   const list = [...bill().raw].sort(([a], [b]) => late(a) - late(b));
   console.log(`Building: to gather first: ${list.map(([item, n]) => `${n} ${item}`).join(", ") || "nothing"}${bed ? ", and a bed" : ""}.`);
-  const getBed = async (): Promise<void> => {
-    const { bedInHand } = await import("../skills/milestones");
-    const got = await bedInHand();
-    if (!got.ok) console.log(`Building: no bed yet (${describeFailure(got)}).`);
-  };
-  let bedDone = !bed;
-  for (const [item] of list) {
-    if (!goOn()) return false;
-    if (late(item) === 2 && !bedDone) {
-      await getBed();
-      bedDone = true;
+  // (none of it thrown away while it's gathered: core/stockLimits)
+  for (const [item] of list) gathering.add(item);
+  try {
+    const getBed = async (): Promise<void> => {
+      const { bedInHand } = await import("../skills/milestones");
+      const got = await bedInHand();
+      if (!got.ok) console.log(`Building: no bed yet (${describeFailure(got)}).`);
+    };
+    let bedDone = !bed;
+    for (const [item] of list) {
       if (!goOn()) return false;
+      if (late(item) === 2 && !bedDone) {
+        await getBed();
+        bedDone = true;
+        if (!goOn()) return false;
+      }
+      // (what came in on the way counts)
+      const now = bill();
+      const short = now.raw.get(item) ?? 0;
+      if (short <= 0) continue;
+      // What the bill counts of it comes out of the chests first: gathering
+      // looks in them too, and would take that for what's short
+      const counted = now.uses.get(item) ?? 0;
+      const stack = bot.registry.itemsByName[item]?.stackSize ?? 64;
+      const free = bot.inventory.emptySlotCount();
+      const room = (free > FREE_SLOTS ? free - FREE_SLOTS : Math.min(1, free)) * stack;
+      const more = Math.max(0, counted - carried(item));
+      if (more + short > room) {
+        console.log(`Building: no room in my bag for ${more + short} ${item}; its layers get it.`);
+        continue;
+      }
+      if (more > 0) await fromChests(item, more, 2 * HOME_CHESTS);
+      if (!goOn()) return false;
+      // (a search that found none counts toward doing without it, as a layer's
+      // does: the house waited for 4 dark oak logs with no dark oak round there,
+      // walking its rings for them every shift)
+      const searchedToday = foundNone.get(item) === gameDay();
+      const why = await gather(item, short);
+      if (why !== null && !searchedToday && foundNone.get(item) === gameDay() && missed) await missed(item, why);
+      await settle();
+      console.log(`Building: ${item}: ${carried(item)} on me of ${counted + short}${why ? ` (${why})` : ""}.`);
     }
-    // (what came in on the way counts)
-    const now = bill();
-    const short = now.raw.get(item) ?? 0;
-    if (short <= 0) continue;
-    // What the bill counts of it comes out of the chests first: gathering
-    // looks in them too, and would take that for what's short
-    const counted = now.uses.get(item) ?? 0;
-    const stack = bot.registry.itemsByName[item]?.stackSize ?? 64;
-    const free = bot.inventory.emptySlotCount();
-    const room = (free > FREE_SLOTS ? free - FREE_SLOTS : Math.min(1, free)) * stack;
-    const more = Math.max(0, counted - carried(item));
-    if (more + short > room) {
-      console.log(`Building: no room in my bag for ${more + short} ${item}; its layers get it.`);
-      continue;
-    }
-    if (more > 0) await fromChests(item, more, 2 * HOME_CHESTS);
-    if (!goOn()) return false;
-    // (a search that found none counts toward doing without it, as a layer's
-    // does: the house waited for 4 dark oak logs with no dark oak round there,
-    // walking its rings for them every shift)
-    const searchedToday = foundNone.get(item) === gameDay();
-    const why = await gather(item, short);
-    if (why !== null && !searchedToday && foundNone.get(item) === gameDay() && missed) await missed(item, why);
-    await settle();
-    console.log(`Building: ${item}: ${carried(item)} on me of ${counted + short}${why ? ` (${why})` : ""}.`);
+    if (!bedDone && goOn()) await getBed();
+    return goOn();
+  } finally {
+    gathering.clear();
   }
-  if (!bedDone && goOn()) await getBed();
-  return goOn();
 }
 
 /** What it carries and what's in the chests round `from`, its own place unless given (each trip to one finds its own way there). */

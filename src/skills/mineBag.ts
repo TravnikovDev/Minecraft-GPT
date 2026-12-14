@@ -7,6 +7,7 @@
 // on the way down.
 
 import { Vec3 } from "vec3";
+import { gathering } from "../core/stockLimits";
 import { bot } from "../core/body";
 import { slotsInUse } from "../core/bag";
 import { isCommandCancelled } from "../core/commandContext";
@@ -132,7 +133,9 @@ export async function emptyBag(keep: string[], enough = EMPTIED, { home = true }
   }
 }
 
-async function empty(keep: string[], enough: number, home: boolean): Promise<void> {
+async function empty(also: string[], enough: number, home: boolean): Promise<void> {
+  // (and what a job is gathering: not thrown away, nor left in a chest down here)
+  const keep = [...also, ...gathering];
   const before = slotsInUse();
   // Part-filled stacks of one item first: they may be all that fills it
   const merged = await mergeStacks();

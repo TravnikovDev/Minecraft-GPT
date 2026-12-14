@@ -10,7 +10,7 @@ import { isCommonTool, plainOnes, specialTools } from "../core/commonTools";
 import { lootWorth } from "../core/lootWorth";
 import { knownBlock, tossStack, turnTo } from "../core/primitives";
 import { KEEP } from "../core/limits";
-import { carriedSurplus, limitKey, neverThrown } from "../core/stockLimits";
+import { carriedSurplus, gathering, limitKey, neverThrown } from "../core/stockLimits";
 import { describeFailure } from "../core/result";
 import { isCommandCancelled } from "../core/commandContext";
 import { discard } from "./inventory";
@@ -18,7 +18,8 @@ import { tossing } from "./pickup";
 import { isKept, itemValue, storedLike, storedPlain, tally, type Wanted } from "./storage";
 
 /** What it carries over its limits now, `keep` (what its job needs) aside. */
-export function surplusCarried(keep: string[] = []): Array<{ name: string; count: number }> {
+export function surplusCarried(also: string[] = []): Array<{ name: string; count: number }> {
+  const keep = [...also, ...gathering];
   const special = specialTools(bot.inventory.items());
   // What it keeps of what shares a limit (saplings of all kinds) counts for the rest of them
   const kept = new Map<string, number>();
