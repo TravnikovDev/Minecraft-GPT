@@ -27,7 +27,7 @@ import { holdPosition } from "../managers/stuckWatch";
 import { gameDay } from "../planner/diary";
 import { shelter } from "./capabilities";
 import { levelPlot, myFarms, penSpot } from "./farm";
-import { herdWays, joinUp, onWay } from "./herdWays";
+import { cellOn, herdWays, joinUp, onWay } from "./herdWays";
 import { inPen, penned, PEN_HALF as HALF, PEN_RING as RING } from "./penned";
 
 /** The animals it keeps, in the order it gets them, and what each is led and fed with. */
@@ -63,6 +63,8 @@ const AT_GATE = 4;
 const SEES = 9;
 // A second one is led along only this near the first
 const TOGETHER = 8;
+// Walks back to them that fail in a row before the lure is given up
+const MOST_LOST = 4;
 // Its food taken out of a chest at once
 const FOOD_TAKEN = 16;
 
@@ -430,6 +432,7 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   const gain = new Map<Entity, { left: number; at: number }>();
   const until = Date.now() + LEAD_MS;
   let told = 0;
+  let lost = 0; // walks back to them that failed, in a row
   while (followers().length > 0 && Date.now() < until && !isCommandCancelled()) {
     holdPosition(5_000);
     // (whatever else took its hand, they follow only the food)
@@ -460,10 +463,15 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
     const lagger = rear ?? followers()[0];
     if (!lagger) break;
     const off = lagger.position.distanceTo(bot.entity.position);
-    const here = onWay(ways, bot.entity.position);
+    // (a step straight on only from its very cell: from the one beside, the
+    // next could be across a gap, and it walked off an edge, 18 blocks down)
+    const here = cellOn(ways, bot.entity.position);
     if (off > SEES || !here) {
-      const went = await walk(new pf.goals.GoalNear(lagger.position.x, lagger.position.y, lagger.position.z, 2));
-      if (!went.ok && !wasStopped(went)) console.log(`Pens: couldn't get back to it (${describeFailure(went)}).`);
+      const back = onWay(ways, bot.entity.position);
+      const to = off > SEES || !back ? lagger.position : back.at;
+      const went = await walk(new pf.goals.GoalNear(to.x, to.y, to.z, off > SEES || !back ? 2 : 0));
+      if (went.ok) lost = 0;
+      else if (!wasStopped(went) && ++lost >= MOST_LOST) return fail("unreachable", `I couldn't get back to the ${kept.animal}s (${describeFailure(went)})`);
       await sleep(1_000);
     } else if (off < AHEAD && here.next !== null) await stepTo(ways.get(here.next)!.at);
     else await sleep(250);

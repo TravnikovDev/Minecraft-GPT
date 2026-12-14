@@ -125,6 +125,12 @@ export async function joinUp(ways: HerdWays, from: Vec3, most: number, keep: (p:
   return null;
 }
 
+/** The cell of the map `p` is in, or null. */
+export const cellOn = (ways: HerdWays, p: Vec3): { at: Vec3; next: string | null; left: number } | null => {
+  const f = p.floored();
+  return ways.get(key(f.x, f.y, f.z)) ?? null;
+};
+
 /** The cell of the map at or right by `p`, or null: it can't walk there from where it is. */
 export function onWay(ways: HerdWays, p: Vec3): { at: Vec3; next: string | null; left: number } | null {
   const f = p.floored();
