@@ -18,7 +18,7 @@ import { throwAway, surplusCarried } from "../actions/surplus";
 import { clutterToDrop } from "../actions/pickup";
 import { slotsOf, slotsUsed, storedOwn, tally } from "../actions/storage";
 import type { KnownChest } from "../core/session";
-import { chestsByRoom, chestsMissing, floorHolding, floorName, goToRoom, mendFloorOf, mineFloors, minePlace, mineRecord, needsSign, onErrand, putFloorChests, putFloorSign, throwSpot, upFromTheMine, type MineFloor } from "./mine";
+import { chestsByRoom, chestsMissing, floorHolding, floorName, furnishFloor, goToRoom, mendFloor, mineFloors, minePlace, mineRecord, needsFurniture, needsSign, onErrand, putFloorChests, putFloorSign, throwSpot, upFromTheMine, type MineFloor } from "./mine";
 import { careForMineChests, needCare } from "./chestCare";
 import { putAwayAt, putAwayHaul } from "./homeChores";
 
@@ -68,10 +68,6 @@ async function throwFrom(floor: MineFloor, what: Array<{ name: string; count: nu
   return throwAway(what);
 }
 
-// True for a floor on the stairs it's digging now: only there are chests, a sign and its floor put in (the others got theirs while they were dug)
-// (the ways down it went on from carry no list of ways of their own)
-const furnished = (floor: MineFloor): boolean => floor.path.past.length === (mineRecord()?.past.length ?? 0);
-
 // Raw ore goes in the floor's furnace before anything goes in its chests,
 // the most precious first; a furnace with room left gets more from the
 // floor's chests (raw ore stood in them and was never smelted)
@@ -98,7 +94,7 @@ async function smeltOnFloor(): Promise<void> {
 async function emptyAt(floor: MineFloor, keep: string[], enough: number): Promise<number> {
   const { path, level, hub } = floor;
   if (!(await goToRoom(level, undefined, path)).ok || isCommandCancelled()) return 0;
-  if (furnished(floor)) await mendFloorOf(level);
+  await mendFloor(hub);
   await smeltOnFloor();
   const thrown = await throwFrom(floor, toThrow(keep));
   if (thrown.length > 0) console.log(`Mine: threw away ${thrown.map((t) => `${t.count} ${t.name.replace(/_/g, " ")}`).join(", ")}.`);
@@ -113,7 +109,7 @@ async function emptyAt(floor: MineFloor, keep: string[], enough: number): Promis
       if (!(await needCare(chests()))) continue;
       await careForMineChests(chests, (what) => throwFrom(floor, what));
     }
-    if (go === 2 && (!furnished(floor) || (await putFloorChests(level)).put === 0)) break;
+    if (go === 2 && (await putFloorChests(hub)).put === 0) break;
     if (chests().length > 0 && !isCommandCancelled()) put += await putAwayAt(chests().map(spot), keep);
   }
   return put;
@@ -152,7 +148,7 @@ async function empty(also: string[], enough: number, home: boolean): Promise<voi
       if (isCommandCancelled()) return;
       const chests = chestsByRoom(rec, floor.hub);
       const thrownHere = here !== null && floor.hub.equals(here.hub) && toThrow(keep).length > 0;
-      const missing = furnished(floor) && chestsMissing(floor.path, floor.level) > 0;
+      const missing = chestsMissing(floor.path, floor.level) > 0;
       if (!thrownHere && !missing && !chests.some(hasRoom) && !(await needCare(chests))) continue;
       console.log(`Mine: my bag is nearly full (${slotsInUse()} slots); emptying it on the ${floorName(floor.level, floor.path)}.`);
       const had = slotsInUse();
@@ -193,17 +189,20 @@ const done = (before: number): void => {
 // A floor whose chests it couldn't make or clean out is left for a while
 const AGAIN_MS = 10 * 60_000;
 const nextLook = new Map<string, number>();
+// Rooms where a table or furnace had no place to go (until it's restarted)
+const leftBare = new Set<string>();
 
 /** For the tests. */
 export function resetMineBag(): void {
   nextLook.clear();
+  leftBare.clear();
   busy = false;
 }
 
 /**
- * Its floors' chests seen to, the top floor first: the ones missing put in,
- * and those with something to throw away or put together cleaned out. A
- * floor with no sign (its stairs turned through its wall) gets one too. All
+ * Its floors seen to, the top floor first, whichever stairs led to them: the
+ * chests missing put in, and those with something to throw away or put
+ * together cleaned out. A floor with no table, furnace or sign gets them. All
  * from what it carries and remembers: nothing to do, nowhere it goes.
  */
 export async function seeToFloorChests(): Promise<void> {
@@ -218,15 +217,21 @@ export async function seeToFloorChests(): Promise<void> {
     if (!floor) continue;
     const { path, level } = floor;
     const chests = (): KnownChest[] => chestsByRoom(mineRecord() ?? rec, hub, WHOLE_FLOOR);
-    const missing = furnished(floor) && chestsMissing(path, level) > 0;
+    const missing = chestsMissing(path, level) > 0;
     const care = bot.inventory.emptySlotCount() > 1 && (await needCare(chests()));
-    const sign = furnished(floor) && needsSign(path, level);
-    if ((!missing && !care && !sign) || Date.now() < (nextLook.get(hub.toString()) ?? 0)) continue;
+    const sign = needsSign(floor);
+    const bare = !leftBare.has(hub.toString()) && needsFurniture(floor);
+    if ((!missing && !care && !sign && !bare) || Date.now() < (nextLook.get(hub.toString()) ?? 0)) continue;
     nextLook.set(hub.toString(), Date.now() + AGAIN_MS);
     if (!(await goToRoom(level, undefined, path)).ok) continue;
-    const { put } = missing ? await putFloorChests(level) : { put: 0 };
-    if (put > 0) report(`Put ${put === 1 ? "a chest" : `${put} chests`} on the ${floorName(level, path)} of my mine.`);
-    if (sign && !isCommandCancelled()) await putFloorSign(level);
+    if (bare) {
+      // (its chests and sign with its table and furnace)
+      if ((await furnishFloor(hub)) && !isCommandCancelled() && needsFurniture(floor)) leftBare.add(hub.toString());
+    } else {
+      const { put } = missing ? await putFloorChests(hub) : { put: 0 };
+      if (put > 0) report(`Put ${put === 1 ? "a chest" : `${put} chests`} on the ${floorName(level, path)} of my mine.`);
+      if (sign && !isCommandCancelled()) await putFloorSign(hub);
+    }
     if (care && !isCommandCancelled()) await pathing.withRules({ digCost: 100 }, () => careForMineChests(chests, (what) => throwFrom(floor, what)));
   }
 }

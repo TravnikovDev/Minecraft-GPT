@@ -27,7 +27,7 @@ import { currentSignal, isCommandCancelled } from "../core/commandContext";
 import { LONG_WAY_OUT, shutUnderground, wayToOpenSky } from "../core/underRock";
 import { chatter, report } from "../core/narrator";
 import { loadChests, type KnownChest } from "../core/session";
-import { addPlace, getPlaces } from "../managers/persistenceManager";
+import { addPlace, getMemory, getPlaces } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { digDiagonalTunnel, digStraightTunnel, ensureBlock, hasWaterIn, isPlug, tunnelColumns, tunnelLength, tunnelStopReason, type ColumnHooks, type DirectionType } from "../actions/digging";
 import { collectBlock, MINE_LEASH, withinLeash } from "../actions/collectBlock";
@@ -56,7 +56,11 @@ const CHUNK = 5; // dug at a time, then the ores it uncovered
 // mined): no hub deeper than this, and never more than this many levels
 // (owner: -54; below that the caves are mostly lava)
 const MIN_HUB_Y = -54;
-const MAX_LEVELS = 16;
+const MAX_LEVELS = 32;
+// A floor this near over MIN_HUB_Y is the last as it is: one more under it would break into it
+const NEAR_BOTTOM = 3;
+// The height of this mine's first floor (from its record): every floor's depth goes by it
+let topY: number | undefined;
 const ORE_REACH = 6; // ores this close to a fresh tunnel get mined
 export const MINE_NAME = "shelter mine";
 
@@ -83,9 +87,14 @@ export type Arm = { dug: number; blocked: boolean; pokedTo?: number; pokesLeft?:
 export type Arms = Record<ArmName, Arm>;
 const freshArms = (): Arms => ({ forward: { dug: 0, blocked: false }, right: { dug: 0, blocked: false }, left: { dug: 0, blocked: false }, back: { dug: 0, blocked: false } });
 
-/** The tunnel to dig next at this hub (forward, then right, then left), or null when all three are done. Pure. */
-export function nextArm(arms: Arms): ArmName | null {
-  return ARMS.find((a) => !sleeveFinished(arms[a]) || pokesTodo(arms[a]).length > 0) ?? null;
+/**
+ * The tunnel to dig next at this hub (forward, right, left, back), or null
+ * when they're all done, or `allowed` of them are (one begun is finished; one
+ * stopped before half its length doesn't count). Pure.
+ */
+export function nextArm(arms: Arms, allowed: number = ARMS.length): ArmName | null {
+  const done = ARMS.filter((a) => sleeveFinished(arms[a]) && pokesTodo(arms[a]).length === 0 && arms[a].dug >= ARM_LENGTH / 2).length;
+  return done >= allowed ? null : (ARMS.find((a) => !sleeveFinished(arms[a]) || pokesTodo(arms[a]).length > 0) ?? null);
 }
 
 /** True when a sleeve is as long as it gets (its full length, or stopped). Pure. */
@@ -245,7 +254,8 @@ export function chestsByRoom(rec: MineRecord, hub: Vec3, range = IN_ROOM): Known
 const BY_PASSAGE = 2;
 
 /** How many chests a floor is still to get. */
-export const chestsMissing = (rec: MineRecord, level: number): number => Math.max(0, chestSpots(rec, level).length - floorChests(rec, level).length);
+export const chestsMissing = (rec: MineRecord, level: number): number =>
+  withShortFlights(rec.shortFlights, () => Math.max(0, chestSpots(rec, level).length - floorChests(rec, level).length));
 
 /** A floor's chests' niches: each chest (there or planned) and the space over it. */
 function nicheCells(rec: MineRecord, level: number): Vec3[] {
@@ -312,12 +322,38 @@ export const FLAT_STEPS = 2;
 const STEPS_PER_FLOOR = LEVEL_STEP + FLAT_STEPS;
 const OLD_STEPS_PER_FLOOR = OLD_STEP + FLAT_STEPS;
 
-/** The stair step a hub sits on (the stairs' end at a floor): the first at the bottom of the stairs, each next floor LEVEL_STEP deeper (OLD_STEP for its short flights). */
-export const hubStep = (level: number): number => firstFloorAt + Math.min(level, shortFlights) * OLD_STEPS_PER_FLOOR + Math.max(0, level - shortFlights) * STEPS_PER_FLOOR;
+/** A floor's step with every flight whole. */
+const wholeStep = (level: number): number => firstFloorAt + Math.min(level, shortFlights) * OLD_STEPS_PER_FLOOR + Math.max(0, level - shortFlights) * STEPS_PER_FLOOR;
+/** ... and its height. */
+const wholeY = (level: number): number => topY! - Math.min(level, shortFlights) * OLD_STEP - Math.max(0, level - shortFlights) * LEVEL_STEP;
+
+/**
+ * Its last floor, at MIN_HUB_Y, when a whole flight more would pass under it:
+ * a shorter one goes there instead. Its level, the step of the floor over it
+ * and its own step; null where every flight is whole (a floor within
+ * NEAR_BOTTOM over MIN_HUB_Y is the last as it is).
+ */
+function lastFlight(): { level: number; from: number; hub: number } | null {
+  if (topY === undefined) return null;
+  let level = 1;
+  while (level < MAX_LEVELS && wholeY(level) >= MIN_HUB_Y) level++;
+  const above = wholeY(level - 1);
+  if (level >= MAX_LEVELS || above <= MIN_HUB_Y + NEAR_BOTTOM) return null;
+  return { level, from: wholeStep(level - 1), hub: wholeStep(level - 1) + FLAT_STEPS + (above - MIN_HUB_Y) };
+}
+
+/** The stair step a hub sits on (the stairs' end at a floor): the first at the bottom of the stairs, each next floor LEVEL_STEP deeper (OLD_STEP for its short flights), the last at MIN_HUB_Y. */
+export const hubStep = (level: number): number => {
+  const last = lastFlight();
+  return last && level === last.level ? last.hub : wholeStep(level);
+};
 
 /** True for a step that crosses a floor's room flat (the two after each hub). */
 export function isFlatStep(i: number): boolean {
   if (i <= firstFloorAt) return false;
+  // (past the floor over a shorter last flight, only the last room is crossed flat)
+  const last = lastFlight();
+  if (last && i > last.from + FLAT_STEPS) return i > last.hub && i <= last.hub + FLAT_STEPS;
   const past = i - firstFloorAt;
   const short = shortFlights * OLD_STEPS_PER_FLOOR;
   const on = past < short ? past % OLD_STEPS_PER_FLOOR : (past - short) % STEPS_PER_FLOOR;
@@ -734,6 +770,19 @@ export function mineFloors(rec: MineRecord): MineFloor[] {
   }
   return [...out.values()].sort((a, b) => a.hub.y - b.hub.y);
 }
+
+/** The floor whose room is at `hub`, as its record has it now. */
+const floorNow = (hub: Vec3): MineFloor | null => {
+  const rec = mineRecord();
+  return rec ? (mineFloors(rec).find((f) => f.hub.equals(hub)) ?? null) : null;
+};
+
+/** The way its stairs come into a floor. */
+const arriveAt = (f: MineFloor): DirectionType => withShortFlights(f.path.shortFlights, () => dirAt(f.path.direction, hubStep(f.level), f.path.turns));
+
+/** What all its stairs walk through, as Vec3 strings. */
+const allStairs = (rec: MineRecord): Set<string> =>
+  new Set(overPaths(rec, (p) => mineStairCells(p.start, p.direction, p.stairs, p.level, p.turns, p.sideFrom).walk).map((c) => c.toString()));
 
 /** The floor of its mine whose tunnels `pos` is in (by height, then the nearest at that height), or null between floors. */
 export function floorHolding(rec: MineRecord, pos: Pos): MineFloor | null {
@@ -1505,12 +1554,14 @@ export function mineRecord(): MineRecord | null {
   if (!mine) {
     firstFloorAt = MINE_DEPTH;
     shortFlights = 0;
+    topY = undefined;
     return null;
   }
   const d = (mine.details ?? {}) as { direction?: DirectionType; stairs?: number; depth?: number; branches?: number; endsAt?: Pos; done?: boolean; level?: number; arms?: Arms; deepest?: boolean; turns?: Turn[]; tried?: Record<string, DirectionType[]>; seals?: Pos[]; cavePlugs?: Pos[]; exhausted?: boolean; sidesDone?: number; roomsDone?: number; sideFrom?: number; floorsDug?: FloorsDug; floorArms?: Record<string, Arms>; pokesDug?: PokesDug; repairs?: Pos[]; blocksShort?: number; shortFlights?: number; past?: Branch[]; reopen?: Pos[] };
   if (!d.direction) return null;
   // Its first floor where it was dug (10 before the owner's 20)
   firstFloorAt = d.depth ?? MINE_DEPTH;
+  topY = mine.y - firstFloorAt;
   // Its floors too: all those in a record from before this was kept
   shortFlights = d.shortFlights ?? d.level ?? 0;
   // Older records (one dig of steps 0..10, saved when done) are finished
@@ -1863,12 +1914,6 @@ export async function toFloorFurnace(): Promise<boolean> {
     if (bot.blockAt(new Vec3(f.furnace!.x, f.furnace!.y, f.furnace!.z))?.name === "furnace") return true;
   }
   return false;
-}
-
-/** A floor's floor mended round it (see mendFloor). */
-export async function mendFloorOf(level: number): Promise<void> {
-  const rec = mineRecord();
-  if (rec) await mendFloor(roomAt(rec, level), dirAt(rec.direction, hubStep(level), rec.turns), level, roomBeside(level, rec.sideFrom));
 }
 
 // What it throws lands this far along, at most
@@ -4259,6 +4304,7 @@ async function saveMine(start: Pos, direction: DirectionType, stairs: number, br
     reopen: levels?.reopen ?? rec0?.reopen ?? [],
   };
   shortFlights = keep.shortFlights; // where its floors are goes by it, just below too
+  topY = start.y - firstFloorAt;
   await addPlace({
     kind: "mine",
     name: MINE_NAME,
@@ -4784,16 +4830,6 @@ export async function withScaffoldingTakenDown(job: () => Promise<ActionResult>)
 // Coal it wants before it stops going deeper early (torches, owner)
 export const IRON_TRIP_COAL = 32;
 
-/**
- * True when a floor is done enough to go on down before its other sleeves: a
- * sleeve dug its whole length (one that was cut short never counts) and
- * still short of iron for its iron pickaxe and sword, or of coal. Pure.
- */
-export function goDeeperEarly(arms: Arms, ironHave: number, ironNeed: number, coalHave: number): boolean {
-  const oneDone = ARMS.some((a) => arms[a].dug >= ARM_LENGTH && pokesTodo(arms[a]).length === 0);
-  return oneDone && (ironHave < ironNeed || coalHave < IRON_TRIP_COAL);
-}
-
 /** Carried count of these items. */
 const carried = (names: string[]): number => bot.inventory.items().filter((i) => names.includes(i.name)).reduce((n, i) => n + i.count, 0);
 
@@ -5075,17 +5111,6 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
     // Diamonds lie deep: kitted for it, straight down first, floor after floor
     const deeper = goDeep ? diamondDepthJob(rec, capWaits) : null;
     if (deeper) job = deeper;
-    // Short of iron for a pickaxe and a sword (or of coal for torches) with
-    // one whole sleeve dug here: on down first (iron is scarce up high); this
-    // floor's other sleeves are dug when it comes back up to them
-    if (job?.do === "sleeve" && job.level === rec.level && wayDownLeft(rec, rec.level, capWaits)) {
-      const { owned } = await import("./milestones");
-      const ironNeed = (toolTier("pickaxe") < TIER.iron ? 3 : 0) + (toolTier("sword") < TIER.iron ? 2 : 0);
-      if (goDeeperEarly(armsAt(rec, rec.level), owned(["raw_iron", "iron_ingot"]), ironNeed, owned(["coal", "charcoal"]))) {
-        report(`A tunnel is done on this floor and I'm still short of iron for a pickaxe and a sword (or coal for torches): on down to the next floor.`);
-        job = { do: "down", level: rec.level };
-      }
-    }
     if (!job && !relooked) {
       // Every way down blocked: those only looked at (never dug) are looked
       // at once more, as they are now (once a run: a way taken for blocked
@@ -5156,11 +5181,12 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
     const openRoom = await roomsClosed();
     if (openRoom) return openRoom;
     // Its crafting table, furnace, chest and sign in its room
-    if (Date.now() >= (furnishNext.get(level) ?? 0)) {
-      furnishNext.set(level, Infinity);
-      const furnished = await furnishFloor(hub, arrive, level);
+    const roomKey = hub.toString();
+    if (Date.now() >= (furnishNext.get(roomKey) ?? 0)) {
+      furnishNext.set(roomKey, Infinity);
+      const furnished = await furnishFloor(hub);
       await writeDownFloors();
-      if (!furnished) furnishNext.set(level, isCommandCancelled() ? 0 : Date.now() + FURNISH_AGAIN_MS); // cut off: on the next pass
+      if (!furnished) furnishNext.set(roomKey, isCommandCancelled() ? 0 : Date.now() + FURNISH_AGAIN_MS); // cut off: on the next pass
       // The small air pockets beside the room stay open; their ore is mined
       const recRoom = mineRecord();
       if (recRoom) {
@@ -5203,12 +5229,12 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
         if (r === "hurt") return leaveHurt();
       }
       if (pokesTodo(arms[arm]).length === 0) chatter(`My ${arm} tunnel's pokeholes are dug; on with the next one.`, "mining");
-      await mendFloor(hub, arrive, level, side);
+      await mendFloor(hub);
       await lookAfterFloors();
       await minePocketsLeft();
       if (hurtInTheMine()) return leaveHurt();
       await mineOresInSight(wants);
-      await mendFloor(hub, arrive, level, side);
+      await mendFloor(hub);
       continue;
     }
     const end = base.plus(STEP[way].scaled(arms[arm].dug));
@@ -5273,12 +5299,12 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
     // The stretch secured first (owner: every ore seen mined at once, but
     // only once the area is secured): its floor mended, a way out to the sky
     // blocked; then the ore it uncovered and the ore in sight
-    await mendFloor(hub, arrive, level, side);
+    await mendFloor(hub);
     await lookAfterFloors();
     await minePocketsLeft();
     if (hurtInTheMine()) return leaveHurt();
     await mineOresInSight(wants);
-    await mendFloor(hub, arrive, level, side);
+    await mendFloor(hub);
   }
   // A heavy bag goes home with it (owner: it died in the mine carrying 1022 things)
   // Counted before the bag goes anywhere: putting a heavy bag away stores
@@ -5302,19 +5328,23 @@ const MEND_RANGE = 8;
 export async function mendMineFloors(): Promise<void> {
   const rec = mineRecord();
   if (!rec) return;
-  for (let l = 0; l <= rec.level && hubStep(l) < rec.stairs; l++) {
+  for (const { hub } of mineFloors(rec)) {
     if (isCommandCancelled()) return;
-    const h = hubStep(l);
-    await mendFloor(stepAt(rec.start, rec.direction, h, rec.turns), dirAt(rec.direction, h, rec.turns), l, roomBeside(l, rec.sideFrom));
+    await mendFloor(hub);
   }
 }
 
-async function mendFloor(hub: Vec3, arrive: DirectionType, level: number, side: boolean): Promise<void> {
+/** The floor at `hub` mended round it, whichever of its stairs led there. */
+export async function mendFloor(hub: Vec3): Promise<void> {
   const rec = mineRecord();
+  const floor = floorNow(hub);
   // As far as it has dug (never the plan beyond: a planned sleeve over a lake)
-  if (!rec) return;
-  const stairs = stairSpace(rec);
-  const dugTo = sleevesKnown(rec, level) ?? NO_SLEEVES;
+  if (!rec || !floor) return;
+  const { level, path } = floor;
+  const arrive = arriveAt(floor);
+  const side = roomBeside(level, path.sideFrom);
+  const stairs = allStairs(rec);
+  const dugTo = withShortFlights(path.shortFlights, () => sleevesKnown(path, level)) ?? NO_SLEEVES;
   const open = floorCells(hub, arrive, level, side, dugTo);
   const openSet = new Set(open.map((c) => c.toString()));
   const here = bot.entity.position;
@@ -5328,8 +5358,8 @@ async function mendFloor(hub: Vec3, arrive: DirectionType, level: number, side: 
   // Its room clear as planned: gravel or sand fallen into it blocks the ways down that start there
   const room = roomCellsAt(hub, arrive);
   if (roomFilled(room).some((c) => c.distanceTo(here) <= MEND_RANGE)) {
-    const from = hubStep(level) - 1;
-    const there = (await goToStep(hub)).ok || (from > 0 && (await goToStep(stepAt(rec.start, rec.direction, from, rec.turns))).ok);
+    const above = withShortFlights(path.shortFlights, () => stepAt(path.start, path.direction, hubStep(level) - 1, path.turns));
+    const there = (await goToStep(hub)).ok || (await goToStep(above)).ok;
     const dug = there ? await clearRoomCells(room) : 0;
     if (dug > 0) console.log(`Mine: dug ${dug} fallen block${dug === 1 ? "" : "s"} out of the ${floorName(level)}'s room.`);
   }
@@ -5474,65 +5504,67 @@ export function signPlaces(hub: Vec3, arrive: DirectionType, taken: (p: Vec3) =>
 }
 
 /** The places for a floor's sign as they are now (see signPlaces): free, with a wall of rock behind. */
-function freeSignPlaces(rec: MineRecord, level: number): { spot: Vec3; wall: DirectionType }[] {
-  const hub = roomAt(rec, level);
-  const taken = new Set([...mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk, ...nicheCells(rec, level)].map((c) => c.toString()));
-  return signPlaces(hub, dirAt(rec.direction, hubStep(level), rec.turns), (p) => taken.has(p.toString())).filter(({ spot, wall }) => {
+function freeSignPlaces(floor: MineFloor): { spot: Vec3; wall: DirectionType }[] {
+  const rec = mineRecord();
+  if (!rec) return [];
+  const niches = withShortFlights(floor.path.shortFlights, () => nicheCells(floor.path, floor.level));
+  const taken = new Set([...allStairs(rec), ...niches.map((c) => c.toString())]);
+  return signPlaces(floor.hub, arriveAt(floor), (p) => taken.has(p.toString())).filter(({ spot, wall }) => {
     const behind = bot.blockAt(spot.plus(STEP[wall]));
     return /^(air|cave_air)$/.test(bot.blockAt(spot)?.name ?? "") && behind?.boundingBox === "block" && (isNatural(behind.name) || OWN_FILLERS.has(behind.name));
   });
 }
 
 // Floors a sign couldn't be put up on (until it's restarted)
-const noSignOn = new Set<number>();
+const noSignOn = new Set<string>();
 
 /** True when a floor has no sign, with all of its room in sight and a place for one. */
-function lacksSign(rec: MineRecord, level: number): boolean {
-  if (noSignOn.has(level)) return false;
+function lacksSign(floor: MineFloor): boolean {
+  if (noSignOn.has(floor.hub.toString())) return false;
   // (one that says something else, "8th floor" from before floors were numbered: as good as none)
-  const old = signInRoom(rec, level);
-  if (old) return !saysName(old, level);
-  return freeSignPlaces(rec, level).length > 0;
+  const old = signInRoom(floor);
+  if (old) return !saysName(old, floor);
+  return freeSignPlaces(floor).length > 0;
 }
 
 /** The sign in a floor's room, or null. */
-function signInRoom(rec: MineRecord, level: number): Block | null {
-  const hub = roomAt(rec, level);
-  const arrive = dirAt(rec.direction, hubStep(level), rec.turns);
-  return ROOM_CELLS.map((c) => bot.blockAt(roomCell(hub, arrive, c).offset(0, 1, 0))).find((b): b is Block => b !== null && b.name.endsWith("_sign")) ?? null;
+function signInRoom(floor: MineFloor): Block | null {
+  const arrive = arriveAt(floor);
+  return ROOM_CELLS.map((c) => bot.blockAt(roomCell(floor.hub, arrive, c).offset(0, 1, 0))).find((b): b is Block => b !== null && b.name.endsWith("_sign")) ?? null;
 }
 
 /** True when a sign says the floor's name as it is now (floor 8.2). */
-function saysName(sign: Block, level: number): boolean {
+function saysName(sign: Block, floor: MineFloor): boolean {
   const text = (sign as unknown as { getSignText?: () => string[] }).getSignText?.()?.[0] ?? null;
   // (what it can't read, or reads as nothing, is left as it is)
   if (text === null || text.trim() === "") return true;
-  return text.replace(/\s+/g, " ").trim().toLowerCase() === floorName(level).toLowerCase();
+  return text.replace(/\s+/g, " ").trim().toLowerCase() === floorName(floor.level, floor.path).toLowerCase();
 }
 
 /** True when a floor lacks its sign, and it has one on it or the wood for it. */
-export function needsSign(rec: MineRecord, level: number): boolean {
+export function needsSign(floor: MineFloor): boolean {
   const has = (re: RegExp, n: number): boolean => bot.inventory.items().some((i) => re.test(i.name) && i.count >= n);
-  return (has(/_sign$/, 1) || has(/_planks$/, 8) || has(/_(log|stem)$/, 2)) && lacksSign(rec, level);
+  return (has(/_sign$/, 1) || has(/_planks$/, 8) || has(/_(log|stem)$/, 2)) && lacksSign(floor);
 }
 
 /**
  * The floor's sign ("1st floor", "2nd floor"...) on its room's wall, at eye
  * height (see signPlaces). False when it has nothing to make it of.
  */
-export async function putFloorSign(level: number): Promise<boolean> {
-  const rec = mineRecord();
-  if (!rec || !lacksSign(rec, level)) return true;
-  const hub = roomAt(rec, level);
+export async function putFloorSign(hub: Vec3): Promise<boolean> {
+  const floor = floorNow(hub);
+  if (!floor || !lacksSign(floor)) return true;
+  const { level } = floor;
+  const name = floorName(level, floor.path);
   // One that says something else comes down first: a new one goes up in its place
-  const old = signInRoom(rec, level);
+  const old = signInRoom(floor);
   if (old) {
     if (!(await goToStep(hub)).ok) return true;
     const { breakBlock } = await import("../core/primitives");
     if (!(await breakBlock(old.position)).ok) return true;
     const { pickupNearbyItems } = await import("../actions/pickup");
     await pickupNearbyItems(bot, 4);
-    console.log(`Mine: took down the old sign of ${floorName(level)}.`);
+    console.log(`Mine: took down the old sign of ${name}.`);
   }
   const planks = bot.inventory.items().filter((i) => i.name.endsWith("_planks")).sort((a, b) => b.count - a.count)[0];
   const log = bot.inventory.items().filter((i) => /_(log|stem)$/.test(i.name)).sort((a, b) => b.count - a.count)[0];
@@ -5544,49 +5576,69 @@ export async function putFloorSign(level: number): Promise<boolean> {
   // Back at the hub: its table may be a few steps off
   if (!(await goToStep(hub)).ok) return true;
   const { placeBlockResult } = await import("../actions/blockPlacing");
-  for (const { spot, wall } of freeSignPlaces(rec, level)) {
+  for (const { spot, wall } of freeSignPlaces(floor)) {
     if (isCommandCancelled()) return false;
     if (!(await placeBlockResult(have, spot.x, spot.y, spot.z, wall)).ok) continue;
     const { writeSign } = await import("../core/primitives");
-    const wrote = await writeSign(spot, floorName(level).replace(/^f/, "F"));
-    if (wrote.ok) chatter(`The ${floorName(level)} of my mine has its sign.`, "mining");
+    const wrote = await writeSign(spot, name.replace(/^f/, "F"));
+    if (wrote.ok) chatter(`The ${name} of my mine has its sign.`, "mining");
     return true;
   }
   if (isCommandCancelled()) return false;
-  noSignOn.add(level);
-  console.log(`Mine: couldn't put up the ${floorName(level)}'s sign.`);
+  noSignOn.add(hub.toString());
+  console.log(`Mine: couldn't put up the ${name}'s sign.`);
   return true;
 }
 
 // When it looks at a floor's furniture next: never again since it connected
 // once everything's been tried (one it couldn't put in isn't tried again on
 // every tunnel), in a while when it had nothing to make something of
-const furnishNext = new Map<number, number>();
+const furnishNext = new Map<string, number>();
 const FURNISH_AGAIN_MS = 10 * 60_000;
 
+/** True when a floor's room has no table or no furnace (by the places it knows) and it carries what one takes. */
+export function needsFurniture(floor: MineFloor): boolean {
+  const dim = currentDimension();
+  const near = (p: Pos & { dimension?: string }): boolean => (p.dimension ?? dim) === dim && Math.abs(p.y - floor.hub.y) <= 1 && Math.hypot(p.x - floor.hub.x, p.z - floor.hub.z) <= IN_ROOM_CELLS;
+  const has = (re: RegExp, n: number): boolean => bot.inventory.items().filter((i) => re.test(i.name)).reduce((sum, i) => sum + i.count, 0) >= n;
+  const table = !getPlaces("crafting_table").some(near) && (has(/^crafting_table$/, 1) || has(/_planks$/, 4) || has(/_(log|stem)$/, 1));
+  const furnace = !getPlaces("furnace").some(near) && (has(/^furnace$/, 1) || has(/^(cobblestone|cobbled_deepslate|blackstone)$/, 8));
+  return table || furnace;
+}
+// A room's cells are this near its hub
+const IN_ROOM_CELLS = 2.5;
+
 /**
- * The floor's crafting table and furnace in its room's corners (owner: a
+ * The crafting table and furnace in a floor's room's corners (owner: a
  * crafting table on every floor, and a furnace), its chest and its sign: it
  * crafts and smelts down there instead of going home. Made only from what
  * it carries. Best effort: none doesn't stop the mining. False when it had
  * nothing to make something of.
  */
-async function furnishFloor(hub: Vec3, arrive: DirectionType, level: number): Promise<boolean> {
+export async function furnishFloor(hub: Vec3): Promise<boolean> {
   const put: string[] = [];
   let short = false;
-  // Never in its stairs (turned through the room): moved to the room's forward middle
   const rec = mineRecord();
-  const stairs = rec ? new Set(mineStairCells(rec.start, rec.direction, rec.stairs, rec.level, rec.turns, rec.sideFrom).walk.map((c) => c.toString())) : new Set<string>();
+  const floor = floorNow(hub);
+  if (!rec || !floor) return true;
+  const { level } = floor;
+  const arrive = arriveAt(floor);
+  // Never in its stairs (turned through the room): moved to the room's forward middle
+  const stairs = allStairs(rec);
   const inStairs = (p: Vec3): boolean => stairs.has(p.toString());
-  // A table on every floor; a furnace on every second one
-  const furniture: Array<readonly ["crafting_table" | "furnace", Vec3]> = [["crafting_table", floorTableSpot(hub, arrive)]];
-  if (floorHasFurnace(level)) furniture.push(["furnace", floorFurnaceSpot(hub, arrive)]);
+  const furniture: Array<readonly ["crafting_table" | "furnace", Vec3]> = [["crafting_table", floorTableSpot(hub, arrive)], ["furnace", floorFurnaceSpot(hub, arrive)]];
   for (const [item, usual] of furniture) {
     if (isCommandCancelled()) return false;
     const spot = furnitureSpot(usual, hub, arrive, inStairs);
     if (!spot) continue;
     const there = bot.blockAt(spot);
-    if (!there || there.name === item) continue;
+    if (!there) continue;
+    if (there.name === item) {
+      // (standing already, and forgotten)
+      const { saveCraftingTableLocation, saveFurnaceLocation } = await import("../managers/persistenceManager");
+      await (item === "crafting_table" ? saveCraftingTableLocation(spot, currentDimension()) : saveFurnaceLocation(spot, currentDimension()));
+      continue;
+    }
     // Something else it or the owner put there: left alone
     if (there.boundingBox === "block" && !isNatural(there.name)) continue;
     if (!(await makeFromBag(item, level))) {
@@ -5601,12 +5653,12 @@ async function furnishFloor(hub: Vec3, arrive: DirectionType, level: number): Pr
     put.push(item === "crafting_table" ? "a crafting table" : "a furnace");
   }
   if (!isCommandCancelled()) {
-    const chests = await putFloorChests(level);
+    const chests = await putFloorChests(hub);
     if (chests.short) short = true;
     if (chests.put > 0) put.push(chests.put === 1 ? "a chest" : `${chests.put} chests`);
   }
   // Its sign last, with the floor's table there to make it at
-  if (!isCommandCancelled() && !(await putFloorSign(level))) short = true;
+  if (!isCommandCancelled() && !(await putFloorSign(hub))) short = true;
   if (put.length > 0) chatter(`Put ${put.join(", ")} in the ${floorName(level)}'s room of my mine.`, "mining");
   return !short;
 }
@@ -5617,14 +5669,14 @@ async function furnishFloor(hub: Vec3, arrive: DirectionType, level: number): Pr
  * it would open them), made from what it carries. How many, and whether it
  * was short of wood for one.
  */
-export async function putFloorChests(level: number): Promise<{ put: number; short: boolean }> {
-  const rec = mineRecord();
+export async function putFloorChests(hub: Vec3): Promise<{ put: number; short: boolean }> {
+  const floor = floorNow(hub);
   let put = 0;
-  if (!rec) return { put, short: false };
-  const hub = roomAt(rec, level);
+  if (!floor) return { put, short: false };
+  const { level, path } = floor;
   // (one there that isn't known as its own has that place)
-  const spots = chestSpots(rec, level).filter((s) => bot.blockAt(s)?.name !== "chest");
-  const missing = Math.min(spots.length, chestsMissing(rec, level));
+  const spots = withShortFlights(path.shortFlights, () => chestSpots(path, level)).filter((s) => bot.blockAt(s)?.name !== "chest");
+  const missing = Math.min(spots.length, chestsMissing(path, level));
   for (const spot of spots) {
     if (put >= missing || isCommandCancelled()) break;
     if (!(await makeFromBag("chest", level))) return { put, short: true };
@@ -5658,9 +5710,6 @@ async function placeFloorChest(spot: Vec3): Promise<boolean> {
   await noteChest(placed, "placed");
   return true;
 }
-
-/** True for the floors that get a furnace: every second one (the 2nd, the 4th...). Pure. */
-export const floorHasFurnace = (level: number): boolean => level % 2 === 1;
 
 // Side routes off the lowest level's tunnels (owner): every 3 blocks, 10 long
 const SIDE_EVERY = 3;
@@ -5735,16 +5784,33 @@ export function shortOfDiamondDepth(): boolean {
   return rec !== null && rec !== undefined && diamondDepthJob(rec) !== null;
 }
 
+/** True once it has had its iron armor. */
+const hadIronArmor = (): boolean => Boolean((getMemory().milestones ?? {})["iron_armor"]);
+
+/**
+ * How many sleeves a floor gets: all four on the last floor (MIN_HUB_Y); on
+ * the floors over it none once it has had its iron armor, and before that
+ * one from y 0 up and three under it. Pure.
+ */
+export function sleevesFor(rec: Ways, level: number, armoured: boolean): number {
+  if (deepEnough(rec, level)) return ARMS.length;
+  if (armoured) return 0;
+  return floorY(rec, level) < 0 ? 3 : 1;
+}
+
 /**
  * What to dig next: a sleeve it goes back to (what stopped it is dug through
- * now), else on its lowest floor, each of the four sleeves (one that
- * ended early is done: on with the next); then a way down from it, until a
- * floor below is dug (and it's that floor's turn). All four sleeves done and
- * all four ways down blocked: the same on the floor above, and so on up.
- * Null when every floor is done. `capWaits`: a blocked way that couldn't be
- * closed off yet is left for now. Pure.
+ * now), else on its lowest floor, the sleeves that floor gets (sleevesFor;
+ * one that ended early is followed by the next); then a way down from it,
+ * until a floor below is dug (and it's that floor's turn). Nothing to do
+ * there and all four ways down blocked: the same on the floor above, and so
+ * on up, so the last floors branch off the one over them first. A mine no
+ * way got to the bottom of digs the sleeves it left before it's done. Null
+ * when every floor is done. `capWaits`: a blocked way that couldn't be closed
+ * off yet is left for now (and its floor's sleeves dug meanwhile). Pure
+ * (`armoured` aside).
  */
-export function nextJob(rec: MineRecord, capWaits = false): MineJob | null {
+export function nextJob(rec: MineRecord, capWaits = false, armoured = hadIronArmor()): MineJob | null {
   // First what it goes back to (armToDoAgain)
   for (let level = rec.level; level >= 0; level--) {
     const arms = armsAt(rec, level);
@@ -5752,9 +5818,15 @@ export function nextJob(rec: MineRecord, capWaits = false): MineJob | null {
     if (arm) return { do: "sleeve", level, arm };
   }
   for (let level = rec.level; level >= 0; level--) {
-    const arm = nextArm(armsAt(rec, level));
+    const meanwhile = capWaits && level === rec.level && rec.deepest;
+    const arm = nextArm(armsAt(rec, level), meanwhile ? ARMS.length : sleevesFor(rec, level, armoured));
     if (arm) return { do: "sleeve", level, arm };
     if (wayDownLeft(rec, level, capWaits)) return { do: "down", level };
+  }
+  if (mineFloors(rec).some((f) => f.hub.y <= MIN_HUB_Y + NEAR_BOTTOM)) return null;
+  for (let level = rec.level; level >= 0; level--) {
+    const arm = nextArm(armsAt(rec, level));
+    if (arm) return { do: "sleeve", level, arm };
   }
   return null;
 }
@@ -5801,7 +5873,9 @@ export function wayDownLeft(rec: Ways, level: number, capWaits = false): boolean
 }
 
 /** As deep as it goes: no floor under this one (just over bedrock). */
-const deepEnough = (rec: Ways, level: number): boolean => level + 1 >= MAX_LEVELS || stepAt(rec.start, rec.direction, hubStep(level), rec.turns).y - LEVEL_STEP < MIN_HUB_Y;
+const deepEnough = (rec: Ways, level: number): boolean => level + 1 >= MAX_LEVELS || floorY(rec, level) <= MIN_HUB_Y + NEAR_BOTTOM;
+/** A floor's height. */
+const floorY = (rec: Ways, level: number): number => stepAt(rec.start, rec.direction, hubStep(level), rec.turns).y;
 
 /**
  * Its record with the way down from a floor given up: the stairs end at that
@@ -6005,7 +6079,7 @@ async function goDown(level: number): Promise<ActionResult | null> {
       way = await clearWay(rec, level);
       if (way === null) return null;
       const to = way;
-      report(`Digging my stairs ${LEVEL_STEP} steps deeper, going ${wayName(rec, level, to)} from the ${floorName(level)}.`);
+      report(`Digging my stairs ${floorY(rec, level) - floorY(rec, level + 1)} steps deeper, going ${wayName(rec, level, to)} from the ${floorName(level)}.`);
       await patchMine((now) => ({ turns: turnsFor(now, level, to) }));
       rec = mineRecord()!;
       await clearTheWay(rec, level);
