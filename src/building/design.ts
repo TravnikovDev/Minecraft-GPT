@@ -171,6 +171,16 @@ export function readDesign(d: Design, known: (block: string) => boolean): { hous
   problems.push(...some("Rows or layers of the wrong size", sizes));
   if (unknown.size > 0) problems.push(`Characters not in the key: ${[...unknown].join(" ")}`);
 
+  // A rung left out between two of a ladder is put in: drawn with a hole at a
+  // floor, nothing could climb past it, the bot that builds it neither
+  for (const [k, piece] of [...house.cells]) {
+    if (piece.block !== "ladder") continue;
+    const at = cellOf(k);
+    const gap = key({ x: at.x, y: at.y + 1, z: at.z });
+    const over = house.cells.get(key({ x: at.x, y: at.y + 2, z: at.z }));
+    if (!house.cells.has(gap) && over?.block === "ladder" && over.facing === piece.facing) house.cells.set(gap, { ...piece });
+  }
+
   // A door's top and a bed's head come with the cell that's drawn
   const clash: string[] = [];
   for (const [k, piece] of [...house.cells]) {
