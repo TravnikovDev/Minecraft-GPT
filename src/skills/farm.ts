@@ -9,6 +9,7 @@
 
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
+import { downInAHole } from "../core/pits";
 import { STOP_COLLECTING, KEEP } from "../core/limits";
 import { bot } from "../core/body";
 import { breathe } from "../core/chunks";
@@ -715,7 +716,9 @@ export async function breakGrass(wanted: number): Promise<void> {
   for (let walks = 0; walks < GRASS_TRIES && count("wheat_seeds") < wanted && !isCommandCancelled(); walks++) {
     const near = bot
       .findBlocks({ matching: ids, maxDistance: 48, count: 64 })
-      .filter((p) => !done.has(p.toString()))
+      // (never the grass at the bottom of an open hole: it went down for seeds,
+      // dug on into a cave and died there)
+      .filter((p) => !done.has(p.toString()) && !downInAHole(p, (q) => bot.blockAt(new Vec3(q.x, q.y, q.z))?.boundingBox === "empty"))
       .sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position));
     const p = near[0];
     if (!p) break;
