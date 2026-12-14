@@ -481,23 +481,39 @@ async function takeDown(p: Place): Promise<ActionResult> {
   const own = (part: Part["part"], name: string | undefined): boolean => (part === "light" ? /torch|lantern/.test(name ?? "") : name === (part === "rail" ? look.rail : look.deck));
   const standing = (): Part[] => partsOf(plan).filter(({ at, part }) => own(part, knownBlock(at)?.name));
   const before = standing().length;
-  const rest = partsOf(plan).filter((x) => x.part !== "deck");
-  // (a light before the post it's on)
-  const order = [...rest.filter((x) => x.part === "light"), ...rest.filter((x) => x.part !== "light"), ...partsOf(plan).filter((x) => x.part === "deck").reverse()];
-  const done = await overGround(async (): Promise<ActionResult> => {
-    for (const { at, part, row } of order) {
-      if (isCommandCancelled()) return fail("aborted", "stopped");
-      if (!own(part, knownBlock(at)?.name)) continue;
-      const stand = cellOfBridge(plan, part === "deck" ? row - 1 : row, 0, 1);
-      // (for its deck on that very cell, the row behind: a step nearer and it breaks what it stands on)
-      if (part === "deck" || !withinReach(at)) {
-        const stood = await goTo(part === "deck" ? new pf.goals.GoalBlock(stand.x, stand.y, stand.z) : new pf.goals.GoalNear(stand.x, stand.y, stand.z, 1));
-        if (wasStopped(stood)) return stood;
+  // Row by row from the far end: a row's lights, then its posts and railings,
+  // and only then its deck, from the row behind. What it can't take off a row
+  // keeps that row's deck under it for the next try (a wall left over the
+  // water with its deck gone can't be stood by)
+  const rows = Array.from({ length: plan.span }, (_, k) => plan.span - 1 - k);
+  const rank = (part: Part["part"]): number => (part === "light" ? 0 : part === "deck" ? 2 : 1);
+  const take = async (at: Vec3, part: Part["part"], row: number): Promise<ActionResult> => {
+    const stand = cellOfBridge(plan, part === "deck" ? row - 1 : row, 0, 1);
+    // (for its deck on that very cell, the row behind: a step nearer and it breaks what it stands on)
+    if (part === "deck" || !withinReach(at)) {
+      const stood = await goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z));
+      if (wasStopped(stood)) return stood;
+      // (with nothing left to stand on there: from wherever it gets near it)
+      if (!withinReach(at)) {
+        const near = await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 2));
+        if (wasStopped(near)) return near;
       }
-      // (the river is beside every block of it: that's no reason to leave one)
-      const broke = await breakBlock(at, { allowWithoutHarvest: true, intoLiquid: true });
-      if (!broke.ok && wasStopped(broke)) return broke;
-      if (!broke.ok) console.log(`Bridge: the ${knownBlock(at)?.name ?? "block"} at ${at} of my old one stays for now (${broke.detail ?? broke.reason}).`);
+    }
+    // (the river is beside every block of it: that's no reason to leave one)
+    const broke = await breakBlock(at, { allowWithoutHarvest: true, intoLiquid: true });
+    return broke.ok ? ok() : broke;
+  };
+  const done = await overGround(async (): Promise<ActionResult> => {
+    for (const row of rows) {
+      for (const { at, part } of partsOf(plan).filter((x) => x.row === row).sort((x, y) => rank(x.part) - rank(y.part))) {
+        if (isCommandCancelled()) return fail("aborted", "stopped");
+        if (!own(part, knownBlock(at)?.name)) continue;
+        // (its deck stays while anything of that row still stands on it)
+        if (part === "deck" && partsOf(plan).some((x) => x.row === row && x.part !== "deck" && own(x.part, knownBlock(x.at)?.name))) return ok();
+        const broke = await take(at, part, row);
+        if (!broke.ok && wasStopped(broke)) return broke;
+        if (!broke.ok) console.log(`Bridge: the ${knownBlock(at)?.name ?? "block"} at ${at} of my old one stays for now (${broke.reason}: ${broke.detail ?? ""}).`);
+      }
     }
     return ok();
   });
