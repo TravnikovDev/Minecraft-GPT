@@ -21,7 +21,7 @@ import { catalog } from "../../core/catalog";
 import { currentSignal, isCommandCancelled } from "../../core/commandContext";
 import { daylight, workingTime } from "../../core/daylight";
 import { forbiddenAt } from "../../core/forbidden";
-import { isProtected } from "../../core/movements";
+import { isNatural, isProtected } from "../../core/movements";
 import { chatter, report } from "../../core/narrator";
 import { overGround } from "../../core/overGround";
 import { breakBlock, goTo } from "../../core/primitives";
@@ -393,6 +393,14 @@ async function mineObsidian(at: Vec3, left: Set<string>): Promise<void> {
       if (wasStopped(there)) return;
       if (!there.ok) continue;
     } else if (!(await climbTo(next))) continue;
+    // Under a block, its drop would lie in a hole one high that it can't get
+    // into (three obsidian lay so at a ruin, and it went home with none)
+    const over = next.offset(0, 1, 0);
+    const roof = bot.blockAt(over);
+    if (roof && roof.boundingBox === "block" && isNatural(roof.name) && !isProtected(over) && !forbiddenAt(over)) {
+      const open = await breakBlock(over, { allowWithoutHarvest: true });
+      if (wasStopped(open)) return;
+    }
     const broken = await breakBlock(next);
     if (wasStopped(broken)) return;
     if (broken.ok) await pickupNearbyItems(bot, 6);
