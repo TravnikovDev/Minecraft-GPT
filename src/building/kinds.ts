@@ -158,6 +158,13 @@ export const KINDS: Kind[] = [
     inside: "Chests and barrels along its side walls for ore, stone and coal, a crafting table and a furnace, torches on the walls. The middle of its floor, the way from its door to it, and the strip from there to its back wall stay empty: the stairs go down there.",
   },
   {
+    id: "library", name: "library", group: "work", side: [9, 9], floors: [1, 1], height: [7, 10], near: "home", special: true,
+    rooms: ["the study: one open room with the enchanting table's place in the middle of its floor, and room for bookshelves all round it two blocks away"],
+    job: "Where it enchants: its enchanting table in the middle, later ringed by bookshelves.",
+    look: "A library: tall and quiet, with high narrow windows, a fine doorway and a roof that shows it's more than a shed.",
+    inside: "The middle of the floor is left empty, five blocks by five, floor to two blocks up: no furniture, rug or light there, as the table and its bookshelves go there later. Against the walls beyond: a lectern, a desk and chair, chests and barrels, lanterns on the walls, a few plants. Draw no enchanting table and no bookshelves: the bot puts those in itself.",
+  },
+  {
     id: "smelting_house", name: "smelting house", group: "work", side: [8, 11], floors: [1, 2], height: [6, 10], near: "shelter",
     rooms: ["furnace room with a row of 4 to 6 furnaces", "store for fuel and ore", "a room above"],
     job: "Where it smelts: a row of furnaces with chests for fuel, ore and what comes out.",

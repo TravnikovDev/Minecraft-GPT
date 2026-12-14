@@ -36,6 +36,7 @@ import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, askWhichKind, mayDesign, stationsText, type Brief, type FurnishingBrief } from "./architect";
 import { isPrecious } from "./tones";
 import { mineEntranceWantedNow } from "./mineEntrance";
+import { libraryWanted } from "./library";
 import { hasBeds, inOne, kindById, kindOfOld, KINDS_OFFERED, nextKind, nextKinds, plotFor, whyNow, withoutBeds, type Kind, type Needs } from "./kinds";
 import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, stripLeft, takeOut, toLevel, toMend, unhemmed, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, takenApart, turnDesign, turnsToward, type Design, type Furnishing, type House } from "./design";
@@ -526,6 +527,8 @@ async function pickPlace(): Promise<void> {
     report(`My mine is dug out: next I'm building a mine entrance house at ${site.x}, ${site.y}, ${site.z}, and my new mine goes down from inside it.`);
     return;
   }
+  // Its library, when its enchanting table is due: that kind, at once
+  const library = libraryWanted() ? kindById("library")! : null;
   // What it builds next, its size by its kind, and near what it serves
   const home0 = await homeCentre();
   const built = kindsBuilt();
@@ -534,14 +537,14 @@ async function pickPlace(): Promise<void> {
   // Which kind, after its first: asked for once for each building, with how things stand with it and all
   // it could build; the answer comes while it lives on, and its place is picked once it's there
   const chosen = getMemory().houseKind?.built === built.length ? getMemory().houseKind : undefined;
-  if (built.length > 0 && !chosen) {
+  if (!library && built.length > 0 && !chosen) {
     if (!asking) askForKind(built.length, biomes, ranked);
     return;
   }
   await updateMemory({ houseDays: { ...getMemory().houseDays, asked: gameDay() } });
   // (with no answer, its own first choice, which says where it goes; with a bigger building the architect
   // then chooses between that and what else would suit)
-  const named = ranked.find((k) => k.id === chosen?.kind);
+  const named = library ?? ranked.find((k) => k.id === chosen?.kind);
   const kind = named ?? ranked[0]!;
   const offered = named || inOne(kind) ? [kind] : ranked.filter((k) => !inOne(k)).slice(0, KINDS_OFFERED);
   const centre = (await centreFor(kind)) ?? home0;
@@ -1264,9 +1267,10 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
   if (place && first && !place.gathered) return task("collecting materials for my house", () => collectFor(place), goOn);
   if (place && first && !place.kit) return task("getting wood and leaves for my house", () => kitFor(place), goOn);
   if (place) return mayDesign() && getMemory().houseDays?.designed !== gameDay() ? task("looking at the place for my house", () => askForOne(place), goOn) : null;
-  // (a mine entrance doesn't wait for its turn: its mine is dug out)
-  const entranceWanted = mineEntranceWantedNow();
-  if ((!entranceWanted && (!timeToBuild(gameDay(), getMemory().houseDays ?? {}, getPlaces("house").length, firstDay()) || (!first && chestsFull() < CHESTS_FOR_NEXT))) || !mayDesign()) return null;
+  // (a mine entrance doesn't wait for its turn: its mine is dug out; nor does its library, looked
+  // for a place once a game day)
+  const atOnce = mineEntranceWantedNow() || (libraryWanted() && getMemory().houseDays?.asked !== gameDay());
+  if ((!atOnce && (!timeToBuild(gameDay(), getMemory().houseDays ?? {}, getPlaces("house").length, firstDay()) || (!first && chestsFull() < CHESTS_FOR_NEXT))) || !mayDesign()) return null;
   return task("looking for a place for a house", pickPlace, goOn);
 }
 
@@ -1997,9 +2001,10 @@ async function finish(j: Job, house: House): Promise<void> {
     if (b) await noteChest(b, "placed");
   }
   await lookIntoChests(j.site, house);
-  // (a mine entrance doesn't count as its next building: its wait goes on as it was)
+  // (a mine entrance or a library doesn't count as its next building: its wait goes on as it was)
   const entrance = j.kind === "mine_entrance";
-  await updateMemory({ building: undefined, houseDays: entrance ? getMemory().houseDays : { ...getMemory().houseDays, done: gameDay() } });
+  const extra = entrance || j.kind === "library";
+  await updateMemory({ building: undefined, houseDays: extra ? getMemory().houseDays : { ...getMemory().houseDays, done: gameDay() } });
   if (entrance) await (await import("./mineEntrance")).startNewMine(j.site, design);
   protectHouses();
   failedIn.clear();

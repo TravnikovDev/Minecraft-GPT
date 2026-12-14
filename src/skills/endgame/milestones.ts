@@ -15,6 +15,7 @@ import { poolToGoTo } from "./lavaPools";
 import { portalWaits, somewhereToGo } from "./obsidianTrip";
 import { rodsOwned } from "./blazes";
 import { STOP_COLLECTING } from "../../core/limits";
+import { myLibrary, tableInLibrary } from "../../building/library";
 import { getMemory, getPlaces } from "../../managers/persistenceManager";
 import { count, /* dimensionNow, */ endgame, goToDimension, noLavaLately, type Endgame } from "./state";
 
@@ -168,11 +169,14 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     // obsidian and was back to gathering them)
     requires: ["diamond_armor", "nether_portal"],
     optional: true,
-    done: () => getPlaces("enchanting").length > 0,
-    // (its obsidian comes from lava by its mine; once its portal stands, from
-    // a ruined portal it knows instead (./obsidianTrip))
+    done: () => tableInLibrary(),
+    // (its library is built first, building/library; its obsidian comes from
+    // lava by its mine; once its portal stands, from a ruined portal it knows
+    // instead (./obsidianTrip))
     waits: () => {
-      if (hasObsidianFor()) return null;
+      if (!myLibrary()) return "my library for it isn't built yet";
+      // (a table set up in the open before only has to be moved)
+      if (getPlaces("enchanting").length > 0 || hasObsidianFor()) return null;
       if (somewhereToGo() && endgame().overworldPortal) return "its obsidian comes from the ruined portal I know";
       return !poolToGoTo() && noLavaLately() ? "no lava I can get to safely from my mine for its obsidian" : null;
     },

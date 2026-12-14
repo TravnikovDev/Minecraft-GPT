@@ -495,3 +495,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] A design that draws iron, gold, diamond or emerald blocks is built with those changed for another of its materials
 - [ ] Before its second building the log shows it asking which kind to build next, then "next a ..." with the reason, and its place is picked for that kind; with no answer it goes by its own order
 - [ ] A first home in a new world is one of the three types its request offers, and another world is offered another three
+- [ ] With its Nether portal standing (or an enchanting table from before out in the open) it builds a library next, at once; the table is then in the middle of its floor (one from the open is taken up and moved), and the bookshelves go round it
