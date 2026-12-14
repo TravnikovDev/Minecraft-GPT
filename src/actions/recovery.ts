@@ -2,6 +2,7 @@
 // Recovery after death: remembers where the bot died (items stay on the ground
 // for 5 minutes), and helpers for getting back on its feet afterwards.
 
+import { mobsOut } from "../core/daylight";
 import { currentWorldId } from "../managers/persistenceManager";
 import { Vec3 } from "vec3";
 import { catalog } from "../core/catalog";
@@ -168,8 +169,8 @@ export const byMonument = (death: DeathRecord): boolean => /overworld$/.test(dea
 
 /**
  * Whether it goes back for a death's things by itself: always for valuable
- * ones (until it has died for them too often), for cheap ones only where
- * it's safe: up in the open, and not where it died shortly before.
+ * ones (until it has died for them too often), for cheap ones only where and
+ * when it's safe: by day, up in the open, and not where it died shortly before.
  */
 export function worthGoingBack(death: DeathRecord): boolean {
   if (despawned(death) || (death.tries ?? 0) >= MOST_TRIES || byMonument(death) || death.burned) return false;
@@ -178,6 +179,10 @@ export function worthGoingBack(death: DeathRecord): boolean {
   // where it works (skills/endgame/blazes)
   if (/nether/.test(death.dimension)) return false;
   if (lootWorth(death.items) >= VALUABLE) return true;
+  // Cheap things wait for the day: out among the night's mobs with what its
+  // chests gave it, it died again for a stone pickaxe (they lie there till
+  // the land round them has been loaded a while)
+  if (mobsOut()) return false;
   const p = death.position;
   const home = shelter();
   if (death.under || underRock(p) || (home !== null && p.y < home.y - DEEP)) return false;
