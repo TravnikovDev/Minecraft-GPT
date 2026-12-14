@@ -442,6 +442,9 @@ function nightTask(): TaskSpec {
           return;
         }
       }
+      // No home chosen yet: a night dug in where it is, not a shelter for good
+      const { digInTillMorning, homeChosen } = await import("./homeSite");
+      if (!shelter() && !homeChosen()) return digInTillMorning();
       // No shelter: dig one. A hole or a missing door: mend it as well as it
       // can, then in anyway (a door it can't make in the dark must never
       // leave it outside; the doorway gets blocks then)

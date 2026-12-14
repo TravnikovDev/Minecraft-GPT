@@ -418,9 +418,10 @@ export async function buildShelter(roomSize: RoomSize = DEFAULT_ROOM, tunnelDept
     // taiga; trees and animals near; a dry way down for its mine), up to 500
     // blocks away. The owner's base (set base) is where the owner said.
     if (!baseHere) {
-      const { findHomeArea, mineWayDry } = await import("../skills/homeSite");
+      const { findHomeArea, goToHomeSite, mineWayDry } = await import("../skills/homeSite");
       const dry = (exit: Vec3, d: DirectionType): boolean => mineWayDry(exit, d);
-      await findHomeArea(() => chooseSite(bot.entity.position.floored(), roomSize, tunnelDepth, dry) !== null);
+      // (the place it chose before anything else; with none, asked for a shelter, it looks now)
+      if (!(await goToHomeSite())) await findHomeArea(() => chooseSite(bot.entity.position.floored(), roomSize, tunnelDepth, dry) !== null);
       // Called away mid-search (the owner's "come here"): no site picked where it happens to be
       if (isCommandCancelled()) return fail("aborted", "stopped");
       // The spot whose mine reaches the most ore (owner: "it must be the result of deep analysis")
@@ -434,7 +435,7 @@ export async function buildShelter(roomSize: RoomSize = DEFAULT_ROOM, tunnelDept
         const got = oreValue(plan.exit, site.dir, ores);
         // The numbers stay in its log (owner: "it shouldn't reveal such info; it just found a good spot")
         console.log(`Shelter site: its mine's tunnels pass ${got.count} ore blocks (of ${ores.length} known round here).`);
-        chatter("Found a good spot for my home.", "home");
+        chatter("Found a good spot for my shelter.", "home");
       }
       if (!site) console.log("Shelter site: no spot here with a dry way down for my mine; the best I can dig instead.");
     }

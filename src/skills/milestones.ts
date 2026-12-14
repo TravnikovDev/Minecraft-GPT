@@ -22,6 +22,7 @@ import { bestWool, foodPoints, hasBed, RAW_FOOD, shelter, TIER, toolTier } from 
 import { buildShelter, chestInPlace, enterShelter, placeShelterTable, setupTheShelter, shelterIntact, shelterSlots } from "../actions/building";
 import { branchMine, COAL, digMine, IRON, myMine, PAVING, paveMineStairs, stairsPaved, unpavedSteps } from "./mine";
 import { ENDGAME_MILESTONES } from "./endgame/milestones";
+import { chooseHome, homeChosen, timeToLook } from "./homeSite";
 import { knownPortalFirst } from "./endgame/obsidianTrip";
 import { homeLit, homeLitSeen, lightUpHome } from "./lighting";
 import { bakeBread, farmRipe, FIELDS_WANTED, makeFarm, myFarm, myFarms, nextFieldWaits, tendFarm } from "./farm";
@@ -605,9 +606,21 @@ function furnished(): boolean {
 /** Every milestone, in the order the bot goes for them. */
 export const MILESTONES: Milestone[] = [
   {
+    // Before anything is gathered, so it has the morning to walk (it settled
+    // in a jungle at dusk, with its first wood cut there)
+    id: "home_site",
+    title: "a place for my home",
+    tier: 1,
+    done: () => shelter() !== null || homeChosen(),
+    reached: () => getMemory().homeSite !== undefined,
+    waits: () => (timeToLook() ? null : "it's too late in the day to look for a home"),
+    achieve: () => chooseHome(),
+  },
+  {
     id: "wooden_tools",
     title: "wooden tools",
     tier: 1,
+    requires: ["home_site"],
     // A player's first set: dirt everywhere wants a shovel, trees an axe
     // Once it has had stone tools, never back to wood: worn-out tools are
     // remade as stone (or iron) by the stone tools milestone (owner: it made
@@ -621,6 +634,7 @@ export const MILESTONES: Milestone[] = [
     tier: 1,
     // Whole as the plan says now (walls, roof, floor, both doors): a creeper's
     // hole or a newer plan (the mine door) makes it not done, and it's mended
+    requires: ["home_site"],
     done: () => shelter() !== null && shelterIntact(),
     achieve: () => buildShelter(),
   },

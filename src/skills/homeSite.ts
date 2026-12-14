@@ -11,16 +11,22 @@
 // - the way down for its mine, the diagonal to the 2nd floor (about 30
 //   blocks), free of water, lava and caves.
 // Not good: it walks on, checking as it goes, as far as it takes (owner),
-// by day; at dusk it settles for the best place it saw near.
+// by day. It's the first thing it does (the home_site milestone), so it has
+// the whole morning. With nothing good by dusk it digs in for the night and
+// looks again next day; after LOOK_DAYS it settles for the best it sees.
 
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { daylight, daylightFor } from "../core/daylight";
-import { goTo } from "../core/primitives";
+import { breakBlock, goTo, knownBlock } from "../core/primitives";
+import { pathing } from "../core/plugins";
 import { isCommandCancelled } from "../core/commandContext";
 import { chatter, report } from "../core/narrator";
+import { fail, ok, type ActionResult } from "../core/result";
+import { holdPosition } from "../managers/stuckWatch";
+import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { getAllBiomes, isHuntable } from "../utils/minecraftData";
 import type { DirectionType } from "../actions/digging";
 import { hubStep, stepAt } from "./mine";
@@ -41,8 +47,10 @@ const LEG = 48; // blocks per leg of the search
 const BAD_BIOME = /snowy|ice|frozen|desert|ocean|badlands/;
 // Daylight it keeps for building its first shelter (2 minutes): it has none yet, and a night in the open kills it
 const BUILD_TICKS = 2_400;
+// Days it looks for a good place before it takes the best it sees
+const LOOK_DAYS = 3;
 /** True while it can look further and still build before dark (true before the server has sent the time). */
-const timeToLook = (): boolean => {
+export const timeToLook = (): boolean => {
   const t = bot.time?.timeOfDay;
   return t === undefined || (daylight() && daylightFor(t, BUILD_TICKS));
 };
@@ -169,14 +177,16 @@ const STEPS: Record<string, [number, number]> = { n: [0, -1], ne: [1, -1], e: [1
 const ORDER = ["n", "e", "s", "w", "ne", "se", "sw", "nw"];
 
 /**
- * Before its first shelter: a good place for its home, here or up to 500
- * blocks on. Leaves the bot standing where it should build. `dryMine` says
- * whether a shelter spot where it stands has a dry way down for its mine.
+ * A good place for its home, here or as far on as the day lets it walk.
+ * Leaves the bot standing where it should build and returns true; false when
+ * dusk comes with nothing good and `settle` is off (else it takes the best it
+ * saw). `dryMine` says whether a shelter spot where it stands has a dry way
+ * down for its mine.
  */
-export async function findHomeArea(dryMine: () => boolean): Promise<void> {
+export async function findHomeArea(dryMine: () => boolean, settle = true): Promise<boolean> {
   let here = checkArea(dryMine);
   console.log(`Home site: ${here.biome}, ${here.logs} logs, ${here.animals} animals, mine way ${here.dryMine ? "clear" : "not clear"}.`);
-  if (areaGood(here)) return;
+  if (areaGood(here)) return true;
   let best = { pos: bot.entity.position.clone(), check: here, score: areaScore(here) };
   report(`This isn't a good place for my home (${areaIssues(here)}); I'll look for a better one.`);
   let walked = 0;
@@ -217,12 +227,127 @@ export async function findHomeArea(dryMine: () => boolean): Promise<void> {
     }
     if (areaGood(here)) {
       report(`Found a good place for my home: ${here.biome.replace(/_/g, " ")}, trees and animals near, a dry way down.`);
-      return;
+      return true;
     }
   }
+  if (!settle || isCommandCancelled()) return false;
   // Not perfect anywhere it looked: the best it saw (near enough at dusk)
   const far = bot.entity.position.distanceTo(best.pos);
   if (far > 6 && (daylight() || far <= 64)) await goTo(new pf.goals.GoalNear(Math.floor(best.pos.x), Math.floor(best.pos.y), Math.floor(best.pos.z), 4));
   const settled = checkArea(dryMine);
   chatter(areaGood(settled) ? "Settling here for my home." : `Settling here for my home, the best I saw (${areaIssues(settled) || "fine"}).`, "home");
+  return true;
+}
+
+/** True once it has a place for its home (or had a shelter before places were chosen). */
+export const homeChosen = (): boolean => getMemory().homeSite !== undefined || getMemory().milestones?.["shelter"] !== undefined;
+
+// Near enough to its chosen place to build there
+const AT_HOME_SITE = 24;
+
+/** Back to the place it chose for its home; false when it has chosen none. */
+export async function goToHomeSite(): Promise<boolean> {
+  const at = getMemory().homeSite;
+  if (!at) return false;
+  if (bot.entity.position.distanceTo(new Vec3(at.x, at.y, at.z)) > AT_HOME_SITE) await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 8));
+  return true;
+}
+
+/**
+ * Its first step, before anything is gathered: a good place for its home,
+ * looked for on foot. With none by dusk, a night dug in and again tomorrow.
+ */
+export async function chooseHome(): Promise<ActionResult> {
+  const { chooseSite, DEFAULT_DEPTH, DEFAULT_ROOM } = await import("../actions/building");
+  const days = (getMemory().homeSearch?.days ?? 0) + 1;
+  const found = await findHomeArea(() => chooseSite(bot.entity.position.floored(), DEFAULT_ROOM, DEFAULT_DEPTH, mineWayDry) !== null, days >= LOOK_DAYS);
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  if (found) {
+    const at = bot.entity.position.floored();
+    await updateMemory({ homeSite: { x: at.x, y: at.y, z: at.z } });
+    return ok();
+  }
+  await updateMemory({ homeSearch: { days } });
+  // (its night routine digs it in: digInTillMorning)
+  report("No good place for my home before dark: I'll dig in for the night and look on tomorrow.");
+  return fail("held_back", "nowhere good for my home before dark");
+}
+
+// --- A night dug in --------------------------------------------------------------
+
+// How deep its hole for a night is: its head then well under the lid
+const HOLE_DEPTH = 3;
+// How far round it looks for ground to dig one in
+const HOLE_ROUND = 8;
+// What it digs by hand in moments and gets a block back from
+const SOFT = /^(dirt|grass_block|coarse_dirt|rooted_dirt|podzol|mycelium|mud|sand|red_sand|gravel|clay)$/;
+const LIDS = ["dirt", "coarse_dirt", "rooted_dirt", "cobblestone", "cobbled_deepslate", "oak_planks", "jungle_planks", "spruce_planks"];
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+
+/** True where a hole may go down from feet cell `c`: soft ground to dig, solid all round it and under it, no water or lava by it. Pure over `look`. */
+export function holeFits(c: { x: number; y: number; z: number }, look: SiteLook): boolean {
+  const solid = (n: string | null): boolean => n !== null && !/^(air|cave_air|water|lava|bubble_column)$|_leaves$|short_grass|tall_grass|fern|vine/.test(n);
+  if (solid(look(c.x, c.y, c.z)) || solid(look(c.x, c.y + 1, c.z))) return false;
+  // (water beside its top would run in after it)
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (let dy = -HOLE_DEPTH; dy <= 1; dy++) if (WET.test(look(c.x + dx, c.y + dy, c.z + dz) ?? "")) return false;
+  for (let d = 1; d <= HOLE_DEPTH; d++) {
+    const name = look(c.x, c.y - d, c.z);
+    // (the first two by hand; under them anything solid)
+    if (!(d < HOLE_DEPTH ? SOFT.test(name ?? "") : solid(name))) return false;
+    if (!SIDES.every(([dx, dz]) => solid(look(c.x + dx, c.y - d, c.z + dz)))) return false;
+  }
+  return solid(look(c.x, c.y - HOLE_DEPTH - 1, c.z));
+}
+
+/** The nearest feet cell round it a hole may go down from, or null. */
+function holeSpot(): Vec3 | null {
+  const me = bot.entity.position.floored();
+  const look: SiteLook = (x, y, z) => knownBlock(new Vec3(x, y, z))?.name ?? null;
+  let best: Vec3 | null = null;
+  for (let dx = -HOLE_ROUND; dx <= HOLE_ROUND; dx++) {
+    for (let dz = -HOLE_ROUND; dz <= HOLE_ROUND; dz++) {
+      for (let dy = -2; dy <= 2; dy++) {
+        const c = me.offset(dx, dy, dz);
+        if ((!best || c.distanceTo(me) < best.distanceTo(me)) && holeFits(c, look)) best = c;
+      }
+    }
+  }
+  return best;
+}
+
+/** Waits, standing still, till there's daylight to look again. */
+async function waitForLight(): Promise<void> {
+  while (!timeToLook() && !isCommandCancelled()) {
+    holdPosition(10_000);
+    await new Promise((r) => setTimeout(r, 3_000));
+  }
+}
+
+/**
+ * A night with no home: straight down into the ground, a block over its head,
+ * and out again when it's light. With nowhere to dig it waits where it is.
+ */
+export async function digInTillMorning(): Promise<void> {
+  if (timeToLook()) return;
+  const spot = holeSpot();
+  if (!spot || !(await goTo(new pf.goals.GoalBlock(spot.x, spot.y, spot.z))).ok || isCommandCancelled()) {
+    console.log("Night: nowhere to dig in; waiting here.");
+    return waitForLight();
+  }
+  for (let d = 1; d <= HOLE_DEPTH && !isCommandCancelled(); d++) {
+    if (!(await breakBlock(spot.offset(0, -d, 0))).ok) break;
+    await new Promise((r) => setTimeout(r, 600));
+  }
+  const lid = spot.offset(0, -1, 0);
+  const block = LIDS.find((n) => bot.inventory.items().some((i) => i.name === n));
+  if (block && !isCommandCancelled()) {
+    const { placeBlockResult } = await import("../actions/blockPlacing");
+    await placeBlockResult(block, lid.x, lid.y, lid.z, "side");
+  }
+  console.log(`Night: dug in at ${spot.offset(0, -HOLE_DEPTH, 0)}${block ? `, ${block} over my head` : ", nothing to close it with"}.`);
+  await waitForLight();
+  if (isCommandCancelled()) return;
+  if (knownBlock(lid)?.boundingBox === "block") await breakBlock(lid);
+  const out = await pathing.withRules({ allow1by1towers: true }, () => goTo(new pf.goals.GoalBlock(spot.x, spot.y, spot.z)));
+  if (!out.ok) console.log("Night: I couldn't climb straight out of my hole.");
 }
