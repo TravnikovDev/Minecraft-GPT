@@ -274,10 +274,15 @@ export async function homeChores(): Promise<ActionResult> {
     const made = await smeltIronAndMakePickaxe();
     if (!made.ok && made.reason !== "smelting") problems.push(`no iron pickaxe yet (${describeFailure(made)})`);
   }
+  // With the night's mobs out, only from what it has, at home and on it: out
+  // for wood with nothing in its hands (back from a death), it died again,
+  // respawn after respawn; what's short waits for the morning
+  const { mobsOut } = await import("../core/daylight");
+  const world = mobsOut() ? { ...liveWorld, sources: liveWorld.sources.filter((source) => !source.collects) } : liveWorld;
   for (const [kind, item] of [["pickaxe", "stone_pickaxe"], ["sword", "stone_sword"]] as const) {
     if (isCommandCancelled()) return fail("aborted", "stopped");
     if (toolTier(kind) >= TIER.stone) continue;
-    const made = await acquire(item, 1, liveWorld);
+    const made = await acquire(item, 1, world);
     if (!made.ok) problems.push(`no ${item.replace(/_/g, " ")} (${describeFailure(made)})`);
   }
   return problems.length === 0 ? ok() : fail("missing_items", problems.join("; "));
