@@ -24,7 +24,7 @@ import { colourable, dye, type Stores } from "../skills/dyeing";
 import { liveWorld } from "../skills/world";
 import { billFor, recipesOf, type Bill, type RecipeOf, type Supplies } from "./materials";
 import { depotStock, fromDepot } from "./depot";
-import { cutGrowth, takeGround } from "./land";
+import { cutGrowth, lookRound, takeGround } from "./land";
 import { cutLeaves, cutLeavesNear, isLeaves, shearsAtHand } from "./leaves";
 import { takeFromGround } from "./onGround";
 import { kindOf, type P3 } from "./pieces";
@@ -144,6 +144,8 @@ function woolThereIs(): string {
 // --- A load of materials ---------------------------------------------------------------
 
 const HOME_CHESTS = 96;
+// ... and all of them, its mine's floors' too, for what its ground doesn't give
+const ALL_CHESTS = 256;
 // A few more than a load takes: a craft makes a whole batch each time, and
 // what one took too many of, the next was short of
 const spare = (item: string): number => (/_log$/.test(item) ? 2 : /^(cobblestone|cobbled_deepslate|stone|andesite|diorite|granite|tuff)$/.test(item) ? 8 : 0);
@@ -254,8 +256,19 @@ async function search(item: string, short: () => number): Promise<string | null>
     // one brown block (what can't be had is put in from something else)
     return `${item.replace(/_/g, " ")} only by dyeing, and I have nothing to dye it with`;
   } else {
-    const got = await acquire(item, carried(item) + short(), liveWorld);
-    if (!got.ok) return short() <= 0 ? null : describeFailure(got);
+    // Stone of one kind or another, and whatever else its land shows: from
+    // the ground round its place first, then from all its chests (its mine's
+    // floors' too); a trip down its mine for it only with none of that (for
+    // 19 diorite it dug to its lowest floor, with 77 lying by its plot)
+    await (await import("../skills/mine")).upFromTheMine();
+    const round = place ?? bot.entity.position.floored();
+    const land = isCommandCancelled() ? null : await lookRound(round);
+    if (land && (land.found.get(item) ?? 0) > 0) await takeGround(item, short, round, undefined, land);
+    if (short() > 0 && !isCommandCancelled() && storedNear(item, ALL_CHESTS) > 0) await fromChests(item, short(), ALL_CHESTS, false, false);
+    if (short() > 0 && !isCommandCancelled()) {
+      const got = await acquire(item, carried(item) + short(), liveWorld);
+      if (!got.ok) return short() <= 0 ? null : describeFailure(got);
+    }
   }
   return short() <= 0 ? null : `only ${carried(item) - had} of ${n} found`;
 }
