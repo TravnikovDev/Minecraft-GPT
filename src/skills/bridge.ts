@@ -1,8 +1,10 @@
 // Path: src/skills/bridge.ts
 // Bridges over the water round its house, one at a time, a low-priority job.
 // Once a game day it looks over the land within BRIDGE_RADIUS of its house
-// for the next place where one helps, BRIDGES_APART from all its others (skills/crossings says where) and
-// writes it down, so it knows of it wherever it is.
+// for the next place where one helps (skills/crossings says where: on its
+// way out from its house, one each way, running that way) and
+// writes it down, so it knows of it wherever it is. One from before that
+// rule that isn't on such a way is taken down again (takeDown).
 // How: straight from bank to bank at the banks' height, two blocks to walk on
 // and a railing on each side, posts with lights at both ends and every
 // LIGHT_EVERY blocks. It's made of what it has: what comes from the land
@@ -23,7 +25,7 @@ import { nearMonument } from "../core/monuments";
 import { forgetBlasted, isBlasted } from "../core/changes";
 import { isNatural, isProtected, protectCells } from "../core/movements";
 import { chatter } from "../core/narrator";
-import { goTo, knownBlock, withinReach } from "../core/primitives";
+import { breakBlock, goTo, knownBlock, withinReach } from "../core/primitives";
 import { fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { placeBlockResult } from "../actions/blockPlacing";
 import { goToKnown } from "../actions/goToKnown";
@@ -32,10 +34,10 @@ import { billFor, type RecipeOf } from "../building/materials";
 import { myHouse, nearMyHouses } from "../building/myHouse";
 import { kindOf } from "../building/pieces";
 import { atHand, bring, offered, recipes } from "../building/supply";
-import { addPlace, getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
+import { addPlace, forgetPlaces, getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
 import { gameDay } from "../planner/diary";
 import { shelter } from "./capabilities";
-import { banksOf, cellOfBridge, columnsOf, nextCrossing, readLand, waterBetween, type BridgePlan } from "./crossings";
+import { banksOf, cellOfBridge, columnsOf, nextCrossing, onTheWayOut, readLand, waterBetween, type BridgePlan } from "./crossings";
 import { dimensionNow } from "./endgame/state";
 
 /** How far round its house its bridges are. */
@@ -46,8 +48,6 @@ const MARGIN = 48;
 const SWIMS_WANTED = 2;
 const SAME_SWIM = 12;
 export const LIGHT_EVERY = 12;
-/** The least distance between two of its bridges, from any part of one to any part of the other. */
-export const BRIDGES_APART = 50;
 // Swims closer together in time than this are one swim
 const SWIM_GAP_MS = 30_000;
 const SWIMS_KEPT = 60;
@@ -59,6 +59,8 @@ const MOST_TRIES = 3;
 // With more than this much of one gone, it's left as it is
 const MOST_GONE = 0.5;
 const ROOMY = 8; // free slots
+// Bridges built by where they lie on its way out from its house (skills/crossings) are marked so
+const RULE = 2;
 
 type P3 = { x: number; y: number; z: number };
 type P2 = { x: number; z: number };
@@ -118,19 +120,16 @@ const remember = (patch: Partial<Memory>): Promise<void> => updateMemory({ bridg
 const planOf = (p: Place): BridgePlan | null => (p.details?.["plan"] as BridgePlan | undefined) ?? null;
 const lookOf = (p: Place): Look | null => (p.details?.["look"] as Look | undefined) ?? null;
 const tornOf = (p: Place): number => Number(p.details?.["torn"] ?? 0);
+/** True for one built on its way out from its house, or kept as it is: never looked at again. */
+const settled = (p: Place): boolean => Number(p.details?.["rule"] ?? 0) >= RULE;
+/** Its bridges from before that rule that aren't on a way out from its house: taken down. */
+const outdated = (): Place[] => {
+  const home = centre();
+  return home ? built().filter((p) => !settled(p) && !onTheWayOut(planOf(p)!, home)) : [];
+};
 const built = (): Place[] => getPlaces("bridge").filter((p) => planOf(p) !== null && p.dimension.endsWith("overworld"));
-/** The cells of a bridge's deck, from bank to bank. Pure. */
-const deckOf = (plan: BridgePlan): P2[] => Array.from({ length: plan.span }, (_, k) => ({ x: plan.start.x + plan.step.dx * k, z: plan.start.z + plan.step.dz * k }));
-/** True when `plan` is at least BRIDGES_APART from every bridge it has. */
-const farFromOthers = (plan: BridgePlan): boolean =>
-  built().every((p) => {
-    const other = deckOf(planOf(p)!);
-    return deckOf(plan).every((a) => other.every((b) => apart(a, b) >= BRIDGES_APART));
-  });
 const nextPlan = (): BridgePlan | null => {
-  const plan = (bridges().next?.plan as unknown as BridgePlan | undefined) ?? null;
-  // (one begun is finished)
-  return plan && (bridges().next?.look || farFromOthers(plan)) ? plan : null;
+  return (bridges().next?.plan as unknown as BridgePlan | undefined) ?? null;
 };
 
 /** Its bridges, the one being built too, are off limits to walks and collecting (like its shelter's walls). */
@@ -140,14 +139,17 @@ export function protectBridge(): void {
   protectCells(plans.flatMap((plan) => partsOf(plan).map((p) => p.at)), "bridge");
 }
 
-/** Bridges to build or mend, from its memory: the same wherever it is. */
-export const bridgeLeft = (): number => (nextPlan() ? 1 : 0) + built().filter((p) => tornOf(p) > 0).length;
+/** Bridges to build, mend or take down, from its memory: the same wherever it is. */
+export const bridgeLeft = (): number => (nextPlan() ? 1 : 0) + built().filter((p) => tornOf(p) > 0).length + outdated().length;
 
 /** True when there's nothing to do: no bridge to build, and its own are whole. */
 export const bridgeDone = (): boolean => bridgeLeft() === 0;
 
 /** True when it has a whole bridge (not just nothing to do yet): what "reached" means. */
-export const bridgeBuilt = (): boolean => built().some((p) => tornOf(p) === 0);
+export const bridgeBuilt = (): boolean => {
+  const old = outdated();
+  return built().some((p) => tornOf(p) === 0 && !old.some((q) => q.x === p.x && q.y === p.y && q.z === p.z));
+};
 
 // --- Where it swims ------------------------------------------------------------------
 
@@ -191,9 +193,8 @@ function oftenSwum(): P2[] {
 
 // --- Where the next one goes -----------------------------------------------------------
 
-/** True where a bridge can go: BRIDGES_APART from its others, from natural ground to natural ground, with room over it, and off all that's built or kept. */
+/** True where a bridge can go: from natural ground to natural ground, with room over it, and off all that's built or kept. */
 function mayBuild(plan: BridgePlan): boolean {
-  if (!farFromOthers(plan)) return false;
   const kept = (p: Vec3): boolean => isProtected(p) || forbiddenAt(p) !== null || inField(p) || nearMyHouses(p, OFF_HOUSES) || nearMonument(p);
   const natural = (p: Vec3): boolean => {
     const b = knownBlock(p);
@@ -223,7 +224,19 @@ function inSight(home: P3): boolean {
 /** Finds where the next one helps, and writes it down. */
 async function lookForNext(): Promise<void> {
   const home = centre();
-  if (!home || nextPlan() || bridges().looked === gameDay() || !inSight(home)) return;
+  if (!home) return;
+  // One planned before its bridges went by its ways out, and not on one: dropped (what's built of it is taken down)
+  const planned = bridges().next;
+  const old = planned && Number(planned.rule ?? 0) < RULE ? (planned.plan as unknown as BridgePlan) : null;
+  if (old && !onTheWayOut(old, home)) {
+    if (planned?.look) await keep(old.start, old, planned.look as Look);
+    await remember({ next: undefined, looked: undefined });
+    protectBridge();
+  }
+  // Those from before that are on one are kept for good
+  for (const p of built()) if (!settled(p) && onTheWayOut(planOf(p)!, home)) await keep(p, planOf(p)!, lookOf(p), tornOf(p), true);
+  // (the old ones come down first: a new one keeps its distance from them)
+  if (outdated().length > 0 || nextPlan() || bridges().looked === gameDay() || !inSight(home)) return;
   const day = gameDay();
   const goOn = (): boolean => Boolean(bot.entity) && dimensionNow() === "overworld";
   const map = await readLand(home, BRIDGE_RADIUS + MARGIN, goOn, (x, z) => inField({ x, z }));
@@ -232,9 +245,11 @@ async function lookForNext(): Promise<void> {
   const door = shelter()?.details?.["start"] as P3 | undefined;
   const places: P2[] = [...getPlaces("farm"), ...getPlaces("house"), ...getPlaces("storage")].filter((p) => p.dimension.endsWith("overworld") && apart(p, home) <= BRIDGE_RADIUS);
   const across = [...places, ...(door ? [door] : [])].map((p) => waterBetween(map, home, p)).filter((p): p is P2 => p !== null);
-  const plan = await nextCrossing(map, home, BRIDGE_RADIUS, [...across, ...oftenSwum()], mayBuild, goOn);
+  // (one bridge each way out: the ways that have theirs)
+  const taken = built().map((p) => planOf(p)!.step);
+  const plan = await nextCrossing(map, home, BRIDGE_RADIUS, [...across, ...oftenSwum()], mayBuild, goOn, taken);
   if (plan === undefined) return;
-  await remember({ looked: day, ...(plan ? { next: { plan: plan as unknown as Record<string, unknown> } } : {}) });
+  await remember({ looked: day, ...(plan ? { next: { plan: plan as unknown as Record<string, unknown>, rule: RULE } } : {}) });
   if (plan) console.log(`Bridge: the next one goes at (${plan.start.x}, ${plan.start.y}, ${plan.start.z}), ${plan.span} blocks across, ${Math.round(apart(plan.start, home))} from my house.`);
 }
 
@@ -251,12 +266,12 @@ async function noteTorn(): Promise<void> {
     const torn = gone > parts.length * MOST_GONE ? 0 : gone;
     if (torn === tornOf(p)) continue;
     if (torn > 0) console.log(`Bridge: ${torn} blocks are gone from the one at (${p.x}, ${p.y}, ${p.z}).`);
-    await keep(p, plan, lookOf(p), torn);
+    await keep(p, plan, lookOf(p), torn, settled(p));
   }
 }
 
-const keep = (at: P3, plan: BridgePlan, look: Look | null, torn = 0): Promise<void> =>
-  addPlace({ kind: "bridge", name: "bridge", x: at.x, y: at.y, z: at.z, details: { plan, ...(look ? { look } : {}), ...(torn > 0 ? { torn } : {}) } });
+const keep = (at: P3, plan: BridgePlan, look: Look | null, torn = 0, settle = false, tries = 0): Promise<void> =>
+  addPlace({ kind: "bridge", name: "bridge", x: at.x, y: at.y, z: at.z, details: { plan, ...(look ? { look } : {}), ...(torn > 0 ? { torn } : {}), ...(settle ? { rule: RULE } : {}), ...(tries > 0 ? { downTries: tries } : {}) } });
 
 let looking = false;
 /** Called once a minute: looks after its bridges, and for the next one. */
@@ -443,7 +458,61 @@ async function mend(p: Place): Promise<ActionResult> {
     if (!done.ok) return done;
     chatter(`Mended a bridge (${gone} blocks).`, "bridge");
   }
-  await keep(p, plan, lookOf(p));
+  await keep(p, plan, lookOf(p), 0, settled(p));
+  return ok();
+}
+
+/**
+ * Takes down a bridge from before that isn't on a way out from its house:
+ * its lights and railings from the far end back, then its deck, standing on
+ * what's left of it. Only blocks that are still what it was made of; one it
+ * doesn't know the making of, or can't get down in MOST_TRIES, stays as it is.
+ */
+async function takeDown(p: Place): Promise<ActionResult> {
+  const plan = planOf(p)!;
+  const look = lookOf(p);
+  if (!look) {
+    await keep(p, plan, null, tornOf(p), true);
+    return ok();
+  }
+  const [bank] = banksOf(plan);
+  const there = await goToKnown(new Vec3(bank.x, bank.y + 1, bank.z));
+  if (!there.ok) return there;
+  const own = (part: Part["part"], name: string | undefined): boolean => (part === "light" ? /torch|lantern/.test(name ?? "") : name === (part === "rail" ? look.rail : look.deck));
+  const standing = (): Part[] => partsOf(plan).filter(({ at, part }) => own(part, knownBlock(at)?.name));
+  const before = standing().length;
+  const rest = partsOf(plan).filter((x) => x.part !== "deck");
+  // (a light before the post it's on)
+  const order = [...rest.filter((x) => x.part === "light"), ...rest.filter((x) => x.part !== "light"), ...partsOf(plan).filter((x) => x.part === "deck").reverse()];
+  const done = await overGround(async (): Promise<ActionResult> => {
+    for (const { at, part, row } of order) {
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      if (!own(part, knownBlock(at)?.name)) continue;
+      const stand = cellOfBridge(plan, part === "deck" ? row - 1 : row, 0, 1);
+      if (part === "deck" || !withinReach(at)) {
+        const stood = await goTo(new pf.goals.GoalNear(stand.x, stand.y, stand.z, 1));
+        if (wasStopped(stood)) return stood;
+      }
+      const broke = await breakBlock(at, { allowWithoutHarvest: true });
+      if (!broke.ok && wasStopped(broke)) return broke;
+    }
+    return ok();
+  });
+  if (wasStopped(done)) return done;
+  const { pickupNearbyItems } = await import("../actions/pickup");
+  await overGround(() => pickupNearbyItems(bot, 8));
+  const left = standing().length;
+  if (left > 0) {
+    const tries = Number(p.details?.["downTries"] ?? 0) + 1;
+    console.log(`Bridge: try ${tries} took down ${before - left} of ${before} blocks of the old one at (${p.x}, ${p.y}, ${p.z}).`);
+    // (left as it is after a few tries: kept for good then)
+    await keep(p, plan, look, tornOf(p), tries >= MOST_TRIES, tries);
+    return fail("refused", `${left} blocks of my old bridge are still there`);
+  }
+  await forgetPlaces((q) => q.kind === "bridge" && q.x === p.x && q.y === p.y && q.z === p.z);
+  await remember({ looked: undefined });
+  protectBridge();
+  chatter(`Took down my bridge at ${p.x}, ${p.z} (${plan.span} blocks across): it wasn't on my way anywhere from home.`, "bridge");
   return ok();
 }
 
@@ -479,15 +548,17 @@ async function buildNext(plan: BridgePlan): Promise<ActionResult> {
     protectBridge();
     return done;
   }
-  await keep(plan.start, plan, look);
+  await keep(plan.start, plan, look, 0, true);
   await remember({ next: undefined });
   protectBridge();
   chatter(`Built a bridge near my home (${plan.span} blocks across).`, "bridge");
   return ok();
 }
 
-/** Mends one of its bridges, or else builds the next one. ok with nothing to do. */
+/** Takes down one that's on no way of its own, else mends one of its bridges, or else builds the next one. ok with nothing to do. */
 export async function buildBridge(): Promise<ActionResult> {
+  const old = outdated()[0];
+  if (old) return takeDown(old);
   const torn = built().find((p) => tornOf(p) > 0);
   if (torn) return mend(torn);
   const plan = nextPlan();

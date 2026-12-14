@@ -1,12 +1,14 @@
 // Path: src/skills/crossings.ts
 // Where a bridge helps (skills/bridge builds it). The land round its house
 // is read as a map from above: the ground and the water of each column. A
-// straight way over the water from bank to bank is worth a bridge when it's
-// far to walk round between its two ends, or can't be done: so a pond gets
-// none, a river gets one, and another only a good way from the first. Where
-// it often goes (it swam there, or one of its places is across it), a
-// shorter way round is enough. The shortest crossings come first, then the
-// ones nearest its house. Pure, but for reading the map (readLand).
+// bridge lies on its way out from its house: one for each way it goes
+// (north, east, south, west), running that way, where the walk from its
+// house to the far bank is shortest (the way to the water, the bridge, and
+// twice what it's aside of the straight way). It's MIN_SPAN long at least,
+// and worth it only when it's far to walk round between its two ends, or
+// can't be done: so a pond gets none, a river gets one. Where it often goes
+// (it swam there, or one of its places is across it), a shorter way round
+// is enough. Pure, but for reading the map (readLand).
 
 import { bot } from "../core/body";
 import { breathe, columnAt, statesOf, type Column } from "../core/chunks";
@@ -21,8 +23,16 @@ type P2 = { x: number; z: number };
  */
 export type BridgePlan = { start: P3; step: { dx: number; dz: number }; side: { dx: number; dz: number }; span: number; rails?: boolean };
 
-/** The widest water it bridges. */
+/** The widest water it bridges, and the narrowest: less it wades through. */
 export const MAX_SPAN = 48;
+export const MIN_SPAN = 5;
+// A block aside of its straight way out counts as this many along it
+const ASIDE = 2;
+// Its way from its house to a bridge is by land: this much longer than the straight line at most, and this many steps more
+const WAY_SLACK = 1.5;
+const WAY_MORE = 24;
+// ... to somewhere this near its house's middle (that may be its roof)
+const BY_HOUSE = 12;
 /** The way round without a bridge has to be at least this long... */
 export const FAR_ROUND = 50;
 /** ...or this, where it often goes. */
@@ -34,10 +44,7 @@ const LAND_STEPS = 24;
 const ENOUGH_LAND = 150;
 // Up or down this much from one column to the next it still gets on (it puts a block down, if need be)
 const CLIMBS = 3;
-// A block of bridge counts as this much distance from its house
-const BLOCK = 4;
 // No way round from one crossing: none from those right by it, either
-const SAME_PLACE = 4;
 
 // --- The map ----------------------------------------------------------------------
 
@@ -135,7 +142,7 @@ const STEPS = [
 ];
 
 /**
- * The bridge from the bank at (x, z) going `step`, or null: over 2 to
+ * The bridge from the bank at (x, z) going `step`, or null: over MIN_SPAN to
  * MAX_SPAN cells of level water, until both its walking columns are on land
  * again. Its deck is at the lower bank's height, never under the water, the
  * other at most a block higher; what's between the banks is no higher than
@@ -160,7 +167,7 @@ export function crossingFrom(map: LandMap, x: number, z: number, step: { dx: num
     const span = k - 1;
     const banks = [...first, ...here].map((b) => b.top);
     const deck = Math.min(...banks);
-    if (span < 2 || surface === null || deck < surface || Math.max(...banks) > deck + 1) return null;
+    if (span < MIN_SPAN || surface === null || deck < surface || Math.max(...banks) > deck + 1) return null;
     const plan: BridgePlan = { start: { x: x + step.dx, y: deck, z: z + step.dz }, step, side, span, rails: true };
     for (let j = 0; j < span; j++)
       for (const c of columnsOf(plan)) {
@@ -180,11 +187,11 @@ export const banksOf = (plan: BridgePlan): [P3, P3] => [cellOfBridge(plan, -1, 0
 
 /**
  * Walks out from (from.x, from.z) over the land, `most` steps at most: the
- * steps to `to` (Infinity when it isn't reached), and how many columns there
- * were. What isn't known is taken for land, so it never makes a way longer
- * than it is. Pure.
+ * steps to `to`, or to within `within` of it (Infinity when it isn't reached),
+ * and how many columns there were. What isn't known is taken for land, so it
+ * never makes a way longer than it is. Pure.
  */
-export function walkRound(map: LandMap, from: P2, to: P2 | null, most: number): { steps: number; columns: number } {
+export function walkRound(map: LandMap, from: P2, to: P2 | null, most: number, within = 0): { steps: number; columns: number } {
   const start = indexOf(map, from.x, from.z);
   const goal = to ? indexOf(map, to.x, to.z) : -1;
   if (start < 0) return { steps: Infinity, columns: 0 };
@@ -192,8 +199,9 @@ export function walkRound(map: LandMap, from: P2, to: P2 | null, most: number): 
   seen[start] = 1;
   let edge = [start];
   let columns = 1;
+  const there = (i: number): boolean => i === goal || (within > 0 && to !== null && Math.max(Math.abs((i % map.size) + map.x0 - to.x), Math.abs(Math.floor(i / map.size) + map.z0 - to.z)) <= within);
   for (let steps = 0; edge.length > 0; steps++) {
-    if (edge.includes(goal)) return { steps, columns };
+    if (edge.some(there)) return { steps, columns };
     if (steps === most) break;
     const next: number[] = [];
     for (const i of edge) {
@@ -232,42 +240,74 @@ const middle = (plan: BridgePlan): P2 => ({ x: plan.start.x + (plan.step.dx * (p
 const apart = (a: P2, b: P2): number => Math.hypot(a.x - b.x, a.z - b.z);
 
 /**
- * The next bridge worth building, all of it within `radius` of `house`: the
- * one where it often goes (`often`) first, then the shortest and nearest.
- * `may`: whether one can be built there. It starts at the bank nearer its
- * house. Null when none helps, undefined once `goOn` says stop.
+ * True for a bridge on its way out from `house`: MIN_SPAN long at least,
+ * going away from it, and no further aside of its straight way than along
+ * it. Pure.
  */
-export async function nextCrossing(map: LandMap, house: P2, radius: number, often: P2[], may: (plan: BridgePlan) => boolean, goOn: () => boolean): Promise<BridgePlan | null | undefined> {
-  const found: Array<{ plan: BridgePlan; often: boolean; score: number }> = [];
-  for (let x = map.x0; x < map.x0 + map.size; x++) {
-    if (!goOn()) return undefined;
-    for (let z = map.z0; z < map.z0 + map.size; z++) {
-      if (kindAt(map, x, z) !== LAND || apart({ x, z }, house) > radius) continue;
-      for (const step of STEPS) {
-        const plan = crossingFrom(map, x, z, step);
-        if (!plan) continue;
-        const [near, far] = banksOf(plan);
-        if (apart(far, house) > radius || apart(near, house) > apart(far, house)) continue;
-        const mid = middle(plan);
-        found.push({ plan, often: often.some((p) => apart(p, mid) <= NEAR_OFTEN + plan.span / 2), score: plan.span * BLOCK + apart(mid, house) });
+export function onTheWayOut(plan: BridgePlan, house: P2): boolean {
+  const [near] = banksOf(plan);
+  const rel = { x: near.x - Math.floor(house.x), z: near.z - Math.floor(house.z) };
+  const along = rel.x * plan.step.dx + rel.z * plan.step.dz;
+  const aside = Math.abs(rel.x * plan.side.dx + rel.z * plan.side.dz);
+  return plan.span >= MIN_SPAN && along >= 0 && aside <= along + 1;
+}
+
+/**
+ * The next bridge worth building, all of it within `radius` of `house`: for
+ * each way out from it with no bridge yet (`taken`: the ways that have one),
+ * the crossing of the first water that way, running that way, with the
+ * shortest walk from its house to the far bank; of those, the shortest walk
+ * first. One helps when the way round between its banks is long (shorter
+ * where it often goes, `often`), both banks go on, and its house's side is
+ * reached by land. `may`: whether one can be built there. Null when none
+ * helps, undefined once `goOn` says stop.
+ */
+export async function nextCrossing(
+  map: LandMap,
+  house: P2,
+  radius: number,
+  often: P2[],
+  may: (plan: BridgePlan) => boolean,
+  goOn: () => boolean,
+  taken: Array<{ dx: number; dz: number }> = []
+): Promise<BridgePlan | null | undefined> {
+  const home = { x: Math.floor(house.x), z: Math.floor(house.z) };
+  let best: { plan: BridgePlan; cost: number } | null = null;
+  for (const step of STEPS) {
+    if (taken.some((t) => t.dx === step.dx && t.dz === step.dz)) continue;
+    const side = { dx: Math.abs(step.dz), dz: Math.abs(step.dx) };
+    const found: Array<{ plan: BridgePlan; cost: number; aside: number }> = [];
+    // Each line out that way, `o` aside of its house: the first water on it,
+    // no further aside than out
+    for (let o = -radius; o <= radius; o++) {
+      for (let k = Math.max(1, Math.abs(o)); k <= radius; k++) {
+        const x = home.x + step.dx * k + side.dx * o;
+        const z = home.z + step.dz * k + side.dz * o;
+        const kinds = [kindAt(map, x, z), kindAt(map, x + side.dx, z + side.dz)];
+        if (kinds.includes(UNKNOWN) || kinds.includes(SHUT)) break;
+        if (!kinds.includes(WATER)) continue;
+        const plan = crossingFrom(map, x - step.dx, z - step.dz, step);
+        if (plan && apart(banksOf(plan)[1], home) <= radius) found.push({ plan, cost: k + plan.span + ASIDE * Math.abs(o), aside: Math.abs(o) });
+        break;
       }
     }
-    await breathe();
-  }
-  found.sort((a, b) => Number(b.often) - Number(a.often) || a.score - b.score);
-  const no: Array<{ mid: P2; often: boolean }> = []; // no bridge helps here
-  for (const { plan, often: goes } of found) {
-    const mid = middle(plan);
-    if (no.some((n) => (n.often || !goes) && apart(n.mid, mid) <= SAME_PLACE)) continue;
     if (!goOn()) return undefined;
     await breathe();
-    const [near, far] = banksOf(plan);
-    const round = goes ? OFTEN_ROUND : FAR_ROUND;
-    if (walkRound(map, near, far, plan.span + round).steps < Infinity || [near, far].some((b) => walkRound(map, b, null, LAND_STEPS).columns < ENOUGH_LAND)) {
-      no.push({ mid, often: goes });
-      continue;
+    found.sort((a, b) => a.cost - b.cost || a.aside - b.aside);
+    for (const { plan, cost } of found) {
+      if (best && cost >= best.cost) break;
+      if (!goOn()) return undefined;
+      await breathe();
+      const [near, far] = banksOf(plan);
+      const mid = middle(plan);
+      const round = often.some((p) => apart(p, mid) <= NEAR_OFTEN + plan.span / 2) ? OFTEN_ROUND : FAR_ROUND;
+      if (walkRound(map, near, far, plan.span + round).steps < Infinity) continue;
+      if ([near, far].some((b) => walkRound(map, b, null, LAND_STEPS).columns < ENOUGH_LAND)) continue;
+      if (walkRound(map, near, home, Math.ceil(apart(near, home) * WAY_SLACK) + WAY_MORE, BY_HOUSE).steps === Infinity) continue;
+      if (!may(plan)) continue;
+      best = { plan, cost };
+      break;
     }
-    if (may(plan)) return plan;
   }
-  return null;
+  return best?.plan ?? null;
 }

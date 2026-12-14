@@ -176,7 +176,7 @@ export const MemorySchema = z.object({
   bridges: z
     .object({
       looked: z.number().optional(),
-      next: z.object({ plan: z.record(z.string(), z.unknown()), look: z.record(z.string(), z.string()).optional(), tries: z.number().optional() }).optional(),
+      next: z.object({ plan: z.record(z.string(), z.unknown()), look: z.record(z.string(), z.string()).optional(), tries: z.number().optional(), rule: z.number().optional() }).optional(),
       not: z.array(z.object({ x: z.number(), z: z.number() })).optional(),
     })
     .optional(),
