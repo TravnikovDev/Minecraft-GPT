@@ -3,7 +3,7 @@
 // connection owner in core/body.ts), connects, and runs the command loop.
 
 import { VERSION } from "./version";
-import { attackedTonight, daylight, noteAttacked, recallAttacked } from "./core/daylight";
+import { attackedTonight, daylight, mobsOut, noteAttacked, recallAttacked } from "./core/daylight";
 import { catalog } from "./core/catalog";
 import mineflayer from "mineflayer";
 
@@ -351,7 +351,8 @@ async function startRecovery(currentBot: mineflayer.Bot): Promise<void> {
   }
   const steps: Array<{ command: BotCommands; args: object }> = goes ? [{ command: BotCommands.RecoverItems, args: {} }] : [];
   // Living its own life, its milestones get the gear back; otherwise a starter kit
-  if (!autonomyOn()) steps.push({ command: BotCommands.StarterKit, args: {} });
+  // (not with the night's mobs out: it makes its first tools of wood it has to go out for)
+  if (!autonomyOn() && !mobsOut()) steps.push({ command: BotCommands.StarterKit, args: {} });
   const ownerOnline = Object.keys(currentBot.players).some(
     (name) => name.toLowerCase() === OWNER_USERNAME.toLowerCase()
   );

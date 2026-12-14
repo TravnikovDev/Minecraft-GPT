@@ -15,7 +15,7 @@ import { carried, hasTableAccess, shelter, TIER, toolTier } from "./capabilities
 import { longTripsWait, NEAR_TRIP } from "../actions/goToKnown";
 import { storedInReach, storedNear } from "../actions/storage";
 import { pickaxeFor, smeltedFrom, STANDS_IN_FOR } from "./techTree";
-import { workingTime } from "../core/daylight";
+import { mobsOut, workingTime } from "../core/daylight";
 import { ovensNear } from "../actions/furnaces";
 
 import { noLavaLately } from "./endgame/state";
@@ -92,6 +92,11 @@ export const SOURCES: Source[] = [
       // a shield made at home, mustn't walk it out to a forest: review)
       if (!workingTime()) {
         return fail("refused", "it's night; the trees wait for the morning");
+      }
+      // Nor at night with nothing to fight with (back from a death): out
+      // among the mobs for its first wood it died again, respawn after respawn
+      if (mobsOut() && toolTier("sword") < TIER.wooden && toolTier("axe") < TIER.wooden) {
+        return fail("held_back", "it's night and I have nothing to fight with; the trees wait for the morning");
       }
       const before = carried("logs");
       await gatherWood(Math.max(count, 2), 64);
