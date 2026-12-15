@@ -330,7 +330,12 @@ async function netherTunnelNow(): Promise<boolean> {
       bucket: Bucket.Self,
       run: async () => {
         tunnelTriedAt = Date.now();
+        // (a trip that got on with it, out of ladders or blocks, goes again
+        // as soon as it's free: the wait is for one that got nowhere)
+        const progress = (): string => JSON.stringify([endgame().netherTunnel?.dug, endgame().netherWay?.done, endgame().netherWay?.levels, endgame().netherWay?.open, endgame().netherWay?.hall?.done, endgame().spawnerWay?.done]);
+        const before = progress();
         const dug = await tunnelTrip();
+        if (progress() !== before) tunnelTriedAt = 0;
         if (!dug.ok && !isCommandCancelled()) console.log(`Nether tunnel: not finished yet (${dug.detail ?? dug.reason}).`);
       },
     },
