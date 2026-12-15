@@ -188,8 +188,8 @@ export async function buildPost(): Promise<ActionResult> {
   const { comeHome } = await import("./choreTurns");
   let place = myPost();
   if (!place) {
-    const home = await comeHome();
-    if (!home.ok) return home;
+    const atHome = await comeHome();
+    if (!atHome.ok) return atHome;
     const site = await findPostSite();
     if (!site) return fail("not_found", "no open ground for my pearl post in sight of my home");
     await addPlace({ kind: "pearl_post", name: "pearl post", x: site.x, y: site.y, z: site.z, details: { built: false } });
@@ -199,8 +199,18 @@ export async function buildPost(): Promise<ActionResult> {
   const c = { x: place.x, y: place.y, z: place.z };
   const plan = postPlan(c);
   protectCells([...plan.pillar, ...plan.ladder, ...plan.base, ...plan.post, ...plan.roof, ...plan.rail], "pearl_post");
-  // What it takes, packed at home
-  for (const [item, n] of [["cobblestone", NEEDS.blocks], ["ladder", NEEDS.ladder], ["torch", NEEDS.torch]] as const) {
+  // What it takes, packed at home: only what's missing of it (a post that
+  // stands, its wall to come off, took none: it went mining for 28 cobblestone)
+  const home = await comeHome();
+  if (!home.ok) return home;
+  const short = (cells: Vec3[], name?: string): number => cells.filter((p) => (name ? knownBlock(p)?.name !== name : knownBlock(p)?.boundingBox !== "block")).length;
+  const seen = knownBlock(plan.pillar[0]!) !== null;
+  const needs = {
+    blocks: seen ? short([...plan.pillar, ...plan.base, ...plan.post, ...plan.roof]) : NEEDS.blocks,
+    ladder: seen ? short(plan.ladder, "ladder") : NEEDS.ladder,
+    torch: seen && plan.edge.some((p) => knownBlock(p)?.name === "torch") ? 0 : NEEDS.torch,
+  };
+  for (const [item, n] of [["cobblestone", needs.blocks], ["ladder", needs.ladder], ["torch", needs.torch]] as const) {
     if (isCommandCancelled()) return fail("aborted", "stopped");
     const have = item === "cobblestone" ? count(BLOCKS) : count(item);
     if (have >= n) continue;
