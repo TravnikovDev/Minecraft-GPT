@@ -130,7 +130,13 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 export async function waitForDimension(dim: Dimension, ms = 20_000): Promise<boolean> {
   const until = Date.now() + ms;
   while (Date.now() < until) {
-    if (dimensionNow() === dim && bot.entity) return true;
+    if (dimensionNow() === dim && bot.entity) {
+      // And the land round it there: just through, none of it is in yet, and
+      // it took its base by its portal for not there and turned back at once
+      const { waitForLand } = await import("../../core/chunks");
+      await waitForLand();
+      return true;
+    }
     await sleep(500);
   }
   return dimensionNow() === dim;
