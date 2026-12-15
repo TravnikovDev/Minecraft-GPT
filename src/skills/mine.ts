@@ -3790,6 +3790,10 @@ function seesSkyCheap(p: Vec3): boolean {
 // stairs shot it at its own door)
 // (every 8: a stair step is a block across and one down, so light 4 or more on every step)
 const STAIR_TORCH_EVERY = 8;
+// Steps with no wall for a torch there or on the steps either side (open on
+// a cave): never walked to again for one, as long as it runs (it went down
+// to one on every trip, and once at night only for it)
+const noWallAt = new Set<string>();
 
 /**
  * Its stairs looked after on the way down: holes in a step's floor or side
@@ -3848,7 +3852,7 @@ export async function lookAfterStairs(): Promise<number> {
     // no skeleton shoots in from a cave; it went on mining with steps blown
     // out over a cavern)
     const holes = shellHoles(rec, i, walkSet, tunnels);
-    const torch = !noTorch && i % STAIR_TORCH_EVERY === 0 && darkAt(s);
+    const torch = !noTorch && i % STAIR_TORCH_EVERY === 0 && !noWallAt.has(s.toString()) && darkAt(s);
     // Stairs dug before they were made a block higher: the top cell dug out now
     const low = bot.blockAt(s.offset(0, stepHeadroom(i, s.y), 0));
     const raise = low !== null && low.boundingBox === "block" && !low.name.includes("torch") && !low.name.endsWith("_sign");
@@ -3891,9 +3895,17 @@ export async function lookAfterStairs(): Promise<number> {
       if ((await breakBlock(s.offset(0, stepHeadroom(i, s.y), 0))).ok) raised++;
     }
     if (torch) {
-      const placed = await lightSpot(s.offset(0, 1, 0), dirAt(rec.direction, i, rec.turns));
+      let placed = await lightSpot(s.offset(0, 1, 0), dirAt(rec.direction, i, rec.turns));
+      // No wall there: on a step either side, from where it stands
+      for (const j of [i + 1, i - 1]) {
+        if (placed === true || typeof placed !== "string" || !placed.startsWith("no wall") || j < 1 || j >= rec.stairs) continue;
+        placed = await lightSpot(stepAt(rec.start, rec.direction, j, rec.turns).offset(0, 1, 0), dirAt(rec.direction, j, rec.turns));
+      }
       if (placed === true) lit++;
-      else noTorch = placed; // no torches or coal: not again this trip
+      else if (placed.startsWith("no wall")) {
+        noWallAt.add(s.toString());
+        console.log(`Mine: no wall for a torch on step ${i} of my stairs or beside it (${s}); left dark.`);
+      } else noTorch = placed; // no torches or coal: not again this trip
     }
   }
   if (mined > 0) console.log(`Mine: mined ${mined} ore from my stairs' walls.`);
