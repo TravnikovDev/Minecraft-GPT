@@ -45,7 +45,7 @@ export type Endgame = {
   spawnerNook?: P3;
   /** Where it died in the Nether: its next trip there picks its things up there first, then goes home to heal. */
   netherDropped?: P3;
-  netherWay?: { start: P3; path: P3[]; shaft: { x: number; z: number; top: number; bottom: number }; exit: P3; done: number; levels: number; open?: boolean; wide?: boolean; signed?: boolean; hall?: { room: P3[]; mouth: P3; done?: boolean } };
+  netherWay?: { start: P3; path: P3[]; shaft: { x: number; z: number; top: number; bottom: number }; exit: P3; done: number; levels: number; buried?: boolean; open?: boolean; wide?: boolean; signed?: boolean; hall?: { room: P3[]; mouth: P3; done?: boolean } };
   netherExplore?: { dug: number; whole?: boolean; door?: number; far?: boolean; reach?: number };
   /** What its tunnels passed: the Nether's biomes, and a bastion. */
   netherBiomes?: string[];

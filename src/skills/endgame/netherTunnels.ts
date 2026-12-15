@@ -988,6 +988,86 @@ export function planWayDown(tunnel: Stretch[], w: Looks = { name: nameAt, open: 
   return null;
 }
 
+// Of a fortress under the rock, this many of its roof's bricks over the shaft may go
+const ROOF_BRICKS = 2;
+
+/**
+ * Its way down to a fortress buried in the rock (no bridge out in the open,
+ * as in a soul sand valley): from the last bit of its tunnel with a floor, a
+ * walkway as for a bridge to over a floor cell inside one of the fortress's
+ * corridors, then a shaft dug straight down through the rock to it, with a
+ * ladder all the way. Nothing of the shaft is dug next to lava or water, and
+ * of the fortress only its roof right over the shaft (ROOF_BRICKS). Its way
+ * out is the corridor beside the shaft's foot. Null with none in reach. Pure
+ * over `w`.
+ */
+export function planBuriedWay(tunnel: Stretch[], w: Looks & { liquid: (p: P3) => boolean } = { name: nameAt, open: isOpenCell, solid, liquid: isLiquid }): WayPlan | null {
+  const isBrick = (p: P3): boolean => /^nether_brick/.test(w.name(p));
+  let from: { at: P3; dir: P3 } | null = null;
+  for (let k = total(tunnel) - 1; k >= 0 && !from; k--) {
+    const c = columnAt(tunnel, k)!;
+    if (w.solid(up(c.at, -1))) from = { at: c.at, dir: c.dir };
+  }
+  if (!from) return null;
+  const S = from.at;
+  const wet = (p: P3): boolean => w.liquid(p) || [...AROUND, { x: 0, y: -1, z: 0 }, { x: 0, y: 1, z: 0 }].some((d) => w.liquid({ x: p.x + d.x, y: p.y + d.y, z: p.z + d.z }));
+  // The column over a corridor's floor cell can be dug down to it: no liquid
+  // in it or beside it, and of the fortress only its roof (bricks right over
+  // the corridor's air)
+  const diggable = (T: P3): boolean => {
+    let y = T.y;
+    while (y <= S.y + 2 && w.open({ ...T, y })) y++;
+    let roof = 0;
+    for (; y <= S.y + 2 && isBrick({ ...T, y }); y++) if (++roof > ROOF_BRICKS || wet({ ...T, y })) return false;
+    for (; y <= S.y + 2; y++) if (isBrick({ ...T, y }) || wet({ ...T, y })) return false;
+    return true;
+  };
+  const spots: P3[] = [];
+  for (let dx = -DECK_ROUND; dx <= DECK_ROUND; dx++)
+    for (let dz = -DECK_ROUND; dz <= DECK_ROUND; dz++)
+      for (let y = S.y - 2; y >= S.y - DECK_DOWN; y--) {
+        const p = { x: S.x + dx, y, z: S.z + dz };
+        // A floor cell of its bridge or corridors: bricks under it, room to
+        // stand, and rock over its air (out in the open is planWayDown's)
+        if (!w.open(p) || !w.open(up(p)) || !isBrick(up(p, -1))) continue;
+        let top = up(p, 2);
+        while (w.open(top) && top.y < S.y) top = up(top);
+        if (top.y >= S.y) continue;
+        spots.push(p);
+        break;
+      }
+  spots.sort((a, b) => Math.hypot(a.x - S.x, a.z - S.z) - Math.hypot(b.x - S.x, b.z - S.z));
+  // (never down through its tunnel itself: its columns and their second lane)
+  const inTunnel = new Set<string>();
+  for (let k = 0; k < total(tunnel); k++) {
+    const c = columnAt(tunnel, k)!;
+    for (const p of [c.at, add(c.at, c.side, 1)]) inTunnel.add(`${p.x},${p.z}`);
+  }
+  for (const T of spots) {
+    if (inTunnel.has(`${T.x},${T.z}`)) continue;
+    const along = (T.x - S.x) * from.dir.x + (T.z - S.z) * from.dir.z;
+    const perp0: P3 = { x: -from.dir.z, y: 0, z: from.dir.x };
+    const sideFar = (T.x - S.x) * perp0.x + (T.z - S.z) * perp0.z;
+    const perp = sideFar >= 0 ? perp0 : { x: -perp0.x, y: 0, z: -perp0.z };
+    const lateral = Math.abs(sideFar);
+    // (a fortress under the rock may lie right beside its tunnel's end: straight off to its side then)
+    if (along < 0 || (along === 0 && lateral < 2)) continue;
+    const path: P3[] = [];
+    if (lateral === 0) for (let k = 1; k < along; k++) path.push(add(S, from.dir, k));
+    else {
+      for (let k = 1; k <= along; k++) path.push(add(S, from.dir, k));
+      for (let j = 1; j < lateral; j++) path.push(add(add(S, from.dir, along), perp, j));
+    }
+    if (!diggable(T)) continue;
+    if (path.some((p) => isBrick(p) || isBrick(up(p)) || wet(p) || wet(up(p)))) continue;
+    const last = path[path.length - 1] ?? S;
+    const exit = AROUND.map((d) => add(T, d)).find((e) => !sameXZ(e, last) && w.open(e) && w.open(up(e)) && isBrick(up(e, -1)));
+    if (!exit) continue;
+    return { path, shaft: { x: T.x, z: T.z, top: S.y, bottom: T.y }, exit, start: S, done: 0, levels: 0, buried: true };
+  }
+  return null;
+}
+
 /**
  * The hall at the foot of its shaft, so nothing there can shoot it as it
  * steps off its ladder: from the ladder's cell the way out (`exit`) and, round
@@ -1175,9 +1255,10 @@ async function wayDown(tunnel: Stretch[], turnBack: () => string | null): Promis
   let plan = endgame().netherWay;
   if (plan?.open) return finishWay(tunnel, turnBack);
   if (!plan) {
-    const made = planWayDown(tunnel);
+    // (a bridge out in the open, else a fortress under the rock: a shaft dug down to one of its corridors)
+    const made = planWayDown(tunnel) ?? planBuriedWay(tunnel);
     if (!made) {
-      console.log("Nether tunnel: no bridge of the fortress in reach of my tunnel's end for a way down; it waits.");
+      console.log("Nether tunnel: no bridge of the fortress, nor a corridor of it under the rock, in reach of my tunnel's end for a way down; it waits.");
       return false;
     }
     await noteEndgame({ netherWay: made });
@@ -1243,11 +1324,22 @@ async function wayDown(tunnel: Stretch[], turnBack: () => string | null): Promis
     if (count("ladder") === 0) return false;
     return (await placeBlockResult("ladder", plan!.shaft.x, y, plan!.shaft.z, FACE[`${ladderOn.x},${ladderOn.z}`])).ok;
   };
+  // To a fortress under the rock its shaft is dug, a level at a time from
+  // over it: never a block with lava or water in it, beside it or under it
+  const digShaft = async (y: number): Promise<boolean> => {
+    const q = Q(y);
+    if (!plan!.buried || isOpenCell(q)) return true;
+    if ([q, up(q, -1), ...AROUND.map((d) => add(q, d))].some(isLiquid)) return (console.log(`Nether way: lava or water by my shaft at ${q.x}, ${q.y}, ${q.z}; it stops there.`), false);
+    const broken = await breakBlockAtResult(q.x, q.y, q.z);
+    return broken.ok || isOpenCell(q);
+  };
   const TOP_LEVELS = Math.min(3, W - bottom + 1);
   await goTo(new pf.goals.GoalBlock(entrance.x, entrance.y, entrance.z));
   if (stop()) return false;
+  for (const y of [W + 1, W]) if (!(await digShaft(y))) return (console.log("Nether way: the top of my shaft couldn't be dug."), false);
   if ((await fill([...wallsAt(W), ...wallsAt(W + 1), up(Q(W), 2)])) > 0) return (console.log("Nether way: the top of my shaft wouldn't go in."), false);
   for (let y = W; y > W - TOP_LEVELS; y--) {
+    if (!(await digShaft(y))) return (console.log(`Nether way: level ${y} of my shaft couldn't be dug.`), false);
     if ((await fill(wallsAt(y))) > 0 || !(await ladderAt(y))) return (console.log(`Nether way: level ${y} of my shaft wouldn't go in.`), false);
   }
   await keepWay({ levels: Math.max(plan.levels, TOP_LEVELS) });
@@ -1260,6 +1352,7 @@ async function wayDown(tunnel: Stretch[], turnBack: () => string | null): Promis
       if (blocksLeft() < BLOCKS_LEFT || count("ladder") === 0) return (report("I'm out of blocks or ladders for my way down; more next time."), false);
       // From the level over it, on its ladder
       if (!(await slideTo(level + 1))) return (console.log(`Nether way: couldn't get down to ${level + 1} on my ladder.`), false);
+      if (!(await digShaft(level))) return (console.log(`Nether way: level ${level} of my shaft couldn't be dug.`), false);
       if ((await fill(wallsAt(level))) > 0 || !(await ladderAt(level))) return (console.log(`Nether way: level ${level} of my shaft wouldn't go in.`), false);
       await keepWay({ levels: W - level + 1 });
     }
