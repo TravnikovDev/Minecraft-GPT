@@ -7,7 +7,7 @@
 // - It goes through the gate by a move of its own: stands in front, opens it,
 //   walks straight through and closes it behind.
 // - It leads two animals home by holding their food, a few steps ahead along
-//   ground they can walk (skills/herdWays); feeds two adults so they breed; and takes only
+//   ground they can walk (skills/herdWays); feeds all its adults, in pairs, so they breed; and takes only
 //   the adults over PEN_ADULTS, for their meat, feathers and leather.
 
 import pf from "mineflayer-pathfinder";
@@ -515,14 +515,17 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   return left.ok && got > 0 ? ok() : left.ok ? fail("missing_items", `no ${kept.animal}s followed into the pen`) : left;
 }
 
-/** Two adults fed, so they breed. */
+/** Every adult fed, in pairs, so each pair breeds (the adults over PEN_ADULTS are taken later). */
 async function breed(pen: Place, kept: Kept): Promise<ActionResult> {
+  const adults = inside(pen, kept.animal).filter(adult).length;
+  const toFeed = Math.max(2, adults - (adults % 2));
   if (!(await holdFood(kept, 2))) return fail("missing_items", `no food for the ${kept.animal}s`);
+  await holdFood(kept, toFeed);
   const entered = await crossGate(pen, "in");
   if (!entered.ok) return entered;
   let fed = 0;
   for (const e of inside(pen, kept.animal).filter(adult)) {
-    if (fed >= 2 || isCommandCancelled() || !(await holdFood(kept, 1))) break;
+    if (fed >= toFeed || isCommandCancelled() || !(await holdFood(kept, 1))) break;
     if (e.position.distanceTo(bot.entity.position) > 2.5) await stepTo(e.position.floored());
     if (e.position.distanceTo(bot.entity.position) <= 3.5 && (await useEntity(e)).ok) {
       fed++;
@@ -532,7 +535,8 @@ async function breed(pen: Place, kept: Kept): Promise<ActionResult> {
   await putFoodAway();
   const left = await crossGate(pen, "out");
   await addPlace({ kind: "pen", name: pen.name ?? `${kept.animal} pen`, x: pen.x, y: pen.y, z: pen.z, details: { ...pen.details, fed: gameDay() } });
-  if (fed === 2) report(`Fed two ${kept.animal}s: there'll be a young one.`);
+  const young = Math.floor(fed / 2);
+  if (young > 0) report(`Fed ${fed} ${kept.animal}s: there'll be ${young === 1 ? "a young one" : `${young} young ones`}.`);
   return left.ok ? ok() : left;
 }
 
