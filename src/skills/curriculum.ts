@@ -659,7 +659,8 @@ export async function considerNextStep(): Promise<void> {
   // A night for its pearl hunt: its side work (a plan's step, a chore) stops
   // for it at dusk, its main quest's work goes on (a diamond trip that ran
   // past dusk left it two minutes of the night at its post)
-  if (isNight() && !bot.isSleeping && sideWorkRunning() && (await pearlNightDue())) {
+  // (by the clock, wherever it is: down its mine, over 100 from its bed, it was never "night" for its bed)
+  if (stillDark() && nightOf !== day && !bot.isSleeping && sideWorkRunning() && (await pearlNightDue())) {
     nightOf = day;
     propose({ ...nightTask(), urgent: true });
     return;
