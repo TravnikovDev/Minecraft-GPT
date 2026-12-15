@@ -86,7 +86,24 @@ export const isMakingRoom = (): boolean => busy;
  * and stays with it (the ore it's mining). `early`: while there's still
  * room for a few things (core/bag). Returns true if it made room.
  */
+// What a trip is packing: kept through any making room meanwhile (a full bag
+// as it packed for the Nether had its flint and steel put back in a chest
+// down its mine, and the trip was off)
+let packing: RegExp | null = null;
+
+/** Runs `fn`, a trip's packing: what matches `kept` stays in its bag whatever room is made meanwhile. */
+export async function whilePacking<T>(kept: RegExp, fn: () => Promise<T>): Promise<T> {
+  const before = packing;
+  packing = kept;
+  try {
+    return await fn();
+  } finally {
+    packing = before;
+  }
+}
+
 export async function makeRoom(why: string, keep: string[] = [], early = false): Promise<boolean> {
+  if (packing) keep = [...keep, ...bot.inventory.items().map((i) => i.name).filter((n) => packing!.test(n))];
   const isFull = (): boolean => (early ? bagNearlyFull() : inventoryFull());
   if (busy || !isFull()) return !isFull();
   if (Date.now() - lastFailedAt < RETRY_AFTER_FAIL_MS) return false;

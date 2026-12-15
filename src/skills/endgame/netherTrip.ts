@@ -443,6 +443,9 @@ async function packBars(): Promise<void> {
 const FENCE_LOGS = 8;
 const WOODS = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry"];
 
+// What a Nether trip packs that no making room while it packs ever puts away
+const TRIP_GEAR = /^(flint_and_steel|shield|bow|arrow|ladder|torch|chest|crafting_table|iron_bars|.*_door|.*_fence|.*_sign|(iron|golden|diamond)_(helmet|chestplate|leggings|boots|sword|pickaxe)|golden_(apple|carrot)|ender_pearl)$/;
+
 /** Packed at home for the Nether: two pieces of gold armour and iron, its other gear in its chests. */
 async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   const { comeHome } = await import("../choreTurns");
@@ -578,6 +581,9 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   const meals = (): number => foods().reduce((n, f) => n + count(f), 0);
   for (const kind of ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_salmon", "cooked_chicken", "bread", "baked_potato"]) if (meals() < FOOD && !isCommandCancelled()) await fromMyChests(kind, FOOD - meals());
   if (isCommandCancelled()) return fail("aborted", "stopped");
+  // (once more if it went missing as it packed)
+  if (count("flint_and_steel") === 0) await fromMyChests("flint_and_steel", 1);
+  if (count("flint_and_steel") === 0 && !isCommandCancelled()) await acquire("flint_and_steel", 1, liveWorld);
   if (count("flint_and_steel") === 0) return fail("missing_items", "I have no flint and steel to light my way home again");
   // For blazes a spare shield (its fireballs wore through the one it had,
   // and it fought on with none): from its chests, else made
@@ -676,7 +682,8 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
       blockedByPatrol();
       return fail("held_back", `a pillager patrol is by my portal at ${portal.x}, ${portal.y}, ${portal.z}`);
     }
-    const packed = await packForTheNether(trip);
+    const { whilePacking } = await import("../../actions/overflow");
+    const packed = await whilePacking(TRIP_GEAR, () => packForTheNether(trip));
     if (!packed.ok) return packed;
     const went = await goToDimension("the_nether");
     if (!went.ok) return went;
