@@ -44,6 +44,10 @@ const SITE_STEP = 4;
 const OFF_HOUSES = 24;
 // It looks at endermen this far off (they're provoked from up to 64)
 const LOOK_FAR = 64;
+// It provokes only those this far off or more (they teleport toward it from 16)
+const PROVOKE_FROM = 20;
+// An enderman's entity data: it screams (it's angry)
+const SCREAMING = 17;
 // Long enough a look for it to be angry (5 ticks), and how long it waits for one to come
 const STARE_MS = 1_500;
 // How long it looks out each way from a side
@@ -370,14 +374,18 @@ export async function pearlNight(over: () => boolean): Promise<number> {
       }
       // One further off not looked at lately: from the base's edge nearest it,
       // in the eyes, then back under the roof to wait for it there
-      const far = endermen().find((e) => Date.now() - (provoked.get(e.id) ?? 0) > COME_MS);
+      // (only one PROVOKE_FROM off or more: nearer, an angry one tries to walk to it, and
+      // there's no way up its pillar; from 16 blocks off it teleports toward it)
+      const far = endermen().find((e) => e.position.distanceTo(bot.entity.position) >= PROVOKE_FROM && Date.now() - (provoked.get(e.id) ?? 0) > COME_MS);
       if (far) {
         const edge = [...plan.edge].sort((a, b) => a.distanceTo(far.position) - b.distanceTo(far.position))[0]!;
         await goTo(new pf.goals.GoalBlock(edge.x, edge.y, edge.z));
         await lookAt(far.position.offset(0, 2.6, 0));
         await sleep(STARE_MS);
         provoked.set(far.id, Date.now());
-        console.log(`Pearl hunt: looked an enderman in the eyes ${Math.round(far.position.distanceTo(bot.entity.position))} blocks off; waiting for it under my roof.`);
+        // (the game says when one screams: angry)
+        const angry = (far as unknown as { metadata?: unknown[] }).metadata?.[SCREAMING] === true;
+        console.log(`Pearl hunt: looked an enderman in the eyes ${Math.round(far.position.distanceTo(bot.entity.position))} blocks off (${angry ? "it's angry" : "not angry yet"}); waiting for it under my roof.`);
         await under();
         await waitForOne(COME_MS);
         continue;
