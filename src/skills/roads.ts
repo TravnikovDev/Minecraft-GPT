@@ -908,6 +908,14 @@ export function postAt(cells: [number, number][], i: number, width: number): { p
 }
 
 /** Every cell a road's lanes cover, its first `n` centre cells. Pure. */
+let laneSet: { of: Segment[]; set: Set<string> } | null = null;
+/** True for a cell of one of its roads' lanes. */
+export function onARoad(p: XZ): boolean {
+  const all = roads();
+  if (laneSet?.of !== all) laneSet = { of: all, set: new Set(all.flatMap((s) => laneCells(s.cells, s.width)).map(key)) };
+  return laneSet.set.has(key({ x: Math.floor(p.x), z: Math.floor(p.z) }));
+}
+
 export function laneCells(cells: [number, number][], width: number, n = cells.length): XZ[] {
   const out = new Map<string, XZ>();
   for (let i = 0; i < Math.min(n, cells.length); i++) for (const c of across(cells, i, width)) out.set(key(c), c);

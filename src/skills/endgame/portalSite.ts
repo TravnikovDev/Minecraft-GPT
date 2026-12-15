@@ -24,6 +24,7 @@ import { goTo, knownBlock } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { nearMyHouses } from "../../building/myHouse";
 import { getPlaces } from "../../managers/persistenceManager";
+import { onARoad } from "../roads";
 import { portalFrame, type Axis, type P3 } from "./geometry";
 import { count, dimensionNow, endgame, noteEndgame } from "./state";
 
@@ -162,7 +163,7 @@ function fits(inner: Vec3, axis: Axis): boolean {
   if (!roomOver(inner, axis).every(isOpen)) return false;
   return floor.every((f) => {
     const p = v(f);
-    return !isProtected(p) && forbiddenAt(p) === null && !inField(f) && !nearMyHouses(p, OFF_HOUSES) && !nearMonument(p) && isUpTop(p.offset(0, 1, 0)) && !byACliff(f.x, f.z, f.y);
+    return !isProtected(p) && forbiddenAt(p) === null && !inField(f) && !onARoad(f) && !nearMyHouses(p, OFF_HOUSES) && !nearMonument(p) && isUpTop(p.offset(0, 1, 0)) && !byACliff(f.x, f.z, f.y);
   });
 }
 
