@@ -12,6 +12,7 @@
 // - Home, what it brought goes in its chests, and it takes back the gear it
 //   left (skills/tripGear). Cut off by anything, it goes on from where it is.
 
+import { paperLeft } from "../../building/library";
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import type { Block } from "prismarine-block";
@@ -84,10 +85,14 @@ const here = (): Vec3 => bot.entity.position;
 /** What it has of an item: carried, and in its own chests (the only ones it takes from), however far off. */
 const have = (name: string): number => count(name) + storedNear(name);
 
-/** True while its enchanting table is still to be made, and may be (its diamond armour is done). */
+/**
+ * True while its enchanting table is still to be made, and may be: its
+ * diamond armour is done, and it has the paper for its library's books (the
+ * table is part of its library, which waits for them behind its main quest).
+ */
 function tableWaits(): boolean {
   if (getPlaces("enchanting").length > 0 || have("enchanting_table") > 0) return false;
-  return Boolean((getMemory().milestones ?? {})["diamond_armor"]);
+  return Boolean((getMemory().milestones ?? {})["diamond_armor"]) && paperLeft() === 0;
 }
 
 /** The obsidian it goes for: its portal's, else its enchanting table's (0: none). */
