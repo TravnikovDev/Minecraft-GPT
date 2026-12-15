@@ -378,6 +378,8 @@ export const MemorySchema = z.object({
     .optional(),
   // Trees it planted near its home that still grow or stand (skills/grove)
   planted: z.array(z.object({ x: z.number(), y: z.number(), z: z.number(), dimension: z.string() })).optional(),
+  // Its sugar cane by the water near home (skills/canes): the block each grows from
+  canes: z.array(z.object({ x: z.number(), y: z.number(), z: z.number(), dimension: z.string() })).optional(),
   // Furnaces and smokers it loaded and left (actions/furnaces): what's still in each, and when it's done
   ovens: z
     .array(

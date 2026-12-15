@@ -320,14 +320,19 @@ export const CHORES: Chore[] = [
   { id: "square", title: "the square in my village", batch: 1, left: squareLeft, run: buildSquare },
   // Bookshelves round its enchanting table, a few a day till there are 15;
   // then its gear enchanted whenever it's at level 30 (skills/enchanting)
-  // The paper its library's books take, cut as sugar cane by the water once
-  // its portal stands: its library is begun only with all of it (building/library)
+  // The paper its library's books take, as sugar cane it plants by the
+  // water near home and cuts as it grows (skills/canes), once its portal
+  // stands: its library is begun only with all of it (building/library).
+  // With none of its own yet, from what grows wild near home
   {
     id: "paper",
     title: "sugar cane for my library's books",
-    batch: 16,
+    batch: 3,
     left: paperLeft,
     run: async () => {
+      const { myCanes, tendCanes } = await import("./canes");
+      const tended = await tendCanes();
+      if (tended.ok || myCanes().length > 0) return tended;
       const r = await acquire("sugar_cane", carried(["sugar_cane"]) + Math.min(paperLeft(), 32), liveWorld);
       return r.ok ? ok() : r;
     },
