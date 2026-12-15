@@ -196,6 +196,17 @@ const BED_TO = 23_459;
 // Its pearl hunt sets out with at least this much health
 const PEARL_HEALTH = 16;
 
+/** True when tonight goes to its pearl hunt: its eyes of ender wait for pearls, its post stands, and it's no night in bed. */
+async function pearlNightDue(): Promise<boolean> {
+  const { postReady } = await import("./pearlHunt");
+  if (!huntingForPearls() || !postReady()) return false;
+  const sleptLately = gameDay() - (getMemory().restedDay ?? -Infinity) < restEveryDays();
+  return !(restDue() && !(alone() && sleptLately));
+}
+
+/** True while what it does is side work: a plan's step or a chore (never its main quest's work). */
+const sideWorkRunning = (): boolean => /^(plan|chore): /.test(currentTask()?.name ?? "");
+
 /** True when no one else is on the server. */
 const alone = (): boolean => Object.keys(bot.players ?? {}).every((name) => name === bot.username);
 
@@ -645,6 +656,14 @@ export async function considerNextStep(): Promise<void> {
   // The world's day (it moves on when someone sleeps; the age doesn't)
   const day = bot.time?.day ?? 0;
   const retryDue = nightRetryAt > 0 && Date.now() >= nightRetryAt;
+  // A night for its pearl hunt: its side work (a plan's step, a chore) stops
+  // for it at dusk, its main quest's work goes on (a diamond trip that ran
+  // past dusk left it two minutes of the night at its post)
+  if (isNight() && !bot.isSleeping && sideWorkRunning() && (await pearlNightDue())) {
+    nightOf = day;
+    propose({ ...nightTask(), urgent: true });
+    return;
+  }
   // Only between tasks: what it's doing goes on through the night
   if ((isNight() || retryDue) && !bot.isSleeping && !busyWith(Bucket.Self)) {
     nightOf = day;
