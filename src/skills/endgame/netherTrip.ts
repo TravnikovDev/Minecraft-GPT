@@ -17,7 +17,7 @@ import { isCommandCancelled } from "../../core/commandContext";
 import { setNetherDig, setStepRule } from "../../core/movements";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { shieldInHand } from "../../core/plugins";
-import { netherPassageCells, spawnerWayLeft, upFromTheFortress, WINDOW } from "./netherTunnels";
+import { FENCE_WINDOW, netherPassageCells, spawnerWayLeft, upFromTheFortress, WINDOW } from "./netherTunnels";
 import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
@@ -417,18 +417,31 @@ const WINDOW_BARS = 16;
 /**
  * Iron bars for its tunnels' windows: from its chests, else made of the iron
  * ingots in them (6 make 16). Never a trip for iron, and no Nether trip fails
- * for them: with none, its walls are solid.
+ * for them. Short of bars, fences instead: nether brick ones from its
+ * chests, else wooden ones, from its chests or made of its wood.
  */
 async function packBars(): Promise<void> {
   if (count(WINDOW) < WINDOW_BARS) await fromMyChests(WINDOW, WINDOW_BARS - count(WINDOW));
   if (count(WINDOW) >= WINDOW_BARS / 2 || isCommandCancelled()) return;
   const lots = Math.min(Math.ceil((WINDOW_BARS - count(WINDOW)) / 16), Math.floor((count("iron_ingot") + storedNear("iron_ingot")) / 6));
-  if (lots <= 0) return console.log("Nether: no iron for my windows this time.");
   const { acquire } = await import("../acquire");
   const { liveWorld } = await import("../world");
-  const made = await acquire(WINDOW, count(WINDOW) + lots * 16, liveWorld);
-  if (!made.ok) console.log(`Nether: no bars for my windows this time (${made.detail ?? made.reason}).`);
+  if (lots > 0) {
+    const made = await acquire(WINDOW, count(WINDOW) + lots * 16, liveWorld);
+    if (!made.ok) console.log(`Nether: no bars for my windows this time (${made.detail ?? made.reason}).`);
+  }
+  if (count(WINDOW) >= WINDOW_BARS / 2 || isCommandCancelled()) return;
+  // Fences instead (what's in its chests first: nether brick, then wood)
+  const fences = (): number => bot.inventory.items().filter((i) => /_fence$/.test(i.name)).reduce((n, i) => n + i.count, 0);
+  const kinds = [FENCE_WINDOW, ...WOODS.map((w) => `${w}_fence`)];
+  for (const kind of kinds) if (fences() < WINDOW_BARS && !isCommandCancelled() && storedNear(kind) > 0) await fromMyChests(kind, WINDOW_BARS - fences());
+  const wood = WOODS.find((w) => count(`${w}_log`) + storedNear(`${w}_log`) >= FENCE_LOGS || count(`${w}_planks`) + storedNear(`${w}_planks`) >= 4 * FENCE_LOGS);
+  if (fences() < WINDOW_BARS && wood && !isCommandCancelled()) await acquire(`${wood}_fence`, count(`${wood}_fence`) + WINDOW_BARS - fences(), liveWorld);
+  console.log(fences() > 0 ? `Nether: ${fences()} fences for my windows, no iron bars this time.` : "Nether: no bars or fences for my windows this time.");
 }
+// The wood its window fences take (16 of them: 6 crafts of 4 planks and 2 sticks)
+const FENCE_LOGS = 8;
+const WOODS = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry"];
 
 /** Packed at home for the Nether: two pieces of gold armour and iron, its other gear in its chests. */
 async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
@@ -586,6 +599,7 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   keep.set("torch", Math.min(TORCHES, count("torch")));
   if (ladders > 0) keep.set("ladder", Math.min(ladders, count("ladder")));
   if (!trip.blazes && count(WINDOW) > 0) keep.set(WINDOW, Math.min(WINDOW_BARS, count(WINDOW)));
+  if (!trip.blazes) for (const f of bot.inventory.items().filter((i) => /_fence$/.test(i.name))) keep.set(f.name, Math.min(WINDOW_BARS, count(f.name)));
   for (const it of bot.inventory.items().filter((i) => sign > 0 && i.name.endsWith("_sign")).slice(0, 1)) keep.set(it.name, 1);
   if (forBase) keep.set("crafting_table", Math.min(1, count("crafting_table")));
   for (const door of bot.inventory.items().filter((i) => /_door$/.test(i.name) && !/iron/.test(i.name))) keep.set(door.name, (keep.get(door.name) ?? 0) + door.count);

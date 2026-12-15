@@ -59,6 +59,14 @@ const STRONG = ["cobblestone", "cobbled_deepslate", "blackstone", "polished_blac
 // do: these, one over another, at the foot of the wall with a block over them,
 // in the first column that takes one WINDOW_APART or more from the last
 export const WINDOW = "iron_bars";
+// With no bars, a fence: the fortress's own nether brick one (it doesn't
+// burn), else a wooden one; nothing gets through either, and it sees out
+export const FENCE_WINDOW = "nether_brick_fence";
+/** True for a block that's one of its windows. */
+export const isWindow = (name: string | null | undefined): boolean => name === WINDOW || /_fence$/.test(name ?? "");
+/** What it puts in a window, of what it carries: bars, else a fence; null with none. */
+export const windowPane = (): string | null =>
+  count(WINDOW) > 0 ? WINDOW : count(FENCE_WINDOW) > 0 ? FENCE_WINDOW : (bot.inventory.items().find((i) => /_fence$/.test(i.name))?.name ?? null);
 const WINDOW_APART = 20;
 const WINDOW_LEVELS = [0, 1];
 
@@ -166,7 +174,7 @@ function cellsOf(c: { at: P3; side: P3; dir?: P3; stair?: boolean }): { dig: P3[
 export function windowCells(
   stretches: Stretch[],
   k: number,
-  looks: { open: (p: P3) => boolean; liquid: (p: P3) => boolean; window: (p: P3) => boolean } = { open: isOpenCell, liquid: isLiquid, window: (p) => nameAt(p) === WINDOW }
+  looks: { open: (p: P3) => boolean; liquid: (p: P3) => boolean; window: (p: P3) => boolean } = { open: isOpenCell, liquid: isLiquid, window: (p) => isWindow(nameAt(p)) }
 ): P3[] {
   let i = k;
   const s = stretches.find((st) => i < st.length || ((i -= st.length), false));
@@ -194,7 +202,8 @@ async function wallUp(stretches: Stretch[], k: number, cells: P3[]): Promise<num
   for (const p of cells) {
     // (one that's there by now is no gap)
     if (solid(p)) continue;
-    if (windows.has(keyOf(p)) && count(WINDOW) > 0 && (await placeBlockResult(WINDOW, p.x, p.y, p.z)).ok) continue;
+    const pane = windows.has(keyOf(p)) ? windowPane() : null;
+    if (pane && (await placeBlockResult(pane, p.x, p.y, p.z)).ok) continue;
     const b = block();
     if ((b === null || !(await placeBlockResult(b, p.x, p.y, p.z)).ok) && !solid(p)) gaps++;
   }
@@ -367,7 +376,7 @@ async function hangTorch(c: { at: P3; side: P3 }): Promise<boolean> {
   const { placeWallTorch, TORCH_HEIGHTS } = await import("../../actions/digging");
   const toward = (d: P3): string => (d.x > 0 ? "east" : d.x < 0 ? "west" : d.z > 0 ? "south" : "north");
   for (const [cell, out] of [[c.at, back(c.side)], [add(c.at, c.side, 1), c.side]] as const) {
-    if (nameAt({ ...add(cell, out), y: cell.y + TORCH_HEIGHTS[0]! }) === WINDOW) continue;
+    if (isWindow(nameAt({ ...add(cell, out), y: cell.y + TORCH_HEIGHTS[0]! }))) continue;
     if (await placeWallTorch(v(cell), [toward(out)])) return true;
   }
   return false;
