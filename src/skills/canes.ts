@@ -104,11 +104,11 @@ export async function tendCanes(): Promise<ActionResult<{ did: number }>> {
     if ((await breakBlock(top)).ok) cut++;
     await pickupNearbyItems(bot, 4);
   }
-  // Its canes it carries, and those in its chests near home, planted
-  const { fromMyChests } = await import("./tripGear");
-  const { storedNear } = await import("../actions/storage");
+  // Its canes it carries, and those in its chests near home, planted (never
+  // from its mine's chests: it went down and dug its way to a floor's chest for a few)
+  const { storedInReach, takeItems } = await import("../actions/storage");
   const want = Math.max(0, MOST_CANES - myCanes().length);
-  if (want > 0 && carried() < want && storedNear("sugar_cane") > 0) await fromMyChests("sugar_cane", want - carried());
+  if (want > 0 && carried() < want && storedInReach("sugar_cane") > 0) await takeItems([{ name: "sugar_cane", count: want - carried() }], true);
   let planted = 0;
   const taken = new Set(myCanes().map(key));
   for (const spot of canesToPlant() > 0 ? caneSpots(home, taken) : []) {
