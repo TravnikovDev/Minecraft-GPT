@@ -30,18 +30,24 @@ import { onARoad } from "./roads";
 
 type Cell = { x: number; y: number; z: number };
 
-// The pillar's height over the ground, the base's and the roof's sides
+// The pillar's height over the ground, the base's and the roof's sides. An
+// angry enderman near its target lands at random within 4 blocks of it either
+// way (a 9 by 9 square round it) and drops to what's under that: a base of 12
+// round the roof catches nearly all of them (one of 8 missed half, and they
+// stayed down on the ground)
 export const PILLAR = 16;
-const BASE = 8;
+export const BASE = 12;
 const ROOF = 4;
 // Where it goes: this far from its home (dark ground, away from its houses)
 const FROM_HOME = { least: 64, most: 100 };
 const SITE_STEP = 4;
 const OFF_HOUSES = 24;
 // It looks at endermen this far off (they're provoked from up to 64)
-const LOOK_FAR = 60;
+const LOOK_FAR = 64;
 // Long enough a look for it to be angry (5 ticks), and how long it waits for one to come
-const STARE_MS = 1_000;
+const STARE_MS = 1_500;
+// How long it looks out each way from a side
+const LOOK_MS = 1_500;
 const COME_MS = 25_000;
 // It leaves at this health
 const LEAVE_HEALTH = 10;
@@ -55,8 +61,8 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 
 /** Its post, once begun. */
 export const myPost = (): Place | null => getPlaces("pearl_post").find((p) => p.dimension === "overworld") ?? null;
-/** True once its post stands. */
-export const postReady = (): boolean => myPost()?.details?.["built"] === true;
+/** True once its post stands, as big as it's built now (one from before is made bigger). */
+export const postReady = (): boolean => myPost()?.details?.["built"] === true && myPost()?.details?.["base"] === BASE;
 
 /**
  * The post's cells from its pillar's column `c` (its ground at c.y): the
@@ -153,6 +159,18 @@ function fits(c: Cell): boolean {
 /** What its post takes: blocks, ladders, walls and torches. */
 const NEEDS = { blocks: PILLAR + BASE * BASE + ROOF * ROOF + 4, ladder: PILLAR, rail: 4 * (BASE - 1), torch: 4 };
 
+/** A wall of its own standing on its base off the wall round its edge (from a smaller base before): taken out. */
+async function oldWalls(plan: ReturnType<typeof postPlan>): Promise<void> {
+  const { breakBlock } = await import("../core/primitives");
+  const rail = new Set(plan.rail.map((p) => p.toString()));
+  for (const b of plan.base) {
+    const p = b.offset(0, 1, 0);
+    if (rail.has(p.toString()) || knownBlock(p)?.name !== RAIL || isCommandCancelled()) continue;
+    if (p.distanceTo(bot.entity.position) > 4) await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 2));
+    await breakBlock(p);
+  }
+}
+
 /** Its post built, by day: its place picked first, then the pillar with its ladder, the base, the roof and the wall. */
 export async function buildPost(): Promise<ActionResult> {
   const { acquire } = await import("./acquire");
@@ -179,13 +197,15 @@ export async function buildPost(): Promise<ActionResult> {
     const got = await acquire(item, n - (item === "cobblestone" ? count(BLOCKS) - count("cobblestone") : 0), liveWorld);
     if (!got.ok && (item === "cobblestone" ? count(BLOCKS) : count(item)) < n) return fail("missing_items", `short of ${item.replace(/_/g, " ")} for my pearl post`);
   }
-  // To its foot, by the ladder's side
+  // To its foot, by the ladder's side (a post from before is climbed by its ladder)
   const foot = new Vec3(c.x + 1, c.y + 1, c.z);
+  const standing = plan.pillar.every((p) => knownBlock(p)?.boundingBox === "block");
   const { travelToResult } = await import("../actions/movement");
   const { overGround } = await import("../core/overGround");
   await overGround(() => travelToResult(() => ({ x: c.x, y: c.y + 1, z: c.z }), { range: 3 }));
-  const there = await goTo(new pf.goals.GoalBlock(c.x, c.y + 1, c.z));
-  if (!there.ok && bot.entity.position.floored().distanceTo(new Vec3(c.x, c.y + 1, c.z)) > 0.5) return fail(there.reason, `couldn't get to my pearl post's place (${there.detail ?? there.reason})`);
+  const there = await goTo(standing ? new pf.goals.GoalBlock(plan.stand.x, plan.stand.y, plan.stand.z) : new pf.goals.GoalBlock(c.x, c.y + 1, c.z));
+  const at = standing ? plan.stand : new Vec3(c.x, c.y + 1, c.z);
+  if (!there.ok && bot.entity.position.floored().distanceTo(at) > 1) return fail(there.reason, `couldn't get to my pearl post (${there.detail ?? there.reason})`);
   // The pillar, a block at a time under itself, with the ladder on its side as it goes
   for (let k = 0; k < PILLAR; k++) {
     if (isCommandCancelled()) return fail("aborted", "stopped");
@@ -199,6 +219,8 @@ export async function buildPost(): Promise<ActionResult> {
     const rung = plan.ladder[k]!;
     if (knownBlock(rung)?.name !== "ladder") await placeBlockAt("ladder", rung, { against: new Vec3(-1, 0, 0), exactly: true });
   }
+  // A smaller base's wall from before out first (it stands in the way out to the new edge)
+  await oldWalls(plan);
   // The base round the pillar's top, the nearest first (each against one in already)
   const atTop = plan.pillar[plan.pillar.length - 1]!;
   const order = [...plan.base].sort((a, b) => a.distanceTo(atTop) - b.distanceTo(atTop));
@@ -243,7 +265,7 @@ export async function buildPost(): Promise<ActionResult> {
   }
   const missing = [...plan.pillar, ...plan.base, ...plan.roof].filter((p) => knownBlock(p)?.boundingBox !== "block").length;
   if (missing > 0) return fail("refused", `${missing} blocks of my pearl post didn't go in`);
-  await addPlace({ ...place, details: { ...place.details, built: true, top: plan.top } });
+  await addPlace({ ...place, details: { ...place.details, built: true, top: plan.top, base: BASE } });
   report(`My pearl post stands at ${c.x}, ${c.z}: up its ladder at night, endermen come to me there.`);
   // Down again by its ladder
   await goTo(new pf.goals.GoalBlock(foot.x, foot.y, foot.z));
@@ -296,8 +318,36 @@ export async function pearlNight(over: () => boolean): Promise<number> {
   const weapon = bestMeleeWeapon(bot.inventory.items());
   // Its walks on the post: on its base only, never over its wall
   setStepRule("pearl", (b) => onBase(plan, b.position));
-  const under = (): Promise<ActionResult> => goTo(new pf.goals.GoalBlock(plan.stand.x, plan.stand.y, plan.stand.z));
   let killed = 0;
+  const under = (): Promise<ActionResult> => goTo(new pf.goals.GoalBlock(plan.stand.x, plan.stand.y, plan.stand.z));
+  // The middle of each of its base's sides, just inside the wall, and the ways it looks out from there
+  const mid = (cells: Vec3[]): Vec3 => cells.sort((a, b) => a.distanceTo(plan.stand) - b.distanceTo(plan.stand))[0]!;
+  const lo = Math.min(...plan.edge.map((e) => e.x));
+  const hi = Math.max(...plan.edge.map((e) => e.x));
+  const loZ = Math.min(...plan.edge.map((e) => e.z));
+  const hiZ = Math.max(...plan.edge.map((e) => e.z));
+  const sides: { at: Vec3; looks: [number, number][] }[] = [
+    { at: mid(plan.edge.filter((e) => e.x === lo)), looks: [[-1, -1], [-1, 0], [-1, 1]] },
+    { at: mid(plan.edge.filter((e) => e.z === loZ)), looks: [[-1, -1], [0, -1], [1, -1]] },
+    { at: mid(plan.edge.filter((e) => e.x === hi)), looks: [[1, -1], [1, 0], [1, 1]] },
+    { at: mid(plan.edge.filter((e) => e.z === hiZ)), looks: [[-1, 1], [0, 1], [1, 1]] },
+  ];
+  let nextSide = 0;
+  // Waits under its roof for an angry one to come (it lands on the base within seconds), fighting it when it's in reach
+  const waitForOne = async (ms: number): Promise<void> => {
+    for (const until = Date.now() + ms; Date.now() < until && !over() && !isCommandCancelled() && bot.health > LEAVE_HEALTH; ) {
+      const near = endermen().find((e) => e.position.distanceTo(bot.entity.position) <= 3.5);
+      if (!near) {
+        await sleep(500);
+        continue;
+      }
+      if (weapon && bot.heldItem?.name !== weapon.name) await equipItem(weapon.name);
+      await lookAt(near.position.offset(0, 2.5, 0));
+      hitEntity(near);
+      await sleep(650);
+      if (!bot.entities[near.id]) killed++;
+    }
+  };
   try {
     while (!over() && !isCommandCancelled() && bot.health > LEAVE_HEALTH) {
       // An angry one close by: fought from under the roof
@@ -319,7 +369,7 @@ export async function pearlNight(over: () => boolean): Promise<number> {
         continue;
       }
       // One further off not looked at lately: from the base's edge nearest it,
-      // in the eyes, then back under the roof
+      // in the eyes, then back under the roof to wait for it there
       const far = endermen().find((e) => Date.now() - (provoked.get(e.id) ?? 0) > COME_MS);
       if (far) {
         const edge = [...plan.edge].sort((a, b) => a.distanceTo(far.position) - b.distanceTo(far.position))[0]!;
@@ -327,10 +377,20 @@ export async function pearlNight(over: () => boolean): Promise<number> {
         await lookAt(far.position.offset(0, 2.6, 0));
         await sleep(STARE_MS);
         provoked.set(far.id, Date.now());
+        console.log(`Pearl hunt: looked an enderman in the eyes ${Math.round(far.position.distanceTo(bot.entity.position))} blocks off; waiting for it under my roof.`);
         await under();
+        await waitForOne(COME_MS);
         continue;
       }
-      await sleep(1_000);
+      // None about: round its base's sides, a look out over the land from each
+      // (from under its roof it saw nothing past the base)
+      const side = sides[nextSide++ % sides.length]!;
+      await goTo(new pf.goals.GoalBlock(side.at.x, side.at.y, side.at.z));
+      for (const [dx, dz] of side.looks) {
+        if (over() || isCommandCancelled() || endermen().length > 0) break;
+        await lookAt(side.at.offset(dx * 24, -6, dz * 24));
+        await sleep(LOOK_MS);
+      }
     }
   } finally {
     setStepRule("pearl", null);
