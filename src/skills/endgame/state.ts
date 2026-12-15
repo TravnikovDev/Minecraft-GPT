@@ -179,7 +179,8 @@ export async function throughPortal(cell: P3, to: Dimension): Promise<ActionResu
   };
   if (patrolBy(cell)) return patrol();
   await relight(cell);
-  const walked = await goTo(new pf.goals.GoalBlock(cell.x, cell.y, cell.z));
+  const { throughPortals } = await import("../../core/movements");
+  const walked = await throughPortals(() => goTo(new pf.goals.GoalBlock(cell.x, cell.y, cell.z)));
   if (!walked.ok && bot.entity.position.distanceTo(new Vec3(cell.x, cell.y, cell.z)) > 1.5) return keepingOffAPatrol() || patrolAbout() ? patrol() : walked;
   // Standing in the portal: it takes about 4 seconds to go through
   if (await waitForDimension(to)) return ok();

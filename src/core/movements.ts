@@ -217,6 +217,25 @@ function outOfBounds(block: { position?: { x: number; y: number; z: number }; sk
   return 0;
 }
 
+// No walk steps into a portal unless it's going through on purpose
+// (`throughPortals`): standing in one 4 seconds takes it to the other side.
+// Picking up a block it dropped by its new portal, it stood in it and was
+// taken into the Nether in its diamond gear
+let portalsOk = 0;
+function intoAPortal(block: { name?: string }): number {
+  return portalsOk === 0 && block.name === "nether_portal" ? 10_000 : 0;
+}
+
+/** Runs `fn` with its walks allowed into portals (going through one on purpose). */
+export async function throughPortals<T>(fn: () => Promise<T>): Promise<T> {
+  portalsOk++;
+  try {
+    return await fn();
+  } finally {
+    portalsOk--;
+  }
+}
+
 // Walks of work that is digging its way (collecting blocks, to someone under ground)
 let digging = 0;
 
@@ -684,7 +703,7 @@ export function safeMovements(bot: Bot): pf.Movements {
         for (let dz = -1; dz <= 1; dz++) if ((dx !== 0 || dz !== 0) && bot.blockAt(new Vec3(x + dx, y + dy, z + dz), false)?.name === "lava") return BESIDE_LAVA_COST;
     return 0;
   };
-  moves.exclusionAreasStep = [stuckStep, submergedStep(bot), outOfBounds, onAPoint, whirlpool, besideLava] as unknown as typeof moves.exclusionAreasStep;
+  moves.exclusionAreasStep = [stuckStep, submergedStep(bot), outOfBounds, onAPoint, whirlpool, besideLava, intoAPortal] as unknown as typeof moves.exclusionAreasStep;
   // Never a block with water or lava behind it (owner: its own way dug
   // through a flooded dripstone cave let the water in, and it nearly drowned)
   const look = (x: number, y: number, z: number): string | null => bot.blockAt(new Vec3(x, y, z))?.name ?? null;
