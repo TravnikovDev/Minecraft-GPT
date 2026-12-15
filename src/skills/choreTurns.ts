@@ -44,6 +44,7 @@ import { kindsToLookAt, mergeToolsInChests } from "./mergeTools";
 import { cookAtHome, kitchenLeft } from "./kitchen";
 import { woodShortNow, woodStored } from "./woodStock";
 import { liveWorld } from "./world";
+import { paperLeft } from "../building/library";
 
 // --- The rules (pure) -------------------------------------------------------------
 
@@ -319,6 +320,18 @@ export const CHORES: Chore[] = [
   { id: "square", title: "the square in my village", batch: 1, left: squareLeft, run: buildSquare },
   // Bookshelves round its enchanting table, a few a day till there are 15;
   // then its gear enchanted whenever it's at level 30 (skills/enchanting)
+  // The paper its library's books take, cut as sugar cane by the water once
+  // its portal stands: its library is begun only with all of it (building/library)
+  {
+    id: "paper",
+    title: "sugar cane for my library's books",
+    batch: 16,
+    left: paperLeft,
+    run: async () => {
+      const r = await acquire("sugar_cane", carried(["sugar_cane"]) + Math.min(paperLeft(), 32), liveWorld);
+      return r.ok ? ok() : r;
+    },
+  },
   { id: "bookshelves", title: "bookshelves round my enchanting table", batch: 3, left: () => shelvesLeft() ?? 0, run: () => addShelves(5), daily: true },
   { id: "enchanting", title: "enchanting my gear", batch: 1, left: enchantingLeft, run: enchantGear },
   // The chests in each of its buildings, tidied like its shelter's (skills/chestCare)

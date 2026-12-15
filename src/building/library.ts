@@ -5,8 +5,29 @@
 // before stands out in the open. The table stands in the
 // middle of its floor, with the bookshelves round it (skills/enchanting).
 
+import { bot } from "../core/body";
 import { endgame } from "../skills/endgame/state";
-import { getPlaces, type Place } from "../managers/persistenceManager";
+import { getMemory, getPlaces, type Place } from "../managers/persistenceManager";
+
+// The paper its library's books take before it's begun: a book for its
+// enchanting table and three for each of its 15 bookshelves, three paper a
+// book (sugar cane, a chore of its own: `paperLeft`)
+export const PAPER_FOR_LIBRARY = (1 + 15 * 3) * 3;
+
+/** What it owns, its bag and its chests, of these. */
+function owned(name: string): number {
+  const carried = bot.inventory?.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0) ?? 0;
+  return carried + (getMemory().chests ?? []).reduce((n, c) => n + ((c.contents as Record<string, number> | null)?.[name] ?? 0), 0);
+}
+
+/** Its paper for the library, what's made of it counted (sugar cane, paper, books, bookshelves). */
+export const paperForLibrary = (): number => owned("sugar_cane") + owned("paper") + 3 * owned("book") + 9 * owned("bookshelf");
+
+/** True once its library is due: its portal stands (or a table from before stands in the open), and none stands yet. */
+const libraryDue = (): boolean => myLibrary() === null && (Boolean(endgame().overworldPortal) || getPlaces("enchanting").some((t) => t.dimension === "overworld"));
+
+/** The sugar cane it still wants for its library's books before it's begun (0 when it has it, or no library is due). */
+export const paperLeft = (): number => (libraryDue() ? Math.max(0, PAPER_FOR_LIBRARY - paperForLibrary()) : 0);
 
 /** Its library, once it stands; null before. */
 export const myLibrary = (): Place | null => getPlaces("house").find((p) => p.dimension === "overworld" && p.details?.["kind"] === "library") ?? null;
@@ -23,5 +44,4 @@ export function inLibrary(p: { x: number; y: number; z: number }): boolean {
 export const tableInLibrary = (): boolean => getPlaces("enchanting").some((t) => t.dimension === "overworld" && inLibrary(t));
 
 /** True when a library is to be built next: none stands, and its table is due or stands in the open. */
-export const libraryWanted = (): boolean =>
-  myLibrary() === null && (Boolean(endgame().overworldPortal) || getPlaces("enchanting").some((t) => t.dimension === "overworld"));
+export const libraryWanted = (): boolean => libraryDue() && paperLeft() === 0;

@@ -37,7 +37,6 @@ import { HEALING, healingDue, healTask } from "./heal";
 import { keepNear } from "../actions/goToKnown";
 import { buildShelter, enterShelter, leaveShelter, shelterIntact } from "../actions/building";
 import { clearDemotions } from "./acquire";
-import { libraryWanted } from "../building/library";
 import { BUILD_PREFIX, buildingFirst, buildingTask, houseBegun, houseNeedsNoTurn, resetBuilding } from "../building/project";
 import { basicsFine, CHORE_PREFIX, choreTurn, lookAtChores, resetChoreLooks } from "./choreTurns";
 import { milkTask } from "./badOmen";
@@ -658,10 +657,10 @@ export async function considerNextStep(): Promise<void> {
     propose(milestoneTask(lost));
     return;
   }
-  // A house it has begun is built without a break, shift after shift; its
-  // library's place and design don't wait for a side quest's turn either
-  // (nor do its first house when it's due, and a house's steps before its first layer)
-  if ((buildingFirst() || ((libraryWanted() || houseNeedsNoTurn()) && !busyWith(Bucket.Self))) && buildingProposed()) return;
+  // A house it has begun is built without a break, shift after shift (nor
+  // do its first house when it's due, and a house's steps before its first
+  // layer, wait for a side quest's turn; its library does, behind its main quest)
+  if ((buildingFirst() || (houseNeedsNoTurn() && !busyWith(Bucket.Self))) && buildingProposed()) return;
   // Between tasks: what's lying about picked up first (owner: it cut trees,
   // made a field and went home leaving logs, saplings and sticks behind)
   if (Date.now() >= nextPickupAt && (await import("../actions/pickup")).dropsLyingNear(PICKUP_RADIUS) > 0) {

@@ -36,7 +36,7 @@ import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, askWhichKind, mayDesign, stationsText, type Brief, type FurnishingBrief } from "./architect";
 import { isPrecious } from "./tones";
 import { mineEntranceWantedNow } from "./mineEntrance";
-import { libraryWanted } from "./library";
+import { libraryWanted, paperLeft } from "./library";
 import { hasBeds, inOne, kindById, kindOfOld, KINDS_OFFERED, nextKind, nextKinds, plotFor, whyNow, withoutBeds, type Kind, type Needs } from "./kinds";
 import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, stripLeft, takeOut, toLevel, toMend, unhemmed, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, takenApart, turnDesign, turnsToward, type Design, type Furnishing, type House } from "./design";
@@ -1224,7 +1224,10 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
   // (one it has begun comes before the odd jobs)
   const j = job();
   lap("its job");
-  if (j && buildingFirst()) return buildTask(j, goOn);
+  // A library begun before the paper for its books was there waits for it
+  // (the sugar cane chore); meanwhile no other building is begun
+  const paperWait = j?.kind === "library" && paperLeft() > 0;
+  if (j && !paperWait && buildingFirst()) return buildTask(j, goOn);
   if (holesToFill()) return task("filling in a hole", fillHoles, goOn);
   lap("holes");
   // (short, and what spawns by its home comes for it whatever it builds)
@@ -1232,12 +1235,12 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
   lap("light");
   if (dark) return task(`lighting the ground round ${dark.name ?? "my house"}`, () => lightHouse(dark), goOn);
   if (j && smelting()) return null;
-  if (j && standsEmpty && !j.furnishing) {
+  if (j && !paperWait && standsEmpty && !j.furnishing) {
     // Asked again once a day; the rest of its life goes on meanwhile
     void furnishTheOneThatStands(j);
     return null;
   }
-  if (j) return buildTask(j, goOn);
+  if (j && !paperWait) return buildTask(j, goOn);
   const newHome = toMoveInto();
   lap("moving in");
   if (newHome) return task(`moving into ${newHome.name ?? "my house"}`, () => moveInto(newHome), goOn);
@@ -1263,6 +1266,7 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
   lap("renewing");
   if (old?.details?.["renewal"]) return task(`renewing ${old.name ?? "my house"}`, () => startRenewing(old), goOn);
   if (old) return task(`planning new furniture for ${old.name ?? "my house"}`, () => planRenewal(old), goOn);
+  if (paperWait) return null;
   if (getMemory().houseDesign)
     return task("picking the place for my house", async () => {
       const home = await comeHome();
@@ -1312,7 +1316,8 @@ let saidFurnishing = false;
  * Once a shift gets nothing done, the rest gets a turn in between: a block
  * that can't be had never holds everything else up.
  */
-export const buildingFirst = (): boolean => job() !== null && !stalled && !standsEmpty && !smelting();
+// (its library is never built ahead of its main quest: it takes a side quest's turn, like a chore)
+export const buildingFirst = (): boolean => job() !== null && job()?.kind !== "library" && !stalled && !standsEmpty && !smelting();
 
 /**
  * Its furnace is loaded with what the house takes, and it waits for that
@@ -1376,7 +1381,9 @@ export const houseBegun = (): boolean => job() !== null;
 export function houseNeedsNoTurn(): boolean {
   if (job() !== null) return false;
   const m = getMemory();
-  if (m.housePlace || m.houseDesign) return true;
+  // (but its library's: it takes a side quest's turn, behind its main quest)
+  const library = (m.housePlace?.kind ?? m.houseDesign?.kind) === "library";
+  if ((m.housePlace || m.houseDesign) && !library) return true;
   return getPlaces("house").length === 0 && mayDesign() && timeToBuild(gameDay(), m.houseDays ?? {}, 0, firstDay());
 }
 
