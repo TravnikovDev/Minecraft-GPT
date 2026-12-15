@@ -212,7 +212,9 @@ export async function buildPost(): Promise<ActionResult> {
   const standing = plan.pillar.every((p) => knownBlock(p)?.boundingBox === "block");
   const { travelToResult } = await import("../actions/movement");
   const { overGround } = await import("../core/overGround");
-  await overGround(() => travelToResult(() => ({ x: c.x, y: c.y + 1, z: c.z }), { range: 3 }));
+  // (a post that stands is climbed from its ladder's foot: its pillar's own column is solid)
+  await overGround(() => travelToResult(() => (standing ? { x: foot.x, y: foot.y, z: foot.z } : { x: c.x, y: c.y + 1, z: c.z }), { range: 3 }));
+  if (standing) await goTo(new pf.goals.GoalNear(foot.x, foot.y, foot.z, 1));
   const there = await goTo(standing ? new pf.goals.GoalBlock(plan.stand.x, plan.stand.y, plan.stand.z) : new pf.goals.GoalBlock(c.x, c.y + 1, c.z));
   const at = standing ? plan.stand : new Vec3(c.x, c.y + 1, c.z);
   if (!there.ok && bot.entity.position.floored().distanceTo(at) > 1) return fail(there.reason, `couldn't get to my pearl post (${there.detail ?? there.reason})`);
