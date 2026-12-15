@@ -39,8 +39,8 @@ export function journeyLine(): string {
 }
 
 /**
- * Says hello to `owner` with where it is on its way, then walks over and
- * follows them, asking if they need it, for `ms`; an order of theirs cuts in
+ * Says hello to `owner` with where it is on its way, then, once what it's
+ * doing is finished, walks over and follows them, asking if they need it, for `ms`; an order of theirs cuts in
  * (a role's bucket: orders come first, its own life after), and after that
  * its own life goes on.
  */
@@ -49,6 +49,8 @@ export function welcome(owner: string, ms: number): void {
   propose({
     name: `greeting ${owner}`,
     bucket: Bucket.Role,
+    // (what it's doing is finished first: a trip cut off for a hello was lost)
+    waitsTurn: true,
     maxMs: ms + 60_000,
     run: async () => {
       const until = Date.now() + ms;

@@ -49,6 +49,8 @@ export type TaskSpec = {
   resume?: (cutInBy: { name: string; bucket: number } | null) => TaskSpec | null;
   /** Any new task of the same bucket may cut in (following the owner: the next command goes first). */
   yields?: boolean;
+  /** Never cuts in, whatever its bucket: it starts once the running task is over (greeting the owner as they come on). */
+  waitsTurn?: boolean;
   /** False for tasks that legitimately stand still (following an owner who stands still): the stuck watcher leaves them alone. */
   watchProgress?: boolean;
   /** Gives up after this long (a backstop; tasks have their own checks). */
@@ -152,6 +154,7 @@ export async function holdingOn<T>(fn: () => Promise<T>): Promise<T> {
 
 /** Whether `next` may cut in on `current`. */
 function cutsIn(next: TaskSpec, current: TaskSpec): boolean {
+  if (next.waitsTurn) return false;
   // Its own work is finished before upkeep takes its turn: it switched
   // between things all the time, climbing up and down its mine for each
   if (next.bucket === Bucket.Upkeep && current.bucket === Bucket.Self && !next.urgent) return Boolean(current.yields);
