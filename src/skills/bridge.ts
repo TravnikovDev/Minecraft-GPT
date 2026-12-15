@@ -22,7 +22,7 @@ import { breathe, columnAt } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
 import { nearMonument } from "../core/monuments";
-import { forgetBlasted, isBlasted } from "../core/changes";
+import { forgetBlasted, isBlasted, isTheirs } from "../core/changes";
 import { isNatural, isProtected, protectCells } from "../core/movements";
 import { chatter } from "../core/narrator";
 import { breakBlock, goTo, knownBlock, withinReach } from "../core/primitives";
@@ -421,6 +421,15 @@ async function putIn(plan: BridgePlan, look: Look, mending = false): Promise<Act
     if (part === "deck" || !withinReach(at)) {
       const stood = await goTo(new pf.goals.GoalNear(stand.x, stand.y, stand.z, 1));
       if (wasStopped(stood)) return stood;
+    }
+    // A torch of its own standing where a railing or the deck goes (one it
+    // put up round a house, or its lights round its home): taken up, as the
+    // server never puts a block in a torch's place (it tried twice and gave
+    // the bridge up); one someone else put there is theirs
+    if (part !== "light" && now?.name === "torch" && !isTheirs(at)) {
+      if (!(await breakBlock(at)).ok) continue;
+      const { pickupNearbyItems } = await import("../actions/pickup");
+      await pickupNearbyItems(bot, 4);
     }
     const placed = await placeBlockResult(item, at.x, at.y, at.z, part === "deck" ? "side" : "bottom");
     if (!placed.ok && wasStopped(placed)) return placed;
