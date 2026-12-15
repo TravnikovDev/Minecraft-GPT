@@ -193,6 +193,9 @@ const REST_EVERY = 2;
 const BED_FROM = 12_542;
 const BED_TO = 23_459;
 
+// Its pearl hunt sets out with at least this much health
+const PEARL_HEALTH = 16;
+
 /** True when no one else is on the server. */
 const alone = (): boolean => Object.keys(bot.players ?? {}).every((name) => name === bot.username);
 
@@ -418,9 +421,20 @@ function nightTask(): TaskSpec {
       // (alone on the server it sleeps every night, so a hunt that's due goes first, the evening before bed: it slept last night, and
       // a hunt that came only on a night with no bed due never came at all, so no skeleton's arrows ever)
       const sleptLately = gameDay() - (getMemory().restedDay ?? -Infinity) < restEvery;
-      const noHunt = restDue() && !forString && !(alone() && sleptLately) ? (alone() ? "to bed: alone on the server, I sleep every night" : "to bed first: no sleep for two days") : noHuntBecause();
-      if (noHunt === null) await huntTonight();
-      else console.log(`Night hunt: not tonight (${noHunt}).`);
+      const toBed = restDue() && !forString && !(alone() && sleptLately);
+      // While its eyes of ender wait for pearls, its pearl hunt instead, from
+      // its post (skills/pearlHunt), every night but those in bed: a hunt of
+      // its own, not its night hunt
+      const { pearlNight, postReady } = await import("./pearlHunt");
+      if (huntingForPearls() && postReady()) {
+        if (toBed) console.log("Pearl hunt: not tonight (to bed).");
+        else if (bot.health < PEARL_HEALTH) console.log(`Pearl hunt: not tonight (hurt, health ${Math.round(bot.health)}).`);
+        else await pearlNight(() => !stillDark());
+      } else {
+        const noHunt = toBed ? (alone() ? "to bed: alone on the server, I sleep every night" : "to bed first: no sleep for two days") : noHuntBecause();
+        if (noHunt === null) await huntTonight();
+        else console.log(`Night hunt: not tonight (${noHunt}).`);
+      }
       if (isCommandCancelled()) return;
       // Its main home, the house it built (from its mine and its shelter it
       // stays down there: building/home)

@@ -1,0 +1,343 @@
+// Path: src/skills/pearlHunt.ts
+// Its ender pearl hunt, apart from its night hunt for other mobs: while its
+// eyes of ender wait for pearls, its nights go to it (but for its nights in
+// bed). As players do it, from a post of its own: a pillar PILLAR high, an
+// 8 by 8 base on top with a low wall round its edge, and a 4 by 4 roof 2
+// blocks over the base's middle. An enderman is 2.9 blocks tall: it can't
+// get under the roof. It steps to the base's edge, looks an enderman in the
+// eyes till it's angry, and goes back under the roof; the enderman comes to
+// it (teleporting onto the base) and is hit from under the roof, where it
+// can't hit back. Up so high, no tree or hill is in the way of its look, and
+// nothing walks up to it but by its ladder. The post is a building of its
+// own (a `pearl_post` place), well away from its home, where it's dark.
+
+import { Vec3 } from "vec3";
+import pf from "mineflayer-pathfinder";
+import type { Entity } from "prismarine-entity";
+import { bot } from "../core/body";
+import { breathe } from "../core/chunks";
+import { isCommandCancelled } from "../core/commandContext";
+import { forbiddenAt } from "../core/forbidden";
+import { isProtected, protectCells, setStepRule } from "../core/movements";
+import { report } from "../core/narrator";
+import { goTo, hitEntity, knownBlock, lookAt, pillarUp, placeBlockAt, equipItem } from "../core/primitives";
+import { fail, ok, type ActionResult } from "../core/result";
+import { addPlace, getPlaces, type Place } from "../managers/persistenceManager";
+import { topAt } from "../building/land";
+import { nearMyHouses } from "../building/myHouse";
+import { shelter } from "./capabilities";
+import { onARoad } from "./roads";
+
+type Cell = { x: number; y: number; z: number };
+
+// The pillar's height over the ground, the base's and the roof's sides
+export const PILLAR = 16;
+const BASE = 8;
+const ROOF = 4;
+// Where it goes: this far from its home (dark ground, away from its houses)
+const FROM_HOME = { least: 64, most: 100 };
+const SITE_STEP = 4;
+const OFF_HOUSES = 24;
+// It looks at endermen this far off (they're provoked from up to 64)
+const LOOK_FAR = 60;
+// Long enough a look for it to be angry (5 ticks), and how long it waits for one to come
+const STARE_MS = 1_000;
+const COME_MS = 25_000;
+// It leaves at this health
+const LEAVE_HEALTH = 10;
+// Its walls round the base
+const RAIL = "cobblestone_wall";
+const BLOCKS = /^(cobblestone|cobbled_deepslate|stone|deepslate|andesite|diorite|granite|tuff)$/;
+
+const count = (name: string | RegExp): number => bot.inventory.items().filter((i) => (typeof name === "string" ? i.name === name : name.test(i.name))).reduce((n, i) => n + i.count, 0);
+const blockName = (): string | null => bot.inventory.items().find((i) => BLOCKS.test(i.name))?.name ?? null;
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** Its post, once begun. */
+export const myPost = (): Place | null => getPlaces("pearl_post").find((p) => p.dimension === "overworld") ?? null;
+/** True once its post stands. */
+export const postReady = (): boolean => myPost()?.details?.["built"] === true;
+
+/**
+ * The post's cells from its pillar's column `c` (its ground at c.y): the
+ * pillar, the ladder up its side, the base (the ladder's hole left open),
+ * the roof's post, the roof, the wall round the base, where it stands under
+ * the roof, and the base's edge it looks out from. Pure.
+ */
+export function postPlan(c: Cell): {
+  top: number;
+  pillar: Vec3[];
+  ladder: Vec3[];
+  base: Vec3[];
+  hole: Vec3;
+  post: Vec3[];
+  roof: Vec3[];
+  rail: Vec3[];
+  stand: Vec3;
+  inner: Vec3[];
+  edge: Vec3[];
+} {
+  const top = c.y + PILLAR;
+  const pillar = Array.from({ length: PILLAR }, (_, k) => new Vec3(c.x, c.y + 1 + k, c.z));
+  // (the ladder on the pillar's east side, under the roof: its hole is in the roof's shelter)
+  const hole = new Vec3(c.x + 1, top, c.z);
+  const ladder = [...Array.from({ length: PILLAR - 1 }, (_, k) => new Vec3(c.x + 1, c.y + 1 + k, c.z)), hole];
+  const base: Vec3[] = [];
+  const rail: Vec3[] = [];
+  const lo = -(BASE / 2 - 1);
+  const hi = BASE / 2;
+  for (let dx = lo; dx <= hi; dx++)
+    for (let dz = lo; dz <= hi; dz++) {
+      const p = new Vec3(c.x + dx, top, c.z + dz);
+      if (p.equals(hole)) continue;
+      if (dx === 0 && dz === 0) continue; // (the pillar's own top)
+      base.push(p);
+      if (dx === lo || dx === hi || dz === lo || dz === hi) rail.push(p.offset(0, 1, 0));
+    }
+  const rlo = -(ROOF / 2 - 1);
+  const rhi = ROOF / 2;
+  const roof: Vec3[] = [];
+  for (let dx = rlo; dx <= rhi; dx++) for (let dz = rlo; dz <= rhi; dz++) roof.push(new Vec3(c.x + dx, top + 3, c.z + dz));
+  const post = [new Vec3(c.x + rlo, top + 1, c.z + rlo), new Vec3(c.x + rlo, top + 2, c.z + rlo)];
+  // (in the roof's middle, off the ladder's hole)
+  const stand = new Vec3(c.x, top + 1, c.z + 1);
+  const inner = [new Vec3(c.x, top + 1, c.z), stand, new Vec3(c.x + 1, top + 1, c.z + 1)];
+  // (the base's cells just inside its wall)
+  const edge: Vec3[] = [];
+  for (let dx = lo + 1; dx <= hi - 1; dx++)
+    for (let dz = lo + 1; dz <= hi - 1; dz++) if (dx === lo + 1 || dx === hi - 1 || dz === lo + 1 || dz === hi - 1) edge.push(new Vec3(c.x + dx, top + 1, c.z + dz));
+  return { top, pillar, ladder, base, hole, post, roof, rail, stand, inner, edge };
+}
+
+/** True for a cell its walks may step in while it hunts: on its base, over the wall none. */
+const onBase = (plan: ReturnType<typeof postPlan>, p: Cell): boolean =>
+  Math.floor(p.y) === plan.top + 1 && plan.base.concat([plan.pillar[plan.pillar.length - 1]!]).some((b) => b.x === Math.floor(p.x) && b.z === Math.floor(p.z)) && !plan.rail.some((r) => r.x === Math.floor(p.x) && r.z === Math.floor(p.z));
+
+/**
+ * Where its post goes: on open ground FROM_HOME from its home, off its
+ * houses, fields and roads, with nothing (a tree) where any of it goes, the
+ * column with the most open ground round it, the nearer first between equals.
+ * Null with none in sight.
+ */
+export async function findPostSite(): Promise<Cell | null> {
+  const home = shelter();
+  if (!home) return null;
+  let best: { at: Cell; open: number; d: number } | null = null;
+  for (let r = FROM_HOME.least; r <= FROM_HOME.most; r += SITE_STEP) {
+    for (let a = 0; a < 360; a += 8) {
+      const x = Math.round(home.x + r * Math.cos((a * Math.PI) / 180));
+      const z = Math.round(home.z + r * Math.sin((a * Math.PI) / 180));
+      const g = topAt(x, z, home.y, 24, 24);
+      if (!g) continue;
+      const c = { x, y: g.y, z };
+      if (!fits(c)) continue;
+      let open = 0;
+      for (let dx = -16; dx <= 16; dx += 4) for (let dz = -16; dz <= 16; dz += 4) if (topAt(x + dx, z + dz, g.y, 6, 6)) open++;
+      if (!best || open > best.open || (open === best.open && r < best.d)) best = { at: c, open, d: r };
+    }
+    await breathe();
+    if (isCommandCancelled()) return null;
+  }
+  return best?.at ?? null;
+}
+
+/** True where its post can go: all its cells free, off what it keeps. */
+function fits(c: Cell): boolean {
+  const plan = postPlan(c);
+  const cells = [...plan.pillar, ...plan.ladder, ...plan.base, ...plan.post, ...plan.roof, ...plan.rail, ...plan.inner];
+  if (!cells.every((p) => knownBlock(p)?.boundingBox === "empty" && !/water|lava/.test(knownBlock(p)?.name ?? ""))) return false;
+  const g = new Vec3(c.x, c.y, c.z);
+  return !isProtected(g) && forbiddenAt(g) === null && !onARoad(g) && !nearMyHouses(g, OFF_HOUSES) && !getPlaces("farm").some((f) => Math.hypot(f.x - c.x, f.z - c.z) < OFF_HOUSES);
+}
+
+/** What its post takes: blocks, ladders, walls and torches. */
+const NEEDS = { blocks: PILLAR + BASE * BASE + ROOF * ROOF + 4, ladder: PILLAR, rail: 4 * (BASE - 1), torch: 4 };
+
+/** Its post built, by day: its place picked first, then the pillar with its ladder, the base, the roof and the wall. */
+export async function buildPost(): Promise<ActionResult> {
+  const { acquire } = await import("./acquire");
+  const { liveWorld } = await import("./world");
+  const { comeHome } = await import("./choreTurns");
+  let place = myPost();
+  if (!place) {
+    const home = await comeHome();
+    if (!home.ok) return home;
+    const site = await findPostSite();
+    if (!site) return fail("not_found", "no open ground for my pearl post in sight of my home");
+    await addPlace({ kind: "pearl_post", name: "pearl post", x: site.x, y: site.y, z: site.z, details: { built: false } });
+    place = myPost()!;
+    report(`My pearl post goes at ${site.x}, ${site.y}, ${site.z}: a pillar ${PILLAR} high with a roofed base on top, for endermen.`);
+  }
+  const c = { x: place.x, y: place.y, z: place.z };
+  const plan = postPlan(c);
+  protectCells([...plan.pillar, ...plan.ladder, ...plan.base, ...plan.post, ...plan.roof, ...plan.rail], "pearl_post");
+  // What it takes, packed at home
+  for (const [item, n] of [["cobblestone", NEEDS.blocks], ["ladder", NEEDS.ladder], [RAIL, NEEDS.rail], ["torch", NEEDS.torch]] as const) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    const have = item === "cobblestone" ? count(BLOCKS) : count(item);
+    if (have >= n) continue;
+    const got = await acquire(item, n - (item === "cobblestone" ? count(BLOCKS) - count("cobblestone") : 0), liveWorld);
+    if (!got.ok && (item === "cobblestone" ? count(BLOCKS) : count(item)) < n) return fail("missing_items", `short of ${item.replace(/_/g, " ")} for my pearl post`);
+  }
+  // To its foot, by the ladder's side
+  const foot = new Vec3(c.x + 1, c.y + 1, c.z);
+  const { travelToResult } = await import("../actions/movement");
+  const { overGround } = await import("../core/overGround");
+  await overGround(() => travelToResult(() => ({ x: c.x, y: c.y + 1, z: c.z }), { range: 3 }));
+  const there = await goTo(new pf.goals.GoalBlock(c.x, c.y + 1, c.z));
+  if (!there.ok && bot.entity.position.floored().distanceTo(new Vec3(c.x, c.y + 1, c.z)) > 0.5) return fail(there.reason, `couldn't get to my pearl post's place (${there.detail ?? there.reason})`);
+  // The pillar, a block at a time under itself, with the ladder on its side as it goes
+  for (let k = 0; k < PILLAR; k++) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    const cell = plan.pillar[k]!;
+    if (knownBlock(cell)?.boundingBox !== "block") {
+      const b = blockName();
+      if (!b) return fail("missing_items", "out of blocks for my pearl post");
+      const up = await pillarUp(b);
+      if (!up.ok) return fail(up.reason, `my pearl post's pillar stopped at ${cell.y} (${up.detail ?? up.reason})`);
+    }
+    const rung = plan.ladder[k]!;
+    if (knownBlock(rung)?.name !== "ladder") await placeBlockAt("ladder", rung, { against: new Vec3(-1, 0, 0), exactly: true });
+  }
+  // The base round the pillar's top, the nearest first (each against one in already)
+  const atTop = plan.pillar[plan.pillar.length - 1]!;
+  const order = [...plan.base].sort((a, b) => a.distanceTo(atTop) - b.distanceTo(atTop));
+  for (let pass = 0; pass < 3; pass++) {
+    for (const p of order) {
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      if (knownBlock(p)?.boundingBox === "block") continue;
+      const b = blockName();
+      if (!b) return fail("missing_items", "out of blocks for my pearl post");
+      if (p.distanceTo(bot.entity.position) > 4) {
+        const near = order.find((q) => knownBlock(q)?.boundingBox === "block" && q.distanceTo(p) <= 2);
+        if (near) await goTo(new pf.goals.GoalBlock(near.x, near.y + 1, near.z));
+      }
+      await placeBlockAt(b, p);
+    }
+  }
+  // The ladder's top rung, in its hole
+  if (knownBlock(plan.hole)?.name !== "ladder") await placeBlockAt("ladder", plan.hole, { against: new Vec3(-1, 0, 0), exactly: true });
+  // The roof: its post at one corner, then the roof from it
+  await goTo(new pf.goals.GoalBlock(plan.stand.x, plan.stand.y, plan.stand.z));
+  for (const p of [...plan.post, ...plan.roof.sort((a, b) => a.distanceTo(plan.post[1]!) - b.distanceTo(plan.post[1]!))]) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    if (knownBlock(p)?.boundingBox === "block") continue;
+    const b = blockName();
+    if (!b) return fail("missing_items", "out of blocks for my pearl post");
+    await placeBlockAt(b, p);
+  }
+  // The wall round its edge, and torches on the base, so nothing spawns on it
+  for (const p of plan.rail) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    if (knownBlock(p)?.boundingBox === "block") continue;
+    if (p.distanceTo(bot.entity.position) > 4) {
+      const near = plan.edge.sort((a, b) => a.distanceTo(p) - b.distanceTo(p))[0];
+      if (near) await goTo(new pf.goals.GoalBlock(near.x, near.y, near.z));
+    }
+    await placeBlockAt(count(RAIL) > 0 ? RAIL : (blockName() ?? RAIL), p, { against: new Vec3(0, -1, 0) });
+  }
+  for (const p of [plan.edge[0], plan.edge[Math.floor(plan.edge.length / 4)], plan.edge[Math.floor(plan.edge.length / 2)], plan.edge[Math.floor((3 * plan.edge.length) / 4)]]) {
+    if (!p || count("torch") === 0 || knownBlock(p)?.name === "torch") continue;
+    await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 2));
+    await placeBlockAt("torch", p, { against: new Vec3(0, -1, 0) });
+  }
+  const missing = [...plan.pillar, ...plan.base, ...plan.roof].filter((p) => knownBlock(p)?.boundingBox !== "block").length;
+  if (missing > 0) return fail("refused", `${missing} blocks of my pearl post didn't go in`);
+  await addPlace({ ...place, details: { ...place.details, built: true, top: plan.top } });
+  report(`My pearl post stands at ${c.x}, ${c.z}: up its ladder at night, endermen come to me there.`);
+  // Down again by its ladder
+  await goTo(new pf.goals.GoalBlock(foot.x, foot.y, foot.z));
+  return ok();
+}
+
+// --- The hunt --------------------------------------------------------------------
+
+const provoked = new Map<number, number>();
+
+/** Endermen alive and in sight from the post, the nearest first. */
+function endermen(): Entity[] {
+  const me = bot.entity.position;
+  return Object.values(bot.entities)
+    .filter((e) => e.name === "enderman" && e.position.distanceTo(me) <= LOOK_FAR && (e.health === undefined || e.health > 0))
+    .sort((a, b) => a.position.distanceTo(me) - b.position.distanceTo(me));
+}
+
+/** Pearls lying on its base. */
+const pearlsLying = (plan: ReturnType<typeof postPlan>): Entity[] =>
+  Object.values(bot.entities).filter((e) => e.name === "item" && onBase(plan, e.position.floored()) && (e as Entity & { getDroppedItem?: () => { name: string } | null }).getDroppedItem?.()?.name === "ender_pearl");
+
+/**
+ * A night at its post: up its ladder, endermen looked at from the base's
+ * edge and fought from under its roof, the pearls they drop picked up off
+ * the base, till `over` says (the morning) or it's hurt. Down and home after.
+ */
+export async function pearlNight(over: () => boolean): Promise<number> {
+  const place = myPost();
+  if (!place || !postReady()) return 0;
+  const plan = postPlan({ x: place.x, y: place.y, z: place.z });
+  const before = count("ender_pearl");
+  // Up its ladder
+  const foot = new Vec3(place.x + 1, place.y + 1, place.z);
+  const { travelToResult } = await import("../actions/movement");
+  const { overGround } = await import("../core/overGround");
+  await overGround(() => travelToResult(() => ({ x: foot.x, y: foot.y, z: foot.z }), { range: 3 }));
+  const atFoot = await goTo(new pf.goals.GoalNear(foot.x, foot.y, foot.z, 1));
+  if (!atFoot.ok && bot.entity.position.distanceTo(foot) > 3) {
+    console.log(`Pearl hunt: couldn't get to my post (${atFoot.detail ?? atFoot.reason}).`);
+    return 0;
+  }
+  const up = await goTo(new pf.goals.GoalBlock(plan.stand.x, plan.stand.y, plan.stand.z));
+  if (!up.ok && bot.entity.position.distanceTo(plan.stand) > 1.5) {
+    console.log(`Pearl hunt: couldn't get up my post (${up.detail ?? up.reason}).`);
+    return 0;
+  }
+  report("I'm up my pearl post for the night: endermen come to me here.");
+  const { bestMeleeWeapon } = await import("../actions/combat");
+  const weapon = bestMeleeWeapon(bot.inventory.items());
+  // Its walks on the post: on its base only, never over its wall
+  setStepRule("pearl", (b) => onBase(plan, b.position));
+  const under = (): Promise<ActionResult> => goTo(new pf.goals.GoalBlock(plan.stand.x, plan.stand.y, plan.stand.z));
+  let killed = 0;
+  try {
+    while (!over() && !isCommandCancelled() && bot.health > LEAVE_HEALTH) {
+      // An angry one close by: fought from under the roof
+      const near = endermen().find((e) => e.position.distanceTo(bot.entity.position) <= 3.5);
+      if (near) {
+        if (weapon && bot.heldItem?.name !== weapon.name) await equipItem(weapon.name);
+        await lookAt(near.position.offset(0, 2.5, 0));
+        hitEntity(near);
+        await sleep(650);
+        if (!bot.entities[near.id]) killed++;
+        continue;
+      }
+      // Pearls lying on its base, with no enderman by: picked up
+      const pearl = pearlsLying(plan)[0];
+      if (pearl && !endermen().some((e) => e.position.distanceTo(bot.entity.position) <= 12)) {
+        await goTo(new pf.goals.GoalNear(pearl.position.x, pearl.position.y, pearl.position.z, 0));
+        await sleep(300);
+        await under();
+        continue;
+      }
+      // One further off not looked at lately: from the base's edge nearest it,
+      // in the eyes, then back under the roof
+      const far = endermen().find((e) => Date.now() - (provoked.get(e.id) ?? 0) > COME_MS);
+      if (far) {
+        const edge = [...plan.edge].sort((a, b) => a.distanceTo(far.position) - b.distanceTo(far.position))[0]!;
+        await goTo(new pf.goals.GoalBlock(edge.x, edge.y, edge.z));
+        await lookAt(far.position.offset(0, 2.6, 0));
+        await sleep(STARE_MS);
+        provoked.set(far.id, Date.now());
+        await under();
+        continue;
+      }
+      await sleep(1_000);
+    }
+  } finally {
+    setStepRule("pearl", null);
+  }
+  const got = count("ender_pearl") - before;
+  report(`Back from my pearl post: ${got} ender pearl${got === 1 ? "" : "s"} tonight (${killed} endermen).`);
+  // Down its ladder
+  await goTo(new pf.goals.GoalBlock(foot.x, foot.y, foot.z));
+  return got;
+}
