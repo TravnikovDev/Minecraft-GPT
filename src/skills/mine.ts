@@ -5103,6 +5103,9 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
     // Diamonds lie deep: kitted for it, straight down first, floor after floor
     const deeper = goDeep ? diamondDepthJob(rec, capWaits) : null;
     if (deeper) job = deeper;
+    // Iron where it lies thickest (a trip for diamonds goes deep instead)
+    const forIron = !wants.some((w) => w.item === "diamond") && still().some((w) => w.item === "raw_iron") ? ironJob(rec) : null;
+    if (forIron && !deeper) job = forIron;
     if (!job && !relooked) {
       // Every way down blocked: those only looked at (never dug) are looked
       // at once more, as they are now (once a run: a way taken for blocked
@@ -5853,6 +5856,29 @@ export function diamondDepthJob(rec: MineRecord, capWaits = false): MineJob | nu
   const y = withShortFlights(rec.shortFlights, () => stepAt(rec.start, rec.direction, hubStep(rec.level), rec.turns).y);
   if (y < DIAMOND_BELOW) return null;
   return withShortFlights(rec.shortFlights, () => wayDownLeft(rec, rec.level, capWaits)) ? { do: "down", level: rec.level } : null;
+}
+
+// Iron lies thickest from y 10 to 19: the game's middle layer of it peaks at
+// y 16, and next to its mine there's about ten times as much there as at
+// its bottom floors. Short of iron, the sleeves of a floor in that band come
+// first, and once those are dug out, those of a floor from y 0 to 9
+export const IRON_BANDS: ReadonlyArray<readonly [number, number]> = [
+  [10, 19],
+  [0, 9],
+];
+
+/** The next sleeve of a floor of these stairs in iron's best band with one left, the best band first; null with none. Pure. */
+export function ironJob(rec: MineRecord): MineJob | null {
+  return withShortFlights(rec.shortFlights, () => {
+    for (const [lo, hi] of IRON_BANDS)
+      for (let level = 0; level <= rec.level; level++) {
+        const y = floorY(rec, level);
+        if (y < lo || y > hi || (level === rec.level && rec.stairs <= hubStep(level))) continue;
+        const arm = nextArm(armsAt(rec, level));
+        if (arm) return { do: "sleeve" as const, level, arm };
+      }
+    return null;
+  });
 }
 
 /** Iron tools and iron armour (or better): the first of what it wants with it that deep, the reserve of ingots the other. */
