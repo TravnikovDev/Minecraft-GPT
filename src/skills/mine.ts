@@ -193,15 +193,18 @@ export function sleeveStart(arm: ArmName): readonly [number, number] {
   return arm === "left" ? [-1, 1] : arm === "right" ? [1, 1] : arm === "back" ? [-1, 0] : [1, 2];
 }
 
-// Each floor's crafting table (owner: a table on every floor, to craft down
-// there instead of going home): the room's front-left corner, on no way
-// through (the sleeves leave from the middle line, the back sleeve's row and
-// the forward sleeve's row; the stairs go on down from the middle)
-export const TABLE_CELL: readonly [number, number] = [-1, 2];
-
-// And its furnace (owner: "we could add a furnace"): the back-right corner,
-// beside the stairs' end, under the floor's sign, also on no way through
-export const FURNACE_CELL: readonly [number, number] = [1, 0];
+// Each floor's crafting table and furnace stand in niches cut 3 high into
+// the room's walls, a chest on each, never on its floor: the room is where
+// all its ways down start, and furniture standing in it was in the way of
+// one of them sooner or later. The niches are the front ends of its side
+// walls, the only cells of its walls that no way down, its walls, sleeve or
+// pokehole ever takes (the front and back walls are the side walls of the
+// stairs coming in and of the forward way down): the table's on the left,
+// the furnace's on the right
+export const TABLE_CELL: readonly [number, number] = [-2, 2];
+export const FURNACE_CELL: readonly [number, number] = [2, 2];
+// (table or furnace, the chest on it, and air over that: a chest won't open under a block)
+export const NICHE_HEIGHT = 3;
 
 /** A room cell [across, along] for a hub the stairs arrive at going `arrive`. Pure. */
 const roomCell = (hub: Vec3, arrive: DirectionType, [a, b]: readonly [number, number]): Vec3 => hub.plus(STEP[RIGHT[arrive]].scaled(a)).plus(STEP[arrive].scaled(b));
@@ -211,28 +214,22 @@ export function floorTableSpot(hub: Vec3, arrive: DirectionType): Vec3 {
   return roomCell(hub, arrive, TABLE_CELL);
 }
 
-// And its chests: each in a 2-high niche, the first in the room's left wall
-// beside the table, the second across from it in the right wall; on no way
-// through (the left and right sleeves leave from the middle line, their
-// pokeholes start 3 out; a chest won't open under a block)
-export const CHEST_CELLS: ReadonlyArray<readonly [number, number]> = [[-2, 2], [2, 2]];
+/** Where a floor's chests stand, the first one first: on its table, then on its furnace. Pure. */
+export const floorChestSpots = (hub: Vec3, arrive: DirectionType): Vec3[] => [TABLE_CELL, FURNACE_CELL].map((c) => roomCell(hub, arrive, c).offset(0, 1, 0));
 
-/** Where a floor's chests stand, the first one first. Pure. */
-export const floorChestSpots = (hub: Vec3, arrive: DirectionType): Vec3[] => CHEST_CELLS.map((c) => roomCell(hub, arrive, c));
+// Every floor has two chests, one in each niche (rooms from before have
+// theirs on the floor of those niches, 2 high, and keep them there)
+const FLOOR_CHESTS = 2;
 
-// Every floor from the 2nd on has a chest, and from the 4th on (or under
-// this height) two: it's a long way up to its home's
-const ONE_CHEST_FROM = 1;
-const TWO_CHESTS_FROM = 3;
-const DEEP_Y = 10;
-
-/** How many chests a floor at height `y` gets (`level`: 0 is the 1st floor). Pure. */
-export const floorChestsWanted = (level: number, y: number): number => (level >= TWO_CHESTS_FROM || y < DEEP_Y ? 2 : level >= ONE_CHEST_FROM ? 1 : 0);
-
-/** A floor's chests' places in this mine (none on a floor that gets none). Pure. */
+/** A floor's chests' places in this mine. Pure. */
 function chestSpots(rec: Ways, level: number): Vec3[] {
   const hub = stepAt(rec.start, rec.direction, hubStep(level), rec.turns);
-  return floorChestSpots(hub, dirAt(rec.direction, hubStep(level), rec.turns)).slice(0, floorChestsWanted(level, hub.y));
+  return floorChestSpots(hub, dirAt(rec.direction, hubStep(level), rec.turns)).slice(0, FLOOR_CHESTS);
+}
+
+/** A floor's two niches, each 3 high from the room's floor: the table's, then the furnace's. Pure. */
+export function furnitureNiches(hub: Vec3, arrive: DirectionType): Vec3[][] {
+  return [TABLE_CELL, FURNACE_CELL].map((c) => Array.from({ length: NICHE_HEIGHT }, (_, dy) => roomCell(hub, arrive, c).offset(0, dy, 0)));
 }
 
 /** Its own chests on a floor, within `range` of its room (by default in it). */
@@ -257,9 +254,13 @@ const BY_PASSAGE = 2;
 export const chestsMissing = (rec: MineRecord, level: number): number =>
   withShortFlights(rec.shortFlights, () => Math.max(0, chestSpots(rec, level).length - floorChests(rec, level).length));
 
-/** A floor's chests' niches: each chest (there or planned) and the space over it. */
+/** A floor's niches: its table's and furnace's, 3 high, and each chest it has elsewhere (from before) with the space over it. */
 function nicheCells(rec: MineRecord, level: number): Vec3[] {
-  return [...chestSpots(rec, level), ...floorChests(rec, level).map((c) => new Vec3(c.x, c.y, c.z))].flatMap((c) => [c, c.offset(0, 1, 0)]);
+  const hub = stepAt(rec.start, rec.direction, hubStep(level), rec.turns);
+  const niches = furnitureNiches(hub, dirAt(rec.direction, hubStep(level), rec.turns)).flat();
+  const inNiche = new Set(niches.map((c) => c.toString()));
+  const others = floorChests(rec, level).map((c) => new Vec3(c.x, c.y, c.z)).filter((c) => !inNiche.has(c.toString()));
+  return [...niches, ...others.flatMap((c) => [c, c.offset(0, 1, 0)])];
 }
 
 /** Where a floor's furnace stands. Pure. */
@@ -267,22 +268,13 @@ export function floorFurnaceSpot(hub: Vec3, arrive: DirectionType): Vec3 {
   return roomCell(hub, arrive, FURNACE_CELL);
 }
 
-// Where a floor's table or furnace goes instead when its stairs turned
-// through its spot: the room's forward middle, free once the old stairs on
-// down from there were capped (game test: stairs turned right at the 1st
-// floor dug through the furnace there)
-export const MOVED_CELL: readonly [number, number] = [0, 2];
-
 /**
  * A floor's table or furnace spot, given the cells its stairs walk through
- * (`inStairs`): the usual one, or the moved one when the stairs turned
- * through it; null when both are stairs. Pure.
+ * (`inStairs`): its niche, or null when stairs of its pass through that
+ * (never moved into the room instead: that's where its ways down start). Pure.
  */
-export function furnitureSpot(usual: Vec3, hub: Vec3, arrive: DirectionType, inStairs: (p: Vec3) => boolean): Vec3 | null {
-  const free = (p: Vec3): boolean => !inStairs(p) && !inStairs(p.offset(0, 1, 0));
-  if (free(usual)) return usual;
-  const moved = roomCell(hub, arrive, MOVED_CELL);
-  return free(moved) ? moved : null;
+export function furnitureSpot(niche: Vec3, inStairs: (p: Vec3) => boolean): Vec3 | null {
+  return Array.from({ length: NICHE_HEIGHT }, (_, dy) => niche.offset(0, dy, 0)).some(inStairs) ? null : niche;
 }
 
 /** A sleeve's start cell for a hub (the stairs' end) the stairs arrive at going `arrive`. Pure. */
@@ -5353,18 +5345,24 @@ export async function mendFloor(hub: Vec3): Promise<void> {
   const keepClear = (p: Vec3): boolean => openSet.has(p.toString()) || stairs.has(p.toString());
   let mended = 0;
   // Its own table or furnace standing in any of its stairs through this room
-  // (moved there out of one way down, onto another): taken out, so the floors
-  // under it can be got to again; furnishFloor puts it where it's free
+  // (from before its niches: moved there out of one way down, onto another):
+  // taken out, so the floors under it can be got to, and put in its niche
+  // where that's free (furnishFloor)
   const { breakBlock: take } = await import("../core/primitives");
   const { pickupNearbyItems: pickUp } = await import("../actions/pickup");
-  for (const c of roomCellsAt(hub, arrive)) {
-    const name = bot.blockAt(c)?.name;
-    if ((name !== "furnace" && name !== "crafting_table") || !stairs.has(c.toString()) || isCommandCancelled()) continue;
+  const { forgetPlaces } = await import("../managers/persistenceManager");
+  let takenOut = 0;
+  for (const c of furnitureInRoom(hub, arrive, stairs)) {
+    const name = bot.blockAt(c)?.name ?? "";
+    if (isCommandCancelled()) return;
     if (c.distanceTo(bot.entity.position) > MEND_RANGE) continue;
     if (!(await take(c)).ok) continue;
+    takenOut++;
     await pickUp(bot, 4);
+    await forgetPlaces((q) => q.kind === name && q.x === c.x && q.y === c.y && q.z === c.z);
     console.log(`Mine: took the ${name.replace(/_/g, " ")} at ${c} out of my stairs in the ${floorName(level, path)}'s room.`);
   }
+  if (takenOut > 0 && !isCommandCancelled()) await furnishFloor(hub);
   // Blocks it left standing in the floor's tunnels (footholds a walk put
   // down): taken out first (owner: weird blocks in the shafts)
   const { isOwnScaffold } = await import("../core/scaffold");
@@ -5426,12 +5424,15 @@ export async function mendFloor(hub: Vec3): Promise<void> {
   if (mended > 0) console.log(`Mine: mended ${mended} hole${mended === 1 ? "" : "s"} in the ${floorName(level)}'s floor.`);
 }
 
-/** True when its own table or furnace stands in one of its stairs through a floor's room (where it's loaded). */
+/** Its table or furnace standing in one of its stairs through a floor's room (from before its niches), where it's loaded. */
+function furnitureInRoom(hub: Vec3, arrive: DirectionType, stairs: Set<string>): Vec3[] {
+  return roomCellsAt(hub, arrive).filter((c) => /^(furnace|crafting_table)$/.test(bot.blockAt(c)?.name ?? "") && stairs.has(c.toString()));
+}
+
+/** True when its own table or furnace stands in one of its stairs through a floor's room. */
 export function furnitureInStairs(floor: MineFloor): boolean {
   const rec = mineRecord();
-  if (!rec) return false;
-  const stairs = allStairs(rec);
-  return roomCellsAt(floor.hub, arriveAt(floor)).some((c) => /^(furnace|crafting_table)$/.test(bot.blockAt(c)?.name ?? "") && stairs.has(c.toString()));
+  return rec !== null && furnitureInRoom(floor.hub, arriveAt(floor), allStairs(rec)).length > 0;
 }
 
 /** A floor's room's own cells, 3 by 3 and its height, as its stairs come in. */
@@ -5662,8 +5663,8 @@ export function needsFurniture(floor: MineFloor): boolean {
   const furnace = !getPlaces("furnace").some(near) && (has(/^furnace$/, 1) || has(/^(cobblestone|cobbled_deepslate|blackstone)$/, 8));
   return table || furnace;
 }
-// A room's cells are this near its hub
-const IN_ROOM_CELLS = 2.5;
+// A room's cells and its niches are this near its hub
+const IN_ROOM_CELLS = 3.5;
 
 /**
  * The crafting table and furnace in a floor's room's corners (owner: a
@@ -5680,14 +5681,18 @@ export async function furnishFloor(hub: Vec3): Promise<boolean> {
   if (!rec || !floor) return true;
   const { level } = floor;
   const arrive = arriveAt(floor);
-  // Never in its stairs (turned through the room): moved to the room's forward middle
+  // In its niche, never in its stairs
   const stairs = allStairs(rec);
   const inStairs = (p: Vec3): boolean => stairs.has(p.toString());
   const furniture: Array<readonly ["crafting_table" | "furnace", Vec3]> = [["crafting_table", floorTableSpot(hub, arrive)], ["furnace", floorFurnaceSpot(hub, arrive)]];
-  for (const [item, usual] of furniture) {
+  const dim = currentDimension();
+  for (const [item, niche] of furniture) {
     if (isCommandCancelled()) return false;
-    const spot = furnitureSpot(usual, hub, arrive, inStairs);
+    const spot = furnitureSpot(niche, inStairs);
     if (!spot) continue;
+    // (one standing in the room still, from before its niches: none more)
+    const other = getPlaces(item).find((p) => (p.dimension ?? dim) === dim && !spot.equals(new Vec3(p.x, p.y, p.z)) && Math.abs(p.y - hub.y) <= 1 && Math.hypot(p.x - hub.x, p.z - hub.z) <= IN_ROOM_CELLS);
+    if (other && bot.blockAt(new Vec3(other.x, other.y, other.z))?.name === item) continue;
     const there = bot.blockAt(spot);
     if (!there) continue;
     if (there.name === item) {
@@ -5702,6 +5707,10 @@ export async function furnishFloor(hub: Vec3): Promise<boolean> {
       short = true;
       continue;
     }
+    if (!(await goToStep(hub)).ok || !(await digNiche(spot))) continue;
+    // (what it dug, and a sign that hung on the rock there)
+    const { pickupNearbyItems } = await import("../actions/pickup");
+    await pickupNearbyItems(bot, 4);
     const { placeBlockResult } = await import("../actions/blockPlacing");
     const placed = await plannedInMine(() => placeBlockResult(item, spot.x, spot.y, spot.z, "bottom"));
     if (!placed.ok) continue;
@@ -5731,8 +5740,9 @@ export async function putFloorChests(hub: Vec3): Promise<{ put: number; short: b
   let put = 0;
   if (!floor) return { put, short: false };
   const { level, path } = floor;
-  // (one there that isn't known as its own has that place)
-  const spots = withShortFlights(path.shortFlights, () => chestSpots(path, level)).filter((s) => bot.blockAt(s)?.name !== "chest");
+  // (one there that isn't known as its own has that place; and a niche from
+  // before has its chest on its floor already)
+  const spots = withShortFlights(path.shortFlights, () => chestSpots(path, level)).filter((s) => bot.blockAt(s)?.name !== "chest" && bot.blockAt(s.offset(0, -1, 0))?.name !== "chest");
   const missing = Math.min(spots.length, chestsMissing(path, level));
   for (const spot of spots) {
     if (put >= missing || isCommandCancelled()) break;
@@ -5746,9 +5756,26 @@ export async function putFloorChests(hub: Vec3): Promise<{ put: number; short: b
 }
 
 /**
- * A floor's chest in its niche: the niche dug 2 high out of natural rock
- * (never its own blocks), the chest put against the rock behind it, and
- * remembered as its own. True when it stands there.
+ * A table's or furnace's niche (`spot` its place) cut into a room's wall, 3
+ * high, from the top down, out of natural rock only: what stands in it
+ * already (the chest on it) stays, and its own blocks or anyone else's stop
+ * it. True when the place itself is open.
+ */
+async function digNiche(spot: Vec3): Promise<boolean> {
+  const { breakBlock } = await import("../core/primitives");
+  for (let dy = NICHE_HEIGHT - 1; dy >= 0; dy--) {
+    const c = spot.offset(0, dy, 0);
+    const b = bot.blockAt(c);
+    if (!b || b.boundingBox !== "block" || /^(chest|crafting_table|furnace)$/.test(b.name)) continue;
+    if (!isNatural(b.name) || !(await breakBlock(c)).ok) return false;
+  }
+  return bot.blockAt(spot)?.boundingBox === "empty";
+}
+
+/**
+ * A floor's chest in its niche, on its table or furnace: the niche dug out
+ * of natural rock (never its own blocks), the chest put against the rock
+ * beside it, and remembered as its own. True when it stands there.
  */
 async function placeFloorChest(spot: Vec3): Promise<boolean> {
   const { breakBlock } = await import("../core/primitives");
@@ -6311,33 +6338,28 @@ async function closeWay(rec: MineRecord, level: number): Promise<ActionResult<Po
 }
 
 /**
- * Its furnace out of the way of stairs that turn through its spot, and put
- * in the room's forward middle instead (furnitureSpot).
+ * Its table or furnace out of the way of stairs that go on through the
+ * room's cells it stands on (from before its niches), and put in its niche.
  */
 async function clearTheWay(rec: MineRecord, level: number): Promise<void> {
   const h = hubStep(level);
   const hub = stepAt(rec.start, rec.direction, h, rec.turns);
-  const arrive = dirAt(rec.direction, h, rec.turns);
   const flat = Array.from({ length: FLAT_STEPS }, (_, k) => stepAt(rec.start, rec.direction, h + 1 + k, rec.turns));
   const { breakBlock } = await import("../core/primitives");
   const { pickupNearbyItems } = await import("../actions/pickup");
-  const { saveCraftingTableLocation, saveFurnaceLocation } = await import("../managers/persistenceManager");
+  const { forgetPlaces } = await import("../managers/persistenceManager");
+  let takenOut = 0;
   for (const c of flat) {
     const name = bot.blockAt(c)?.name;
     if ((name !== "furnace" && name !== "crafting_table") || isCommandCancelled()) continue;
     if (!withinReach(c)) await goToStep(hub);
     if (!(await breakBlock(c)).ok) continue;
+    takenOut++;
     await pickupNearbyItems(bot, 4);
-    const to = roomCell(hub, arrive, MOVED_CELL);
-    // (never onto another way down from here: its forward stairs went on from
-    // that very cell, and the furnace put there shut the floors under it off)
-    const stairs = allStairs(mineRecord() ?? rec);
-    if (flat.some((f) => f.equals(to)) || stairs.has(to.toString()) || bot.blockAt(to)?.boundingBox !== "empty") continue;
-    const { placeBlockResult } = await import("../actions/blockPlacing");
-    if (!(await plannedInMine(() => placeBlockResult(name, to.x, to.y, to.z, "bottom"))).ok) continue;
-    await (name === "crafting_table" ? saveCraftingTableLocation(to, currentDimension()) : saveFurnaceLocation(to, currentDimension()));
-    console.log(`Mine: moved the ${floorName(level)}'s ${name.replace(/_/g, " ")} to ${to}, out of my stairs' way.`);
+    await forgetPlaces((q) => q.kind === name && q.x === c.x && q.y === c.y && q.z === c.z);
+    console.log(`Mine: took the ${floorName(level)}'s ${name.replace(/_/g, " ")} out of my stairs' way, for its niche.`);
   }
+  if (takenOut > 0 && !isCommandCancelled()) await furnishFloor(hub);
 }
 
 // Steps of its stairs it walks at a time between floors
