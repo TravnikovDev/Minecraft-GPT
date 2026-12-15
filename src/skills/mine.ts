@@ -1908,70 +1908,55 @@ export async function toFloorFurnace(): Promise<boolean> {
   return false;
 }
 
-// What it throws lands this far along, at most
+// It stands this far back from a sleeve's end to throw: what it throws lands
+// a few blocks short of the end
 const THROWN = 6;
-// How much of a pokehole must be open to throw into it (what it throws lands about this far)
-const POKE_THROWN = 3;
-// How far into the sleeve it stands to throw: near the room the pokeholes of
-// the sleeves beside it meet this one's, and its shortest ways back run there
-const THROW_IN = 8;
-
-/**
- * True when a pokehole (`length` long from `mouth`, going `across`) is still
- * a dead end where it can be walked: closed at its end and along its sides,
- * at feet and head height. Another of its floors' tunnels dug through it
- * since makes it a way through, and what it threw in there was walked over
- * and picked up again at once. Pure over the world (not loaded: not known
- * to be closed).
- */
-function deadEnd(mouth: Vec3, across: Vec3, length: number): boolean {
-  const side = across.x !== 0 ? new Vec3(0, 0, 1) : new Vec3(1, 0, 0);
-  const closed = (c: Vec3): boolean => [c, c.offset(0, 1, 0)].every((p) => {
-    const b = bot.blockAt(p);
-    return b !== null && b.boundingBox === "block";
-  });
-  for (let q = 1; q <= length; q++) {
-    const c = mouth.plus(across.scaled(q));
-    if (!closed(c.plus(side)) || !closed(c.minus(side))) return false;
-  }
-  return closed(mouth.plus(across.scaled(length + 1)));
-}
 
 /**
  * Where it throws things away, so it doesn't come by and pick them up again:
- * into one of the floor's pokeholes, else well into a sleeve it's done with,
- * or one it doesn't dig next. Null when there's none. Pure over the world.
+ * only at the far end of a sleeve of the floor that's dug out (sleeve and
+ * pokeholes done), so nothing of its own work takes it there again; never
+ * one it goes back to (`again`), one whose end is open, or one another
+ * floor's tunnels run into near its end (a way through then: it walked over
+ * what it threw and picked it up at once). The longest such sleeve. Null
+ * when there's none. Pure over the world.
  */
 export function throwSpot(rec: MineRecord, level: number): { stand: Vec3; toward: Vec3 } | null {
   const dug = sleevesKnown(rec, level);
   if (!dug) return null;
-  // Into a pokehole it has dug, a dead end nothing walks into: from the
-  // sleeve at its mouth, along it (the one nearest the room, off the sleeve
-  // it digs next, and open as far as it throws)
   const job = nextJob(rec);
   const room = roomAt(rec, level);
-  let poke: { stand: Vec3; toward: Vec3; far: number } | null = null;
-  eachPoke(rec, (l, arm, k, sd, cell, across) => {
-    if (l !== level || (job?.do === "sleeve" && job.level === level && job.arm === arm)) return;
-    const length = Math.min(POKE_LENGTH, pokeDug(rec, l, arm, k, sd) ?? 0);
-    if (length < POKE_THROWN) return;
-    for (let q = 1; q <= POKE_THROWN; q++) {
-      const c = cell.plus(across.scaled(q));
-      if (![c, c.offset(0, 1, 0)].every((p) => bot.blockAt(p)?.boundingBox === "empty" && !/water|lava/.test(bot.blockAt(p)!.name))) return;
-    }
-    if (!deadEnd(cell, across, length)) return;
-    const far = cell.distanceTo(room);
-    if (!poke || far < poke.far) poke = { stand: cell, toward: cell.plus(across.scaled(POKE_LENGTH)).offset(0.5, 1.6, 0.5), far };
-  });
-  if (poke) return { stand: (poke as { stand: Vec3 }).stand, toward: (poke as { toward: Vec3 }).toward };
   const arrive = dirAt(rec.direction, hubStep(level), rec.turns);
   const arms = armsAt(rec, level);
-  const long = ARMS.filter((a) => dug[a] >= THROWN && !(job?.do === "sleeve" && job.level === level && job.arm === a));
-  const arm = long.find((a) => sleeveFinished(arms[a]) && pokesTodo(arms[a]).length === 0) ?? long[0];
+  const solid = (c: Vec3): boolean => [c, c.offset(0, 1, 0)].every((p) => bot.blockAt(p)?.boundingBox === "block");
+  // (the tunnels of its other floors at this height, as far as they're dug)
+  let others: Set<string> | null = null;
+  const othersNear = (): Set<string> => {
+    if (others) return others;
+    const all = mineRecord() ?? rec;
+    others = new Set(
+      mineFloors(all)
+        .filter((f) => f.hub.y === room.y && !f.hub.equals(room))
+        .flatMap((f) => withShortFlights(f.path.shortFlights, () => floorCells(f.hub, dirAt(f.path.direction, hubStep(f.level), f.path.turns), f.level, true, sleevesKnown(f.path, f.level) ?? NO_SLEEVES)))
+        .map((c) => c.toString())
+    );
+    return others;
+  };
+  const fit = ARMS.filter((arm) => {
+    const a = arms[arm];
+    if (job?.do === "sleeve" && job.level === level && job.arm === arm) return false;
+    if (!sleeveFinished(a) || pokesTodo(a).length > 0 || a.again || dug[arm] <= THROWN) return false;
+    const way = STEP[armDirection(arm, arrive)];
+    const end = sleeveBase(room, arrive, arm).plus(way.scaled(dug[arm]));
+    if (!solid(end.plus(way))) return false;
+    const stretch = Array.from({ length: THROWN + 1 }, (_, k) => end.minus(way.scaled(k)));
+    return !stretch.some((c) => othersNear().has(c.toString()));
+  }).sort((x, y) => dug[y] - dug[x]);
+  const arm = fit[0];
   if (!arm) return null;
   const way = STEP[armDirection(arm, arrive)];
-  const stand = sleeveBase(roomAt(rec, level), arrive, arm).plus(way.scaled(Math.max(0, Math.min(THROW_IN, dug[arm] - THROWN))));
-  return { stand, toward: stand.plus(way.scaled(THROWN)).offset(0.5, 1.6, 0.5) };
+  const end = sleeveBase(room, arrive, arm).plus(way.scaled(dug[arm]));
+  return { stand: end.minus(way.scaled(THROWN)), toward: end.offset(0.5, 1.6, 0.5) };
 }
 
 /** A cell as the outside check sees it (null: not loaded). */
@@ -5884,22 +5869,20 @@ export function diamondDepthJob(rec: MineRecord, capWaits = false): MineJob | nu
 // Iron lies thickest from y 10 to 19: the game's middle layer of it peaks at
 // y 16, and next to its mine there's about ten times as much there as at
 // its bottom floors. Short of iron, the sleeves of a floor in that band come
-// first, and once those are dug out, those of a floor from y 0 to 9
-export const IRON_BANDS: ReadonlyArray<readonly [number, number]> = [
-  [10, 19],
-  [0, 9],
-];
+// first, and once those are dug out, those of the floor under it, then the
+// one under that, and so on down (never a floor over it)
+export const IRON_TOP = 19;
 
-/** The next sleeve of a floor of these stairs in iron's best band with one left, the best band first; null with none. Pure. */
+/** The next sleeve of the highest floor of these stairs at or under IRON_TOP with one left; null with none. Pure. */
 export function ironJob(rec: MineRecord): MineJob | null {
   return withShortFlights(rec.shortFlights, () => {
-    for (const [lo, hi] of IRON_BANDS)
-      for (let level = 0; level <= rec.level; level++) {
-        const y = floorY(rec, level);
-        if (y < lo || y > hi || (level === rec.level && rec.stairs <= hubStep(level))) continue;
-        const arm = nextArm(armsAt(rec, level));
-        if (arm) return { do: "sleeve" as const, level, arm };
-      }
+    const levels = Array.from({ length: rec.level + 1 }, (_, l) => l)
+      .filter((l) => !(l === rec.level && rec.stairs <= hubStep(l)) && floorY(rec, l) <= IRON_TOP)
+      .sort((a, b) => floorY(rec, b) - floorY(rec, a));
+    for (const level of levels) {
+      const arm = nextArm(armsAt(rec, level));
+      if (arm) return { do: "sleeve" as const, level, arm };
+    }
     return null;
   });
 }

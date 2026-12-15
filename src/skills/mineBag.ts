@@ -65,7 +65,8 @@ async function throwFrom(floor: MineFloor, what: Array<{ name: string; count: nu
     if (from !== level && !isCommandCancelled()) await goToRoom(level, undefined, path);
     return thrown;
   }
-  return throwAway(what);
+  // (only into a sleeve that's dug out: with none, nothing is thrown away down here)
+  return [];
 }
 
 // Raw ore goes in the floor's furnace before anything goes in its chests,
