@@ -389,6 +389,10 @@ export async function pearlNight(over: () => boolean): Promise<number> {
   // Its walks on the post: on its base only, never over its wall
   setStepRule("pearl", (b) => onBase(plan, b.position));
   let killed = 0;
+  // One it angered is waited for even at dawn: left at once, it came after it
+  // down to the pillar's foot, where it could hit back
+  let angeredUntil = 0;
+  const done = (): boolean => over() && Date.now() >= angeredUntil;
   const under = (): Promise<ActionResult> => goTo(new pf.goals.GoalBlock(plan.stand.x, plan.stand.y, plan.stand.z));
   // The middle of each of its base's sides, just inside the wall, and the ways it looks out from there
   const mid = (cells: Vec3[]): Vec3 => cells.sort((a, b) => a.distanceTo(plan.stand) - b.distanceTo(plan.stand))[0]!;
@@ -405,7 +409,7 @@ export async function pearlNight(over: () => boolean): Promise<number> {
   let nextSide = 0;
   // Waits under its roof for an angry one to come (it lands on the base within seconds), fighting it when it's in reach
   const waitForOne = async (ms: number): Promise<void> => {
-    for (const until = Date.now() + ms; Date.now() < until && !over() && !isCommandCancelled() && bot.health > LEAVE_HEALTH; ) {
+    for (const until = Date.now() + ms; Date.now() < until && !done() && !isCommandCancelled() && bot.health > LEAVE_HEALTH; ) {
       const near = endermen().find((e) => e.position.distanceTo(bot.entity.position) <= 3.5);
       if (!near) {
         await sleep(500);
@@ -419,7 +423,7 @@ export async function pearlNight(over: () => boolean): Promise<number> {
     }
   };
   try {
-    while (!over() && !isCommandCancelled() && bot.health > LEAVE_HEALTH) {
+    while (!done() && !isCommandCancelled() && bot.health > LEAVE_HEALTH) {
       // An angry one close by: fought from under the roof
       const near = endermen().find((e) => e.position.distanceTo(bot.entity.position) <= 3.5);
       if (near) {
@@ -460,6 +464,7 @@ export async function pearlNight(over: () => boolean): Promise<number> {
         }
         provoked.set(far.id, Date.now());
         const angry = isAngry();
+        if (angry) angeredUntil = Date.now() + COME_MS;
         console.log(`Pearl hunt: looked an enderman in the eyes ${Math.round(far.position.distanceTo(bot.entity.position))} blocks off (${angry ? "it's angry" : "not angry yet"}); waiting for it under my roof.`);
         await under();
         await waitForOne(COME_MS);
