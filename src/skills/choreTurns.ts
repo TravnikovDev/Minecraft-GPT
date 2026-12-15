@@ -327,8 +327,11 @@ export const CHORES: Chore[] = [
   {
     id: "paper",
     title: "sugar cane for my library's books",
-    batch: 3,
+    // (a few canes picked up on the way are no turn's work: they set it back to low for days, nothing planted)
+    batch: 16,
     left: paperLeft,
+    // (its canes want planting soon: they take days to grow)
+    least: "normal",
     run: async () => {
       const { myCanes, tendCanes } = await import("./canes");
       const tended = await tendCanes();
