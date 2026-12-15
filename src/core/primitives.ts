@@ -903,6 +903,8 @@ const FACES = [new Vec3(0, -1, 0), new Vec3(0, 0, -1), new Vec3(0, 0, 1), new Ve
 const TORCH = /torch$/;
 
 // Clicked on, these open or turn and nothing is placed
+// The server knows it sneaks a tick after it starts to
+const SNEAK_SETTLE_MS = 100;
 const CLICKED = /_door$|_trapdoor$|_fence_gate$|chest$|barrel$|shulker_box$|furnace$|smoker$|_table$|_bed$|anvil$|grindstone$|stonecutter$|loom$|brewing_stand$|hopper$|dispenser$|dropper$|lectern$|note_block$|jukebox$/;
 
 /**
@@ -1031,8 +1033,18 @@ async function placeOnce(itemName: string, pos: Pos, options: PlaceOptions): Pro
     const precise = bot as unknown as { _placeBlockWithOptions: (ref: Block, face: Vec3, o: object) => Promise<void> };
     return precise._placeBlockWithOptions(support.reference, support.face, { swingArm: "right", half: options.half, forceLook: options.look ? "ignore" : true });
   };
+  // Against a door, a chest, a table...: sneaking, or the click opens it and
+  // nothing is placed (over its base's doorways the server refused each block,
+  // and four refusals made it take its own base for a protected area)
+  const sneak = CLICKED.test(support.reference.name) && !bot.getControlState("sneak");
+  if (sneak) {
+    bot.setControlState("sneak", true);
+    await sleep(SNEAK_SETTLE_MS);
+  }
   const placed = await guarded(`placing ${itemName}`, () => placingOnPurpose(place), {
     timeoutMs: PLACE_TIMEOUT_MS,
+  }).finally(() => {
+    if (sneak) bot.setControlState("sneak", false);
   });
   // mineflayer throws when the server's answer doesn't show the block; check the world either way
   // Torches, rails and flowers have no collision box, so "a different block,
