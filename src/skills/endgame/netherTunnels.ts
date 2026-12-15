@@ -589,35 +589,54 @@ const WAY_NODES = 60_000;
 const WAY_TORCH_EVERY = 6;
 const keyOf = (p: P3): string => `${p.x},${p.y},${p.z}`;
 const FORTRESS_FLOOR = /nether_brick|spawner/;
+// The rock it digs out of its way along the fortress's floor, and what each block costs there
+const ON_THE_FLOOR = /^(netherrack|soul_sand|soul_soil|basalt|smooth_basalt|blackstone|nether_quartz_ore|nether_gold_ore)$/;
+const DUG_COST = 3;
 
 /**
  * The way on the fortress's floor from `from` to within WAY_TO_SPAWNER of
  * `to`: each step on its bricks, with room to stand, a block up or down at
  * most; null with none. Pure over `w`.
  */
-export function planSpawnerWay(from: P3, to: P3, w: Looks = { name: nameAt, open: isOpenCell, solid }, avoid: P3[] = []): P3[] | null {
+export function planSpawnerWay(from: P3, to: P3, w: Looks & { liquid?: (p: P3) => boolean } = { name: nameAt, open: isOpenCell, solid }, avoid: P3[] = []): P3[] | null {
+  const liquid = w.liquid ?? ((p: P3): boolean => /^(lava|water)$/.test(w.name(p)));
+  // Rock lying on the fortress's floor (a fortress under the rock has its
+  // bridge filled with it here and there) is dug out of the way: never gravel
+  // (it falls), never one with lava or water beside it, never its bricks
+  const dig = (p: P3): boolean => ON_THE_FLOOR.test(w.name(p)) && ![p, up(p), ...AROUND.map((d) => add(p, d))].some(liquid);
+  const room = (p: P3): number => (w.open(p) ? 0 : dig(p) ? 1 : Infinity);
   // (the cells of its hall at the foot of its shaft are never part of it)
-  const stand = (p: P3): boolean => w.open(p) && w.open(up(p)) && FORTRESS_FLOOR.test(w.name(up(p, -1))) && !avoid.some((a) => sameXZ(a, p));
+  const standCost = (p: P3): number => (FORTRESS_FLOOR.test(w.name(up(p, -1))) && !avoid.some((a) => sameXZ(a, p)) ? room(p) + room(up(p)) : Infinity);
   const prev = new Map<string, string | null>([[keyOf(from), null]]);
-  const queue: P3[] = [from];
+  const best = new Map<string, number>([[keyOf(from), 0]]);
+  // (cheapest first: a step through open air costs 1, each block dug DUG_COST more)
+  const buckets: P3[][] = [[from]];
   let goal: P3 | null = null;
   // (a fortress spreads over a hundred blocks and more: the search box reaches back to where it starts)
   const round = Math.max(WAY_ROUND, Math.abs(from.x - to.x) + Math.abs(from.z - to.z) + 16);
-  for (let head = 0; head < queue.length && prev.size < WAY_NODES; ) {
-    const p = queue[head++]!;
-    if (Math.abs(p.x - to.x) + Math.abs(p.z - to.z) <= WAY_TO_SPAWNER && Math.abs(p.y - to.y) <= 2) {
-      goal = p;
-      break;
-    }
-    for (const d of AROUND) {
-      for (const dy of [0, 1, -1]) {
-        const n = { x: p.x + d.x, y: p.y + dy, z: p.z + d.z };
-        if (prev.has(keyOf(n)) || Math.abs(n.x - to.x) > round || Math.abs(n.z - to.z) > round || !stand(n)) continue;
-        // (a step up needs room over where it stands, a step down over where it goes)
-        if ((dy === 1 && !w.open(up(p, 2))) || (dy === -1 && !w.open(up(n, 2)))) continue;
-        prev.set(keyOf(n), keyOf(p));
-        queue.push(n);
+  for (let c = 0; c < buckets.length && !goal && prev.size < WAY_NODES; c++) {
+    for (const p of buckets[c] ?? []) {
+      if ((best.get(keyOf(p)) ?? Infinity) < c) continue;
+      if (Math.abs(p.x - to.x) + Math.abs(p.z - to.z) <= WAY_TO_SPAWNER && Math.abs(p.y - to.y) <= 2) {
+        goal = p;
         break;
+      }
+      for (const d of AROUND) {
+        for (const dy of [0, 1, -1]) {
+          const n = { x: p.x + d.x, y: p.y + dy, z: p.z + d.z };
+          if (Math.abs(n.x - to.x) > round || Math.abs(n.z - to.z) > round) continue;
+          let cost = standCost(n);
+          // (a step up needs room over where it stands, a step down over where it goes)
+          if (dy === 1) cost += room(up(p, 2));
+          if (dy === -1) cost += room(up(n, 2));
+          if (cost === Infinity) continue;
+          const total = c + 1 + cost * DUG_COST;
+          if ((best.get(keyOf(n)) ?? Infinity) <= total) break;
+          best.set(keyOf(n), total);
+          prev.set(keyOf(n), keyOf(p));
+          (buckets[total] ??= []).push(n);
+          break;
+        }
       }
     }
   }
@@ -892,6 +911,16 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
     const shaft = endgame().netherWay?.shaft;
     const inHall = (c: P3): boolean => (hall?.room ?? []).some((r) => sameXZ(r, c) && c.y >= r.y - 1 && c.y <= r.y + 2);
     const clear = (c: P3): boolean => inHall(c) || (foot !== undefined && nearFoot(c, foot)) || (shaft !== undefined && Math.abs(c.x - shaft.x) <= 1 && Math.abs(c.z - shaft.z) <= 1 && c.y >= shaft.bottom - 1);
+    // Rock lying on the fortress's floor in the step (and over it where the
+    // way steps up or down) dug out first
+    const prevStep = path[k - 1];
+    const rock = [p, up(p), ...(prevStep && p.y > prevStep.y ? [up(prevStep, 2)] : []), ...(prevStep && p.y < prevStep.y ? [up(p, 2)] : [])].filter((c) => !empty(c));
+    for (const c of rock) {
+      if (isCommandCancelled()) return false;
+      if ([c, up(c), up(c, -1), ...AROUND.map((d) => add(c, d))].some(isLiquid)) return (report(`Lava or water by the rock in my way to the blaze spawner (step ${k} of ${path.length}); I'll look at it again.`), false);
+      const { breakBlockAtResult } = await import("../../actions/blockBreaking");
+      if (!(await breakBlockAtResult(c.x, c.y, c.z)).ok && !empty(c)) return (report(`I couldn't dig the rock out of my way to the blaze spawner (step ${k} of ${path.length}).`), false);
+    }
     for (const c of coverOf(path, k, undefined, spawner)) {
       if (!empty(c) || isCommandCancelled() || clear(c)) continue;
       const b = block();
