@@ -28,6 +28,7 @@ import { carriedSurplus, isSapling, isStone } from "../core/stockLimits";
 import { storedOwnWhere } from "./storage";
 import { canFillIn, goByWay, handedOver, wayFromHere } from "./dropWay";
 import { ownerEntity } from "../managers/ownerDialog";
+import { penned } from "../skills/penned";
 
 const PICKUP_WAIT_MS = 1500; // after arriving: the half-second pickup delay, plus slack
 const SETTLE_MS = 600; // fresh drops fly before they land
@@ -139,6 +140,12 @@ function byLava(e: Entity): boolean {
   return false;
 }
 
+/**
+ * True for a drop inside one of its pens (eggs, wool): its walks never go
+ * in, so a walk for it searched for long and stalled, again and again.
+ */
+const inMyPen = (e: Entity): boolean => penned(e);
+
 // This close it's picked up from beside it, whatever is over it
 const BESIDE = 2;
 
@@ -231,7 +238,7 @@ function looseItems(radius: number, skip: Map<number, number>, onlyVisible: bool
   const world = bot.world as unknown as SightWorld;
   return Object.values(bot.entities)
     .filter((e) => isDroppedItem(e) && !tossedByMe.has(e) && !leave(e) && !tooFarDown(e) && (skip.get(e.id) ?? 0) < MAX_TRIES_PER_ITEM)
-    .filter((e) => (unreachableUntil.get(e) ?? 0) < Date.now() && hasRoomFor(e) && !onLeaves(e) && !tooMany(e) && !byLava(e) && !underCover(e))
+    .filter((e) => (unreachableUntil.get(e) ?? 0) < Date.now() && hasRoomFor(e) && !onLeaves(e) && !tooMany(e) && !byLava(e) && !underCover(e) && !inMyPen(e))
     .map((e) => ({ e, d: e.position.distanceTo(bot.entity.position) }))
     .filter(({ e, d }) => d <= radius && (!onlyVisible || d <= 3 || canSeePoint(world, eyes, e.position.offset(0, 0.25, 0), radius)))
     .sort((a, b) => a.d - b.d)
