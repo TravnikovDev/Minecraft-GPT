@@ -63,10 +63,10 @@ export function boatItem(): Item | null {
  * Makes sure the bot carries a boat: crafts one from what it has, gathering a
  * few logs first if that's all that's missing. Returns false if it couldn't.
  */
-export async function ensureBoat(): Promise<boolean> {
+export async function ensureBoat(chop = true): Promise<boolean> {
   if (boatItem()) return true;
   if (gettingBoat.getStore()) return false;
-  return gettingBoat.run(true, getBoat);
+  return gettingBoat.run(true, () => getBoat(chop));
 }
 
 // On its way to what a boat takes (a crafting table, trees). A walk there
@@ -74,13 +74,14 @@ export async function ensureBoat(): Promise<boolean> {
 // without end: nothing else got a turn. It goes round the water
 const gettingBoat = new AsyncLocalStorage<true>();
 
-async function getBoat(): Promise<boolean> {
+/** `chop`: trees cut for one when what it carries makes none. */
+async function getBoat(chop: boolean): Promise<boolean> {
   const { craftNow, resolveCraftable } = await import("./craftPlanner");
   const pick = (): string => resolveCraftable("boat", 1) ?? "oak_boat";
   let result = await craftNow(pick(), 1);
   if (result.ok) return true;
   const onlyLogs = result.missing.length === 1 && result.missing[0]!.name === "logs";
-  if (!onlyLogs || isCommandCancelled()) return false;
+  if (!onlyLogs || !chop || isCommandCancelled()) return false;
   const { gatherWood } = await import("./gatherWood");
   await gatherWood(Math.max(3, result.missing[0]!.count), 32);
   if (isCommandCancelled()) return false;

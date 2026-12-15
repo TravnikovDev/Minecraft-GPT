@@ -43,7 +43,7 @@ import { note } from "../../planner/diary";
 import { acquire } from "../acquire";
 import { TIER, toolTier } from "../capabilities";
 import { backTo, floorHolding, floorName, goToRoom, mineFloors, mineRecord, onErrand, ownCells, patchMine, sealTunnelCaves, tripToFloor, tunnelCells, type MineFloor } from "../mine";
-import { CLIMB, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, MEALS, myChestsHere, takeGearBack, wearIron } from "../tripGear";
+import { boatAlong, CLIMB, doorAlong, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, MEALS, myChestsHere, takeGearBack, wearIron } from "../tripGear";
 import { liveWorld } from "../world";
 import { aimAt, inReach, looksAt, nicheCells, nicheFor, peekSafe, peeksInto, wayToLava, type Blocks, type Hole, type LavaWay, type Niche, type Peek } from "./lavaWay";
 import { clearOfLava, forgetPool, poolToGoTo, sourceState, standByLava, type Pool } from "./lavaPools";
@@ -156,6 +156,11 @@ async function pack(buckets: number): Promise<ActionResult> {
     bot.inventory.items().filter((i) => c.toolKind(i.name) === kind && c.toolTier(i.name) < TIER.diamond).sort((p, q) => c.toolTier(q.name) - c.toolTier(p.name)).slice(0, n).map((i) => i.name);
   const keep = new Map<string, number>([["bucket", buckets], ["shield", 1], ["torch", TORCHES]]);
   for (const tool of [...best("pickaxe", 2), ...best("sword", 1)]) keep.set(tool, (keep.get(tool) ?? 0) + 1);
+  // A boat and a door for the way (the pool may lie over water), as on its other trips
+  const boat = await boatAlong();
+  const door = await doorAlong();
+  if (boat) keep.set(boat, 1);
+  if (door) keep.set(door, 1);
   if (best("pickaxe", 1).length === 0) return fail("no_tool", "I have no pickaxe but my diamond one, and that stays at home");
   keepSome(keep, MEALS, MEALS_ALONG);
   keepSome(keep, CLIMB, BLOCKS);

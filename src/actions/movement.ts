@@ -154,10 +154,12 @@ export async function travelToResult(
   let last: ActionResult = fail("unreachable", "no way found");
 
   // A long trip: take a boat along for any water on the way (much faster
-  // than swimming, and no drowning)
+  // than swimming, and no drowning), made from the wood it carries: never a
+  // tree cut for it at the start of a trip (packed for one with no axe, it
+  // set out to cut 24 logs by hand); its trips pack one at home
   if (total >= BOAT_TRIP_BLOCKS && !hasBoat()) {
     console.log("Long trip: making a boat first.");
-    if (!(await ensureBoat())) console.log("Long trip: no boat (no wood); going without.");
+    if (!(await ensureBoat(false))) console.log("Long trip: no boat (no wood on me); going without.");
     if (isCommandCancelled()) return fail("aborted", "stopped");
   }
   // And a door, for air if it goes under (from the wood on it: no walk for one)

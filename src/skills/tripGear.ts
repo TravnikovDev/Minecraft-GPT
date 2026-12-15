@@ -129,11 +129,20 @@ export async function doorAlong(fetch = true): Promise<string | undefined> {
   return doorOnIt();
 }
 
-/** A boat to take along: the one it carries, or one out of its chests. Which, if it has any. */
+// Logs a boat takes (5 planks)
+const BOAT_LOGS = 2;
+
+/** A boat to take along: the one it carries, one out of its chests, or one made of logs out of them (no tree is cut for it). Which, if it has any. */
 export async function boatAlong(): Promise<string | undefined> {
   const boat = (): string | undefined => bot.inventory.items().find((i) => /_boat$/.test(i.name) && !i.name.includes("chest"))?.name;
   const stored = boat() ? undefined : Object.keys(bot.registry.itemsByName).find((n) => /_boat$/.test(n) && !n.includes("chest") && storedNear(n) > 0);
   if (stored) await fromMyChests(stored, 1);
+  if (!boat()) {
+    const wood = WOODS.find((w) => count(`${w}_log`) >= BOAT_LOGS || storedNear(`${w}_log`) >= BOAT_LOGS);
+    if (wood && count(`${wood}_log`) < BOAT_LOGS) await fromMyChests(`${wood}_log`, BOAT_LOGS - count(`${wood}_log`));
+    const { ensureBoat } = await import("../actions/boat");
+    if (wood) await ensureBoat(false);
+  }
   return boat();
 }
 
