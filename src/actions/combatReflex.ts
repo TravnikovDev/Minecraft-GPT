@@ -59,10 +59,10 @@ const RETREAT_NOTICE_MS = 60_000;
 // Archers shoot from further than it hits back: one hitting it from up to
 // here is fought (when it can) or run from. Game test: a skeleton 6-7 blocks
 // off shot it for a minute while it stood still eating, and killed it
-export const ARCHERS = new Set(["skeleton", "stray", "pillager", "witch", "piglin"]);
+export const ARCHERS = new Set(["skeleton", "stray", "pillager", "witch", "piglin", "blaze"]);
 const ARCHER_RANGE = 16;
-// Their arrows are stopped by a shield (not a witch's potions)
-export const SHOOTERS = new Set(["skeleton", "stray", "pillager"]);
+// Their arrows are stopped by a shield (not a witch's potions), and so are a blaze's fireballs
+export const SHOOTERS = new Set(["skeleton", "stray", "pillager", "blaze"]);
 // An archer this close is charged even when hurt: running from it down a
 // tunnel only gets it shot in the back (game test: at 8 health it backed off
 // from a skeleton 4 blocks away, barely moved, took four arrows and died)
@@ -105,7 +105,7 @@ function ownerThreat(): Entity | null {
   if (bot.health <= RETREAT_HEALTH) return null;
   const now = Date.now();
   const owner = ownerEntity();
-  const usable = (e: Entity): boolean => isAlive(e) && !FLYING.has(e.name ?? "") && !isCaptain(e) && canFight(e) && (ignored.get(e.id) ?? 0) < now;
+  const usable = (e: Entity): boolean => isAlive(e) && !flies(e) && !isCaptain(e) && canFight(e) && (ignored.get(e.id) ?? 0) < now;
   const attacker = ownerAttackers(DEFEND_RANGE).find(usable);
   if (attacker || !owner) return attacker ?? null;
   return getPriorityTargets(DEFEND_RANGE).find((e) => e.position.distanceTo(owner.position) <= BY_OWNER && usable(e) && !outOfItsWay(e)) ?? null;
@@ -133,7 +133,7 @@ function chargeArcher(e: Entity | null): boolean {
 /** The nearest mob right on it (any kind it may fight), or null: cornered. */
 function rightOnMe(): Entity | null {
   return getPriorityTargets(CORNERED_RANGE + 0.5)
-    .filter((e) => isAlive(e) && !FLYING.has(e.name ?? "") && canFight(e))
+    .filter((e) => isAlive(e) && !flies(e) && canFight(e))
     .sort((a, b) => distanceTo(a) - distanceTo(b))[0] ?? null;
 }
 
@@ -146,7 +146,7 @@ function hittingFromNearer(fought: Entity): Entity | null {
     // (one that hit it, or any right by it while what it fights is out of
     // reach: a spider bit it to death in 15 seconds, its hits never put down
     // to it, while it stood after a skeleton 15 blocks off)
-    .filter((e) => e.id !== fought.id && ((hitBy.get(e.id) ?? 0) > now || distanceTo(fought) > MELEE_RANGE + 1) && isAlive(e) && !FLYING.has(e.name ?? "") && canFight(e))
+    .filter((e) => e.id !== fought.id && ((hitBy.get(e.id) ?? 0) > now || distanceTo(fought) > MELEE_RANGE + 1) && isAlive(e) && !flies(e) && canFight(e))
     .filter((e) => distanceTo(e) + NEARER_HITTER <= distanceTo(fought))
     .sort((a, b) => distanceTo(a) - distanceTo(b))[0] ?? null;
 }
@@ -193,6 +193,10 @@ const isAlive = (e: Entity): boolean => Boolean(bot.entities[e.id]) && (e.health
 // out in the open (a phantom kept it from its shelter all night, first game
 // test). A player swings when one swoops in and goes on; so does the bot.
 export const FLYING = new Set(["phantom", "vex", "ghast", "blaze", "bee"]);
+// But for blazes in the Nether: in a fortress's corridors they hover within
+// reach and shoot; taken for flyers it was only swatted at, its shield never
+// up, while two of them burned it from 17 health to 3
+const flies = (e: Entity): boolean => FLYING.has(e.name ?? "") && !(e.name === "blaze" && /nether/.test(String(bot.game?.dimension ?? "")));
 const SWAT_RANGE = 3.2;
 const SWAT_COOLDOWN_MS = 650;
 let lastSwatAt = 0;
@@ -230,14 +234,14 @@ function canGetAt(e: Entity): boolean {
 /** The mob to fight within range, or null (never a flying one: those get swatted). */
 function pickTarget(range: number): Entity | null {
   const now = Date.now();
-  return getPriorityTargets(range).find((e) => isAlive(e) && !FLYING.has(e.name ?? "") && canFight(e) && !outOfItsWay(e) && (ignored.get(e.id) ?? 0) < now) ?? null;
+  return getPriorityTargets(range).find((e) => isAlive(e) && !flies(e) && canFight(e) && !outOfItsWay(e) && (ignored.get(e.id) ?? 0) < now) ?? null;
 }
 
 /** A swing at a flying mob within reach, without chasing it or stopping the task's walk. */
 function swatFlyer(): void {
   if (Date.now() - lastSwatAt < SWAT_COOLDOWN_MS || bot.isSleeping) return;
   // (what may be attacked: never a calm bee, its whole hive would come)
-  const flyer = getPriorityTargets(SWAT_RANGE).find((e) => FLYING.has(e.name ?? "") && isAlive(e));
+  const flyer = getPriorityTargets(SWAT_RANGE).find((e) => flies(e) && isAlive(e));
   if (!flyer) return;
   lastSwatAt = Date.now();
   // The swing counts whichever way it faces, and it's gone in a moment
@@ -384,7 +388,7 @@ function threatsWithin(range: number): Entity[] {
   // Running from a flyer is no use: it follows; going on (inside) is
   // Shut in, there's nowhere better to be: no running out into the night
   return getPriorityTargets(range)
-    .filter((e) => isAlive(e) && !FLYING.has(e.name ?? "") && canGetAt(e))
+    .filter((e) => isAlive(e) && !flies(e) && canGetAt(e))
     .sort((a, b) => distanceTo(a) - distanceTo(b));
 }
 
@@ -509,7 +513,7 @@ function tick(): void {
     }
   }
 
-  if (target && FLYING.has(target.name ?? "")) {
+  if (target && flies(target)) {
     finish(`not chasing the ${target.name}`);
     return;
   }
