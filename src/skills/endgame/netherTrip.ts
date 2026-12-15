@@ -610,6 +610,12 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   if (forBase) keep.set("crafting_table", Math.min(1, count("crafting_table")));
   for (const door of bot.inventory.items().filter((i) => /_door$/.test(i.name) && !/iron/.test(i.name))) keep.set(door.name, (keep.get(door.name) ?? 0) + door.count);
   for (const [piece] of dressFor) keep.set(piece, 1);
+  // Home again first: what it fetched may have taken it down its mine, and
+  // its gear is left in its chests at home (down there it had none, and
+  // set out for its portal from the bottom of its mine)
+  const { comeHome: backHome } = await import("../choreTurns");
+  const again0 = await backHome();
+  if (!again0.ok) return again0;
   // What it doesn't take is put away first: with a full bag the armour it
   // wears now can't come off for the iron
   const first = await leaveTheRest(keep);

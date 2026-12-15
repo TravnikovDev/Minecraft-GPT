@@ -184,6 +184,9 @@ export async function throughPortal(cell: P3, to: Dimension): Promise<ActionResu
     return fail("held_back", `a pillager patrol is by my portal at ${cell.x}, ${cell.y}, ${cell.z}`);
   };
   if (patrolBy(cell)) return patrol();
+  // Up its mine's stairs first, from down there: no walk finds its way from
+  // its bottom floors to its portal through the rock
+  if (dimensionNow() === "overworld") await (await import("../mine")).upFromTheMine();
   await relight(cell);
   const { throughPortals } = await import("../../core/movements");
   const walked = await throughPortals(() => goTo(new pf.goals.GoalBlock(cell.x, cell.y, cell.z)));
