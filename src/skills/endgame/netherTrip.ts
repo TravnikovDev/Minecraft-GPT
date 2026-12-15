@@ -107,8 +107,10 @@ export function byLava(p: { x: number; y: number; z: number }, lava: (x: number,
   }
   return false;
 }
-// What it builds its floors in the Nether of
-const BUILT_FLOOR = /^(cobblestone|cobbled_deepslate|polished_blackstone|stone_bricks)$/;
+// What it builds its floors in the Nether of, and the fortress's own bricks,
+// as strong and never dug: lava in a pocket under a fortress bridge's deck
+// kept its walks off a step of its covered way to the blaze spawner
+const BUILT_FLOOR = /^(cobblestone|cobbled_deepslate|polished_blackstone|stone_bricks|nether_bricks)$/;
 const isBuiltFloor = (x: number, y: number, z: number): boolean => BUILT_FLOOR.test(bot.blockAt(new Vec3(x, y, z))?.name ?? "");
 
 /** True where its walks wouldn't step for lava under, though with a floor of its own strong blocks right under they would. */
