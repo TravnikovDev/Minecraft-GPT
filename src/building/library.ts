@@ -20,14 +20,25 @@ function owned(name: string): number {
   return carried + (getMemory().chests ?? []).reduce((n, c) => n + ((c.contents as Record<string, number> | null)?.[name] ?? 0), 0);
 }
 
+// And the leather they take, a piece a book (from its pen of cows, or 4
+// rabbit hides a piece: `LEATHER_ANIMALS`, skills/pens)
+export const LEATHER_FOR_LIBRARY = 1 + 15 * 3;
+export const LEATHER_ANIMALS = ["cow", "rabbit"];
+
+/** Its leather for the library, what's made of it counted (leather, rabbit hide, books, bookshelves). */
+export const leatherForLibrary = (): number => owned("leather") + Math.floor(owned("rabbit_hide") / 4) + owned("book") + 3 * owned("bookshelf");
+
 /** Its paper for the library, what's made of it counted (sugar cane, paper, books, bookshelves). */
 export const paperForLibrary = (): number => owned("sugar_cane") + owned("paper") + 3 * owned("book") + 9 * owned("bookshelf");
 
 /** True once its library is due: its portal stands (or a table from before stands in the open), and none stands yet. */
-const libraryDue = (): boolean => myLibrary() === null && (Boolean(endgame().overworldPortal) || getPlaces("enchanting").some((t) => t.dimension === "overworld"));
+export const libraryDue = (): boolean => myLibrary() === null && (Boolean(endgame().overworldPortal) || getPlaces("enchanting").some((t) => t.dimension === "overworld"));
 
 /** The sugar cane it still wants for its library's books before it's begun (0 when it has it, or no library is due). */
 export const paperLeft = (): number => (libraryDue() ? Math.max(0, PAPER_FOR_LIBRARY - paperForLibrary()) : 0);
+
+/** The leather it still wants for its library's books before it's begun (0 when it has it, or no library is due). */
+export const leatherLeft = (): number => (libraryDue() ? Math.max(0, LEATHER_FOR_LIBRARY - leatherForLibrary()) : 0);
 
 /** Its library, once it stands; null before. */
 export const myLibrary = (): Place | null => getPlaces("house").find((p) => p.dimension === "overworld" && p.details?.["kind"] === "library") ?? null;
@@ -44,4 +55,4 @@ export function inLibrary(p: { x: number; y: number; z: number }): boolean {
 export const tableInLibrary = (): boolean => getPlaces("enchanting").some((t) => t.dimension === "overworld" && inLibrary(t));
 
 /** True when a library is to be built next: none stands, and its table is due or stands in the open. */
-export const libraryWanted = (): boolean => libraryDue() && paperLeft() === 0;
+export const libraryWanted = (): boolean => libraryDue() && paperLeft() === 0 && leatherLeft() === 0;

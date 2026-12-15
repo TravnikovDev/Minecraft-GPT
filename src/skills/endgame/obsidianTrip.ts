@@ -12,7 +12,7 @@
 // - Home, what it brought goes in its chests, and it takes back the gear it
 //   left (skills/tripGear). Cut off by anything, it goes on from where it is.
 
-import { paperLeft } from "../../building/library";
+import { leatherLeft, paperLeft } from "../../building/library";
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import type { Block } from "prismarine-block";
@@ -92,7 +92,7 @@ const have = (name: string): number => count(name) + storedNear(name);
  */
 function tableWaits(): boolean {
   if (getPlaces("enchanting").length > 0 || have("enchanting_table") > 0) return false;
-  return Boolean((getMemory().milestones ?? {})["diamond_armor"]) && paperLeft() === 0;
+  return Boolean((getMemory().milestones ?? {})["diamond_armor"]) && paperLeft() === 0 && leatherLeft() === 0;
 }
 
 /** The obsidian it goes for: its portal's, else its enchanting table's (0: none). */

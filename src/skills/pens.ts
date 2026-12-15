@@ -23,6 +23,7 @@ import { fighting, pathing } from "../core/plugins";
 import { equipItem, goTo, hitEntity, knownBlock, lookAt, setControl, useBlock, useEntity } from "../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { addPlace, getPlaces, type Place } from "../managers/persistenceManager";
+import { LEATHER_ANIMALS, libraryDue } from "../building/library";
 import { holdPosition } from "../managers/stuckWatch";
 import { gameDay } from "../planner/diary";
 import { shelter } from "./capabilities";
@@ -139,7 +140,11 @@ function penWork(): { what: "build" | "shut" | "lure" | "breed" | "cull"; kept: 
     if (grown.length < 2 && wild(kept.animal).length > 0) return { what: "lure", kept, pen };
     if (grown.length >= 2 && grown.length < PEN_ADULTS && pen.details?.["fed"] !== gameDay()) return { what: "breed", kept, pen };
   }
-  const next = PEN_ANIMALS.find((k) => !myPens().some((p) => p.details?.["animal"] === k.animal) && wild(k.animal).length >= 2);
+  // (with its library due and no pen of an animal that gives leather, one of
+  // those first: its books take a piece each)
+  const leatherPen = myPens().some((p) => LEATHER_ANIMALS.includes(String(p.details?.["animal"])));
+  const order = libraryDue() && !leatherPen ? [...PEN_ANIMALS].sort((a, b) => Number(LEATHER_ANIMALS.includes(b.animal)) - Number(LEATHER_ANIMALS.includes(a.animal))) : [...PEN_ANIMALS];
+  const next = order.find((k) => !myPens().some((p) => p.details?.["animal"] === k.animal) && wild(k.animal).length >= 2);
   return next ? { what: "build", kept: next, pen: null } : null;
 }
 

@@ -36,7 +36,7 @@ import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, askWhichKind, mayDesign, stationsText, type Brief, type FurnishingBrief } from "./architect";
 import { isPrecious } from "./tones";
 import { mineEntranceWantedNow } from "./mineEntrance";
-import { libraryWanted, paperLeft } from "./library";
+import { leatherLeft, libraryWanted, paperLeft } from "./library";
 import { hasBeds, inOne, kindById, kindOfOld, KINDS_OFFERED, nextKind, nextKinds, plotFor, whyNow, withoutBeds, type Kind, type Needs } from "./kinds";
 import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, stripLeft, takeOut, toLevel, toMend, unhemmed, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, takenApart, turnDesign, turnsToward, type Design, type Furnishing, type House } from "./design";
@@ -1226,7 +1226,7 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
   lap("its job");
   // A library begun before the paper for its books was there waits for it
   // (the sugar cane chore); meanwhile no other building is begun
-  const paperWait = j?.kind === "library" && paperLeft() > 0;
+  const paperWait = j?.kind === "library" && (paperLeft() > 0 || leatherLeft() > 0);
   if (j && !paperWait && buildingFirst()) return buildTask(j, goOn);
   if (holesToFill()) return task("filling in a hole", fillHoles, goOn);
   lap("holes");
