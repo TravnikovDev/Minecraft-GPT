@@ -65,8 +65,11 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 
 /** Its post, once begun. */
 export const myPost = (): Place | null => getPlaces("pearl_post").find((p) => p.dimension === "overworld") ?? null;
-/** True once its post stands, as big as it's built now (one from before is made bigger). */
-export const postReady = (): boolean => myPost()?.details?.["built"] === true && myPost()?.details?.["base"] === BASE;
+// Its post as it's built now (one from before is put right: made bigger, its wall taken out)
+const POST_VERSION = 3;
+
+/** True once its post stands, as it's built now. */
+export const postReady = (): boolean => myPost()?.details?.["built"] === true && myPost()?.details?.["version"] === POST_VERSION;
 
 /**
  * The post's cells from its pillar's column `c` (its ground at c.y): the
@@ -161,15 +164,18 @@ function fits(c: Cell): boolean {
 }
 
 /** What its post takes: blocks, ladders, walls and torches. */
-const NEEDS = { blocks: PILLAR + BASE * BASE + ROOF * ROOF + 4, ladder: PILLAR, rail: 4 * (BASE - 1), torch: 4 };
+const NEEDS = { blocks: PILLAR + BASE * BASE + ROOF * ROOF + 4, ladder: PILLAR, torch: 4 };
 
-/** A wall of its own standing on its base off the wall round its edge (from a smaller base before): taken out. */
+/**
+ * The walls of its own on its base (from before: a wall round its edge) taken
+ * out. An enderman is angered only with nothing solid between its eyes and
+ * the bot's: looking down from the edge, a wall at the edge was in the way.
+ */
 async function oldWalls(plan: ReturnType<typeof postPlan>): Promise<void> {
   const { breakBlock } = await import("../core/primitives");
-  const rail = new Set(plan.rail.map((p) => p.toString()));
   for (const b of plan.base) {
     const p = b.offset(0, 1, 0);
-    if (rail.has(p.toString()) || knownBlock(p)?.name !== RAIL || isCommandCancelled()) continue;
+    if (knownBlock(p)?.name !== RAIL || isCommandCancelled()) continue;
     if (p.distanceTo(bot.entity.position) > 4) await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 2));
     await breakBlock(p);
   }
@@ -194,7 +200,7 @@ export async function buildPost(): Promise<ActionResult> {
   const plan = postPlan(c);
   protectCells([...plan.pillar, ...plan.ladder, ...plan.base, ...plan.post, ...plan.roof, ...plan.rail], "pearl_post");
   // What it takes, packed at home
-  for (const [item, n] of [["cobblestone", NEEDS.blocks], ["ladder", NEEDS.ladder], [RAIL, NEEDS.rail], ["torch", NEEDS.torch]] as const) {
+  for (const [item, n] of [["cobblestone", NEEDS.blocks], ["ladder", NEEDS.ladder], ["torch", NEEDS.torch]] as const) {
     if (isCommandCancelled()) return fail("aborted", "stopped");
     const have = item === "cobblestone" ? count(BLOCKS) : count(item);
     if (have >= n) continue;
@@ -252,16 +258,8 @@ export async function buildPost(): Promise<ActionResult> {
     if (!b) return fail("missing_items", "out of blocks for my pearl post");
     await placeBlockAt(b, p);
   }
-  // The wall round its edge, and torches on the base, so nothing spawns on it
-  for (const p of plan.rail) {
-    if (isCommandCancelled()) return fail("aborted", "stopped");
-    if (knownBlock(p)?.boundingBox === "block") continue;
-    if (p.distanceTo(bot.entity.position) > 4) {
-      const near = plan.edge.sort((a, b) => a.distanceTo(p) - b.distanceTo(p))[0];
-      if (near) await goTo(new pf.goals.GoalBlock(near.x, near.y, near.z));
-    }
-    await placeBlockAt(count(RAIL) > 0 ? RAIL : (blockName() ?? RAIL), p, { against: new Vec3(0, -1, 0) });
-  }
+  // No wall round its edge (it stood between its look and an enderman's eyes)
+  // Torches on the base, so nothing spawns on it
   for (const p of [plan.edge[0], plan.edge[Math.floor(plan.edge.length / 4)], plan.edge[Math.floor(plan.edge.length / 2)], plan.edge[Math.floor((3 * plan.edge.length) / 4)]]) {
     if (!p || count("torch") === 0 || knownBlock(p)?.name === "torch") continue;
     await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 2));
@@ -269,7 +267,7 @@ export async function buildPost(): Promise<ActionResult> {
   }
   const missing = [...plan.pillar, ...plan.base, ...plan.roof].filter((p) => knownBlock(p)?.boundingBox !== "block").length;
   if (missing > 0) return fail("refused", `${missing} blocks of my pearl post didn't go in`);
-  await addPlace({ ...place, details: { ...place.details, built: true, top: plan.top, base: BASE } });
+  await addPlace({ ...place, details: { ...place.details, built: true, top: plan.top, base: BASE, version: POST_VERSION } });
   report(`My pearl post stands at ${c.x}, ${c.z}: up its ladder at night, endermen come to me there.`);
   // Down again by its ladder
   await goTo(new pf.goals.GoalBlock(foot.x, foot.y, foot.z));
@@ -288,9 +286,9 @@ function endermen(): Entity[] {
     .sort((a, b) => a.position.distanceTo(me) - b.position.distanceTo(me));
 }
 
-/** Pearls lying on its base. */
+/** Pearls lying on its base (its outer row too). */
 const pearlsLying = (plan: ReturnType<typeof postPlan>): Entity[] =>
-  Object.values(bot.entities).filter((e) => e.name === "item" && onBase(plan, e.position.floored()) && (e as Entity & { getDroppedItem?: () => { name: string } | null }).getDroppedItem?.()?.name === "ender_pearl");
+  Object.values(bot.entities).filter((e) => e.name === "item" && Math.floor(e.position.y) === plan.top + 1 && plan.base.some((b) => b.x === Math.floor(e.position.x) && b.z === Math.floor(e.position.z)) && (e as Entity & { getDroppedItem?: () => { name: string } | null }).getDroppedItem?.()?.name === "ender_pearl");
 
 /**
  * A night at its post: up its ladder, endermen looked at from the base's
@@ -367,7 +365,8 @@ export async function pearlNight(over: () => boolean): Promise<number> {
       // Pearls lying on its base, with no enderman by: picked up
       const pearl = pearlsLying(plan)[0];
       if (pearl && !endermen().some((e) => e.position.distanceTo(bot.entity.position) <= 12)) {
-        await goTo(new pf.goals.GoalNear(pearl.position.x, pearl.position.y, pearl.position.z, 0));
+        // (from a cell in, when it lies on the base's outer row, where it never steps)
+        await goTo(new pf.goals.GoalNear(pearl.position.x, pearl.position.y, pearl.position.z, 1));
         await sleep(300);
         await under();
         continue;
