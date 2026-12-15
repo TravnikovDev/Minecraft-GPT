@@ -24,6 +24,7 @@ import { goTo, hitEntity, knownBlock, lookAt, pillarUp, placeBlockAt, equipItem 
 import { fail, ok, type ActionResult } from "../core/result";
 import { addPlace, getPlaces, type Place } from "../managers/persistenceManager";
 import { topAt } from "../building/land";
+import { canSeePoint, type SightWorld } from "../actions/sight";
 import { nearMyHouses } from "../building/myHouse";
 import { shelter } from "./capabilities";
 import { onARoad } from "./roads";
@@ -49,7 +50,10 @@ const PROVOKE_FROM = 20;
 // An enderman's entity data: it screams (it's angry)
 const SCREAMING = 17;
 // Long enough a look for it to be angry (5 ticks), and how long it waits for one to come
-const STARE_MS = 1_500;
+const STARE_MS = 4_000;
+// Where an enderman's eyes are, over its feet; it stares at none further than this
+const EYES_AT = 2.55;
+const STARE_FAR = 48;
 // How long it looks out each way from a side
 const LOOK_MS = 1_500;
 const COME_MS = 25_000;
@@ -298,6 +302,12 @@ function endermen(): Entity[] {
     .sort((a, b) => a.position.distanceTo(me) - b.position.distanceTo(me));
 }
 
+/** True when nothing solid is between its eyes and an enderman's. */
+function seesEyes(e: Entity): boolean {
+  const eyes = bot.entity.position.offset(0, 1.62, 0);
+  return canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, EYES_AT, 0), LOOK_FAR);
+}
+
 /** Pearls lying on its base (its outer row too). */
 const pearlsLying = (plan: ReturnType<typeof postPlan>): Entity[] =>
   Object.values(bot.entities).filter((e) => e.name === "item" && Math.floor(e.position.y) === plan.top + 1 && plan.base.some((b) => b.x === Math.floor(e.position.x) && b.z === Math.floor(e.position.z)) && (e as Entity & { getDroppedItem?: () => { name: string } | null }).getDroppedItem?.()?.name === "ender_pearl");
@@ -387,15 +397,23 @@ export async function pearlNight(over: () => boolean): Promise<number> {
       // in the eyes, then back under the roof to wait for it there
       // (only one PROVOKE_FROM off or more: nearer, an angry one tries to walk to it, and
       // there's no way up its pillar; from 16 blocks off it teleports toward it)
-      const far = endermen().find((e) => e.position.distanceTo(bot.entity.position) >= PROVOKE_FROM && Date.now() - (provoked.get(e.id) ?? 0) > COME_MS);
+      // (and only one it can see, eyes to eyes, within STARE_FAR: one under the trees
+      // or at the edge of its range it stared at again and again, and it never turned)
+      const far = endermen().find((e) => {
+        const d = e.position.distanceTo(bot.entity.position);
+        return d >= PROVOKE_FROM && d <= STARE_FAR && Date.now() - (provoked.get(e.id) ?? 0) > COME_MS && seesEyes(e);
+      });
       if (far) {
         const edge = [...plan.edge].sort((a, b) => a.distanceTo(far.position) - b.distanceTo(far.position))[0]!;
         await goTo(new pf.goals.GoalBlock(edge.x, edge.y, edge.z));
-        await lookAt(far.position.offset(0, 2.6, 0));
-        await sleep(STARE_MS);
+        // In the eyes till it's angry (the game says when it screams), STARE_MS at most
+        const isAngry = (): boolean => (bot.entities[far.id] as unknown as { metadata?: unknown[] } | undefined)?.metadata?.[SCREAMING] === true;
+        for (const until = Date.now() + STARE_MS; Date.now() < until && !isAngry() && bot.entities[far.id] && !isCommandCancelled(); ) {
+          await lookAt(far.position.offset(0, EYES_AT, 0));
+          await sleep(100);
+        }
         provoked.set(far.id, Date.now());
-        // (the game says when one screams: angry)
-        const angry = (far as unknown as { metadata?: unknown[] }).metadata?.[SCREAMING] === true;
+        const angry = isAngry();
         console.log(`Pearl hunt: looked an enderman in the eyes ${Math.round(far.position.distanceTo(bot.entity.position))} blocks off (${angry ? "it's angry" : "not angry yet"}); waiting for it under my roof.`);
         await under();
         await waitForOne(COME_MS);
