@@ -58,6 +58,8 @@ export type AcquireWorld = {
   plan: (item: string, count: number) => { missing: { name: string; count: number }[]; needsTable: boolean };
   /** Crafts it (and its parts) from what it carries. */
   craft: (item: string, count: number) => Promise<boolean>;
+  /** A failed craft already tried to make room. */
+  inventoryFull?: () => boolean;
   /** A crafting table carried or close by. */
   tableAccess: () => boolean;
   sources: Source[];
@@ -140,6 +142,8 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
       // the third wool can be crafted from two burned every round silently)
       const crafted = await world.craft(item, want);
       if (crafted && world.have(item) > have) continue;
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      if (world.have(item) <= have && world.inventoryFull?.()) return fail("full", `no room to craft ${item}`);
       console.log(`Crafting ${item} didn't work${direct ? `; getting it by ${direct.name} instead` : "; planning again"}.`);
       if (!direct) continue;
       raw = [{ name: item, count: want }];
@@ -167,8 +171,8 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
       // The margin only for collecting raw resources, never for making things
       const result = await source.run(m.name, source.collects ? withMargin(m.count) : m.count);
       if (isCommandCancelled()) return fail("aborted", "stopped");
-      // Left in its furnaces: the whole job goes on once that's done
-      if (!result.ok && result.reason === "smelting") return result;
+      // A full bag or a furnace still working says nothing about the source.
+      if (!result.ok && (result.reason === "smelting" || (result.reason === "full" && world.inventoryFull?.()))) return result;
       const key = `${source.name}:${m.name}`;
       if (result.ok) {
         failsInARow.delete(key);

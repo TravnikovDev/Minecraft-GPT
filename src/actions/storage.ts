@@ -204,7 +204,7 @@ export const ROOM_SLOTS = 4;
  *   the biggest stack of each item stay
  * - all: everything it carries
  */
-export function chooseToStore(stacks: Stack[], mode: StoreMode, wanted: Wanted[] = [], keep: string[] = []): Deposit[] {
+export function chooseToStore(stacks: Stack[], mode: StoreMode, wanted: Wanted[] = [], keep: string[] = [], stored?: (name: string) => number): Deposit[] {
   if (mode === "all") return stacks.map((stack) => ({ stack, count: stack.count }));
   if (mode === "resources") return stacks.filter((s) => !isKept(s.name)).map((stack) => ({ stack, count: stack.count }));
   // lowValue: like resources, but precious things (ingots, gems, redstone...) stay too
@@ -220,7 +220,10 @@ export function chooseToStore(stacks: Stack[], mode: StoreMode, wanted: Wanted[]
       if (r) r.left -= held;
       if (stack.count - held > 0) deposits.push({ stack, count: stack.count - held });
     }
-    return mode === "room" ? cheapestStacks(deposits, ROOM_SLOTS) : deposits;
+    // A pile of rock already at its limit must not hide another whole
+    // stack that would fit. A part of a stack frees no slot.
+    if (mode === "room") return cheapestStacks(stored ? withinLimits(deposits, stored, true) : deposits, ROOM_SLOTS);
+    return deposits;
   }
 
   // half (owner: at least half of its valuable resources stored at home; it
@@ -313,13 +316,14 @@ export function chooseToStore(stacks: Stack[], mode: StoreMode, wanted: Wanted[]
  * What of these goes in its chests without going over its limits, with
  * `stored` of each (and what shares its limit) there now. Pure.
  */
-export function withinLimits(deposits: Deposit[], stored: (name: string) => number): Deposit[] {
+export function withinLimits(deposits: Deposit[], stored: (name: string) => number, wholeOnly = false): Deposit[] {
   const room = new Map<string, number>();
   const out: Deposit[] = [];
   for (const d of deposits) {
     const key = limitKey(d.stack.name);
     const left = room.get(key) ?? roomUnderLimit(d.stack.name, stored(d.stack.name));
     const count = Math.min(d.count, left);
+    if (wholeOnly && count < d.stack.count) continue;
     room.set(key, left - count);
     if (count > 0) out.push({ stack: d.stack, count });
   }
@@ -327,11 +331,12 @@ export function withinLimits(deposits: Deposit[], stored: (name: string) => numb
 }
 
 // Putting away what it picks itself (not what the owner named): within its limits
-const BY_ITSELF = new Set<StoreMode>(["half", "unload", "room"]);
+const BY_ITSELF = new Set<StoreMode>(["half", "unload"]);
 
 /** What `mode` puts away of what it carries now. */
 function depositsNow(mode: StoreMode, wanted: Wanted[], keep: string[]): Deposit[] {
   const stacks: Stack[] = bot.inventory.items().map((i: Item) => ({ name: i.name, count: i.count, type: i.type, nbt: i.nbt }));
+  if (mode === "room") return chooseToStore(stacks, mode, wanted, keep, storedLike);
   const chosen = chooseToStore(stacks, mode, wanted, keep);
   return BY_ITSELF.has(mode) ? withinLimits(chosen, storedLike) : chosen;
 }

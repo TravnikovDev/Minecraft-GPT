@@ -95,13 +95,21 @@ export async function lightForTheMine(keep: string[]): Promise<void> {
   if (!there.ok || isCommandCancelled()) return;
   const before = slotsInUse();
   await keepNear(AT_HAND, async () => {
-    const { storedNear, storeItems, takeItems } = await import("../actions/storage");
+    const { storedNear, storeItems, takeItems, inventoryFull } = await import("../actions/storage");
     const meals = (): number => bot.inventory.items().filter((i) => MEALS.includes(i.name)).reduce((n, i) => n + i.count, 0);
-    for (const name of MEALS) if (meals() < MEALS_DOWN && storedNear(name, AT_HAND) > 0) await takeItems([{ name, count: MEALS_DOWN - meals() }], true, undefined, AT_HAND);
+    // Keep the meals it still needs. A bigger stack of raw fish would
+    // otherwise send its bread to a chest just to take it back out.
+    const stays = await whatStays(keep, false);
+    if (meals() <= MEALS_DOWN) stays.push(...MEALS);
+    await putAwayIn(stays);
+    if (isCommandCancelled()) return;
+    for (const name of MEALS) {
+      if (meals() >= MEALS_DOWN || inventoryFull() || isCommandCancelled()) break;
+      if (storedNear(name, AT_HAND) > 0) await takeItems([{ name, count: MEALS_DOWN - meals() }], true, undefined, AT_HAND);
+    }
     if (isCommandCancelled()) return;
     // (a door comes down with it: air, where the way is flooded)
     await (await import("./tripGear")).doorAlong();
-    await putAwayIn(await whatStays(keep, false));
     const rest = new Map<string, number>();
     for (const i of noUseDownThere(bot.inventory.items(), MEALS, SEED_NAMES)) if (!keep.includes(i.name)) rest.set(i.name, (rest.get(i.name) ?? 0) + i.count);
     if (rest.size > 0 && !isCommandCancelled()) await storeItems("items", [...rest].map(([name, count]) => ({ name, count })));

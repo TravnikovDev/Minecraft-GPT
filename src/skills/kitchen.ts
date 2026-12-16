@@ -7,6 +7,7 @@
 // gives 1 food; in a soup, 6 give 6 and fill it up much longer.
 
 import { bot } from "../core/body";
+import { bagNearlyFull } from "../core/bag";
 import { isCommandCancelled } from "../core/commandContext";
 import { KEEP, STOP_COLLECTING } from "../core/limits";
 import { report } from "../core/narrator";
@@ -48,11 +49,19 @@ export function kitchenLeft(): number {
  * with how much it did.
  */
 export async function cookAtHome(): Promise<ActionResult<{ did: number }>> {
-  const { takeItems } = await import("../actions/storage");
+  const { storeItems, takeItems } = await import("../actions/storage");
   let did = 0;
   // Raw food: what it carries, and from its chests near home
   const wanted = [...rawToCook()].map(([name, n]) => ({ name, count: Math.min(n, RAW_A_GO) })).filter((w) => carried(w.name) < w.count);
-  if (wanted.length > 0) await takeItems(wanted.map((w) => ({ name: w.name, count: w.count - carried(w.name) })), true);
+  // A chest can fill the last slot with raw food, leaving none for the
+  // next ingredient or the result of a craft. Put the haul away first.
+  if (bagNearlyFull() || bot.inventory.emptySlotCount() <= wanted.length) {
+    await storeItems("unload", [], [...Object.keys(RAW_FOODS), "wheat", "beetroot", "bowl", "bread"]);
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+  }
+  const spare = breadToBake() > 0 || soupsToMake() > 0 ? 1 : 0;
+  const batch = wanted.slice(0, Math.max(0, bot.inventory.emptySlotCount() - spare));
+  if (batch.length > 0) await takeItems(batch.map((w) => ({ name: w.name, count: w.count - carried(w.name) })), true);
   if (isCommandCancelled()) return fail("aborted", "stopped");
   const { cookFood, rawFoodInInventory } = await import("../actions/cooking");
   const raw = rawFoodInInventory().reduce((n, name) => n + carried(name), 0);

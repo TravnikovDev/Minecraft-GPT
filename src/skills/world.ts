@@ -13,7 +13,7 @@ import { gatherWood } from "../actions/gatherWood";
 import type { AcquireWorld, Source } from "./acquire";
 import { carried, hasTableAccess, shelter, TIER, toolTier } from "./capabilities";
 import { longTripsWait, NEAR_TRIP } from "../actions/goToKnown";
-import { storedInReach, storedNear } from "../actions/storage";
+import { inventoryFull, storedInReach, storedNear } from "../actions/storage";
 import { pickaxeFor, smeltedFrom, STANDS_IN_FOR } from "./techTree";
 import { mobsOut, workingTime } from "../core/daylight";
 import { ovensNear } from "../actions/furnaces";
@@ -76,9 +76,11 @@ export const SOURCES: Source[] = [
       // out), never off to the trees instead (game test: 19 of its 20 logs,
       // its bag full, "no room" at the chest twice, and it went out to cut
       // a tree with its chests full of logs)
-      await makeRoom(`take ${m.replace(/_/g, " ")} from my chests`, [m]);
+      const room = () => makeRoom(`take ${m.replace(/_/g, " ")} from my chests`, [m]);
+      if (!(await room())) return fail("full", `no room to take ${m}`);
       const took = await takeItems([{ name: m, count }], true);
-      if (took?.full && (await makeRoom(`take ${m.replace(/_/g, " ")} from my chests`, [m]))) await takeItems([{ name: m, count: count - (carried(m) - before) }], true);
+      if (took?.full && (await room())) await takeItems([{ name: m, count: count - (carried(m) - before) }], true);
+      if (took?.full && carried(m) <= before && inventoryFull()) return fail("full", `no room to take ${m}`);
       return got(before, carried(m), `${m.replace(/_/g, " ")} in my chests`);
     },
   },
@@ -344,6 +346,7 @@ export const liveWorld: AcquireWorld = {
     return { missing: plan.missing, needsTable: plan.steps.some((s) => needsTable(s.name)) };
   },
   craft: async (item, count) => (await craftNow(item, count)).ok,
+  inventoryFull,
   // (one further off than a near trip is none while long trips have to wait)
   tableAccess: () => hasTableAccess(longTripsWait() ? NEAR_TRIP : undefined),
   sources: SOURCES,

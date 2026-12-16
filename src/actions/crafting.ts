@@ -143,7 +143,11 @@ export async function craftRecipe(
   const { isMakingRoom } = await import("./overflow");
   if (inventoryFull() && !isMakingRoom()) {
     const { makeRoom } = await import("./overflow");
-    if (!(await makeRoom(`craft ${itemName.replace(/_/g, " ")}`))) {
+    // Keep what it can craft with. Putting away the wheat would free
+    // a slot for bread and leave it with nothing to bake.
+    const ready = bot.recipesFor(foundItemId, null, 1, true).filter((r) => !pick || pick(r));
+    const inputs = ready.flatMap((r) => r.delta.filter((d) => d.count < 0).map((d) => bot.registry.items[d.id]!.name));
+    if (!(await makeRoom(`craft ${itemName.replace(/_/g, " ")}`, [itemName, ...inputs]))) {
       console.log(`No room in my inventory to craft ${itemName}.`);
       return false;
     }
