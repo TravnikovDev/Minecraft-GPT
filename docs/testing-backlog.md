@@ -511,3 +511,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [x] After a blast takes the foot of the pearl post and the ground under its ladder, it restores the pillar and the rungs from the new ground and climbs to the platform.
 - [ ] Where an older tunnel crosses one chest's place, it puts a chest in the other niche and makes no more trips for the blocked one.
 - [ ] On its pearl post it walks out from under the roof to look from each side, without trying to dig a way down to the ground.
+- [ ] With a ledge beside the pearl post above a crater, it slides down the ladder to the ground before setting off home and takes no fall damage.

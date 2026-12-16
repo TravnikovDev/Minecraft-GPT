@@ -20,7 +20,8 @@ import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
 import { isProtected, protectCells, setStepRule } from "../core/movements";
 import { report } from "../core/narrator";
-import { bodyReaches, goTo, hitEntity, knownBlock, lookAt, pillarUp, placeBlockAt, equipItem, withinReach } from "../core/primitives";
+import { bodyReaches, goTo, hitEntity, knownBlock, lookAt, pillarUp, placeBlockAt, equipItem, setControl, withinReach } from "../core/primitives";
+import { isAnyReflexActive } from "../core/reflexes";
 import { forgetScaffold, isOwnScaffold } from "../core/scaffold";
 import { fail, ok, type ActionResult } from "../core/result";
 import { addPlace, getPlaces, type Place } from "../managers/persistenceManager";
@@ -293,8 +294,7 @@ export async function buildPost(): Promise<ActionResult> {
   if (missing > 0) return fail("refused", `${missing} blocks of my pearl post didn't go in`);
   await addPlace({ ...place, details: { ...place.details, built: true, top: plan.top, base: BASE, version: POST_VERSION } });
   report(`My pearl post stands at ${c.x}, ${c.z}: up its ladder at night, endermen come to me there.`);
-  // Down again by its ladder
-  await goTo(new pf.goals.GoalBlock(foot.x, foot.y, foot.z));
+  await downPost(plan);
   return ok();
 }
 
@@ -375,6 +375,47 @@ export async function mendLadder(plan: ReturnType<typeof postPlan>): Promise<boo
   const whole = rungs.every((r) => knownBlock(r)?.name === "ladder");
   if (whole) console.log(`Pearl post: restored my ladder down to ${bottom}.`);
   return whole;
+}
+
+/** Step into the opening facing the pillar, then let the ladder take it
+ * all the way down. A walk home can step off onto a ledge over a crater. */
+async function downPost(plan: ReturnType<typeof postPlan>): Promise<void> {
+  const stop = (): boolean => isCommandCancelled() || isAnyReflexActive() || !bot.entity;
+  const { hole, top } = plan;
+  if (stop() || bot.entity.position.y < top) return;
+  // The ladder is on the east face. Approach from that side so the
+  // pillar stops any forward motion once it is in the opening.
+  const beside = new pf.goals.GoalBlock(hole.x + 1, top + 1, hole.z);
+  setStepRule("pearl", (b) => isAnyReflexActive() || onBase(plan, b.position));
+  try {
+    if (!(await goTo(beside, { offLedge: true })).ok) {
+      if (!stop()) console.log("Pearl post: couldn't reach the ladder opening.");
+      return;
+    }
+  } finally {
+    setStepRule("pearl", null);
+  }
+  if (stop()) return;
+  const rungs = ladderFromGround(plan);
+  if (!rungs || !rungs.every((p) => knownBlock(p)?.name === "ladder")) {
+    console.log("Pearl post: couldn't see a whole ladder down to the ground.");
+    return;
+  }
+  const bottom = rungs[0]!;
+  if (!(await lookAt(hole.offset(0.5, 2.6, 0.5))).ok || stop()) return;
+  setControl("sprint", false);
+  setControl("sneak", false);
+  setControl("forward", true);
+  try {
+    const until = Date.now() + 2_000;
+    while (!stop() && Date.now() < until && bot.entity.position.x > hole.x + 0.65) await sleep(20);
+  } finally {
+    if (bot.entity && !isAnyReflexActive()) setControl("forward", false);
+  }
+  const down = (): boolean => bot.entity.onGround && bot.entity.position.floored().equals(bottom);
+  const until = Date.now() + 12_000;
+  while (!stop() && !down() && Date.now() < until) await sleep(50);
+  if (!stop()) console.log(down() ? `Pearl post: down my ladder to ${bottom}.` : `Pearl post: couldn't get down my ladder to ${bottom}.`);
 }
 
 // --- The hunt --------------------------------------------------------------------
@@ -546,7 +587,6 @@ export async function pearlNight(over: () => boolean): Promise<number> {
   }
   const got = count("ender_pearl") - before;
   report(`Back from my pearl post: ${got} ender pearl${got === 1 ? "" : "s"} tonight (${killed} endermen).`);
-  // Down its ladder
-  await goTo(new pf.goals.GoalBlock(foot.x, foot.y, foot.z));
+  await downPost(plan);
   return got;
 }
