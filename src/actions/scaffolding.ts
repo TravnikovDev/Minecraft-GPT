@@ -8,11 +8,12 @@ import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { byACliff } from "../core/cliffs";
+import { liquidBehind } from "../core/movements";
 import { overGround } from "../core/overGround";
 import { pathing } from "../core/plugins";
 import { goTo, pillarUp } from "../core/primitives";
 import { describeFailure, wasStopped, type ActionResult } from "../core/result";
-import { besideADoor, hangingPiece, isOwnScaffold, ownScaffolds, recordScaffold, strands } from "../core/scaffold";
+import { besideADoor, hangingPiece, isOwnScaffold, ownScaffolds, recordScaffold, scaffoldByLiquid, strands } from "../core/scaffold";
 import { isCommandCancelled, markOwnWork } from "../core/commandContext";
 import { asBackgroundJob, isIdle, mayWanderTo, noRealWork } from "./pickup";
 import { breakBlockAt } from "./blockBreaking";
@@ -77,6 +78,18 @@ export function overWater(p: Vec3): boolean {
 /** True while it's in the water: nothing is taken down from there (what's over it is its way out). */
 const swimming = (): boolean => isWater(bot.entity.position.floored()) || isWater(bot.entity.position.offset(0, 1, 0).floored());
 
+/** The same check as the dig, before walking there. A missing chunk can't show that the water is gone. */
+export function holdsBackLiquid(p: { x: number; y: number; z: number }): boolean {
+  if (!bot.blockAt(new Vec3(p.x, p.y, p.z))) return scaffoldByLiquid(p);
+  let complete = true;
+  const wet = liquidBehind(p, (x, y, z) => {
+    const b = bot.blockAt(new Vec3(x, y, z));
+    if (!b) complete = false;
+    return b?.name ?? null;
+  });
+  return scaffoldByLiquid(p, wet || complete ? wet : undefined);
+}
+
 /**
  * Standing on its own pillar: digs the block underfoot, drops onto the next,
  * and so on down to the ground. Never digs into lava or water below, nor
@@ -86,7 +99,7 @@ async function climbDownOwnPillar(keepGoing: () => boolean): Promise<number> {
   let removed = 0;
   for (let i = 0; i < MAX_PILLAR && keepGoing(); i++) {
     const below = bot.entity.position.floored().offset(0, -1, 0);
-    if (!isOwnScaffold(below) || highOn(below)) break;
+    if (!isOwnScaffold(below) || highOn(below) || holdsBackLiquid(below)) break;
     // What stands on it beside it (a walkway off its top) first, from up here
     if (strands(below)) removed += await breakWithinReach(keepGoing);
     if (strands(below)) break;
@@ -117,7 +130,7 @@ async function breakWithinReach(keepGoing: () => boolean, which: (p: Vec3) => bo
       if (!keepGoing() || highOnWalkway() || swimming()) return removed + now;
       if (!which(new Vec3(s.x, s.y, s.z))) continue;
       if (!onLand && overWater(new Vec3(s.x, s.y, s.z))) continue;
-      if (eyes().distanceTo(center(s)) > REACH || strands(s)) continue;
+      if (eyes().distanceTo(center(s)) > REACH || strands(s) || holdsBackLiquid(s)) continue;
       if (await breakBlockAt(s.x, s.y, s.z)) now++;
     }
     removed += now;
@@ -383,7 +396,7 @@ export async function takeDownScaffolding(walk = false, keepGoing: () => boolean
     // or swim under it; what of it is in reach from the land goes from there)
     const { gameDay } = await import("../planner/diary");
     const today = gameDay();
-    for (const s of ownScaffolds().filter((p) => me.distanceTo(center(p)) <= CLEANUP_RADIUS && (ownJob || mayWanderTo(p)) && !onACliff(p) && !overWater(new Vec3(p.x, p.y, p.z)))) {
+    for (const s of ownScaffolds().filter((p) => me.distanceTo(center(p)) <= CLEANUP_RADIUS && (ownJob || mayWanderTo(p)) && !holdsBackLiquid(p) && !onACliff(p) && !overWater(new Vec3(p.x, p.y, p.z)))) {
       if (!keepGoing()) break;
       if (done.has(`${s.x},${s.z}`) || !isOwnScaffold(new Vec3(s.x, s.y, s.z))) continue;
       if ((unreachable.get(`${s.x},${s.y},${s.z}`) ?? -Infinity) > today) continue;
@@ -448,7 +461,7 @@ export async function clearDoorways(near: Vec3, radius = CLEANUP_RADIUS, keepGoi
 export async function cleanUpScaffoldingWhenIdle(): Promise<void> {
   if (!isIdle()) return;
   const me = bot.entity.position;
-  if (!ownScaffolds().some((p) => me.distanceTo(center(p)) <= CLEANUP_RADIUS && mayWanderTo(p) && !onACliff(p))) return;
+  if (!ownScaffolds().some((p) => me.distanceTo(center(p)) <= CLEANUP_RADIUS && mayWanderTo(p) && !holdsBackLiquid(p) && !onACliff(p))) return;
   await asBackgroundJob("taking down scaffolding", async () => {
     try {
       await takeDownScaffolding(true, () => {

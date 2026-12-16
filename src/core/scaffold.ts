@@ -13,7 +13,7 @@ import { on } from "./events";
 import { forbiddenAt } from "./forbidden";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 
-type Placed = { x: number; y: number; z: number; name: string | null };
+type Placed = { x: number; y: number; z: number; name: string | null; holdsLiquid?: boolean };
 const placed = new Map<string, Placed>();
 let onPurpose = 0;
 const key = (p: { x: number; y: number; z: number }): string => `${p.x},${p.y},${p.z}`;
@@ -87,6 +87,16 @@ export function isOwnScaffold(p: { x: number; y: number; z: number }, nameNow?: 
 /** The block is gone (the bot broke it, or it was replaced). */
 export function forgetScaffold(p: { x: number; y: number; z: number }): void {
   if (placed.delete(key(p))) saveSoon();
+}
+
+/** Whether it last saw water or lava held back by this block. Out of sight, keep what it saw. */
+export function scaffoldByLiquid(p: P3, seen?: boolean): boolean {
+  const k = key(p);
+  const entry = placed.get(k);
+  if (!entry || seen === undefined || !!entry.holdsLiquid === seen) return !!entry?.holdsLiquid;
+  placed.set(k, { ...entry, holdsLiquid: seen });
+  saveSoon();
+  return seen;
 }
 
 // --- Doors: blocks it closes its shelter with -----------------------------------

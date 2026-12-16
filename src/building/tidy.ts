@@ -13,11 +13,11 @@ import { inOwnPassage, isProtected } from "../core/movements";
 import { overGround } from "../core/overGround";
 import { breakBlock, goTo, knownBlock } from "../core/primitives";
 import { describeFailure, wasStopped } from "../core/result";
-import { besideADoor, hangingPiece, isOwnScaffold, ownScaffolds, strands } from "../core/scaffold";
-import { openSky } from "../core/underRock";
+import { besideADoor, hangingPiece, isOwnScaffold, ownScaffolds, scaffoldByLiquid, strands } from "../core/scaffold";
+import { inACave, openSky } from "../core/underRock";
 import { currentDimension } from "../actions/perception";
 import { pickupNearbyItems } from "../actions/pickup";
-import { onACliff, overWater, reachHanging, takeDownScaffolding } from "../actions/scaffolding";
+import { holdsBackLiquid, onACliff, overWater, reachHanging, takeDownScaffolding } from "../actions/scaffolding";
 import { getPlaces } from "../managers/persistenceManager";
 import { shelter } from "../skills/capabilities";
 import { clearAt } from "./construct";
@@ -88,17 +88,17 @@ async function scaffoldsHome(): Promise<P3[] | null> {
   const home = shelter();
   if (!home || currentDimension() !== "overworld" || !knownBlock(new Vec3(home.x, home.y, home.z))) return null;
   const near = ownScaffolds().filter((s) => Math.hypot(s.x - home.x, s.z - home.z) <= HOME_ROUND && s.y >= home.y - UNDER_HOME && !inOwnPassage(s) && !notNow.has(key(s)) && knownBlock(new Vec3(s.x, s.y, s.z)) !== null);
-  return keptOffDrops(near, () => false);
+  return surfaceScaffolds(near);
 }
 
-/** `all` but those by a drop or over water (`skip`: what isn't looked at), a turn for everything else every few. */
-async function keptOffDrops(all: P3[], skip: (s: P3) => boolean): Promise<P3[]> {
+/** Surface cleanup targets, yielding between groups of terrain checks. */
+async function surfaceScaffolds(all: P3[]): Promise<P3[]> {
   const { breathe } = await import("../core/chunks");
   const out: P3[] = [];
   for (let i = 0; i < all.length; i++) {
     if (i % DROP_TESTS_A_TURN === DROP_TESTS_A_TURN - 1) await breathe();
     const s = all[i]!;
-    if (skip(s) || !byDropOrWater(s)) out.push(s);
+    if (!unsafeToTake(s)) out.push(s);
   }
   return out;
 }
@@ -110,23 +110,22 @@ const FAR_UNDER = 12;
 const FAR_PLACES = 10;
 const PLACE = 24;
 
-// By a drop or over water: never taken down. Only told where the land is loaded: what isn't known reads as a
-// drop, so everything out of sight counted as by a cliff, and a turn ended after a few places with nothing left
-const unsafeToTake = (s: P3): boolean => knownBlock(new Vec3(s.x, s.y, s.z)) !== null && byDropOrWater(s);
-
-// Whether a block of its scaffolding stands by a drop or over water, kept a
-// while: the cliff test over every block (hundreds of them about the land)
-// took seconds each time its chores were looked at, and once froze it till
-// the server dropped it
-const DROP_KEPT_MS = 30 * 60_000;
-const dropOrWater = new Map<string, { is: boolean; at: number }>();
-function byDropOrWater(s: P3): boolean {
+// Testing for cliffs around hundreds of blocks can take seconds. When
+// counting chores, use the last check and only revisit known wet blocks.
+const TERRAIN_KEPT_MS = 30 * 60_000;
+const terrain = new Map<string, { skip: boolean; at: number }>();
+function unsafeToTake(s: P3, quick = false): boolean {
+  if ((!quick || scaffoldByLiquid(s)) && holdsBackLiquid(s)) return true;
   const k = key(s);
-  const known = dropOrWater.get(k);
-  if (known && Date.now() - known.at < DROP_KEPT_MS) return known.is;
-  const is = onACliff(s) || overWater(new Vec3(s.x, s.y, s.z));
-  dropOrWater.set(k, { is, at: Date.now() });
-  return is;
+  const known = terrain.get(k);
+  if (known && Date.now() - known.at < TERRAIN_KEPT_MS) return known.skip;
+  // Unknown ground looks like a cliff. Check it once the land is in sight.
+  if (quick || !knownBlock(new Vec3(s.x, s.y, s.z))) return false;
+  // A walk over the ground ends on the roof of a cave. What it left
+  // down there can still come down when it works inside the cave.
+  const skip = onACliff(s) || overWater(new Vec3(s.x, s.y, s.z)) || inACave(new Vec3(s.x, s.y + 1, s.z));
+  terrain.set(k, { skip, at: Date.now() });
+  return skip;
 }
 
 /** All its scaffolding up on the ground, round its home and further off, by its record alone (most of it is out of sight). */
@@ -134,8 +133,7 @@ async function scaffoldsFar(): Promise<P3[]> {
   const home = shelter();
   if (!home || currentDimension() !== "overworld") return [];
   const up = ownScaffolds().filter((s) => s.y >= home.y - FAR_UNDER && !inOwnPassage(s) && !notNow.has(key(s)));
-  // (only what's loaded can be told by a drop: the rest is kept)
-  return keptOffDrops(up, (s) => knownBlock(new Vec3(s.x, s.y, s.z)) === null);
+  return surfaceScaffolds(up);
 }
 
 /** How many blocks of its scaffolding are up, round its home and further off (null: it can't see its home's from here). */
@@ -145,7 +143,7 @@ export const scaffoldsLeft = (): number | null => {
   // it; what's by a drop is set aside as it goes to them)
   const home = shelter();
   if (!home || currentDimension() !== "overworld" || !knownBlock(new Vec3(home.x, home.y, home.z))) return null;
-  return ownScaffolds().filter((s) => s.y >= home.y - FAR_UNDER && !inOwnPassage(s) && !notNow.has(key(s)) && !dropOrWater.get(key(s))?.is).length;
+  return ownScaffolds().filter((s) => s.y >= home.y - FAR_UNDER && !inOwnPassage(s) && !notNow.has(key(s)) && !unsafeToTake(s, true)).length;
 };
 
 /** Goes to the places further off where its scaffolding still stands (those `which` allows), the nearest first, and takes it down there. How many blocks. */
@@ -164,6 +162,8 @@ async function tidyFarScaffolds(goOn: () => boolean, which: (s: P3) => boolean):
     if (wasStopped(there)) break;
     // (held back for now, by night or hurt: another day)
     if (!there.ok && there.reason === "refused") break;
+    // Now that the land is in sight it may see water against the block.
+    if (unsafeToTake(foot)) continue;
     // (that only brings it within sight, up to 48 off, which counted as "couldn't get there": the rest on foot)
     if (there.ok && Math.hypot(foot.x - bot.entity.position.x, foot.z - bot.entity.position.z) > 2 * NEAR_IT) {
       const { onTheLand } = await import("../actions/movement");
@@ -201,7 +201,7 @@ export const byHouse = (h: Box): ((s: P3) => boolean) => (s) => inBox(h, s, PLAC
  * place where `further` allows: all it left about the land, by default. How many.
  */
 export async function tidyScaffolds(goOn: () => boolean = () => !isCommandCancelled(), further: (s: P3) => boolean = () => true): Promise<number> {
-  const before = (await scaffoldsHome())?.length ?? 0;
+  const before = (await scaffoldsHome()) ?? [];
   let failed = 0;
   for (let left = (await scaffoldsHome()) ?? []; left.length > 0 && failed < MOST_FAILED && goOn(); left = (await scaffoldsHome()) ?? []) {
     const me = bot.entity.position;
@@ -234,13 +234,16 @@ export async function tidyScaffolds(goOn: () => boolean = () => !isCommandCancel
     } else failed = 0;
   }
   await overGround(() => pickupNearbyItems(bot, 12));
-  const now = (await scaffoldsHome())?.length ?? before;
-  const gone = Math.max(0, before - now);
-  if (gone > 0) console.log(`Tidying up: ${gone} blocks of my scaffolding round home are down, ${now} left.`);
+  // Setting a block aside for later doesn't take it down.
+  const gone = before.filter((p) => !isOwnScaffold(p)).length;
+  if (gone > 0) console.log(`Tidying up: ${gone} blocks of my scaffolding round home are down, ${before.length - gone} left.`);
   // Then place after place, the nearest first, round its home as well: there it takes down all that
   // stands, a pillar too tall to reach by one of its own beside it (the way that works after a tree)
   return gone + (goOn() ? await tidyFarScaffolds(goOn, further) : 0);
 }
 
 /** A new connection: all of it gets another try. */
-export const resetTidy = (): void => notNow.clear();
+export function resetTidy(): void {
+  notNow.clear();
+  terrain.clear();
+}

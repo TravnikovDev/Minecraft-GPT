@@ -63,6 +63,8 @@ Game-changing calls go through `src/core/`: `core/primitives.ts` (walk, break, p
 
 To cut a log, `breakBlockAtResult` in `actions/blockBreaking.ts` aims its walk within three blocks of the space just below the log. The pathfinder measures from the feet. From a branch or a pillar the bot can reach higher than that. It checks the reach from its eyes before cutting and walks closer if needed.
 
+Before walking to scaffolding, `holdsBackLiquid` in `actions/scaffolding.ts` checks the same sides and top as the dig. `scaffoldByLiquid` in `core/scaffold.ts` remembers a block that holds back water or lava until all those faces are in sight and dry. The bot keeps the block on its list. `unsafeToTake` in `building/tidy.ts` also leaves scaffolding in a dark cave out of trips over the surface. `tidyScaffolds` counts what came down. If nothing did, `takeTurn` in `skills/choreTurns.ts` records an unsuccessful trip even when it set every block aside.
+
 To take down a tall pillar, `takeDownTallPillar` in `actions/scaffolding.ts` starts its own pillar beside it where a block can go underfoot. It skips flowers even though it can walk through them.
 
 When a vein goes through the tunnel floor, `mineOreAround` in `skills/mine.ts` tells `pickupInTunnel` which blocks it just mined. In `actions/pickup.ts`, `firstDrop` takes the lowest ore drop in those holes first. Otherwise, collecting a shallow drop can fill the steps it needs for the deeper ones.

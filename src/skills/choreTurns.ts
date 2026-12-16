@@ -351,7 +351,10 @@ export const CHORES: Chore[] = [
     title: "taking down my scaffolding",
     batch: 8,
     left: scaffoldsLeft,
-    run: async () => ((await tidyScaffolds()) > 0 ? ok() : fail("unreachable", "I couldn't get to it")),
+    run: async () => {
+      const did = await tidyScaffolds();
+      return did > 0 ? ok({ did }) : fail("unreachable", "I couldn't take any of it down");
+    },
     // (never low: what stands about the land is blocks it left there, and the first thing one sees)
     least: "normal",
   },
@@ -643,6 +646,13 @@ async function takeTurn(c: Chore): Promise<void> {
   const leftBefore = leftNow(c);
   const result = await c.run();
   if (isCommandCancelled()) return;
+  // A visit can rule out every remaining block without removing one.
+  // Don't let the smaller list count as a successful turn.
+  if (c.id === "scaffolding" && !result.ok) {
+    const left = leftNow(c);
+    if (left !== null) await change(c.id, { left });
+    return failed(c, describeFailure(result));
+  }
   if (await look(c)) return done();
   // (what it says it did: what's left counts the next road too, planned as soon as one is paved;
   // or what's left now against before: the count between tasks may have taken it in already)
