@@ -518,3 +518,7 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] On the way down the pearl post with a skeleton in sight, it turns its shield towards it. A hit on the ladder counts as a fall only if it comes off the rungs and falls.
 - [ ] With the pen on the far side of the house, it finds a way from animals near home even when they are far from the gate. On a bank it leads them round a steep drop and lands each step without running into the water.
 - [ ] With chests spread over several rooms on one mine floor, it checks nearby chests together. Once the last part stacks are combined, it goes back to work without walking the whole floor again.
+- [ ] Lead a pig along a winding bank. Where two ways are equally short it takes the one back from the edge. On a tight level turn both stay on land.
+- [ ] Row past a low walkway. It goes round the low part without cutting the corner or trying to dig through the walkway. It can still pass under two clear blocks.
+- [ ] With a tall flower on one side of an old pillar, it climbs on a clear side and takes both pillars down without harming the flower.
+- [ ] With logs but no table nearby, it makes a table and a boat on the first try, replacing the planks it used for the table.

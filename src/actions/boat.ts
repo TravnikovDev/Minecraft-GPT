@@ -91,14 +91,19 @@ async function getBoat(chop: boolean): Promise<boolean> {
 
 // --- The water surface -------------------------------------------------------
 
-type CellState = "water" | "land" | "unknown";
+type CellState = "water" | "land" | "low" | "unknown";
 
-/** Open water at height Y: water with air above (lily pads and ice block boats). */
+/** The boat fits under a low walkway where the rider's head would hit it. */
 function cellState(x: number, z: number, y: number): CellState {
   const block = bot.blockAt(new Vec3(x, y, z));
-  const above = bot.blockAt(new Vec3(x, y + 1, z));
-  if (!block || !above) return "unknown";
-  return block.name === "water" && AIR.has(above.name) ? "water" : "land";
+  if (!block) return "unknown";
+  if (block.name !== "water") return "land";
+  for (const dy of [1, 2]) {
+    const above = bot.blockAt(new Vec3(x, y + dy, z));
+    if (!above) return "unknown";
+    if (!AIR.has(above.name)) return dy === 1 ? "land" : "low";
+  }
+  return "water";
 }
 
 /** Height of the water surface in a column near height `aroundY`, or null. */
@@ -427,15 +432,24 @@ async function rowAlong(boat: Entity, cells: Cell[], boatY: number): Promise<Row
       // One it has only just found out about, on its way: another way, at once
       if (!mayGo(monuments(), cells[Math.min(i + LOOK_AHEAD, cells.length - 1)]!, pos)) return "monument";
 
-      // Aim a few cells ahead when it's a straight stretch, for a smoother line
-      const wp = cells[Math.min(i + 2, cells.length - 1)]!;
+      // Look ahead only as far as the next bend. Cutting across it can
+      // take the rider under the very block the route goes round.
+      const near = cells[i]!;
+      const prev = cells[i - 1]!;
+      let ahead = i;
+      while (ahead < i + 2 && ahead + 1 < cells.length) {
+        const a = cells[ahead]!;
+        const b = cells[ahead + 1]!;
+        if (b.x - a.x !== near.x - prev.x || b.z - a.z !== near.z - prev.z) break;
+        ahead++;
+      }
+      const wp = cells[ahead]!;
       const tx = wp.x + 0.5;
       const tz = wp.z + 0.5;
       const dx = tx - pos.x;
       const dz = tz - pos.z;
       const d = Math.hypot(dx, dz);
-      const near = cells[i]!;
-      if (Math.hypot(near.x + 0.5 - pos.x, near.z + 0.5 - pos.z) < 1.2 || d < 0.3) {
+      if ((ahead > i && Math.hypot(near.x + 0.5 - pos.x, near.z + 0.5 - pos.z) < 1.2) || d < 0.3) {
         i++;
         continue;
       }

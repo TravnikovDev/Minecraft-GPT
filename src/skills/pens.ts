@@ -186,14 +186,15 @@ const walk = (goal: pf.goals.Goal): Promise<ActionResult> =>
   overGround(() => diggingOnly(() => false, () => pathing.withRules({ allow1by1towers: false, scafoldingBlocks: [] as number[], allowSprinting: false }, () => goTo(goal))));
 
 /** Straight to the middle of a cell by its own legs (inside a pen, or through its gate). */
-async function stepTo(cell: Vec3): Promise<boolean> {
+async function stepTo(cell: Vec3, byDrop = false): Promise<boolean> {
   const to = cell.offset(0.5, 0, 0.5);
   const off = (): number => Math.hypot(bot.entity.position.x - to.x, bot.entity.position.z - to.z);
   pathing.stop();
   await lookAt(to.offset(0, 1.62, 0));
   const above = (): boolean => bot.entity.position.y > cell.y + 0.6;
   const down = above() && bot.entity.onGround && !inWater();
-  if (down) setControl("sneak", true);
+  const creep = down || (byDrop && bot.entity.onGround && Math.abs(bot.entity.position.y - cell.y) < 0.5 && !inWater());
+  if (creep) setControl("sneak", true);
   setControl("forward", true);
   try {
     const until = Date.now() + 4_000;
@@ -211,12 +212,13 @@ async function stepTo(cell: Vec3): Promise<boolean> {
       // (up a block)
       setControl("jump", cell.y > bot.entity.position.y + 0.5);
       await sleep(down ? 20 : 50);
-      if (off() > (down ? 0.35 : 1)) await lookAt(to.offset(0, 1.62, 0));
+      // Momentum from the last step can carry it past a turn on level ground.
+      if (off() > (down ? 0.35 : 0.2)) await lookAt(to.offset(0, 1.62, 0));
     }
   } finally {
     setControl("forward", false);
     setControl("jump", false);
-    if (down) setControl("sneak", false);
+    if (creep) setControl("sneak", false);
   }
   return off() <= 0.6 && (!down || Math.abs(bot.entity.position.y - cell.y) <= 0.6);
 }
@@ -499,9 +501,9 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
       else if (!wasStopped(went) && ++lost >= MOST_LOST) return fail("unreachable", `I couldn't get back to the ${kept.animal}s (${describeFailure(went)})`);
       await sleep(1_000);
     } else if (off < AHEAD && here.next !== null) {
-      const next = ways.get(here.next)!.at;
+      const { at: next, edge } = ways.get(here.next)!;
       // (a step its legs alone didn't make: the pathfinder's way to that cell)
-      if (!(await stepTo(next)) && !isCommandCancelled()) {
+      if (!(await stepTo(next, edge)) && !isCommandCancelled()) {
         console.log(`Pens: couldn't step from ${bot.entity.position} to ${next}; walking there.`);
         await walk(new pf.goals.GoalNear(next.x, next.y, next.z, 0));
       }

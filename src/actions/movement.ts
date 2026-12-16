@@ -159,7 +159,7 @@ export async function travelToResult(
   // set out to cut 24 logs by hand); its trips pack one at home
   if (total >= BOAT_TRIP_BLOCKS && !hasBoat()) {
     console.log("Long trip: making a boat first.");
-    if (!(await ensureBoat(false))) console.log("Long trip: no boat (no wood on me); going without.");
+    if (!(await ensureBoat(false))) console.log("Long trip: couldn't make a boat; going without.");
     if (isCommandCancelled()) return fail("aborted", "stopped");
   }
   // And a door, for air if it goes under (from the wood on it: no walk for one)

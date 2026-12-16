@@ -265,6 +265,8 @@ export function tooTallFromGround(column: Array<{ y: number }>): boolean {
 
 // How many of the cells round a pillar's foot it tries to walk to
 const MOST_STANDS = 4;
+// Flowers have no collision box but a block placed underfoot cannot replace them.
+const PILLAR_SPACE = /^(air|cave_air|void_air|grass|short_grass|tall_grass|fern|large_fern|dead_bush|snow|vine)$/;
 // Beside a pillar's foot first, then cornerwise; at its foot's level first, then a block down, up, two down
 const ROUND = [...SIDES, new Vec3(1, 0, 1), new Vec3(-1, 0, 1), new Vec3(1, 0, -1), new Vec3(-1, 0, -1)];
 const standsBeside = (foot: { x: number; y: number; z: number }): Vec3[] => [0, -1, 1, -2].flatMap((dy) => ROUND.map((d) => new Vec3(foot.x + d.x, foot.y + dy, foot.z + d.z)));
@@ -286,7 +288,9 @@ async function takeDownTallPillar(column: Array<{ x: number; y: number; z: numbe
   // block lower or higher than the pillar's foot
   const stands = standsBeside(foot).filter((c) => {
     const at = (dy: number) => bot.blockAt(c.offset(0, dy, 0));
-    return at(-1)?.boundingBox === "block" && !inOld(c.offset(0, -1, 0)) && at(0)?.boundingBox === "empty" && at(1)?.boundingBox === "empty";
+    const feet = at(0);
+    return at(-1)?.boundingBox === "block" && !inOld(c.offset(0, -1, 0))
+      && feet?.boundingBox === "empty" && PILLAR_SPACE.test(feet.name) && at(1)?.boundingBox === "empty";
   });
   const filler = (): string | null => CLIMB_WITH.find((n) => bot.inventory.items().some((i) => i.name === n)) ?? null;
   const stays = (why: string): number => {

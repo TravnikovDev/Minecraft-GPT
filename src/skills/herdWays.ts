@@ -47,7 +47,7 @@ function roomPastDrop(kind: ReturnType<typeof lookup>, x: number, y: number, z: 
 }
 
 /** For each cell an animal can walk from: the next cell on its way, and how many steps are left. */
-export type HerdWays = Map<string, { at: Vec3; next: string | null; left: number; water: number }>;
+export type HerdWays = Map<string, { at: Vec3; next: string | null; left: number; water: number; edge: boolean; edges: number }>;
 
 /**
  * Looks outward from `to`, nearest first, for the cells an animal can walk
@@ -62,8 +62,11 @@ export async function herdWays(to: Vec3, range: number, wanted: Vec3[]): Promise
     const feet = kind(x, y, z);
     return (feet === 0 || feet === 3) && open(x, y + 1, z) && kind(x, y - 1, z) === 1;
   };
+  // A stride sideways here leaves the animal too low to climb back.
+  const byDrop = (x: number, y: number, z: number): boolean => SIDES.some(([dx, dz]) =>
+    kind(x + dx, y - 1, z + dz) !== 1 && kind(x + dx, y - 2, z + dz) !== 1);
   const start = to.floored();
-  const first = { at: start, next: null, left: 0, water: kind(start.x, start.y, start.z) === 3 ? 1 : 0 };
+  const first = { at: start, next: null, left: 0, water: kind(start.x, start.y, start.z) === 3 ? 1 : 0, edge: byDrop(start.x, start.y, start.z), edges: 0 };
   const ways: HerdWays = new Map([[key(start.x, start.y, start.z), first]]);
   const queue: Vec3[] = [start];
   let missing = [...wanted];
@@ -74,6 +77,7 @@ export async function herdWays(to: Vec3, range: number, wanted: Vec3[]): Promise
     }
     const c = queue[i]!;
     const here = ways.get(key(c.x, c.y, c.z))!;
+    const edges = here.edges + Number(here.edge);
     for (const [dx, dz] of SIDES) {
       // An animal at (a, b, d) steps to c: it drops b - c.y, or climbs one
       for (let dy = -1; dy <= MOST_FALL; dy++) {
@@ -81,18 +85,24 @@ export async function herdWays(to: Vec3, range: number, wanted: Vec3[]): Promise
         const b = c.y + dy;
         const d = c.z + dz;
         const k = key(a, b, d);
-        if (ways.has(k) || Math.abs(a - start.x) > range || Math.abs(d - start.z) > range || !stands(a, b, d)) continue;
+        // All ways of the same length reach the queue before this cell
+        // gets its turn. Keep the one with fewer steps beside a drop.
+        const prior = ways.get(k);
+        if (prior && (prior.left !== here.left + 1 || prior.edges <= edges)) continue;
+        if (Math.abs(a - start.x) > range || Math.abs(d - start.z) > range || !stands(a, b, d)) continue;
         // Count the unbroken stretch of water from here towards the gate.
         const water = kind(a, b, d) === 3 ? here.water + 1 : 0;
-        if (water > MOST_WATER) continue;
+        if (water > MOST_WATER || (prior && water > prior.water)) continue;
         if (dy > 0 && !roomPastDrop(kind, c.x - dx, c.y, c.z - dz)) continue;
         // The landing cell itself is already clear, or shallow water.
         let clear = true;
         for (let h = c.y + 1; dy > 0 && h <= b + 1; h++) if (!open(c.x, h, c.z)) clear = false;
         if (dy < 0 && !open(a, b + 2, d)) clear = false;
         if (!clear) continue;
-        ways.set(k, { at: new Vec3(a, b, d), next: key(c.x, c.y, c.z), left: here.left + 1, water });
-        queue.push(new Vec3(a, b, d));
+        const at = prior?.at ?? new Vec3(a, b, d);
+        const edge = prior?.edge ?? byDrop(a, b, d);
+        ways.set(k, { at, next: key(c.x, c.y, c.z), left: here.left + 1, water, edge, edges });
+        if (!prior) queue.push(at);
       }
     }
   }

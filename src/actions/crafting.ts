@@ -18,7 +18,7 @@ import { goToPosition, travelToResult } from "./movement";
 import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
 import { collectBlock } from "./collectBlock";
-import { craftNow } from "./craftPlanner";
+import { craftNow, planCraft } from "./craftPlanner";
 import { getItemCount } from "./inventory";
 import { getPlaces, saveCraftingTableLocation } from "../managers/persistenceManager";
 import { currentDimension } from "./perception";
@@ -256,7 +256,8 @@ export async function craftRecipe(
     // what it carries (planks or logs) if needed, but never by going to get
     // wood: that's the planner's job (skills/acquire), which asks for a table first
     if (isCommandCancelled()) return false;
-    if (getItemCount("crafting_table") === 0 && !(await craftNow("crafting_table", 1)).ok) {
+    const makeTable = getItemCount("crafting_table") === 0;
+    if (makeTable && !(await craftNow("crafting_table", 1)).ok) {
       // Nothing to make one from (deep in its mine, its pickaxe worn out):
       // back to a table it knows, however far, like a player going home
       const home = rememberedTable(FAR_TABLE_RANGE);
@@ -289,6 +290,16 @@ export async function craftRecipe(
       return false;
     }
     try {
+      // Making the table can spend planks set aside for the item itself.
+      // Replace just those it can make by hand from the wood it carries.
+      if (makeTable && !pick) {
+        const plan = planCraft(itemName, getItemCount(itemName) + num);
+        if (plan.missing.length === 0) {
+          for (const step of plan.steps) {
+            if (step.name.endsWith("_planks") && !(await craftRecipe(step.name, step.count))) return false;
+          }
+        }
+      }
       return await moveToAndCraft(placed);
     } finally {
       // It stays where it is, always, and is remembered (owner: never pick
