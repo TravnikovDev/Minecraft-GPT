@@ -146,7 +146,7 @@ export function pacingWatch(now: number, ms = WALK_PACING_MS): (cell: Pos, busy:
  * Watches a walk: gives up when the bot gets no closer for a while (not
  * counting time a reflex holds it: running from a creeper, a fight).
  */
-function walkWatchdog(explain: () => string = () => ""): { signal: AbortSignal; stop: () => void } {
+function walkWatchdog(checkRoute: () => void, explain: () => string): { signal: AbortSignal; stop: () => void } {
   const controller = new AbortController();
   let last = bot.entity.position.clone();
   let lastProgress = Date.now();
@@ -161,7 +161,8 @@ function walkWatchdog(explain: () => string = () => ""): { signal: AbortSignal; 
   let workedAt = 0;
   const pacing = pacingWatch(Date.now());
   const timer = setInterval(() => {
-    if (!bot.entity) return;
+    if (!bot.entity || controller.signal.aborted) return;
+    checkRoute();
     const here = bot.entity.position;
     const digging = Boolean(bot.pathfinder?.isMining?.() || bot.pathfinder?.isBuilding?.());
     if (swamTooFar()) {
@@ -711,22 +712,42 @@ async function walkTo(goal: Goal, options: { timeoutMs?: number } = {}): Promise
     lastGoal = spot;
   }
   // The pathfinder's last word on this walk (a path, no path, a timeout)
-  let lastPath = "no path computed yet";
-  let nextStep: { x: number; y: number; z: number } | null = null;
+  type Route = { status: string; visitedNodes?: number; time?: number; path: Array<Pos & { toBreak?: unknown[]; toPlace?: unknown[] }> };
+  let route: Route | undefined;
+  let replanned = false;
   // Searches reported and goals set, for a walk that stands still with no way
   // worked out: still searching, or begun again and again
   let searches = 0;
   let goalsSet = 0;
-  const onGoal = (): void => void goalsSet++;
+  const onGoal = (): void => {
+    goalsSet++;
+    route = undefined;
+  };
   bot.on?.("goal_updated" as never, onGoal as never);
-  const onPath = (r: { status: string; visitedNodes?: number; time?: number; path: Array<{ x: number; y: number; z: number; toBreak?: unknown[]; toPlace?: unknown[] }> }): void => {
+  const onPath = (r: Route): void => {
+    if (pathing.currentGoal() !== goal) return;
     searches++;
-    // The next step too: where a stalled walk was trying to go first
+    // The pathfinder shifts each step off this very array as it walks.
+    route = r;
+  };
+  const checkRoute = (): void => {
+    // The last step can be close enough to leave the path, yet the bot's
+    // feet are still in the next cell over. An empty path then waits for
+    // the goal forever. Start once more from where it actually stopped.
+    if (replanned || route?.status !== "success" || route.path.length || pathing.currentGoal() !== goal) return;
+    if (pathing.isMoving() || isAnyReflexActive() || currentSignal()?.aborted || atGoal(goal)) return;
+    replanned = true;
+    console.log(`Walk ended short at ${bot.entity.position.floored()}. Finding the last steps again.`);
+    pathing.replan();
+  };
+  const describePath = (): string => {
+    const r = route;
+    if (!r) return "no path computed yet";
     const next = r.path[0];
-    nextStep = next ?? null;
     const how = next ? ` (next ${Math.floor(next.x)}, ${Math.floor(next.y)}, ${Math.floor(next.z)}${next.toBreak?.length ? `, breaking ${next.toBreak.length}` : ""}${next.toPlace?.length ? `, placing ${next.toPlace.length}` : ""})` : "";
-    lastPath = `${r.status}, ${r.path.length} moves${how}`;
+    let lastPath = `${r.status}, ${r.path.length} moves${how}`;
     if (r.path.length === 0) lastPath += `; ${searches} searches, ${goalsSet} goals set, ${r.visitedNodes ?? "?"} nodes in ${Math.round(r.time ?? 0)} ms`;
+    return lastPath;
   };
   bot.on?.("path_update" as never, onPath as never);
   // Times the server put it back where it was (it refused a move): a stall
@@ -748,26 +769,27 @@ async function walkTo(goal: Goal, options: { timeoutMs?: number } = {}): Promise
   };
   client?.prependListener?.("position", onTeleport);
   const block = (dy: number): string => bot.blockAt(bot.entity.position.floored().offset(0, dy, 0))?.name ?? "?";
-  const watchdog = walkWatchdog(
-    () =>
-      `goal ${spot ? `${spot.x}, ${spot.y}, ${spot.z}` : goal.constructor.name}; path ${lastPath}; ` +
+  const watchdog = walkWatchdog(checkRoute, () => {
+    const next = route?.path[0];
+    const at = (dy: number): string => next ? bot.blockAt(floor(next).offset(0, dy, 0))?.name ?? "?" : "?";
+    return (
+      `goal ${spot ? `${spot.x}, ${spot.y}, ${spot.z}` : goal.constructor.name}; path ${describePath()}; ` +
       `moving ${bot.pathfinder?.isMoving() ?? "?"}, mining ${bot.pathfinder?.isMining() ?? "?"}, building ${bot.pathfinder?.isBuilding() ?? "?"}; ` +
       `below ${block(-1)}, feet ${block(0)}, head ${block(1)}, over head ${block(2)}` +
       // And around the step it's trying to reach: why it can't get onto it
-      (nextStep
-        ? (() => {
-            const n = nextStep as { x: number; y: number; z: number };
-            const at = (dy: number): string => bot.blockAt(new Vec3(Math.floor(n.x), Math.floor(n.y) + dy, Math.floor(n.z)))?.name ?? "?";
-            return `; next step: floor ${at(-1)}, feet ${at(0)}, head ${at(1)}, over head ${at(2)}`;
-          })()
-        : "") +
-      `; ${controlsNow(nextStep)}, server moved me back ${movedBack} times`
-  );
+      (next ? `; next step: floor ${at(-1)}, feet ${at(0)}, head ${at(1)}, over head ${at(2)}` : "") +
+      `; ${controlsNow(next ?? null)}, server moved me back ${movedBack} times`
+    );
+  });
   try {
+    let stoppedOn: Pos | undefined;
     const walked = await guarded("walking", (signal) => pathing.goto(goal, signal), {
       timeoutMs: options.timeoutMs ?? 10 * 60_000, // the watchdog ends stuck walks long before this
       watchdog: watchdog.signal,
-      onStop: () => pathing.stopIf(goal), // never clear a reflex's goal or a paused follow
+      onStop: () => {
+        if (pathing.currentGoal() === goal && pathing.isMoving()) stoppedOn = route?.path[0];
+        pathing.stopIf(goal); // never clear a reflex's goal or a paused follow
+      },
     });
     if (!walked.ok) {
       // A walk with no path leaves its goal set in the pathfinder, which goes
@@ -778,14 +800,12 @@ async function walkTo(goal: Goal, options: { timeoutMs?: number } = {}): Promise
       if (walked.reason === "timeout" && walked.detail.includes(PACING)) return fail("unreachable", `no way there (${PACING})`);
       // Stuck on a step: the next walk routes around it, and the bot asks the
       // server what's really there (it may be a block it thinks it dug)
-      // (set by the path listener; TypeScript can't see that)
-      const stuckOn = nextStep as { x: number; y: number; z: number } | null;
-      if (walked.reason === "timeout" && stuckOn) {
-        const next = new Vec3(Math.floor(stuckOn.x), Math.floor(stuckOn.y), Math.floor(stuckOn.z));
+      if (walked.reason === "timeout" && stoppedOn) {
+        const next = floor(stoppedOn);
         await resyncStep(next);
         await headroomForStep(next);
         await fillGapBefore(next);
-        avoidStep(stuckOn);
+        avoidStep(stoppedOn);
       }
       return walked;
     }
