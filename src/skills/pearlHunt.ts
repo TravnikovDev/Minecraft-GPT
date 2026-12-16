@@ -20,6 +20,7 @@ import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
 import { isProtected, protectCells, setStepRule } from "../core/movements";
 import { report } from "../core/narrator";
+import { fighting, shieldUp } from "../core/plugins";
 import { bodyReaches, goTo, hitEntity, knownBlock, lookAt, pillarUp, placeBlockAt, equipItem, setControl, withinReach } from "../core/primitives";
 import { isAnyReflexActive } from "../core/reflexes";
 import { forgetScaffold, isOwnScaffold } from "../core/scaffold";
@@ -335,7 +336,6 @@ export async function mendLadder(plan: ReturnType<typeof postPlan>): Promise<boo
   await ladderSupplies(rungs);
   const { breakBlock } = await import("../core/primitives");
   const bottom = rungs[0]!;
-  const beside = bottom.offset(1, 0, 0);
   // Making ladders can lead back to a crafting table far from the post.
   if (bot.entity.position.distanceTo(bottom) > 6) {
     const { travelToResult } = await import("../actions/movement");
@@ -348,10 +348,15 @@ export async function mendLadder(plan: ReturnType<typeof postPlan>): Promise<boo
     if (count("ladder") === 0) break;
     const support = backing(rung);
     // Leave room above its head for the next rung.
-    const low = rung.y - bottom.y <= 3;
-    if (rung.equals(bottom) || !withinReach(support) || bodyReaches(bot.entity.position, [rung, support])) {
-      const at = low ? beside : rung.offset(0, -2, 0);
-      await goTo(new pf.goals.GoalBlock(at.x, at.y, at.z));
+    if (!withinReach(rung) || !withinReach(support) || bodyReaches(bot.entity.position, [rung, support])) {
+      if (rung.y - bottom.y <= 3) {
+        // The ground beside a crater can be a step higher on any side.
+        const sides = [bottom.offset(1, 0, 0), bottom.offset(0, 0, 1), bottom.offset(0, 0, -1)];
+        const stands = sides.flatMap((p) => [p, p.offset(0, 1, 0), p.offset(0, -1, 0)])
+          .filter((p) => knownBlock(p.offset(0, -1, 0))?.boundingBox === "block" &&
+            knownBlock(p)?.boundingBox === "empty" && knownBlock(p.offset(0, 1, 0))?.boundingBox === "empty");
+        if (stands.length) await goTo(new pf.goals.GoalCompositeAny(stands.map((p) => new pf.goals.GoalBlock(p.x, p.y, p.z))));
+      } else await goTo(new pf.goals.GoalBlock(rung.x, rung.y - 2, rung.z));
     }
     if (isCommandCancelled()) return false;
     if (knownBlock(support)?.boundingBox !== "block") {
@@ -427,8 +432,27 @@ async function downPost(plan: ReturnType<typeof postPlan>): Promise<void> {
     await sleep(300);
   }
   const down = (): boolean => bot.entity.onGround && bot.entity.position.floored().equals(bottom);
+  const { SHOOTERS, SHOT_FROM } = await import("../actions/combatReflex");
   const until = Date.now() + 12_000;
-  while (!stop() && !down() && Date.now() < until) await sleep(50);
+  // Once it has let go of forward, turning cannot move it off the ladder.
+  // Facing the pillar leaves its back exposed all the way down.
+  let guarded = false;
+  try {
+    while (!stop() && !down() && Date.now() < until) {
+      if (fighting.hasShield() && knownBlock(bot.entity.position)?.name === "ladder") {
+        const eyes = bot.entity.position.offset(0, 1.62, 0);
+        const near = bot.nearestEntity((e) => SHOOTERS.has(e.name ?? "") && e.isValid && e.health !== 0 &&
+          canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, e.height * 0.85, 0), SHOT_FROM));
+        fighting.guard();
+        if (near) await lookAt(near.position.offset(0, near.height * 0.85, 0));
+        else if (!guarded) await lookAt(eyes.offset(1, 0, 0));
+        guarded = true;
+      }
+      await sleep(100);
+    }
+  } finally {
+    if (guarded && bot.entity && !isAnyReflexActive() && shieldUp()) fighting.lower();
+  }
   if (!stop()) console.log(down() ? `Pearl post: down my ladder to ${bottom}.` : `Pearl post: couldn't get down my ladder to ${bottom} from ${bot.entity.position}.`);
 }
 

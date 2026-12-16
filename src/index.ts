@@ -39,7 +39,7 @@ import { abortForDisconnect, handleBotRejoin } from "./managers/actionManager";
 import { OWNER_USERNAME } from "./config/env";
 import { handleChat, isOwner } from "./managers/chatGateway";
 import { report } from "./core/narrator";
-import { registerCombatReflex, SHOOTERS } from "./actions/combatReflex";
+import { registerCombatReflex, SHOOTERS, SHOT_FROM } from "./actions/combatReflex";
 import { resetReflexes } from "./core/reflexes";
 import { pathing, shieldState } from "./core/plugins";
 import { eatWhenHungry } from "./actions/upkeep";
@@ -246,8 +246,6 @@ on("bot:spawned", () => {
   }
 });
 
-// How far off a skeleton, a stray or a pillager still hits it
-const SHOT_FROM = 24;
 // Recent hits, so a death in the log shows what caused it
 const recentDamage: string[] = [];
 on("bot:damaged", ({ amount, health }) => {

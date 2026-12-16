@@ -63,6 +63,8 @@ export const ARCHERS = new Set(["skeleton", "stray", "pillager", "witch", "pigli
 const ARCHER_RANGE = 16;
 // Their arrows are stopped by a shield (not a witch's potions), and so are a blaze's fireballs
 export const SHOOTERS = new Set(["skeleton", "stray", "pillager", "blaze"]);
+// How far off a skeleton, a stray or a pillager still hits it
+export const SHOT_FROM = 24;
 // An archer this close is charged even when hurt: running from it down a
 // tunnel only gets it shot in the back (game test: at 8 health it backed off
 // from a skeleton 4 blocks away, barely moved, took four arrows and died)

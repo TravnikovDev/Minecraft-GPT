@@ -506,7 +506,7 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] A bridge from before that runs across its way out (or is shorter than 5) is taken down, lights and railings first, then its deck from the far end; then the new one that way is built
 - [ ] With its home lit (a torch every 9 blocks), its first house still goes right by its shelter, its plot within 8 blocks of the top of its stairs; the torches on the plot are taken up and the ground round the finished house is lit again
 - [ ] A new floor of its mine gets two niches cut 3 high at the front ends of its side walls: a crafting table with a chest on it on the left, a furnace with a chest on it on the right, air over each chest, nothing on the room's floor; both chests open
-- [ ] On a trip down a mine with many ways down, it checks the furniture on every floor without a pause before it starts down the stairs.
+- [x] On a trip down a mine with many ways down, it checks the furniture on every floor without a pause before it starts down the stairs.
 - [x] Where a crop grows a block below the rest of the field, it waits until it can harvest it, then fills the dip and sows level with the other rows.
 - [x] After a blast takes the foot of the pearl post and the ground under its ladder, it restores the pillar and the rungs from the new ground and climbs to the platform.
 - [ ] Where an older tunnel crosses one chest's place, it puts a chest in the other niche and makes no more trips for the blocked one.
@@ -514,3 +514,5 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] With a ledge beside the pearl post above a crater, it slides down the ladder to the ground before setting off home and takes no fall damage.
 - [ ] On joining a world with many old mine branches, it protects the stairs without freezing and still leaves the tunnels through their walls open.
 - [ ] Lead an animal home from across a lake. Check that the bot goes round deep water, wades only short stretches and keeps the animal with it to the gate.
+- [ ] With stone beside the bottom rung, it repairs the pearl post ladder without waiting for a walk into the stone.
+- [ ] On the way down the pearl post with a skeleton in sight, it turns its shield towards it. A hit on the ladder counts as a fall only if it comes off the rungs and falls.
