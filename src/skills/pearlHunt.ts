@@ -536,7 +536,21 @@ export async function pearlNight(over: () => boolean): Promise<number> {
   const weapon = bestMeleeWeapon(bot.inventory.items());
   // Its walks on the post: on its base only, never over its wall
   setStepRule("pearl", (b) => onBase(plan, b.position));
-  let killed = 0;
+  // The server announces a death before removing the body. An enderman
+  // that disappears from view may simply have teleported away.
+  const struck = new Set<Entity>();
+  const killed = new Set<Entity>();
+  const died = (e: Entity): void => {
+    if (struck.has(e)) killed.add(e);
+  };
+  const inReach = (): Entity | undefined => endermen().find((e) => !killed.has(e) && e.position.distanceTo(bot.entity.position) <= 3.5);
+  const strike = async (near: Entity): Promise<void> => {
+    if (weapon && bot.heldItem?.name !== weapon.name) await equipItem(weapon.name);
+    await lookAt(near.position.offset(0, 2.5, 0));
+    struck.add(near);
+    hitEntity(near);
+    await sleep(650);
+  };
   // One it angered is waited for even at dawn: left at once, it came after it
   // down to the pillar's foot, where it could hit back
   let angeredUntil = 0;
@@ -561,28 +575,22 @@ export async function pearlNight(over: () => boolean): Promise<number> {
   // Waits under its roof for an angry one to come (it lands on the base within seconds), fighting it when it's in reach
   const waitForOne = async (ms: number): Promise<void> => {
     for (const until = Date.now() + ms; Date.now() < until && !done() && !isCommandCancelled() && bot.health > LEAVE_HEALTH; ) {
-      const near = endermen().find((e) => e.position.distanceTo(bot.entity.position) <= 3.5);
+      const near = inReach();
       if (!near) {
         await sleep(500);
         continue;
       }
-      if (weapon && bot.heldItem?.name !== weapon.name) await equipItem(weapon.name);
-      await lookAt(near.position.offset(0, 2.5, 0));
-      hitEntity(near);
-      await sleep(650);
-      if (!bot.entities[near.id]) killed++;
+      await strike(near);
     }
   };
+  const connection = bot;
+  connection.on("entityDead", died);
   try {
     while (!done() && !isCommandCancelled() && bot.health > LEAVE_HEALTH) {
       // An angry one close by: fought from under the roof
-      const near = endermen().find((e) => e.position.distanceTo(bot.entity.position) <= 3.5);
+      const near = inReach();
       if (near) {
-        if (weapon && bot.heldItem?.name !== weapon.name) await equipItem(weapon.name);
-        await lookAt(near.position.offset(0, 2.5, 0));
-        hitEntity(near);
-        await sleep(650);
-        if (!bot.entities[near.id]) killed++;
+        await strike(near);
         continue;
       }
       // Pearls lying on its base, with no enderman by: picked up
@@ -637,10 +645,11 @@ export async function pearlNight(over: () => boolean): Promise<number> {
       }
     }
   } finally {
+    connection.off("entityDead", died);
     setStepRule("pearl", null);
   }
   const got = count("ender_pearl") - before;
-  report(`Back from my pearl post: ${got} ender pearl${got === 1 ? "" : "s"} tonight (${killed} endermen).`);
+  report(`Back from my pearl post: ${got} ender pearl${got === 1 ? "" : "s"} tonight (${killed.size} ${killed.size === 1 ? "enderman" : "endermen"}).`);
   await downPost(plan);
   return got;
 }

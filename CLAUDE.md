@@ -51,6 +51,8 @@ If a blast leaves the ladder of its pearl post above the ground, `ladderFromGrou
 
 On the pearl post, `onBase` in `skills/pearlHunt.ts` allows room for both feet and head inside the outer row, clear of the ladder hole. If a walk across the platform fails, `pearlNight` keeps the bot up there until it is time to climb down.
 
+While hunting on the post, `pearlNight` in `skills/pearlHunt.ts` counts each enderman it struck once the server reports its death. An enderman that vanishes from sight can still be alive.
+
 To leave the pearl post, `downPost` in `skills/pearlHunt.ts` checks the rungs and creeps up to the opening. It takes a short step into the gap, checks that it has started down and tries again if it is still standing on the top rung. On the way down it faces out with its shield up and turns towards the nearest mob it can see that can shoot it. It waits for the foot of the ladder before walking home.
 
 If a hit knocks it off a ladder, `managers/fallWatch.ts` measures the fall from the last rung it held. A hit while it is still on the ladder leaves the record of its steps intact.

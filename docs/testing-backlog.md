@@ -525,3 +525,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Lead an animal through shallow water with a boat in the way. Both go round the hull. If an obstacle blocks a step after they set out, they find another way without trying the same step again.
 - [ ] Start a pearl hunt in a mine tunnel almost under the post. It takes the stairs and approaches the ladder over the ground. If it cannot get out, it skips the hunt without digging a new shaft.
 - [ ] Short of coal in the woods, it leaves logs smelting and gets on with other work. It takes the finished charcoal before fetching logs for the rest. If the next mine floor is below y 0 it never starts a tunnel just for coal.
+- [ ] At the pearl post, compare the hunt report with the server's enderman kills and pearls picked up. A death counts once even if the body lingers. A teleport counts for nothing.
