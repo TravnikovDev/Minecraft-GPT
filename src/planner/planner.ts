@@ -129,6 +129,8 @@ export async function planningContext(trigger: Trigger, ownerRequest: string | n
   const lastOwner = [...recentConversation()].reverse().find((t) => t.role === "owner");
   const tiers = (["pickaxe", "axe", "sword"] as const).map((k) => `${k} ${["none", "wood", "gold", "stone", "iron", "diamond"][toolTier(k) + 1] ?? "?"}`).join(", ");
   const done = MILESTONES.filter((m) => m.done()).map((m) => m.id);
+  // A milestone waiting for supplies can be unfinished with no step open today.
+  const left = MILESTONES.map((m) => m.id).filter((id) => !done.includes(id));
   const day = gameDay();
   const todayEntry = rawDays().find((d) => d.day === day);
   // The days it still has line by line go in full (a summary alone lost the
@@ -167,6 +169,7 @@ export async function planningContext(trigger: Trigger, ownerRequest: string | n
     `In its chests: ${await chestsLine()}.`,
     `Where everything you know of is, at any distance (what was in a chest when you last looked). ${(await import("../skills/whereThings")).whereThings()}`,
     `Milestones done: ${done.join(", ") || "none"}.`,
+    `Milestones still to do: ${left.join(", ") || "none"}. Only the ones open in the goal menu can be planned now.`,
     `Your last plan and how it went:\n${lastPlan}`,
     learned ? `What you've learned (your own lessons):\n${learned}` : "",
     memory.length ? `Your memory (earlier days):\n${memory.join("\n")}` : "",

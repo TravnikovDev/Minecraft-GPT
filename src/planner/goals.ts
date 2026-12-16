@@ -193,7 +193,7 @@ export const GOALS: Goal[] = [
       const waits = m.waits?.();
       return waits ? no(`${m.title}: ${waits}`) : yes;
     },
-    menu: () => `open milestones now: ${openMilestones().join(", ") || "none (all done)"}`,
+    menu: () => `open milestones now: ${openMilestones().join(", ") || "none"}`,
     run: async (a) => {
       const m = MILESTONES.find((x) => x.id === a["milestone"]);
       return m ? m.achieve() : fail("not_found", `no milestone "${String(a["milestone"])}"`);
