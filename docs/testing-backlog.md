@@ -522,3 +522,5 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Row past a low walkway. It goes round the low part without cutting the corner or trying to dig through the walkway. It can still pass under two clear blocks.
 - [ ] With a tall flower on one side of an old pillar, it climbs on a clear side and takes both pillars down without harming the flower.
 - [ ] With logs but no table nearby, it makes a table and a boat on the first try, replacing the planks it used for the table.
+- [ ] Lead an animal through shallow water with a boat in the way. Both go round the hull. If an obstacle blocks a step after they set out, they find another way without trying the same step again.
+- [ ] Start a pearl hunt in a mine tunnel almost under the post. It takes the stairs and approaches the ladder over the ground. If it cannot get out, it skips the hunt without digging a new shaft.

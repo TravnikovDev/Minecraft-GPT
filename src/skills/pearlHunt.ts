@@ -492,15 +492,31 @@ export async function pearlNight(over: () => boolean): Promise<number> {
   const seen = ladderFromGround(plan);
   if (seen) await ladderSupplies(seen);
   if (isCommandCancelled()) return 0;
+  // The post can be almost straight above a tunnel. A short walk on the
+  // surface still starts with the whole climb out of the mine.
+  const { downInTheMine, upFromTheMine } = await import("./mine");
+  if (downInTheMine()) {
+    await upFromTheMine();
+    if (isCommandCancelled() || over()) return 0;
+    if (downInTheMine()) {
+      console.log("Pearl hunt: not tonight (no way up out of my mine).");
+      return 0;
+    }
+  }
   const { travelToResult } = await import("../actions/movement");
   const { overGround } = await import("../core/overGround");
-  await overGround(() => travelToResult(() => seen?.[0] ?? plan.ladder[0]!, { range: 5 }));
+  const trip = await overGround(() => travelToResult(() => seen?.[0] ?? plan.ladder[0]!, { range: 5 }));
+  if (isCommandCancelled() || over()) return 0;
+  if (!trip.ok) {
+    console.log(`Pearl hunt: couldn't get to my post (${trip.detail ?? trip.reason}).`);
+    return 0;
+  }
   const foot = ladderFromGround(plan)?.[0];
   if (!foot) {
     console.log("Pearl hunt: no dry ground in sight under my ladder.");
     return 0;
   }
-  const atFoot = await goTo(new pf.goals.GoalNear(foot.x, foot.y, foot.z, 1));
+  const atFoot = await overGround(() => goTo(new pf.goals.GoalNear(foot.x, foot.y, foot.z, 1)));
   if (!atFoot.ok && bot.entity.position.distanceTo(foot) > 3) {
     console.log(`Pearl hunt: couldn't get to my post (${atFoot.detail ?? atFoot.reason}).`);
     return 0;

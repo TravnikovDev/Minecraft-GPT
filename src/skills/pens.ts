@@ -421,12 +421,13 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   const near = wild(kept.animal);
   if (near.length === 0) return fail("not_found", `no ${kept.animal}s near home`);
   const want = Math.max(1, 2 - inside(pen, kept.animal).filter(adult).length);
+  const blocked = new Set<string>();
   // Animals are picked by distance from home, but the map starts at the
   // gate. Cover even those on the far side of the house from the pen.
   const routes = () => {
     const spots = near.map((e) => e.position.floored());
     const range = Math.max(LEAD_RANGE, ...spots.map((p) => Math.max(Math.abs(p.x - g.out.x), Math.abs(p.z - g.out.z))));
-    return herdWays(g.out, range, spots);
+    return herdWays(g.out, range, spots, blocked);
   };
   let ways = await routes();
   // Too few can walk here: a step or two put down for the nearest that can't
@@ -505,7 +506,13 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
       // (a step its legs alone didn't make: the pathfinder's way to that cell)
       if (!(await stepTo(next, edge)) && !isCommandCancelled()) {
         console.log(`Pens: couldn't step from ${bot.entity.position} to ${next}; walking there.`);
-        await walk(new pf.goals.GoalNear(next.x, next.y, next.z, 0));
+        const went = await walk(new pf.goals.GoalNear(next.x, next.y, next.z, 0));
+        if (!went.ok && !wasStopped(went)) {
+          // A boat or another obstacle may have come into view on the
+          // way. Leave this step out for the rest of this trip.
+          blocked.add(here.next);
+          ways = await routes();
+        }
       }
     } else await sleep(250);
   }

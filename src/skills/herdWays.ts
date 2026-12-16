@@ -4,6 +4,7 @@
 // climb where no cow follows, so on rough ground animals are led along these.
 
 import { Vec3 } from "vec3";
+import { bot } from "../core/body";
 import { breathe } from "../core/chunks";
 import { knownBlock } from "../core/primitives";
 import { isWater, MOST_WATER } from "../core/water";
@@ -21,6 +22,18 @@ const key = (x: number, y: number, z: number): string => `${x},${y},${z}`;
 type Kind = 0 | 1 | 2 | 3;
 function lookup(): (x: number, y: number, z: number) => Kind {
   const seen = new Map<string, Kind>();
+  // The water is still shallow under a boat, but neither the animal nor
+  // the bot can walk through its hull. It can span several cells.
+  for (const e of Object.values(bot.entities)) {
+    if (!e.isValid || !/(^|_)(boat|raft)$/.test(e.name ?? "")) continue;
+    const p = e.position;
+    const r = e.width / 2;
+    for (let x = Math.floor(p.x - r); x < p.x + r; x++) {
+      for (let z = Math.floor(p.z - r); z < p.z + r; z++) {
+        for (let y = Math.floor(p.y); y < p.y + e.height; y++) seen.set(key(x, y, z), 2);
+      }
+    }
+  }
   return (x, y, z) => {
     const k = key(x, y, z);
     let v = seen.get(k);
@@ -54,7 +67,7 @@ export type HerdWays = Map<string, { at: Vec3; next: string | null; left: number
  * there from, no further than `range` across. Stops once all of `wanted` are
  * on the map (animals' positions).
  */
-export async function herdWays(to: Vec3, range: number, wanted: Vec3[]): Promise<HerdWays> {
+export async function herdWays(to: Vec3, range: number, wanted: Vec3[], blocked: ReadonlySet<string>): Promise<HerdWays> {
   const kind = lookup();
   const open = (x: number, y: number, z: number): boolean => kind(x, y, z) === 0;
   // They can wade, but a swimmer floats above a step on the lake bed.
@@ -89,7 +102,7 @@ export async function herdWays(to: Vec3, range: number, wanted: Vec3[]): Promise
         // gets its turn. Keep the one with fewer steps beside a drop.
         const prior = ways.get(k);
         if (prior && (prior.left !== here.left + 1 || prior.edges <= edges)) continue;
-        if (Math.abs(a - start.x) > range || Math.abs(d - start.z) > range || !stands(a, b, d)) continue;
+        if (Math.abs(a - start.x) > range || Math.abs(d - start.z) > range || blocked.has(k) || !stands(a, b, d)) continue;
         // Count the unbroken stretch of water from here towards the gate.
         const water = kind(a, b, d) === 3 ? here.water + 1 : 0;
         if (water > MOST_WATER || (prior && water > prior.water)) continue;
