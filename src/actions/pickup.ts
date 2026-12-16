@@ -326,6 +326,17 @@ export async function collectDrops(
 ): Promise<number> {
   const skip = new Map<number, number>();
   let collected = 0;
+  // Reach for mining is measured from the eyes. A drop in the roof can
+  // land beyond the usual pickup radius measured from the feet.
+  if (vein && radius < ORE_DROP_NEAR) {
+    const near = radius;
+    const excluded = leave;
+    radius = ORE_DROP_NEAR;
+    leave = (e) => {
+      const d = e.position.distanceTo(bot.entity.position);
+      return d > radius || excluded(e) || (d > near && (!fromOre(dropped(e)?.name ?? "") || longWayRound(e)));
+    };
+  }
   // Give flying drops time to land. The last ore can be the lowest,
   // and its drop might not have appeared yet.
   if (vein || looseItems(radius, skip, onlyVisible, leave, allSaplings).some((e) => !e.onGround)) await sleep(SETTLE_MS);

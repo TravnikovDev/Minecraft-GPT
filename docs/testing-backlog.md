@@ -546,3 +546,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Make a boat at a table near the destination. Check that the bot finishes the walk without going back to launch. On a longer crossing check the route and any position corrections if rowing stops.
 - [ ] Follow an exposed vein outside the mine. Check that the bot takes ore uncovered by its last dig and does not start a walk to ore still sealed behind a corner. Check a normal vein inside the mine too.
 - [ ] Clean up a chest with a partial stack of the same item already in the bag. Check that the discard report matches the server's dropped count and that the part meant to stay in the bag is still there.
+- [ ] Mine a vein above the tunnel and in a pocket beside it. Check drops more than four blocks from the bot's feet against the bag and server pickup totals. Check that the bot returns safely, fills its temporary steps and leaves distant loose stone alone.

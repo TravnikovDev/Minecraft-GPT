@@ -2699,7 +2699,7 @@ async function minePocketsLeft(dug = new Set<string>()): Promise<number> {
   if (ores.length === 0) return 0;
   const { breakBlock } = await import("../core/primitives");
   const { couldFetchFrom } = await import("../actions/dropWay");
-  const { pickupNearbyItems } = await import("../actions/pickup");
+  const { collectDrops } = await import("../actions/pickup");
   const holes: Vec3[] = [];
   for (const o of ores) {
     if (isCommandCancelled() || hurtInTheMine() || bagNearlyFull()) break;
@@ -2745,7 +2745,7 @@ async function minePocketsLeft(dug = new Set<string>()): Promise<number> {
     const own = new Set([...ownCells(rec), ...dug, ...cells.map((c) => c.toString())]);
     const caves = bigCaveOpenings(notKept(caveOpenings(holes, own, openAir)), own);
     if (caves.length > 0) await plugCave(caves, own, "the ore I mined opens into a cave");
-    await pickupNearbyItems(bot, 4);
+    await collectDrops(4, { vein: new Set(holes.map(String)) });
     console.log(`Mine: mined ${got} ore in the small air pockets and holes beside my tunnels.`);
   }
   return got;
@@ -3321,7 +3321,7 @@ async function mineOreAround(cells: Vec3[], own: Set<string>): Promise<number> {
   if (got > 0) {
     const { pickupInTunnel } = await import("../actions/pickup");
     const stood = bot.entity.position.floored();
-    await pickupInTunnel({ vein: inFloor.length > 0 && got > 1 ? vein : undefined });
+    await pickupInTunnel({ vein });
     // (out of the hole first, if that's where it picked up the last one)
     if (inFloor.length > 0 && bot.entity.position.y < floorY - 0.5 && !isCommandCancelled()) {
       await diggingOnly(() => false, () => goTo(new pf.goals.GoalBlock(stood.x, stood.y, stood.z)));
