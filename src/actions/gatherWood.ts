@@ -43,12 +43,14 @@ const MOST_UNDER = 16;
  * @param asked The number of wood logs that are needed.
  * @param maxDistance The maximum distance to search for wood blocks.
  * @param only Just this kind of log ("acacia_log"), for something built of it.
+ * @param stored For stocking up, logs put away to make room still count.
  * @returns Whether it got as many as are needed.
  */
 export async function gatherWood(
   asked: number,
   maxDistance = 64,
-  only: string | null = null
+  only: string | null = null,
+  stored?: () => number
 ): Promise<boolean> {
   // Never from down in its mine or a cave: the logs near there hold up a
   // mineshaft. Up first, and without a way up there's no wood to be had
@@ -67,7 +69,9 @@ export async function gatherWood(
   bot.chat(`Gathering ${kind}wood... I need to collect ${num} logs.`);
   // Up a tree (spawned on top of one): chop down the trunk under it first,
   // top to bottom, like a player would (owner)
-  const logsNow = (): number => (only ? bot.inventory.items().filter((i) => i.name === only).reduce((n, i) => n + i.count, 0) : getLogsCount());
+  const logsNow = (): number => only
+    ? bot.inventory.items().filter((i) => i.name === only).reduce((n, i) => n + i.count, 0)
+    : getLogsCount() + (stored?.() ?? 0);
   const startingLogs = logsNow(); // the trunk's logs count toward `num`
   await climbDownTree();
   let lastCutAt = 0;
@@ -120,7 +124,7 @@ export async function gatherWood(
         lookedFrom = null; // none of those: once more, from here
       }
     };
-    console.log(`I currently have ${logsCount} logs.`);
+    console.log(`I currently have ${logsCount} logs${stored ? " including my chests" : ""}.`);
 
     while (logsCount < targetLogs) {
       if (isCommandCancelled()) {
@@ -262,12 +266,14 @@ export async function gatherWood(
       }
     }
 
-    console.log(`Wood gathering complete! Total logs collected: ${logsCount}.`);
+    console.log(`Wood gathering complete! Total logs collected: ${logsCount - startingLogs}.`);
     return true;
   } catch (error) {
     console.error("Failed to gather wood:", error);
     return false;
   } finally {
+    // A cut-in can arrive after a pickup but before the tree is finished.
+    if (isCommandCancelled()) reportProgress(Math.max(0, logsNow() - startingLogs));
     // (on an order it doesn't wait for the last leaves, nor for its things after a death)
     if (lastCutAt > 0 && !isCommandCancelled() && !firstDayUnderway()) {
       const own = (currentTask()?.bucket ?? Bucket.Owner) > Bucket.Owner;

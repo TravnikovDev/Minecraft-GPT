@@ -102,18 +102,32 @@ export async function mergeToolsInChests(): Promise<ActionResult> {
   const home = await comeHome();
   if (!home.ok) return home;
   const { takeItems, storeItems } = await import("../actions/storage");
+  const { myChestsHere } = await import("./tripGear");
+  // Tools do not stack. Leave room for a pair before opening their chest.
+  if (bot.inventory.emptySlotCount() < 2) await storeItems("room", [], kinds, myChestsHere());
+  const checked: string[] = [];
+  const broughtOut: string[] = [];
   const deep = loadChests().filter((c) => !homeChests().some((h) => h.x === c.x && h.y === c.y && h.z === c.z)).map((c) => new Vec3(c.x, c.y, c.z));
   for (const name of kinds) {
     if (isCommandCancelled()) return fail("aborted", "stopped");
-    await takeItems([{ name, count: 64 }], true, undefined, HOME_CHESTS, false, deep);
+    if (bot.inventory.emptySlotCount() < 2) break;
+    const got = await takeItems([{ name, count: 64 }], true, undefined, HOME_CHESTS, false, deep);
+    if (got?.taken.get(name)) {
+      broughtOut.push(name);
+      if (!got.problem && !got.failed && !got.full) checked.push(name);
+    }
+    if (got?.full) break;
   }
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  if (!broughtOut.length) return bot.inventory.emptySlotCount() < 2 ? fail("full", "no room for a pair of tools") : fail("missing_items", "couldn't take out my worn tools");
   const mended = await mergeWornTools();
-  const { myChestsHere } = await import("./tripGear");
-  const put = await storeItems("items", kinds.map((name) => ({ name, count: null })), [], myChestsHere());
+  const put = await storeItems("items", broughtOut.map((name) => ({ name, count: null })), [], myChestsHere());
   if (mended > 0) console.log(`Tools: put ${mended} pairs of worn tools from my chests together.`);
   // Looked at only once they're back in its chests (cut off before, it starts over)
-  if (isCommandCancelled() || put?.problem) return isCommandCancelled() ? fail("aborted", "stopped") : fail("full", put!.problem!);
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  if (!put || put.problem || put.leftOver.size > 0) return fail("full", put?.problem ?? "couldn't put all my tools back");
+  if (!checked.length) return fail("full", "couldn't take out all the tools of one kind");
   const today = gameDay();
-  await updateMemory({ toolsChecked: { ...(getMemory().toolsChecked ?? {}), ...Object.fromEntries(kinds.map((k) => [k, today])) } });
+  await updateMemory({ toolsChecked: { ...(getMemory().toolsChecked ?? {}), ...Object.fromEntries(checked.map((k) => [k, today])) } });
   return ok();
 }

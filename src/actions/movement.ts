@@ -211,7 +211,8 @@ export async function travelToResult(
         triedBoat = true;
         console.log("Water in the way: making a boat.");
         if (!(await ensureBoat())) console.log("No boat (no wood): looking for a way round the water.");
-        if (isCommandCancelled()) return fail("aborted", "stopped");
+        // The walk to a crafting table can cross the water or reach the goal.
+        continue;
       }
       if (water && hasBoat()) {
         crossings++;

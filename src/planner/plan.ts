@@ -175,11 +175,12 @@ export async function resetRunningSteps(): Promise<void> {
 }
 
 /** Marks a step of plan `planId` (nothing when that plan was replaced meanwhile). */
-export async function markStep(planId: number, index: number, status: PlanStep["status"], reason?: string): Promise<void> {
+export async function markStep(planId: number, index: number, status: PlanStep["status"], reason?: string, remaining?: number): Promise<void> {
   const plan = currentPlan();
   const step = plan?.steps[index];
   if (!plan || !step || planIdOf(plan) !== planId) return;
-  const steps = plan.steps.map((s, i) => (i === index ? { ...s, status, ...(reason ? { reason } : {}) } : s));
+  const args = remaining === undefined ? step.args : { ...step.args, count: remaining };
+  const steps = plan.steps.map((s, i) => (i === index ? { ...s, args, status, ...(reason ? { reason } : {}) } : s));
   await savePlan({ ...plan, steps });
 }
 

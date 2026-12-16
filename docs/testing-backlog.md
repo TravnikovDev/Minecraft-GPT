@@ -540,3 +540,7 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Check an animal hunt against the server's death and item pickup counts. If a target leaves sight alive, check that the bot gives it no credit and the diary says it saw the animal. Check a real catch with and without drops too.
 - [ ] Harvest with a full bag. Check that the bot collects the next crop after discarding rock, leaves the rock alone and still picks up a stack it set down to make room for crafting.
 - [ ] Let the only nearby furnace cook food when coal runs low. Check that a restart during cooking leaves the logs alone until the first furnace is free. With a spare furnace available, check that charcoal can start at once.
+- [ ] Interrupt a planned wood trip during the last pickup. Check that the finished step stays done in the morning. Interrupt a longer trip partway through and check that only the rest is due. Logs put away to make room should count once.
+- [ ] Start the worn tool chore with a full bag. Check that the bot makes room for a pair or stops. A kind it could not take out or put back should still be due.
+- [ ] Follow a hunt where a drop lands late or rolls out of the first search. Check that the hunt collects visible drops before the diary records the result. A catch with nothing to pick up should still say so.
+- [ ] Make a boat at a table near the destination. Check that the bot finishes the walk without going back to launch. On a longer crossing check the route and any position corrections if rowing stops.

@@ -16,6 +16,9 @@ import { canSeePoint, type SightWorld } from "./sight";
 
 /** Animals hunted when the owner doesn't name one. */
 export const GAME_ANIMALS = new Set(["cow", "pig", "sheep", "chicken", "rabbit"]);
+/** What a hunt brings in, whether picked up in the chase or afterwards. */
+export const HUNT_DROPS = /^(beef|porkchop|mutton|chicken|rabbit|leather|feather|rabbit_hide|rabbit_foot|.*_wool)$/;
+export const carriedDrops = (): number => (bot.inventory?.items() ?? []).filter((i) => HUNT_DROPS.test(i.name)).reduce((n, i) => n + i.count, 0);
 /** How far it looks, and how close it notices animals it can't see. */
 export const SIGHT_RANGE = 60;
 export const HEARING_RANGE = 16;

@@ -10,7 +10,7 @@
 
 import { bot } from "../core/body";
 import { Bucket, LOST, type TaskSpec } from "../core/arbiter";
-import { currentSignal, isCommandCancelled } from "../core/commandContext";
+import { currentSignal, isCommandCancelled, progressOf } from "../core/commandContext";
 import { on } from "../core/events";
 import { describeFailure, isMineTrouble, type ActionResult } from "../core/result";
 import { note } from "./diary";
@@ -51,7 +51,7 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
   const plan = currentPlan();
   const step = plan?.steps[index];
   const goal = step ? goalNamed(step.goal) : undefined;
-  if (!plan || !step || !goal || currentPlanId() !== planId) return null;
+  if (!plan || step?.status !== "pending" || !goal || currentPlanId() !== planId) return null;
   const what = goal.describe(step.args);
   return {
     name: `${PLAN_PREFIX}${what}`,
@@ -87,7 +87,8 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
         console.error(`Plan step "${what}" went wrong:`, error);
       }
       const cancelled = isCommandCancelled();
-      const reason = String(currentSignal()?.reason ?? "");
+      const signal = currentSignal();
+      const reason = String(signal?.reason ?? "");
       const key = failureKey(step.goal, step.args);
       // Part of what it went for (a mining trip that came back with some):
       // the step stays and runs again for the rest, a few times in a row
@@ -100,11 +101,19 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
       // What it takes is in its furnaces: the step stays, the plan goes on
       // with what comes after it, and it's on again when that's done
       const forFurnace = !threw && !cancelled && waitsForFurnace(key, result);
-      const status = stepStatusAfter({ threw, cancelled, reason, ok: result?.ok ?? false, partial: partial || forFurnace, forMine });
+      let status = stepStatusAfter({ threw, cancelled, reason, ok: result?.ok ?? false, partial: partial || forFurnace, forMine });
+      // Night can cut in during the last pickup. Keep the work even when
+      // there is no immediate resume and the morning picks the step again.
+      let remaining: number | undefined;
+      if (cancelled && status === "pending" && step.goal === "gatherWood" && signal) {
+        const left = Number(step.args["count"]) - progressOf(signal);
+        if (left <= 0) status = "done";
+        else remaining = left;
+      }
       // The exact reason, for the diary and for the model: the typed reason
       // with its detail, or where it got stuck
       const why = threw ? "something went wrong (an error in my code, see the log)" : cancelled ? (reason === "stuck" ? await stuckReason() : reason) : result && !result.ok ? describeFailure(result) : "";
-      await markStep(planId, index, status, status === "failed" ? why : undefined);
+      await markStep(planId, index, status, status === "failed" ? why : undefined, remaining);
       // A new plan came while it worked (its own plans let the running step
       // finish): the work is real, so it goes in the diary and a failure is
       // remembered for the next plan, but nothing is asked of the model now

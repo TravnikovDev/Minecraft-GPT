@@ -18,7 +18,7 @@ import { forbiddenAt } from "../core/forbidden";
 import { fitForTheMine, myMine } from "../skills/mine";
 import { enoughWheat, farmRipe, fieldsRest, myFarms, spaceWanted } from "../skills/farm";
 import { plantNearHome, worthPlanting } from "../skills/grove";
-import { isGame, knownAnimals } from "../actions/hunting";
+import { carriedDrops, isGame, knownAnimals } from "../actions/hunting";
 import { smeltedFrom } from "../skills/techTree";
 import { oreCapped } from "../skills/oreCaps";
 import { woodEnough, woodStored } from "../skills/woodStock";
@@ -158,9 +158,6 @@ function collectable(item: string, count: number): Feasible {
 
 /** The animals it hunts, as the plan names them. */
 export const GAME_ANIMAL_NAMES = ["cow", "pig", "sheep", "chicken", "rabbit"] as const;
-// What a hunt brings in (to tell a hunt that got something from one that found none)
-const HUNT_DROPS = /^(beef|porkchop|mutton|chicken|rabbit|leather|feather|rabbit_hide|rabbit_foot|.*_wool)$/;
-const carriedDrops = (): number => (bot.inventory?.items() ?? []).filter((i) => HUNT_DROPS.test(i.name)).reduce((n, i) => n + i.count, 0);
 
 /** The animals it knows are about now, by kind ("3 cow, 2 sheep"), for the menu. */
 function animalsKnown(): string {
@@ -245,7 +242,7 @@ export const GOALS: Goal[] = [
     },
     run: async (a) => {
       const { gatherWood } = await import("../actions/gatherWood");
-      return (await gatherWood(Number(a["count"]))) ? ok() : fail("missing_items", "couldn't get all the logs");
+      return (await gatherWood(Number(a["count"]), undefined, null, () => woodStored().logs)) ? ok() : fail("missing_items", "couldn't get all the logs");
     },
     describe: (a) => `chopping ${String(a["count"])} logs`,
   },

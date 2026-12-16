@@ -430,8 +430,12 @@ type RowResult = "done" | "stuck" | "cancelled" | "lost" | "monument";
 /** Rows the boat through the route's cells, one small move per tick. */
 async function rowAlong(boat: Entity, cells: Cell[], boatY: number): Promise<RowResult> {
   let pos = boat.position.clone();
+  let corrections = 0;
+  let corrected: Vec3 | undefined;
   const onServerMove = (packet: { x: number; y: number; z: number }): void => {
     pos = new Vec3(packet.x, packet.y, packet.z); // the server corrected us
+    corrections++;
+    corrected = pos;
   };
   bot._client.on("vehicle_move", onServerMove);
   const end = cells[cells.length - 1]!;
@@ -481,6 +485,7 @@ async function rowAlong(boat: Entity, cells: Cell[], boatY: number): Promise<Row
         bestRemaining = remaining;
         lastProgressAt = Date.now();
       } else if (Date.now() - lastProgressAt > STUCK_MS) {
+        console.log(`Boat: stalled at ${pos}, aiming for ${tx}, ${tz} (step ${i} of ${cells.length - 1}, ${corrections} corrections${corrected ? `, last at ${corrected}` : ""}).`);
         return "stuck";
       }
       await sleep(TICK_MS);

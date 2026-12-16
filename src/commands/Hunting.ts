@@ -12,7 +12,7 @@ import { collectDrops } from "../actions/pickup";
 import { isCommandCancelled, reportProgress } from "../core/commandContext";
 import { fighting } from "../core/plugins";
 import { fail, ok, type ActionResult } from "../core/result";
-import { countList, isGame, knownAnimals, lookForAnimals, planHunt, SIGHT_RANGE } from "../actions/hunting";
+import { carriedDrops, countList, HUNT_DROPS, isGame, knownAnimals, lookForAnimals, planHunt, SIGHT_RANGE } from "../actions/hunting";
 import { travelToResult } from "../actions/movement";
 import { askOwner, tellOwner } from "../managers/ownerDialog";
 import { queueCommand } from "../managers/actionManager";
@@ -131,6 +131,7 @@ export async function huntAnimals(args: unknown): Promise<ActionResult> {
 
   // 2. Hunt the group, nearest first, picking up drops after each
   const before = inventoryCounts();
+  const dropsBefore = carriedDrops();
   const taken = new Map<string, number>();
   let killed = 0;
   let misses = 0;
@@ -152,6 +153,15 @@ export async function huntAnimals(args: unknown): Promise<ActionResult> {
     }
   }
   if (isCommandCancelled()) return fail("aborted", "stopped");
+
+  // A drop can land outside the first search or only become reachable
+  // after it settles. Make the same visible sweep as between tasks.
+  if (killed > 0 && carriedDrops() <= dropsBefore) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    await collectDrops(16, { onlyVisible: true, leave: (e) => !HUNT_DROPS.test(e.getDroppedItem?.()?.name ?? "") });
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+  }
 
   // 3. Report the catch, then ask whether to go on if there's more to take
   const after = inventoryCounts();
