@@ -171,8 +171,9 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
       // The margin only for collecting raw resources, never for making things
       const result = await source.run(m.name, source.collects ? withMargin(m.count) : m.count);
       if (isCommandCancelled()) return fail("aborted", "stopped");
-      // A full bag or a furnace still working says nothing about the source.
-      if (!result.ok && (result.reason === "smelting" || (result.reason === "full" && world.inventoryFull?.()))) return result;
+      // A trip can run out of chest space even with room in the bag.
+      // Packing again won't help with that, nightfall or a busy furnace.
+      if (!result.ok && (result.reason === "full" || result.reason === "after_dark" || result.reason === "smelting")) return result;
       const key = `${source.name}:${m.name}`;
       if (result.ok) {
         failsInARow.delete(key);

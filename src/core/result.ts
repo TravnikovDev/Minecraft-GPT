@@ -22,6 +22,7 @@ export type FailReason =
   | "occupied" // the spot is taken
   | "no_support" // nothing to place it against
   | "full" // no room in the inventory or the container
+  | "after_dark" // a trip in the open has to wait for daylight
   | "missing_items" // not enough materials
   | "not_ready" // its mine isn't fit to work in yet (a room open to a cave, its stairs not whole, no blocks to build with): nothing to do with what it went for
   | "partial" // it brought part of what it went for: the same job again goes on with the rest
@@ -72,6 +73,7 @@ const SAY: Record<FailReason, string> = {
   occupied: "something is in the way",
   no_support: "there's nothing to put it against",
   full: "there's no room",
+  after_dark: "I'm waiting for daylight",
   missing_items: "I don't have what I need",
   not_ready: "my mine isn't ready",
   partial: "I got part of it",

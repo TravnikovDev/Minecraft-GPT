@@ -434,7 +434,7 @@ async function fillFromPool(pool: Pool, goal: number): Promise<ActionResult> {
 
 /** The buckets of lava it's short of, from the pool it knows: packed as for its mine, there and home again. */
 async function fromPool(pool: Pool, wanted: number): Promise<ActionResult> {
-  if (!daylight()) return fail("not_ready", "I'll get lava from the pool I know in the morning");
+  if (!daylight()) return fail("after_dark", "I'll get lava from the pool I know in the morning");
   const need = wanted - have("lava_bucket");
   const packed = await pack(need);
   if (!packed.ok) {
