@@ -35,6 +35,8 @@ Everything the bot says goes through the Narrator (`src/core/narrator.ts`): `rep
 
 When it checks the furniture on the way down, `seeToFloorChests` in `skills/mineBag.ts` works out the stairs once for all the rooms. It looks again if the mine changes. `stairWalk` in `skills/mine.ts` only works out where it walks, so checking each room no longer holds up its other work.
 
+When it joins a world, `stairCellsOf` in `skills/mine.ts` checks the walls of each stairway against the floor layout for each direction. It works out each layout once. The blocks under the steps stay protected even where a tunnel crosses them.
+
 If a tunnel crosses a chest's place, `chestsToPut` in `skills/mine.ts` leaves that place open. The bot checks before it walks to the room and again before it makes a chest.
 
 A crop from an older field can grow where the new field needs dirt. In `skills/farm.ts`, `columnWork` leaves it in place until the bot wants the crop and it is ripe. Then `tendFarm` picks it, fills the dip and sows at the new height.

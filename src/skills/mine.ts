@@ -1750,12 +1750,11 @@ let stairCells: { of: string; cells: { keep: Vec3[]; walk: Vec3[] } } | null = n
 /** The stairs' protected cells (floors, roofs, side walls but the hubs') and walking cells (each step's open space). */
 export function mineStairCells(start: Pos, dir: DirectionType, stairs: number, level: number, turns: Turn[] = [], sideFrom = 0): { keep: Vec3[]; walk: Vec3[] } {
   const of = JSON.stringify([start.x, start.y, start.z, dir, stairs, level, turns, sideFrom, firstFloorAt, shortFlights]);
-  if (stairCells?.of !== of) stairCells = { of, cells: stairCellsOf(start, dir, stairs, level, turns, sideFrom) };
+  if (stairCells?.of !== of) stairCells = { of, cells: stairCellsOf(start, dir, stairs, level, turns) };
   return { keep: [...stairCells.cells.keep], walk: [...stairCells.cells.walk] };
 }
 
-// Checking a room needs only the space above each step. Working out the
-// walls also lays out every possible tunnel on every floor.
+// Checking a room needs only the space above each step, without its walls.
 function stairWalk(start: Pos, dir: DirectionType, stairs: number, turns: Turn[]): Vec3[] {
   const walk: Vec3[] = [];
   for (let i = 0; i < stairs; i++) {
@@ -1765,11 +1764,30 @@ function stairWalk(start: Pos, dir: DirectionType, stairs: number, turns: Turn[]
   return walk;
 }
 
-function stairCellsOf(start: Pos, dir: DirectionType, stairs: number, level: number, turns: Turn[], sideFrom: number): { keep: Vec3[]; walk: Vec3[] } {
+// A full floor has the same layout wherever it is dug. The four ways
+// into the room give the four layouts, relative to its hub.
+const fullFloors = new Map<DirectionType, Set<string>>();
+
+function stairCellsOf(start: Pos, dir: DirectionType, stairs: number, level: number, turns: Turn[]): { keep: Vec3[]; walk: Vec3[] } {
   const keep: Vec3[] = [];
-  const tunnels = hubTunnelCells(start, dir, stairs, level, turns, sideFrom);
+  // Only the shell is in question. Look up each of its cells relative
+  // to the rooms instead of laying out every tunnel in the world.
+  const floors = stairFloorCells(start, dir, stairs, turns);
+  const rooms: { hub: Vec3; open: Set<string> }[] = [];
+  for (let l = 0; l <= level && hubStep(l) < stairs; l++) {
+    const h = hubStep(l);
+    const arrive = dirAt(dir, h, turns);
+    let open = fullFloors.get(arrive);
+    if (!open) {
+      open = new Set(floorCells(new Vec3(0, 0, 0), arrive).map((c) => c.toString()));
+      fullFloors.set(arrive, open);
+    }
+    rooms.push({ hub: stepAt(start, dir, h, turns), open });
+  }
+  const height = Math.max(ROOM_HEIGHT, SLEEVE_HEIGHT, POKE_HEIGHT);
+  const inTunnel = (c: Vec3): boolean => rooms.some(({ hub, open }) => c.y >= hub.y && c.y < hub.y + height && open.has(c.minus(hub).toString()));
   for (let i = 0; i < stairs; i++) {
-    keep.push(...stepShell(start, dir, i, level, turns).filter((c) => !tunnels.has(c.toString())));
+    keep.push(...stepShell(start, dir, i, level, turns).filter((c) => !inTunnel(c) || floors.has(c.toString())));
   }
   return { keep, walk: stairWalk(start, dir, stairs, turns) };
 }
@@ -1846,7 +1864,10 @@ export function floorCells(hub: Vec3, arrive: DirectionType, _level = 0, _side =
       if (!pokes || k % POKE_EVERY !== 0) continue;
       for (const sd of POKE_SIDES) {
         const length = pokes === true ? POKE_LENGTH : pokes(arm, k, sd);
-        for (let p = 1; p <= length; p++) for (let dy = 0; dy < POKE_HEIGHT; dy++) out.push(cell.plus(across.scaled(sd * p)).offset(0, dy, 0));
+        for (let p = 1; p <= length; p++) {
+          const foot = cell.plus(across.scaled(sd * p));
+          for (let dy = 0; dy < POKE_HEIGHT; dy++) out.push(foot.offset(0, dy, 0));
+        }
       }
     }
   }
@@ -4426,8 +4447,11 @@ export function dirAt(dir: DirectionType, i: number, turns: Turn[] = []): Direct
 
 /** Step `i` of stairs from `start` going `dir`, turning where `turns` say. Pure. */
 export function stepAt(start: Pos, dir: DirectionType, i: number, turns: Turn[] = []): Vec3 {
-  let p = new Vec3(start.x, start.y, start.z);
-  for (let k = 1; k <= i; k++) p = p.plus(STEP[dirAt(dir, k, turns)]).offset(0, isFlatStep(k) ? 0 : -1, 0);
+  const p = new Vec3(start.x, start.y, start.z);
+  for (let k = 1; k <= i; k++) {
+    p.add(STEP[dirAt(dir, k, turns)]);
+    if (!isFlatStep(k)) p.y--;
+  }
   return p;
 }
 
