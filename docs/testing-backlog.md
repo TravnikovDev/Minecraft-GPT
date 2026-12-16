@@ -513,3 +513,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] On its pearl post it walks out from under the roof to look from each side, without trying to dig a way down to the ground.
 - [ ] With a ledge beside the pearl post above a crater, it slides down the ladder to the ground before setting off home and takes no fall damage.
 - [ ] On joining a world with many old mine branches, it protects the stairs without freezing and still leaves the tunnels through their walls open.
+- [ ] Lead an animal home from across a lake. Check that the bot goes round deep water, wades only short stretches and keeps the animal with it to the gate.

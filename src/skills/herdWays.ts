@@ -6,6 +6,7 @@
 import { Vec3 } from "vec3";
 import { breathe } from "../core/chunks";
 import { knownBlock } from "../core/primitives";
+import { isWater, MOST_WATER } from "../core/water";
 
 // How far down an animal drops of its own accord
 const MOST_FALL = 3;
@@ -16,15 +17,18 @@ const MOST_LOOKED = 30_000;
 
 const key = (x: number, y: number, z: number): string => `${x},${y},${z}`;
 
-/** What a cell is to a walking animal: room to be in (0), ground (1) or in the way (2). */
-function lookup(): (x: number, y: number, z: number) => 0 | 1 | 2 {
-  const seen = new Map<string, 0 | 1 | 2>();
+/** Room to walk (0), ground (1), in the way (2) or water (3). */
+type Kind = 0 | 1 | 2 | 3;
+function lookup(): (x: number, y: number, z: number) => Kind {
+  const seen = new Map<string, Kind>();
   return (x, y, z) => {
     const k = key(x, y, z);
     let v = seen.get(k);
     if (v === undefined) {
       const b = knownBlock(new Vec3(x, y, z));
-      v = !b || b.name === "lava" || /_door$|_gate$/.test(b.name) ? 2 : b.boundingBox !== "block" ? 0 : /_fence$|_wall$/.test(b.name) ? 2 : 1;
+      if (!b || b.name === "lava" || /_door$|_gate$/.test(b.name)) v = 2;
+      else if (isWater(b.name)) v = 3;
+      else v = b.boundingBox !== "block" ? 0 : /_fence$|_wall$/.test(b.name) ? 2 : 1;
       seen.set(k, v);
     }
     return v;
@@ -34,7 +38,7 @@ function lookup(): (x: number, y: number, z: number) => 0 | 1 | 2 {
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 
 /** For each cell an animal can walk from: the next cell on its way, and how many steps are left. */
-export type HerdWays = Map<string, { at: Vec3; next: string | null; left: number }>;
+export type HerdWays = Map<string, { at: Vec3; next: string | null; left: number; water: number }>;
 
 /**
  * Looks outward from `to`, nearest first, for the cells an animal can walk
@@ -44,9 +48,14 @@ export type HerdWays = Map<string, { at: Vec3; next: string | null; left: number
 export async function herdWays(to: Vec3, range: number, wanted: Vec3[]): Promise<HerdWays> {
   const kind = lookup();
   const open = (x: number, y: number, z: number): boolean => kind(x, y, z) === 0;
-  const stands = (x: number, y: number, z: number): boolean => open(x, y, z) && open(x, y + 1, z) && kind(x, y - 1, z) === 1;
+  // They can wade, but a swimmer floats above a step on the lake bed.
+  const stands = (x: number, y: number, z: number): boolean => {
+    const feet = kind(x, y, z);
+    return (feet === 0 || feet === 3) && open(x, y + 1, z) && kind(x, y - 1, z) === 1;
+  };
   const start = to.floored();
-  const ways: HerdWays = new Map([[key(start.x, start.y, start.z), { at: start, next: null, left: 0 }]]);
+  const first = { at: start, next: null, left: 0, water: kind(start.x, start.y, start.z) === 3 ? 1 : 0 };
+  const ways: HerdWays = new Map([[key(start.x, start.y, start.z), first]]);
   const queue: Vec3[] = [start];
   let missing = [...wanted];
   for (let i = 0; i < queue.length && missing.length > 0; i++) {
@@ -64,12 +73,15 @@ export async function herdWays(to: Vec3, range: number, wanted: Vec3[]): Promise
         const d = c.z + dz;
         const k = key(a, b, d);
         if (ways.has(k) || Math.abs(a - start.x) > range || Math.abs(d - start.z) > range || !stands(a, b, d)) continue;
-        // (room over the edge to drop, or over its head to climb)
+        // Count the unbroken stretch of water from here towards the gate.
+        const water = kind(a, b, d) === 3 ? here.water + 1 : 0;
+        if (water > MOST_WATER) continue;
+        // The landing cell itself is already clear, or shallow water.
         let clear = true;
-        for (let h = c.y; dy > 0 && h <= b + 1; h++) if (!open(c.x, h, c.z)) clear = false;
+        for (let h = c.y + 1; dy > 0 && h <= b + 1; h++) if (!open(c.x, h, c.z)) clear = false;
         if (dy < 0 && !open(a, b + 2, d)) clear = false;
         if (!clear) continue;
-        ways.set(k, { at: new Vec3(a, b, d), next: key(c.x, c.y, c.z), left: here.left + 1 });
+        ways.set(k, { at: new Vec3(a, b, d), next: key(c.x, c.y, c.z), left: here.left + 1, water });
         queue.push(new Vec3(a, b, d));
       }
     }
@@ -84,6 +96,7 @@ export async function herdWays(to: Vec3, range: number, wanted: Vec3[]): Promise
  */
 export async function joinUp(ways: HerdWays, from: Vec3, most: number, keep: (p: Vec3) => boolean): Promise<Vec3[] | null> {
   const kind = lookup();
+  // Join by dry steps so a new way cannot extend a crossing past its limit.
   const open = (x: number, y: number, z: number): boolean => kind(x, y, z) === 0;
   type Spot = { at: Vec3; put: Vec3[] };
   // Those with fewer blocks put are all looked at first
