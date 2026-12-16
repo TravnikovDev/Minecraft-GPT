@@ -773,8 +773,8 @@ const floorNow = (hub: Vec3): MineFloor | null => {
 const arriveAt = (f: MineFloor): DirectionType => withShortFlights(f.path.shortFlights, () => dirAt(f.path.direction, hubStep(f.level), f.path.turns));
 
 /** What all its stairs walk through, as Vec3 strings. */
-const allStairs = (rec: MineRecord): Set<string> =>
-  new Set(overPaths(rec, (p) => mineStairCells(p.start, p.direction, p.stairs, p.level, p.turns, p.sideFrom).walk).map((c) => c.toString()));
+export const allStairs = (rec: MineRecord): Set<string> =>
+  new Set(overPaths(rec, (p) => stairWalk(p.start, p.direction, p.stairs, p.turns)).map((c) => c.toString()));
 
 /** The floor of its mine whose tunnels `pos` is in (by height, then the nearest at that height), or null between floors. */
 export function floorHolding(rec: MineRecord, pos: Pos): MineFloor | null {
@@ -1742,16 +1742,24 @@ export function mineStairCells(start: Pos, dir: DirectionType, stairs: number, l
   return { keep: [...stairCells.cells.keep], walk: [...stairCells.cells.walk] };
 }
 
-function stairCellsOf(start: Pos, dir: DirectionType, stairs: number, level: number, turns: Turn[], sideFrom: number): { keep: Vec3[]; walk: Vec3[] } {
-  const keep: Vec3[] = [];
+// Checking a room needs only the space above each step. Working out the
+// walls also lays out every possible tunnel on every floor.
+function stairWalk(start: Pos, dir: DirectionType, stairs: number, turns: Turn[]): Vec3[] {
   const walk: Vec3[] = [];
-  const tunnels = hubTunnelCells(start, dir, stairs, level, turns, sideFrom);
   for (let i = 0; i < stairs; i++) {
     const s = stepAt(start, dir, i, turns);
     for (let dy = 0; dy <= stepHeadroom(i, s.y); dy++) walk.push(s.offset(0, dy, 0));
+  }
+  return walk;
+}
+
+function stairCellsOf(start: Pos, dir: DirectionType, stairs: number, level: number, turns: Turn[], sideFrom: number): { keep: Vec3[]; walk: Vec3[] } {
+  const keep: Vec3[] = [];
+  const tunnels = hubTunnelCells(start, dir, stairs, level, turns, sideFrom);
+  for (let i = 0; i < stairs; i++) {
     keep.push(...stepShell(start, dir, i, level, turns).filter((c) => !tunnels.has(c.toString())));
   }
-  return { keep, walk };
+  return { keep, walk: stairWalk(start, dir, stairs, turns) };
 }
 
 /**
@@ -5453,9 +5461,8 @@ function furnitureInRoom(hub: Vec3, arrive: DirectionType, stairs: Set<string>):
 }
 
 /** True when its own table or furnace stands in one of its stairs through a floor's room. */
-export function furnitureInStairs(floor: MineFloor): boolean {
-  const rec = mineRecord();
-  return rec !== null && furnitureInRoom(floor.hub, arriveAt(floor), allStairs(rec)).length > 0;
+export function furnitureInStairs(floor: MineFloor, stairs: Set<string>): boolean {
+  return furnitureInRoom(floor.hub, arriveAt(floor), stairs).length > 0;
 }
 
 /** A floor's room's own cells, 3 by 3 and its height, as its stairs come in. */

@@ -24,7 +24,7 @@ import { pathing } from "../core/plugins";
 import { forbiddenAt } from "../core/forbidden";
 import { addPlace, getPlaces } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
-import { findRipeCrops } from "../actions/farming";
+import { findRipeCrops, growsOnFarmland } from "../actions/farming";
 import { storedOwn } from "../actions/storage";
 import { shelter } from "./capabilities";
 import { shelterSlots } from "../actions/building";
@@ -363,6 +363,9 @@ export function columnWork(middle: P3, x: number, z: number, planted: number, lo
   }
   const g = look(x, y, z);
   if (!g) return null;
+  // An older field may still have a crop growing one block lower. Leave
+  // that column until the harvest frees the spot for dirt.
+  if (growsOnFarmland(g.name)) return null;
   const done = { x, z, bumps, swap: false, fill: 0 };
   if (ring === 0 && g.name === "water") return done;
   // A post sunk in a dip (put up before the levelling): out, dirt in
@@ -1044,7 +1047,9 @@ async function sowPlot(middle: P3, seed: string, half = FARM_HALF): Promise<numb
     const what = pick(cell);
     if (!what) return sown;
     const g = new Vec3(cell.x, cell.y, cell.z);
-    if (!hoe && knownBlock(g)?.name !== "farmland") continue;
+    const ground = knownBlock(g)?.name;
+    if (!ground || (!DIRT.test(ground) && ground !== "dirt_path")) continue;
+    if (!hoe && ground !== "farmland") continue;
     const over = knownBlock(g.offset(0, 1, 0));
     if (over && over.name !== "air") {
       // Only a plant is cleared; a crop growing, a torch or anything else is left
@@ -1196,7 +1201,8 @@ function bareCells(f: Field, seen = false): number {
   return sownCells(f, f.seed, f.half).filter((c) => {
     const over = knownBlock(new Vec3(c.x, c.y + 1, c.z));
     if (over === null) return !seen;
-    return over.name === "air" || CLEARABLE.test(over.name);
+    if (over.name !== "air" && !CLEARABLE.test(over.name)) return false;
+    return !growsOnFarmland(knownBlock(c)?.name ?? "");
   }).length;
 }
 
@@ -1352,14 +1358,19 @@ export async function tendFarm(hungry = false): Promise<number> {
     const field = new Vec3(farm.x, farm.y + 1, farm.z);
     // (melons and pumpkins can stand in the way in: from outside its fence is near enough)
     if (!(await fieldWalk(new pf.goals.GoalNear(field.x, field.y, field.z, stem ? farm.reserve + 3 : 4))).ok) continue;
+    // Harvest a lower row before filling the dip. Sow it at the new
+    // height in sowPlot, or the new crop would block the repair again.
+    const { harvestCrops } = await import("../actions/farming");
+    const inPlot = (p: Vec3): boolean => Math.max(Math.abs(p.x - farm.x), Math.abs(p.z - farm.z)) <= farm.half;
+    const seedAt = (p: Vec3): string | null => inPlot(p) ? seedFor(farm.seed, p, farm, (s) => count(s) > 0) : null;
+    const replant = (p: Vec3): boolean => !stem && (!inPlot(p) || p.y >= field.y);
+    harvested += await harvestCrops({ maxDistance: farm.half + 2, point: field, replant, seedAt, leave: (crop) => leftToStand(farm, crop, hungry) });
+    if (isCommandCancelled()) break;
     // Checked and mended like its shelter (owner: a creeper can blow a
     // crater in it): the ground made flat again, dirt in the holes
     // (not while starving: the harvest first, game test)
     const mended = (bot.food ?? 20) > 6 ? await levelPlot(farm, farm.reserve, stem) : 0;
     if (mended > 0) chatter(`Mended my field at ${farm.x}, ${farm.z}: ${mended} block${mended === 1 ? "" : "s"} put right.`, "farm");
-    const { harvestCrops } = await import("../actions/farming");
-    const seedAt = (p: Vec3): string | null => (Math.max(Math.abs(p.x - farm.x), Math.abs(p.z - farm.z)) <= farm.half ? seedFor(farm.seed, p, farm, (s) => count(s) > 0) : null);
-    harvested += await harvestCrops({ maxDistance: farm.half + 2, point: field, replant: !stem, seedAt, leave: (crop) => leftToStand(farm, crop, hungry) });
     // Bare farmland sown again, and the plot grown outward with the seeds the
     // harvest gave; none left and the field bare: seeds from the grass round
     // about (game test: a field stood as grass, nothing sown, for an hour)

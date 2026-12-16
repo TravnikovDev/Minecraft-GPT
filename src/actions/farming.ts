@@ -32,6 +32,9 @@ const CROPS: Record<string, Crop> = {
 };
 const BERRY_BUSH = "sweet_berry_bush";
 
+/** A crop that grows on tilled ground and is sown again after picking. */
+export const growsOnFarmland = (name: string): boolean => CROPS[name]?.seed != null;
+
 /** True when a crop block is fully grown. */
 function isRipe(block: Block): boolean {
   if (block.name === BERRY_BUSH) return Number(block.getProperties()["age"] ?? 0) >= 2;
@@ -100,7 +103,7 @@ async function harvestOne(block: Block, again: boolean, seedAt?: SeedAt): Promis
 /** The seed that goes back in at a cell of a field (its rows), or null for the crop's own. */
 type SeedAt = (p: Vec3) => string | null;
 /** `seedAt`: what's replanted where (a field's rows), else the crop's own seed. */
-type Harvest = { seedAt?: SeedAt; replant?: boolean; leave?: (crop: string) => boolean; maxDistance?: number; only?: string[] | null; enough?: () => boolean; point?: Vec3 | null };
+type Harvest = { seedAt?: SeedAt; replant?: boolean | ((p: Vec3) => boolean); leave?: (crop: string) => boolean; maxDistance?: number; only?: string[] | null; enough?: () => boolean; point?: Vec3 | null };
 
 /**
  * Harvests ripe crops nearby until `enough()` says so or none are left,
@@ -115,7 +118,8 @@ async function harvestThem(options: Harvest): Promise<number> {
   while (!isCommandCancelled() && failures < 5 && !options.enough?.()) {
     const next = findRipeCrops(maxDistance, options.only ?? null, options.point ?? null).find((b) => !options.leave?.(b.name));
     if (!next) break;
-    if (await harvestOne(next, options.replant !== false, options.seedAt)) {
+    const again = typeof options.replant === "function" ? options.replant(next.position) : options.replant !== false;
+    if (await harvestOne(next, again, options.seedAt)) {
       harvested++;
       failures = 0;
     } else {

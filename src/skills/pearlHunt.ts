@@ -20,7 +20,8 @@ import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
 import { isProtected, protectCells, setStepRule } from "../core/movements";
 import { report } from "../core/narrator";
-import { goTo, hitEntity, knownBlock, lookAt, pillarUp, placeBlockAt, equipItem } from "../core/primitives";
+import { bodyReaches, goTo, hitEntity, knownBlock, lookAt, pillarUp, placeBlockAt, equipItem, withinReach } from "../core/primitives";
+import { forgetScaffold, isOwnScaffold } from "../core/scaffold";
 import { fail, ok, type ActionResult } from "../core/result";
 import { addPlace, getPlaces, type Place } from "../managers/persistenceManager";
 import { topAt } from "../building/land";
@@ -293,42 +294,83 @@ export async function buildPost(): Promise<ActionResult> {
   return ok();
 }
 
-/**
- * Its ladder's missing rungs put back, from the bottom up: those it reaches
- * from the ground from beside the ladder, the rest from the rung under each.
- * A creeper's blast at the pillar's foot took its lowest rungs, and it
- * couldn't get up. A block in a rung's place (its own dirt, put there by a
- * walk) comes out first. True when the ladder is whole.
- */
-export async function mendLadder(plan: ReturnType<typeof postPlan>): Promise<boolean> {
-  const missing = (): Vec3[] => plan.ladder.filter((r) => knownBlock(r) !== null && knownBlock(r)!.name !== "ladder");
-  if (missing().length === 0) return true;
-  if (count("ladder") < missing().length) {
-    const { acquire } = await import("./acquire");
-    const { liveWorld } = await import("./world");
-    await acquire("ladder", missing().length, liveWorld);
+// A blast can take the ground as well as the rungs. Follow the ladder
+// down into the crater, leaving the height of the platform unchanged.
+const CRATER_DEPTH = 8;
+const backing = (rung: Vec3): Vec3 => rung.offset(-1, 0, 0);
+
+function ladderFromGround(plan: ReturnType<typeof postPlan>): Vec3[] | null {
+  const rungs = [...plan.ladder];
+  for (let d = 0; d <= CRATER_DEPTH; d++) {
+    const below = rungs[0]!.offset(0, -1, 0);
+    const b = knownBlock(below);
+    if (!b || /water|lava/.test(b.name)) return null;
+    if (b.boundingBox === "block" && b.name !== "ladder" && !isOwnScaffold(below, b.name)) return rungs;
+    rungs.unshift(below);
   }
+  return null;
+}
+
+/** Pack the missing rungs and the stone they hang on while still near a table. */
+async function ladderSupplies(rungs: Vec3[]): Promise<void> {
+  const ladders = rungs.filter((r) => knownBlock(r)?.name !== "ladder").length;
+  const blocks = rungs.filter((r) => knownBlock(backing(r))?.boundingBox !== "block").length;
+  if (count("ladder") >= ladders && count(BLOCKS) >= blocks) return;
+  const { acquire } = await import("./acquire");
+  const { liveWorld } = await import("./world");
+  if (count("ladder") < ladders) await acquire("ladder", ladders, liveWorld);
+  const short = blocks - count(BLOCKS);
+  if (short > 0 && !isCommandCancelled()) await acquire("cobblestone", count("cobblestone") + short, liveWorld);
+}
+
+/** Put back each missing part of the pillar before hanging its rung. */
+export async function mendLadder(plan: ReturnType<typeof postPlan>): Promise<boolean> {
+  const rungs = ladderFromGround(plan);
+  if (!rungs) return false;
+  if (rungs.every((r) => knownBlock(r)?.name === "ladder")) return true;
+  await ladderSupplies(rungs);
   const { breakBlock } = await import("../core/primitives");
-  const bottom = plan.ladder[0]!;
+  const bottom = rungs[0]!;
   const beside = bottom.offset(1, 0, 0);
-  for (const rung of plan.ladder) {
+  // Making ladders can lead back to a crafting table far from the post.
+  if (bot.entity.position.distanceTo(bottom) > 6) {
+    const { travelToResult } = await import("../actions/movement");
+    const { overGround } = await import("../core/overGround");
+    if (!(await overGround(() => travelToResult(() => bottom, { range: 3 }))).ok) return false;
+  }
+  for (const rung of rungs) {
     if (isCommandCancelled()) return false;
     if (knownBlock(rung)?.name === "ladder") continue;
     if (count("ladder") === 0) break;
-    // From beside the ladder on the ground for the low ones, else from the rung under it
+    const support = backing(rung);
+    // Leave room above its head for the next rung.
     const low = rung.y - bottom.y <= 3;
-    const at = low ? beside : rung.offset(0, -1, 0);
-    await goTo(new pf.goals.GoalBlock(at.x, at.y, at.z));
-    if (knownBlock(rung)?.boundingBox === "block" && /dirt|cobble|deepslate/.test(knownBlock(rung)!.name)) await breakBlock(rung);
+    if (rung.equals(bottom) || !withinReach(support) || bodyReaches(bot.entity.position, [rung, support])) {
+      const at = low ? beside : rung.offset(0, -2, 0);
+      await goTo(new pf.goals.GoalBlock(at.x, at.y, at.z));
+    }
+    if (isCommandCancelled()) return false;
+    if (knownBlock(support)?.boundingBox !== "block") {
+      const stone = blockName();
+      if (!stone) return false;
+      const restored = await placeBlockAt(stone, support);
+      if (!restored.ok || knownBlock(support)?.boundingBox !== "block") {
+        console.log(`Pearl post: couldn't restore the pillar at ${support} (${restored.ok ? "still missing" : restored.detail ?? restored.reason}).`);
+        return false;
+      }
+    }
+    // A block a walk put here now holds up the ladder for good.
+    forgetScaffold(support);
+    if (isOwnScaffold(rung)) await breakBlock(rung);
     const put = await placeBlockAt("ladder", rung, { against: new Vec3(-1, 0, 0), exactly: true });
     if (!put.ok) {
       console.log(`Pearl post: couldn't put back the rung at ${rung} (${put.detail ?? put.reason}).`);
       break;
     }
   }
-  const left = missing().length;
-  if (left === 0) console.log("Pearl post: put back the missing rungs of my ladder.");
-  return left === 0;
+  const whole = rungs.every((r) => knownBlock(r)?.name === "ladder");
+  if (whole) console.log(`Pearl post: restored my ladder down to ${bottom}.`);
+  return whole;
 }
 
 // --- The hunt --------------------------------------------------------------------
@@ -364,10 +406,17 @@ export async function pearlNight(over: () => boolean): Promise<number> {
   const plan = postPlan({ x: place.x, y: place.y, z: place.z });
   const before = count("ender_pearl");
   // Up its ladder
-  const foot = new Vec3(place.x + 1, place.y + 1, place.z);
+  const seen = ladderFromGround(plan);
+  if (seen) await ladderSupplies(seen);
+  if (isCommandCancelled()) return 0;
   const { travelToResult } = await import("../actions/movement");
   const { overGround } = await import("../core/overGround");
-  await overGround(() => travelToResult(() => ({ x: foot.x, y: foot.y, z: foot.z }), { range: 3 }));
+  await overGround(() => travelToResult(() => seen?.[0] ?? plan.ladder[0]!, { range: 5 }));
+  const foot = ladderFromGround(plan)?.[0];
+  if (!foot) {
+    console.log("Pearl hunt: no dry ground in sight under my ladder.");
+    return 0;
+  }
   const atFoot = await goTo(new pf.goals.GoalNear(foot.x, foot.y, foot.z, 1));
   if (!atFoot.ok && bot.entity.position.distanceTo(foot) > 3) {
     console.log(`Pearl hunt: couldn't get to my post (${atFoot.detail ?? atFoot.reason}).`);

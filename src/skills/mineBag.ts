@@ -18,7 +18,7 @@ import { throwAway, surplusCarried } from "../actions/surplus";
 import { clutterToDrop } from "../actions/pickup";
 import { slotsOf, slotsUsed, storedOwn, tally } from "../actions/storage";
 import type { KnownChest } from "../core/session";
-import { chestsByRoom, chestsMissing, floorHolding, floorName, furnishFloor, goToRoom, mendFloor, mineFloors, minePlace, mineRecord, furnitureInStairs, needsFurniture, needsSign, onErrand, roomUndug, putFloorChests, putFloorSign, throwSpot, upFromTheMine, type MineFloor } from "./mine";
+import { allStairs, chestsByRoom, chestsMissing, floorHolding, floorName, furnishFloor, goToRoom, mendFloor, mineFloors, minePlace, mineRecord, furnitureInStairs, needsFurniture, needsSign, onErrand, roomUndug, putFloorChests, putFloorSign, throwSpot, upFromTheMine, type MineFloor } from "./mine";
 import { careForMineChests, needCare } from "./chestCare";
 import { putAwayAt, putAwayHaul } from "./homeChores";
 
@@ -209,6 +209,9 @@ export function resetMineBag(): void {
 export async function seeToFloorChests(): Promise<void> {
   const first = mineRecord();
   if (!first) return;
+  // Every room shares the same stairs until the mine changes.
+  let stairs = allStairs(first);
+  let savedAt = first.savedAt;
   // Every floor of its mine, the top ones first
   for (const { hub } of [...mineFloors(first)].reverse()) {
     const rec = mineRecord();
@@ -225,7 +228,11 @@ export async function seeToFloorChests(): Promise<void> {
     // (a room its stairs only passed through: dug out now, see mendFloor)
     const undug = roomUndug(floor);
     // (and its table or furnace standing in its way down: out of it)
-    const inTheWay = furnitureInStairs(floor);
+    if (rec.savedAt !== savedAt) {
+      stairs = allStairs(rec);
+      savedAt = rec.savedAt;
+    }
+    const inTheWay = furnitureInStairs(floor, stairs);
     if ((!missing && !care && !sign && !bare && !undug && !inTheWay) || Date.now() < (nextLook.get(hub.toString()) ?? 0)) continue;
     nextLook.set(hub.toString(), Date.now() + AGAIN_MS);
     if (!(await goToRoom(level, undefined, path)).ok) continue;
