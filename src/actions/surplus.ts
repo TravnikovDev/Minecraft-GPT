@@ -81,7 +81,8 @@ export async function throwAway(what: Wanted[], { toward, from }: { toward?: Vec
         }
       }
     } else if (n > 0) await discard(name, n);
-    if (carried(name) < before) thrown.push({ name, count: before - carried(name) });
+    const went = Math.min(n, before - carried(name));
+    if (went > 0) thrown.push({ name, count: went });
   }
   return thrown;
 }

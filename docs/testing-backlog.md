@@ -544,3 +544,5 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Start the worn tool chore with a full bag. Check that the bot makes room for a pair or stops. A kind it could not take out or put back should still be due.
 - [ ] Follow a hunt where a drop lands late or rolls out of the first search. Check that the hunt collects visible drops before the diary records the result. A catch with nothing to pick up should still say so.
 - [ ] Make a boat at a table near the destination. Check that the bot finishes the walk without going back to launch. On a longer crossing check the route and any position corrections if rowing stops.
+- [ ] Follow an exposed vein outside the mine. Check that the bot takes ore uncovered by its last dig and does not start a walk to ore still sealed behind a corner. Check a normal vein inside the mine too.
+- [ ] Clean up a chest with a partial stack of the same item already in the bag. Check that the discard report matches the server's dropped count and that the part meant to stay in the bag is still there.

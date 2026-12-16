@@ -218,6 +218,10 @@ export async function collectBlock(
       for (const veinBlock of veinBlocks) {
         if (collected >= num) break;
 
+        // A diagonal neighbour can still be sealed on all six sides. Check
+        // after each dig so ore it just uncovered is still collected.
+        if (options.seenOnly && !inMine && isOre && openFaces(bot.world as unknown as SightWorld, veinBlock).length === 0) continue;
+
         // Move to the block using pathfinder
         const goal = new pf.goals.GoalGetToBlock(
           veinBlock.position.x,

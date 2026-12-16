@@ -7,7 +7,7 @@ import { bot } from "../core/body";
 import { reply } from "../core/narrator";
 import { tossing } from "./pickup";
 import { catalog } from "../core/catalog";
-import { consumeItem, equipItem, turnTo } from "../core/primitives";
+import { consumeItem, equipItem, syncInventory, turnTo } from "../core/primitives";
 import { describeFailure } from "../core/result";
 import type { InventoryItemType } from "../schemas/types.js";
 
@@ -61,7 +61,13 @@ export async function discard(itemName: string, num = -1, { pickUpLater = false 
     }
     misses = 0;
   }
-  const discarded = gone();
+  // A partial stack can still be coming back after the toss. Recount
+  // without throwing again, and keep any extra change out of the report.
+  if (num >= 0 && gone() > num) {
+    await syncInventory();
+    if (gone() > num) console.log(`Inventory: ${gone()} fewer ${itemName} after discarding at most ${num}.`);
+  }
+  const discarded = num < 0 ? gone() : Math.min(num, gone());
   if (discarded === 0) {
     console.log(`You do not have any ${itemName} to discard.`);
     return false;
