@@ -910,13 +910,13 @@ export async function backToMyMine(): Promise<boolean> {
     if (isCommandCancelled()) return false;
     // (not tried again for a while: every task that cut in waited the whole walk out once more)
     upFailedAt = Date.now();
-    console.log(`Mine: no way up the way I came (${describeFailure(up)}); digging to my mine.`);
+    console.log(`Mine: no way up the way I came (${describeFailure(up)}); checking where I can get back into my mine.`);
   }
   const tried = new Set<string>();
   const closest = (): MineArea | undefined => areasToDigTo(rec).find((a) => !tried.has(a.area));
   const first = closest();
   if (!first) return false;
-  console.log(`Mine: off my mine at ${here.floored()}; to its closest part, ${first.area} at ${first.cell} (${first.length} blocks to dig).`);
+  console.log(`Mine: from ${bot.entity.position.floored()} to the closest part of my mine, ${first.area} at ${first.cell} (${first.length} blocks to dig).`);
   // A walk only to what's loaded: to anything else it'd be a search for nothing
   if (bot.blockAt(first.cell) !== null) {
     const walked = await pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalNear(first.cell.x, first.cell.y, first.cell.z, 1)));
@@ -1036,13 +1036,15 @@ export function minePlace(p: Vec3): MinePlace | null {
   const feet = p.floored();
   const { cells, own, grids } = spaceGrid(rec);
   if (own.has(feet.toString())) return { where: "in", off: 0 };
+  // Measure block to block. At the centre of a block two steps east of a
+  // tunnel, the bot is more than two blocks from the tunnel's west edge.
   // The nearest of it: by the grid round it first, all of it only when that's empty
   let off = Infinity;
   const g = (n: number): number => Math.floor(n / GRID);
   for (let dx = -1; dx <= 1; dx++)
     for (let dy = -1; dy <= 1; dy++)
-      for (let dz = -1; dz <= 1; dz++) for (const grid of grids) for (const c of grid.get(`${g(p.x) + dx},${g(p.y) + dy},${g(p.z) + dz}`) ?? []) off = Math.min(off, c.distanceTo(p));
-  if (off > GRID) for (const c of cells) off = Math.min(off, c.distanceTo(p));
+      for (let dz = -1; dz <= 1; dz++) for (const grid of grids) for (const c of grid.get(`${g(p.x) + dx},${g(p.y) + dy},${g(p.z) + dz}`) ?? []) off = Math.min(off, c.distanceTo(feet));
+  if (off > GRID) for (const c of cells) off = Math.min(off, c.distanceTo(feet));
   return { where: p.y <= rec.start.y - 3 && shutUnderground(feet) ? "under" : "out", off };
 }
 

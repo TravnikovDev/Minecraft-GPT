@@ -482,54 +482,55 @@ const pearlsLying = (plan: ReturnType<typeof postPlan>): Entity[] =>
  * A night at its post: up its ladder, endermen looked at from the base's
  * edge and fought from under its roof, the pearls they drop picked up off
  * the base, till `over` says (the morning) or it's hurt. Down and home after.
+ * Returns a diary line even on an empty hunt, and nothing if it never got up.
  */
-export async function pearlNight(over: () => boolean): Promise<number> {
+export async function pearlNight(over: () => boolean): Promise<string | undefined> {
   const place = myPost();
-  if (!place || !postReady()) return 0;
+  if (!place || !postReady()) return;
   const plan = postPlan({ x: place.x, y: place.y, z: place.z });
   const before = count("ender_pearl");
   // Up its ladder
   const seen = ladderFromGround(plan);
   if (seen) await ladderSupplies(seen);
-  if (isCommandCancelled()) return 0;
+  if (isCommandCancelled()) return;
   // The post can be almost straight above a tunnel. A short walk on the
   // surface still starts with the whole climb out of the mine.
   const { downInTheMine, upFromTheMine } = await import("./mine");
   if (downInTheMine()) {
     await upFromTheMine();
-    if (isCommandCancelled() || over()) return 0;
+    if (isCommandCancelled() || over()) return;
     if (downInTheMine()) {
       console.log("Pearl hunt: not tonight (no way up out of my mine).");
-      return 0;
+      return;
     }
   }
   const { travelToResult } = await import("../actions/movement");
   const { overGround } = await import("../core/overGround");
   const trip = await overGround(() => travelToResult(() => seen?.[0] ?? plan.ladder[0]!, { range: 5 }));
-  if (isCommandCancelled() || over()) return 0;
+  if (isCommandCancelled() || over()) return;
   if (!trip.ok) {
     console.log(`Pearl hunt: couldn't get to my post (${trip.detail ?? trip.reason}).`);
-    return 0;
+    return;
   }
   const foot = ladderFromGround(plan)?.[0];
   if (!foot) {
     console.log("Pearl hunt: no dry ground in sight under my ladder.");
-    return 0;
+    return;
   }
   const atFoot = await overGround(() => goTo(new pf.goals.GoalNear(foot.x, foot.y, foot.z, 1)));
   if (!atFoot.ok && bot.entity.position.distanceTo(foot) > 3) {
     console.log(`Pearl hunt: couldn't get to my post (${atFoot.detail ?? atFoot.reason}).`);
-    return 0;
+    return;
   }
   // Its ladder whole first (a creeper's blast at the foot takes rungs)
   if (!(await mendLadder(plan))) {
     console.log("Pearl hunt: my post's ladder has rungs missing that I couldn't put back.");
-    return 0;
+    return;
   }
   const up = await goTo(new pf.goals.GoalBlock(plan.stand.x, plan.stand.y, plan.stand.z));
   if (!up.ok && bot.entity.position.distanceTo(plan.stand) > 1.5) {
     console.log(`Pearl hunt: couldn't get up my post (${up.detail ?? up.reason}).`);
-    return 0;
+    return;
   }
   report("I'm up my pearl post for the night: endermen come to me here.");
   const { bestMeleeWeapon } = await import("../actions/combat");
@@ -651,5 +652,5 @@ export async function pearlNight(over: () => boolean): Promise<number> {
   const got = count("ender_pearl") - before;
   report(`Back from my pearl post: ${got} ender pearl${got === 1 ? "" : "s"} tonight (${killed.size} ${killed.size === 1 ? "enderman" : "endermen"}).`);
   await downPost(plan);
-  return got;
+  return `Hunted at my pearl post and picked up ${got} ender pearl${got === 1 ? "" : "s"}.`;
 }

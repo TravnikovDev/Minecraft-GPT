@@ -527,3 +527,5 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Short of coal in the woods, it leaves logs smelting and gets on with other work. It takes the finished charcoal before fetching logs for the rest. If the next mine floor is below y 0 it never starts a tunnel just for coal.
 - [ ] At the pearl post, compare the hunt report with the server's enderman kills and pearls picked up. A death counts once even if the body lingers. A teleport counts for nothing.
 - [ ] A light hit on the way to the pearl post shows up in the log without a promise to go home. The bot can finish the climb and hunt.
+- [ ] After a hunt that lasts until morning, the diary says where it hunted and where it went afterwards. Check a night with no pearls and one when it could not get up the ladder. Only the first counts as a hunt.
+- [ ] Rejoin two blocks beyond the recorded end of a tunnel and head home. It takes the stairs without first trying to go straight up to the shelter. Check both ends of a floor.

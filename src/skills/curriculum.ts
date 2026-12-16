@@ -437,16 +437,20 @@ function nightTask(): TaskSpec {
       // its post (skills/pearlHunt), every night but those in bed: a hunt of
       // its own, not its night hunt
       const { pearlNight, postReady } = await import("./pearlHunt");
+      let hunt: string | undefined;
       if (huntingForPearls() && postReady()) {
         if (toBed) console.log("Pearl hunt: not tonight (to bed).");
         else if (bot.health < PEARL_HEALTH) console.log(`Pearl hunt: not tonight (hurt, health ${Math.round(bot.health)}).`);
-        else await pearlNight(() => !stillDark());
+        else hunt = await pearlNight(() => !stillDark());
       } else {
         const noHunt = toBed ? (alone() ? "to bed: alone on the server, I sleep every night" : "to bed first: no sleep for two days") : noHuntBecause();
-        if (noHunt === null) await huntTonight();
+        if (noHunt === null) hunt = await huntTonight();
         else console.log(`Night hunt: not tonight (${noHunt}).`);
       }
       if (isCommandCancelled()) return;
+      // It can be morning already when it comes home from the hunt.
+      const nightAt = (place: "house" | "shelter") =>
+        hunt ? `${hunt} Came back to my ${place}.` : `Spent the night in my ${place}.`;
       // Its main home, the house it built (from its mine and its shelter it
       // stays down there: building/home)
       const { goHome, nightInHouse, noteSleptInShelter, stayTheNight } = await import("../building/home");
@@ -462,7 +466,7 @@ function nightTask(): TaskSpec {
         if (isCommandCancelled()) return;
         if (inMyHouse(bot.entity.position)) {
           await stayTheNight(() => !stillDark(), await keepOnMe());
-          if (!isCommandCancelled()) await note("Spent the night in my house.");
+          if (!isCommandCancelled()) await note(nightAt("house"));
           return;
         }
       }
@@ -573,7 +577,8 @@ function nightTask(): TaskSpec {
           const next = nextNightMilestone();
           const inside = next && !UNDERGROUND.has(next.id);
           chatter(inside ? `Night: ${next.title}, in my shelter.` : "Night: carrying on in my mine.", "night");
-          await note(inside ? "Went home for the night, and worked on in my shelter." : "Went home for the night, then worked on in my mine.");
+          const work = inside ? "shelter" : "mine";
+          await note(hunt ? `${hunt} Worked on in my ${work}.` : `Went home for the night, then worked on in my ${work}.`);
           return;
         }
         // Wait for the morning in bed: at dusk the bed says "not yet", so it
@@ -614,7 +619,7 @@ function nightTask(): TaskSpec {
         setSheltered(false);
       }
       if (isCommandCancelled()) return;
-      await note("Spent the night in my shelter.");
+      await note(nightAt("shelter"));
       await leaveShelter();
     },
   };

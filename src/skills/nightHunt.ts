@@ -419,8 +419,8 @@ async function spareShield(): Promise<void> {
   else console.log(`Night hunt: no spare shield tonight (${describeFailure(got)}).`);
 }
 
-/** Tonight's hunt (see the file's header); home again after. */
-export async function huntTonight(): Promise<void> {
+/** Returns a diary line if it went out hunting. */
+export async function huntTonight(): Promise<string | undefined> {
   const q = quarry();
   // Out for string only (no iron armour or shield yet): nothing else is gone
   // after, near home, and home sooner
@@ -565,4 +565,5 @@ export async function huntTonight(): Promise<void> {
   }
   const got = { arrows: count("arrow") - before.arrows, bows: count("bow") - before.bows, pearls: count("ender_pearl") - before.pearls, string: count("string") - before.string };
   report(`Done hunting${bot.health <= leaveHealth ? " (hurt)" : ""}, ${furthest} blocks from my torches at most: ${got.arrows} arrows, ${got.bows} bows${q.spiders ? `, ${got.string} string` : ""}${q.endermen ? `, ${got.pearls} ender pearls` : ""}.`);
+  return "Hunted near home.";
 }
