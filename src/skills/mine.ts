@@ -1823,6 +1823,9 @@ export function stairFloorCells(start: Pos, dir: DirectionType, stairs: number, 
   return out;
 }
 
+/** Just below the walking space of a step, even where a pokehole reaches up to it. */
+const underStep = (walk: Set<string>, c: Vec3): boolean => !walk.has(c.toString()) && walk.has(c.offset(0, 1, 0).toString());
+
 type BlockLook = { name: string; boundingBox: string } | null;
 
 /** The steps from `from` up to the top it can't get up by, lowest first: no floor, or a block in their way (not loaded: not known to be). Pure over `at`. */
@@ -4077,12 +4080,12 @@ type StairsRec = { start: Pos; direction: DirectionType; stairs: number; level: 
 /**
  * A step's floor, side walls and roof that are open (air, a cave, water),
  * floor first, the walls bottom up, the roof last (each next to one already
- * there). Never its own walking space or a floor's tunnels; what isn't
- * loaded doesn't count.
+ * there). A pokehole can share its top block with the floor under a step.
+ * That block goes back, leaving the passage below it open.
  */
 export function shellHoles(rec: StairsRec, i: number, walk: Set<string>, tunnels: Set<string>, at: (p: Vec3) => { name: string; boundingBox: string } | null = (p) => bot.blockAt(p)): Vec3[] {
   return stepShell(rec.start, rec.direction, i, rec.level, rec.turns)
-    .filter((c) => !walk.has(c.toString()) && !tunnels.has(c.toString()) && isOpenForStairs(at(c)))
+    .filter((c) => !walk.has(c.toString()) && (!tunnels.has(c.toString()) || underStep(walk, c)) && isOpenForStairs(at(c)))
     .sort((a, b) => a.y - b.y);
 }
 
@@ -5448,7 +5451,7 @@ export async function mendFloor(hub: Vec3): Promise<void> {
   let cleared = 0;
   for (const c of open) {
     if (isCommandCancelled()) return;
-    if (c.distanceTo(here) > MEND_RANGE || !isOwnScaffold(c)) continue;
+    if (c.distanceTo(here) > MEND_RANGE || !isOwnScaffold(c) || underStep(stairs, c)) continue;
     if ((await breakBlock(c)).ok) cleared++;
   }
   if (cleared > 0) console.log(`Mine: took ${cleared} block${cleared === 1 ? "" : "s"} I'd left standing out of the ${floorName(level)}'s tunnels.`);
@@ -5470,7 +5473,7 @@ export async function mendFloor(hub: Vec3): Promise<void> {
         // (all rock: its end; anything else in it: left as it is)
         if (solid.length === 0) continue;
         if (open.length === 0 || open.length + solid.length < column.length) break;
-        rock.push(...solid);
+        rock.push(...solid.filter((c) => !underStep(stairs, c)));
       }
       if (rock.length > 0) halves.push({ mouth: cell, rock });
     })
