@@ -53,6 +53,9 @@ export async function getCoal(n: number, byOwner = false): Promise<ActionResult>
   if (short() <= 0) return ok();
   const made = await makeCharcoal(short(), woods);
   if (isCommandCancelled()) return fail("aborted", "stopped");
+  // The job can come back when the batch is ready. Mining now would
+  // leave the charcoal behind and keep the furnace out of reach.
+  if (!made.ok && made.reason === "smelting" && short() > 0) return made;
   if (short() < n) return tripResult([{ item: "coal", asked: n, got: n - short() }]);
   console.log(`Coal: ${woods ? "no charcoal from the woods round my home" : "none outside, and no charcoal"}${made.ok ? "" : ` (${describeFailure(made)})`}; down my mine.`);
   return mineFor("coal", short());
@@ -65,15 +68,20 @@ export async function getCoal(n: number, byOwner = false): Promise<ActionResult>
  * `woods`: made instead of a trip out, not after one.
  */
 async function makeCharcoal(n: number, woods = false): Promise<ActionResult> {
-  const isLog = (name: string): boolean => catalog().isLog(name);
-  const count = Math.min(n, MOST_CHARCOAL);
-  // A log a smelt per charcoal, and planks from a log fire six
-  const want = count + Math.ceil(count / 6);
-  const spare = (): number => carriedOf(isLog) - CARRIED_LOGS;
   // Its furnace and its logs are at home
   const { comeHome } = await import("./choreTurns");
   const home = await comeHome();
   if (!home.ok) return home;
+  // Count what the last batch made before fetching wood for another.
+  const { fromFurnaces } = await import("../actions/furnaces");
+  const ready = await fromFurnaces("charcoal", n);
+  if (ready && !ready.ok) return ready;
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  const count = Math.min(n - (ready?.value ?? 0), MOST_CHARCOAL);
+  if (count <= 0) return ok();
+  // A log a smelt per charcoal, and planks from a log fire six
+  const want = count + Math.ceil(count / 6);
+  const spare = (): number => carriedOf((name) => catalog().isLog(name)) - CARRIED_LOGS;
   const { storedInReach, takeItems } = await import("../actions/storage");
   if (spare() < want && storedInReach("logs") > 0) {
     const { makeRoom } = await import("../actions/overflow");
@@ -93,5 +101,7 @@ async function makeCharcoal(n: number, woods = false): Promise<ActionResult> {
   const made = await acquire("charcoal", before + Math.min(count, Math.max(1, spare())), liveWorld);
   const got = carriedOf((name) => name === "charcoal") - before;
   if (got > 0) chatter(woods ? `Made ${got} charcoal from the logs round my home.` : `Not enough coal outside: made ${got} charcoal from logs.`, "coal");
+  // A finished batch can come out as the next one goes in.
+  if (!made.ok && made.reason === "smelting") return made;
   return got > 0 ? ok() : made.ok ? fail("missing_items", "no charcoal came out of the furnace") : made;
 }

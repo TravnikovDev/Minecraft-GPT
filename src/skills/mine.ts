@@ -6638,7 +6638,7 @@ export function carriedFor(item: string): number {
 }
 
 // The lowest an ore lies (the game's ore placement): none deeper
-const LOWEST_ORE: Record<string, number> = { copper: -16 };
+const LOWEST_ORE: Record<string, number> = { coal: 0, copper: -16 };
 
 /** Why its mine won't give this ore where it digs now (it lies higher), or null. */
 function notThatDeep(item: string): string | null {
