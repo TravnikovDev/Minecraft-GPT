@@ -539,3 +539,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Row round a bend by a bank and alongside a fenced walkway. Check that the boat clears the corners, lands without repeated corrections from the server and can be picked up again.
 - [ ] Check an animal hunt against the server's death and item pickup counts. If a target leaves sight alive, check that the bot gives it no credit and the diary says it saw the animal. Check a real catch with and without drops too.
 - [ ] Harvest with a full bag. Check that the bot collects the next crop after discarding rock, leaves the rock alone and still picks up a stack it set down to make room for crafting.
+- [ ] Let the only nearby furnace cook food when coal runs low. Check that a restart during cooking leaves the logs alone until the first furnace is free. With a spare furnace available, check that charcoal can start at once.

@@ -73,12 +73,14 @@ async function makeCharcoal(n: number, woods = false): Promise<ActionResult> {
   const home = await comeHome();
   if (!home.ok) return home;
   // Count what the last batch made before fetching wood for another.
-  const { fromFurnaces } = await import("../actions/furnaces");
+  const { fromFurnaces, waitingForOven } = await import("../actions/furnaces");
   const ready = await fromFurnaces("charcoal", n);
   if (ready && !ready.ok) return ready;
   if (isCommandCancelled()) return fail("aborted", "stopped");
   const count = Math.min(n - (ready?.value ?? 0), MOST_CHARCOAL);
   if (count <= 0) return ok();
+  const busy = waitingForOven("charcoal");
+  if (busy) return busy;
   // A log a smelt per charcoal, and planks from a log fire six
   const want = count + Math.ceil(count / 6);
   const spare = (): number => carriedOf((name) => catalog().isLog(name)) - CARRIED_LOGS;

@@ -362,6 +362,20 @@ const stillSmelting = (what: string, until: number): Failed => ({
   until,
 });
 
+/** Before fetching supplies, check whether every furnace is busy with another batch. */
+export function waitingForOven(output: string): Failed | null {
+  if (!leavesThem()) return null;
+  const now = Date.now();
+  let until = Infinity;
+  for (const oven of ovensNear(["furnace"])) {
+    const batch = noted(oven.position);
+    if (!batch || batch.readyAt <= now || madeOf(batch.input) === output) return null;
+    until = Math.min(until, batch.readyAt);
+  }
+  // With no furnace nearby it can still put one down.
+  return until === Infinity ? null : stillSmelting("the first furnace I can use", until);
+}
+
 /** Stands by these furnaces until `need` are done (or all of it), and takes them out. How many. */
 async function waitAt(blocks: Block[], need: number): Promise<number> {
   const { holdPosition } = await import("../managers/stuckWatch");
