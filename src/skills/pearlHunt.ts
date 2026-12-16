@@ -383,8 +383,7 @@ async function downPost(plan: ReturnType<typeof postPlan>): Promise<void> {
   const stop = (): boolean => isCommandCancelled() || isAnyReflexActive() || !bot.entity;
   const { hole, top } = plan;
   if (stop() || bot.entity.position.y < top) return;
-  // The ladder is on the east face. Approach from that side so the
-  // pillar stops any forward motion once it is in the opening.
+  // The ladder is on the east face. Approach it straight on.
   const beside = new pf.goals.GoalBlock(hole.x + 1, top + 1, hole.z);
   setStepRule("pearl", (b) => isAnyReflexActive() || onBase(plan, b.position));
   try {
@@ -402,20 +401,35 @@ async function downPost(plan: ReturnType<typeof postPlan>): Promise<void> {
     return;
   }
   const bottom = rungs[0]!;
-  if (!(await lookAt(hole.offset(0.5, 2.6, 0.5))).ok || stop()) return;
-  setControl("sprint", false);
-  setControl("sneak", false);
-  setControl("forward", true);
-  try {
-    const until = Date.now() + 2_000;
-    while (!stop() && Date.now() < until && bot.entity.position.x > hole.x + 0.65) await sleep(20);
-  } finally {
-    if (bot.entity && !isAnyReflexActive()) setControl("forward", false);
+  // At walking speed it coasts across the opening and stands on the top
+  // of the rung. Creep to the lip, then take one short step into the gap.
+  const centre = hole.offset(0.6, 2.6, 0.5);
+  const above = (): boolean => bot.entity.position.y >= top + 1;
+  for (let attempt = 0; attempt < 3 && !stop() && above(); attempt++) {
+    if (!(await lookAt(centre)).ok || stop()) return;
+    const side = Math.sign(bot.entity.position.x - centre.x);
+    const left = (): number => side * (bot.entity.position.x - centre.x);
+    setControl("sprint", false);
+    setControl("sneak", true);
+    setControl("forward", true);
+    try {
+      const until = Date.now() + 2_000;
+      while (!stop() && above() && left() > 0.2 && Date.now() < until) await sleep(20);
+      if (stop()) return;
+      setControl("sneak", false);
+      while (!stop() && above() && left() > 0.1 && Date.now() < until) await sleep(20);
+    } finally {
+      if (bot.entity && !isAnyReflexActive()) {
+        setControl("forward", false);
+        setControl("sneak", false);
+      }
+    }
+    await sleep(300);
   }
   const down = (): boolean => bot.entity.onGround && bot.entity.position.floored().equals(bottom);
   const until = Date.now() + 12_000;
   while (!stop() && !down() && Date.now() < until) await sleep(50);
-  if (!stop()) console.log(down() ? `Pearl post: down my ladder to ${bottom}.` : `Pearl post: couldn't get down my ladder to ${bottom}.`);
+  if (!stop()) console.log(down() ? `Pearl post: down my ladder to ${bottom}.` : `Pearl post: couldn't get down my ladder to ${bottom} from ${bot.entity.position}.`);
 }
 
 // --- The hunt --------------------------------------------------------------------

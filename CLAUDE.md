@@ -45,7 +45,7 @@ If a blast leaves the ladder of its pearl post above the ground, `ladderFromGrou
 
 On the pearl post, `onBase` in `skills/pearlHunt.ts` allows room for both feet and head inside the outer row, clear of the ladder hole. If a walk across the platform fails, `pearlNight` keeps the bot up there until it is time to climb down.
 
-To leave the pearl post, `downPost` in `skills/pearlHunt.ts` checks the rungs, steps onto the ladder facing the pillar and lets go of the forward key. It waits for the foot of the ladder before walking home, so it stays off ledges beside the post.
+To leave the pearl post, `downPost` in `skills/pearlHunt.ts` checks the rungs and creeps up to the opening. It takes a short step into the gap, checks that it has started down and tries again if it is still standing on the top rung. It waits for the foot of the ladder before walking home.
 
 Game-changing calls go through `src/core/`: `core/primitives.ts` (walk, break, place, equip, craft, use, ride...) and `core/containers.ts` (chests, furnaces) check the world afterwards and return an `ActionResult` with a typed reason (`core/result.ts`); use `describeFailure` for chat. Never call `bot.dig`, `bot.placeBlock`, `bot.equip`... from actions or commands (the boundary check only lets that count go down). Untested in-game work is listed in `docs/testing-backlog.md`.
 
