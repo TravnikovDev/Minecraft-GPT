@@ -549,3 +549,6 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Mine a vein above the tunnel and in a pocket beside it. Check drops more than four blocks from the bot's feet against the bag and server pickup totals. Check that the bot returns safely, fills its temporary steps and leaves distant loose stone alone.
 - [ ] Follow a long walk that ends one step short. Check that it finds the last steps once from where it stopped. On a blocked walk, check that it examines the step ahead and leaves the start of the path alone.
 - [ ] After getting blaze rods, watch a plan made with too few pearls and no milestone open. Check that the bot leaves the eyes and the stronghold for later without saying it has finished everything.
+- [ ] With one furnace, put a little fish in the nearest shelter chest and a larger batch of meat in another. Check that the meat goes in first even with a smaller stack in an earlier bag slot. Leave room to bake bread.
+- [ ] Follow a pig or chicken hunt past loose blocks and eggs. Check that the report counts the meat and feathers and leaves out the other pickups.
+- [ ] Visit the workshop with a full bag, a few planks and ore for a larger batch. Check that it skips chest withdrawals, loads only what it can fuel and saves the rest for another visit.

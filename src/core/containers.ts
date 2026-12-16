@@ -136,10 +136,12 @@ async function depositIntoNow(open: OpenContainer, item: Item, count: number): P
 /** Takes `count` of the exact stack `item` (from the container) into the bot's inventory, and recounts. */
 async function withdrawFromNow(open: OpenContainer, item: Item, count: number): Promise<ActionResult<number>> {
   const n = Math.min(count, item.count);
+  // Mineflayer requires a free slot even for a stack it could top up.
+  const slots = bot.inventory.emptySlotCount();
+  if (slots === 0) return fail("full", "my inventory is full");
   const room =
-    bot.inventory.emptySlotCount() * item.stackSize +
+    slots * item.stackSize +
     bot.inventory.items().filter((i) => i.type === item.type).reduce((r, i) => r + Math.max(0, i.stackSize - i.count), 0);
-  if (room === 0) return fail("full", "my inventory is full");
   const take = Math.min(n, room);
   const before = carriedWhileOpen(open, item.name);
   await paceClicks();

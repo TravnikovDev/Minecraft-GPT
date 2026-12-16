@@ -12,7 +12,7 @@ import { collectDrops } from "../actions/pickup";
 import { isCommandCancelled, reportProgress } from "../core/commandContext";
 import { fighting } from "../core/plugins";
 import { fail, ok, type ActionResult } from "../core/result";
-import { carriedDrops, countList, HUNT_DROPS, isGame, knownAnimals, lookForAnimals, planHunt, SIGHT_RANGE } from "../actions/hunting";
+import { carriedDrops, countList, GAME_ANIMALS, HUNT_DROPS, isGame, knownAnimals, lookForAnimals, planHunt, SIGHT_RANGE } from "../actions/hunting";
 import { travelToResult } from "../actions/movement";
 import { askOwner, tellOwner } from "../managers/ownerDialog";
 import { queueCommand } from "../managers/actionManager";
@@ -166,7 +166,14 @@ export async function huntAnimals(args: unknown): Promise<ActionResult> {
   // 3. Report the catch, then ask whether to go on if there's more to take
   const after = inventoryCounts();
   const gained = new Map<string, number>();
-  for (const [name, n] of after) if (n > (before.get(name) ?? 0)) gained.set(name, n - (before.get(name) ?? 0));
+  // The pickup sweep can also bring back loose blocks. An animal named
+  // outside the usual game animals can have drops of its own.
+  const usual = !mobType || GAME_ANIMALS.has(mobType);
+  for (const [name, n] of after) {
+    if (usual && !HUNT_DROPS.test(name)) continue;
+    const added = n - (before.get(name) ?? 0);
+    if (added > 0) gained.set(name, added);
+  }
   const catchReport =
     killed === 0
       ? `I couldn't catch any ${what}.`

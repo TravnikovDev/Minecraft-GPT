@@ -19,7 +19,7 @@ import { fail, ok, type ActionResult } from "../core/result";
 import { isCommandCancelled } from "../core/commandContext";
 import { chatter } from "../core/narrator";
 import { catalog } from "../core/catalog";
-import { CARRIED_LOGS } from "../actions/storage";
+import { CARRIED_LOGS, inventoryFull } from "../actions/storage";
 
 // What it smelts, first first: raw ores always; the rest only past a pile
 export const SMELT_JOBS: Array<{ input: string; output: string; above: number }> = [
@@ -56,11 +56,11 @@ export async function planksForFurnace(want: number, hasCoal: boolean, smelting:
   let pick = look();
   const short = (): number => want - (pick?.total ?? 0);
   const planks = pick?.name ?? "planks";
-  if (short() > 0 && storedNear(planks, AT_HAND) > 0) {
+  if (short() > 0 && !inventoryFull() && storedNear(planks, AT_HAND) > 0) {
     await takeItems([{ name: planks, count: short() }], true, undefined, AT_HAND);
     pick = look();
   }
-  if (short() > 0 && storedNear("logs", AT_HAND) > 0) {
+  if (short() > 0 && !inventoryFull() && storedNear("logs", AT_HAND) > 0) {
     const stockShort = Math.max(0, CARRIED_LOGS + (smelting?.count ?? 0) - carriedLogs());
     await takeItems([{ name: "logs", count: Math.ceil(short() / 4) + stockShort }], true, undefined, AT_HAND);
     pick = look();
@@ -139,7 +139,7 @@ const spare = (name: string): number => {
  */
 async function fetchSpare(name: string, want: number): Promise<void> {
   const short = want - spare(name);
-  if (short <= 0) return;
+  if (short <= 0 || inventoryFull()) return;
   const { takeItems } = await import("../actions/storage");
   await takeItems([{ name, count: short + Math.max(0, (KEEP_CARRIED[name] ?? 0) - carried(name)) }], true);
 }
@@ -314,7 +314,7 @@ async function tendOne(furnace: Block, wanted: boolean, open: number): Promise<A
   if (job.input === "logs") {
     // Logs of any kind from its chests (its own 20 kept), then the kind it has most of
     const short = job.count + Math.ceil(job.count / 6) - Math.max(0, carriedLogs() - CARRIED_LOGS);
-    if (short > 0 && storedInReach("logs") > 0) {
+    if (short > 0 && !inventoryFull() && storedInReach("logs") > 0) {
       const { takeItems } = await import("../actions/storage");
       await takeItems([{ name: "logs", count: short + Math.max(0, CARRIED_LOGS - carriedLogs()) }], true);
     }
@@ -347,19 +347,25 @@ async function tendOne(furnace: Block, wanted: boolean, open: number): Promise<A
   if (!window) return fail("unreachable", "can't get to my furnace");
   try {
     if (window.inputItem()) return ok(done.concat("the furnace is busy now").join("; "));
+    let batch = Math.min(n, spare(job.input));
+    if (batch <= 0) return ok(done.concat("nothing to smelt").join("; "));
     if (!window.fuelItem()) {
+      const per = planksName ? PER_PLANK : PER_FUEL;
+      const fuel = Math.min(spare(fuelName), Math.ceil(batch / per));
+      if (!oldTool && !fuel) return ok(done.concat("no spare fuel").join("; "));
       // An old wooden tool it has a better one of burns first (one item's
       // worth; the rest of the batch gets coal when it comes back for it)
       const put = oldTool
         ? await windowStep(`burning my old ${oldTool.replace(/_/g, " ")}`, () => window!.putFuel(bot.registry.itemsByName[oldTool]!.id, null, 1))
-        : await windowStep("fuelling", () => window!.putFuel(bot.registry.itemsByName[fuelName]!.id, null, Math.min(spare(fuelName), Math.ceil(n / (planksName ? PER_PLANK : PER_FUEL)))));
+        : await windowStep("fuelling", () => window!.putFuel(bot.registry.itemsByName[fuelName]!.id, null, fuel));
       if (!put.ok) return put;
       if (oldTool) console.log(`Workshop: burning my old ${oldTool.replace(/_/g, " ")} as fuel.`);
+      else batch = Math.min(batch, Math.floor(fuel * per));
     }
-    const loaded = await windowStep(`putting ${job.input} in`, () => window!.putInput(bot.registry.itemsByName[job.input]!.id, null, Math.min(n, spare(job.input))));
+    const loaded = await windowStep(`putting ${job.input} in`, () => window!.putInput(bot.registry.itemsByName[job.input]!.id, null, batch));
     if (!loaded.ok) return loaded;
     stoneNext = !forHouse && !isStoneJob(job);
-    done.push(`left ${n} ${job.input.replace(/_/g, " ")} smelting into ${job.output.replace(/_/g, " ")}`);
+    done.push(`left ${batch} ${job.input.replace(/_/g, " ")} smelting into ${job.output.replace(/_/g, " ")}`);
     // Checked between its tasks once it should be done (actions/furnaces)
     const inIt = window.inputItem();
     if (inIt) noteOvenLeft(furnace, inIt.name, inIt.count);

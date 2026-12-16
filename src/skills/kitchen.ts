@@ -49,7 +49,7 @@ export function kitchenLeft(): number {
  * with how much it did.
  */
 export async function cookAtHome(): Promise<ActionResult<{ did: number }>> {
-  const { storeItems, takeItems } = await import("../actions/storage");
+  const { chooseChest, homeChests, storeItems, takeItems, worthTrip } = await import("../actions/storage");
   let did = 0;
   // Raw food: what it carries, and from its chests near home
   const wanted = [...rawToCook()].map(([name, n]) => ({ name, count: Math.min(n, RAW_A_GO) })).filter((w) => carried(w.name) < w.count);
@@ -60,8 +60,24 @@ export async function cookAtHome(): Promise<ActionResult<{ did: number }>> {
     if (isCommandCancelled()) return fail("aborted", "stopped");
   }
   const spare = breadToBake() > 0 || soupsToMake() > 0 ? 1 : 0;
-  const batch = wanted.slice(0, Math.max(0, bot.inventory.emptySlotCount() - spare));
-  if (batch.length > 0) await takeItems(batch.map((w) => ({ name: w.name, count: w.count - carried(w.name) })), true);
+  // A single furnace can only take one kind. Prefer the shelter chest that
+  // can fill it best, even if another chest has a little food closer by.
+  const chests = homeChests();
+  const requests = wanted.map(({ name, count }) => {
+    const need = count - carried(name);
+    const here = Math.max(0, ...chests.map((c) => c.contents?.[name] ?? 0));
+    return { name, count: need, here: Math.min(need, here) };
+  });
+  requests.sort((a, b) => b.here - a.here || b.count - a.count);
+  const batch = requests.slice(0, Math.max(0, bot.inventory.emptySlotCount() - spare));
+  const first = batch[0];
+  if (first) {
+    const from = first.here > 0
+      ? await chooseChest((items, away, c) => chests.includes(c) && away <= worthTrip(first.name) && (items[first.name] ?? 0) >= first.here, true)
+      : null;
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    await takeItems(batch, true, from ?? undefined);
+  }
   if (isCommandCancelled()) return fail("aborted", "stopped");
   const { cookFood, rawFoodInInventory } = await import("../actions/cooking");
   const raw = rawFoodInInventory().reduce((n, name) => n + carried(name), 0);

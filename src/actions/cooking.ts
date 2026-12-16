@@ -247,6 +247,8 @@ export async function cookFood(only: string | null = null, limit = 64, leave = f
   }
   if (campfires.length > 0) return cookOnCampfires(campfires, foods, limit);
 
+  // A small stack in an early inventory slot could occupy the only oven.
+  if (leave) foods.sort((a, b) => count(b) - count(a));
   return cookIn(foods, limit, leave, (oven) => cookInOven(oven, foods, limit));
 }
 
