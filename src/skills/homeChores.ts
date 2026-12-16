@@ -159,7 +159,7 @@ async function lookAfterChests(leftOver: number, store: () => Promise<StoreResul
  * tools stay for the furnace to burn). Why it couldn't, or null.
  */
 async function putSpareGearAway(): Promise<string | null> {
-  const { spareGear, storeItems } = await import("../actions/storage");
+  const { describeContents, spareGear, storeItems } = await import("../actions/storage");
   const worn = (): string[] => bot.inventory.slots.slice(5, 9).filter((i): i is NonNullable<typeof i> => i !== null).map((i) => i.name);
   // Its better armour back off its stands first (left there for a trip), then
   // its good armour on the armor stands in its house, where it has any
@@ -174,8 +174,10 @@ async function putSpareGearAway(): Promise<string | null> {
   const spare = spareGear(bot.inventory.items(), worn());
   if (spare.length === 0) return null;
   const put = await storeItems("items", spare);
-  if (put?.problem) return put.problem;
-  console.log(`Home: put my spare gear away (${spare.map((w) => `${w.count} ${w.name.replace(/_/g, " ")}`).join(", ")}).`);
+  if (!put) return "no chest available";
+  if (put.stored.size > 0) console.log(`Home: put my spare gear away (${describeContents(put.stored)}).`);
+  if (put.problem) return put.problem;
+  if (put.leftOver.size > 0) return `no room for ${describeContents(put.leftOver)}`;
   return null;
 }
 

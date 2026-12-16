@@ -554,3 +554,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Visit the workshop with a full bag, a few planks and ore for a larger batch. Check that it skips chest withdrawals, loads only what it can fuel and saves the rest for another visit.
 - [ ] Watch a disconnect while the bot is choosing or finishing a task. Check that no task starts before it spawns again and that work queued after the spawn survives any cleanup from the old connection.
 - [ ] Follow a hunt where leaving the shelter takes a distant animal out of range. Check that the bot heads towards its last position for one leg and continues only if the animal reappears. Losing an animal close by should still stop the chase.
+- [ ] Return with two spare tools and room for only one. Check that the home report lists the tool put away and says which one stayed in the bag. With no room it should claim no deposit.

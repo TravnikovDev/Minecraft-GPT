@@ -190,6 +190,8 @@ One furnace can cook only one kind of food at a time. `cookAtHome` prefers the s
 
 `withdrawFromNow` in `core/containers.ts` needs a free slot even to add to a stack. With a full bag, `planksForFurnace` and `tendOne` in `skills/workshop.ts` use what the bot carries. When it adds planks or coal to an empty fuel slot, it loads only as much as that fuel can smelt.
 
+`putSpareGearAway` in `skills/homeChores.ts` reports only the gear that went into a chest. If there was no chest or some gear did not fit, the home chores say what went wrong.
+
 When another task takes over on the way to a crafting table, `craftRecipe` in `actions/crafting.ts` stops trying tables. The next task can still use them. Only a failed trip makes `markTableUnreachable` in `skills/capabilities.ts` set a table aside for five minutes.
 
 To free a slot, `chooseToStore` in `actions/storage.ts` picks the cheapest whole stacks that fit under the chest limits. `craftRecipe` in `actions/crafting.ts` keeps the ingredients for the recipe. If the bag stays full and nothing came out, `acquire` in `skills/acquire.ts` stops. A full bag gives it no reason to try another chest or give up on the one it found in `skills/world.ts`.
