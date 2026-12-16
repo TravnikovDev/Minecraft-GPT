@@ -552,3 +552,5 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] With one furnace, put a little fish in the nearest shelter chest and a larger batch of meat in another. Check that the meat goes in first even with a smaller stack in an earlier bag slot. Leave room to bake bread.
 - [ ] Follow a pig or chicken hunt past loose blocks and eggs. Check that the report counts the meat and feathers and leaves out the other pickups.
 - [ ] Visit the workshop with a full bag, a few planks and ore for a larger batch. Check that it skips chest withdrawals, loads only what it can fuel and saves the rest for another visit.
+- [ ] Watch a disconnect while the bot is choosing or finishing a task. Check that no task starts before it spawns again and that work queued after the spawn survives any cleanup from the old connection.
+- [ ] Follow a hunt where leaving the shelter takes a distant animal out of range. Check that the bot heads towards its last position for one leg and continues only if the animal reappears. Losing an animal close by should still stop the chase.

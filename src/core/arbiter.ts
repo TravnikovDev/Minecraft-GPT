@@ -25,6 +25,7 @@
 // There is no polling loop: proposing a task, or a task ending, schedules.
 
 import { runWithSignal, setCurrentCommandName, waitForCleanup } from "./commandContext";
+import { isOnline } from "./body";
 import { setTaskHolder } from "./leases";
 import { haltBody } from "./plugins";
 
@@ -78,7 +79,7 @@ let nextId = 1;
 const pending: Entry[] = [];
 let running: Running | null = null;
 let scheduling = false;
-// Bumped by stopAll: a cut-in that was cleaning up when the owner said stop must not start anything
+// A stop or a new spawn invalidates any scheduling still waiting for cleanup.
 let epoch = 0;
 let again = false;
 const startHooks: Array<(task: { name: string; bucket: number }) => void> = [];
@@ -88,8 +89,9 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 // Buckets 2-5 are "what the bot is doing" (shown in status, blocks idle chores); idle chores aren't
 const visible = (spec: TaskSpec): boolean => spec.bucket >= Bucket.Owner && spec.bucket < Bucket.Idle;
 
-/** Proposes a task. Returns its id; it runs when nothing more urgent is waiting. */
+/** Proposes a task. Returns its id, or zero if the connection ended while the task was being chosen. */
 export function propose(spec: TaskSpec, options: { front?: boolean } = {}): number {
+  if (!isOnline()) return 0;
   const entry: Entry = { id: nextId++, spec, resumed: false, front: options.front };
   if (options.front) {
     // Ahead of the others, but after earlier front ones (steps keep their order)
@@ -264,6 +266,7 @@ export async function cancelRunning(
 ): Promise<void> {
   const victim = running;
   if (!victim) return;
+  const cancelledIn = epoch;
   // Stop, stuck or too long: never resumed, even if a cut-in is also ending it
   if (!resume) victim.noResume = true;
   if (victim.abort.signal.aborted) {
@@ -279,7 +282,7 @@ export async function cancelRunning(
   if (running?.id === victim.id) finish(victim.id, "cancelled");
   // What's left is worked out only now that it has stopped (a step that
   // finished while it wound down counts as done, not as left to do)
-  if (resume && !victim.noResume && victim.spec.resume) {
+  if (resume && epoch === cancelledIn && !victim.noResume && victim.spec.resume) {
     const again = safely(() => victim.spec.resume!(cutInBy));
     if (again) pending.unshift({ id: nextId++, spec: again, resumed: true, front: true });
   }
@@ -299,14 +302,16 @@ export function dropPending(which: (task: { name: string; bucket: number }) => b
 
 /** The owner's stop, or a dropped connection: cancel the running task and drop everything waiting. */
 export async function stopAll(reason: string): Promise<void> {
-  epoch++;
+  const stoppedIn = ++epoch;
   dropPending();
   await cancelRunning(reason, false);
-  dropPending(); // anything a cancelled task proposed on its way out
+  // Cleanup can outlast the reconnect delay. Leave the new queue alone.
+  if (epoch === stoppedIn) dropPending();
 }
 
 /** A new connection: nothing is running, nothing waits. */
 export function resetArbiter(): void {
+  epoch++;
   running?.abort.abort("new connection");
   running = null;
   pending.length = 0;

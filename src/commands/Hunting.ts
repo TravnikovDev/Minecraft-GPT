@@ -112,9 +112,23 @@ export async function huntAnimals(args: unknown): Promise<ActionResult> {
     const far = knownAnimals().find((p) => isGame(p, mobType) && !inView.has(p.id));
     if (far) {
       tellOwner(`No ${what} to take in sight; there's ${far.name.replace(/_/g, " ")} about ${Math.round(far.distance)} blocks away, going there.`);
+      // Leaving by the front can take a distant animal out of server range.
+      // Try one leg back towards it, then require a fresh sighting.
+      let last: Entity["position"] | undefined;
+      let distance = far.distance;
       const arrived = await travelToResult(() => {
         const e = bot.entities[far.id];
-        return e ? { x: e.position.x, y: e.position.y, z: e.position.z } : null;
+        if (!bot.entity) return null;
+        if (e?.name === far.name) {
+          last = e.position.clone();
+          distance = bot.entity.position.distanceTo(last);
+          return last;
+        }
+        if (e || !last || distance <= SIGHT_RANGE || bot.entity.position.distanceTo(last) <= distance) return null;
+        const { x, z } = last;
+        last = undefined;
+        console.log(`Hunt: lost sight of the ${far.name} while moving away, trying one leg towards its last position.`);
+        return { x, y: null, z };
       }, { range: 6 });
       if (isCommandCancelled()) return fail("aborted", "stopped");
       if (!arrived.ok) console.log(`Couldn't get to the ${far.name}: ${arrived.ok ? "" : arrived.detail}.`);
