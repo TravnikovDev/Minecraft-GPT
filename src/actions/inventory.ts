@@ -7,7 +7,7 @@ import { bot } from "../core/body";
 import { reply } from "../core/narrator";
 import { tossing } from "./pickup";
 import { catalog } from "../core/catalog";
-import { consumeItem, equipItem, tossStack, turnTo } from "../core/primitives";
+import { consumeItem, equipItem, turnTo } from "../core/primitives";
 import { describeFailure } from "../core/result";
 import type { InventoryItemType } from "../schemas/types.js";
 
@@ -51,7 +51,7 @@ export async function discard(itemName: string, num = -1, { pickUpLater = false 
     const item = bot.inventory.items().find((item) => matches(item.name));
     if (!item) break;
     const want = num === -1 ? item.count : Math.min(num - gone(), item.count);
-    const thrown = await tossing(() => tossStack(item, want), { pickUpLater });
+    const thrown = await tossing(item, want, { pickUpLater });
     if (!thrown.ok) {
       console.log(`Couldn't throw away ${item.name}: ${describeFailure(thrown)}`);
       // One refused toss doesn't end the lot (a lagging server); two in a row do
@@ -111,7 +111,7 @@ export async function giveToPlayer(itemType: string, username: string, num = 1):
   while (given < num) {
     const item = bot.inventory.items().find((i) => i.name === itemType);
     if (!item) break;
-    const thrown = await tossing(() => tossStack(item, num - given));
+    const thrown = await tossing(item, num - given);
     if (!thrown.ok) {
       console.log(`Couldn't hand over ${itemType}: ${describeFailure(thrown)}`);
       break;

@@ -11,6 +11,7 @@ import { attackEntity } from "../actions/combat";
 import { collectDrops } from "../actions/pickup";
 import { isCommandCancelled, reportProgress } from "../core/commandContext";
 import { fighting } from "../core/plugins";
+import { fail, ok, type ActionResult } from "../core/result";
 import { countList, isGame, knownAnimals, lookForAnimals, planHunt, SIGHT_RANGE } from "../actions/hunting";
 import { travelToResult } from "../actions/movement";
 import { askOwner, tellOwner } from "../managers/ownerDialog";
@@ -37,19 +38,26 @@ export const parameters = z.object({
 
 const KILL_TIMEOUT_MS = 30000;
 
-/** Resolves true when the entity is gone (killed), false after the timeout or a stop. */
-function waitUntilGone(target: Entity): Promise<boolean> {
-  return new Promise((resolve) => {
-    const started = Date.now();
-    const check = setInterval(() => {
-      const gone = !bot.entities[target.id];
-      if (gone || isCommandCancelled() || Date.now() - started > KILL_TIMEOUT_MS) {
-        clearInterval(check);
-        if (!gone) fighting.stop();
-        resolve(gone);
-      }
-    }, 250);
-  });
+/** Losing sight of an animal can remove it from the client just like a death. */
+async function catchOne(target: Entity): Promise<"taken" | "missed" | "failed"> {
+  const connection = bot;
+  let dead = false;
+  const died = (e: Entity): void => {
+    if (e === target) dead = true;
+  };
+  connection.on("entityDead", died);
+  try {
+    if (!(await attackEntity(target, false))) return "failed";
+    // Let the body disappear and the drops land before looking for them.
+    const until = Date.now() + KILL_TIMEOUT_MS;
+    while (connection.entities[target.id] === target && !isCommandCancelled() && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    if (connection.entities[target.id] === target) fighting.stop();
+    return dead ? "taken" : "missed";
+  } finally {
+    connection.off("entityDead", died);
+  }
 }
 
 /** Item counts in the inventory, to report what the hunt brought in. */
@@ -68,12 +76,17 @@ function nextPrey(take: Map<string, number>, taken: Map<string, number>, mobType
 }
 
 export async function execute(args: any): Promise<void> {
+  await huntAnimals(args);
+}
+
+/** The plan needs to know whether it saw any animals and whether it caught one. */
+export async function huntAnimals(args: unknown): Promise<ActionResult> {
   console.log(`Executing Hunting with args:`, args);
   // (callers from before `upTo` leave it out: none)
   const parsed = parameters.safeParse({ upTo: null, ...(args as object) });
   if (!parsed.success) {
     console.error(`Invalid parameters for Hunting.`);
-    return;
+    return fail("error", "invalid hunt parameters");
   }
   const maxDistance = Math.min(parsed.data.maxDistance ?? SIGHT_RANGE, SIGHT_RANGE);
   const mobType = parsed.data.mobType ?? null;
@@ -83,10 +96,10 @@ export async function execute(args: any): Promise<void> {
   // The animals are up on the ground: up there by its mine's stairs first
   const { downInMyMine, upFromTheMine } = await import("../skills/mine");
   await upFromTheMine();
-  if (isCommandCancelled()) return;
+  if (isCommandCancelled()) return fail("aborted", "stopped");
   if (downInMyMine(bot.entity.position)) {
     tellOwner("I can't get up out of my mine to hunt.");
-    return;
+    return fail("unreachable", "I couldn't get up out of my mine to hunt");
   }
 
   // 1. Look around and say what's there. None to take in sight, but the
@@ -103,7 +116,7 @@ export async function execute(args: any): Promise<void> {
         const e = bot.entities[far.id];
         return e ? { x: e.position.x, y: e.position.y, z: e.position.z } : null;
       }, { range: 6 });
-      if (isCommandCancelled()) return;
+      if (isCommandCancelled()) return fail("aborted", "stopped");
       if (!arrived.ok) console.log(`Couldn't get to the ${far.name}: ${arrived.ok ? "" : arrived.detail}.`);
       found = lookForAnimals().filter((p) => p.distance <= maxDistance);
       plan = planHunt(found, mobType, count, upTo);
@@ -111,7 +124,7 @@ export async function execute(args: any): Promise<void> {
   }
   if (plan.seen.size === 0) {
     tellOwner(`I don't see any ${what} around here.`);
-    return;
+    return fail("not_found", `no ${what} to take in sight`);
   }
   tellOwner(`I see ${countList(plan.seen)}. Hunting ${plan.total < [...plan.take.values()].reduce((a, b) => a + b, 0) ? plan.total : countList(plan.take)}.`);
   console.log(`Hunt plan: ${JSON.stringify([...plan.take])}, total ${plan.total}.`);
@@ -122,12 +135,13 @@ export async function execute(args: any): Promise<void> {
   let killed = 0;
   let misses = 0;
   while (killed < plan.total && misses < 3) {
-    if (isCommandCancelled()) return;
+    if (isCommandCancelled()) return fail("aborted", "stopped");
     const prey = nextPrey(plan.take, taken, mobType, maxDistance);
     if (!prey?.name) break; // the rest ran off or out of sight
     console.log(`Hunting ${prey.name} (${killed + 1}/${plan.total}).`);
-    if (!(await attackEntity(prey, false))) break;
-    if (await waitUntilGone(prey)) {
+    const result = await catchOne(prey);
+    if (result === "failed") break;
+    if (result === "taken") {
       killed++;
       reportProgress(killed); // cut off now, it hunts only what's left
       misses = 0;
@@ -137,7 +151,7 @@ export async function execute(args: any): Promise<void> {
       misses++;
     }
   }
-  if (isCommandCancelled()) return;
+  if (isCommandCancelled()) return fail("aborted", "stopped");
 
   // 3. Report the catch, then ask whether to go on if there's more to take
   const after = inventoryCounts();
@@ -172,4 +186,5 @@ export async function execute(args: any): Promise<void> {
     const { makeLeatherArmor } = await import("../skills/leatherArmor");
     await makeLeatherArmor(true);
   }
+  return killed > 0 ? ok() : fail("out_of_reach", `I saw ${what} but couldn't catch any`);
 }

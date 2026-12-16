@@ -387,9 +387,10 @@ export const GOALS: Goal[] = [
       const animal = String(a["animal"]);
       const before = carriedDrops();
       // Loaded when used: the command modules reach back to the registry
-      const { execute: hunt } = await import("../commands/Hunting");
-      await hunt({ maxDistance: 60, mobType: animal, count: Number(a["count"]), upTo: null, walkFar: true });
-      return carriedDrops() > before ? ok() : fail("not_found", `found no ${animal} to take within 200 blocks`);
+      const { huntAnimals } = await import("../commands/Hunting");
+      const hunt = await huntAnimals({ maxDistance: 60, mobType: animal, count: Number(a["count"]), upTo: null, walkFar: true });
+      if (!hunt.ok) return hunt;
+      return carriedDrops() > before ? ok() : fail("missing_items", `I caught ${animal} but brought back no drops`);
     },
     describe: (a) => `hunting ${String(a["animal"])} (up to ${String(a["count"])})`,
   },

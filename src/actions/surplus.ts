@@ -8,7 +8,7 @@ import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { isCommonTool, plainOnes, specialTools } from "../core/commonTools";
 import { lootWorth } from "../core/lootWorth";
-import { knownBlock, tossStack, turnTo } from "../core/primitives";
+import { knownBlock, turnTo } from "../core/primitives";
 import { KEEP } from "../core/limits";
 import { carriedSurplus, gathering, limitKey, neverThrown } from "../core/stockLimits";
 import { describeFailure } from "../core/result";
@@ -74,7 +74,7 @@ export async function throwAway(what: Wanted[], { toward, from }: { toward?: Vec
       for (let i = 0; i < n; i++) {
         const tool = plainOnes(bot.inventory.items(), name)[0];
         if (!tool) break;
-        const tossed = await tossing(() => tossStack(tool, tool.count));
+        const tossed = await tossing(tool, tool.count);
         if (!tossed.ok) {
           console.log(`Couldn't throw away ${name}: ${describeFailure(tossed)}`);
           break;
@@ -145,7 +145,7 @@ export async function throwLeastNeeded(from: Vec3): Promise<boolean> {
   const far = Math.hypot(me.x - from.x, me.z - from.z);
   if (far < 0.5) await faceOpenSpace();
   else await turnTo(me.offset(((me.x - from.x) / far) * THROW, 1.6, ((me.z - from.z) / far) * THROW));
-  const thrown = await tossing(() => tossStack(stack, stack.count));
+  const thrown = await tossing(stack, stack.count);
   if (thrown.ok) console.log(`Threw away ${stack.count} ${stack.name.replace(/_/g, " ")} to make room.`);
   return thrown.ok;
 }

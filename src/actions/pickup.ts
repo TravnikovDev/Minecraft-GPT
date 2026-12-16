@@ -10,6 +10,7 @@
 // but the game won't let anyone pick up a fresh drop for its first half second.
 
 import type { Entity } from "prismarine-entity";
+import type { Item } from "prismarine-item";
 import type { Bot } from "mineflayer";
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
@@ -17,7 +18,7 @@ import { bot } from "../core/body";
 import { Bucket, currentTask } from "../core/arbiter";
 import { fromOre, lootWorth } from "../core/lootWorth";
 import { pathing } from "../core/plugins";
-import { goTo } from "../core/primitives";
+import { goTo, tossStack } from "../core/primitives";
 import { describeFailure, wasStopped, type ActionResult } from "../core/result";
 import { isCommandCancelled, getCurrentCommandName, markOwnWork } from "../core/commandContext";
 import { isAnyReflexActive } from "../core/reflexes";
@@ -70,25 +71,40 @@ export const isDroppedItem = (e: Entity): boolean => e.name === "item";
  * Runs a toss (discard, give) and marks the item entities it throws, so no
  * pickup ever grabs them back.
  */
-export async function tossing<T>(toss: () => Promise<T>, { pickUpLater = false } = {}): Promise<T> {
+export async function tossing(item: Item, count: number, { pickUpLater = false } = {}): Promise<ActionResult<number>> {
   // Each toss listens for its item for a second; when two tosses overlap
   // (junk thrown away, then a stack set down for later), the newest one owns
   // what spawns, so the stack isn't taken for junk
   const mine = ++tossCount;
+  const current = bot;
+  let left = Math.min(count, item.count);
+  const nearby = new WeakSet<Entity>();
   const onSpawn = (e: Entity): void => {
     if (mine !== tossCount) return;
-    if (!isDroppedItem(e) || e.position.distanceTo(bot.entity.position) >= 3) return;
+    if (isDroppedItem(e) && e.position.distanceTo(current.entity.position) < 3) nearby.add(e);
+  };
+  // The stack comes in the metadata after spawn. Fresh crops can land beside
+  // the bot in the same second it throws something away to make room.
+  const onDrop = (e: Entity): void => {
+    if (!nearby.delete(e)) return;
+    const stack = dropped(e);
+    if (stack?.name !== item.name) return;
     if (pickUpLater) setDownForLater.add(e);
     else tossedByMe.add(e);
+    left -= stack.count;
+    if (left <= 0) stop();
   };
-  // The listener goes off the same connection it went on (a reconnect swaps the bot)
-  const current = bot;
+  const stop = (): void => {
+    current.removeListener("entitySpawn", onSpawn);
+    current.removeListener("itemDrop", onDrop);
+  };
   current.on("entitySpawn", onSpawn);
+  current.on("itemDrop", onDrop);
   try {
-    return await toss();
+    return await tossStack(item, count);
   } finally {
     // The item entity arrives a tick or two after the toss
-    setTimeout(() => current.removeListener("entitySpawn", onSpawn), 1000);
+    if (left > 0) setTimeout(stop, 1000);
   }
 }
 

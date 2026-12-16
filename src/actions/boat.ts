@@ -191,6 +191,15 @@ class Heap {
   }
 }
 
+/** A boat centred in one block sticks into the eight blocks around it. */
+function roomForBoat(x: number, z: number, state: (x: number, z: number) => CellState): boolean {
+  if (state(x, z) !== "water") return false;
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+    if ((dx || dz) && state(x + dx, z + dz) !== "water") return false;
+  }
+  return true;
+}
+
 /**
  * A* over open water cells at height y, toward the target. Cells next to land
  * cost more, so the boat keeps off the shore where it can. Returns the route
@@ -204,6 +213,7 @@ function planWaterRoute(start: Cell, target: XZ, y: number): Route {
     return { x: x!, z: z! };
   };
   const states = new Map<string, CellState>();
+  let sawUnknown = false;
   const state = (x: number, z: number): CellState => {
     const k = `${x},${z}`;
     let s = states.get(k);
@@ -211,8 +221,19 @@ function planWaterRoute(start: Cell, target: XZ, y: number): Route {
       // (no nearer to an ocean monument than it may be)
       s = known.length > 0 && !mayGo(known, { x, z }, start) ? "land" : cellState(x, z, y);
       states.set(k, s);
+      if (s === "unknown") sawUnknown = true;
     }
     return s;
+  };
+  const room = new Map<string, boolean>();
+  const fits = (x: number, z: number): boolean => {
+    const k = `${x},${z}`;
+    let clear = room.get(k);
+    if (clear === undefined) {
+      clear = roomForBoat(x, z, state);
+      room.set(k, clear);
+    }
+    return clear;
   };
   const h = (c: Cell): number => distXZ({ x: c.x + 0.5, z: c.z + 0.5 }, target);
 
@@ -224,8 +245,6 @@ function planWaterRoute(start: Cell, target: XZ, y: number): Route {
   let bestKey = startKey;
   let bestH = h(start);
   let expanded = 0;
-  let sawUnknown = false;
-
   while (open.size > 0 && expanded < PLAN_BUDGET) {
     const { key: k } = open.pop()!;
     const c = parse(k);
@@ -239,14 +258,10 @@ function planWaterRoute(start: Cell, target: XZ, y: number): Route {
 
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
       const n = { x: c.x + dx, z: c.z + dz };
-      const s = state(n.x, n.z);
-      if (s === "unknown") sawUnknown = true;
-      if (s !== "water") continue;
-      // Diagonal only when both sides are open (the boat is wider than a block)
-      if (dx !== 0 && dz !== 0 && (state(c.x + dx, c.z) !== "water" || state(c.x, c.z + dz) !== "water")) continue;
+      if (!fits(n.x, n.z)) continue;
       let cost = dx !== 0 && dz !== 0 ? Math.SQRT2 : 1;
       for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        if (state(n.x + sx, n.z + sz) !== "water") cost += 2; // hugging the shore
+        if (!fits(n.x + sx, n.z + sz)) cost += 2; // hugging the shore
       }
       const nk = key(n);
       const ng = g.get(k)! + cost;
@@ -271,10 +286,7 @@ function launchSpots(target: XZ, maxDistance = 24): Vec3[] {
   if (waterId === undefined) return [];
   const candidates = bot
     .findBlocks({ matching: waterId, maxDistance, count: 200 })
-    .filter((p) => cellState(p.x, p.z, p.y) === "water")
-    // Room all round it: a boat is 1.4 blocks wide, and isn't put where it
-    // would touch the shore
-    .filter((p) => [-1, 0, 1].every((dx) => [-1, 0, 1].every((dz) => cellState(p.x + dx, p.z + dz, p.y) === "water")));
+    .filter((p) => roomForBoat(p.x, p.z, (x, z) => cellState(x, z, p.y)));
   const score = (p: Vec3): number => p.distanceTo(pos) + 0.5 * distXZ(p, target);
   const spots: Vec3[] = [];
   for (const p of candidates.sort((a, b) => score(a) - score(b))) {
