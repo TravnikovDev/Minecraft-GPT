@@ -3286,7 +3286,7 @@ async function mineOreAround(cells: Vec3[], own: Set<string>): Promise<number> {
   const left = new Set<string>();
   const inFloor: Vec3[] = [];
   const waited = new Set<string>();
-  let got = 0;
+  const vein = new Set<string>();
   for (const o of ores) {
     if (isCommandCancelled() || hurtInTheMine()) break;
     const name = nameAt(o) ?? "";
@@ -3307,17 +3307,18 @@ async function mineOreAround(cells: Vec3[], own: Set<string>): Promise<number> {
       continue;
     }
     if (!(await breakBlock(o)).ok) continue;
-    got++;
+    vein.add(o.toString());
     own.add(o.toString());
     minedOre.add(o.toString());
     // The rest of the vein is out of reach from here: gone after from its hole, next
     pocketsLeft.push(o);
     if (o.y === floorY - 1 && cells.some((c) => c.x === o.x && c.z === o.z)) inFloor.push(o);
   }
+  const got = vein.size;
   if (got > 0) {
     const { pickupInTunnel } = await import("../actions/pickup");
     const stood = bot.entity.position.floored();
-    await pickupInTunnel();
+    await pickupInTunnel({ vein: inFloor.length > 0 && got > 1 ? vein : undefined });
     // (out of the hole first, if that's where it picked up the last one)
     if (inFloor.length > 0 && bot.entity.position.y < floorY - 0.5 && !isCommandCancelled()) {
       await diggingOnly(() => false, () => goTo(new pf.goals.GoalBlock(stood.x, stood.y, stood.z)));

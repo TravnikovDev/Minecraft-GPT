@@ -268,9 +268,24 @@ const ORE_DROP_NEAR = 8;
 // How close a drop is to be fetched with ordinary walking (a block dug if need be)
 const NEAR_DROP = 3;
 
+// Coming back for a shallow drop fills the steps it dug on the way.
+// Reach the bottom of the same vein first, picking up the rest on the way.
+function firstDrop(nearby: Entity[], vein?: ReadonlySet<string>): Entity | undefined {
+  if (!vein) return nearby[0];
+  let lowest: Entity | undefined;
+  let y = Math.floor(bot.entity.position.y);
+  for (const e of nearby) {
+    const at = e.position.offset(0, 0.25, 0).floored();
+    if (at.y >= y || !vein.has(at.toString()) || !fromOre(dropped(e)?.name ?? "")) continue;
+    lowest = e;
+    y = at.y;
+  }
+  return lowest ?? nearby[0];
+}
+
 /**
- * Picks up the items lying within `radius`, nearest first, each one confirmed
- * by the game before moving on. Returns how many item stacks it picked up.
+ * Picks up the items lying within `radius`, nearest first except for the
+ * bottom of a freshly mined vein. Counts the stacks the game handed over.
  * `keepGoing` lets a background caller stop as soon as real work starts;
  * `makeSpace`: with its bag full, it makes room and goes on. `allSaplings`:
  * also those over what it collects (an order).
@@ -283,12 +298,21 @@ export async function collectDrops(
     leave = () => false,
     makeSpace = true,
     allSaplings = false,
-  }: { onlyVisible?: boolean; keepGoing?: () => boolean; leave?: (e: Entity) => boolean; makeSpace?: boolean; allSaplings?: boolean } = {}
+    vein,
+  }: {
+    onlyVisible?: boolean;
+    keepGoing?: () => boolean;
+    leave?: (e: Entity) => boolean;
+    makeSpace?: boolean;
+    allSaplings?: boolean;
+    vein?: ReadonlySet<string>;
+  } = {}
 ): Promise<number> {
   const skip = new Map<number, number>();
   let collected = 0;
-  // Drops from what just happened may still be in the air
-  if (looseItems(radius, skip, onlyVisible, leave, allSaplings).some((e) => !e.onGround)) await sleep(SETTLE_MS);
+  // Give flying drops time to land. The last ore can be the lowest,
+  // and its drop might not have appeared yet.
+  if (vein || looseItems(radius, skip, onlyVisible, leave, allSaplings).some((e) => !e.onGround)) await sleep(SETTLE_MS);
 
   // One more try for what it stood at and wasn't given (it rolled away, or
   // it's still flying), then it's left alone, past this call too: the next
@@ -304,7 +328,7 @@ export async function collectDrops(
 
   for (let i = 0; i < MAX_ITEMS; i++) {
     if (isCommandCancelled() || !keepGoing()) break;
-    const item = looseItems(radius, skip, onlyVisible, leave, allSaplings)[0];
+    const item = firstDrop(looseItems(radius, skip, onlyVisible, leave, allSaplings), vein);
     if (!item) break; // nothing left it has room for
     // Where one stands to reach it: the ground under it (an item still in the
     // air, tossed or falling, is no place to walk to; a walk there searched
@@ -405,12 +429,12 @@ export async function collectDrops(
     // wool and the meat, its pockets full of andesite and the like): dropped
     // here, like a player, then the drops picked up
     if (await dropClutter()) {
-      collected += await collectDrops(radius, { onlyVisible, keepGoing, leave, allSaplings });
+      collected += await collectDrops(radius, { onlyVisible, keepGoing, leave, allSaplings, vein });
       if (leftForLackOfRoom(radius, leave).length === 0) return collected;
     }
     const { makeRoom } = await import("./overflow");
     // A chore leaves it there: making room (a chest, tossing junk) is for real tasks
-    if (!inChore() && (await makeRoom("pick up what's on the ground"))) collected += await collectDrops(radius, { onlyVisible, keepGoing, leave, allSaplings });
+    if (!inChore() && (await makeRoom("pick up what's on the ground"))) collected += await collectDrops(radius, { onlyVisible, keepGoing, leave, allSaplings, vein });
   }
   return collected;
 }
@@ -586,11 +610,12 @@ export async function pickupNearbyItems(_bot: Bot, distance = 8): Promise<boolea
  * it's handed there anyway is left till then (a fresh drop can't be picked
  * up for half a second, and it stood there waiting after every column).
  */
-export async function pickupInTunnel({ distance = 4, next = null }: { distance?: number; next?: Vec3 | null } = {}): Promise<void> {
+export async function pickupInTunnel({ distance = 4, next = null, vein }: { distance?: number; next?: Vec3 | null; vein?: ReadonlySet<string> } = {}): Promise<void> {
   // (only those close enough to be picked up at all: the way to one far off isn't searched)
   // (a drop still in the air counts by where it lands)
   const landing = (e: Entity): Cell => ({ x: e.position.x, y: Math.min(e.position.y, groundUnder(e.position).y + 1), z: e.position.z });
   await collectDrops(distance, {
+    vein,
     leave: (e) => (next !== null && handedOver(next, landing(e))) || (e.position.distanceTo(bot.entity.position) <= distance && longWayRound(e)),
   });
 }

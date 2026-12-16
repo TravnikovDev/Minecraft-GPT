@@ -529,3 +529,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] A light hit on the way to the pearl post shows up in the log without a promise to go home. The bot can finish the climb and hunt.
 - [ ] After a hunt that lasts until morning, the diary says where it hunted and where it went afterwards. Check a night with no pearls and one when it could not get up the ladder. Only the first counts as a hunt.
 - [ ] Rejoin two blocks beyond the recorded end of a tunnel and head home. It takes the stairs without first trying to go straight up to the shelter. Check both ends of a floor.
+- [ ] Mine a vein with drops on two levels below the tunnel floor. Check the lowest stack is within reach before the steps are filled, compare the diamonds mined and picked up, and check the floor on the way back.
