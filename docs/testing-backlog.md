@@ -306,7 +306,7 @@ Describe what the bot does in the game. Leave out dates, player names and how th
 - [ ] Under 10 health while it builds: "I'm stopping the building and going home to heal", at the hit itself; it eats up to 16 health and builds on
 - [ ] The diary says where it spent the night: its house, its shelter, or at work in its shelter or mine
 - [ ] A fight's end and each retreat say how it went ("5 swings in 4 s, 1 gone"); "the attack timer was stuck" when mineflayer-pvp had stopped swinging, and it swings again
-- [ ] Restarted in a night it was attacked in: it stays in (its shelter, its house or its mine) for the rest of that night
+- [ ] Restart after a mob hits it at night. It remembers that the first hit has already been logged that night.
 - [ ] Home for the night with what its furnace could smelt only in a chest somewhere else (its store by a house it builds): it doesn't go out for it, only its chests within 16 blocks are used until the routine ends
 - [ ] Short of dirt for a field (or its shelter's walls): it takes it only a step deep at a time, so no pit forms, and never from the clear space round its fields and houses
 - [ ] Shut in where it stands (a pit, a tree's leaves), a failed way to its house or a chest says "there's no way anywhere from ..." and that place isn't left alone; once out, it goes there again
@@ -526,3 +526,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Start a pearl hunt in a mine tunnel almost under the post. It takes the stairs and approaches the ladder over the ground. If it cannot get out, it skips the hunt without digging a new shaft.
 - [ ] Short of coal in the woods, it leaves logs smelting and gets on with other work. It takes the finished charcoal before fetching logs for the rest. If the next mine floor is below y 0 it never starts a tunnel just for coal.
 - [ ] At the pearl post, compare the hunt report with the server's enderman kills and pearls picked up. A death counts once even if the body lingers. A teleport counts for nothing.
+- [ ] A light hit on the way to the pearl post shows up in the log without a promise to go home. The bot can finish the climb and hunt.

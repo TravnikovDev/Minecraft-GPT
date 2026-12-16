@@ -33,12 +33,11 @@ export function daylight(): boolean {
   return t === undefined || !inOverworld() || isDaylight(t);
 }
 
-// Owner (2026-11-28): it works on through the night as by day, until a
-// mob attacks it; then it runs to its shelter for the rest of that night.
-// The night it was attacked (the world's day counter; a night is in one day)
+// The world's day counter stays the same all night. Remember it so the
+// first hit is logged only once, even across a reconnect.
 let attackedOn: number | null = null;
 
-/** A mob attacked it: if it's night, that night is over for work outside. The night, to keep (a restart mustn't send it out again), or null. */
+/** The night of the hit, or null in daylight. */
 export function noteAttacked(): number | null {
   if (daylight()) return null;
   attackedOn = bot.time?.day ?? 0;
@@ -50,7 +49,7 @@ export function recallAttacked(night: number | null): void {
   attackedOn = night;
 }
 
-/** True at night once a mob has attacked it tonight: time to be in its shelter. */
+/** True once a hit has been recorded this night. */
 export function attackedTonight(): boolean {
   return !daylight() && attackedOn === (bot.time?.day ?? 0);
 }

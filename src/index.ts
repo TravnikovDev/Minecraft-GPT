@@ -118,7 +118,7 @@ onConnectionReady((currentBot) => {
   // What it dropped at its death ages while that land is loaded: gone after 5 minutes of it
   everyWhileConnected(currentBot, 5_000, despawnClock);
 
-  recallAttacked(getMemory().attackedNight ?? null); // a night it was attacked in is over for work outside, after a restart too
+  recallAttacked(getMemory().attackedNight ?? null); // keep the first hit of the night across reconnects
   resetReflexes(); // a new connection starts with no reflex running
   pathing.resetPaused(); // a follow paused on the old connection points at a gone entity
   onConnectionEnd(currentBot, abortForDisconnect); // a running task must not drive the next connection
@@ -254,8 +254,7 @@ on("bot:damaged", ({ amount, health }) => {
   const block = bot.blockAt(bot.entity.position)?.name ?? "?";
   const line = `Took ${amount.toFixed(1)} damage (health ${health.toFixed(1)}) at ${bot.entity.position.floored()} in ${block}, ${near}, falling ${bot.entity.velocity.y.toFixed(2)}; ${shieldState(nearest)}`;
   console.log(line);
-  // Hurt by a mob (or its arrow) at night: work's over for the night, off
-  // to its shelter (owner, 2026-11-28; core/daylight)
+  // Note the first hit of the night with a mob or an arrow nearby.
   // (what shoots is counted from further off: its arrow is gone by the time the hit is known)
   const attacker = bot.nearestEntity((e) => {
     if (e === bot.entity) return false;
@@ -265,7 +264,7 @@ on("bot:damaged", ({ amount, health }) => {
   if (attacker && !daylight() && !attackedTonight()) {
     const night = noteAttacked();
     if (night !== null) void updateMemory({ attackedNight: night });
-    console.log(`Attacked at night (${attacker.name}): off to my shelter for the rest of the night.`);
+    console.log(`First hit tonight with ${attacker.name ?? "a mob"} nearby.`);
   }
   recentDamage.push(line);
   if (recentDamage.length > 4) recentDamage.shift();
