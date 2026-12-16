@@ -61,6 +61,8 @@ If a hit knocks it off a ladder, `managers/fallWatch.ts` measures the fall from 
 
 Game-changing calls go through `src/core/`: `core/primitives.ts` (walk, break, place, equip, craft, use, ride...) and `core/containers.ts` (chests, furnaces) check the world afterwards and return an `ActionResult` with a typed reason (`core/result.ts`); use `describeFailure` for chat. Never call `bot.dig`, `bot.placeBlock`, `bot.equip`... from actions or commands (the boundary check only lets that count go down). Untested in-game work is listed in `docs/testing-backlog.md`.
 
+To cut a log, `breakBlockAtResult` in `actions/blockBreaking.ts` aims its walk within three blocks of the space just below the log. The pathfinder measures from the feet. From a branch or a pillar the bot can reach higher than that. It checks the reach from its eyes before cutting and walks closer if needed.
+
 To take down a tall pillar, `takeDownTallPillar` in `actions/scaffolding.ts` starts its own pillar beside it where a block can go underfoot. It skips flowers even though it can walk through them.
 
 When a vein goes through the tunnel floor, `mineOreAround` in `skills/mine.ts` tells `pickupInTunnel` which blocks it just mined. In `actions/pickup.ts`, `firstDrop` takes the lowest ore drop in those holes first. Otherwise, collecting a shallow drop can fill the steps it needs for the deeper ones.

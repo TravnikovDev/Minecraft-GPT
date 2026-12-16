@@ -532,3 +532,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Mine a vein with drops on two levels below the tunnel floor. Check the lowest stack is within reach before the steps are filled, compare the diamonds mined and picked up, and check the floor on the way back.
 - [ ] Come home with a full bag, more raw fish than bread and rock already at its storage limit. Check that the bot keeps the wheat, makes room to bake, then packs meals for the mine after unloading. If no stack fits in storage, check that it stops after one failed craft.
 - [ ] Let night interrupt a walk to a crafting table. Check that the bot stops there without trying any other tables and can use the same one again right away.
+- [ ] Cut a branching oak with high logs above a pillar and across the leaves. Check that the bot cuts each reachable log without waiting for the walk to stall or climbing past it. Check the last branches and scaffolding afterwards.

@@ -125,9 +125,15 @@ export async function breakBlockAtResult(
   }
   if (!withinReach(blockPos)) {
     // Reaching a block up high (the top of a tree) is when a player builds up to it
-    const walked = await pathing.withRules({ allow1by1towers: true }, () =>
-      goTo(new pf.goals.GoalNear(blockPos.x, blockPos.y, blockPos.z, 2))
-    );
+    const walked = await pathing.withRules({ allow1by1towers: true }, async () => {
+      // The pathfinder measures from the feet. A log four blocks above
+      // them is already in reach from the top of a pillar or the leaves.
+      if (catalog().isTreeLog(block.name)) {
+        const near = await goTo(new pf.goals.GoalNear(blockPos.x, blockPos.y - 1, blockPos.z, 3));
+        if (!near.ok || withinReach(blockPos)) return near;
+      }
+      return goTo(new pf.goals.GoalNear(blockPos.x, blockPos.y, blockPos.z, 2));
+    });
     if (!walked.ok && !withinReach(blockPos)) {
       console.log(`Can't get to the ${block.name} at ${blockPos}: ${describeFailure(walked)}`);
       return walked;
