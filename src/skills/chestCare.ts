@@ -517,8 +517,7 @@ function mineTooManyNow(name: string, here: number, gone: number, paving: boolea
 /** True when, as remembered, these chests of a floor have something to throw away or put together. */
 export async function needCare(chests: KnownChest[]): Promise<boolean> {
   const { PAVING } = await import("./mine");
-  const plan = planCare(seen(chests), stackOf, MOST_STACKS, { tooMany: (name, here, _like, gone) => mineTooManyNow(name, here, gone, PAVING) });
-  return plan.toss.length > 0 || plan.moves.length > 0;
+  return setNeedsCare(chests, PAVING);
 }
 
 /**
@@ -529,7 +528,19 @@ export async function needCare(chests: KnownChest[]): Promise<boolean> {
 export async function careForMineChests(which: () => KnownChest[], throwIt: (what: Thrown) => Promise<Thrown>): Promise<void> {
   const { PAVING } = await import("./mine");
   for (let round = 0; round < MINE_ROUNDS && !isCommandCancelled(); round++) {
-    for (const chest of which()) if (!(await lookAgain(chest))) return;
+    const left = [...which()];
+    // Closing a chest records what is in it after the move. Use that only
+    // to skip an empty round. Before moving anything, look inside as usual.
+    if (round > 0 && left.every((c) => c.contents !== null) && !setNeedsCare(left, PAVING)) return;
+    while (left.length > 0) {
+      if (isCommandCancelled()) return;
+      // Rooms on the same floor can be far apart. Start each walk from
+      // where the last one ended, not in the order the chests were saved.
+      const here = bot.entity.position;
+      const distance = (c: KnownChest): number => (c.x + 0.5 - here.x) ** 2 + (c.y + 0.5 - here.y) ** 2 + (c.z + 0.5 - here.z) ** 2;
+      left.sort((a, b) => distance(a) - distance(b));
+      if (!(await lookAgain(left.shift()!))) return;
+    }
     const budget = Math.min(MOST_STACKS, bot.inventory.emptySlotCount() - 1);
     if (budget <= 0) return;
     const chests = seen(which());

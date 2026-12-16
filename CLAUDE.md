@@ -39,6 +39,8 @@ When it joins a world, `stairCellsOf` in `skills/mine.ts` checks the walls of ea
 
 If a tunnel crosses a chest's place, `chestsToPut` in `skills/mine.ts` leaves that place open. The bot checks before it walks to the room and again before it makes a chest.
 
+When tidying a mine floor or a building, `careForMineChests` in `skills/chestCare.ts` visits the nearest chest left to check from where it stands. After it moves the stacks, it skips another trip if it knows every chest and has no more work there. It still looks inside before deciding what to move or throw away.
+
 A crop from an older field can grow where the new field needs dirt. In `skills/farm.ts`, `columnWork` leaves it in place until the bot wants the crop and it is ripe. Then `tendFarm` picks it, fills the dip and sows at the new height.
 
 If a blast leaves the ladder of its pearl post above the ground, `ladderFromGround` in `skills/pearlHunt.ts` looks for dry ground up to eight blocks below. `mendLadder` builds the missing part of the pillar as it puts the rungs back from the bottom up. It works from where it stands if it can reach. If it needs to move at the foot, it looks for room to stand on any of the three open sides.

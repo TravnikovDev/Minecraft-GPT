@@ -517,3 +517,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] With stone beside the bottom rung, it repairs the pearl post ladder without waiting for a walk into the stone.
 - [ ] On the way down the pearl post with a skeleton in sight, it turns its shield towards it. A hit on the ladder counts as a fall only if it comes off the rungs and falls.
 - [ ] With the pen on the far side of the house, it finds a way from animals near home even when they are far from the gate. On a bank it leads them round a steep drop and lands each step without running into the water.
+- [ ] With chests spread over several rooms on one mine floor, it checks nearby chests together. Once the last part stacks are combined, it goes back to work without walking the whole floor again.
