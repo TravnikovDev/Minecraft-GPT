@@ -20,7 +20,7 @@ import { holdingOn } from "../core/arbiter";
 import { goTo, withinReach } from "../core/primitives";
 import { breathe } from "../core/chunks";
 import { sculkListenerNear } from "../core/sculk";
-import { plannedInMine, setKeptOpen } from "../core/keptOpen";
+import { isKeptOpen, plannedInMine, setKeptOpen } from "../core/keptOpen";
 import { pathing } from "../core/plugins";
 import { ActionError, describeFailure, explain, fail, isMineTrouble, ok, wasStopped, type ActionResult } from "../core/result";
 import { currentSignal, isCommandCancelled } from "../core/commandContext";
@@ -250,9 +250,21 @@ export function chestsByRoom(rec: MineRecord, hub: Vec3, range = IN_ROOM): Known
 // A chest of a floor's is this near its passages (in a niche beside one)
 const BY_PASSAGE = 2;
 
+/** Only go for a chest if its niche is free. Another tunnel can cross it. */
+function chestsToPut(rec: MineRecord, level: number): { spots: Vec3[]; missing: number } {
+  const known = withShortFlights(rec.shortFlights, () => floorChests(rec, level));
+  if (known.length >= FLOOR_CHESTS) return { spots: [], missing: 0 };
+  const niches = withShortFlights(rec.shortFlights, () => chestSpots(rec, level));
+  // An older chest can stand one block lower. Check memory too, before
+  // coming within sight of the room.
+  const spots = niches.filter((s) => !isKeptOpen(s)
+    && !known.some((c) => c.x === s.x && c.z === s.z && (c.y === s.y || c.y === s.y - 1))
+    && bot.blockAt(s)?.name !== "chest" && bot.blockAt(s.offset(0, -1, 0))?.name !== "chest");
+  return { spots, missing: Math.min(spots.length, FLOOR_CHESTS - known.length) };
+}
+
 /** How many chests a floor is still to get. */
-export const chestsMissing = (rec: MineRecord, level: number): number =>
-  withShortFlights(rec.shortFlights, () => Math.max(0, chestSpots(rec, level).length - floorChests(rec, level).length));
+export const chestsMissing = (rec: MineRecord, level: number): number => chestsToPut(rec, level).missing;
 
 /** A floor's niches: its table's and furnace's, 3 high, and each chest it has elsewhere (from before) with the space over it. */
 function nicheCells(rec: MineRecord, level: number): Vec3[] {
@@ -5770,10 +5782,7 @@ export async function putFloorChests(hub: Vec3): Promise<{ put: number; short: b
   let put = 0;
   if (!floor) return { put, short: false };
   const { level, path } = floor;
-  // (one there that isn't known as its own has that place; and a niche from
-  // before has its chest on its floor already)
-  const spots = withShortFlights(path.shortFlights, () => chestSpots(path, level)).filter((s) => bot.blockAt(s)?.name !== "chest" && bot.blockAt(s.offset(0, -1, 0))?.name !== "chest");
-  const missing = Math.min(spots.length, chestsMissing(path, level));
+  const { spots, missing } = chestsToPut(path, level);
   for (const spot of spots) {
     if (put >= missing || isCommandCancelled()) break;
     if (!(await makeFromBag("chest", level))) return { put, short: true };

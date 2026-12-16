@@ -127,9 +127,13 @@ export function postPlan(c: Cell): {
   return { top, pillar, ladder, base, hole, post, roof, rail, stand, inner, edge };
 }
 
-/** True for a cell its walks may step in while it hunts: on its base, over the wall none. */
-const onBase = (plan: ReturnType<typeof postPlan>, p: Cell): boolean =>
-  Math.floor(p.y) === plan.top + 1 && plan.base.concat([plan.pillar[plan.pillar.length - 1]!]).some((b) => b.x === Math.floor(p.x) && b.z === Math.floor(p.z)) && !plan.rail.some((r) => r.x === Math.floor(p.x) && r.z === Math.floor(p.z));
+/** The pathfinder checks each step at both foot and head height. */
+function onBase(plan: ReturnType<typeof postPlan>, p: Cell): boolean {
+  const y = Math.floor(p.y) - plan.top;
+  if (y !== 1 && y !== 2) return false;
+  const here = (b: Vec3): boolean => b.x === Math.floor(p.x) && b.z === Math.floor(p.z);
+  return (here(plan.pillar[plan.pillar.length - 1]!) || plan.base.some(here)) && !plan.rail.some(here);
+}
 
 /**
  * Where its post goes: on open ground FROM_HOME from its home, off its
@@ -442,7 +446,10 @@ export async function pearlNight(over: () => boolean): Promise<number> {
   // down to the pillar's foot, where it could hit back
   let angeredUntil = 0;
   const done = (): boolean => over() && Date.now() >= angeredUntil;
-  const under = (): Promise<ActionResult> => goTo(new pf.goals.GoalBlock(plan.stand.x, plan.stand.y, plan.stand.z));
+  // The drop all around the post is deliberate. Never seek a way off it
+  // when a walk across the platform fails.
+  const across = (p: Vec3): Promise<ActionResult> => goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), { offLedge: true });
+  const under = (): Promise<ActionResult> => across(plan.stand);
   // The middle of each of its base's sides, just inside the wall, and the ways it looks out from there
   const mid = (cells: Vec3[]): Vec3 => cells.sort((a, b) => a.distanceTo(plan.stand) - b.distanceTo(plan.stand))[0]!;
   const lo = Math.min(...plan.edge.map((e) => e.x));
@@ -487,7 +494,7 @@ export async function pearlNight(over: () => boolean): Promise<number> {
       const pearl = pearlsLying(plan)[0];
       if (pearl && !endermen().some((e) => e.position.distanceTo(bot.entity.position) <= 12)) {
         // (from a cell in, when it lies on the base's outer row, where it never steps)
-        await goTo(new pf.goals.GoalNear(pearl.position.x, pearl.position.y, pearl.position.z, 1));
+        await goTo(new pf.goals.GoalNear(pearl.position.x, pearl.position.y, pearl.position.z, 1), { offLedge: true });
         await sleep(300);
         await under();
         continue;
@@ -504,7 +511,7 @@ export async function pearlNight(over: () => boolean): Promise<number> {
       });
       if (far) {
         const edge = [...plan.edge].sort((a, b) => a.distanceTo(far.position) - b.distanceTo(far.position))[0]!;
-        await goTo(new pf.goals.GoalBlock(edge.x, edge.y, edge.z));
+        await across(edge);
         // In the eyes till it's angry (the game says when it screams), STARE_MS at most
         const isAngry = (): boolean => (bot.entities[far.id] as unknown as { metadata?: unknown[] } | undefined)?.metadata?.[SCREAMING] === true;
         for (const until = Date.now() + STARE_MS; Date.now() < until && !isAngry() && bot.entities[far.id] && !isCommandCancelled(); ) {
@@ -522,7 +529,12 @@ export async function pearlNight(over: () => boolean): Promise<number> {
       // None about: round its base's sides, a look out over the land from each
       // (from under its roof it saw nothing past the base)
       const side = sides[nextSide++ % sides.length]!;
-      await goTo(new pf.goals.GoalBlock(side.at.x, side.at.y, side.at.z));
+      const there = await across(side.at);
+      if (!there.ok) {
+        await sleep(LOOK_MS);
+        continue;
+      }
+      if (nextSide === 1) console.log(`Pearl post: looking out from the edge at ${bot.entity.position.floored()}.`);
       for (const [dx, dz] of side.looks) {
         if (over() || isCommandCancelled() || endermen().length > 0) break;
         await lookAt(side.at.offset(dx * 24, -6, dz * 24));

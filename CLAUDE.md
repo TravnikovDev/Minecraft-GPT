@@ -35,9 +35,13 @@ Everything the bot says goes through the Narrator (`src/core/narrator.ts`): `rep
 
 When it checks the furniture on the way down, `seeToFloorChests` in `skills/mineBag.ts` works out the stairs once for all the rooms. It looks again if the mine changes. `stairWalk` in `skills/mine.ts` only works out where it walks, so checking each room no longer holds up its other work.
 
+If a tunnel crosses a chest's place, `chestsToPut` in `skills/mine.ts` leaves that place open. The bot checks before it walks to the room and again before it makes a chest.
+
 A crop from an older field can grow where the new field needs dirt. In `skills/farm.ts`, `columnWork` leaves it in place until the bot wants the crop and it is ripe. Then `tendFarm` picks it, fills the dip and sows at the new height.
 
 If a blast leaves the ladder of its pearl post above the ground, `ladderFromGround` in `skills/pearlHunt.ts` looks for dry ground up to eight blocks below. `mendLadder` builds the missing part of the pillar as it puts the rungs back from the bottom up.
+
+On the pearl post, `onBase` in `skills/pearlHunt.ts` allows room for both feet and head inside the outer row, clear of the ladder hole. If a walk across the platform fails, `pearlNight` keeps the bot up there until it is time to climb down.
 
 Game-changing calls go through `src/core/`: `core/primitives.ts` (walk, break, place, equip, craft, use, ride...) and `core/containers.ts` (chests, furnaces) check the world afterwards and return an `ActionResult` with a typed reason (`core/result.ts`); use `describeFailure` for chat. Never call `bot.dig`, `bot.placeBlock`, `bot.equip`... from actions or commands (the boundary check only lets that count go down). Untested in-game work is listed in `docs/testing-backlog.md`.
 
