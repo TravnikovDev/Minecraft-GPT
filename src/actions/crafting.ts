@@ -190,6 +190,7 @@ export async function craftRecipe(
 
   // Helper function to move to a crafting table and attempt crafting with retry logic
   async function moveToAndCraft(craftingTable: Block): Promise<boolean> {
+    if (isCommandCancelled()) return false;
     console.log(`Crafting table at ${craftingTable.position}, moving to it.`);
     try {
       // One walk: pathing already retries when a reflex (creeper, fight) cuts
@@ -199,14 +200,14 @@ export async function craftRecipe(
       if (!withinReach(craftingTable.position)) {
         const p = craftingTable.position;
         const near = await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 2));
-        if (!near.ok && !withinReach(p)) {
+        if (!near.ok && !isCommandCancelled() && !withinReach(p)) {
           const far = await goToPosition(p.x, p.y, p.z, 1);
-          if (far) await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 2));
+          if (far && !isCommandCancelled()) await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 2));
         }
       }
       // Opening the table only works within reach; don't wait 20 s on a
       // window that can't open
-      if (!withinReach(craftingTable.position)) return false;
+      if (isCommandCancelled() || !withinReach(craftingTable.position)) return false;
       const recipes = (bot.recipesFor(itemId, null, 1, craftingTable) ?? []).filter((r) => !pick || pick(r));
       return await attemptCraft(recipes, craftingTable);
     } catch (err) {
@@ -225,6 +226,9 @@ export async function craftRecipe(
     const tables = nearbyTables(craftingTableRange).slice(0, MAX_TABLES_TRIED);
     for (const table of tables) {
       if (await moveToAndCraft(table)) return true;
+      // Another task taking over says nothing about the way to this
+      // table or the others it would have tried next.
+      if (isCommandCancelled()) return false;
       if (withinReach(table.position)) {
         // Reached it and still couldn't craft: another table won't help
         console.log(`Couldn't craft ${itemName} at the crafting table at ${table.position}.`);
@@ -235,6 +239,7 @@ export async function craftRecipe(
       const p = table.position;
       const walked = await travelToResult(() => ({ x: p.x, y: p.y, z: p.z }), { range: 2 });
       if (walked.ok && (await moveToAndCraft(table))) return true;
+      if (isCommandCancelled()) return false;
       markTableUnreachable(table.position);
       console.log(`Can't get to the crafting table at ${table.position}.`);
     }
@@ -248,6 +253,7 @@ export async function craftRecipe(
         const walked = await travelToResult(() => ({ x: near.x, y: near.y, z: near.z }), { range: 2 });
         const there = bot.blockAt(near);
         if (walked.ok && there?.name === "crafting_table" && (await moveToAndCraft(there))) return true;
+        if (isCommandCancelled()) return false;
         if (!walked.ok) markTableUnreachable(near);
       }
       console.log(`There's a crafting table at ${near} already (within ${TABLE_RANGE}) that I can't get to; I won't place another, so no ${itemName} for now.`);
@@ -262,12 +268,14 @@ export async function craftRecipe(
     if (isCommandCancelled()) return false;
     const makeTable = getItemCount("crafting_table") === 0;
     if (makeTable && !(await craftNow("crafting_table", 1)).ok) {
+      if (isCommandCancelled()) return false;
       // Nothing to make one from (deep in its mine, its pickaxe worn out):
       // back to a table it knows, however far, like a player going home
       const home = rememberedTable(FAR_TABLE_RANGE);
       if (home) {
         console.log(`No crafting table here and nothing to make one; going to mine at ${home}.`);
         const walked = await goToKnown(home);
+        if (isCommandCancelled()) return false;
         const there = bot.blockAt(home);
         if (walked.ok && there?.name === "crafting_table") return moveToAndCraft(there);
         // (a trip that only has to wait says nothing about the table)
