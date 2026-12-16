@@ -511,8 +511,9 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [x] After a blast takes the foot of the pearl post and the ground under its ladder, it restores the pillar and the rungs from the new ground and climbs to the platform.
 - [ ] Where an older tunnel crosses one chest's place, it puts a chest in the other niche and makes no more trips for the blocked one.
 - [ ] On its pearl post it walks out from under the roof to look from each side, without trying to dig a way down to the ground.
-- [ ] With a ledge beside the pearl post above a crater, it slides down the ladder to the ground before setting off home and takes no fall damage.
+- [x] With a ledge beside the pearl post above a crater, it slides down the ladder to the ground before setting off home and takes no fall damage.
 - [ ] On joining a world with many old mine branches, it protects the stairs without freezing and still leaves the tunnels through their walls open.
 - [ ] Lead an animal home from across a lake. Check that the bot goes round deep water, wades only short stretches and keeps the animal with it to the gate.
 - [ ] With stone beside the bottom rung, it repairs the pearl post ladder without waiting for a walk into the stone.
 - [ ] On the way down the pearl post with a skeleton in sight, it turns its shield towards it. A hit on the ladder counts as a fall only if it comes off the rungs and falls.
+- [ ] With the pen on the far side of the house, it finds a way from animals near home even when they are far from the gate. On a bank it leads them round a steep drop and lands each step without running into the water.

@@ -37,6 +37,15 @@ function lookup(): (x: number, y: number, z: number) => Kind {
 
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 
+// On a step down, either of them can carry on past the landing before
+// turning. Leave room to run on one block without going over a cliff.
+function roomPastDrop(kind: ReturnType<typeof lookup>, x: number, y: number, z: number): boolean {
+  for (let down = 0; down <= MOST_FALL + 1; down++) {
+    if (kind(x, y - down, z) === 1) return true;
+  }
+  return false;
+}
+
 /** For each cell an animal can walk from: the next cell on its way, and how many steps are left. */
 export type HerdWays = Map<string, { at: Vec3; next: string | null; left: number; water: number }>;
 
@@ -76,6 +85,7 @@ export async function herdWays(to: Vec3, range: number, wanted: Vec3[]): Promise
         // Count the unbroken stretch of water from here towards the gate.
         const water = kind(a, b, d) === 3 ? here.water + 1 : 0;
         if (water > MOST_WATER) continue;
+        if (dy > 0 && !roomPastDrop(kind, c.x - dx, c.y, c.z - dz)) continue;
         // The landing cell itself is already clear, or shallow water.
         let clear = true;
         for (let h = c.y + 1; dy > 0 && h <= b + 1; h++) if (!open(c.x, h, c.z)) clear = false;
@@ -115,6 +125,7 @@ export async function joinUp(ways: HerdWays, from: Vec3, most: number, keep: (p:
           const b = c.y + dy;
           const d = c.z + dz;
           if (!open(a, b, d) || !open(a, b + 1, d) || (dy > 0 && !open(c.x, c.y + 2, c.z))) continue;
+          if (dy < 0 && !roomPastDrop(kind, a + dx, b, d + dz)) continue;
           let clear = true;
           for (let h = b; dy < 0 && h <= c.y + 1; h++) if (!open(a, h, d)) clear = false;
           if (!clear) continue;

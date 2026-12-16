@@ -22,6 +22,7 @@ import { overGround } from "../core/overGround";
 import { fighting, pathing } from "../core/plugins";
 import { equipItem, goTo, hitEntity, knownBlock, lookAt, setControl, useBlock, useEntity } from "../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../core/result";
+import { inWater } from "../core/water";
 import { addPlace, getPlaces, type Place } from "../managers/persistenceManager";
 import { LEATHER_ANIMALS, libraryDue } from "../building/library";
 import { holdPosition } from "../managers/stuckWatch";
@@ -190,21 +191,34 @@ async function stepTo(cell: Vec3): Promise<boolean> {
   const off = (): number => Math.hypot(bot.entity.position.x - to.x, bot.entity.position.z - to.z);
   pathing.stop();
   await lookAt(to.offset(0, 1.62, 0));
+  const above = (): boolean => bot.entity.position.y > cell.y + 0.6;
+  const down = above() && bot.entity.onGround && !inWater();
+  if (down) setControl("sneak", true);
   setControl("forward", true);
   try {
-    // (down too: held by the lip of the block above, it never dropped)
-    const up = (): boolean => bot.entity.position.y > cell.y + 0.6;
-    for (const until = Date.now() + 4_000; Date.now() < until && (off() > 0.2 || up()) && !isCommandCancelled(); ) {
+    const until = Date.now() + 4_000;
+    while (Date.now() < until && (off() > 0.2 || above()) && !isCommandCancelled()) {
+      if (down) {
+        // Creep to the lip, then let go of forward as soon as the drop
+        // begins. Walking all the way down carries it past a narrow step.
+        if (off() <= 0.35 || !bot.entity.onGround) setControl("sneak", false);
+        if (!bot.entity.onGround) {
+          setControl("forward", false);
+          while (!bot.entity.onGround && !inWater() && Date.now() < until && !isCommandCancelled()) await sleep(20);
+          break;
+        }
+      }
       // (up a block)
       setControl("jump", cell.y > bot.entity.position.y + 0.5);
-      await sleep(50);
-      if (off() > 1) await lookAt(to.offset(0, 1.62, 0));
+      await sleep(down ? 20 : 50);
+      if (off() > (down ? 0.35 : 1)) await lookAt(to.offset(0, 1.62, 0));
     }
   } finally {
     setControl("forward", false);
     setControl("jump", false);
+    if (down) setControl("sneak", false);
   }
-  return off() <= 0.6;
+  return off() <= 0.6 && (!down || Math.abs(bot.entity.position.y - cell.y) <= 0.6);
 }
 
 const isOpen = (at: Vec3): boolean => knownBlock(at)?.getProperties()["open"] === true;
@@ -405,13 +419,19 @@ async function lure(pen: Place, kept: Kept): Promise<ActionResult> {
   const near = wild(kept.animal);
   if (near.length === 0) return fail("not_found", `no ${kept.animal}s near home`);
   const want = Math.max(1, 2 - inside(pen, kept.animal).filter(adult).length);
-  const spots = (): Vec3[] => near.map((e) => e.position);
-  let ways = await herdWays(g.out, LEAD_RANGE, spots());
+  // Animals are picked by distance from home, but the map starts at the
+  // gate. Cover even those on the far side of the house from the pen.
+  const routes = () => {
+    const spots = near.map((e) => e.position.floored());
+    const range = Math.max(LEAD_RANGE, ...spots.map((p) => Math.max(Math.abs(p.x - g.out.x), Math.abs(p.z - g.out.z))));
+    return herdWays(g.out, range, spots);
+  };
+  let ways = await routes();
   // Too few can walk here: a step or two put down for the nearest that can't
   for (const e of near.filter((a) => !onWay(ways, a.position)).sort((a, b) => a.position.distanceTo(g.out) - b.position.distanceTo(g.out))) {
     if (near.filter((a) => onWay(ways, a.position)).length >= want || isCommandCancelled()) break;
     const put = await joinUp(ways, e.position, MOST_STEPS, isProtected);
-    if (put && (await laySteps(put))) ways = await herdWays(g.out, LEAD_RANGE, spots());
+    if (put && (await laySteps(put))) ways = await routes();
   }
   const picks = near
     .filter((e) => onWay(ways, e.position))
