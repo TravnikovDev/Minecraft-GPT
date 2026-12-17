@@ -43,16 +43,6 @@ export function highOn(p: Vec3): boolean {
   return true;
 }
 
-/**
- * True when it stands on its scaffolding with a long fall under it (a
- * walkway, not a pillar down to the ground): nothing's taken down from
- * there, or it would fall, or be left on its last block.
- */
-function highOnWalkway(): boolean {
-  const under = bot.entity.position.offset(0, -0.1, 0).floored();
-  return isOwnScaffold(under) && (highOn(under) || overWater(under));
-}
-
 const WATER = /^(water|bubble_column)$/;
 const isWater = (p: Vec3): boolean => {
   const b = bot.blockAt(p);
@@ -75,8 +65,22 @@ export function overWater(p: Vec3): boolean {
   return false;
 }
 
-/** True while it's in the water: nothing is taken down from there (what's over it is its way out). */
-const swimming = (): boolean => isWater(bot.entity.position.floored()) || isWater(bot.entity.position.offset(0, 1, 0).floored());
+/** In water or on a walkway over water or a long drop, it needs the blocks for its way back. */
+function canTakeDownFrom(feet: Vec3): boolean {
+  const under = feet.offset(0, -0.1, 0).floored();
+  if (isOwnScaffold(under) && (highOn(under) || overWater(under))) return false;
+  return !isWater(feet.floored()) && !isWater(feet.offset(0, 1, 0).floored());
+}
+
+/** A walk to the shore can come within reach while still out on the walkway. */
+class GoalNearScaffold extends pf.goals.GoalNear {
+  override isEnd(node: pf.Move): boolean {
+    if (!super.isEnd(node)) return false;
+    const feet = new Vec3(node.x, node.y, node.z);
+    // The pathfinder also tries the cell above its feet when checking arrival.
+    return bot.blockAt(feet.offset(0, -1, 0))?.boundingBox === "block" && canTakeDownFrom(feet);
+  }
+}
 
 /** The same check as the dig, before walking there. A missing chunk can't show that the water is gone. */
 export function holdsBackLiquid(p: { x: number; y: number; z: number }): boolean {
@@ -127,7 +131,7 @@ async function breakWithinReach(keepGoing: () => boolean, which: (p: Vec3) => bo
     const under = bot.entity.position.offset(0, -0.1, 0).floored();
     const onLand = !isOwnScaffold(under) && !overWater(under);
     for (const s of ownScaffolds()) {
-      if (!keepGoing() || highOnWalkway() || swimming()) return removed + now;
+      if (!keepGoing() || !canTakeDownFrom(bot.entity.position)) return removed + now;
       if (!which(new Vec3(s.x, s.y, s.z))) continue;
       if (!onLand && overWater(new Vec3(s.x, s.y, s.z))) continue;
       if (eyes().distanceTo(center(s)) > REACH || strands(s) || holdsBackLiquid(s)) continue;
@@ -414,7 +418,7 @@ export async function takeDownScaffolding(walk = false, keepGoing: () => boolean
         removed += await takeDownTallPillar(column, keepGoing);
         continue;
       }
-      const walked = await walkWithoutBuilding(new pf.goals.GoalNear(s.x, s.y, s.z, 3));
+      const walked = await walkWithoutBuilding(new GoalNearScaffold(s.x, s.y, s.z, 3));
       if (!walked.ok) {
         if (wasStopped(walked)) break;
         // Out of reach from the ground (a pillar standing alone, a block down
@@ -447,7 +451,7 @@ export async function clearDoorways(near: Vec3, radius = CLEANUP_RADIUS, keepGoi
     const s = ownScaffolds().find((p) => near.distanceTo(center(p)) <= radius && besideADoor(p) && !left.has(`${p.x},${p.y},${p.z}`));
     if (!s) break;
     const round = (p: { x: number; y: number; z: number }): boolean => Math.max(Math.abs(p.x - s.x), Math.abs(p.y - s.y), Math.abs(p.z - s.z)) <= DOORWAY_PIECE;
-    const walked = await walkWithoutBuilding(new pf.goals.GoalNear(s.x, s.y, s.z, 3));
+    const walked = await walkWithoutBuilding(new GoalNearScaffold(s.x, s.y, s.z, 3));
     if (wasStopped(walked)) break;
     const now = await breakWithinReach(keepGoing, round);
     removed += now;
