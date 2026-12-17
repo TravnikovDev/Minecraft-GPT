@@ -215,7 +215,7 @@ export const GOALS: Goal[] = [
   },
   {
     name: "restAndRepair",
-    about: "go home: mend the shelter, put cheap things in the chests, cook, smelt, replace missing tools",
+    about: "go home: mend the shelter, combine part stacks where possible in existing chests, put things away, cook, smelt, replace missing tools",
     args: z.object({}),
     feasible: () => (shelter() ? yes : no("it has no shelter yet")),
     menu: () => (shelter() ? "possible (it has a shelter)" : "not yet: no shelter"),
@@ -293,7 +293,7 @@ export const GOALS: Goal[] = [
   },
   {
     name: "craft",
-    about: "make an item, getting the materials, a table and tools first (exact Minecraft id, e.g. torch, bread, iron_sword)",
+    about: "make an item, getting the materials, a table and tools first (exact Minecraft id, e.g. torch, bread, iron_sword). A crafted chest or barrel stays in the bag. Neither crafting nor restAndRepair places it to make room",
     args: z.object({ item: z.string(), count: z.number().int().min(1).max(64) }),
     defaults: { count: 1 },
     feasible: (a) => {

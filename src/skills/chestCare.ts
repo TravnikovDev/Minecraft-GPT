@@ -63,8 +63,8 @@ type TooMany = (name: string, all: number, like: number, gone: number) => number
  * What to take out and throw away (`mayThrow`), then what to put together,
  * `budget` stacks at most. Of each thing over its limit, the thing with the
  * most to throw first, from the chests that hold the least of it. A part
- * stack goes to the chest with the most of that thing when it frees a slot,
- * or when there's little of it and it belongs together.
+ * stack joins another it fits with, starting where there's most of that
+ * item. Small supplies stay together even when that saves no space.
  */
 export function planCare(
   chests: Stored[],
@@ -111,16 +111,24 @@ export function planCare(
   const moves: Move[] = [];
   for (const name of names) {
     if (stack(name) === 1 || OWN_KIND.test(name)) continue;
-    const [to, ...others] = holding(name).sort((a, b) => b.items[name]! - a.items[name]!);
-    if (!to) continue;
+    const holders = holding(name).sort((a, b) => b.items[name]! - a.items[name]!);
+    const most = holders[0];
+    if (!most) continue;
     const little = total(name) <= FEW_STACKS * stack(name);
-    for (const c of others.reverse()) {
-      if (left <= 0) break;
+    // The whole round comes out before anything goes in. Leave a stack
+    // that's due to receive more in its chest.
+    const receiving = new Set<Stored>();
+    while (holders.length > 1 && left > 0) {
+      const c = holders.pop()!;
+      if (receiving.has(c)) continue;
       const has = c.items[name]!;
-      const part = has < stack(name) ? has : has % stack(name);
+      const part = has % stack(name);
       if (part === 0) continue;
-      const takes = slots(to.items[name]! + part, name) - slots(to.items[name]!, name);
-      if (takes > free(to) || (takes > 0 && !(little && part === has))) continue;
+      const to = little && part === has && free(most) > 0
+        ? most
+        : holders.find((h) => slots(h.items[name]! + part, name) === slots(h.items[name]!, name));
+      if (!to) continue;
+      receiving.add(to);
       moves.push({ from: c.id, to: to.id, name, count: part });
       to.items[name]! += part;
       c.items[name]! -= part;
