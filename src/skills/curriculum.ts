@@ -666,15 +666,15 @@ export async function considerNextStep(): Promise<void> {
   // past dusk left it two minutes of the night at its post)
   // (by the clock, wherever it is: down its mine, over 100 from its bed, it was never "night" for its bed)
   if (stillDark() && nightOf !== day && !bot.isSleeping && sideWorkRunning() && (await pearlNightDue())) {
-    nightOf = day;
-    propose({ ...nightTask(), urgent: true });
+    if (propose({ ...nightTask(), urgent: true })) nightOf = day;
     return;
   }
   // Only between tasks: what it's doing goes on through the night
   if ((isNight() || retryDue) && !bot.isSleeping && !busyWith(Bucket.Self)) {
-    nightOf = day;
-    nightRetryAt = 0;
-    propose(nightTask());
+    if (propose(nightTask())) {
+      nightOf = day;
+      nightRetryAt = 0;
+    }
     return;
   }
   if (healIfHurt()) return;
@@ -1078,6 +1078,8 @@ onTaskStart((task) => {
 const looks = new Set<ReturnType<typeof setTimeout>>();
 onTaskEnd((task, outcome) => {
   const why = String(task.signal.reason ?? "");
+  // A disconnect drops the task. Choose again after spawn if it's still night.
+  if (task.name === NIGHT_NAME && why === "disconnected") nightOf = -1;
   const gained = itemsNow() - (itemsAtStart.get(task.name) ?? itemsNow());
   itemsAtStart.delete(task.name);
   if (outcome === "cancelled" && task.name.startsWith(MILESTONE_PREFIX) && isGivenUp(why)) {

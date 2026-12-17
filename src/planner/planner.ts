@@ -14,7 +14,7 @@
 
 import OpenAI from "openai";
 import { zodResponsesFunction } from "openai/helpers/zod";
-import { bot } from "../core/body";
+import { bot, isOnline } from "../core/body";
 import { catalog } from "../core/catalog";
 import { honest, onMe } from "../core/claims";
 import { getLastDeath } from "../actions/recovery";
@@ -214,7 +214,7 @@ async function askModel(context: string): Promise<DayPlan | null> {
 
 /** True when it plans at all: living its own life, past its first day, money left. */
 export function planningOn(autonomy: boolean): boolean {
-  return autonomy && tier1Reached() && !overBudget();
+  return autonomy && isOnline() && tier1Reached() && !overBudget();
 }
 
 /**
@@ -255,6 +255,7 @@ let lastPacedLogAt = 0;
  * True when a new plan was saved.
  */
 export async function planDay(trigger: Trigger, ownerRequest: string | null = null): Promise<boolean> {
+  const mine = generation;
   if (inFlight) {
     // The owner's request is never dropped for a call in flight (they're
     // frequent now): it waits for that answer, then plans around the request
@@ -262,8 +263,9 @@ export async function planDay(trigger: Trigger, ownerRequest: string | null = nu
     await callInFlight.catch(() => false);
     if (inFlight) return false;
   }
+  // Mineflayer keeps the old entity after the connection ends.
+  if (mine !== generation || !isOnline() || !bot.entity) return false;
   const now = Date.now();
-  if (!bot.entity) return false;
   if (overBudget()) {
     console.log("Planner: this month's budget is spent; following my milestones.");
     return false;
@@ -296,7 +298,6 @@ export async function planDay(trigger: Trigger, ownerRequest: string | null = nu
   if (trigger === "blocked") noteBlockedPlan();
   // Dusk is planned once a call really starts (asked for all through dusk until then)
   if (trigger === "dusk") markDuskPlanned();
-  const mine = generation;
   callInFlight = makePlan(trigger, ownerRequest, mine).finally(() => {
     if (mine !== generation) return; // a new connection began meanwhile: its state isn't this call's
     inFlight = false;
@@ -308,16 +309,18 @@ export async function planDay(trigger: Trigger, ownerRequest: string | null = nu
 
 /** The call itself and what follows from its answer (planDay's guards passed). */
 async function makePlan(trigger: Trigger, ownerRequest: string | null, mine: number): Promise<boolean> {
-  const stale = (): boolean => mine !== generation;
+  const stale = (): boolean => mine !== generation || !isOnline() || !bot.entity;
   try {
     // Once a game week, at dusk: what it has learned, written again first
     // (the plan made right after reads the new list)
     if (trigger === "dusk") await writeLessonsIfDue();
-    if (stale() || !bot.entity) return false;
+    if (stale()) return false;
+    const context = await planningContext(trigger, ownerRequest, takeFreshFailure());
+    if (stale()) return false;
     console.log(`Planner: planning the day (${trigger}).`);
-    const plan = await askModel(await planningContext(trigger, ownerRequest, takeFreshFailure()));
-    if (stale() || !bot.entity) {
-      console.log("Planner: reconnected while planning; that answer is dropped.");
+    const plan = await askModel(context);
+    if (stale()) {
+      console.log("Planner: disconnected while planning; that answer is dropped.");
       return false;
     }
     if (!plan) {
@@ -326,8 +329,12 @@ async function makePlan(trigger: Trigger, ownerRequest: string | null, mine: num
     }
     const today = gameDay();
     await summarise(today, plan.daySummary);
+    if (stale()) return false;
     const { accepted, rejected } = validateSteps(plan.steps);
-    for (const r of rejected) await note(`Left out of my plan: ${r.step} (${r.why}).`);
+    for (const r of rejected) {
+      await note(`Left out of my plan: ${r.step} (${r.why}).`);
+      if (stale()) return false;
+    }
     // Nothing it can do in it: a failed plan (back off), not an empty one to announce
     if (accepted.length === 0) {
       lastFailureAt = Date.now();
@@ -340,6 +347,7 @@ async function makePlan(trigger: Trigger, ownerRequest: string | null, mine: num
     const forDay = trigger === "dusk" || (bot.time?.timeOfDay ?? 0) >= 12000 ? today + 1 : today;
     const stored: StoredPlan = { id, madeAt: id, day: forDay, narrative: honest(plan.narrative), steps: accepted };
     await savePlan(stored);
+    if (stale()) return false;
     // The old plan's steps still waiting are dropped. The one running stops
     // only for the owner's request; for its own plans it finishes first and
     // the new plan starts after it (the step knows its plan is gone: it
@@ -350,7 +358,9 @@ async function makePlan(trigger: Trigger, ownerRequest: string | null, mine: num
       if (stopsRunningStep(trigger)) await cancelRunning("a new plan", false);
       else console.log(`Planner: ${running.name.slice(PLAN_PREFIX.length)} is finished first; the new plan starts after it.`);
     }
+    if (stale()) return false;
     await note(`Planned: ${accepted.map((s) => goalNamed(s.goal)?.describe(s.args) ?? s.goal).join(", ")}.`);
+    if (stale()) return false;
     // Said only when it changed (an idle re-plan of the same steps stays quiet)
     const sig = (p: StoredPlan | null): string => JSON.stringify(p?.steps.filter((x) => x.status === "pending").map((x) => [x.goal, x.args]) ?? []);
     if (trigger === "owner asked" || sig(before) !== sig(stored)) {

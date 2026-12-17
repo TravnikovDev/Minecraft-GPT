@@ -19,7 +19,7 @@ import { closeStorage, depositInto, openStorage, STORAGE_BLOCKS, withdrawFrom, t
 import { goTo, REACH } from "../core/primitives";
 import { ago } from "./perception";
 import { canSee, type SightWorld } from "./sight";
-import { describeFailure, expectOk, explain, wasStopped } from "../core/result";
+import { ActionError, describeFailure, expectOk, explain, wasStopped } from "../core/result";
 import { goToKnown, longTripsWait, NEAR_TRIP, noteCouldNot, reachNow, tripHeldBack } from "./goToKnown";
 import { forgetChest, isChestAt, loadChests, rememberChest, type KnownChest } from "../core/session";
 import { isCommandCancelled } from "../core/commandContext";
@@ -630,15 +630,15 @@ export async function storeItems(mode: StoreMode, wanted: Wanted[] = [], keep: s
   const used: Vec3[] = [...full];
   let first: Block | null = null;
   let problem: string | undefined;
-  for (let n = 0; n < MAX_CHESTS; n++) {
+  let stopped = false;
+  for (let n = 0; n < MAX_CHESTS && !isCommandCancelled(); n++) {
     if (n > 0 && todo.length === 0) break; // all in
     const chest = into ? nextOf(into, used) : await chooseChest(undefined, false, used);
-    if (!chest) break;
+    if (!chest || isCommandCancelled()) break;
     first ??= chest;
     if (todo.length === 0) break;
     used.push(chest.position);
     const next: Deposit[] = [];
-    let stopped = false;
     try {
       await withChest(chest, async (open) => {
         for (const { stack, count } of todo) {
@@ -656,6 +656,7 @@ export async function storeItems(mode: StoreMode, wanted: Wanted[] = [], keep: s
         }
       });
     } catch (error) {
+      stopped ||= error instanceof ActionError && wasStopped(error.result);
       problem = explain(error);
       console.log(`Storage: couldn't use the ${chest.name} at ${chest.position}: ${problem}.`);
       next.push(...todo.filter((d) => !next.includes(d)));
@@ -665,7 +666,7 @@ export async function storeItems(mode: StoreMode, wanted: Wanted[] = [], keep: s
   }
   if (!first && full.length === 0) return null;
   leftOver = tally(todo.map((d) => ({ name: d.stack.name, count: d.count })));
-  if (leftOver.size > 0) console.log(`No room in my chests for ${[...leftOver].map(([name, k]) => `${k} ${pretty(name)}`).join(", ")}.`);
+  if (leftOver.size > 0 && !stopped && !isCommandCancelled()) console.log(`No room in my chests for ${[...leftOver].map(([name, k]) => `${k} ${pretty(name)}`).join(", ")}.`);
   return { stored, leftOver, chestAt: at(first?.position ?? full[0]!), ...(problem && stored.size === 0 ? { problem } : {}) };
 }
 
