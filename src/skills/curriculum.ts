@@ -669,8 +669,11 @@ export async function considerNextStep(): Promise<void> {
     if (propose({ ...nightTask(), urgent: true })) nightOf = day;
     return;
   }
-  // Only between tasks: what it's doing goes on through the night
-  if ((isNight() || retryDue) && !bot.isSleeping && !busyWith(Bucket.Self)) {
+  // The post can be outside the bedtime radius. After a reconnect, resume
+  // the hunt before a new errand sends it down the ladder in the dark.
+  const resumeHunt = stillDark() && nightOf !== day && !busyWith(Bucket.Self) &&
+    (await import("./pearlHunt")).onPearlPost() && (await pearlNightDue());
+  if ((isNight() || retryDue || resumeHunt) && !bot.isSleeping && !busyWith(Bucket.Self)) {
     if (propose(nightTask())) {
       nightOf = day;
       nightRetryAt = 0;

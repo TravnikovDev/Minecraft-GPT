@@ -561,3 +561,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Fill one chest with whole stacks of a block and leave two smaller amounts that fit together in two other full chests of the same building. Check that tidying frees a slot there. When space runs out, check that the day plan no longer crafts a chest to make room.
 - [ ] Approach the shore along a scaffold walkway over water. Check that the bot reaches firm footing before taking down the shore end. Blocks holding back water and blocks beyond reach from land should stay put.
 - [ ] Approach a repaired pearl post from a crater one block below the lowest rung. Check that the bot jumps onto the ladder, reaches the platform and comes down safely after the hunt.
+- [ ] Rejoin at night on the pearl post beyond the usual bedtime distance. With a hunt due, check that the bot resumes looking for endermen on the platform and waits until the hunt ends to climb down.

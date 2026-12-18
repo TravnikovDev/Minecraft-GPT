@@ -478,6 +478,58 @@ function seesEyes(e: Entity): boolean {
 const pearlsLying = (plan: ReturnType<typeof postPlan>): Entity[] =>
   Object.values(bot.entities).filter((e) => e.name === "item" && Math.floor(e.position.y) === plan.top + 1 && plan.base.some((b) => b.x === Math.floor(e.position.x) && b.z === Math.floor(e.position.z)) && (e as Entity & { getDroppedItem?: () => { name: string } | null }).getDroppedItem?.()?.name === "ender_pearl");
 
+/** A new connection can start on the platform, far from the bed. */
+export function onPearlPost(): boolean {
+  const post = myPost();
+  return !!post && postReady() && !!bot.entity && bot.game.dimension === "overworld" && onBase(postPlan(post), bot.entity.position);
+}
+
+async function climbPost(plan: ReturnType<typeof postPlan>, over: () => boolean): Promise<boolean> {
+  const seen = ladderFromGround(plan);
+  if (seen) await ladderSupplies(seen);
+  if (isCommandCancelled()) return false;
+  // The post can be almost straight above a tunnel. A short walk on the
+  // surface still starts with the whole climb out of the mine.
+  const { downInTheMine, upFromTheMine } = await import("./mine");
+  if (downInTheMine()) {
+    await upFromTheMine();
+    if (isCommandCancelled() || over()) return false;
+    if (downInTheMine()) {
+      console.log("Pearl hunt: not tonight (no way up out of my mine).");
+      return false;
+    }
+  }
+  const { travelToResult } = await import("../actions/movement");
+  const { overGround } = await import("../core/overGround");
+  const trip = await overGround(() => travelToResult(() => seen?.[0] ?? plan.ladder[0]!, { range: 5 }));
+  if (isCommandCancelled() || over()) return false;
+  if (!trip.ok) {
+    console.log(`Pearl hunt: couldn't get to my post (${trip.detail ?? trip.reason}).`);
+    return false;
+  }
+  const foot = ladderFromGround(plan)?.[0];
+  if (!foot) {
+    console.log("Pearl hunt: no dry ground in sight under my ladder.");
+    return false;
+  }
+  const atFoot = await overGround(() => goTo(new pf.goals.GoalNear(foot.x, foot.y, foot.z, 1)));
+  if (!atFoot.ok && bot.entity.position.distanceTo(foot) > 3) {
+    console.log(`Pearl hunt: couldn't get to my post (${atFoot.detail ?? atFoot.reason}).`);
+    return false;
+  }
+  // Its ladder whole first (a creeper's blast at the foot takes rungs)
+  if (!(await mendLadder(plan))) {
+    console.log("Pearl hunt: my post's ladder has rungs missing that I couldn't put back.");
+    return false;
+  }
+  const up = await goTo(new pf.goals.GoalBlock(plan.stand.x, plan.stand.y, plan.stand.z));
+  if (!up.ok && bot.entity.position.distanceTo(plan.stand) > 1.5) {
+    console.log(`Pearl hunt: couldn't get up my post (${up.detail ?? up.reason}).`);
+    return false;
+  }
+  return true;
+}
+
 /**
  * A night at its post: up its ladder, endermen looked at from the base's
  * edge and fought from under its roof, the pearls they drop picked up off
@@ -486,52 +538,10 @@ const pearlsLying = (plan: ReturnType<typeof postPlan>): Entity[] =>
  */
 export async function pearlNight(over: () => boolean): Promise<string | undefined> {
   const place = myPost();
-  if (!place || !postReady()) return;
-  const plan = postPlan({ x: place.x, y: place.y, z: place.z });
+  if (!place || !postReady() || isCommandCancelled()) return;
+  const plan = postPlan(place);
   const before = count("ender_pearl");
-  // Up its ladder
-  const seen = ladderFromGround(plan);
-  if (seen) await ladderSupplies(seen);
-  if (isCommandCancelled()) return;
-  // The post can be almost straight above a tunnel. A short walk on the
-  // surface still starts with the whole climb out of the mine.
-  const { downInTheMine, upFromTheMine } = await import("./mine");
-  if (downInTheMine()) {
-    await upFromTheMine();
-    if (isCommandCancelled() || over()) return;
-    if (downInTheMine()) {
-      console.log("Pearl hunt: not tonight (no way up out of my mine).");
-      return;
-    }
-  }
-  const { travelToResult } = await import("../actions/movement");
-  const { overGround } = await import("../core/overGround");
-  const trip = await overGround(() => travelToResult(() => seen?.[0] ?? plan.ladder[0]!, { range: 5 }));
-  if (isCommandCancelled() || over()) return;
-  if (!trip.ok) {
-    console.log(`Pearl hunt: couldn't get to my post (${trip.detail ?? trip.reason}).`);
-    return;
-  }
-  const foot = ladderFromGround(plan)?.[0];
-  if (!foot) {
-    console.log("Pearl hunt: no dry ground in sight under my ladder.");
-    return;
-  }
-  const atFoot = await overGround(() => goTo(new pf.goals.GoalNear(foot.x, foot.y, foot.z, 1)));
-  if (!atFoot.ok && bot.entity.position.distanceTo(foot) > 3) {
-    console.log(`Pearl hunt: couldn't get to my post (${atFoot.detail ?? atFoot.reason}).`);
-    return;
-  }
-  // Its ladder whole first (a creeper's blast at the foot takes rungs)
-  if (!(await mendLadder(plan))) {
-    console.log("Pearl hunt: my post's ladder has rungs missing that I couldn't put back.");
-    return;
-  }
-  const up = await goTo(new pf.goals.GoalBlock(plan.stand.x, plan.stand.y, plan.stand.z));
-  if (!up.ok && bot.entity.position.distanceTo(plan.stand) > 1.5) {
-    console.log(`Pearl hunt: couldn't get up my post (${up.detail ?? up.reason}).`);
-    return;
-  }
+  if (!onPearlPost() && !(await climbPost(plan, over))) return;
   report("I'm up my pearl post for the night: endermen come to me here.");
   const { bestMeleeWeapon } = await import("../actions/combat");
   const weapon = bestMeleeWeapon(bot.inventory.items());
