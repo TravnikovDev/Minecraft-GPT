@@ -60,8 +60,8 @@ export function boatItem(): Item | null {
 }
 
 /**
- * Makes sure the bot carries a boat: crafts one from what it has, gathering a
- * few logs first if that's all that's missing. Returns false if it couldn't.
+ * Tries its nearby chests before making a boat. A walk for a boat goes
+ * through the same guard as a walk for a crafting table.
  */
 export async function ensureBoat(chop = true): Promise<boolean> {
   if (boatItem()) return true;
@@ -76,6 +76,18 @@ const gettingBoat = new AsyncLocalStorage<true>();
 
 /** `chop`: trees cut for one when what it carries makes none. */
 async function getBoat(chop: boolean): Promise<boolean> {
+  const { keepNear, reachNow } = await import("./goToKnown");
+  const { TABLE_RANGE } = await import("./crafting");
+  const { takeItems, inventoryFull } = await import("./storage");
+  // Look as far as a nearby table, without widening a shorter errand.
+  if (!inventoryFull()) {
+    await keepNear(Math.min(reachNow(), TABLE_RANGE), () => takeItems([{ name: "boat", count: 1 }], true));
+    if (isCommandCancelled()) return false;
+    if (boatItem()) {
+      console.log("Boat: took one from my chests.");
+      return true;
+    }
+  }
   const { craftNow, resolveCraftable } = await import("./craftPlanner");
   const pick = (): string => resolveCraftable("boat", 1) ?? "oak_boat";
   let result = await craftNow(pick(), 1);

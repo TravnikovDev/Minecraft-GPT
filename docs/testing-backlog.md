@@ -564,3 +564,6 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Rejoin at night on the pearl post beyond the usual bedtime distance. With a hunt due, check that the bot resumes looking for endermen on the platform and waits until the hunt ends to climb down.
 - [ ] Leave the shelter out of sight with smooth stone in stock. Check that the walls wait until they load and a weak wall still gets a turn once the bot is home.
 - [ ] With a pearl on hand, blaze rods in a nearby chest and no blaze powder, check that the day plan accepts an eye of ender and the bot makes it.
+- [ ] Leave a plain boat in a nearby chest of the bot and send it across water without one. Check that it takes the boat, brings it back and keeps one when it unloads. Watch the next crossing for another craft.
+- [ ] Let a chicken carrying a baby zombie approach along a tunnel. Check that the bot fights the rider as it comes into reach and stops tracking it on the chicken when it gets off.
+- [ ] After a failed walk home, return to open ground. Check that the bot tries the house again before the usual wait for an unreachable destination runs out.

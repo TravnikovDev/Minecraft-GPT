@@ -37,6 +37,12 @@ When it rows, `cellState` in `actions/boat.ts` looks for two blocks of air over 
 
 The boat is wider than a block. `launchSpots` and `planWaterRoute` in `actions/boat.ts` check all eight neighbours with `roomForBoat`, including at the last stop by the bank. That leaves room for the sides and corners of the boat while it turns or lands.
 
+When it puts things away, `chooseToStore` in `actions/storage.ts` keeps one plain boat or raft for the next crossing. If it has none, `getBoat` in `actions/boat.ts` tries its own nearby chests before crafting one.
+
+When a chicken carries a zombie, `watchRiding` in `core/vehicle.ts` follows the rider as the chicken moves so the bot can see when the zombie comes within reach.
+
+On the way home, `tripHeldBack` in `actions/goToKnown.ts` lets the bot try again even if it could not reach the house from somewhere else. Other errands still wait after a failed walk.
+
 After making a boat, `travelToResult` in `actions/movement.ts` checks the way from the crafting table. It may have crossed the water on foot already. If the boat stalls, `rowAlong` in `actions/boat.ts` records where it stopped, which point it was rowing to and how often the server moved it back.
 
 When it drops a stack, `tossing` in `actions/pickup.ts` waits for the server to say what each new item is. It marks only matching items and stops once it has seen the amount it threw. Fresh crops that land beside it while it makes room are still worth picking up.

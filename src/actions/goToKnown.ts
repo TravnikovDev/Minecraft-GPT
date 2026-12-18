@@ -104,9 +104,11 @@ export function resetTrips(): void {
  * it couldn't get there lately), or null. `home`: the way home never waits.
  */
 export async function tripHeldBack(at: Pos, byOwner = false, home = false): Promise<Failed | null> {
+  // A failed route from a pit says little about the next walk home.
+  if (home) return null;
   const p = new Vec3(at.x, at.y, at.z);
   const blocks = bot.entity.position.distanceTo(p);
-  if (blocks > NEAR_TRIP && !home) {
+  if (blocks > NEAR_TRIP) {
     const waits = whyNot(await overTheLand(p), byOwner);
     if (waits) return fail("refused", waits);
   }

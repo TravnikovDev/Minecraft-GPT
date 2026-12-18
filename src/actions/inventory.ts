@@ -192,6 +192,11 @@ export const getItemCount = (itemName: string): number => {
     .reduce((acc, item) => acc + item.count, 0);
 };
 
+/** Plain boats and rafts for travel. A boat with a chest is storage. */
+export function travelBoat(name: string): boolean {
+  return /_(boat|raft)$/.test(name) && !name.includes("_chest_");
+}
+
 /**
  * What a name means for items the bot carries: the exact item, or a Catalog
  * category ("planks", "logs", "food", "pickaxe", "axe"...). Never a substring.
@@ -204,6 +209,7 @@ export function itemMatcher(itemName: string): (name: string) => boolean {
   // while charcoal sat in its chests)
   if (name === "coal") return (item) => item === "coal" || item === "charcoal";
   if (c.isItem(name)) return (item) => item === name;
+  if (name === "boat") return travelBoat;
   if (name === "planks") return (item) => c.isPlanks(item);
   if (name === "logs" || name === "log" || name === "wood") return (item) => c.isLog(item);
   if (name === "food") return (item) => c.isFood(item);

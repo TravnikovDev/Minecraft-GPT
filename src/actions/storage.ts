@@ -26,7 +26,7 @@ import { isCommandCancelled } from "../core/commandContext";
 import { shelter } from "../skills/capabilities";
 import { KEEP } from "../core/limits";
 import { limitKey, roomUnderLimit } from "../core/stockLimits";
-import { itemMatcher } from "./inventory";
+import { itemMatcher, travelBoat } from "./inventory";
 import { getPlaces } from "../managers/persistenceManager";
 import { kindOfOld } from "../building/kinds";
 import { countList } from "./hunting";
@@ -144,6 +144,7 @@ export function isKept(name: string): boolean {
 export const CARRIED_LOGS = 20;
 
 const WORKING_SUPPLY: Array<[(name: string) => boolean, number]> = [
+  [travelBoat, KEEP.carried.boats],
   [(n) => n === "coal" || n === "charcoal", 64],
   [(n) => n === "stick", 16],
   [(n) => catalog().isLog(n), 8],

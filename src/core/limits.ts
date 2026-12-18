@@ -27,7 +27,7 @@ export const KEEP = {
   tools: { chests: 4, bag: 1, pickaxesInBag: 3 },
 
   /** What it carries of these, of one kind each (the kind it has most of; bread first): the rest waits in its chests. */
-  carried: { food: 32, fuel: 32, arrows: 64, doors: 1 },
+  carried: { food: 32, fuel: 32, arrows: 64, doors: 1, boats: 1 },
   /** Gear that waits in its chests till a job takes it out (never thrown away either). */
   storedGear: ["bucket", "water_bucket", "flint_and_steel", "crossbow", "shears"],
 

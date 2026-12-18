@@ -158,7 +158,7 @@ export async function travelToResult(
   // tree cut for it at the start of a trip (packed for one with no axe, it
   // set out to cut 24 logs by hand); its trips pack one at home
   if (total >= BOAT_TRIP_BLOCKS && !hasBoat()) {
-    console.log("Long trip: making a boat first.");
+    console.log("Long trip: getting a boat first.");
     if (!(await ensureBoat(false))) console.log("Long trip: couldn't make a boat; going without.");
     if (isCommandCancelled()) return fail("aborted", "stopped");
   }
@@ -209,7 +209,7 @@ export async function travelToResult(
       const water = remaining > 24 && crossings < MAX_BOAT_CROSSINGS && waterAhead(toward);
       if (water && !hasBoat() && !triedBoat) {
         triedBoat = true;
-        console.log("Water in the way: making a boat.");
+        console.log("Water in the way: getting a boat.");
         if (!(await ensureBoat())) console.log("No boat (no wood): looking for a way round the water.");
         // The walk to a crafting table can cross the water or reach the goal.
         continue;
