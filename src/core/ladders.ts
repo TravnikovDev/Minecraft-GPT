@@ -1,9 +1,7 @@
 // Path: src/core/ladders.ts
-// The step from a floor into a ladder's lowest rung. Going up, the pathfinder
-// aims such a step at the top of the rung, against the wall, which can't be
-// got to from the floor beside it: it pressed no key and stood there till the
-// walk was given up. It's aimed at the middle of the rung instead; once in
-// the ladder, climbing goes on as before.
+// The pathfinder aims at the top of a ladder against its wall. When the
+// ladder starts on a one-block step, that puts the target two blocks up.
+// Aim inside the first rung and let the pathfinder handle the climb.
 
 import { Vec3 } from "vec3";
 import { onLogin } from "./body";
@@ -11,8 +9,8 @@ import { onLogin } from "./body";
 type Spot = { x: number; y: number; z: number };
 
 /**
- * Aims each level step from the side into a ladder at the middle of that
- * rung, in a path as the pathfinder left it. `from`: where it stands. Pure.
+ * Aim a walk or jump into a ladder from the side at the middle of the
+ * rung. `from` is where the bot stands before the first step. Pure.
  */
 export function intoLadders(path: Spot[], from: Spot, isLadder: (x: number, y: number, z: number) => boolean): void {
   let before = from;
@@ -23,7 +21,8 @@ export function intoLadders(path: Spot[], from: Spot, isLadder: (x: number, y: n
     const y = Math.floor(step.y) - 1;
     const aside = Math.floor(before.x) !== x || Math.floor(before.z) !== z;
     const onTop = step.y === y + 1 && (step.x - x !== 0.5 || step.z - z !== 0.5);
-    if (aside && onTop && Math.floor(before.y) === y && isLadder(x, y, z)) {
+    const rise = y - Math.floor(before.y);
+    if (aside && onTop && (rise === 0 || rise === 1) && isLadder(x, y, z)) {
       step.x = x + 0.5;
       step.y = y;
       step.z = z + 0.5;

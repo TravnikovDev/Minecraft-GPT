@@ -560,3 +560,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Interrupt a deposit partway through a row of chests. Check that it counts what went in, stops at the current chest and gives no report of full chests. A real lack of space should still be reported.
 - [ ] Fill one chest with whole stacks of a block and leave two smaller amounts that fit together in two other full chests of the same building. Check that tidying frees a slot there. When space runs out, check that the day plan no longer crafts a chest to make room.
 - [ ] Approach the shore along a scaffold walkway over water. Check that the bot reaches firm footing before taking down the shore end. Blocks holding back water and blocks beyond reach from land should stay put.
+- [ ] Approach a repaired pearl post from a crater one block below the lowest rung. Check that the bot jumps onto the ladder, reaches the platform and comes down safely after the hunt.
