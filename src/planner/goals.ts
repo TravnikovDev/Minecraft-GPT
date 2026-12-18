@@ -83,13 +83,19 @@ export function openMilestones(): string[] {
  */
 function craftable(item: string, count: number): Feasible {
   try {
-    const plan = liveWorld.plan(item, count);
-    const noWay = plan.missing.filter((m) => !liveWorld.sources.some((src) => src.gets(m.name)));
+    const hasSource = (name: string) => liveWorld.sources.some((src) => src.gets(name));
+    // A part with no source of its own can still be made first by acquire,
+    // like blaze powder when the rods are in a chest.
+    const missing = liveWorld.plan(item, count).missing.flatMap((part) => {
+      if (part.name === item || hasSource(part.name)) return [part];
+      return liveWorld.plan(part.name, part.count).missing;
+    });
+    const noWay = missing.filter((m) => !hasSource(m.name));
     if (noWay.length > 0) return no(`no way to get ${noWay.map((m) => words(m.name)).join(", ")}`);
     // What it's made of comes from deep down (gold, redstone, diamonds): the
     // diamonds milestone's safety order holds for a craft too (what its
     // chests hold already is no trip down)
-    return deepHeld(plan.missing.filter((m) => storedNear(m.name) < m.count).map((m) => m.name));
+    return deepHeld(missing.filter((m) => storedNear(m.name) < m.count).map((m) => m.name));
   } catch (error) {
     return no(`couldn't work out how to make it (${(error as Error).message})`);
   }

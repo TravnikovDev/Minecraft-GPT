@@ -849,6 +849,7 @@ export const MILESTONES: Milestone[] = [
     idle: true,
     requires: ["mine"],
     done: () => shelter() !== null && (!readyToReinforce() || (shelterSeen() && shelterWeakCells().length === 0)),
+    waits: () => (shelterSeen() ? null : "I need to see the walls before I can check them"),
     reached: () => shelter() !== null && shelterSeen() && shelterWeakCells().length === 0,
     achieve: () => reinforceShelter(workingTime()),
   },
@@ -1589,7 +1590,7 @@ export function nextMilestone(list: Milestone[], blocked: (id: string) => boolea
   // trip, say): a low-priority job, the earliest one whose earlier tiers are clear
   const earlierClear = (m: Milestone): boolean =>
     !list.some((x) => x.tier < m.tier && !x.idle && here(x) && !x.done() && !x.optional && !(x.supply && reachedAt()[x.id]));
-  return list.find((m) => m.idle && here(m) && !m.done() && !blocked(m.id) && ready(m) && earlierClear(m)) ?? null;
+  return list.find((m) => m.idle && here(m) && !m.done() && !blocked(m.id) && ready(m) && earlierClear(m) && !m.waits?.()) ?? null;
 }
 
 /**

@@ -162,6 +162,10 @@ The day planner (Phase 7) is in `src/planner/`: the diary code writes (`diary.ts
 
 `planningContext` in `planner/planner.ts` tells the planner which milestones are finished and which are still ahead. `openMilestones` in `planner/goals.ts` lists those it can work on now. When it needs more pearls, the eyes of ender and the stronghold can still be ahead even with nothing open.
 
+`nextMilestone` in `skills/milestones.ts` waits until the shelter walls are loaded before it picks the stone shelter job. Only then can it tell which blocks still need replacing.
+
+`craftable` in `planner/goals.ts` checks the recipe for a missing part when it has nowhere to get the part itself. It can plan eyes of ender with blaze rods in a chest and no powder on hand.
+
 `goalMenu` in `planner/goals.ts` tells the planner that crafting a chest or barrel leaves it in the bag. Tidying can free space by combining part stacks in existing chests.
 
 For a wood step in its plan, `gatherWood` in `actions/gatherWood.ts` counts the logs it adds to its bag and its chests together. When another task cuts in, `planStepTask` in `planner/runner.ts` marks the step done if it has enough. Otherwise `markStep` in `planner/plan.ts` saves how many are left. A fresh trip still takes whole trees and at least the usual minimum.

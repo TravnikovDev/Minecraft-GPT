@@ -562,3 +562,5 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Approach the shore along a scaffold walkway over water. Check that the bot reaches firm footing before taking down the shore end. Blocks holding back water and blocks beyond reach from land should stay put.
 - [ ] Approach a repaired pearl post from a crater one block below the lowest rung. Check that the bot jumps onto the ladder, reaches the platform and comes down safely after the hunt.
 - [ ] Rejoin at night on the pearl post beyond the usual bedtime distance. With a hunt due, check that the bot resumes looking for endermen on the platform and waits until the hunt ends to climb down.
+- [ ] Leave the shelter out of sight with smooth stone in stock. Check that the walls wait until they load and a weak wall still gets a turn once the bot is home.
+- [ ] With a pearl on hand, blaze rods in a nearby chest and no blaze powder, check that the day plan accepts an eye of ender and the bot makes it.
