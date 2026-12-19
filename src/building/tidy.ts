@@ -17,7 +17,7 @@ import { besideADoor, hangingPiece, isOwnScaffold, ownScaffolds, scaffoldByLiqui
 import { inACave, openSky } from "../core/underRock";
 import { currentDimension } from "../actions/perception";
 import { pickupNearbyItems } from "../actions/pickup";
-import { holdsBackLiquid, onACliff, overWater, reachHanging, takeDownScaffolding } from "../actions/scaffolding";
+import { buriedScaffold, holdsBackLiquid, onACliff, overWater, reachHanging, takeDownScaffolding } from "../actions/scaffolding";
 import { getPlaces } from "../managers/persistenceManager";
 import { shelter } from "../skills/capabilities";
 import { clearAt } from "./construct";
@@ -123,7 +123,7 @@ function unsafeToTake(s: P3, quick = false): boolean {
   if (quick || !knownBlock(new Vec3(s.x, s.y, s.z))) return false;
   // A walk over the ground ends on the roof of a cave. What it left
   // down there can still come down when it works inside the cave.
-  const skip = onACliff(s) || overWater(new Vec3(s.x, s.y, s.z)) || inACave(new Vec3(s.x, s.y + 1, s.z));
+  const skip = buriedScaffold(s) || onACliff(s) || overWater(new Vec3(s.x, s.y, s.z)) || inACave(new Vec3(s.x, s.y + 1, s.z));
   terrain.set(k, { skip, at: Date.now() });
   return skip;
 }

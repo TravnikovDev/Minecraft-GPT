@@ -10,6 +10,7 @@ import { bot } from "../core/body";
 import { byACliff } from "../core/cliffs";
 import { liquidBehind } from "../core/movements";
 import { overGround } from "../core/overGround";
+import { buried } from "../core/underRock";
 import { pathing } from "../core/plugins";
 import { goTo, pillarUp } from "../core/primitives";
 import { describeFailure, wasStopped, type ActionResult } from "../core/result";
@@ -27,6 +28,11 @@ const MAX_PILLAR = 64;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const eyes = (): Vec3 => bot.entity.position.offset(0, 1.62, 0);
 const center = (p: { x: number; y: number; z: number }): Vec3 => new Vec3(p.x + 0.5, p.y + 0.5, p.z + 0.5);
+
+/** The dirt in a pillar can come down with it. Natural ground stays in place. */
+export function buriedScaffold(p: { x: number; y: number; z: number }): boolean {
+  return buried(p, (q) => isOwnScaffold(q) ? null : bot.blockAt(q));
+}
 
 /** Waits until it has dropped onto the block below (after digging the one it stood on). */
 async function landed(fromY: number): Promise<void> {
@@ -403,6 +409,7 @@ export async function takeDownScaffolding(walk = false, keepGoing: () => boolean
     for (const s of ownScaffolds().filter((p) => me.distanceTo(center(p)) <= CLEANUP_RADIUS && (ownJob || mayWanderTo(p)) && !holdsBackLiquid(p) && !onACliff(p) && !overWater(new Vec3(p.x, p.y, p.z)))) {
       if (!keepGoing()) break;
       if (done.has(`${s.x},${s.z}`) || !isOwnScaffold(new Vec3(s.x, s.y, s.z))) continue;
+      if (ownJob && buriedScaffold(s)) continue;
       if ((unreachable.get(`${s.x},${s.y},${s.z}`) ?? -Infinity) > today) continue;
       done.add(`${s.x},${s.z}`);
       // Left hanging in the air (from before it kept to what stands on what): up to it from the ground

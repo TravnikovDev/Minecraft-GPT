@@ -567,3 +567,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Leave a plain boat in a nearby chest of the bot and send it across water without one. Check that it takes the boat, brings it back and keeps one when it unloads. Watch the next crossing for another craft.
 - [ ] Let a chicken carrying a baby zombie approach along a tunnel. Check that the bot fights the rider as it comes into reach and stops tracking it on the chicken when it gets off.
 - [ ] After a failed walk home, return to open ground. Check that the bot tries the house again before the usual wait for an unreachable destination runs out.
+- [ ] Cover a scaffold with three layers of ground. Check that surface cleanup skips the buried block, still takes down a dirt pillar nearby and can try the block again after the ground is cleared and checked again.

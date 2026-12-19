@@ -15,12 +15,23 @@ type Pos = { x: number; y: number; z: number };
 // roof can be a long way over it
 const ROCK_OVER = 3;
 
+const ground = (b: Look): boolean =>
+  b !== null && b.boundingBox === "block" && isNatural(b.name) && !/_(leaves|log|wood|stem|hyphae)$|mushroom/.test(b.name);
+
+/** Solid ground directly over a block, with no space for feet or a head. */
+export function buried(p: Pos, at: (p: Vec3) => Look): boolean {
+  for (let dy = 1; dy <= ROCK_OVER; dy++) {
+    if (!ground(at(new Vec3(p.x, p.y + dy, p.z)))) return false;
+  }
+  return true;
+}
+
 /** True when there's ROCK_OVER of natural ground over `p` (its feet). Pure over `at`. */
 export function underRock(p: Pos, at: (p: Vec3) => { name: string; boundingBox: string } | null = (c) => bot.blockAt(c)): boolean {
   let rock = 0;
   for (let dy = 2; Math.floor(p.y) + dy < SKY_TOP && rock < ROCK_OVER; dy++) {
     const b = at(new Vec3(Math.floor(p.x), Math.floor(p.y) + dy, Math.floor(p.z)));
-    if (b && b.boundingBox === "block" && isNatural(b.name) && !/_(leaves|log|wood|stem|hyphae)$|mushroom/.test(b.name)) rock++;
+    if (ground(b)) rock++;
   }
   return rock >= ROCK_OVER;
 }

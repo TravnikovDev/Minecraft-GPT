@@ -89,6 +89,8 @@ Before walking to scaffolding, `holdsBackLiquid` in `actions/scaffolding.ts` che
 
 To take down a tall pillar, `takeDownTallPillar` in `actions/scaffolding.ts` starts its own pillar beside it where a block can go underfoot. It skips flowers even though it can walk through them.
 
+For surface cleanup, `unsafeToTake` in `building/tidy.ts` and `takeDownScaffolding` in `actions/scaffolding.ts` use `buriedScaffold` to skip walks to blocks directly under three layers of ground. Dirt the bot put up as scaffolding does not count as ground.
+
 On a walk to take down scaffolding, `GoalNearScaffold` in `actions/scaffolding.ts` looks for footing within reach. The walk and the dig both check `canTakeDownFrom`. If the bot is still swimming or standing on a walkway over water or a long drop, it keeps walking to a safe spot.
 
 When a vein goes through the tunnel floor, `mineOreAround` in `skills/mine.ts` tells `pickupInTunnel` which blocks it just mined. In `actions/pickup.ts`, `firstDrop` takes the lowest ore drop in those holes first. Otherwise, collecting a shallow drop can fill the steps it needs for the deeper ones.
