@@ -231,7 +231,11 @@ function inSight(e: Entity, up: number): boolean {
 function nextQuarry(home: Vec3, q: { skeletons: boolean; endermen: boolean; spiders: boolean }, patrol: boolean): Entity | null {
   const me = bot.entity.position;
   const reach = (e: Entity): number => (forPearls && e.name === "enderman" ? Math.max(farOut, PEARL_FAR_OUT) : farOut);
-  const near = Object.values(bot.entities).filter((e) => e.isValid && fromHome(e.position, home) <= reach(e) && (outOfReach.get(e.id) ?? 0) < Date.now());
+  // A patrol can start far from home. It draws nearby endermen to the
+  // hunter, so the boundary for walking stops doesn't limit its sight.
+  const near = Object.values(bot.entities).filter((e) =>
+    e.isValid && (outOfReach.get(e.id) ?? 0) < Date.now() &&
+    (patrol ? e.name === "enderman" : fromHome(e.position, home) <= reach(e)));
   const byDistance = (a: Entity, b: Entity): number => a.position.distanceTo(me) - b.position.distanceTo(me);
   // (not one stood in water or by it: it would only teleport off)
   const dry = (e: Entity): boolean => !/water/.test(bot.blockAt(e.position.floored())?.name ?? "");
@@ -391,7 +395,10 @@ async function patrolGround(): Promise<Patrol> {
  */
 function nextStop(home: Vec3, bearing: number, patrol?: Patrol): { at: Vec3; bearing: number } | null {
   const me = bot.entity.position;
+  const distance = fromHome(me, home);
+  const outside = distance > farOut;
   let fallback: { at: Vec3; bearing: number } | null = null;
+  let alongBank: { at: Vec3; bearing: number } | null = null;
   const why = { far: 0, unknown: 0, climb: 0, wet: 0, lit: 0 };
   // Dark stops first (no light of torches or lamps there): mobs only come
   // where it's dark, and it wandered round its lit village finding none;
@@ -405,8 +412,9 @@ function nextStop(home: Vec3, bearing: number, patrol?: Patrol): { at: Vec3; bea
       const at = new Vec3(x, 0, z);
       if (patrol && !patrol.outsidePlots(at)) continue;
       // (out past its ground when night came: any stop that brings it nearer, so it hunts its way back)
-      const outside = fromHome(me, home) > farOut;
-      if (outside ? fromHome(at, home) > fromHome(me, home) - leg / 2 : fromHome(at, home) > farOut) {
+      const away = fromHome(at, home);
+      const sideways = outside && away > distance - leg / 2;
+      if ((!outside && away > farOut) || (sideways && (!patrol || away >= distance))) {
         why.far++;
         continue;
       }
@@ -433,7 +441,14 @@ function nextStop(home: Vec3, bearing: number, patrol?: Patrol): { at: Vec3; bea
         // even when its feet are only a few blocks away.
         const feet = bot.blockAt(stop.at);
         if (!feet || feet.boundingBox === "block" || bot.blockAt(stop.at.offset(0, 1, 0))?.boundingBox !== "empty") continue;
-        if (patrol.recent.some((p) => flat(p, stop.at) < LEG / 2) || feet.skyLight < 15) {
+        const recent = patrol.recent.some((p) => flat(p, stop.at) < LEG / 2);
+        if (sideways) {
+          // A river can rule out every direct leg. Follow new dry ground
+          // along the bank if it still brings the patrol closer to home.
+          if (!recent && feet.skyLight === 15) alongBank ??= stop;
+          continue;
+        }
+        if (recent || feet.skyLight < 15) {
           fallback ??= stop;
           continue;
         }
@@ -442,6 +457,7 @@ function nextStop(home: Vec3, bearing: number, patrol?: Patrol): { at: Vec3; bea
     }
   }
   if (fallback) return fallback;
+  if (alongBank) return alongBank;
   console.log(`Night hunt: no stop from ${me.floored()} (${fromHome(me, home).toFixed(0)} from my torches): ${why.far} too far, ${why.unknown} not loaded, ${why.climb} too high or low, ${why.wet} in water, ${why.lit} lit.`);
   return null;
 }

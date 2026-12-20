@@ -97,6 +97,8 @@ While its eyes of ender need pearls, `nightTask` in `skills/curriculum.ts` sends
 
 `patrolGround` in `skills/nightHunt.ts` keeps pearl patrol stops and scaffolding off the plots of its buildings. The bot can still walk through a doorway and use bridges.
 
+On the way home from a distant errand, `nextQuarry` in `skills/nightHunt.ts` checks for endermen within sight of the bot even outside its usual hunting ground. If the direct way back is blocked, `nextStop` can follow a dry bank that takes it closer to home.
+
 If the bot retreats during a pearl hunt, `huntTonight` in `skills/nightHunt.ts` gives the defensive fight up to 25 seconds to finish before it counts deaths and pearls. It leaves the fight and the retreat to the reflexes.
 
 On a pearl patrol, `huntTonight` in `skills/nightHunt.ts` looks for endermen on dry ground within 48 blocks. It leaves other mobs to its defenses and goes after dropped pearls. `nextStop` prefers dark open ground away from recent stops, within 100 blocks of its buildings and lights. After an unsuccessful look it moves on before trying that enderman again. It waits to heal below eight hearts and heads home at five hearts or if it cannot heal or loses its fighting gear. Its diary counts stops, attempts, deaths it saw and pearls picked up.
