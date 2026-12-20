@@ -11,7 +11,7 @@
 // The owner's "stop" pauses all of it (the same quiet minute as the chores).
 
 import { gameDay, note } from "../planner/diary";
-import { huntDue as huntDueNow, huntingForPearls } from "./nightHunt";
+import { huntDue as huntDueNow, huntingForPearls, readyToPatrol } from "./nightHunt";
 import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planner/diaryHooks";
 import { failureKey, goesOn, heldForFurnace, heldForMine, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
@@ -198,10 +198,10 @@ const BED_TO = 23_459;
 // Its pearl hunt sets out with at least this much health
 const PEARL_HEALTH = 16;
 
-/** True when tonight goes to its pearl hunt: its eyes of ender wait for pearls, its post stands, and it's no night in bed. */
+/** A pearl hunt can start on foot even before the post stands. */
 async function pearlNightDue(): Promise<boolean> {
   const { postReady } = await import("./pearlHunt");
-  if (!huntingForPearls() || !postReady()) return false;
+  if (!huntingForPearls() || !(postReady() || readyToPatrol())) return false;
   const sleptLately = gameDay() - (getMemory().restedDay ?? -Infinity) < restEveryDays();
   return !(restDue() && !(alone() && sleptLately));
 }
@@ -436,14 +436,16 @@ function nightTask(): TaskSpec {
       // a hunt that came only on a night with no bed due never came at all, so no skeleton's arrows ever)
       const sleptLately = gameDay() - (getMemory().restedDay ?? -Infinity) < restEvery;
       const toBed = restDue() && !forString && !(alone() && sleptLately);
-      // While its eyes of ender wait for pearls, its pearl hunt instead, from
-      // its post (skills/pearlHunt), every night but those in bed: a hunt of
-      // its own, not its night hunt
-      const { pearlNight, postReady } = await import("./pearlHunt");
+      // A post only overlooks one patch of land. With fighting gear it can
+      // search much further on foot. A reconnect on the platform stays up there.
+      const { pearlNight, postReady, onPearlPost } = await import("./pearlHunt");
       let hunt: string | undefined;
-      if (huntingForPearls() && postReady()) {
+      const pearls = huntingForPearls();
+      const patrol = pearls && !onPearlPost() && readyToPatrol();
+      if (pearls && (patrol || postReady())) {
         if (toBed) console.log("Pearl hunt: not tonight (to bed).");
         else if (bot.health < PEARL_HEALTH) console.log(`Pearl hunt: not tonight (hurt, health ${Math.round(bot.health)}).`);
+        else if (patrol) hunt = await huntTonight("pearls");
         else hunt = await pearlNight(() => !stillDark());
       } else {
         const noHunt = toBed ? (alone() ? "to bed: alone on the server, I sleep every night" : "to bed first: no sleep for two days") : noHuntBecause();
