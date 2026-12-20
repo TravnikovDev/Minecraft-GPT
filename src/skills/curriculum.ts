@@ -757,6 +757,13 @@ export async function considerNextStep(): Promise<void> {
     propose(milestoneTask(lost));
     return;
   }
+  // A queued harvest would start before the next check of the main quest.
+  const farm = await (await import("./foodWatch")).farmTask();
+  if (!isOnline() || !autonomyOn() || areChoresMuted() || busyWith(Bucket.Self)) return;
+  if (farm) {
+    propose(farm);
+    return;
+  }
   // Boats taken out of storage over the limit cannot go back in. Finish
   // the interrupted cleanup before packing for a new job.
   if (daylight() && Date.now() >= nextBoatCleanupAt) {

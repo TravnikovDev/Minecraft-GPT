@@ -615,3 +615,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a pearl patrol start far from home. Check that it tries to draw in a visible enderman on dry ground within 48 blocks even beyond the usual patrol area. At a river, check that it can follow a dry bank towards home.
 - [ ] Watch a daylight patrol change a worn sword, stop mid-walk for an enderman, pick up its pearl and continue through dusk. With six pearls and eyes combined, check that the stronghold search takes priority over due chores and sleep.
 - [ ] Watch a pearl patrol by a cliff. Check that it chooses lower ground instead of stacking dirt to reach a lookout, can still bridge a gap and can get out if trapped.
+- [ ] With ripe fields, wheat and enough food, watch the next milestone start at dawn without a baking or harvest task ahead of it. Check that low food still triggers a restock and the farm gets a free daylight turn when the quest has to wait.

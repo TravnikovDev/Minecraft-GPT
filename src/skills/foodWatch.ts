@@ -14,7 +14,7 @@ import { shutUnderground } from "../core/underRock";
 import { bot } from "../core/body";
 import { Bucket, currentTask, pendingTasks, propose, type TaskSpec } from "../core/arbiter";
 import { areChoresMuted } from "../core/chores";
-import { workingTime } from "../core/daylight";
+import { daylight, workingTime } from "../core/daylight";
 import { report } from "../core/narrator";
 import { describeFailure } from "../core/result";
 import { foodPoints, shelter } from "./capabilities";
@@ -61,15 +61,14 @@ let nextSpaceAt = 0;
 let toldOwner = false;
 
 /**
- * Its fields harvested as they ripen, by day, whatever food it has (owner:
- * bigger fields and bread): ripe crops picked and replanted, the fields
+ * Its fields harvested on a free day. Ripe crops picked and replanted, the fields
  * mended and grown, the wheat baked into bread, and what's over its carried
  * stock put in its chests at home.
  */
 function harvestTask(): TaskSpec {
   return {
     name: HARVEST,
-    bucket: Bucket.Upkeep,
+    bucket: Bucket.Self,
     run: async () => {
       await (await import("./mine")).upFromTheMine();
       const { tendFarm } = await import("./farm");
@@ -123,36 +122,30 @@ export async function considerFood(): Promise<void> {
   const points = foodPoints();
   const need = foodNeed(bot.food ?? 20, points, workingTime(), autonomyOn());
   if (need === "restock" && foodNeed(bot.food ?? 20, points + cookingFoodPoints(), true, true) === null) return;
-  // (nothing but starving cuts in on a trip for lava or to the Nether, packing
-  // for it too: baking bread cut one off as it set out)
-  const { onALavaTrip } = await import("./endgame/lavaObsidian");
-  const { onANetherTrip } = await import("./endgame/netherTrip");
-  const away = onALavaTrip() || onANetherTrip();
-  if (away && need !== "emergency") return;
-  if (need) {
-    propose(foodTask(need));
-    return;
-  }
-  // Ripe fields by day: harvested, whatever food it carries; only while it's
-  // up top (review: the harvest pulled it out of its mine every 20 minutes,
-  // 2 minutes of climbing each; ripe wheat waits for the trip home)
-  // (not while it builds a house: that's done in one go, with its store
-  // standing out in the open. Short of food, the restock above still cuts in)
-  const { buildingFirst, inAShift } = await import("../building/project");
-  if (buildingFirst() || inAShift()) return;
-  if (await bakeDue()) propose(bakeTask());
-  else if (await harvestDue()) propose(harvestTask());
+  if (!need || (need !== "emergency" && await awayOnTrip())) return;
+  propose(foodTask(need));
 }
 
-/** True when it's free up top, in its own life, to see to its fields and its bread. */
-async function mayFarm(): Promise<boolean> {
-  const { autonomyOn } = await import("./curriculum");
-  return Boolean(bot.entity) && !areChoresMuted() && !onIt() && autonomyOn() && workingTime() && upTop();
+async function awayOnTrip(): Promise<boolean> {
+  const { onALavaTrip } = await import("./endgame/lavaObsidian");
+  const { onANetherTrip } = await import("./endgame/netherTrip");
+  return onALavaTrip() || onANetherTrip();
+}
+
+/** Routine baking and ripe fields wait for a free turn between milestones. */
+export async function farmTask(): Promise<TaskSpec | null> {
+  if (!bot.entity || !(bot.health > 0) || areChoresMuted() || onIt() || Date.now() < nextTryAt) return null;
+  if (!/overworld$/.test(String(bot.game?.dimension ?? "")) || !daylight() || !upTop()) return null;
+  if (foodPoints() < RESERVE || await awayOnTrip()) return null;
+  const { buildingFirst, inAShift } = await import("../building/project");
+  if (buildingFirst() || inAShift()) return null;
+  if (await bakeDue()) return bakeTask();
+  return (await harvestDue()) ? harvestTask() : null;
 }
 
 /** True when there's enough bread to bake (its chests' wheat too) to go and do it; tried every few minutes at most. */
 async function bakeDue(): Promise<boolean> {
-  if (Date.now() < nextBakeAt || !(await mayFarm())) return false;
+  if (Date.now() < nextBakeAt) return false;
   const { breadToBake, BAKE_AT_LEAST } = await import("./farm");
   if (breadToBake() < BAKE_AT_LEAST) return false;
   nextBakeAt = Date.now() + BAKE_EVERY_MS;
@@ -162,7 +155,7 @@ async function bakeDue(): Promise<boolean> {
 function bakeTask(): TaskSpec {
   return {
     name: BAKE,
-    bucket: Bucket.Upkeep,
+    bucket: Bucket.Self,
     run: async () => {
       await (await import("./mine")).upFromTheMine();
       const { bakeBread } = await import("./farm");
@@ -174,7 +167,7 @@ function bakeTask(): TaskSpec {
 
 /** True when its fields are to be harvested now; looked at every few minutes at most. */
 async function harvestDue(): Promise<boolean> {
-  if (Date.now() < nextHarvestAt || !(await mayFarm())) return false;
+  if (Date.now() < nextHarvestAt) return false;
   nextHarvestAt = Date.now() + HARVEST_EVERY_MS;
   const { farmRipe, RIPE_ENOUGH, spaceWanted } = await import("./farm");
   // (with nothing to harvest, what's still to clear round its fields once in a while)
