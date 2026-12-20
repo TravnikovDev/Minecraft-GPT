@@ -264,6 +264,8 @@ When its bag is nearly full, `cookAtHome` in `skills/kitchen.ts` puts away its h
 
 One furnace can cook only one kind of food at a time. `cookAtHome` prefers the shelter chest with the largest batch of one kind it still needs. When it leaves the furnaces to cook, `cookFood` in `actions/cooking.ts` loads the kind it carries most of first.
 
+In `actions/furnaces.ts`, `burning` checks whether the furnace block is still lit when the fuel slot is empty. The furnace and workshop routines leave the batch cooking even if the window has yet to show the burn time.
+
 `withdrawFromNow` in `core/containers.ts` needs a free slot even to add to a stack. With a full bag, `planksForFurnace` and `tendOne` in `skills/workshop.ts` use what the bot carries. When it adds planks or coal to an empty fuel slot, it loads only as much as that fuel can smelt.
 
 `putSpareGearAway` in `skills/homeChores.ts` reports only the gear that went into a chest. If there was no chest or some gear did not fit, the home chores say what went wrong.

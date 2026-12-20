@@ -252,7 +252,7 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
  * many furnaces, with this one, there are to share what's wanted between.
  */
 async function tendOne(furnace: Block, wanted: boolean, open: number): Promise<ActionResult<string>> {
-  const { beingMade, noteOvenLeft, shareOf } = await import("../actions/furnaces");
+  const { beingMade, burning, noteOvenLeft, shareOf } = await import("../actions/furnaces");
   const { closeWindow, windowStep } = await import("../core/containers");
   const done: string[] = [];
   // First a look: what's done comes out; a furnace still busy is left to it
@@ -269,9 +269,8 @@ async function tendOne(furnace: Block, wanted: boolean, open: number): Promise<A
     busy = left !== null;
     // Its fuel ran out with some still in it: that never gets done, and taken
     // for a busy furnace it was never loaded again. Out, and a new batch in
-    if (left && !fueled) {
-      await bot.waitForTicks(5); // (how far its fire has burned comes a moment later)
-      if (!((window.fuel ?? 0) > 0) && (await windowStep("taking out what its fuel didn't do", () => window!.takeInput())).ok) {
+    if (left && !fueled && !(await burning(window, furnace))) {
+      if ((await windowStep("taking out what its fuel didn't do", () => window!.takeInput())).ok) {
         done.push(`took back ${left.count} ${left.name.replace(/_/g, " ")} its fuel didn't do`);
         busy = false;
       }

@@ -169,11 +169,13 @@ async function withOven<T>(block: Block, use: (window: Furnace) => Promise<T>): 
   }
 }
 
-/** True while its fire still burns (how far comes a moment after it's opened). */
-async function burning(window: Furnace): Promise<boolean> {
-  if (window.fuelItem()) return true;
+/** The last piece of fuel leaves its slot as soon as it catches.
+ * A reopened window can miss the initial burn time, so check the live block too. */
+export async function burning(window: Furnace, block: Block): Promise<boolean> {
+  const lit = () => bot.blockAt(block.position)?.getProperties()["lit"] === true;
+  if (window.fuelItem() || lit()) return true;
   await bot.waitForTicks(5);
-  return (window.fuel ?? 0) > 0;
+  return (window.fuel ?? 0) > 0 || lit();
 }
 
 /** How many items one of this fuel smelts. */
@@ -215,7 +217,7 @@ async function emptyOven(o: LeftOven): Promise<number | null> {
         const input = window.inputItem();
         // What smelts into nothing comes out at once; with nothing to burn, the rest too
         if (input && neverSmelts(input.name)) await windowStep(`taking out the ${input.name.replace(/_/g, " ")} that never smelts`, () => window.takeInput());
-        else if (input && (await fuelFor(window, input.count, input.name)) === 0 && !(await burning(window))) {
+        else if (input && (await fuelFor(window, input.count, input.name)) === 0 && !(await burning(window, block))) {
           await windowStep("taking out what its fuel didn't do", () => window.takeInput());
         }
         const left = window.inputItem();
@@ -303,7 +305,7 @@ async function loadOne(block: Block, input: string, want: number): Promise<{ put
     }
     if (inIt && inIt.name !== input) {
       // Out of fuel, it never gets done: that comes out (and what smelts into nothing, at once)
-      if ((!neverSmelts(inIt.name) && (await burning(window))) || !(await windowStep(`taking out the ${inIt.name.replace(/_/g, " ")} left in it`, () => window.takeInput())).ok) return { put: null, took };
+      if ((!neverSmelts(inIt.name) && (await burning(window, block))) || !(await windowStep(`taking out the ${inIt.name.replace(/_/g, " ")} left in it`, () => window.takeInput())).ok) return { put: null, took };
     }
     const already = inIt?.name === input ? inIt.count : 0;
     const asked = Math.min(want, SLOT - already, count(input));
