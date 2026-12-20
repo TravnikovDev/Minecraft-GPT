@@ -15,7 +15,7 @@ import { poolToGoTo } from "./lavaPools";
 import { portalWaits, somewhereToGo } from "./obsidianTrip";
 import { rodsOwned } from "./blazes";
 import { STOP_COLLECTING } from "../../core/limits";
-import { myLibrary, tableInLibrary } from "../../building/library";
+import { eyesReached, myLibrary, tableInLibrary } from "../../building/library";
 import { getMemory, getPlaces } from "../../managers/persistenceManager";
 import { count, /* dimensionNow, */ endgame, goToDimension, noLavaLately, type Endgame } from "./state";
 
@@ -174,6 +174,7 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     // lava by its mine; once its portal stands, from a ruined portal it knows
     // instead (./obsidianTrip))
     waits: () => {
+      if (!eyesReached()) return "the eyes of ender milestone comes first";
       if (!myLibrary()) return "my library for it isn't built yet";
       // (a table set up in the open before only has to be moved)
       if (getPlaces("enchanting").length > 0 || hasObsidianFor()) return null;

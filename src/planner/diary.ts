@@ -6,6 +6,7 @@
 // ones live on as the planner's day summaries (the last 30), so a long life
 // never makes the planning request grow past that.
 
+import { projectHistory } from "../building/library";
 import { bot } from "../core/body";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 
@@ -43,7 +44,7 @@ export function withLine(day: DiaryDay, line: DiaryLine): DiaryDay {
 
 /** A day as text, a line per event, with what it gathered at the end. Pure. */
 export function renderDay(day: DiaryDay): string {
-  const lines = day.lines.map((l) => `${l.time}: ${l.text}${l.times && l.times > 1 ? ` (x${l.times})` : ""}`);
+  const lines = day.lines.map((l) => ({ ...l, text: projectHistory(l.text) })).filter((l) => l.text).map((l) => `${l.time}: ${l.text}${l.times && l.times > 1 ? ` (x${l.times})` : ""}`);
   const gains = Object.entries(day.gains ?? {})
     .sort((a, b) => b[1] - a[1])
     .slice(0, 12)
@@ -161,7 +162,7 @@ export function rawDays(): DiaryDay[] {
 
 /** The last few day summaries, oldest first (`at`: when it was written). */
 export function summaries(): { day: number; text: string; at?: number }[] {
-  return getMemory().daySummaries ?? [];
+  return (getMemory().daySummaries ?? []).map((s) => ({ ...s, text: projectHistory(s.text) }));
 }
 
 /**
@@ -172,6 +173,6 @@ export function summaries(): { day: number; text: string; at?: number }[] {
 export async function summarise(day: number, text: string): Promise<void> {
   const clean = text.trim();
   if (!clean) return;
-  const kept = [...summaries().filter((s) => s.day !== day), { day, text: clean, at: Date.now() }].sort((a, b) => a.day - b.day).slice(-SUMMARIES);
+  const kept = [...(getMemory().daySummaries ?? []).filter((s) => s.day !== day), { day, text: clean, at: Date.now() }].sort((a, b) => a.day - b.day).slice(-SUMMARIES);
   await updateMemory({ daySummaries: kept });
 }

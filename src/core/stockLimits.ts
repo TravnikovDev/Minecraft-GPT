@@ -5,10 +5,10 @@
 // stacks (petals, bones, string...) pile up faster than they're used and
 // would fill every chest; what's over the limit is thrown away. What's in
 // KEEP.noLimit (cobblestone, coal, minerals...), what's never thrown, what
-// doesn't stack and what's enchanted or named has no limit.
+// doesn't stack apart from travel boats and what's enchanted or named has no limit.
 
 import { bot } from "./body";
-import { isCommonTool } from "./commonTools";
+import { isCommonTool, travelBoat } from "./commonTools";
 import { KEEP } from "./limits";
 
 type Limit = {
@@ -29,6 +29,7 @@ const FLOWERS = new Set<string>([...KEEP.flowers.small, ...KEEP.flowers.tall]);
 export const isStone = (name: string): boolean => name in KEEP.stones;
 
 function limitFor(name: string): Limit | null {
+  if (travelBoat(name)) return { chests: KEEP.boats, carried: 0 };
   const most = KEEP.stones[name] ?? KEEP.others[name] ?? (isSapling(name) ? KEEP.saplings : FLOWERS.has(name) ? KEEP.flowers.each : undefined);
   if (most !== undefined) return { chests: most, carried: 0 };
   // (3 pickaxes go down its mine with it)
@@ -51,7 +52,7 @@ function limitFor(name: string): Limit | null {
  */
 export const gathering = new Set<string>();
 
-export const limitKey = (name: string): string => (isSapling(name) ? "saplings" : name);
+export const limitKey = (name: string): string => (travelBoat(name) ? "boats" : isSapling(name) ? "saplings" : name);
 
 /** True for what's never thrown away, not even to make room. */
 export const neverThrown = (name: string): boolean => (KEEP.never as readonly string[]).includes(name) || (KEEP.storedGear as readonly string[]).includes(name);

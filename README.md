@@ -18,7 +18,7 @@ With no orders, the bot follows a ladder of milestones. It starts with wooden to
 
 ### A settlement
 
-Its first building goes up after 10 game days. A new one follows every 20 days: a home, a smithy, a storehouse, a library, a watchtower or a castle for its valuables. A stronger model designs each building for its site from what the bot has in stock. Code works out the materials, builds the walls layer by layer, then furnishes the rooms. Dirt paths join the doors. Bridges cross water where the walk round is long. A square with a campfire sits in the middle.
+The bot can start its first house after 7 game days. It waits at least 20 game days between regular buildings and starts the next one when storage in its shelter and homes is more than half full. The library waits for the Eyes of Ender milestone and enough paper and leather. Other buildings can go up while it waits. A stronger model designs each building for its site from what the bot has in stock. Code works out the materials, builds the walls layer by layer, then furnishes the rooms. Dirt paths join the doors. Bridges cross water where the walk round is long. A square with a campfire sits in the middle.
 
 ### A planned mine
 

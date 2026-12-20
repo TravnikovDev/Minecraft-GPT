@@ -3,6 +3,7 @@
 // the validator (every plan is untrusted input), and the plan store in world
 // memory that the curriculum runs in bucket B5, one step at a time.
 
+import { prematureTable, projectHistory } from "../building/library";
 import { isGivenUp } from "../core/arbiter";
 import { z } from "zod";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
@@ -106,7 +107,9 @@ export function validateSteps(
   const accepted: PlanStep[] = [];
   const rejected: { step: string; why: string }[] = [];
   const seen = new Set<string>();
+  const forTable = raw.some((s) => s.item === "enchanting_table" || s.milestone === "enchanting_table");
   for (const step of raw) {
+    if (prematureTable(step, forTable || /enchanting.table/i.test(step.why))) continue;
     const goal = goalNamed(step.goal);
     const label = `${step.goal}${step.milestone ? ` ${step.milestone}` : ""}${step.item ? ` ${step.item}` : ""}${step.animal ? ` ${step.animal}` : ""}`;
     if (!goal) {
@@ -131,7 +134,7 @@ export function validateSteps(
       continue;
     }
     seen.add(key);
-    accepted.push({ goal: step.goal, args, why: step.why, status: "pending" });
+    accepted.push({ goal: step.goal, args, why: projectHistory(step.why), status: "pending" });
   }
   // Too short: the next open milestones fill it up (code's own plan), but
   // never one that failed too often today or that the curriculum has set
@@ -170,8 +173,14 @@ export function nextStep(plan: StoredPlan | null = currentPlan(), held: (step: P
 /** After a restart nothing is running: a step left "running" is to do again. */
 export async function resetRunningSteps(): Promise<void> {
   const plan = currentPlan();
-  if (!plan || !plan.steps.some((s) => s.status === "running")) return;
-  await savePlan({ ...plan, steps: plan.steps.map((s) => (s.status === "running" ? { ...s, status: "pending" } : s)) });
+  if (!plan) return;
+  const forTable = plan.steps.some((s) => prematureTable(s.args));
+  const steps = plan.steps.filter((s) => !((s.status === "pending" || s.status === "running") &&
+    prematureTable(s.args, forTable || /enchanting.table/i.test(s.why))));
+  const changed = steps.length !== plan.steps.length;
+  const narrative = changed ? "" : projectHistory(plan.narrative);
+  if (!changed && narrative === plan.narrative && !steps.some((s) => s.status === "running")) return;
+  await savePlan({ ...plan, narrative, steps: steps.map((s) => (s.status === "running" ? { ...s, status: "pending" } : s)) });
 }
 
 /** Marks a step of plan `planId` (nothing when that plan was replaced meanwhile). */

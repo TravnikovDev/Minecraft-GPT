@@ -15,6 +15,10 @@ export const KEEP = {
   // (40 stacks: a big building takes that much, more fills chest after chest; a stack or two stays on it to build with)
   rock: { cobblestone: 2560, cobbled_deepslate: 2560 } as Record<string, number>,
   others: { wheat_seeds: 128, dirt: 512, smooth_basalt: 256, snow_block: 64, snowball: 16 } as Record<string, number>,
+  /** Adults to keep in each animal pen. */
+  penAdults: 8,
+  /** Travel boats and rafts across the bag and all its chests. */
+  boats: 4,
   /** Saplings, all kinds together. */
   saplings: 64,
   /** Flowers, of each kind. */

@@ -1,13 +1,9 @@
 // Path: src/building/library.ts
-// Its enchanting table goes in a library, never out in the open: a building
-// of its own (the "library" kind) the architect designs round it, built at
-// once when the table is due (its portal stands), or when a table from
-// before stands out in the open. The table stands in the
-// middle of its floor, with the bookshelves round it (skills/enchanting).
+// Its library is a separate project after the Eyes of Ender milestone.
+// The enchanting table and its shelves go inside (skills/enchanting).
 
 import { bot } from "../core/body";
-import { endgame } from "../skills/endgame/state";
-import { getMemory, getPlaces, type Place } from "../managers/persistenceManager";
+import { getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
 
 // The paper its library's books take before it's begun: a book for its
 // enchanting table and three for each of its 15 bookshelves, three paper a
@@ -31,8 +27,23 @@ export const leatherForLibrary = (): number => owned("leather") + Math.floor(own
 /** Its paper for the library, what's made of it counted (sugar cane, paper, books, bookshelves). */
 export const paperForLibrary = (): number => owned("sugar_cane") + owned("paper") + 3 * owned("book") + 9 * owned("bookshelf");
 
-/** True once its library is due: its portal stands (or a table from before stands in the open), and none stands yet. */
-export const libraryDue = (): boolean => myLibrary() === null && (Boolean(endgame().overworldPortal) || getPlaces("enchanting").some((t) => t.dimension === "overworld"));
+/** The first completion stays recorded even after eyes are thrown or placed. */
+export const eyesReached = (): boolean => getMemory().milestones?.["ender_eyes"] !== undefined;
+
+/** Leave obsolete project notes out of planning without rewriting the saved diary. */
+export function projectHistory(text: string): string {
+  if (eyesReached() || !/\blibrar(?:y|ies)\b/i.test(text)) return text;
+  return text.split(/(?<=[.!?]) +|(?<=\n)/).filter((part) => !/\blibrar(?:y|ies)\b/i.test(part)).join(" ").trim();
+}
+
+/** The table can be requested by item name as well as by milestone. */
+export function prematureTable(args: Record<string, unknown>, forTable = false): boolean {
+  if (eyesReached()) return false;
+  return args["milestone"] === "enchanting_table" || args["item"] === "enchanting_table" ||
+    (args["item"] === "obsidian" && Boolean(getMemory().endgame?.overworldPortal) && forTable);
+}
+
+export const libraryDue = (): boolean => eyesReached() && myLibrary() === null && (Boolean(getMemory().endgame?.overworldPortal) || getPlaces("enchanting").some((t) => t.dimension === "overworld"));
 
 /** The sugar cane it still wants for its library's books before it's begun (0 when it has it, or no library is due). */
 export const paperLeft = (): number => (libraryDue() ? Math.max(0, PAPER_FOR_LIBRARY - paperForLibrary()) : 0);
@@ -56,3 +67,17 @@ export const tableInLibrary = (): boolean => getPlaces("enchanting").some((t) =>
 
 /** True when a library is to be built next: none stands, and its table is due or stands in the open. */
 export const libraryWanted = (): boolean => libraryDue() && paperLeft() === 0 && leatherLeft() === 0;
+
+/** Leave the building slot free while the library waits. Never replace another job. */
+export async function syncLibrary(): Promise<void> {
+  const { building, housePlace, houseDesign, deferredLibrary } = getMemory();
+  const active = building ?? houseDesign ?? housePlace;
+  if (active?.kind === "library" && !deferredLibrary && !myLibrary() && !libraryWanted()) {
+    await updateMemory({
+      deferredLibrary: { building, housePlace, houseDesign },
+      building: undefined, housePlace: undefined, houseDesign: undefined,
+    });
+  } else if (!active && deferredLibrary && libraryWanted()) {
+    await updateMemory({ ...deferredLibrary, deferredLibrary: undefined });
+  }
+}

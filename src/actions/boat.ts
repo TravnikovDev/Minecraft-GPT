@@ -14,6 +14,8 @@ import type { Entity } from "prismarine-entity";
 import type { Item } from "prismarine-item";
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
+import { travelBoat } from "../core/commonTools";
+import { KEEP } from "../core/limits";
 import { bot } from "../core/body";
 import { mayGo, monuments, wayOut, wayRound } from "../core/monuments";
 import { isCommandCancelled, trackCleanup } from "../core/commandContext";
@@ -56,7 +58,7 @@ export function hasBoat(): boolean {
 
 /** A boat (or raft) in the inventory, if any. */
 export function boatItem(): Item | null {
-  return bot.inventory.items().find((i) => /_(boat|raft)$/.test(i.name)) ?? null;
+  return bot.inventory.items().find((i) => travelBoat(i.name)) ?? null;
 }
 
 /**
@@ -78,7 +80,7 @@ const gettingBoat = new AsyncLocalStorage<true>();
 async function getBoat(chop: boolean): Promise<boolean> {
   const { keepNear, reachNow } = await import("./goToKnown");
   const { TABLE_RANGE } = await import("./crafting");
-  const { takeItems, inventoryFull } = await import("./storage");
+  const { takeItems, inventoryFull, storedOwnWhere } = await import("./storage");
   // Look as far as a nearby table, without widening a shorter errand.
   if (!inventoryFull()) {
     await keepNear(Math.min(reachNow(), TABLE_RANGE), () => takeItems([{ name: "boat", count: 1 }], true));
@@ -88,6 +90,7 @@ async function getBoat(chop: boolean): Promise<boolean> {
       return true;
     }
   }
+  if (storedOwnWhere(travelBoat) >= KEEP.boats) return false;
   const { craftNow, resolveCraftable } = await import("./craftPlanner");
   const pick = (): string => resolveCraftable("boat", 1) ?? "oak_boat";
   let result = await craftNow(pick(), 1);

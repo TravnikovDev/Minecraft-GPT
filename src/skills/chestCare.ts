@@ -20,7 +20,7 @@ import { forbiddenAt } from "../core/forbidden";
 import { isCommandCancelled } from "../core/commandContext";
 import { chatter, report } from "../core/narrator";
 import { workingTime } from "../core/daylight";
-import { isCommonTool, plainOnes } from "../core/commonTools";
+import { isCommonTool, plainOnes, travelBoat } from "../core/commonTools";
 import { KEEP } from "../core/limits";
 import { limitKey, oddAndEnd, stockLimit, trimmed } from "../core/stockLimits";
 import { loadChests, type KnownChest } from "../core/session";
@@ -193,8 +193,15 @@ export function stacksOver(name: string, all: number, like: number): number {
   return limit === null || like - limit < stackOf(name) ? 0 : Math.min(all, like - limit);
 }
 
+// Only the working boat gets first claim over stored boats. The rest
+// of a full bag may be on its way out to the discard spot.
+function boatsOver(here: number, total: number): number {
+  const carried = bot.inventory.items().filter((i) => travelBoat(i.name)).length;
+  return Math.min(here, Math.max(0, total + Math.min(carried, KEEP.carried.boats) - KEEP.boats));
+}
+
 const anyStackOver = (chests: Stored[]): boolean =>
-  planCare(chests, stackOf, 1, { tooMany: (name, all, like) => (isCommonTool(name) ? 0 : stacksOver(name, all, like)) }).toss.length > 0;
+  planCare(chests, stackOf, 1, { tooMany: (name, all, like) => (travelBoat(name) ? boatsOver(all, like) : isCommonTool(name) ? 0 : stacksOver(name, all, like)) }).toss.length > 0;
 
 /** True when these chests hold so many cheap tools too many that they're worth a walk out. */
 function anyToolsOver(chests: Stored[]): boolean {
@@ -212,7 +219,7 @@ async function takeOut(open: OpenContainer, name: string, count: number): Promis
   let took = 0;
   const next = (): Item | undefined => {
     const inIt = open.containerItems().filter((i) => i.name === name);
-    if (!isCommonTool(name)) return inIt[0];
+    if (!isCommonTool(name) && !travelBoat(name)) return inIt[0];
     // The most worn plain one. (one with no data of its own can't be told
     // from an enchanted one when it's taken out: left, with one of those there)
     const plain = plainOnes(inIt, name);
@@ -448,7 +455,11 @@ export async function careForChests(now = false): Promise<void> {
     const budget = Math.min(left, bot.inventory.emptySlotCount() - 1);
     if (budget <= 0) return console.log("Chests: no room in my bag to clean them out; later.");
     const { PAVING } = await import("./mine");
-    const tooMany: TooMany = (name, all, like) => (isCommonTool(name) ? toolsOver(name, all) : full ? tooManyOf(name, all, like, stackOf(name), PAVING) : stacksOver(name, all, like));
+    const tooMany: TooMany = (name, all, like) => {
+      if (travelBoat(name)) return boatsOver(all, like);
+      if (isCommonTool(name)) return toolsOver(name, all);
+      return full ? tooManyOf(name, all, like, stackOf(name), PAVING) : stacksOver(name, all, like);
+    };
     const plan = planCare(chests, stackOf, budget, { mayThrow: workingTime(), paving: PAVING, tooMany });
     const moves = full ? plan.moves : [];
     if (plan.toss.length === 0 && moves.length === 0) return;
@@ -502,7 +513,10 @@ async function careRound(chests: Stored[], toss: Pile[], moves: Move[], throwIt:
 
   // With what it carries over its limits
   const going = new Map<string, number>();
-  for (const { name, count } of [...out, ...surplusCarried(out.map((p) => p.name))]) going.set(name, (going.get(name) ?? 0) + count);
+  // Boats taken out for disposal must not displace the working boat of another wood.
+  const takingBoats = out.some((p) => travelBoat(p.name));
+  const extras = surplusCarried(out.map((p) => p.name)).filter((p) => !takingBoats || !travelBoat(p.name));
+  for (const { name, count } of [...out, ...extras]) going.set(name, (going.get(name) ?? 0) + count);
   const thrown = await throwIt([...going].map(([name, count]) => ({ name, count })));
   if (thrown.length > 0) {
     report(`Cleaned out my chests: threw away ${listed(thrown)}.`);
@@ -519,6 +533,11 @@ const MINE_ROUNDS = 12;
 function mineTooManyNow(name: string, here: number, gone: number, paving: boolean): number {
   const key = limitKey(name);
   const atHome = seen(homeChests()).reduce((sum, c) => sum + Object.entries(c.items).reduce((m, [n, k]) => m + (limitKey(n) === key ? k : 0), 0), 0);
+  if (travelBoat(name)) {
+    const total = storedLike(name) - gone;
+    // Leave the last spares at home where a crossing can start.
+    return Math.min(boatsOver(here, total), Math.max(0, total - atHome));
+  }
   return mineTooMany(name, here, (key === name ? storedPlain(name) : storedLike(name)) - gone, atHome, stackOf(name), paving);
 }
 
@@ -570,7 +589,7 @@ export async function careForHouseChests(): Promise<void> {
   const which = (): KnownChest[] => loadChests().filter((c) => c.dimension === currentDimension() && ownChest(c) && inMyHouse(c));
   // Like its shelter's: only once they're filling up, or hold too many cheap tools
   const chests = seen(which());
-  if (chests.length === 0 || !(fillingUp(chests, stackOf) || anyToolsOver(chests)) || !(await needCare(which()))) return;
+  if (chests.length === 0 || !(fillingUp(chests, stackOf) || anyToolsOver(chests) || anyStackOver(chests)) || !(await needCare(which()))) return;
   houseCaredOn = day;
   await careForMineChests(which, throwOutside);
 }

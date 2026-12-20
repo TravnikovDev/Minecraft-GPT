@@ -81,7 +81,7 @@ export const ForbiddenAreaSchema = z.object({
 });
 
 // Session memory that survives bot restarts
-export const MemorySchema = z.object({
+const WorldMemory = z.object({
   // The game day it last slept in a bed (phantoms come after three without)
   restedDay: z.number().optional(),
   // The game day of its last side quest (curriculum: one every few days)
@@ -417,6 +417,11 @@ export const MemorySchema = z.object({
       ),
     })
     .optional(),
+});
+
+export const MemorySchema = WorldMemory.extend({
+  // Keep the site, drawing and any work already done while other buildings get a turn.
+  deferredLibrary: WorldMemory.pick({ building: true, housePlace: true, houseDesign: true }).optional(),
 }).passthrough(); // fields a newer version adds (a diary) survive an older one
 
 // db.json, schema v2. Unknown fields are kept (passthrough), so an older or

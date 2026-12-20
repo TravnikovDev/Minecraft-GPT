@@ -19,6 +19,8 @@ import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
 import { collectBlock } from "./collectBlock";
 import { craftNow, planCraft } from "./craftPlanner";
+import { KEEP } from "../core/limits";
+import { travelBoat } from "../core/commonTools";
 import { getItemCount } from "./inventory";
 import { getPlaces, saveCraftingTableLocation } from "../managers/persistenceManager";
 import { currentDimension } from "./perception";
@@ -139,7 +141,7 @@ export async function craftRecipe(
   // A craft needs a free slot for what it makes: with a full inventory the
   // result has nowhere to go and the craft hangs 20 s ("updateSlot:0 did not
   // fire", fresh-world test, right after "my inventory was full")
-  const { inventoryFull } = await import("./storage");
+  const { inventoryFull, storedOwnWhere } = await import("./storage");
   const { isMakingRoom } = await import("./overflow");
   if (inventoryFull() && !isMakingRoom()) {
     const { makeRoom } = await import("./overflow");
@@ -171,6 +173,10 @@ export async function craftRecipe(
       // items to make: one stick recipe yields 4 sticks, so 12 sticks = 3 crafts
       const perCraft = recipe.result?.count ?? 1;
       const times = Math.max(1, Math.ceil(num / perCraft));
+      if (travelBoat(itemName)) {
+        const carried = bot.inventory.items().filter((i) => travelBoat(i.name)).length;
+        if (storedOwnWhere(travelBoat) + carried + times * perCraft > KEEP.boats) return false;
+      }
       // Checked: a time limit on the crafting window, and the items must appear
       const made = await craftWith(recipe, times, craftingTable);
       if (!made.ok) {

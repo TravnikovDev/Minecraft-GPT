@@ -568,3 +568,7 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Let a chicken carrying a baby zombie approach along a tunnel. Check that the bot fights the rider as it comes into reach and stops tracking it on the chicken when it gets off.
 - [ ] After a failed walk home, return to open ground. Check that the bot tries the house again before the usual wait for an unreachable destination runs out.
 - [ ] Cover a scaffold with three layers of ground. Check that surface cleanup skips the buried block, still takes down a dirt pillar nearby and can try the block again after the ground is cleared and checked again.
+- [ ] Resume a world with an unfinished library before Eyes of Ender. Check that the planning history omits it and the bot skips the enchanting table and its obsidian. After the milestone, leave it short of leather and let another building start. Check that the library resumes on its plot once supplies are ready and the other building is finished.
+- [ ] With empty mine storage and half the residential slots occupied, wait 20 game days after a regular building. Fill one more residential slot and check that another building can start.
+- [ ] Check that boats and rafts of different woods count toward four together across storage and inventory. Watch the bot clear the surplus in batches, keep a working boat and leave named boats and chest boats alone.
+- [ ] With eight adult cows and wheat, watch a feeding turn. Let the calves grow and check that the bot harvests only the adults above eight and breeds again.

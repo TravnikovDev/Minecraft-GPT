@@ -15,7 +15,7 @@ import { knownBlock } from "../core/primitives";
 import { isOwnScaffold } from "../core/scaffold";
 import { inACave } from "../core/underRock";
 import { walkCost } from "../core/walkCost";
-import { getPlaces } from "../managers/persistenceManager";
+import { getMemory, getPlaces } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { myFarms } from "../skills/farm";
 import { MAX_FILL } from "./construct";
@@ -107,6 +107,12 @@ const houses = (): Laid[] => [
 export function liveGround(home: P3, alsoGround?: RegExp): GroundAt {
   const fields = myFarms();
   const built = houses();
+  // An unfinished library keeps its plot even when another house can go up first.
+  const waiting = getMemory().deferredLibrary;
+  const job = waiting?.building;
+  const plot = waiting?.housePlace;
+  if (job) built.push({ ...job.site, width: Number(job.design["width"]), depth: Number(job.design["depth"]) });
+  else if (plot) built.push({ ...plot.site, width: plot.side, depth: plot.side });
   const seen = new Map<string, number | null>();
   const kept = (x: number, y: number, z: number): boolean => {
     const p = { x, y, z };

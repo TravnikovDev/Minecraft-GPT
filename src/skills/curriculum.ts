@@ -37,6 +37,7 @@ import { HEALING, healingDue, healTask } from "./heal";
 import { keepNear } from "../actions/goToKnown";
 import { buildShelter, enterShelter, leaveShelter, shelterIntact } from "../actions/building";
 import { clearDemotions } from "./acquire";
+import { syncLibrary } from "../building/library";
 import { BUILD_PREFIX, buildingFirst, buildingTask, houseBegun, houseNeedsNoTurn, resetBuilding } from "../building/project";
 import { basicsFine, CHORE_PREFIX, choreTurn, lookAtChores, resetChoreLooks } from "./choreTurns";
 import { milkTask } from "./badOmen";
@@ -692,6 +693,8 @@ export async function considerNextStep(): Promise<void> {
     }
   }
   if (busyWith(Bucket.Self)) return;
+  await syncLibrary();
+  if (!isOnline() || busyWith(Bucket.Self)) return;
   // Its fighting gear lost (a death) is made again before its house's next
   // shift: without it its nights go on without a shield or its armour
   const lost = !isNight() && buildingFirst() ? gearToRemake() : null;

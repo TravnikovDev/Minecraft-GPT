@@ -221,18 +221,6 @@ export const KINDS: Kind[] = [
     inside: "Rows of double chests and barrels along every wall and down the middle, hay bales and wood stacked by its doors, a crafting table, and ladders up to its loft.",
   },
   {
-    id: "library", name: "library", group: "work", side: [11, 15], floors: [2, 3], height: [10, 16], near: "home",
-    rooms: [
-      "the enchanting room: an enchanting table in the middle of a 5 by 5 floor with 15 bookshelves round it, two high, one block of air between them and the table (so it gives the best enchantments), the way in through a gap in that ring",
-      "a two-storey reading hall: walls of bookshelves on both floors, a gallery round it upstairs, ladders, lecterns and tables",
-      "a scriptorium with a lectern and a cartography table",
-      "a study upstairs",
-    ],
-    job: "Where it enchants its gear (an enchanting table with all 15 bookshelves) and keeps its books.",
-    look: "A library: tall narrow windows, its enchanting room showing from outside as a part of its own, and inside a gallery of bookshelves round its two-storey hall. The most detailed building after the castle.",
-    inside: "In the enchanting room, the enchanting table among its 15 bookshelves as the room says; elsewhere walls of bookshelves, lecterns, tables with seats, a cartography table, rugs and hanging lanterns.",
-  },
-  {
     id: "watchtower", name: "watchtower", group: "work", side: [5, 7], floors: [3, 5], height: [12, 18], near: "home", suits: /hill|mountain|peak|slope|plateau|windswept/,
     rooms: ["guard room", "a room to rest in", "storeroom", "a lookout on top"],
     job: "A tall tower to look out over its settlement, lit all round.",

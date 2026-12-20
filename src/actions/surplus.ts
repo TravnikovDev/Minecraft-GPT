@@ -6,7 +6,7 @@ import type { Item } from "prismarine-item";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
-import { isCommonTool, plainOnes, specialTools } from "../core/commonTools";
+import { isCommonTool, plainOnes, specialTools, travelBoat } from "../core/commonTools";
 import { lootWorth } from "../core/lootWorth";
 import { knownBlock, turnTo } from "../core/primitives";
 import { KEEP } from "../core/limits";
@@ -15,7 +15,7 @@ import { describeFailure } from "../core/result";
 import { isCommandCancelled } from "../core/commandContext";
 import { discard } from "./inventory";
 import { tossing } from "./pickup";
-import { isKept, itemValue, storedLike, storedPlain, tally, type Wanted } from "./storage";
+import { isKept, itemValue, storedLike, storedOwnWhere, storedPlain, tally, type Wanted } from "./storage";
 
 /** What it carries over its limits now, `keep` (what its job needs) aside. */
 export function surplusCarried(also: string[] = []): Array<{ name: string; count: number }> {
@@ -25,10 +25,19 @@ export function surplusCarried(also: string[] = []): Array<{ name: string; count
   const kept = new Map<string, number>();
   const out: Array<{ name: string; count: number }> = [];
   const all = [...tally(bot.inventory.items())];
+  let boatsToKeep: number | undefined;
   for (const [name, n] of [...all.filter(([k]) => keep.includes(k)), ...all.filter(([k]) => !keep.includes(k))]) {
     const key = limitKey(name);
     const before = kept.get(key) ?? 0;
     const has = n - (special[name] ?? 0);
+    // Keep a single working boat even while old surplus waits in storage.
+    if (travelBoat(name)) {
+      boatsToKeep ??= Math.max(KEEP.carried.boats, KEEP.boats - storedOwnWhere(travelBoat));
+      const saved = keep.includes(name) ? has : Math.min(has, boatsToKeep);
+      boatsToKeep = Math.max(0, boatsToKeep - saved);
+      if (has > saved) out.push({ name, count: has - saved });
+      continue;
+    }
     const count = keep.includes(name) ? 0 : carriedSurplus(name, has, (key === name ? storedPlain(name) : storedLike(name)) + before);
     kept.set(key, before + has - count);
     if (count > 0) out.push({ name, count });
@@ -70,7 +79,7 @@ export async function throwAway(what: Wanted[], { toward, from }: { toward?: Vec
     const before = carried(name);
     const n = Math.min(count ?? before, before);
     // Of its cheap tools the most worn go, and never one that's enchanted or named
-    if (isCommonTool(name)) {
+    if (isCommonTool(name) || travelBoat(name)) {
       for (let i = 0; i < n; i++) {
         const tool = plainOnes(bot.inventory.items(), name)[0];
         if (!tool) break;

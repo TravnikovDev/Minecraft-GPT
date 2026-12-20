@@ -22,6 +22,7 @@ import { mobCanReachMe } from "../actions/airReach";
 import { report } from "../core/narrator";
 import { OPENAI_API_KEY, OWNER_USERNAME } from "../config/env";
 import { recentConversation } from "../core/session";
+import { eyesReached, projectHistory } from "../building/library";
 import { MILESTONES, tier1Reached } from "../skills/milestones";
 import { foodPoints, hasBed, shelter, toolTier } from "../skills/capabilities";
 import { overBudget, planningPaced, recordCall } from "./cost";
@@ -130,7 +131,7 @@ export async function planningContext(trigger: Trigger, ownerRequest: string | n
   const tiers = (["pickaxe", "axe", "sword"] as const).map((k) => `${k} ${["none", "wood", "gold", "stone", "iron", "diamond"][toolTier(k) + 1] ?? "?"}`).join(", ");
   const done = MILESTONES.filter((m) => m.done()).map((m) => m.id);
   // A milestone waiting for supplies can be unfinished with no step open today.
-  const left = MILESTONES.map((m) => m.id).filter((id) => !done.includes(id));
+  const left = MILESTONES.map((m) => m.id).filter((id) => !done.includes(id) && (id !== "enchanting_table" || eyesReached()));
   const day = gameDay();
   const todayEntry = rawDays().find((d) => d.day === day);
   // The days it still has line by line go in full (a summary alone lost the
@@ -140,7 +141,7 @@ export async function planningContext(trigger: Trigger, ownerRequest: string | n
     .map((d) => `Day ${d.day} in full:\n${renderDay(d)}`);
   const memory = summaries().filter((s) => s.day !== day).map((s) => `Day ${s.day}: ${s.text}`);
   const todaySummary = summaries().find((s) => s.day === day);
-  const learned = lessonsText();
+  const learned = projectHistory(lessonsText());
   const failed = failuresToday();
   const plan = currentPlan();
   const lastPlan = plan
@@ -156,8 +157,8 @@ export async function planningContext(trigger: Trigger, ownerRequest: string | n
   const timeOfDay = bot.time?.timeOfDay ?? 0;
   return [
     `Why you're planning now: ${trigger}${trigger === "blocked" ? " (something just failed: decide what to do about it)" : ""}.`,
-    failure ? `What just went wrong: ${failureLine(failure)}.` : "",
-    failed.length > (failure ? 1 : 0) ? `Everything that failed today:\n${failed.map((f) => `- ${failureLine(f)}`).join("\n")}` : "",
+    failure ? `What just went wrong: ${projectHistory(failureLine(failure))}.` : "",
+    failed.length > (failure ? 1 : 0) ? `Everything that failed today:\n${failed.map((f) => `- ${projectHistory(failureLine(f))}`).join("\n")}` : "",
     needsOffToday().length > 0 ? `Off until tomorrow, under any goal: getting ${needsOffToday().map((n) => n.replace(/_/g, " ")).join(", ")}.` : "",
     ownerRequest ? `The owner asks: "${ownerRequest}". Plan around it.` : "",
     `Owner (${OWNER_USERNAME}): ${ownerOnline ? "online" : "offline"}${lastOwner ? `; last said: "${lastOwner.text}"` : ""}.`,
@@ -170,7 +171,8 @@ export async function planningContext(trigger: Trigger, ownerRequest: string | n
     `Where everything you know of is, at any distance (what was in a chest when you last looked). ${(await import("../skills/whereThings")).whereThings()}`,
     `Milestones done: ${done.join(", ") || "none"}.`,
     `Milestones still to do: ${left.join(", ") || "none"}. Only the ones open in the goal menu can be planned now.`,
-    `Your last plan and how it went:\n${lastPlan}`,
+    eyesReached() ? "" : "Finish the eyes of ender milestone before planning enchanting or supplies for it. Once the Nether portal stands, leave the obsidian trip until then.",
+    `Your last plan and how it went:\n${projectHistory(lastPlan)}`,
     learned ? `What you've learned (your own lessons):\n${learned}` : "",
     memory.length ? `Your memory (earlier days):\n${memory.join("\n")}` : "",
     earlierRaw.length ? earlierRaw.join("\n\n") : "",
@@ -328,7 +330,7 @@ async function makePlan(trigger: Trigger, ownerRequest: string | null, mine: num
       return false;
     }
     const today = gameDay();
-    await summarise(today, plan.daySummary);
+    await summarise(today, projectHistory(plan.daySummary));
     if (stale()) return false;
     const { accepted, rejected } = validateSteps(plan.steps);
     for (const r of rejected) {
@@ -345,7 +347,7 @@ async function makePlan(trigger: Trigger, ownerRequest: string | null, mine: num
     const id = Date.now();
     // Planned at dusk or at night: it's tomorrow's plan
     const forDay = trigger === "dusk" || (bot.time?.timeOfDay ?? 0) >= 12000 ? today + 1 : today;
-    const stored: StoredPlan = { id, madeAt: id, day: forDay, narrative: honest(plan.narrative), steps: accepted };
+    const stored: StoredPlan = { id, madeAt: id, day: forDay, narrative: honest(projectHistory(plan.narrative)), steps: accepted };
     await savePlan(stored);
     if (stale()) return false;
     // The old plan's steps still waiting are dropped. The one running stops
@@ -369,7 +371,7 @@ async function makePlan(trigger: Trigger, ownerRequest: string | null, mine: num
     }
     // Its extra note is said only when it adds something: the model tends to
     // write the plan's own line again in other words
-    const message = honest(plan.ownerMessage ?? "");
+    const message = honest(projectHistory(plan.ownerMessage ?? ""));
     if (message && !repeatsNarrative(message, plan.narrative)) report(message);
     return true;
   } catch (error) {

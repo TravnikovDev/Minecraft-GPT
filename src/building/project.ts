@@ -28,7 +28,7 @@ import { forbiddenAt, guessedKeepOutIn } from "../core/forbidden";
 import { addPlace, currentWorldId, getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { pickupNearbyItems } from "../actions/pickup";
-import { lookIntoAt, noteChest, ownChest, sameChest, slotsOf, slotsUsed, storedNear } from "../actions/storage";
+import { homeChests, lookIntoAt, noteChest, sameChest, slotsOf, slotsUsed, storedNear } from "../actions/storage";
 import { gameDay, note, renderDay, rawDays, summaries } from "../planner/diary";
 import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
@@ -36,7 +36,7 @@ import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, askWhichKind, mayDesign, stationsText, type Brief, type FurnishingBrief } from "./architect";
 import { isPrecious } from "./tones";
 import { mineEntranceWantedNow } from "./mineEntrance";
-import { leatherLeft, libraryWanted, paperLeft } from "./library";
+import { libraryWanted } from "./library";
 import { hasBeds, inOne, kindById, kindOfOld, KINDS_OFFERED, nextKind, nextKinds, plotFor, whyNow, withoutBeds, type Kind, type Needs } from "./kinds";
 import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, stripLeft, takeOut, toLevel, toMend, unhemmed, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, takenApart, turnDesign, turnsToward, type Design, type Furnishing, type House } from "./design";
@@ -69,13 +69,21 @@ const SHIFT_MS = 12 * 60_000;
 const FIRST_WAIT_DAYS = 7;
 const WAIT_DAYS = 20;
 
-/**
- * How full its own chests and barrels are, all of them together: in its
- * shelter, on its mine's floors and in all its houses (the room in its houses
- * counts as much as the rest). 0 without any.
- */
+/** Storage pressure at home. Mine rooms still supply building materials. */
 export function chestsFull(): number {
-  const own = loadChests().filter((c) => ownChest(c) && c.contents !== null);
+  const shelter = new Set(homeChests());
+  const homes = getPlaces("house").filter((h) => {
+    const kind = h.details?.["kind"] ?? kindOfOld(String(h.details?.["description"] ?? ""));
+    return h.dimension === currentDimension() && (h.details?.["home"] || hasBeds(String(kind)));
+  });
+  const own = loadChests().filter((c) => {
+    if (c.contents === null) return false;
+    if (shelter.has(c)) return true;
+    return c.own && homes.some((h) =>
+      c.dimension === h.dimension && c.x >= h.x && c.x < h.x + Number(h.details?.["width"]) &&
+      c.z >= h.z && c.z < h.z + Number(h.details?.["depth"]) && c.y >= h.y - 1 && c.y < h.y + Number(h.details?.["height"])
+    );
+  });
   const slots = own.reduce((n, c) => n + slotsOf(c), 0);
   return slots === 0 ? 0 : own.reduce((n, c) => n + slotsUsed(c.contents!), 0) / slots;
 }
@@ -137,7 +145,7 @@ export function insteadOf(piece: Piece, wood: string, others: string[] = [], lan
 // What of a building may come from outside its stock (the rest is changed for what's in stock): every
 // such block is a trip, so it's for the local touch only. What its stock makes isn't from outside
 const FROM_OUTSIDE = 0.05;
-// A house after its first is begun only with its chests this full, all together
+// A later building needs more than this share of the residential slots in use
 const CHESTS_FOR_NEXT = 0.5;
 
 /**
@@ -245,6 +253,9 @@ export function protectHouses(): void {
   keepTheirs();
   const j = job();
   if (j) keepHouse(j.site, houseNow(j).house, "house");
+  const waiting = getMemory().deferredLibrary?.building;
+  if (waiting) keepHouse(waiting.site, houseNow(waiting).house, "deferred library");
+  else protectCells([], "deferred library");
   for (const p of getPlaces("house")) {
     const whole = p.dimension === currentDimension() ? wholeAt(p) : null;
     if (whole) keepHouse(p, whole.house, `house ${p.x},${p.z}`);
@@ -527,7 +538,7 @@ async function pickPlace(): Promise<void> {
     report(`My mine is dug out: next I'm building a mine entrance house at ${site.x}, ${site.y}, ${site.z}, and my new mine goes down from inside it.`);
     return;
   }
-  // Its library, when its enchanting table is due: that kind, at once
+  // The library has its own turn after the eyes and the materials for its books.
   const library = libraryWanted() ? kindById("library")! : null;
   // What it builds next, its size by its kind, and near what it serves
   const home0 = await homeCentre();
@@ -693,7 +704,7 @@ async function askForOne(place: HousePlace): Promise<void> {
   const before = getPlaces("house").map((p) => `${p.name ?? "a house"}: ${String(p.details?.["description"] ?? "")}`);
   const { wood } = about;
   const kind = kindById(place.kind) ?? nextKind(kindsBuilt(), about.brief.biomes, needsNow());
-  const options = (place.options ?? []).map(kindById).filter((k): k is Kind => k !== undefined).map((k) => ({ kind: k, why: whyNow(k, kindsBuilt(), about.brief.biomes, needsNow()) }));
+  const options = (place.options ?? []).filter((id) => id !== "library").map(kindById).filter((k): k is Kind => k !== undefined).map((k) => ({ kind: k, why: whyNow(k, kindsBuilt(), about.brief.biomes, needsNow()) }));
   // (its own shape and colours are drawn by its world and its number: building/concept)
   const draw = { seed: currentWorldId() ?? "world", turn: before.length };
   const brief: Brief = { ...about.brief, size: { side: place.side, height: place.height }, before, kind, draw, ...(options.length > 1 ? { options } : {}) };
@@ -761,7 +772,7 @@ async function designed(drawn: Design | null, wood: string, brief: FurnishingBri
   if (!drawn) return report("I didn't get a design for my building. I'll ask again tomorrow.");
   // Where it chose between kinds: the one it named is what's built (by its name; its own first choice with none it knows)
   const placed = getMemory().housePlace;
-  const named = (placed?.options ?? []).map(kindById).find((k) => k !== undefined && k.name.toLowerCase() === (drawn.type ?? "").trim().toLowerCase());
+  const named = (placed?.options ?? []).filter((id) => id !== "library").map(kindById).find((k) => k !== undefined && k.name.toLowerCase() === (drawn.type ?? "").trim().toLowerCase());
   if (placed && named && named.id !== placed.kind) {
     console.log(`Building: the architect chose a ${named.name} (my own first choice was a ${kindById(placed.kind)?.name ?? "?"}).`);
     await updateMemory({ housePlace: { ...placed, kind: named.id } });
@@ -1224,10 +1235,7 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
   // (one it has begun comes before the odd jobs)
   const j = job();
   lap("its job");
-  // A library begun before the paper for its books was there waits for it
-  // (the sugar cane chore); meanwhile no other building is begun
-  const paperWait = j?.kind === "library" && (paperLeft() > 0 || leatherLeft() > 0);
-  if (j && !paperWait && buildingFirst()) return buildTask(j, goOn);
+  if (j && buildingFirst()) return buildTask(j, goOn);
   if (holesToFill()) return task("filling in a hole", fillHoles, goOn);
   lap("holes");
   // (short, and what spawns by its home comes for it whatever it builds)
@@ -1235,12 +1243,12 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
   lap("light");
   if (dark) return task(`lighting the ground round ${dark.name ?? "my house"}`, () => lightHouse(dark), goOn);
   if (j && smelting()) return null;
-  if (j && !paperWait && standsEmpty && !j.furnishing) {
+  if (j && standsEmpty && !j.furnishing) {
     // Asked again once a day; the rest of its life goes on meanwhile
     void furnishTheOneThatStands(j);
     return null;
   }
-  if (j && !paperWait) return buildTask(j, goOn);
+  if (j) return buildTask(j, goOn);
   const newHome = toMoveInto();
   lap("moving in");
   if (newHome) return task(`moving into ${newHome.name ?? "my house"}`, () => moveInto(newHome), goOn);
@@ -1266,7 +1274,6 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
   lap("renewing");
   if (old?.details?.["renewal"]) return task(`renewing ${old.name ?? "my house"}`, () => startRenewing(old), goOn);
   if (old) return task(`planning new furniture for ${old.name ?? "my house"}`, () => planRenewal(old), goOn);
-  if (paperWait) return null;
   if (getMemory().houseDesign)
     return task("picking the place for my house", async () => {
       const home = await comeHome();
@@ -1285,7 +1292,7 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
   // (a mine entrance doesn't wait for its turn: its mine is dug out; nor does its library, looked
   // for a place once a game day)
   const atOnce = mineEntranceWantedNow() || (libraryWanted() && getMemory().houseDays?.asked !== gameDay());
-  if ((!atOnce && (!timeToBuild(gameDay(), getMemory().houseDays ?? {}, getPlaces("house").length, firstDay()) || (!first && chestsFull() < CHESTS_FOR_NEXT))) || !mayDesign()) return null;
+  if ((!atOnce && (!timeToBuild(gameDay(), getMemory().houseDays ?? {}, getPlaces("house").length, firstDay()) || (!first && chestsFull() <= CHESTS_FOR_NEXT))) || !mayDesign()) return null;
   return task("looking for a place for a house", pickPlace, goOn);
 }
 

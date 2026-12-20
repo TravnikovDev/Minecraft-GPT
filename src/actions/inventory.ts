@@ -3,6 +3,7 @@
 // counting items. Chests are in actions/storage.ts.
 import { goToPlayer } from "./movement";
 import { Item } from "prismarine-item";
+import { travelBoat } from "../core/commonTools";
 import { bot } from "../core/body";
 import { reply } from "../core/narrator";
 import { tossing } from "./pickup";
@@ -191,11 +192,6 @@ export const getItemCount = (itemName: string): number => {
     .filter((item) => matches(item.name))
     .reduce((acc, item) => acc + item.count, 0);
 };
-
-/** Plain boats and rafts for travel. A boat with a chest is storage. */
-export function travelBoat(name: string): boolean {
-  return /_(boat|raft)$/.test(name) && !name.includes("_chest_");
-}
 
 /**
  * What a name means for items the bot carries: the exact item, or a Catalog

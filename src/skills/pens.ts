@@ -18,6 +18,7 @@ import { holdingOn } from "../core/arbiter";
 import { isCommandCancelled } from "../core/commandContext";
 import { diggingOnly, isProtected, protectCells, setStepRule } from "../core/movements";
 import { report } from "../core/narrator";
+import { KEEP } from "../core/limits";
 import { overGround } from "../core/overGround";
 import { fighting, pathing } from "../core/plugins";
 import { equipItem, goTo, hitEntity, knownBlock, lookAt, setControl, useBlock, useEntity } from "../core/primitives";
@@ -43,7 +44,7 @@ export const PEN_ANIMALS = [
 type Kept = (typeof PEN_ANIMALS)[number];
 
 // Adults it keeps in a pen; over that, the extras are taken
-const PEN_ADULTS = 8;
+const PEN_ADULTS = KEEP.penAdults;
 // Pens only once it has two fields; animals this near home are led there
 const FARMS_FIRST = 2;
 const WILD_ROUND = 128;
@@ -134,20 +135,25 @@ function penWork(): { what: "build" | "shut" | "lure" | "breed" | "cull"; kept: 
   const home = shelter()!;
   const open = myPens().filter(built).find((p) => knownBlock(gateOf(p, home).gate)?.getProperties()["open"] === true);
   if (open && kindOfPen(open)) return { what: "shut", kept: kindOfPen(open)!, pen: open };
+  let atTarget: { kept: Kept; pen: Place } | undefined;
   for (const pen of myPens().filter(built)) {
     const kept = kindOfPen(pen);
     if (!kept || !loaded(pen)) continue;
     const grown = inside(pen, kept.animal).filter(adult);
     if (grown.length > PEN_ADULTS) return { what: "cull", kept, pen };
     if (grown.length < 2 && wild(kept.animal).length > 0) return { what: "lure", kept, pen };
-    if (grown.length >= 2 && grown.length < PEN_ADULTS && pen.details?.["fed"] !== gameDay()) return { what: "breed", kept, pen };
+    if (grown.length < 2 || pen.details?.["fed"] === gameDay()) continue;
+    if (grown.length < PEN_ADULTS) return { what: "breed", kept, pen };
+    // Keep breeding cows at the target size without taking every other pen's turn.
+    if (kept.animal === "cow") atTarget = { kept, pen };
   }
   // (with its library due and no pen of an animal that gives leather, one of
   // those first: its books take a piece each)
   const leatherPen = myPens().some((p) => LEATHER_ANIMALS.includes(String(p.details?.["animal"])));
   const order = libraryDue() && !leatherPen ? [...PEN_ANIMALS].sort((a, b) => Number(LEATHER_ANIMALS.includes(b.animal)) - Number(LEATHER_ANIMALS.includes(a.animal))) : [...PEN_ANIMALS];
   const next = order.find((k) => !myPens().some((p) => p.details?.["animal"] === k.animal) && wild(k.animal).length >= 2);
-  return next ? { what: "build", kept: next, pen: null } : null;
+  if (next) return { what: "build", kept: next, pen: null };
+  return atTarget ? { what: "breed", ...atTarget } : null;
 }
 
 export const pensDue = (): boolean => penWork() !== null;
