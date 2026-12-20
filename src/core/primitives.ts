@@ -496,6 +496,8 @@ async function toLand(why = "too far out"): Promise<boolean> {
     if (there.ok) return true;
     console.log(`Couldn't get to land at ${land}: ${describeFailure(there)}.`);
     if (wasStopped(there)) return false;
+    if (!bot.entity || bot.vehicle) return false;
+    if (!inWater()) return bot.entity.onGround;
   }
   if (!last) console.log(`In the water at ${bot.entity.position.floored()}, ${why}: I see no land.`);
   return false;

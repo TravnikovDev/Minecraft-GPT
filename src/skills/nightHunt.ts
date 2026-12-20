@@ -666,6 +666,19 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary"): Pro
       furthest = Math.max(furthest, out);
       waitedHere = Date.now();
     }
+    // A retreat ends the patrol before the defensive fight is over. Keep
+    // listening for the target's death while the reflex still has the body.
+    if (patrol && engaged.size > killed.size && combatHasBody()) {
+      const end = Date.now() + ENDER_FIGHT_MS;
+      let clearSince = 0;
+      while (!isCommandCancelled() && bot === connection && bot.health > 0 && Date.now() < end) {
+        // The reflex can release the body briefly when the mob teleports.
+        if (combatHasBody()) clearSince = 0;
+        else if (!clearSince) clearSince = Date.now();
+        else if (Date.now() - clearSince >= 500) break;
+        await sleep(100);
+      }
+    }
   } finally {
     if (patrol) connection.off("entityDead", died);
     keepOutside("nightHunt", false);
@@ -681,7 +694,7 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary"): Pro
   }
   const got = { arrows: count("arrow") - before.arrows, bows: count("bow") - before.bows, pearls: count("ender_pearl") - before.pearls, string: count("string") - before.string };
   if (patrol) {
-    const summary = `Hunted endermen on foot. I made ${stops} stops, tried ${looks} times to draw them in, saw ${killed.size} die and picked up ${got.pearls} pearls.`;
+    const summary = `Hunted endermen on foot. I made ${stops} stops, tried ${looks} ${looks === 1 ? "time" : "times"} to draw them in, saw ${killed.size} die and picked up ${got.pearls} ${got.pearls === 1 ? "pearl" : "pearls"}.`;
     report(summary);
     return summary;
   }

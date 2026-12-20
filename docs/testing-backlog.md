@@ -608,3 +608,5 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a defensive chase across a gap. Check that the bot finishes placing blocks, takes its weapon back out within reach of the mob and keeps fighting with it.
 - [ ] Watch the bot dig out of a steep bank and remove its intended landing. It should resume its walk from open ground beside the gap at the same height. A spot still cut off or in the water should not count.
 - [ ] Watch a pearl patrol pass a building with a dark roof. Check that the bot chooses stops outside the plot and leaves no new scaffolding in the rooms. Check that it can still cross a bridge.
+- [ ] Watch a swimmer beside a steep bank with a dry cave behind it. Check that it swims to a lower step along the water and leaves the wall intact.
+- [ ] Watch a pearl patrol retreat with an angry enderman still chasing it. Compare the diary with the death and pearl pickup if the bot kills it while defending itself.

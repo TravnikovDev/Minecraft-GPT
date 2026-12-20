@@ -98,6 +98,34 @@ export function adrift(): boolean {
 }
 
 const FAR = 64;
+const SIDES = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
+
+// A dry floor at water level can be in a cave behind the bank. Follow
+// the surface first so the swimmer can actually reach the step.
+async function bankAlongWater(level: Vec3, dry: (p: Vec3) => boolean): Promise<Vec3 | null> {
+  const queue = [level];
+  const seen = new Set([level.toString()]);
+  const hazards = monuments();
+  for (let i = 0; i < queue.length && i < 600; i++) {
+    if (i && i % 64 === 0) await breathe();
+    if (!bot.entity) return null;
+    const here = queue[i]!;
+    for (const side of SIDES) {
+      const next = here.plus(side);
+      if (seen.has(next.toString())) continue;
+      seen.add(next.toString());
+      if (!mayGo(hazards, next, level)) continue;
+      const above = next.offset(0, 1, 0);
+      if (isWater(bot.blockAt(next)?.name)) {
+        const head = bot.blockAt(above);
+        if (head?.boundingBox === "empty" && !isWater(head.name) && head.name !== "lava") queue.push(next);
+      } else if (dry(next)) return next;
+      else if (dry(above) && bot.blockAt(here.offset(0, 2, 0))?.boundingBox === "empty") return above;
+    }
+  }
+  return null;
+}
+
 /** The nearest land it can see to stand on, else where it last stood; null: neither. With turns for everything else in between. */
 export async function nearestLand(highest = 3): Promise<Vec3 | null> {
   const me = bot.entity.position.floored();
@@ -107,6 +135,10 @@ export async function nearestLand(highest = 3): Promise<Vec3 | null> {
     const [feet, head, floor] = [p, p.offset(0, 1, 0), p.offset(0, -1, 0)].map((q) => bot.blockAt(q));
     return feet?.boundingBox === "empty" && head?.boundingBox === "empty" && !isWater(feet.name) && feet.name !== "lava" && floor?.boundingBox === "block" && !/magma/.test(floor.name);
   };
+  if (highest === 1 && isWater(bot.blockAt(level)?.name)) {
+    const bank = await bankAlongWater(level, dry);
+    if (bank || !bot.entity) return bank;
+  }
   for (let r = 1; r <= FAR; r++) {
     if (r % 4 === 0) await breathe();
     if (!bot.entity) return null;
