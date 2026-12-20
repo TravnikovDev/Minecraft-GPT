@@ -22,6 +22,7 @@ import { isCommandCancelled, trackCleanup } from "../core/commandContext";
 import { goTo } from "../core/primitives";
 import { dismountVehicle, equipItem, hitEntity, mountEntity, useHeldItemToward } from "../core/primitives";
 import { expectOk } from "../core/result";
+import { isAnyReflexActive } from "../core/reflexes";
 
 /** Trips at least this long make the bot get a boat before it sets off. */
 export const BOAT_TRIP_BLOCKS = 150;
@@ -512,9 +513,19 @@ async function rowAlong(boat: Entity, cells: Cell[], boatY: number): Promise<Row
   }
 }
 
-/** Breaks the boat (it drops as an item) and picks it up. */
+/** A hull left at the bank can block the first step ashore. */
 async function pickUpBoat(boat: Entity): Promise<void> {
-  for (let hit = 0; hit < 12 && bot.entities[boat.id]; hit++) {
+  // Mineflayer can leave our own rider entry behind after watchRiding
+  // confirms the dismount. Any other passenger still rules out a hit.
+  const empty = (): boolean => bot.entities[boat.id] === boat && !bot.vehicle && !boat.passengers.some((p) => p.id !== bot.entity.id);
+  if (!empty() || boat.name?.includes("chest")) return;
+  const { bestMeleeWeapon } = await import("./combat");
+  const weapon = bestMeleeWeapon(bot.inventory.items());
+  // Repeated weak hits wear off between swings. Give a sword or axe
+  // time to charge, including after switching slots.
+  const armed = weapon && !isAnyReflexActive() && (await equipItem(weapon.name, "hand")).ok;
+  const charge = armed ? (weapon.name.endsWith("_axe") ? 1300 : 700) : 0;
+  for (let hit = 0; hit < (armed ? 3 : 12) && empty(); hit++) {
     if (bot.entity.position.distanceTo(boat.position) > 3) {
       try {
         expectOk(await goTo(new pf.goals.GoalNear(boat.position.x, boat.position.y, boat.position.z, 2)));
@@ -522,8 +533,14 @@ async function pickUpBoat(boat: Entity): Promise<void> {
         break; // drifted out of reach; leave it
       }
     }
+    if (charge) await sleep(charge);
+    if (!empty() || isAnyReflexActive() || bot.entity.position.distanceTo(boat.position) > 3) break;
     hitEntity(boat);
     await sleep(350);
+  }
+  if (bot.entities[boat.id]) {
+    console.log(`Boat: hull still at ${boat.position}, landing at ${bot.entity.position}, holding ${bot.heldItem?.name ?? "nothing"}.`);
+    return;
   }
   const { pickupNearbyItems } = await import("./pickup");
   await pickupNearbyItems(bot, 6);

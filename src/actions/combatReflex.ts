@@ -309,12 +309,18 @@ function finish(reason: string): void {
   console.log(`Combat reflex: ${reason} (${howItWent()}).`);
 }
 
-/** Losing: stops fighting and runs from `threat` (the task stays paused). */
+/** An archer it cannot chase can still shoot it at full health. */
+function unreachableArcher(e: Entity): boolean {
+  return ARCHERS.has(e.name ?? "") && ((ignored.get(e.id) ?? 0) > Date.now() || downOrWet(e));
+}
+
+/** Stops fighting and runs from `threat` (the task stays paused). */
 function retreat(threat: Entity): void {
   if (target) {
     target = null;
     fighting.stop();
   } else if (!fleeing) {
+    fought = { since: 0, swings: 0, gone: 0 };
     setReflexActive("combat", true);
     takeOverBody();
   }
@@ -328,7 +334,7 @@ function retreat(threat: Entity): void {
     fleeStartedAt = Date.now();
     ranSince = bot.entity.position.clone();
     console.log(`Combat reflex: health ${Math.round(bot.health)}, backing off from ${threat.name}${isFast(threat) ? " (a fast one)" : ""} (${howItWent()}).`);
-    if (Date.now() - lastRetreatNotice > RETREAT_NOTICE_MS) {
+    if (bot.health <= OUTNUMBERED_HEALTH && Date.now() - lastRetreatNotice > RETREAT_NOTICE_MS) {
       lastRetreatNotice = Date.now();
       report("I\'m badly hurt, backing off!");
     }
@@ -448,8 +454,10 @@ function tick(): void {
     // a second, and it stood there being shot without ever moving)
     const unseen = Date.now() - fleeStartedAt < MIN_FLEE_MS && isAlive(fleeing) ? fleeing : undefined;
     const threat = threats.find((e) => e.id === fleeing!.id && distanceTo(e) < distanceTo(nearest!) + NEARER) ?? nearest ?? unseen;
-    // (withered, it doesn't go back at it however well it is)
-    if (!threat || (bot.health >= SAFE_HEALTH && !witheredNow())) return stopRetreat(threat ? "healed, fighting again if needed" : "got away");
+    if (!threat) return stopRetreat("got away");
+    // A retreat from an unreachable shooter can start while healthy. The
+    // next tick must not cancel that walk just because it has enough hearts.
+    if (bot.health >= SAFE_HEALTH && !witheredNow() && !unreachableArcher(threat)) return stopRetreat("ready to fight again if needed");
     // Several on it: on along its way, never standing to fight one of them
     const many = swarmed();
     // An archer close by: at it, not away from it (not with several on it:
@@ -637,9 +645,8 @@ export function registerCombatReflex(): void {
       const archer = nearestArcher();
       // (from a patrol it keeps away: see patrolReflex)
       if (!archer || isPatrol(archer)) return;
-      const unreachable = (ignored.get(archer.id) ?? 0) > Date.now() || downOrWet(archer);
       // Healthy, or hurt but it's close: at it; hurt and it's far, or out of reach: away
-      if (!unreachable && (bot.health > RETREAT_HEALTH || chargeArcher(archer))) engage(archer);
+      if (!unreachableArcher(archer) && (bot.health > RETREAT_HEALTH || chargeArcher(archer))) engage(archer);
       else retreat(archer);
     })
   );
