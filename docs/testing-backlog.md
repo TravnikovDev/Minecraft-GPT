@@ -603,3 +603,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Load potatoes with one piece of coal and reopen the furnace during workshop chores. Check that the potatoes stay in while the block is lit and that leftover input can still come out when the fire dies.
 - [ ] Visit a temporary walkway whose only free end is by a cliff. Rejoin out of sight and check that its supports alone draw no return trip. Check that a newly exposed safe end is considered when the area is in sight again.
 - [ ] Approach distant scaffolding where a drop becomes visible on arrival. Check that the bot remembers the danger even if it digs nothing and skips that spot after rejoining far away.
+- [ ] Watch a sand trip near a bridge over deep water. Check that the bot skips scouting points in open water, still lands beside a solid bank and turns home before dark. When its head dips under water, check that it can still find a nearby bank.

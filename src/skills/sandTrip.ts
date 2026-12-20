@@ -33,6 +33,7 @@ import { breakBlock, goTo, knownBlock } from "../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { openSky } from "../core/underRock";
 import { holdAutoArmor, wornArmor } from "../actions/armor";
+import { isOpenWater } from "../actions/boat";
 import { longTripsWait } from "../actions/goToKnown";
 import { travelToResult } from "../actions/movement";
 import { storedOwn, storeItems } from "../actions/storage";
@@ -330,7 +331,12 @@ async function look(ring: number): Promise<boolean> {
         if (!goOn()) return;
         const stop = stops[at]!;
         if (!mayGo(stop)) return; // too far for what's left of the day
-        const walked = await travelToResult(() => ({ x: stop.x, y: null, z: stop.z }), { range: 8 });
+        // These are scouting points. The crossing can reveal open water
+        // at the next one, or use up the daylight needed to get home.
+        const walked = await travelToResult(() => {
+          if (!goOn() || isOpenWater(stop.x, stop.z, here().y)) return null;
+          return { x: stop.x, y: null, z: stop.z };
+        }, { range: 8 });
         if (wasStopped(walked)) return;
         if (!walked.ok) noWay = true;
         at = (at + 1) % stops.length;

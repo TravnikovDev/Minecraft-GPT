@@ -101,6 +101,8 @@ const FAR = 64;
 /** The nearest land it can see to stand on, else where it last stood; null: neither. With turns for everything else in between. */
 export async function nearestLand(highest = 3): Promise<Vec3 | null> {
   const me = bot.entity.position.floored();
+  // Just off a boat its feet can dip a block below the surface.
+  const level = highest === 1 && isWater(nameAt(me.x, me.y + 1, me.z)) ? me.offset(0, 1, 0) : me;
   const dry = (p: Vec3): boolean => {
     const [feet, head, floor] = [p, p.offset(0, 1, 0), p.offset(0, -1, 0)].map((q) => bot.blockAt(q));
     return feet?.boundingBox === "empty" && head?.boundingBox === "empty" && !isWater(feet.name) && feet.name !== "lava" && floor?.boundingBox === "block" && !/magma/.test(floor.name);
@@ -111,7 +113,7 @@ export async function nearestLand(highest = 3): Promise<Vec3 | null> {
     for (let k = -r; k <= r; k++)
       for (const [dx, dz] of [[k, -r], [k, r], [-r, k], [r, k]] as const)
         for (const dy of [1, 0, 2, 3].filter((d) => d <= highest)) {
-          const p = me.offset(dx, dy, dz);
+          const p = level.offset(dx, dy, dz);
           if (dry(p) && mayGo(monuments(), p, me)) return p;
         }
   }

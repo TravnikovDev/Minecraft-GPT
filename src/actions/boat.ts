@@ -435,9 +435,15 @@ async function boardNearbyBoat(): Promise<{ boat: Entity; surfaceY: number } | n
   return boardedBoat();
 }
 
-/** True when there's something other than open water near enough to get out on. */
+/** A bridge overhead stops the boat but leaves open water below it. */
 function landNear(at: Vec3, y: number): boolean {
-  for (let dx = -LANDING; dx <= LANDING; dx++) for (let dz = -LANDING; dz <= LANDING; dz++) if (cellState(Math.floor(at.x) + dx, Math.floor(at.z) + dz, y) === "land") return true;
+  const surface = new Vec3(Math.floor(at.x), y, Math.floor(at.z));
+  for (let dx = -LANDING; dx <= LANDING; dx++)
+    for (let dz = -LANDING; dz <= LANDING; dz++) {
+      if (Math.hypot(dx, dz) > LANDING) continue;
+      const p = surface.offset(dx, 0, dz);
+      if (bot.blockAt(p)?.boundingBox === "block" && mayGo(monuments(), p, at)) return true;
+    }
   return false;
 }
 const LANDING = 5;
