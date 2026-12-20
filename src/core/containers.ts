@@ -107,7 +107,7 @@ export function freeContainerSlots(open: OpenContainer): number {
 }
 
 /** How many of `item` still fit in the container (empty slots plus room in matching stacks). */
-function roomInContainer(open: OpenContainer, item: { type: number; stackSize: number }): number {
+export function roomInContainer(open: OpenContainer, item: { type: number; stackSize: number }): number {
   const inStacks = open
     .containerItems()
     .filter((i) => i.type === item.type)

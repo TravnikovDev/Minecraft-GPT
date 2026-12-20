@@ -596,3 +596,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a low hanging scaffold with only one block of air underneath. Check that the bot walks beside it and takes it down without stalling.
 - [ ] Watch the low edge of a square or road. Check that the bot stands clear, fills from the bottom and finishes the path on top.
 - [ ] Watch a harvest starting across a lake. Check that the bot returns by boat or over land, enters the field and leaves no new span over open water. Check that it can still use an existing walkway and climb out at a bank.
+- [ ] Watch food put away after baking when the nearest chest has only a part stack free. Check that it fills that stack, uses another home chest or barrel for the rest and keeps its meals.

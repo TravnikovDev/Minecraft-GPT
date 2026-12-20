@@ -15,7 +15,7 @@ import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { specialTools, travelBoat } from "../core/commonTools";
-import { closeStorage, depositInto, openStorage, STORAGE_BLOCKS, withdrawFrom, type OpenContainer } from "../core/containers";
+import { closeStorage, depositInto, openStorage, roomInContainer, STORAGE_BLOCKS, withdrawFrom, type OpenContainer } from "../core/containers";
 import { goTo, REACH } from "../core/primitives";
 import { ago } from "./perception";
 import { canSee, type SightWorld } from "./sight";
@@ -515,7 +515,7 @@ export function sameChest(a: { x: number; y: number; z: number }, b: { x: number
 }
 
 // Chests it fills in one go before it gives up (each one full in turn)
-const MAX_CHESTS = 6;
+export const MAX_CHESTS = 6;
 
 // A chest further off than this that it can't walk up to is left for a while
 const FAR_OFF = 32;
@@ -694,12 +694,14 @@ function treasuryChests(): Vec3[] {
  * Puts what `which` picks into the chest at `spot` (a role's storage chest),
  * keeping `keep` of each name on the bot (seeds to replant). Walks there,
  * opens it, deposits, closes it. Without a spot, the nearest known chest.
+ * With partial deposits, fill matching stacks even if the rest must go elsewhere.
  * Returns how many went in, or why it couldn't.
  */
 export async function depositAt(
   spot: { x: number; y: number; z: number } | null,
   which: (name: string) => boolean,
-  keep: Record<string, number> = {}
+  keep: Record<string, number> = {},
+  partial = false
 ): Promise<{ stored: number; problem?: string }> {
   // (out of sight isn't gone: it goes and looks)
   if (spot && !bot.blockAt(new Vec3(spot.x, spot.y, spot.z))) {
@@ -713,12 +715,17 @@ export async function depositAt(
   let stored = 0;
   try {
     await withChest(chest, async (open) => {
-      for (const [name, total] of totals) {
-        let left = total - (keep[name] ?? 0);
+      // The window sees the current inventory, including meals eaten on the walk.
+      const items = () => partial && open.items ? open.items() : bot.inventory.items();
+      const current = partial ? tally(items()) : totals;
+      for (const name of totals.keys()) {
+        let left = (current.get(name) ?? 0) - (keep[name] ?? 0);
         while (left > 0) {
-          const item = bot.inventory.items().find((i) => i.name === name);
+          const item = items().find((i) => i.name === name);
           if (!item) break;
-          const moved = await depositInto(open, item, Math.min(left, item.count));
+          const count = Math.min(left, item.count, partial ? roomInContainer(open, item) : Infinity);
+          if (count === 0) break;
+          const moved = await depositInto(open, item, count);
           if (!moved.ok) {
             if (wasStopped(moved)) return;
             console.log(`Couldn't put ${name} in the chest: ${describeFailure(moved)}`);

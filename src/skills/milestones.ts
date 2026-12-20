@@ -9,6 +9,7 @@
 import { onMyStands } from "./armorStands";
 import { gearIsLeft, leftGear } from "./tripGear";
 import { bot } from "../core/body";
+import { STORAGE_BLOCKS } from "../core/containers";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { report } from "../core/narrator";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
@@ -333,16 +334,35 @@ export async function storeFoodReserve(): Promise<void> {
   const foods = (bot.registry.foodsByName ?? {}) as Record<string, { foodPoints?: number }>;
   const carried = READY_FOOD.map((name) => ({ name, count: carriedOf([name]), points: foods[name]?.foodPoints ?? 2 })).filter((f) => f.count > 0);
   const keep = foodToKeep(carried, FOOD_STOCK);
-  const over = carried.reduce((n, f) => n + (f.count - (keep[f.name] ?? 0)), 0);
-  if (over === 0) return;
+  const surplus = () => carried.filter((f) => carriedOf([f.name]) > (keep[f.name] ?? 0));
   const home = shelterSlots();
-  const spot = home?.chests.find((c) => knownBlock(new Vec3(c.x, c.y, c.z))?.name.endsWith("chest")) ?? null;
-  if (!home || !spot) return;
-  if (!(await goTo(new pf.goals.GoalNear(spot.x, spot.y, spot.z, 2))).ok) return;
-  const { depositAt } = await import("../actions/storage");
-  const put = await depositAt(spot, (name) => name in keep, keep);
-  if (put.stored > 0) report(`Put ${put.stored} food in my chests at home as a reserve.`);
-  else if (put.problem) console.log(`Food: couldn't store the reserve: ${put.problem}.`);
+  if (!home || !surplus().length || isCommandCancelled()) return;
+  const { chestsAtHome } = await import("./choreTurns");
+  const { depositAt, MAX_CHESTS, ownChest, slotsOf, slotsUsed, stackSize } = await import("../actions/storage");
+  const here = bot.entity.position;
+  const chests = chestsAtHome()
+    .filter(({ at, known }) => known && ownChest(known) && STORAGE_BLOCKS.has(knownBlock(at)?.name ?? ""))
+    .sort((a, b) => here.distanceTo(a.at) - here.distanceTo(b.at));
+  // A newly built shelter can have chests that have never been opened.
+  if (!chests.length) {
+    const first = home.chests.find((c) => knownBlock(c)?.name.endsWith("chest"));
+    if (first) chests.push({ at: new Vec3(first.x, first.y, first.z), known: null });
+  }
+  let stored = 0;
+  let tried = 0;
+  for (const { at, known } of chests) {
+    if (isCommandCancelled() || tried >= MAX_CHESTS) break;
+    const left = surplus();
+    if (!left.length) break;
+    // A full chest may still have room in a stack of the same food.
+    const items = known?.contents;
+    if (known && items && slotsUsed(items) >= slotsOf(known) && !left.some(({ name }) => (items[name] ?? 0) % stackSize(name) > 0)) continue;
+    tried++;
+    const put = await depositAt(at, (name) => name in keep, keep, true);
+    stored += put.stored;
+    if (put.problem) console.log(`Food: couldn't store the reserve at ${at}: ${put.problem}.`);
+  }
+  if (stored > 0) report(`Put ${stored} food in my chests at home as a reserve.`);
 }
 
 /**
