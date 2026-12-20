@@ -37,6 +37,8 @@ When it rows, `cellState` in `actions/boat.ts` looks for two blocks of air over 
 
 The boat is wider than a block. `launchSpots` and `planWaterRoute` in `actions/boat.ts` check all eight neighbours with `roomForBoat`, including at the last stop by the bank. That leaves room for the sides and corners of the boat while it turns or lands.
 
+In `actions/boat.ts`, `approachBoat` walks within reach without building a bridge over the boat. `launchAt` checks the space again after the walk. `board` tries to get in from the bank when close enough and checks that the rider has headroom. `rowAlong` counts each point it passes on the route as progress, even where a bend takes it farther from the landing.
+
 After landing, `pickUpBoat` in `actions/boat.ts` lets a sword or axe charge before striking its empty boat. A hull left by the bank can block the walk ashore. It checks that the hull is gone before looking for the drop and leaves occupied boats and boats with chests alone.
 
 When it puts things away, `chooseToStore` in `actions/storage.ts` keeps one plain boat or raft for the next crossing. If it has none, `getBoat` in `actions/boat.ts` tries its own nearby chests before crafting one. `travelBoat` in `core/commonTools.ts` groups the different woods together and leaves out boats and rafts with chests. `getBoat` and `craftRecipe` check the total in its bag and its own chests against `KEEP.boats` in `core/limits.ts` before making another. It keeps four in all. `surplusCarried` saves a working boat. `careForChests` and `careForMineChests` in `skills/chestCare.ts` take out the extras in batches and leave named and enchanted ones alone.

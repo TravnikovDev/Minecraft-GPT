@@ -19,8 +19,8 @@ import { KEEP } from "../core/limits";
 import { bot } from "../core/body";
 import { mayGo, monuments, wayOut, wayRound } from "../core/monuments";
 import { isCommandCancelled, trackCleanup } from "../core/commandContext";
-import { goTo } from "../core/primitives";
-import { dismountVehicle, equipItem, hitEntity, mountEntity, useHeldItemToward } from "../core/primitives";
+import { pathing } from "../core/plugins";
+import { dismountVehicle, equipItem, goTo, hitEntity, mountEntity, REACH, useHeldItemToward } from "../core/primitives";
 import { expectOk } from "../core/result";
 import { isAnyReflexActive } from "../core/reflexes";
 
@@ -359,19 +359,25 @@ async function launchBoat(target: XZ): Promise<{ boat: Entity; surfaceY: number 
   return null;
 }
 
+/** A bridge built to reach the boat can put a block through the rider's head. */
+function approachBoat(at: Vec3, range: number) {
+  const near = new pf.goals.GoalNear(at.x, at.y, at.z, range);
+  return pathing.withRules({ scafoldingBlocks: [] }, () => goTo(near));
+}
+
 async function launchAt(water: Vec3): Promise<{ boat: Entity; surfaceY: number } | null> {
   const item = boatItem();
   if (!item) return null;
 
   if (bot.entity.position.distanceTo(water.offset(0.5, 1, 0.5)) > 3.5) {
     try {
-      expectOk(await goTo(new pf.goals.GoalNear(water.x, water.y + 1, water.z, 2)));
+      expectOk(await approachBoat(water.offset(0, 1, 0), 3));
     } catch (error) {
       console.log(`Boat: couldn't get to the water at ${water} (${(error as Error).message}).`);
       return null;
     }
   }
-  if (isCommandCancelled()) return null;
+  if (isCommandCancelled() || !roomForBoat(water.x, water.z, (x, z) => cellState(x, z, water.y))) return null;
 
   const inHand = await equipItem(item.name, "hand");
   if (!inHand.ok) return null;
@@ -387,23 +393,26 @@ async function launchAt(water: Vec3): Promise<{ boat: Entity; surfaceY: number }
   }
 
   await sleep(800); // let it settle on the water
-  for (let attempt = 0; attempt < 3 && !bot.vehicle; attempt++) {
-    if (bot.entity.position.distanceTo(boat.position) > 2.5) {
-      try {
-        expectOk(await goTo(new pf.goals.GoalNear(boat.position.x, boat.position.y, boat.position.z, 1)));
-      } catch {
-        // close enough to try anyway
-      }
-    }
-    void mountEntity(boat);
-    await waitFor("mount", 2000);
-  }
-  if (!bot.vehicle) {
+  if (!(await board(boat, water.y))) {
     console.log("Boat: couldn't get into the boat.");
     await pickUpBoat(boat);
     return null;
   }
   return { boat, surfaceY: water.y };
+}
+
+/** Try from the bank first. Only move closer if the server refuses or the boat drifted away. */
+async function board(boat: Entity, surfaceY: number): Promise<boolean> {
+  for (let attempt = 0; attempt < 3 && !bot.vehicle && !isCommandCancelled(); attempt++) {
+    if (bot.entity.position.distanceTo(boat.position) > (attempt === 0 ? REACH : 2.5)) {
+      const walked = await approachBoat(boat.position, 2);
+      if (!walked.ok) break;
+    }
+    const at = boat.position.floored();
+    if (isCommandCancelled() || bot.entities[boat.id] !== boat || cellState(at.x, at.z, surfaceY) !== "water") break;
+    if ((await mountEntity(boat)).ok) break;
+  }
+  return bot.vehicle === boat;
 }
 
 /** The boat the bot is already sitting in (e.g. the owner put it there). */
@@ -420,18 +429,10 @@ async function boardNearbyBoat(): Promise<{ boat: Entity; surfaceY: number } | n
     (e) => /boat|raft/.test(e.name ?? "") && e.passengers.length === 0 && e.position.distanceTo(bot.entity.position) < 10
   );
   if (!boat) return null;
-  for (let attempt = 0; attempt < 3 && !bot.vehicle; attempt++) {
-    if (bot.entity.position.distanceTo(boat.position) > 2.5) {
-      try {
-        expectOk(await goTo(new pf.goals.GoalNear(boat.position.x, boat.position.y, boat.position.z, 1)));
-      } catch {
-        // close enough to try anyway
-      }
-    }
-    void mountEntity(boat);
-    await waitFor("mount", 2000);
-  }
-  return bot.vehicle === boat ? boardedBoat() : null;
+  const at = boat.position.floored();
+  const y = surfaceAt(at.x, at.z, at.y + 1);
+  if (y === null || !(await board(boat, y))) return null;
+  return boardedBoat();
 }
 
 /** True when there's something other than open water near enough to get out on. */
@@ -454,8 +455,6 @@ async function rowAlong(boat: Entity, cells: Cell[], boatY: number): Promise<Row
     corrected = pos;
   };
   bot._client.on("vehicle_move", onServerMove);
-  const end = cells[cells.length - 1]!;
-  let bestRemaining = Infinity;
   let lastProgressAt = Date.now();
   try {
     for (let i = 1; i < cells.length; ) {
@@ -482,6 +481,8 @@ async function rowAlong(boat: Entity, cells: Cell[], boatY: number): Promise<Row
       const dz = tz - pos.z;
       const d = Math.hypot(dx, dz);
       if ((ahead > i && Math.hypot(near.x + 0.5 - pos.x, near.z + 0.5 - pos.z) < 1.2) || d < 0.3) {
+        // Following a bend can take the boat farther from the landing for a while.
+        lastProgressAt = Date.now();
         i++;
         continue;
       }
@@ -496,11 +497,7 @@ async function rowAlong(boat: Entity, cells: Cell[], boatY: number): Promise<Row
       boat.position.set(nx, boatY, nz);
       bot.entity.position.set(nx, boatY, nz);
 
-      const remaining = distXZ(pos, { x: end.x + 0.5, z: end.z + 0.5 });
-      if (remaining < bestRemaining - 1) {
-        bestRemaining = remaining;
-        lastProgressAt = Date.now();
-      } else if (Date.now() - lastProgressAt > STUCK_MS) {
+      if (Date.now() - lastProgressAt > STUCK_MS) {
         console.log(`Boat: stalled at ${pos}, aiming for ${tx}, ${tz} (step ${i} of ${cells.length - 1}, ${corrections} corrections${corrected ? `, last at ${corrected}` : ""}).`);
         return "stuck";
       }
@@ -528,7 +525,7 @@ async function pickUpBoat(boat: Entity): Promise<void> {
   for (let hit = 0; hit < (armed ? 3 : 12) && empty(); hit++) {
     if (bot.entity.position.distanceTo(boat.position) > 3) {
       try {
-        expectOk(await goTo(new pf.goals.GoalNear(boat.position.x, boat.position.y, boat.position.z, 2)));
+        expectOk(await approachBoat(boat.position, 2));
       } catch {
         break; // drifted out of reach; leave it
       }
