@@ -823,9 +823,16 @@ const CUT = (name: string): boolean => ((isNatural(name) && !/^(vine|glow_lichen
  * stops. True once `block` (or a road block) is there.
  */
 export async function paveGraded(x: number, z: number, h: number, block: string): Promise<boolean> {
+  return (await tryPaving(x, z, h, block)) === null;
+}
+
+const NO_FILL = "nothing to fill under it with";
+const NO_DIRT = "no dirt left";
+
+async function tryPaving(x: number, z: number, h: number, block: string): Promise<string | null> {
   const why = await paveGradedWhy(x, z, h, block);
   if (why !== null) skipped.push(`${x},${z} (${why})`);
-  return why === null;
+  return why;
 }
 
 // The cells of a stretch it couldn't pave, and why (logged once a stretch)
@@ -864,7 +871,7 @@ async function paveGradedWhy(x: number, z: number, h: number, block: string): Pr
     const b = knownBlock(at(y));
     if (b && CLEARED.test(b.name)) await breakBlock(at(y));
     const fill = carried(SOIL) > 0 ? SOIL : EDGE;
-    if (carried(fill) === 0) return "nothing to fill under it with";
+    if (carried(fill) === 0) return NO_FILL;
     if (!(await placeBlockResult(fill, x, y, z)).ok) return "couldn't fill under it";
   }
   // What goes at its height
@@ -874,13 +881,14 @@ async function paveGradedWhy(x: number, z: number, h: number, block: string): Pr
   if (now && now.name === block) return null;
   // (dirt path: worn into the ground that's there with a shovel)
   if (block === PATH && now && SHOVELLED.test(now.name)) return (await wearPath(at(h))) ? null : "couldn't wear a path into it";
+  const put = block === PATH || block === GRASS ? SOIL : block;
+  if (now && now.boundingBox !== "empty" && (!CUT(now.name) || isProtected(at(h)))) return `${now.name} there, not mine to take`;
+  // Leave the ground intact until it can replace it.
+  if (carried(put) === 0) return put === SOIL ? NO_DIRT : `no ${put} left`;
   if (now && now.boundingBox !== "empty") {
-    if (!CUT(now.name) || isProtected(at(h))) return `${now.name} there, not mine to take`;
     const taken = await breakBlock(at(h));
     if (!taken.ok) return `couldn't take the ${now.name}: ${taken.detail}`;
   } else if (now && CLEARED.test(now.name)) await breakBlock(at(h));
-  const put = block === PATH || block === GRASS ? SOIL : block;
-  if (carried(put) === 0) return `no ${put} left`;
   if (!(await placeBlockResult(put, x, h, z)).ok) return `couldn't place the ${put}`;
   if (block === PATH && !(await wearPath(at(h)))) return "couldn't wear a path into the dirt";
   return null;
@@ -1023,16 +1031,23 @@ async function stockPaths(seg: Segment, from: number, to: number, wood: string, 
   if (!hasShovel()) await (await import("./gearUp")).getBest("shovel");
   const n = (to - from) * seg.width;
   const dirt = n + fillFor(seg, from, to);
-  if (carried(SOIL) < dirt) await fromMyChests(SOIL, dirt - carried(SOIL));
+  // A chest withdrawal needs a free slot even to top up a stack.
+  const { makeRoom } = await import("../actions/overflow");
+  const packSurface = async (item: string, need: number): Promise<void> => {
+    if (carried(item) >= need || isCommandCancelled()) return;
+    if (bot.inventory.emptySlotCount() === 0 && !(await makeRoom("pack for the road"))) return;
+    if (!isCommandCancelled()) await fromMyChests(item, need - carried(item));
+  };
+  await packSurface(SOIL, dirt);
   if (carried(SOIL) < dirt) {
     const [x, z] = seg.cells[from]!;
     const { takeGround } = await import("../building/land");
     await takeGround(SOIL, () => dirt - carried(SOIL), { x, y: seg.heights![from]!, z }, () => !isCommandCancelled());
   }
   const gravel = Math.ceil((n * GRAVEL_IN) / 100) + 2;
-  if (carried(GRAVEL) < gravel) await fromMyChests(GRAVEL, gravel - carried(GRAVEL));
+  await packSurface(GRAVEL, gravel);
   const coarse = Math.ceil((n * COARSE_IN) / 100) + 2;
-  if (carried(COARSE) < coarse) await fromMyChests(COARSE, coarse - carried(COARSE));
+  await packSurface(COARSE, coarse);
   if (carried(COARSE) < coarse && carried(GRAVEL) >= 2 && carried(SOIL) >= 2) await craftNow(COARSE, coarse - carried(COARSE));
   const slabs = stepsIn(seg, from, to).length * seg.width;
   if (slabs > 0 && carried(`${wood}_slab`) < slabs) await acquire(`${wood}_slab`, slabs - carried(`${wood}_slab`), liveWorld);
@@ -1076,7 +1091,10 @@ async function paveGradedStretch(i: number, end: number, goOn: () => boolean): P
   const wood = await woodKind();
   const posts = pathPosts(seg.cells);
   const postsHere = posts.filter((k) => k >= seg.done && k < end).length;
-  if (!(await stockPaths(seg, seg.done, end, wood, postsHere))) return 0;
+  // Making room to craft a fence or a step can put the paving back in a chest.
+  const { whilePacking } = await import("../actions/overflow");
+  const supplies = new RegExp(`^(dirt|coarse_dirt|gravel|lantern|${wood}_slab|${wood}_fence)$`);
+  if (!(await whilePacking(supplies, () => stockPaths(seg, seg.done, end, wood, postsHere)))) return 0;
   const { placeBlockResult } = await import("../actions/blockPlacing");
   const { pickupNearbyItems } = await import("../actions/pickup");
   // Its roads' lanes: what's beside them, and worn too now and then, is off them all
@@ -1084,7 +1102,7 @@ async function paveGradedStretch(i: number, end: number, goOn: () => boolean): P
   const steps = new Set(stepsIn(seg, seg.done, end));
   skipped = [];
   let done = seg.done;
-  for (; done < end && goOn(); done++) {
+  rows: for (; done < end && goOn(); done++) {
     const [x, z] = seg.cells[done]!;
     const h = heights[done]!;
     if (bot.entity.position.distanceTo(new Vec3(x, h, z)) > 4) {
@@ -1096,7 +1114,9 @@ async function paveGradedStretch(i: number, end: number, goOn: () => boolean): P
       let block = surfaceAt(c.x, c.z, !(c.x === x && c.z === z));
       // (none of it left: dirt path)
       if ((block === COARSE || block === GRAVEL) && carried(block) === 0) block = PATH;
-      await paveGraded(c.x, c.z, h, block);
+      const why = await tryPaving(c.x, c.z, h, block);
+      // The first row short of materials is where the next load starts.
+      if (why === NO_FILL || why === NO_DIRT) break rows;
     }
     // A block up to the next or from the last: a wooden slab, so it's walked up in half steps
     if (steps.has(done)) {
@@ -1234,7 +1254,7 @@ export async function buildRoads(): Promise<ActionResult<{ did: number } | void>
     const paved = await paveStretch(i, goOn);
     await takeDownScaffolding();
     const seg = roads()[i];
-    if (seg && seg.done >= seg.cells.length) report(`A road is paved: ${seg.cells.length} blocks long, from ${seg.cells[0]!.join(", ")} to ${seg.cells.at(-1)!.join(", ")}.`);
+    if (seg && seg.done >= seg.cells.length) report(`I reached the end of my ${seg.cells.length}-block road from ${seg.cells[0]!.join(", ")} to ${seg.cells.at(-1)!.join(", ")}.`);
     if (paved === 0) break;
     did += paved;
   }
