@@ -1781,6 +1781,9 @@ async function buildOn(): Promise<number> {
       await giveUp(now, unsupported);
       // (unless all that held it up was a thing of its own: then it goes in after all)
       if (await freeLeftOut(goOn)) continue;
+      // Leaving out the last pieces of a layer opens the next one this shift.
+      const skipped = job()?.skipped;
+      if (skipped && at.cells.every((k) => skipped.includes(k))) continue;
     } else if (load.size > 0 || next.length === 0) await giveUp(now, at.cells);
     break;
   }

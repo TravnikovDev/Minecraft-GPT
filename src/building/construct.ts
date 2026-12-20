@@ -413,6 +413,9 @@ export function itemCarried(piece: Piece): string | null {
   return carried(item) > 0 ? item : null;
 }
 
+// Small flowers grow on the game's dirt blocks and on farmland.
+const FLOWER_SOIL = new Set(["dirt", "grass_block", "podzol", "coarse_dirt", "mycelium", "rooted_dirt", "moss_block", "mud", "muddy_mangrove_roots", "farmland"]);
+
 /** Puts one piece of the house in (it must carry it). Ok when it's in, the right way round. */
 export async function putIn(site: Site, house: House, k: string): Promise<ActionResult> {
   const p = cellOf(k);
@@ -420,6 +423,10 @@ export async function putIn(site: Site, house: House, k: string): Promise<Action
   const target = worldOf(site, p);
   const isIn = (): boolean => stateNow(site, k, piece) === "in";
   if (isIn()) return ok();
+  if (kindOf(piece.block) === "flower") {
+    const below = knownBlock(target.offset(0, -1, 0));
+    if (below && !FLOWER_SOIL.has(below.name)) return fail("no_support", `the ${piece.block} at ${target} can't grow on ${below.name}`);
+  }
   // From on top of its floor, never from under it
   const low = site.y + 1;
   if (piece.block.startsWith("potted_") && knownBlock(target)?.name === "flower_pot") return potFlower(target, piece, low);
