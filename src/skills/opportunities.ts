@@ -155,6 +155,7 @@ export async function considerOpportunities(): Promise<void> {
   if (!running || running.bucket > Bucket.Owner) {
     if (await recoveryAgain()) return;
   }
+  if (running?.name.startsWith("milestone: ")) return;
   // What a better tool takes, or the diamonds for its next piece of armour:
   // made at once, before anything but the owner's orders and threats (the
   // walk to the shelter at night too), tools before armour. Not in the
@@ -356,9 +357,9 @@ async function pearlPostNow(): Promise<boolean> {
   if ((currentTask() && onIt(currentTask()!.name)) || pendingTasks().some((t) => onIt(t.name))) return true;
   if (Date.now() - postTriedAt < POST_AGAIN_MS || dimensionNow() !== "overworld") return false;
   const { mobsOut } = await import("../core/daylight");
-  const { huntingForPearls } = await import("./nightHunt");
+  const { huntingForPearls, readyToPatrol } = await import("./nightHunt");
   const { postReady } = await import("./pearlHunt");
-  if (mobsOut() || !huntingForPearls() || postReady() || !fitForTheMine(bot.health, foodPoints()).ok) return false;
+  if (mobsOut() || !huntingForPearls() || readyToPatrol() || postReady() || !fitForTheMine(bot.health, foodPoints()).ok) return false;
   propose(
     {
       name: PEARL_POST,

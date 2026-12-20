@@ -17,6 +17,8 @@ export const KEEP = {
   others: { wheat_seeds: 128, dirt: 512, smooth_basalt: 256, snow_block: 64, snowball: 16 } as Record<string, number>,
   /** Adults to keep in each animal pen. */
   penAdults: 8,
+  /** Sword durability to start another fight on a pearl patrol. */
+  patrolSwordUses: 24,
   /** Travel boats and rafts across the bag and all its chests. */
   boats: 4,
   /** Saplings, all kinds together. */

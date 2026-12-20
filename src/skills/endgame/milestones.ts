@@ -46,10 +46,10 @@ const ownedAll = (name: string): number =>
 
 /**
  * Why the eyes of ender wait, or null: a pearl for each eye it still needs
- * (its night hunts get them, skills/nightHunt). Pure over its inputs.
+ * (its patrols get them, skills/nightHunt). Pure over its inputs.
  */
 export const eyesWait = (pearls: number, eyes: number, wanted: number): string | null =>
-  pearls + eyes >= wanted ? null : `I have ${pearls + eyes} of the ${wanted} ender pearls my eyes of ender take; my night hunts get the rest`;
+  pearls + eyes >= wanted ? null : `I have ${pearls + eyes} of the ${wanted} ender pearls my eyes of ender take; I hunt endermen day and night for the rest`;
 
 // It sets out to find the stronghold once it has this many eyes (pearls
 // count: it makes them into eyes then), not all it needs: the frame often
@@ -187,8 +187,8 @@ export const ENDGAME_MILESTONES: Milestone[] = [
       return (await import("../enchanting")).setUpNook();
     },
   },
-  // Eyes of ender from the pearls its night hunts bring (skills/nightHunt:
-  // endermen every night while it's short) and its blaze rods' powder
+  // Eyes of ender from the pearls its patrols bring (skills/nightHunt:
+  // endermen day and night while it's short) and its blaze rods' powder
   {
     id: "ender_eyes",
     title: "eyes of ender",

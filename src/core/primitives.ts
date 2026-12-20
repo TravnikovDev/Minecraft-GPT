@@ -506,7 +506,7 @@ async function toLand(why = "too far out"): Promise<boolean> {
 // How far over its feet in the water land may be for it to climb out onto it
 const CLIMBS_OUT = 1;
 
-type GoOptions = { timeoutMs?: number; climbedDown?: boolean; thoughtLonger?: boolean; offLedge?: boolean; ashore?: boolean };
+type GoOptions = { timeoutMs?: number; stopWhen?: () => boolean; climbedDown?: boolean; thoughtLonger?: boolean; offLedge?: boolean; ashore?: boolean };
 export async function goTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult> {
   // From out in the water, to land first; a way on through it would go on and on
   const may = (): boolean => !options.ashore && !isAnyReflexActive() && !currentSignal()?.aborted;
@@ -721,7 +721,7 @@ async function cutLedge(): Promise<ActionResult> {
   return fail("unreachable", "no way up out of the water");
 }
 
-async function walkTo(goal: Goal, options: { timeoutMs?: number } = {}): Promise<ActionResult> {
+async function walkTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult> {
   const g = goal as unknown as Partial<Pos>;
   const spot = typeof g.x === "number" && typeof g.y === "number" && typeof g.z === "number" ? { x: g.x, y: g.y, z: g.z } : null;
   if (spot) {
@@ -750,6 +750,10 @@ async function walkTo(goal: Goal, options: { timeoutMs?: number } = {}): Promise
     route = r;
   };
   const checkRoute = (): void => {
+    if (options.stopWhen && pathing.currentGoal() === goal && !isAnyReflexActive() && !currentSignal()?.aborted && options.stopWhen()) {
+      pathing.stopIf(goal);
+      return;
+    }
     // The last step can be close enough to leave the path, yet the bot's
     // feet are still in the next cell over. An empty path then waits for
     // the goal forever. Start once more from where it actually stopped.
@@ -1144,8 +1148,13 @@ function equippedIn(slot: EquipSlot): Item | null {
 
 /** Puts the exact item `itemName` in a hand or armor slot and checks it's there. */
 async function equipItemNow(itemName: string, slot: EquipSlot = "hand"): Promise<ActionResult> {
-  if (equippedIn(slot)?.name === itemName) return ok();
-  const item = bot.inventory.items().find((i) => i.name === itemName);
+  const held = equippedIn(slot);
+  const sword = slot === "hand" && itemName.endsWith("_sword");
+  if (held?.name === itemName && !sword) return ok();
+  const matches = bot.inventory.items().filter((i) => i.name === itemName);
+  if (sword) matches.sort((a, b) => (a.durabilityUsed ?? 0) - (b.durabilityUsed ?? 0));
+  const item = matches[0];
+  if (held?.name === itemName && (held.durabilityUsed ?? 0) <= (item?.durabilityUsed ?? 0)) return ok();
   if (!item) return fail("missing_items", `no ${itemName}`);
   const done = await guarded(`equipping ${itemName}`, () => bot.equip(item, slot), { timeoutMs: EQUIP_TIMEOUT_MS });
   if (!done.ok) return done;

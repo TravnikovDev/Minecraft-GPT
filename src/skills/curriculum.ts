@@ -205,8 +205,40 @@ async function pearlNightDue(): Promise<boolean> {
   return !daylight() && huntingForPearls() && (postReady() || readyToPatrol());
 }
 
-/** True while what it does is side work: a plan's step or a chore (never its main quest's work). */
-const sideWorkRunning = (): boolean => /^(plan|chore): /.test(currentTask()?.name ?? "");
+// A top-up can wait after the first supply. Hunger still needs attention.
+function mainQuest(): Milestone | null {
+  const reached = reachedAt();
+  return nextMilestone(MILESTONES, (id) => {
+    if (isBlocked(id)) return true;
+    if (id === "food" && foodPoints() < STARVING_FOOD) return false;
+    const m = MILESTONES.find((candidate) => candidate.id === id);
+    return Boolean(m?.idle || m?.optional || (m?.supply && reached[id]));
+  });
+}
+
+let patrolRetryAt = 0;
+function patrolTask(): TaskSpec {
+  return {
+    name: MILESTONE_PREFIX + "hunting endermen for pearls",
+    bucket: Bucket.Self,
+    watchProgress: false,
+    maxMs: MILESTONE_MAX_MS,
+    run: async () => {
+      const { huntTonight } = await import("./nightHunt");
+      const night = () => !daylight() && stillDark();
+      const startedAtNight = night();
+      if (startedAtNight && bedNear() && bot.health >= PEARL_HEALTH &&
+          gameDay() - (getMemory().restedDay ?? -Infinity) >= REST_EVERY_FOR_PEARLS) {
+        await (await import("../commands/Sleep")).restBeforeHunt();
+      }
+      if (isCommandCancelled() || bot.isSleeping) return;
+      const summary = await huntTonight("pearls", () => night() !== startedAtNight);
+      if (isCommandCancelled()) return;
+      if (summary) await note(summary);
+      else patrolRetryAt = Date.now() + NIGHT_RETRY_MS;
+    },
+  };
+}
 
 /** True when no one else is on the server. */
 const alone = (): boolean => Object.keys(bot.players ?? {}).every((name) => name === bot.username);
@@ -405,8 +437,8 @@ function nightTask(): TaskSpec {
     // Waiting for the morning is standing still on purpose
     watchProgress: false,
     maxMs: NIGHT_MAX_MS,
-    // The owner called it out at night: back in afterwards
-    resume: () => (stillDark() && autonomyOn() ? nightTask() : null),
+    // Recheck the quest after an owner order.
+    resume: () => (stillDark() && autonomyOn() && !mainQuest() && !(huntingForPearls() && readyToPatrol()) ? nightTask() : null),
     run: async () => {
       // In the Nether (the night came while it was there; the clock there is
       // the overworld's): home through its portal first. A shelter dug there
@@ -436,14 +468,12 @@ function nightTask(): TaskSpec {
       const { pearlNight, postReady, onPearlPost } = await import("./pearlHunt");
       let hunt: string | undefined;
       const pearls = huntingForPearls();
-      const patrol = pearls && !onPearlPost() && readyToPatrol();
-      if (pearls && (patrol || postReady())) {
+      if (pearls && postReady()) {
         if (!sleptLately && bedNear() && !onPearlPost() && bot.health >= PEARL_HEALTH && !daylight()) {
           await (await import("../commands/Sleep")).restBeforeHunt();
           if (isCommandCancelled() || bot.isSleeping || daylight()) return;
         }
         if (bot.health < PEARL_HEALTH) console.log(`Pearl hunt: not tonight (hurt, health ${Math.round(bot.health)}).`);
-        else if (patrol) hunt = await huntTonight("pearls");
         else hunt = await pearlNight(() => !stillDark());
       } else {
         const noHunt = toBed ? (alone() ? "to bed: alone on the server, I sleep every night" : "to bed first: no sleep for two days") : noHuntBecause();
@@ -451,6 +481,10 @@ function nightTask(): TaskSpec {
         else console.log(`Night hunt: not tonight (${noHunt}).`);
       }
       if (isCommandCancelled()) return;
+      if (pearls && (mainQuest() || readyToPatrol())) {
+        if (hunt) await note(hunt);
+        return;
+      }
       // It can be morning already when it comes home from the hunt.
       const nightAt = (place: "house" | "shelter") =>
         hunt ? `${hunt} Came back to my ${place}.` : `Spent the night in my ${place}.`;
@@ -652,25 +686,15 @@ export async function considerNextStep(): Promise<void> {
   lap("announce");
   clearDoneFailures();
   await rememberPairs();
-  // Dusk: tomorrow is planned now, busy or not (the night routine starts at
-  // dusk and runs till dawn: checked after it, this never fired)
-  await planAtDusk();
-  lap("planning at dusk");
-  // How long its chores have waited (counted busy or not)
-  await lookAtChores();
-  lap("looking at chores");
-  // Night comes first: it cuts in on a milestone (upkeep outranks "self"),
-  // but waits for the owner's commands
   noteRest();
-  // The world's day (it moves on when someone sleeps; the age doesn't)
+  if (bot.isSleeping || healIfHurt()) return;
   const day = bot.time?.day ?? 0;
   const retryDue = nightRetryAt > 0 && Date.now() >= nightRetryAt;
-  // A night for its pearl hunt: its side work (a plan's step, a chore) stops
-  // for it at dusk, its main quest's work goes on (a diamond trip that ran
-  // past dusk left it two minutes of the night at its post)
-  // (by the clock, wherever it is: down its mine, over 100 from its bed, it was never "night" for its bed)
-  if (stillDark() && nightOf !== day && !bot.isSleeping && sideWorkRunning() && (await pearlNightDue())) {
-    if (propose({ ...nightTask(), urgent: true })) nightOf = day;
+  // A blocked milestone may become ready partway through a routine.
+  const running = currentTask();
+  if (running?.bucket === Bucket.Self && [PLAN_PREFIX, CHORE_PREFIX].some((prefix) => running.name.startsWith(prefix)) &&
+      (mainQuest() || (huntingForPearls() && readyToPatrol()))) {
+    await cancelRunning("the main quest can continue", false);
     return;
   }
   // A lost connection can drop the night task before its end hook runs.
@@ -685,14 +709,6 @@ export async function considerNextStep(): Promise<void> {
     }
     return;
   }
-  if ((isNight() || retryDue || resumeHunt) && !bot.isSleeping && !busyWith(Bucket.Self)) {
-    if (propose(nightTask())) {
-      nightOf = day;
-      nightRetryAt = 0;
-    }
-    return;
-  }
-  if (healIfHurt()) return;
   // Its trips: to the ruined portals (with the early night before it), and
   // the one for ore outside it's on, never both. These, and its gear back
   // after them, cut in on its own work (a new one for ore doesn't: below)
@@ -706,6 +722,34 @@ export async function considerNextStep(): Promise<void> {
   if (busyWith(Bucket.Self)) return;
   await syncLibrary();
   if (!isOnline() || busyWith(Bucket.Self)) return;
+  // The same order applies at dusk and at dawn. A patrol is work toward
+  // the stronghold while there are too few eyes to start the search.
+  const main = mainQuest();
+  if (main && !resumeHunt) {
+    const trip = IRON_QUESTS.has(main.id) ? newOreTrip(autonomyOn) : null;
+    propose(trip ?? milestoneTask(main));
+    return;
+  }
+  if (!resumeHunt && huntingForPearls() && readyToPatrol()) {
+    if (Date.now() >= patrolRetryAt) propose(patrolTask());
+    return;
+  }
+  if ((isNight() || retryDue || resumeHunt) && !bot.isSleeping && !busyWith(Bucket.Self)) {
+    if (propose(nightTask())) {
+      nightOf = day;
+      nightRetryAt = 0;
+    }
+    return;
+  }
+  // Plan and tend to the settlement only while the main quest has to wait.
+  await planAtDusk();
+  await lookAtChores();
+  if (!isOnline() || busyWith(Bucket.Self)) return;
+  const other = nextMilestone(MILESTONES, isBlocked);
+  if (other && !other.idle) {
+    propose(milestoneTask(other));
+    return;
+  }
   // Its fighting gear lost (a death) is made again before its house's next
   // shift: without it its nights go on without a shield or its armour
   const lost = !isNight() && buildingFirst() ? gearToRemake() : null;
@@ -730,9 +774,7 @@ export async function considerNextStep(): Promise<void> {
       return;
     }
   }
-  // A house it has begun is built without a break, shift after shift (nor
-  // do its first house when it's due, and a house's steps before its first
-  // layer, wait for a side quest's turn; its library does, behind its main quest)
+  // During a break in the quest, continue the house before other chores.
   if ((buildingFirst() || (houseNeedsNoTurn() && !busyWith(Bucket.Self))) && buildingProposed()) return;
   // Between tasks: what's lying about picked up first (owner: it cut trees,
   // made a field and went home leaving logs, saplings and sticks behind)
@@ -762,27 +804,10 @@ export async function considerNextStep(): Promise<void> {
     propose(milk);
     return;
   }
-  // The main quest (skills/milestones, in its order) comes before everything
-  // else; side quests get one turn every SIDE_EVERY game days, and fill the
-  // time when the main quest can't go on right now
-  const main = nextMilestone(MILESTONES, isBlocked);
-  // (short of iron for it, a trip for ore outside is part of it)
-  const forMain = main && IRON_QUESTS.has(main.id) && !houseBegun() && !busyWith(Bucket.Upkeep) ? newOreTrip(autonomyOn) : null;
-  if (forMain) {
-    propose(forMain);
-    return;
-  }
-  // (the first side quest only after SIDE_EVERY days of the main one)
-  if (getMemory().sideQuestDay === undefined) await updateMemory({ sideQuestDay: gameDay() });
   if (await pensProposed()) return;
-  const sideDue = gameDay() - (getMemory().sideQuestDay ?? gameDay()) >= SIDE_EVERY;
-  if ((!main || sideDue) && (await sideQuestProposed(main !== null))) {
-    if (main) await updateMemory({ sideQuestDay: gameDay() });
-    return;
-  }
-  lap("side quests");
-  if (main) {
-    propose(milestoneTask(main));
+  if (await sideQuestProposed()) return;
+  if (other) {
+    propose(milestoneTask(other));
     return;
   }
   // Nothing of the main quest to do now: the day plan's next step
@@ -790,8 +815,6 @@ export async function considerNextStep(): Promise<void> {
   lap("plan step");
 }
 
-// A side quest at most once in this many game days while the main quest has work
-const SIDE_EVERY = 3;
 // Its animal pens have a turn of their own, this often: animals breed only
 // while tended, and as one more chore they'd wait weeks
 const PENS_EVERY = 2;
@@ -818,7 +841,7 @@ async function pensProposed(): Promise<boolean> {
 const IRON_QUESTS = new Set(["iron", "iron_pickaxe", "iron_tools", "shield", "iron_spares", "iron_sword", "iron_armor"]);
 
 /** A side quest: saplings, a chore that waited, a house's work, a trip for sand or ore. True when one was proposed. */
-async function sideQuestProposed(withMain: boolean): Promise<boolean> {
+async function sideQuestProposed(): Promise<boolean> {
   // Its animals first: they were asked for, and breed only while tended
   const planting = basicsFine() ? plantingTask(autonomyOn) : null;
   if (planting) {
@@ -830,7 +853,7 @@ async function sideQuestProposed(withMain: boolean): Promise<boolean> {
   if (buildingProposed()) return true;
   if (await choreProposed()) return true;
   if (busyWith(Bucket.Upkeep) || houseBegun() || portalTripFirst(portalNext())) return false;
-  const trip = newSandTrip(autonomyOn) ?? (withMain ? null : newOreTrip(autonomyOn));
+  const trip = newSandTrip(autonomyOn) ?? newOreTrip(autonomyOn);
   if (!trip) return false;
   propose(trip);
   return true;
@@ -860,10 +883,10 @@ function gearToRemake(): Milestone | null {
   return null;
 }
 
-/** True when its Nether portal is what comes next, and there's no house to finish first. */
+/** True when its Nether portal is what comes next. */
 function portalNext(): boolean {
   const portal = MILESTONES.find((m) => m.id === "nether_portal");
-  if (!portal || buildingFirst() || portal.done()) return false;
+  if (!portal || portal.done()) return false;
   return (portal.requires ?? []).every((id) => MILESTONES.find((m) => m.id === id)?.done()) && heldBy(portal).length === 0;
 }
 
@@ -1088,6 +1111,7 @@ export function progressReport(): string {
 export function resetCurriculum(): void {
   setStepRule("pearl", null);
   ladderRetryAt = 0;
+  patrolRetryAt = 0;
   nextBoatCleanupAt = 0;
   resetChoreLooks();
   resetGrove();
