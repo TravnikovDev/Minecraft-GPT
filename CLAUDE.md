@@ -93,6 +93,8 @@ When a walk would put a block above open water, `throughLittleWater` in `core/mo
 
 While its eyes of ender need pearls, `nightTask` in `skills/curriculum.ts` sends it out on foot on hunting nights when `readyToPatrol` in `skills/nightHunt.ts` finds a diamond sword and chestplate or better, iron leggings or better, a shield and food. It keeps to the post if it rejoins there or lacks supplies for a patrol. The nights it sleeps stay the same.
 
+`patrolGround` in `skills/nightHunt.ts` keeps pearl patrol stops and scaffolding off the plots of its buildings. The bot can still walk through a doorway and use bridges.
+
 On a pearl patrol, `huntTonight` in `skills/nightHunt.ts` looks for endermen on dry ground within 48 blocks. It leaves other mobs to its defenses and goes after dropped pearls. `nextStop` prefers dark open ground away from recent stops, within 100 blocks of its buildings and lights. After an unsuccessful look it moves on before trying that enderman again. It waits to heal below eight hearts and heads home at five hearts or if it cannot heal or loses its fighting gear. Its diary counts stops, attempts, deaths it saw and pearls picked up.
 
 Before setting out for the pearl post, `pearlNight` in `skills/pearlHunt.ts` takes the mine stairs up even when the ladder is just overhead. If it cannot get out or reach the post over the ground, it skips the hunt. The last steps to the foot of the ladder follow the same rules as the walk there.

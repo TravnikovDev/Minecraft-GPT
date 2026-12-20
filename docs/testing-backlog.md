@@ -607,3 +607,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a pearl patrol leave the mine by its stairs, move between dark open spots, pass unrelated mobs and change direction after a failed walk. Compare attempts, enderman deaths and pearls with the server. Check healing, lost gear, dawn, a rejoin on the post and the next rest night.
 - [ ] Watch a defensive chase across a gap. Check that the bot finishes placing blocks, takes its weapon back out within reach of the mob and keeps fighting with it.
 - [ ] Watch the bot dig out of a steep bank and remove its intended landing. It should resume its walk from open ground beside the gap at the same height. A spot still cut off or in the water should not count.
+- [ ] Watch a pearl patrol pass a building with a dark roof. Check that the bot chooses stops outside the plot and leaves no new scaffolding in the rooms. Check that it can still cross a bridge.

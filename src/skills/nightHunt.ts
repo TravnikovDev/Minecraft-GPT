@@ -23,6 +23,7 @@ import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
 import { daylight, mobsOut } from "../core/daylight";
 import { STOP_COLLECTING } from "../core/limits";
+import { placingOnly } from "../core/movements";
 import { report } from "../core/narrator";
 import { describeFailure } from "../core/result";
 import { keepOutside, overGround } from "../core/overGround";
@@ -372,12 +373,24 @@ const darkAt = (p: Vec3): boolean => ((bot.blockAt(p) as unknown as { light?: nu
 // Turns tried from the way it's going, in order (radians)
 const TURNS = [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.2, -2.2, Math.PI];
 
+type Patrol = { recent: Vec3[]; outsidePlots: (p: { x: number; z: number }) => boolean };
+
+async function patrolGround(): Promise<Patrol> {
+  // A roof can be dark and open to the sky. Read the plots once, since
+  // the pathfinder also checks every proposed scaffold against them.
+  const plots = (await import("../building/project")).houseGrounds();
+  return {
+    recent: [],
+    outsidePlots: (p) => !plots.some((h) => p.x >= h.x && p.x < h.x + h.width && p.z >= h.z && p.z < h.z + h.depth),
+  };
+}
+
 /**
  * The next stop out from where it is, a leg on (`bearing`: the way it's
  * going, in radians), on dry ground within FAR_OUT of home; the way it
  * went is kept as long as it can be. Null: nowhere.
  */
-function nextStop(home: Vec3, bearing: number, recent?: Vec3[]): { at: Vec3; bearing: number } | null {
+function nextStop(home: Vec3, bearing: number, patrol?: Patrol): { at: Vec3; bearing: number } | null {
   const me = bot.entity.position;
   let fallback: { at: Vec3; bearing: number } | null = null;
   const why = { far: 0, unknown: 0, climb: 0, wet: 0, lit: 0 };
@@ -391,6 +404,7 @@ function nextStop(home: Vec3, bearing: number, recent?: Vec3[]): { at: Vec3; bea
       const x = Math.floor(me.x + leg * Math.cos(a));
       const z = Math.floor(me.z + leg * Math.sin(a));
       const at = new Vec3(x, 0, z);
+      if (patrol && !patrol.outsidePlots(at)) continue;
       // (out past its ground when night came: any stop that brings it nearer, so it hunts its way back)
       const outside = fromHome(me, home) > farOut;
       if (outside ? fromHome(at, home) > fromHome(me, home) - leg / 2 : fromHome(at, home) > farOut) {
@@ -415,12 +429,12 @@ function nextStop(home: Vec3, bearing: number, recent?: Vec3[]): { at: Vec3; bea
         continue;
       }
       const stop = { at: new Vec3(x, top + 1, z), bearing: a };
-      if (recent) {
+      if (patrol) {
         // Prefer a new view under open sky. Trees can hide an enderman
         // even when its feet are only a few blocks away.
         const feet = bot.blockAt(stop.at);
         if (!feet || feet.boundingBox === "block" || bot.blockAt(stop.at.offset(0, 1, 0))?.boundingBox !== "empty") continue;
-        if (recent.some((p) => flat(p, stop.at) < LEG / 2) || feet.skyLight < 15) {
+        if (patrol.recent.some((p) => flat(p, stop.at) < LEG / 2) || feet.skyLight < 15) {
           fallback ??= stop;
           continue;
         }
@@ -548,7 +562,7 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary"): Pro
   const { dropsLyingNear, pickupNearbyItems, collectValuables, valuablesLeft } = await import("../actions/pickup");
   const { combatHasBody } = await import("../actions/combatReflex");
   const { isCreeperReflexActive } = await import("../actions/creeperReflex");
-  const recent: Vec3[] = [];
+  const route = patrol ? await patrolGround() : undefined;
   const engaged = new Set<Entity>();
   const killed = new Set<Entity>();
   const died = (e: Entity): void => {
@@ -624,7 +638,7 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary"): Pro
         await sleep(1_000);
         continue;
       }
-      const stop = nextStop(home, bearing, patrol ? recent : undefined);
+      const stop = nextStop(home, bearing, route);
       if (!stop) {
         // (nowhere on from here: back the other way; nowhere at all, and the hunt is over)
         if (++nowhere >= NOWHERE_TRIES) break;
@@ -635,11 +649,13 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary"): Pro
       nowhere = 0;
       bearing = stop.bearing;
       const goal = new pf.goals.GoalNear(stop.at.x, stop.at.y, stop.at.z, 3);
-      if (patrol) {
-        recent.push(bot.entity.position.clone());
-        if (recent.length > 8) recent.shift();
+      if (route) {
+        route.recent.push(bot.entity.position.clone());
+        if (route.recent.length > 8) route.recent.shift();
       }
-      const went = patrol ? await overGround(() => goTo(goal, { timeoutMs: PATROL_LEG_MS })) : await goTo(goal);
+      const went = route
+        ? await placingOnly(route.outsidePlots, () => overGround(() => goTo(goal, { timeoutMs: PATROL_LEG_MS })))
+        : await goTo(goal);
       if (patrol && went.ok) stops++;
       if (patrol && (!went.ok || stops % 5 === 1))
         console.log(`Pearl patrol: ${stops} stops, at ${bot.entity.position.floored()} (${went.ok ? "there" : went.reason}), ${looks} looks, ${killed.size} deaths, ${count("ender_pearl") - before.pearls} pearls.`);
