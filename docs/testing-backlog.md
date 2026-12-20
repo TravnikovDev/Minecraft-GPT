@@ -614,3 +614,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch three consecutive pearl hunts. With its bed nearby on the third evening, check the short sleep, immediate wake, time since rest and patrol before dawn, alone and with another player awake. Check that it still joins the owner in bed.
 - [ ] Watch a pearl patrol start far from home. Check that it tries to draw in a visible enderman on dry ground within 48 blocks even beyond the usual patrol area. At a river, check that it can follow a dry bank towards home.
 - [ ] Watch a daylight patrol change a worn sword, stop mid-walk for an enderman, pick up its pearl and continue through dusk. With six pearls and eyes combined, check that the stronghold search takes priority over due chores and sleep.
+- [ ] Watch a pearl patrol by a cliff. Check that it chooses lower ground instead of stacking dirt to reach a lookout, can still bridge a gap and can get out if trapped.

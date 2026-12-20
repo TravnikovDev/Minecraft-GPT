@@ -84,6 +84,8 @@ const DROPS_EVERY_MS = 5_000;
 const NOWHERE_TRIES = 3;
 // A stop on land this much higher or lower than where it is isn't one
 const MOST_CLIMB = 16;
+// A lookout is expendable. A steep climb costs most of a patrol leg.
+const PATROL_RISE = 4;
 // One fight at most this long (one it can't get at mustn't take the night)
 const FIGHT_MS = 12_000;
 // Something else this close that's at it comes first: it never stands hitting at a skeleton with a zombie on it
@@ -412,7 +414,9 @@ function nextStop(home: Vec3, bearing: number, patrol?: Patrol): { at: Vec3; bea
   // where it's dark, and it wandered round its lit village finding none;
   // anywhere only with none dark in reach. A shorter leg where a full one
   // finds nowhere: by water or a slope
-  for (const [leg, darkOnly] of [[LEG, true], [LEG / 2, true], [LEG, false], [LEG / 2, false]] as const) {
+  const legs: [number, boolean][] = [[LEG, true], [LEG / 2, true], [LEG, false], [LEG / 2, false]];
+  if (patrol) legs.push([LEG / 4, false]);
+  for (const [leg, darkOnly] of legs) {
     for (const turn of TURNS) {
       const a = bearing + turn;
       const x = Math.floor(me.x + leg * Math.cos(a));
@@ -431,7 +435,7 @@ function nextStop(home: Vec3, bearing: number, patrol?: Patrol): { at: Vec3; bea
         why.unknown++;
         continue;
       }
-      if (Math.abs(top - me.y) > MOST_CLIMB) {
+      if (patrol ? Math.abs(top + 1 - me.y) > PATROL_RISE : Math.abs(top - me.y) > MOST_CLIMB) {
         why.climb++;
         continue;
       }
@@ -706,8 +710,12 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
       // An enderman may teleport away before the end of a long walk.
       let spotted = false;
       const stopWhen = () => (spotted = !!nextQuarry(home, q, true));
+      // Cross gaps at foot level. The pathfinder can otherwise stack two
+      // columns beside a cliff even with single-block towers disabled.
+      const level = Math.floor(bot.entity.position.y);
       const went = route
-        ? await placingOnly(route.outsidePlots, () => overGround(() => goTo(goal, { timeoutMs: PATROL_LEG_MS, stopWhen })))
+        ? await placingOnly((p) => p.y < level && route.outsidePlots(p),
+            () => overGround(() => goTo(goal, { timeoutMs: PATROL_LEG_MS, stopWhen })))
         : await goTo(goal);
       if (spotted) continue;
       if (patrol && went.ok) stops++;
