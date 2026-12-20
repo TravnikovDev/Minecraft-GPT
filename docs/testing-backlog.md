@@ -579,3 +579,5 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Search for trees across a deep open ravine. Check that the bottom below a tree does not count as arrival and that a failed climb lets the search try another stand of trees.
 - [ ] Look for a stronghold from the shelter. Check the first throw outside and a failed walk to the next throwing spot. The bot should keep the remaining eyes and the bearings it has already taken.
 - [ ] Watch a hungry bot on a walk that digs and places blocks between partial paths. Check that it finishes an ordinary meal before starting another walk and still stops for an urgent meal.
+- [ ] Watch the bot plan a road to a building with a recessed ground entrance and a loading door above. Check that the road leads to the ground entrance.
+- [ ] Watch the bot cut a tall tree by water. Check that it starts its pillar on dry land or falls back to cutting from below.

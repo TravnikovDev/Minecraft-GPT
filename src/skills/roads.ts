@@ -188,21 +188,29 @@ const STEP: Record<string, XZ> = { north: { x: 0, z: -1 }, south: { x: 0, z: 1 }
  * them: a balcony's door up above has no road), the first cell out in front
  * of it, at least two out, that's off the plot and the margin round it, where
  * roads may go (a plot is the walls and a ring of `ring` cells round them: two
- * out from a door was always inside it, and no house had a road). A door
- * between its rooms (what's in front of it is inside its walls) has none.
+ * out from a door was always inside it, and no house had a road). A recessed
+ * entrance needs a clear passage through the rest of the wall area.
  * Pure.
  */
-export function doorEntrances(plot: { width: number; depth: number }, doors: Array<{ x: number; y: number; z: number; facing: string }>, ring: number): XZ[] {
+export function doorEntrances(plot: { width: number; depth: number; cells?: ReadonlyMap<string, unknown> }, doors: Array<{ x: number; y: number; z: number; facing: string }>, ring: number): XZ[] {
   // (the walls: the plot but for its ring)
   const walls = (x: number, z: number): boolean => x >= ring && x <= plot.width - 1 - ring && z >= ring && z <= plot.depth - 1 - ring;
-  const outer = doors.filter((d) => STEP[d.facing] && !walls(d.x - STEP[d.facing]!.x, d.z - STEP[d.facing]!.z));
+  const outer = doors.filter((d) => {
+    const f = STEP[d.facing];
+    if (!f) return false;
+    // Doors face into the building. A porch can put the door several cells back.
+    for (let x = d.x - f.x, z = d.z - f.z; walls(x, z); x -= f.x, z -= f.z) {
+      if (!plot.cells || plot.cells.has(`${x},${d.y},${z}`) || plot.cells.has(`${x},${d.y + 1},${z}`)) return false;
+    }
+    return true;
+  });
   if (outer.length === 0) return [];
   const level = Math.min(...outer.map((d) => d.y));
   const off = (x: number, z: number): boolean => x < -1 || x > plot.width || z < -1 || z > plot.depth;
   const out = new Map<string, XZ>();
   for (const d of outer.filter((d) => d.y === level)) {
     const f = STEP[d.facing]!;
-    for (let k = 2; k <= ring + 6; k++) {
+    for (let k = 2; k <= Math.max(plot.width, plot.depth) + 1; k++) {
       const at = { x: d.x - k * f.x, z: d.z - k * f.z };
       if (!off(at.x, at.z)) continue;
       out.set(key(at), at);
@@ -231,7 +239,7 @@ export async function entrances(): Promise<Entrance[]> {
       doors.push({ x, y, z, facing: piece.facing });
     }
     const plot = { width: Number(h.details?.["width"] ?? 0), depth: Number(h.details?.["depth"] ?? 0) };
-    const ways = doorEntrances(plot, doors, RING).map((rel) => ({ x: h.x + rel.x, z: h.z + rel.z }));
+    const ways = doorEntrances(house, doors, RING).map((rel) => ({ x: h.x + rel.x, z: h.z + rel.z }));
     // No door out to the land in its drawing (an arch, a gap, a door up a floor): a road to its plot on the side that faces its shelter
     const home = shelter();
     if (ways.length === 0 && home) {

@@ -336,7 +336,8 @@ export function pillarSpot(top: { x: number; y: number; z: number }, standY: num
         }
         if (feet === null || feet > standY) continue;
         let clear = true;
-        for (let y = feet; y <= standY + 1 && clear; y++) clear = blockAt(new Vec3(x, y, z))?.boundingBox === "empty";
+        // Water above a riverbed has an empty collision box too.
+        for (let y = feet; y <= standY + 1 && clear; y++) clear = /^(air|cave_air|void_air)$/.test(blockAt(new Vec3(x, y, z))?.name ?? "");
         if (clear) return new Vec3(x, feet, z);
       }
     }
