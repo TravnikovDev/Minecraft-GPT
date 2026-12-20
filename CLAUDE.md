@@ -79,7 +79,9 @@ A crop from an older field can grow where the new field needs dirt. In `skills/f
 
 When a harvest starts far from home, `tendFarm` in `skills/farm.ts` uses `goToKnown` to get back by land or boat before walking through the gate. If the trip fails, the other fields wait.
 
-In `skills/milestones.ts`, `storeFoodReserve` tries its own chests and barrels at home, nearest first. In `actions/storage.ts`, `depositAt` checks how much food still fits after the walk. It fills part stacks and keeps enough food to carry before trying the next chest.
+In `skills/milestones.ts`, `foodFromChests` and `storeFoodReserve` use `mealStock` to decide how much of the most plentiful food to carry. Bread wins a tie. It keeps enough to eat first, leaves a reserve at home and takes more up to the carried limit. If the chosen food runs short, `foodToKeep` keeps other meals to cover the gap.
+
+`storeFoodReserve` tries its own chests and barrels at home, nearest first. In `actions/storage.ts`, `depositAt` checks how much food still fits after the walk. It fills part stacks and keeps enough food to carry before trying the next chest.
 
 When a walk would put a block above open water, `throughLittleWater` in `core/movements.ts` checks for a bank at the water surface, even with air between the block and the water. The bot can still walk on an existing bridge.
 

@@ -38,7 +38,7 @@ import { placeBlockResult } from "../actions/blockPlacing";
 import { bedToMoveTo } from "../building/myHouse";
 import { pickupNearbyItems } from "../actions/pickup";
 import { daylight, workingTime } from "../core/daylight";
-import { STOP_COLLECTING } from "../core/limits";
+import { KEEP, STOP_COLLECTING } from "../core/limits";
 
 export type Milestone = {
   id: string;
@@ -326,19 +326,18 @@ async function huntTheHerd(emergency: boolean, hunt: (args: Record<string, unkno
 }
 
 /**
- * Food over its carried stock put in its own chests at home (owner: a
- * reserve in the storages; it takes from them when it runs short). The best
- * food stays on it. Only at home, never raw meat (cooked first).
+ * Put spare meals away at home. Keep the same stock the next visit would
+ * take out. Raw meat waits for cooking.
  */
 export async function storeFoodReserve(): Promise<void> {
   const foods = (bot.registry.foodsByName ?? {}) as Record<string, { foodPoints?: number }>;
   const carried = READY_FOOD.map((name) => ({ name, count: carriedOf([name]), points: foods[name]?.foodPoints ?? 2 })).filter((f) => f.count > 0);
-  const keep = foodToKeep(carried, FOOD_STOCK);
+  const { depositAt, MAX_CHESTS, ownChest, slotsOf, slotsUsed, stackSize, storedInReach } = await import("../actions/storage");
+  const keep = foodToKeep(carried, FOOD_STOCK, mealStock(storedInReach));
   const surplus = () => carried.filter((f) => carriedOf([f.name]) > (keep[f.name] ?? 0));
   const home = shelterSlots();
   if (!home || !surplus().length || isCommandCancelled()) return;
   const { chestsAtHome } = await import("./choreTurns");
-  const { depositAt, MAX_CHESTS, ownChest, slotsOf, slotsUsed, stackSize } = await import("../actions/storage");
   const here = bot.entity.position;
   const chests = chestsAtHome()
     .filter(({ at, known }) => known && ownChest(known) && STORAGE_BLOCKS.has(knownBlock(at)?.name ?? ""))
@@ -366,13 +365,19 @@ export async function storeFoodReserve(): Promise<void> {
 }
 
 /**
- * How many of each food it keeps on it: the best first, until `points` of
- * eating; the rest goes in its chests. Pure.
+ * Keep the usual stack first. When it falls short, fill the gap with the
+ * most nourishing meals left in the bag.
  */
-export function foodToKeep(carried: Array<{ name: string; count: number; points: number }>, points: number): Record<string, number> {
+export function foodToKeep(carried: Array<{ name: string; count: number; points: number }>, points: number, stock?: { name: string; count: number }): Record<string, number> {
   const keep: Record<string, number> = {};
   let left = points;
+  const main = carried.find((f) => f.name === stock?.name);
+  if (main && stock) {
+    keep[main.name] = Math.min(main.count, stock.count);
+    left -= keep[main.name] * main.points;
+  }
   for (const f of [...carried].sort((a, b) => b.points - a.points)) {
+    if (f === main) continue;
     const n = left > 0 ? Math.min(f.count, Math.ceil(left / f.points)) : 0;
     keep[f.name] = n;
     left -= n * f.points;
@@ -439,17 +444,26 @@ const hasRawFood = (): boolean => bot.inventory.items().some((i) => RAW_FOOD.has
 // Ready food worth taking out of its chests, best first, and raw food to cook
 const READY_FOOD = ["cooked_beef", "cooked_porkchop", "cooked_mutton", "golden_carrot", "cooked_salmon", "cooked_chicken", "baked_potato", "cooked_rabbit", "bread", "cooked_cod", "pumpkin_pie", "apple", "carrot", "melon_slice", "sweet_berries"];
 
-/**
- * Ready food from its own chests near home, one kind (KEEP.carried: the kind
- * there's most of, bread first), up to what it carries of it; raw food to cook
- * only when that leaves it short.
- */
+// The carried limit counts items. Both the minimum for eating and the
+// reserve at home count food points. The same split works in either direction.
+function mealStock(stored: (name: string) => number) {
+  const foods = (bot.registry.foodsByName ?? {}) as Record<string, { foodPoints?: number }>;
+  const ready = READY_FOOD.map((name) => ({
+    name, count: carriedOf([name]) + stored(name), points: foods[name]?.foodPoints ?? 2,
+  }));
+  const main = ready.sort((a, b) => b.count - a.count || Number(b.name === "bread") - Number(a.name === "bread"))[0];
+  if (!main?.count) return;
+  const total = ready.reduce((sum, f) => sum + f.count * f.points, 0);
+  const meals = Math.max(Math.ceil(FOOD_STOCK / main.points), Math.floor((total - STORE_RESERVE) / main.points));
+  return { name: main.name, count: Math.min(main.count, KEEP.carried.food, meals) };
+}
+
+/** Take ready meals first and raw food to cook only when still short. */
 export async function foodFromChests(): Promise<void> {
   const { storedInReach, takeItems } = await import("../actions/storage");
-  const { KEEP } = await import("../core/limits");
-  const has = (name: string): number => carriedOf([name]) + storedInReach(name);
-  const kind = READY_FOOD.filter((n) => has(n) > 0).sort((a, b) => has(b) - has(a) || Number(b === "bread") - Number(a === "bread"))[0];
-  const take = kind ? Math.min(storedInReach(kind), KEEP.carried.food - carriedOf([kind])) : 0;
+  const stock = mealStock(storedInReach);
+  const kind = stock?.name;
+  const take = stock ? stock.count - carriedOf([stock.name]) : 0;
   if (kind && take > 0 && !isCommandCancelled()) {
     const got = await takeItems([{ name: kind, count: take }], true);
     const n = got?.taken.get(kind) ?? 0;
