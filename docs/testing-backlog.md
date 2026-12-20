@@ -591,3 +591,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Check a torch over a fence beside a wall. It should stand on the post. Check the same in fields and pens, a road lamp and a torch drawn on a bare wall.
 - [ ] Check that new homes get more daylight where the wall allows it and light in dark rooms. Check that the windows and interior light count of a new work building follow its drawing.
 - [ ] Check shallow dips, slopes, scaffolding and the path from an outside door to the road after construction. Check that the bot leaves nearby water, paving, crops and player blocks alone.
+- [ ] Watch cleanup under a walkway four blocks overhead. Check that the bot skips supports, reaches a free end from safe ground and avoids repeated walks under the same span.

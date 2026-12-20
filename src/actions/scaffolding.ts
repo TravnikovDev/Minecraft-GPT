@@ -81,7 +81,12 @@ function canTakeDownFrom(feet: Vec3): boolean {
 /** A walk to the shore can come within reach while still out on the walkway. */
 class GoalNearScaffold extends pf.goals.GoalNear {
   override isEnd(node: pf.Move): boolean {
-    if (!super.isEnd(node)) return false;
+    // A block overhead can be in reach from the head even when the feet
+    // are a block outside the goal. The footing check still uses the feet.
+    if (!super.isEnd(node)) {
+      const dy = this.y - node.y;
+      if (dy <= 0 || (this.x - node.x) ** 2 + (dy - 1) ** 2 + (this.z - node.z) ** 2 > this.rangeSq) return false;
+    }
     const feet = new Vec3(node.x, node.y, node.z);
     // The pathfinder also tries the cell above its feet when checking arrival.
     return bot.blockAt(feet.offset(0, -1, 0))?.boundingBox === "block" && canTakeDownFrom(feet);
@@ -425,6 +430,9 @@ export async function takeDownScaffolding(walk = false, keepGoing: () => boolean
         removed += await takeDownTallPillar(column, keepGoing);
         continue;
       }
+      // The middle of a walkway cannot come down before its free end.
+      // breakWithinReach checks the supports again after each round.
+      if (strands(s)) continue;
       const walked = await walkWithoutBuilding(new GoalNearScaffold(s.x, s.y, s.z, 3));
       if (!walked.ok) {
         if (wasStopped(walked)) break;
