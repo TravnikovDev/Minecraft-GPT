@@ -470,9 +470,15 @@ export async function careForChests(now = false): Promise<void> {
   }
 }
 
-/** What it carries over its limits taken out of its shelter and thrown away (it stands in there). */
-export async function throwSurplusOutside(): Promise<void> {
-  const what = surplusCarried();
+/** A night or an urgent task can interrupt a trip outside with a bag of boats. */
+export function surplusBoatsAtHome(nearShelter: boolean): Thrown {
+  if (bot.inventory.items().filter((i) => travelBoat(i.name)).length <= KEEP.carried.boats) return [];
+  if (currentDimension() !== "overworld" || !(nearShelter || inMyHouse(bot.entity.position))) return [];
+  return surplusCarried().filter((p) => travelBoat(p.name));
+}
+
+/** Takes the surplus outside, away from paths where it would pick it up again. */
+export async function throwSurplusOutside(what = surplusCarried()): Promise<void> {
   const thrown = what.length > 0 && workingTime() ? await throwOutside(what) : [];
   if (thrown.length > 0) report(`Threw away what I had too much of: ${listed(thrown)}.`);
 }

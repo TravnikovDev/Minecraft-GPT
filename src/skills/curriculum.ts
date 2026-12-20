@@ -702,6 +702,23 @@ export async function considerNextStep(): Promise<void> {
     propose(milestoneTask(lost));
     return;
   }
+  // Boats taken out of storage over the limit cannot go back in. Finish
+  // the interrupted cleanup before packing for a new job.
+  if (daylight() && Date.now() >= nextBoatCleanupAt) {
+    const { surplusBoatsAtHome, throwSurplusOutside } = await import("./chestCare");
+    if (!isOnline() || busyWith(Bucket.Self)) return;
+    if (surplusBoatsAtHome(nearHome()).length > 0) {
+      nextBoatCleanupAt = Date.now() + STORE_GAP_MS;
+      propose({
+        name: `${CHORE_PREFIX}taking spare boats outside`,
+        bucket: Bucket.Self,
+        run: async () => {
+          if (daylight()) await throwSurplusOutside(surplusBoatsAtHome(nearHome()));
+        },
+      });
+      return;
+    }
+  }
   // A house it has begun is built without a break, shift after shift (nor
   // do its first house when it's due, and a house's steps before its first
   // layer, wait for a side quest's turn; its library does, behind its main quest)
@@ -880,6 +897,7 @@ function ovenTask(): TaskSpec {
 const STORE_AT_LEAST = 8;
 const STORE_GAP_MS = 2 * 60_000;
 let nextStoreAt = 0;
+let nextBoatCleanupAt = 0;
 
 /** In or right by its shelter's room. */
 function nearHome(): boolean {
@@ -1057,6 +1075,7 @@ export function progressReport(): string {
 
 /** A new connection: blocked milestones get another chance. */
 export function resetCurriculum(): void {
+  nextBoatCleanupAt = 0;
   resetChoreLooks();
   resetGrove();
   resetBuilding();

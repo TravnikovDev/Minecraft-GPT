@@ -39,6 +39,8 @@ The boat is wider than a block. `launchSpots` and `planWaterRoute` in `actions/b
 
 When it puts things away, `chooseToStore` in `actions/storage.ts` keeps one plain boat or raft for the next crossing. If it has none, `getBoat` in `actions/boat.ts` tries its own nearby chests before crafting one. `travelBoat` in `core/commonTools.ts` groups the different woods together and leaves out boats and rafts with chests. `getBoat` and `craftRecipe` check the total in its bag and its own chests against `KEEP.boats` in `core/limits.ts` before making another. It keeps four in all. `surplusCarried` saves a working boat. `careForChests` and `careForMineChests` in `skills/chestCare.ts` take out the extras in batches and leave named and enchanted ones alone.
 
+If a night or another task interrupts a trip to discard boats, `considerNextStep` in `skills/curriculum.ts` checks the bag again between jobs at home in daylight. `surplusBoatsAtHome` and `throwSurplusOutside` in `skills/chestCare.ts` take only the boats still over the limit outside before it packs for another job. A failed trip waits for the usual storage retry interval.
+
 When a chicken carries a zombie, `watchRiding` in `core/vehicle.ts` follows the rider as the chicken moves so the bot can see when the zombie comes within reach.
 
 On the way home, `tripHeldBack` in `actions/goToKnown.ts` lets the bot try again even if it could not reach the house from somewhere else. Other errands still wait after a failed walk.

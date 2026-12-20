@@ -572,3 +572,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] With empty mine storage and half the residential slots occupied, wait 20 game days after a regular building. Fill one more residential slot and check that another building can start.
 - [ ] Check that boats and rafts of different woods count toward four together across storage and inventory. Watch the bot clear the surplus in batches, keep a working boat and leave named boats and chest boats alone.
 - [ ] With eight adult cows and wheat, watch a feeding turn. Let the calves grow and check that the bot harvests only the adults above eight and breeds again.
+- [ ] Let a night hunt interrupt chest cleanup after the bot takes out excess boats. On returning to its house or shelter in daylight, check that it discards only the remaining surplus before packing for another task and keeps its crossing boat.
