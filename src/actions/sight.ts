@@ -5,11 +5,12 @@
 
 import { Vec3 } from "vec3";
 import type { Block } from "prismarine-block";
+import type { RaycastIterator } from "prismarine-world/types/iterators";
 
 /** The world reads sight needs: bot.world (prismarine-world's sync view) or a test world. */
 export type SightWorld = {
   getBlock(pos: Vec3): Block | null;
-  raycast(from: Vec3, direction: Vec3, range: number): (Block & { position: Vec3 }) | null;
+  raycast(from: Vec3, direction: Vec3, range: number, match?: (block: Block, ray: RaycastIterator) => boolean): (Block & { position: Vec3 }) | null;
 };
 
 const OPEN = new Set(["air", "cave_air", "void_air"]);
@@ -43,5 +44,11 @@ export function canSeePoint(world: SightWorld, eyes: Vec3, point: Vec3, maxDista
   const toPoint = point.minus(eyes);
   const range = toPoint.norm(); // before normalize(), which changes the vector in place
   if (range > maxDistance) return false;
-  return world.raycast(eyes, toPoint.normalize(), range) === null;
+  const direction = toPoint.normalize();
+  const hit = world.raycast(eyes, direction, range);
+  if (!hit) return true;
+  if (hit.name !== "ladder" || !hit.position.equals(eyes.floored())) return false;
+  // WorldSync places the first shape at the ray's origin. On a ladder that
+  // puts a rung at eye level in every direction. Use the actual block origin.
+  return world.raycast(eyes, direction, range, (block, ray) => ray.intersect(block.shapes, block.position) !== null) === null;
 }
