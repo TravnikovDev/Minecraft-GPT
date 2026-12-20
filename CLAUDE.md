@@ -107,6 +107,8 @@ When a vein goes through the tunnel floor, `mineOreAround` in `skills/mine.ts` t
 
 After mining a vein in the tunnel or a pocket beside it, `mineOreAround` and `minePocketsLeft` in `skills/mine.ts` pass the holes to `collectDrops` in `actions/pickup.ts`. It waits for the drops to land and looks up to eight blocks away for ore drops, since it can reach higher with its pick than it can collect from the floor. Loose rock still has the shorter range. It leaves drops that would take a long detour through another tunnel.
 
+On the way down, `alongStairs` in `skills/mine.ts` checks the floor under each step ahead, including on earlier branches. If a support is missing it stops one step above and replaces the block before going on. It leaves other passages clear.
+
 Just outside a recorded tunnel, `minePlace` in `skills/mine.ts` measures from the block its feet are in. Two blocks past the last recorded step still counts as close to the mine, whichever way the tunnel goes. It can take its stairs home from there.
 
 Where a pokehole runs under a step, the block at its top can be the floor of the stairs. In `skills/mine.ts`, `mendFloor` leaves that block in place on every way down (`underStep`). If it is missing, `shellHoles` includes it in the stair repairs and leaves the passage below open.

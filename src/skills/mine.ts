@@ -17,7 +17,7 @@ import { bot } from "../core/body";
 import { byOwnPassage, diggingOnly, inOwnPassage, isNatural, isProtected, protectCells, setNoDig, setOwnPassages, setStepRule, whileGathering } from "../core/movements";
 import { isAnyReflexActive } from "../core/reflexes";
 import { holdingOn } from "../core/arbiter";
-import { goTo, withinReach } from "../core/primitives";
+import { goTo, placeBlockAt, withinReach } from "../core/primitives";
 import { breathe } from "../core/chunks";
 import { sculkListenerNear } from "../core/sculk";
 import { isKeptOpen, plannedInMine, setKeptOpen } from "../core/keptOpen";
@@ -4578,7 +4578,7 @@ export async function downIntoTheMine(target: Pos, under?: boolean): Promise<boo
   // and into the cave's mobs
   goingDown = true;
   try {
-    await alongStairs(rec, 0, i);
+    if (!(await alongStairs(rec, 0, i)).ok) return false;
   } finally {
     goingDown = false;
   }
@@ -6457,13 +6457,33 @@ const STAIR_LEG = 8;
 
 /** Along one way down's stairs from step `from` to step `to`, a few steps at a time. */
 async function alongStairs(way: MineRecord, from: number, to: number): Promise<ActionResult> {
+  const step = (i: number): Vec3 => withShortFlights(way.shortFlights, () => stepAt(way.start, way.direction, i, way.turns));
   let i = from;
   for (;;) {
     if (isCommandCancelled()) return fail("aborted", "stopped");
-    const there = await goToStep(stepAt(way.start, way.direction, i, way.turns));
+    const there = await goToStep(step(i));
     if (!there.ok) return there;
     if (i === to) return ok();
-    i = i < to ? Math.min(to, i + STAIR_LEG) : Math.max(to, i - STAIR_LEG);
+    let next = i < to ? Math.min(to, i + STAIR_LEG) : Math.max(to, i - STAIR_LEG);
+    // A pokehole can cut through an older flight that the regular stair repairs miss.
+    // Stop on the last solid step and replace each missing support from there.
+    for (let j = i + 1; j <= next; j++) {
+      const floor = step(j).offset(0, -1, 0);
+      if (!isOpenForStairs(bot.blockAt(floor)) || isKeptOpen(floor)) continue;
+      if (j > i + 1) {
+        next = j - 1;
+        break;
+      }
+      const block = STAIRS_FILL.find((n) => bot.inventory.items().some((item) => item.name === n));
+      if (!block) return fail("missing_items", `nothing to put under step ${j} of my mine stairs`);
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      const put = await placeBlockAt(block, floor);
+      if (!put.ok) return put;
+      console.log(`Mine: put back the floor under step ${j} at ${floor} before going down.`);
+      next = j;
+      break;
+    }
+    i = next;
   }
 }
 
