@@ -481,7 +481,16 @@ const pearlsLying = (plan: ReturnType<typeof postPlan>): Entity[] =>
 /** A new connection can start on the platform, far from the bed. */
 export function onPearlPost(): boolean {
   const post = myPost();
-  return !!post && postReady() && !!bot.entity && bot.game.dimension === "overworld" && onBase(postPlan(post), bot.entity.position);
+  if (!post || !postReady() || !bot.entity || bot.game.dimension !== "overworld") return false;
+  const height = Math.floor(bot.entity.position.y) - (post.y + PILLAR);
+  if (height !== 1 && height !== 2) return false;
+  return onBase(postPlan(post), bot.entity.position);
+}
+
+/** The night can end while the bot is offline on the platform. */
+export async function leavePearlPost(): Promise<void> {
+  const post = myPost();
+  if (post && onPearlPost()) await downPost(postPlan(post));
 }
 
 async function climbPost(plan: ReturnType<typeof postPlan>, over: () => boolean): Promise<boolean> {

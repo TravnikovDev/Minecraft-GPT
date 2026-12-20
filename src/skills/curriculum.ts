@@ -21,6 +21,7 @@ import { isOreTrip, newOreTrip, oreTripOn } from "./oreTrip";
 import { isSandTrip, newSandTrip, sandTripOn } from "./sandTrip";
 import { needsDaylight, PLAN_PREFIX, setMilestoneAside, setStepGate, stepAllowedNow, worksInTheMine } from "../planner/names";
 import { bot, isOnline } from "../core/body";
+import { setStepRule } from "../core/movements";
 import { Bucket, cancelRunning, type TaskSpec, currentTask, dropPending, isGivenUp, onTaskEnd, onTaskStart, pendingTasks, propose } from "../core/arbiter";
 import { areChoresMuted } from "../core/chores";
 import { isCommandCancelled } from "../core/commandContext";
@@ -359,6 +360,7 @@ async function smeltAtNight(): Promise<void> {
 const NIGHT_RETRY_MS = 60_000;
 // A night routine that failed: proposed again from this time (0: no retry due)
 let nightRetryAt = 0;
+let ladderRetryAt = 0;
 let lastNightReport = "";
 
 /** Says a night failure once, not every retry. */
@@ -670,10 +672,18 @@ export async function considerNextStep(): Promise<void> {
     if (propose({ ...nightTask(), urgent: true })) nightOf = day;
     return;
   }
-  // The post can be outside the bedtime radius. After a reconnect, resume
-  // the hunt before a new errand sends it down the ladder in the dark.
-  const resumeHunt = stillDark() && nightOf !== day && !busyWith(Bucket.Self) &&
-    (await import("./pearlHunt")).onPearlPost() && (await pearlNightDue());
+  // A lost connection can drop the night task before its end hook runs.
+  // On the platform the hunt or the climb down still lies ahead.
+  const onPost = !bot.isSleeping && !busyWith(Bucket.Self) && (await import("./pearlHunt")).onPearlPost();
+  const resumeHunt = onPost && stillDark() && bot.health >= PEARL_HEALTH && (await pearlNightDue());
+  if (onPost && !resumeHunt) {
+    if (Date.now() >= ladderRetryAt && isOnline() && !busyWith(Bucket.Self)) {
+      const { leavePearlPost } = await import("./pearlHunt");
+      if (propose({ name: "down the pearl post ladder", bucket: Bucket.Upkeep, run: leavePearlPost }))
+        ladderRetryAt = Date.now() + NIGHT_RETRY_MS;
+    }
+    return;
+  }
   if ((isNight() || retryDue || resumeHunt) && !bot.isSleeping && !busyWith(Bucket.Self)) {
     if (propose(nightTask())) {
       nightOf = day;
@@ -1075,6 +1085,8 @@ export function progressReport(): string {
 
 /** A new connection: blocked milestones get another chance. */
 export function resetCurriculum(): void {
+  setStepRule("pearl", null);
+  ladderRetryAt = 0;
   nextBoatCleanupAt = 0;
   resetChoreLooks();
   resetGrove();

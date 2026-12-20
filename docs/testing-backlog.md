@@ -583,3 +583,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch the bot cut a tall tree by water. Check that it starts its pillar on dry land or falls back to cutting from below.
 - [ ] With a road to one end of a bridge and a building on the far bank, watch the road from the building reach the other landing. Check that the deck stays intact and the next turn leaves the joined ends alone.
 - [ ] Follow a descent to an older mine floor where several steps over a pokehole have lost their supports. Watch the bot replace each support from the step above, reach the floor without falling and come back up.
+- [ ] Watch a reconnect on the pearl post during a hunt. Check that the bot resumes the same night. After a daylight reconnect on the platform, check that it uses the ladder before starting an errand.

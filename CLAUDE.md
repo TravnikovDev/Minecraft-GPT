@@ -77,7 +77,7 @@ A crop from an older field can grow where the new field needs dirt. In `skills/f
 
 Before setting out for the pearl post, `pearlNight` in `skills/pearlHunt.ts` takes the mine stairs up even when the ladder is just overhead. If it cannot get out or reach the post over the ground, it skips the hunt. The last steps to the foot of the ladder follow the same rules as the walk there.
 
-After joining at night on the pearl post, `considerNextStep` in `skills/curriculum.ts` resumes a due hunt even far from bed. In `skills/pearlHunt.ts`, `pearlNight` skips `climbPost` when `onPearlPost` finds the bot already on the platform.
+After joining on the pearl post, `considerNextStep` in `skills/curriculum.ts` resumes a hunt that is still due even if it already started that night. If morning has come or the bot cannot hunt, `leavePearlPost` in `skills/pearlHunt.ts` takes the ladder down before the next errand. In `skills/pearlHunt.ts`, `pearlNight` skips `climbPost` when `onPearlPost` finds the bot already on the platform.
 
 If a blast leaves the ladder of its pearl post above the ground, `ladderFromGround` in `skills/pearlHunt.ts` looks for dry ground up to eight blocks below. `mendLadder` builds the missing part of the pillar as it puts the rungs back from the bottom up. It works from where it stands if it can reach. If it needs to move at the foot, it looks for room to stand on any of the three open sides.
 
