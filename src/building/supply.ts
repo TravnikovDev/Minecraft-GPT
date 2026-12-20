@@ -133,7 +133,11 @@ export function suppliesNow(land: Map<string, number>): { supplies: Supplies; fa
 export function recipes(wood: string): RecipeOf {
   const recipeOf = recipesOf(bot.registry as unknown as Parameters<typeof recipesOf>[0], wood);
   // A painting's wool can be any colour: the one it has most of
-  return (item) => (item === "painting" ? { makes: 1, takes: { stick: 8, [woolThereIs()]: 1 } } : recipeOf(item));
+  const cache = new Map<string, ReturnType<RecipeOf>>();
+  return (item) => {
+    if (!cache.has(item)) cache.set(item, item === "painting" ? { makes: 1, takes: { stick: 8, [woolThereIs()]: 1 } } : recipeOf(item));
+    return cache.get(item)!;
+  };
 }
 
 function woolThereIs(): string {
@@ -211,7 +215,7 @@ export function useLandOf(site: P3 | null): void {
 const foundNone = new Map<string, number>();
 
 /** Finds up to `n` more of something raw. Why not, when it couldn't. */
-async function gather(item: string, n: number): Promise<string | null> {
+async function gather(item: string, n: number, local = false): Promise<string | null> {
   const had = carried(item);
   const short = (): number => n - (carried(item) - had);
   // Its chests near home first, never the deep ones in its mine: the walk
@@ -220,13 +224,13 @@ async function gather(item: string, n: number): Promise<string | null> {
   if (short() <= 0 || isCommandCancelled()) return null;
   if (foundNone.get(item) === gameDay()) return `I found none of it today`;
   const before = carried(item);
-  const why = await search(item, short);
-  if (why !== null && carried(item) === before && !isCommandCancelled()) foundNone.set(item, gameDay());
+  const why = await search(item, short, local);
+  if (!local && why !== null && carried(item) === before && !isCommandCancelled()) foundNone.set(item, gameDay());
   return why;
 }
 
 /** Looks for what's `short` of `item` out there: gathered, dug, cut or got. Why not, when it couldn't. */
-async function search(item: string, short: () => number): Promise<string | null> {
+async function search(item: string, short: () => number, local: boolean): Promise<string | null> {
   const had = carried(item);
   const n = short();
   // A block of a colour (or a dye): dyed from its plain kind, with what it has and its chests near home
@@ -264,8 +268,8 @@ async function search(item: string, short: () => number): Promise<string | null>
     const round = place ?? bot.entity.position.floored();
     const land = isCommandCancelled() ? null : await lookRound(round);
     if (land && (land.found.get(item) ?? 0) > 0) await takeGround(item, short, round, undefined, land);
-    if (short() > 0 && !isCommandCancelled() && storedNear(item, ALL_CHESTS) > 0) await fromChests(item, short(), ALL_CHESTS, false, false);
-    if (short() > 0 && !isCommandCancelled()) {
+    if (!local && short() > 0 && !isCommandCancelled() && storedNear(item, ALL_CHESTS) > 0) await fromChests(item, short(), ALL_CHESTS, false, false);
+    if (!local && short() > 0 && !isCommandCancelled()) {
       const got = await acquire(item, carried(item) + short(), liveWorld);
       if (!got.ok) return short() <= 0 ? null : describeFailure(got);
     }
@@ -361,7 +365,7 @@ export function atHand(from = bot.entity.position): Map<string, number> {
 // --- Its store by the house ---------------------------------------------------------
 
 /** What it carries and what's in its store. */
-function onSite(): Map<string, number> {
+export function onSite(): Map<string, number> {
   const stock = depotStock(depot);
   for (const i of bot.inventory.items()) tally(stock, i.name, i.count);
   return stock;
@@ -514,7 +518,7 @@ export type Load = { short: Map<string, string>; uncrafted: Set<string>; waiting
  * from its chests at home, gathered, smelted and crafted. One thing it can't
  * get never stops the others.
  */
-export async function bring(wanted: Map<string, number>, wood: string): Promise<Load> {
+export async function bring(wanted: Map<string, number>, wood: string, mode: "normal" | "decor" | "stock" = "normal"): Promise<Load> {
   const load: Load = { short: new Map(), uncrafted: new Set(), waiting: new Set() };
   const recipeOf = recipes(wood);
   const todo = new Map(wanted);
@@ -531,12 +535,12 @@ export async function bring(wanted: Map<string, number>, wood: string): Promise<
 
   // With all of it in its store (and on it), nothing is fetched from further
   const here = fromDepotAlone(todo, recipeOf);
-  const bill = here ?? billFor(todo, recipeOf, atHand());
+  const bill = here ?? billFor(todo, recipeOf, mode === "stock" ? onSite() : atHand());
   for (const [item, n] of bill.uses) {
     if (isCommandCancelled()) return load;
     const short = n - carried(item);
     // (never from the deep chests in its mine: the way down to them led through caves, or nowhere)
-    if (short > 0) await (here ? fromDepot(depot, item, short + spare(item)) : fromChests(item, short + spare(item), HOME_CHESTS, false, true));
+    if (short > 0) await (here || mode === "stock" ? fromDepot(depot, item, short + spare(item)) : fromChests(item, short + spare(item), HOME_CHESTS, false, true));
   }
 
   await settle();
@@ -546,20 +550,24 @@ export async function bring(wanted: Map<string, number>, wood: string): Promise<
   for (const step of bill.steps) {
     if (isCommandCancelled()) return load;
     const item = step.item === "planks" ? `${wood}_planks` : step.item;
-    if (step.how === "get") {
+    if (mode === "stock" && step.how !== "craft") {
+      missed.set(step.item, "the decorative trip budget is spent");
+    } else if (step.how === "get") {
       // What came in since the bill was made counts (wood for a boat on the
       // way to the wool): no trip for what it has by now
       const bag = new Map<string, number>();
       for (const i of bot.inventory.items()) tally(bag, i.name, i.count);
       const n = Math.min(step.count, billFor(todo, recipeOf, bag).raw.get(step.item) ?? 0);
       if (n <= 0) continue;
-      const why = await gather(item, n);
+      const why = await gather(item, n, mode === "decor");
       await settle();
       if (why) missed.set(step.item, why);
     } else if (step.how === "smelt") {
       // (a batch that does for the layers after it too, not a few for each)
       const { smeltForHouse } = await import("./project");
-      if (Math.max(step.count, smeltForHouse(() => Infinity)?.count ?? 0) > SMELT_HERE) {
+      if (mode === "decor" && missed.size) {
+        missed.set(step.item, "missing ingredients");
+      } else if (mode === "normal" && Math.max(step.count, smeltForHouse(() => Infinity)?.count ?? 0) > SMELT_HERE) {
         const had = carried(step.item);
         await (await import("../skills/workshop")).tendFurnace();
         await settle();

@@ -371,7 +371,7 @@ async function buildPen(kept: Kept, begun: Place | null): Promise<ActionResult> 
   // (torches before the gate: it goes in and out by the gap for the far ones)
   for (const [dx, dz] of [[-RING, -RING], [-RING, RING], [RING, -RING], [RING, RING]] as const) {
     if (count("torch") === 0) break;
-    await placeBlockResult("torch", middle.x + dx, middle.y + 2, middle.z + dz, "bottom");
+    await placeBlockResult("torch", middle.x + dx, middle.y + 2, middle.z + dz, "post");
   }
   // The gate from in front of it, so it opens along the way through
   const front = await walk(new pf.goals.GoalBlock(g.out.x, g.out.y, g.out.z));

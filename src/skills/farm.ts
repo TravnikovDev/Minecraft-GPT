@@ -1190,7 +1190,7 @@ async function lightFarm(middle: P3, half = FARM_HALF): Promise<number> {
       const { breakBlock } = await import("../core/primitives");
       await breakBlock(at, { allowWithoutHarvest: true });
     }
-    if ((await placeBlockResult("torch", at.x, at.y, at.z, "bottom")).ok) placed++;
+    if ((await placeBlockResult("torch", at.x, at.y, at.z, "post")).ok) placed++;
   }
   if (placed > 0) console.log(`Farm: ${placed} torches round the plot.`);
   return placed;

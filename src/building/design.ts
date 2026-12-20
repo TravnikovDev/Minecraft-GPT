@@ -111,7 +111,7 @@ const spot = (p: P3): string => `layer ${p.y} row ${p.z} column ${p.x}`;
  * (In a row of the right length a space is air.) Characters that can't be
  * seen (a zero-width space) are never part of it.
  */
-function charsOf(row: string, width: number): string[] {
+export function charsOf(row: string, width: number): string[] {
   const chars = [...row].filter((c) => !/[\p{Cf}\p{Cc}]/u.test(c));
   for (let i = chars.indexOf(" "); i >= 0 && chars.length > width; i = chars.indexOf(" ")) chars.splice(i, 1);
   return chars;

@@ -586,3 +586,8 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a reconnect on the pearl post during a hunt. Check that the bot resumes the same night. After a daylight reconnect on the platform, check that it uses the ladder before starting an errand.
 - [ ] Watch the bot pack for a road with a full bag. Check that it keeps its dirt, gravel, steps and lamp parts as it crafts. If it runs out of dirt or fill on the road, check that it brings supplies back to the first unfinished row.
 - [ ] Watch the bot cut a tree with room for a pillar both at a corner and straight across from the trunk. Check that it takes the shorter crossing, leaves no long bridge around the tree and takes the pillar down.
+- [ ] In a new home and storehouse, open each chest and barrel from the aisle and walk to the doors, steps and workstations. Check any chest above a barrel and both halves of each double chest.
+- [ ] Watch a building whose walls and furniture use the same wood. Check the bill against the stock. Interrupt a decorative trip and check that samples, leaves and later searches share five minutes across shifts. Missing decorations should leave construction free to continue.
+- [ ] Check a torch over a fence beside a wall. It should stand on the post. Check the same in fields and pens, a road lamp and a torch drawn on a bare wall.
+- [ ] Check that new homes get more daylight where the wall allows it and light in dark rooms. Check that the windows and interior light count of a new work building follow its drawing.
+- [ ] Check shallow dips, slopes, scaffolding and the path from an outside door to the road after construction. Check that the bot leaves nearby water, paving, crops and player blocks alone.

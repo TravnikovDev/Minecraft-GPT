@@ -7,6 +7,7 @@
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
+import { isTheirs } from "../core/changes";
 import { forbiddenAt } from "../core/forbidden";
 import { comesDown, GROWTH } from "../core/growth";
 import { isNatural, isProtected } from "../core/movements";
@@ -73,11 +74,17 @@ export function spaceWork(h: Box, look: (p: P3) => Seen, slope = SLOPE): SpaceWo
         if (seen === "ground") work.empty.push({ x, y, z });
         else if (seen === "tree" && r <= SPACE) work.trees.push({ x, y, z });
       }
-      if (r > SPACE) continue;
+      // Ease a drop at the edge of the level ground into two descending
+      // steps. Leave deep drops, water and the ground around fields alone.
+      const step = Math.max(0, r - SPACE);
+      if (step > 2 || (step > 0 && look({ x, y: floor, z }) !== "open")) continue;
+      if (step === 2 && look({ x, y: floor - 1, z }) !== "open") continue;
       const column: P3[] = [];
-      let y = floor;
-      for (; y > floor - MOST_DEEP - 1 && look({ x, y, z }) === "open"; y--) column.push({ x, y, z });
-      if (column.length <= MOST_DEEP && look({ x, y, z }) === "ground") work.fill.push(...column);
+      const level = floor - step;
+      const depth = step ? 2 : MOST_DEEP;
+      let y = level;
+      for (; y >= level - depth && look({ x, y, z }) === "open"; y--) column.push({ x, y, z });
+      if (column.length <= depth && look({ x, y, z }) === "ground") work.fill.push(...column);
     }
   work.empty.sort((a, b) => b.y - a.y);
   work.fill.sort((a, b) => a.y - b.y);
@@ -96,9 +103,11 @@ const seenFrom = (floor: number) => (p: P3): Seen => {
   const at = new Vec3(p.x, p.y, p.z);
   const b = knownBlock(at);
   if (!b) return null;
+  if (b.name === "air" && p.y > floor) return "open";
+  if (isProtected(p) || isTheirs(p) || forbiddenAt(at)) return "built";
+  if (p.y <= floor && /^(torch|wall_torch)$/.test(b.name)) return "built";
   if (OPEN.test(b.name)) return "open";
   if (/^(water|lava|bubble_column)$/.test(b.name)) return "liquid";
-  if (isProtected(p) || forbiddenAt(at)) return "built";
   if (/_(log|leaves)$/.test(b.name) || GROWTH.test(b.name)) return "tree";
   // (its scaffolding in a low place is still to be filled, or kept as that)
   if (isOwnScaffold(at)) return p.y <= floor ? "open" : "ground";
@@ -156,7 +165,7 @@ async function clearLeaves(h: Box, goOn: () => boolean, notIn?: (p: P3) => boole
         if (!goOn()) return n;
         const p = new Vec3(x, y, z);
         const b = knownBlock(p);
-        if (!b || !/_(leaves|log)$/.test(b.name) || isProtected(p) || forbiddenAt(p)) continue;
+        if (!b || !/_(leaves|log)$/.test(b.name) || isProtected(p) || isTheirs(p) || forbiddenAt(p)) continue;
         if ((await clearAt(p, h.y, notIn)).ok) n++;
       }
   if (n > 0) await overGround(() => pickupNearbyItems(bot, 12));
@@ -203,7 +212,9 @@ const spotKey = (p: P3): string => `${p.x},${p.y},${p.z}`;
  */
 export function fillWith(fill: P3[], level: number, ground: (p: P3) => string | null, solid: (p: P3) => boolean): Map<string, string[]> {
   const filled = new Set(fill.map(spotKey));
-  const hidden = (p: P3): boolean => p.y < level && BESIDE.every(([dx, dz]) => [{ x: p.x + dx, y: p.y, z: p.z + dz }].every((n) => filled.has(spotKey(n)) || solid(n)));
+  const covered = (p: P3): boolean => filled.has(spotKey(p)) || solid(p);
+  const hidden = (p: P3): boolean =>
+    p.y < level && covered({ ...p, y: p.y + 1 }) && BESIDE.every(([dx, dz]) => covered({ ...p, x: p.x + dx, z: p.z + dz }));
   const of = new Map<string, string[]>(); // by column
   return new Map(
     fill.map((p) => {
@@ -233,7 +244,7 @@ function patches(h: Box): P3[] {
       if (x >= h.x && x < h.x + h.width && z >= h.z && z < h.z + h.depth) continue;
       for (let y = h.y - 1; y >= h.y - MOST_DEEP; y--) {
         const p = new Vec3(x, y, z);
-        if (isOwnScaffold(p) || isProtected(p) || forbiddenAt(p)) continue;
+        if (isOwnScaffold(p) || isProtected(p) || isTheirs(p) || forbiddenAt(p)) continue;
         const shows = STONE.includes(knownBlock(p)?.name ?? "") && BESIDE.some(([dx, dz]) => open(p.offset(dx, 0, dz)));
         if (shows || (y === h.y - 1 && isGap(p))) out.push({ x, y, z });
       }
@@ -291,7 +302,10 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
   const dig = work();
   for (const [i, p] of inOrder(dig.empty).entries()) {
     if (!goOn()) return { moved, left: 1 };
-    const cleared = await clearAt(new Vec3(p.x, p.y, p.z), h.y, notIn);
+    const target = new Vec3(p.x, p.y, p.z);
+    const there = await within(h.y, target, target, [], notIn);
+    if (!there.ok || !goOn() || seenAt(p) !== "ground") continue;
+    const cleared = await breakBlock(target, { allowWithoutHarvest: true });
     if (wasStopped(cleared)) return { moved, left: 1 };
     if (cleared.ok) moved++;
     if (i % PICK_UP_EVERY === PICK_UP_EVERY - 1) await overGround(() => pickupNearbyItems(bot, 8));
@@ -328,6 +342,7 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
       console.log(`Space: no way to ${target}: ${describeFailure(there)}.`);
       continue;
     }
+    if (seenAt(p) !== "open" || !goOn()) continue;
     const now = knownBlock(target);
     if (now && now.name !== "air" && now.boundingBox === "empty") await breakBlock(target, { allowWithoutHarvest: true });
     const put = await placeBlockAt(item, target);
@@ -355,7 +370,8 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
     // in sand on every side, with no way out)
     const feet = bot.entity.position.floored();
     if (at.equals(feet) || at.equals(feet.offset(0, 1, 0)) || at.equals(feet.offset(0, -1, 0))) continue;
-    if (!there.ok || !(gap || (await breakBlock(at)).ok)) continue;
+    if (!there.ok || isProtected(at) || isTheirs(at) || forbiddenAt(at) || !goOn()) continue;
+    if (gap ? !isGap(at) : !STONE.includes(knownBlock(at)?.name ?? "") || !(await breakBlock(at)).ok) continue;
     const put = await placeBlockAt(item, at, { against: new Vec3(0, -1, 0) });
     if (put.ok) moved++;
     else {

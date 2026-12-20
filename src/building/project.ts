@@ -12,7 +12,8 @@ import { bot } from "../core/body";
 import { pathing } from "../core/plugins";
 import { catalog } from "../core/catalog";
 import { Bucket, pendingTasks, type TaskSpec } from "../core/arbiter";
-import { isCommandCancelled } from "../core/commandContext";
+import { STOP_COLLECTING } from "../core/limits";
+import { currentSignal, isCommandCancelled, runWithSignal } from "../core/commandContext";
 import { chatter, report } from "../core/narrator";
 import { workingTime } from "../core/daylight";
 import { on } from "../core/events";
@@ -34,17 +35,18 @@ import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
 import { askForFurnishing, askForHouse, askWhichKind, mayDesign, stationsText, type Brief, type FurnishingBrief } from "./architect";
+import { furnish, homeWindows, postLights } from "./furnish";
 import { isPrecious } from "./tones";
 import { mineEntranceWantedNow } from "./mineEntrance";
 import { libraryWanted } from "./library";
 import { hasBeds, inOne, kindById, kindOfOld, KINDS_OFFERED, nextKind, nextKinds, plotFor, whyNow, withoutBeds, type Kind, type Needs } from "./kinds";
 import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, stripLeft, takeOut, toLevel, toMend, unhemmed, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, takenApart, turnDesign, turnsToward, type Design, type Furnishing, type House } from "./design";
-import { billFor, billItem, countPieces, suppliesAfter, type RecipeOf } from "./materials";
+import { billFor, billItem, countPieces, stockFit, suppliesAfter, type RecipeOf } from "./materials";
 import { fullBlocks, key as cellKey, kindOf, type Piece } from "./pieces";
 import { biomesRound, cutGrowth, groundRound, lookRound, takeGround } from "./land";
 import { bestSite, biggestPlot, FIRST_AWAY_COST, FIRST_HOUSE_REACH, homeCentre, inAMountain, levelled, liveGround, SITE_RANGE } from "./site";
-import { bring, emptyIntoDepot, everything, gatherAll, haul, inDepot, isDeep, leavesForStock, leavesOwned, recipes, suppliesNow, usable, useDepot, useLandOf, worthHauling } from "./supply";
+import { atHand, onSite, bring, emptyIntoDepot, everything, gatherAll, haul, inDepot, isDeep, leavesForStock, leavesOwned, recipes, suppliesNow, usable, useDepot, useLandOf, worthHauling } from "./supply";
 import { COVER_BLOCKS, coverDepot, depotStands, putUpDepot, takeCoverDown, takeDownDepot } from "./depot";
 import { fillHoles, holesToFill } from "./holes";
 import { darkRound, lightRound, torchesRound } from "./lights";
@@ -148,45 +150,50 @@ const FROM_OUTSIDE = 0.05;
 // A later building needs more than this share of the residential slots in use
 const CHESTS_FOR_NEXT = 0.5;
 
-/**
- * All but FROM_OUTSIDE of a building out of what's in stock: the kinds of block it
- * would have to gather, the most-used first, changed for what the rest of it
- * is made of (insteadOf) while they're over that share of its blocks. Blocks
- * that cost too much to build with (tones' isPrecious: iron, gold, diamond,
- * emerald) are always changed, in stock or not. What it
- * changes, by block. Of the building only, never its furniture. Pure over
- * what it's given.
- */
-export function fromStock(house: House, wood: string, stock: Map<string, number>, recipeOf: RecipeOf, exists: (block: string) => boolean = () => true, palette?: { structure?: string; fill: string; roof: string }): Record<string, string> {
-  const pieces = new Map<string, Piece>();
+/** Count the furniture and the shell together. Reserve the working pieces
+ * first. Try another material only if the stock can pay for the whole swap. */
+export function fromStock(house: House, wood: string, stock: Map<string, number>, recipeOf: RecipeOf, exists: (block: string) => boolean = () => true, palette?: { structure?: string; fill: string; roof: string }, fixed = new Set<string>()): Record<string, string> {
   const counts = new Map<string, number>();
   for (const piece of house.cells.values()) {
-    if (piece.part || !BUILT_WITH.has(kindOf(piece.block)!)) continue;
-    pieces.set(piece.block, piece);
-    counts.set(piece.block, (counts.get(piece.block) ?? 0) + 1);
+    if (!piece.part) counts.set(piece.block, (counts.get(piece.block) ?? 0) + 1);
   }
+  const canSwap = (b: string): boolean => BUILT_WITH.has(kindOf(b)!) && !fixed.has(b) && b !== "bookshelf";
+  const blocks = [...counts.keys()].sort((a, b) => Number(canSwap(a)) - Number(canSwap(b)) || counts.get(b)! - counts.get(a)!);
   const total = [...counts.values()].reduce((a, b) => a + b, 0);
-  // (`n` of it: as many as what it would stand in for, when it isn't in the building itself)
-  const outside = (block: string, n = counts.get(block) ?? 0): boolean => billFor(new Map([[billItem(block), n]]), recipeOf, stock).raw.size > 0;
-  const dear = [...counts.keys()].filter(isPrecious);
-  const out = [...counts.keys()].filter((b) => !dear.includes(b) && outside(b)).sort((a, b) => counts.get(b)! - counts.get(a)!);
-  const inStock = [...counts.keys()].filter((b) => !dear.includes(b) && !out.includes(b)).sort((a, b) => counts.get(b)! - counts.get(a)!);
-  let over = out.reduce((n, b) => n + counts.get(b)!, 0);
+  const { short, reserved } = stockFit(new Map(blocks.map((b) => [b, counts.get(b)!])), recipeOf, stock);
+  let over = [...short.values()].reduce((a, b) => a + b, 0);
   const swaps: Record<string, string> = {};
-  for (const block of dear) {
-    const instead = insteadOf(pieces.get(block)!, wood, inStock, null, exists);
-    if (instead && instead !== block) swaps[block] = instead;
-  }
-  for (const block of out) {
-    if (over <= total * FROM_OUTSIDE) break;
-    // (its roof never becomes its walls' material, nor its frame's while there's anything else: that's what made it a roof)
-    const offFill = palette && of(block, palette.roof) ? inStock.filter((o) => !of(o, palette.fill)) : inStock;
-    const offFrame = palette?.structure && of(block, palette.roof) ? offFill.filter((o) => !of(o, palette.structure!)) : offFill;
-    const others = offFrame.length > 0 ? offFrame : offFill;
-    const instead = insteadOf(pieces.get(block)!, wood, others, null, exists);
-    if (!instead || instead === block || outside(instead, (counts.get(instead) ?? 0) + counts.get(block)!)) continue;
-    swaps[block] = instead;
-    over -= counts.get(block)!;
+  const inStock = blocks.filter((b) => !short.has(b) && !isPrecious(b) && BUILT_WITH.has(kindOf(b)!) && b !== "bookshelf");
+  const out = blocks.filter((b) => isPrecious(b) || (canSwap(b) && short.has(b)));
+  for (const block of out.sort((a, b) => Number(isPrecious(b)) - Number(isPrecious(a)) || (short.get(b) ?? 0) - (short.get(a) ?? 0))) {
+    if (!isPrecious(block) && over <= total * FROM_OUTSIDE) break;
+    const roof = palette && of(block, palette.roof);
+    const options = inStock.filter((b) => !roof || !of(b, palette!.fill));
+    if (roof && palette?.structure) options.sort((a, b) => Number(of(a, palette.structure!)) - Number(of(b, palette.structure!)));
+    const n = counts.get(block)!;
+    const item = billItem(block);
+    const kept = reserved.get(item) ?? 0;
+    reserved.set(item, kept - n + (short.get(block) ?? 0));
+    const replacement = (materials: string[]): string | null => insteadOf({ block }, wood, materials, null, exists);
+    const choices = new Set([replacement(options), ...options.map((o) => replacement([o])), replacement([])]);
+    let chosen: string | undefined;
+    for (const choice of choices) {
+      if (!choice || !exists(choice) || choice === block || (roof && of(choice, palette!.fill))) continue;
+      const next = billItem(choice);
+      const was = reserved.get(next) ?? 0;
+      reserved.set(next, was + n);
+      if (!billFor(reserved, recipeOf, stock).raw.size) {
+        chosen = choice;
+        break;
+      }
+      reserved.set(next, was);
+    }
+    if (!chosen && !isPrecious(block)) {
+      reserved.set(item, kept);
+      continue;
+    }
+    swaps[block] = chosen ?? "cobblestone";
+    over -= short.get(block) ?? 0;
   }
   return swaps;
 }
@@ -194,7 +201,7 @@ export function fromStock(house: House, wood: string, stock: Map<string, number>
 const stem = (block: string): string => block.replace(/_(planks|log|block|stairs|slab|wall|fence)$/, "").replace(/(brick|tile)s$/, "$1");
 const of = (block: string, material: string): boolean => stem(block) === stem(material);
 
-// What a building is built of (its furniture apart)
+// Materials with another block of the same shape
 const BUILT_WITH = new Set(["cube", "pillar", "stairs", "slab", "wall", "fence", "glass", "pane"]);
 
 /** The block of a house its land gives (sand as sandstone), or null. */
@@ -221,7 +228,7 @@ const ofBuilding =
   };
 
 let read: { of: Job; whole: Whole } | null = null;
-const NOTHING: Whole = { house: { width: 0, depth: 0, height: 0, cells: new Map() }, order: [], layers: [], walls: 0, stuck: [], problems: [] };
+const NOTHING: Whole = { decor: new Set(), house: { width: 0, depth: 0, height: 0, cells: new Map() }, order: [], layers: [], walls: 0, stuck: [], problems: [] };
 
 /** The house being built, as it's to be now, and the layers it's built in. */
 function houseNow(j: Job): Whole {
@@ -353,8 +360,8 @@ function sizeOf(design: unknown): { width: number; depth: number; height: number
 function smeltsLeft(): Map<string, number> {
   const j = job();
   if (!j) return new Map();
-  const { house, order } = houseNow(j);
-  const left = leftOf(j, house, order) ?? order;
+  const { house, order, decor } = houseNow(j);
+  const left = (leftOf(j, house, order) ?? order).filter((k) => !decor.has(k));
   // (never from the deep chests in its mine, so what's there saves no smelting:
   // counted, it never made the stone it came short of)
   const { all, far } = everything();
@@ -601,12 +608,43 @@ const FURTHER_RANGES = [75, 100, 125, 150];
 const SPARE_SLOTS = 4;
 let noWayThere = 0;
 
+// Reserve the time before leaving. Even if the process exits on a trip,
+// a restart cannot give that building another five minutes.
+async function decorationTrip<T>(plan: HousePlace | Job, run: () => Promise<T>): Promise<T> {
+  const left = plan.decorationMs ?? STOP_COLLECTING.decorationMs;
+  const save = async (ms: number): Promise<void> => {
+    if ("design" in plan) {
+      if (job()?.design === plan.design) await saveJob({ decorationMs: ms });
+    } else {
+      const current = getMemory().housePlace;
+      if (current?.site === plan.site) await updateMemory({ housePlace: { ...current, decorationMs: ms } });
+    }
+  };
+  await save(0);
+  const start = Date.now();
+  const clock = new AbortController();
+  const timer = setTimeout(() => clock.abort(), left);
+  const parent = currentSignal();
+  try {
+    return await runWithSignal(parent ? AbortSignal.any([parent, clock.signal]) : clock.signal, run);
+  } finally {
+    clearTimeout(timer);
+    await save(clock.signal.aborted ? 0 : Math.max(0, left - (Date.now() - start)));
+  }
+}
+
+async function collectFor(place: HousePlace): Promise<void> {
+  const done = place.decorationMs === 0 || await decorationTrip(place, () => samples(place));
+  const current = getMemory().housePlace;
+  if (current?.site === place.site && (done || current.decorationMs === 0)) await updateMemory({ housePlace: { ...current, gathered: true } });
+}
+
 /**
  * Collects some of everything its house could use that there is round its
  * place, whatever that is there, and puts it in its chests. One bagful,
  * shared out between them: as much of it as it gets, it needn't be all.
  */
-async function collectFor(place: HousePlace): Promise<void> {
+async function samples(place: HousePlace): Promise<boolean | void> {
   const until = Date.now() + SHIFT_MS;
   const goOn = (): boolean => !isCommandCancelled() && Date.now() < until && workingTime() && bot.inventory.emptySlotCount() > SPARE_SLOTS;
   const { putAwayHaul } = await import("../skills/homeChores");
@@ -638,8 +676,8 @@ async function collectFor(place: HousePlace): Promise<void> {
   if (isCommandCancelled()) return;
   if (got.length > 0) await putAwayHaul([]);
   if (isCommandCancelled()) return;
-  await updateMemory({ housePlace: { ...place, gathered: true } });
   if (got.length > 0) report(`For my house I collected ${got.join(", ")}.`);
+  return true;
 }
 
 // Before a building is asked for: a reserve of this much wood, and this many
@@ -674,10 +712,10 @@ async function kitFor(place: HousePlace): Promise<void> {
   console.log(`Building: wood first: ${woodStored().logs} of ${LOGS_FIRST} logs in my chests, ${onMe()} on me.`);
   if (have() < LOGS_FIRST && shifts < KIT_SHIFTS) return void (await updateMemory({ housePlace: { ...place, kitTries: shifts + 1 } }));
   const short = LEAVES_FIRST - leavesOwned();
-  if (short > 0 && workingTime()) {
+  if (short > 0 && workingTime() && place.decorationMs !== 0) {
     await (await import("../skills/mine")).upFromTheMine();
     if (isCommandCancelled()) return;
-    const got = await leavesForStock(short);
+    const got = await decorationTrip(place, () => leavesForStock(short));
     if (isCommandCancelled()) return;
     console.log(`Building: leaves first: cut ${got}, ${leavesOwned()} of ${LEAVES_FIRST} now.`);
     if (got > 0) {
@@ -686,7 +724,8 @@ async function kitFor(place: HousePlace): Promise<void> {
       if (isCommandCancelled()) return;
     }
   }
-  await updateMemory({ housePlace: { ...place, kit: true } });
+  const current = getMemory().housePlace;
+  if (current?.site === place.site) await updateMemory({ housePlace: { ...current, kit: true } });
 }
 
 /** Looks at its place once more and sends off for a house for it; it comes while it lives on. */
@@ -751,12 +790,17 @@ async function furnishTheOneThatStands(j: Job): Promise<void> {
   if (design.success && about) await askToFurnish(design.data, j.wood, { ...about.brief, kind: kindById(j.kind) }, []);
 }
 
+function newFurniture(design: Design, answer: Furnishing, kind?: string): Record<string, unknown> {
+  const plan = kind && !hasBeds(kind) ? withoutBeds(answer) as Furnishing : answer;
+  return furnish(design, plan, kindById(kind)?.group === "home", knownToGame);
+}
+
 /** A furnishing kept (it's paid for), with the building it's for. */
 async function furnishWith(design: Design, answer: Furnishing): Promise<void> {
   const [waiting, j] = [getMemory().houseDesign, job()];
   // (no bed but in a home, whatever the plan says)
   const kind = j?.kind ?? waiting?.kind;
-  const plan = kind && !hasBeds(kind) ? withoutBeds(answer as unknown as Record<string, unknown>) : (answer as unknown as Record<string, unknown>);
+  const plan = newFurniture(design, answer, kind);
   const isIts = (d: Record<string, unknown> | undefined): boolean => d?.["name"] === design.name;
   if (j && !stands(j) && isIts(j.design)) await saveJob({ furnishing: plan });
   else if (waiting && isIts(waiting.design)) await updateMemory({ houseDesign: { ...waiting, furnishing: plan } });
@@ -789,14 +833,14 @@ async function designed(drawn: Design | null, wood: string, brief: FurnishingBri
   // A small one comes whole: what's in it is taken out onto a plan of its own,
   // so it's built like any other, the building first (no bed but in a home)
   const apart = inOne(kindById(kind)) ? takenApart(turned) : { design: turned, furnishing: null };
-  const design = apart.design;
-  const plan = apart.furnishing as unknown as Record<string, unknown> | null;
-  const inIt = plan && kind && !hasBeds(kind) ? withoutBeds(plan) : plan;
-  await updateMemory({ houseDesign: { design: design as unknown as Record<string, unknown>, wood, ...(kind ? { kind } : {}), ...(inIt ? { furnishing: inIt } : {}) } });
+  const shell = postLights(apart.design, knownToGame);
+  const design = kindById(kind)?.group === "home" ? homeWindows(shell, knownToGame) : shell;
+  const inIt = apart.furnishing && newFurniture(design, apart.furnishing, kind);
+  await updateMemory({ houseDesign: { decorationMs: placed?.decorationMs, design: design as unknown as Record<string, unknown>, wood, ...(kind ? { kind } : {}), ...(inIt ? { furnishing: inIt } : {}) } });
   await begin();
   if (inIt) return console.log(`Building: "${design.name}" came whole; what goes in it is on its own plan.`);
   // (its own request: the building is begun meanwhile)
-  const whole = wholeOf({ design });
+  const whole = wholeOf({ design, swaps: job()?.swaps });
   if (whole && (job() || getMemory().houseDesign)) void askToFurnish(design, wood, brief, whole.order.map((k) => whole.house.cells.get(k)!));
 }
 
@@ -831,7 +875,7 @@ async function begin(): Promise<void> {
   const read = DesignSchema.safeParse(waiting?.design);
   if (!waiting || !read.success) return void (await updateMemory({ houseDesign: undefined }));
   const design = read.data;
-  const { house, order, layers, stuck, problems } = wholeOf({ design }) ?? NOTHING;
+  const { house, order, layers, stuck, problems } = wholeOf({ design, furnishing: waiting.furnishing }) ?? NOTHING;
   if (problems.length > 0) console.log(`Building: read "${design.name}" as well as it can be: ${problems.join("; ")}.`);
   const { wood } = waiting;
   const home = await homeCentre();
@@ -855,9 +899,9 @@ async function begin(): Promise<void> {
   }
   noPlace = 0;
   // All but FROM_OUTSIDE of it from what's in stock: what's over that from outside is changed
-  const swaps = fromStock(house, wood, everything().all, recipes(wood), knownToGame, design.palette ?? undefined);
+  const swaps = fromStock(house, wood, atHand(new Vec3(site.x, site.y, site.z)), recipes(wood), knownToGame, design.palette ?? undefined);
   if (Object.keys(swaps).length > 0) console.log(`Building: from stock instead of gathering: ${Object.entries(swaps).map(([a, b]) => `${a} as ${b}`).join(", ")}.`);
-  await updateMemory({ houseDesign: undefined, housePlace: undefined, building: { design: design as unknown as Record<string, unknown>, ...(getMemory().houseDesign?.furnishing ? { furnishing: getMemory().houseDesign!.furnishing } : {}), ...(waiting.kind ? { kind: waiting.kind } : {}), site, wood, day: gameDay(), swaps, skipped: [], short: {} } });
+  await updateMemory({ houseDesign: undefined, housePlace: undefined, building: { decorationMs: waiting.decorationMs ?? place?.decorationMs, design: design as unknown as Record<string, unknown>, ...(getMemory().houseDesign?.furnishing ? { furnishing: getMemory().houseDesign!.furnishing } : {}), ...(waiting.kind ? { kind: waiting.kind } : {}), site, wood, day: gameDay(), swaps, skipped: [], short: {} } });
   protectHouses();
   if (stuck.length > 0) console.log(`Building: nothing to place these against: ${stuck.join("; ")}.`);
   report(`I'm going to build "${design.name}": ${house.width} by ${house.depth} and ${house.height} high, ${order.length} blocks in ${layers.length} layers, at ${site.x}, ${site.y}, ${site.z}. ${design.description}`);
@@ -1073,7 +1117,10 @@ async function tidyUp(p: Place): Promise<void> {
   // (what's further off is the scaffolding chore's: gone after from here, one
   // house's tidying walked all the land, cut off each night before it was done)
   await tidyScaffolds(goOn, byHouse(box));
-  if (isCommandCancelled()) return;
+  if (!goOn()) {
+    nextTidyAt = 0;
+    return;
+  }
   await updateMemory({ places: getPlaces().map((q) => (q.kind === "house" && q.dimension === p.dimension && atSite(q) === atSite(p) ? { ...q, details: { ...q.details, tidied: true } } : q)) });
 }
 
@@ -1095,8 +1142,12 @@ async function clearRound(p: Place): Promise<void> {
   if (did.left > 0 && did.moved > 0) return;
   // (short of the ground there is round here: that may come)
   if (did.left > 0 && did.short) return void (nextSpaceAt = Date.now() + NO_SPACE_MS);
+  if (p.details?.["finishPaths"] === true) {
+    await (await import("../skills/roads")).pathsToDoors(site, whole.house, goOn);
+    if (!goOn()) return;
+  }
   // (in its place among the others: the last house is the one it moves into)
-  await updateMemory({ places: getPlaces().map((q) => (q.kind === "house" && q.dimension === p.dimension && atSite(q) === atSite(site) ? { ...q, details: { ...q.details, spaced: true, leafed: true } } : q)) });
+  await updateMemory({ places: getPlaces().map((q) => (q.kind === "house" && q.dimension === p.dimension && atSite(q) === atSite(site) ? { ...q, details: { ...q.details, finishPaths: false, spaced: true, leafed: true } } : q)) });
   report(did.left === 0 ? `There are ${SPACE} clear blocks all round "${p.name ?? "my house"}" now.` : `I cleared round "${p.name ?? "my house"}" as far as I could; ${did.left} blocks wouldn't go.`);
 }
 
@@ -1538,13 +1589,59 @@ async function toAnotherPlace(j: Job): Promise<boolean> {
   const { width, depth } = sizeOf(j.design);
   if (width === 0 || !inAMountain(j.site, width, depth)) return false;
   console.log(`Building: ${atSite(j.site)} is inside a mountain; picking another place for "${String(j.design["name"])}".`);
-  await updateMemory({ building: undefined, houseDesign: { design: j.design, ...(j.furnishing ? { furnishing: j.furnishing } : {}), wood: j.wood, ...(j.kind ? { kind: j.kind } : {}) } });
+  await updateMemory({ building: undefined, houseDesign: { decorationMs: j.decorationMs, design: j.design, ...(j.furnishing ? { furnishing: j.furnishing } : {}), wood: j.wood, ...(j.kind ? { kind: j.kind } : {}) } });
   protectCells([], "house");
   report(`The place I picked for "${String(j.design["name"])}" is inside a mountain. I'm picking another one, with the same plan.`);
   return true;
 }
 
-/** Builds on until its time is up; how many blocks it placed or moved. */
+// A second drawing may arrive after work has started. Leave every
+// material already in the world alone, including earlier substitutions.
+async function priceRemaining(j: Job, house: House, left: string[], decor: Set<string>): Promise<void> {
+  const missing = new Set(left);
+  const fixed = new Set(Object.values(j.swaps));
+  for (const [k, p] of house.cells) if (!missing.has(k)) fixed.add(p.block);
+  const cells = new Map(left.map((k) => [k, house.cells.get(k)!]));
+  const stock = atHand(new Vec3(j.site.x, j.site.y, j.site.z));
+  const recipe = recipes(j.wood);
+  const extra = fromStock({ ...house, cells }, j.wood, stock, recipe, knownToGame, (j.design as Design).palette ?? undefined, fixed);
+  const counts = new Map<string, number>();
+  const ordered = [...left].sort((a, b) => Number(decor.has(a)) - Number(decor.has(b)));
+  for (const k of ordered) {
+    const b = cells.get(k)!.block;
+    const block = extra[b] ?? b;
+    counts.set(block, (counts.get(block) ?? 0) + 1);
+  }
+  const { short } = stockFit(counts, recipe, stock);
+  let excess = [...short.values()].reduce((a, b) => a + b, 0) - Math.floor(left.length * FROM_OUTSIDE);
+  const skipped = [...j.skipped];
+  for (const k of ordered.reverse()) {
+    if (excess <= 0 || !decor.has(k)) break;
+    const b = cells.get(k)!.block;
+    const block = extra[b] ?? b;
+    const n = short.get(block) ?? 0;
+    if (n > 0) {
+      skipped.push(k);
+      short.set(block, n - 1);
+      excess--;
+    }
+  }
+  await saveJob({ priced: true, skipped, swaps: { ...j.swaps, ...extra } });
+  protectHouses();
+}
+
+async function bringDecor(j: Job, house: House, load: Map<string, number>): Promise<Awaited<ReturnType<typeof bring>>> {
+  const left = j.decorationMs ?? STOP_COLLECTING.decorationMs;
+  const bill = billFor(load, recipes(j.wood), onSite());
+  if (!left || (!bill.raw.size && !bill.smelts.size)) return bring(load, j.wood, "stock");
+  return decorationTrip(j, async () => {
+    const got = await bring(load, j.wood, "decor");
+    if (!isCommandCancelled()) await goToHouse(j.site, house);
+    return got;
+  });
+}
+
+/** Builds on until its time is up, counting blocks placed or moved. */
 async function buildOn(): Promise<number> {
   const until = Date.now() + SHIFT_MS;
   const goOn = (): boolean => !isCommandCancelled() && Date.now() < until;
@@ -1576,10 +1673,14 @@ async function buildOn(): Promise<number> {
   while (goOn()) {
     const now = job();
     if (!now) return ground.moved + placed;
-    const { house, order, layers, walls } = houseNow(now);
+    const { house, order, layers, walls, decor } = houseNow(now);
     const all = leftOf(now, house, order);
     if (all === null) {
       if (!(await goToHouse(now.site, house))) return ground.moved + placed;
+      continue;
+    }
+    if (now.furnishing && !stands(now) && !now.priced) {
+      await priceRemaining(now, house, all, decor);
       continue;
     }
     const at = layerNow(layers, all);
@@ -1604,7 +1705,7 @@ async function buildOn(): Promise<number> {
     if (!stands(now) && !now.stocked && now.furnishing && at.layer < walls) {
       // Once, with both its plans there: what's still to be found for all of it
       gathering = true;
-      const wanted = countPieces(all.map((k) => house.cells.get(k)!));
+      const wanted = countPieces(all.filter((k) => !decor.has(k)).map((k) => house.cells.get(k)!));
       // (its bag emptied into its chests first, but for what the house takes)
       if (!now.gathered) {
         const { putAwayHaul } = await import("../skills/homeChores");
@@ -1661,7 +1762,7 @@ async function buildOn(): Promise<number> {
         if (!goOn()) break;
         if (did.put > 0) continue;
       }
-      const missing = new Set(all);
+      const missing = new Set(all.filter((k) => !decor.has(k)));
       const rest = layers
         .slice(at.layer)
         .map((cells) => countPieces(cells.filter((k) => missing.has(k)).map((k) => house.cells.get(k)!)))
@@ -1697,9 +1798,13 @@ async function buildOn(): Promise<number> {
     }
 
     // Crafting
-    const next = at.cells.filter((k) => (failedIn.get(k) ?? 0) < TRIES).map((k) => house.cells.get(k)!);
+    const pending = at.cells.filter((k) => (failedIn.get(k) ?? 0) < TRIES);
+    const next = pending.map((k) => house.cells.get(k)!);
     const slots = Math.max(1, Math.min(LOAD_SLOTS, bot.inventory.emptySlotCount() - CRAFT_SLOTS));
-    const load = nextLoad(next, slots, without, stack);
+    const loadFor = (optional: boolean) => nextLoad(next.filter((_, i) => decor.has(pending[i]!) === optional), slots, without, stack);
+    const essentials = loadFor(false);
+    const optional = essentials.size === 0;
+    const load = optional ? loadFor(true) : essentials;
     const has = (item: string): number => (item === "bed" ? (itemCarried({ block: "white_bed" }) ? 1 : 0) : carried(item));
     const missing = [...load].filter(([item, n]) => has(item) < (item === "bed" ? 1 : n)).map(([item]) => item);
     if (missing.length > 0) {
@@ -1717,7 +1822,17 @@ async function buildOn(): Promise<number> {
       }
       const had = new Map(missing.map((item) => [item, has(item)]));
       // (all of it together: what one is made of may be wanted for itself)
-      const got = await bring(load, now.wood);
+      const got = optional ? await bringDecor(now, house, load) : await bring(load, now.wood);
+      if (optional && !isCommandCancelled() && job()) {
+        const spent = job()?.decorationMs === 0;
+        const missingItems = new Set(missing.filter((item) => !has(item) && (spent || !got.waiting.has(item))));
+        const omit = pending.filter((k) => decor.has(k) && [...countPieces([house.cells.get(k)!]).keys()].some((item) => missingItems.has(item)));
+        if (omit.length) {
+          await saveJob({ skipped: [...job()!.skipped, ...omit] });
+          console.log(`Building: left out ${omit.length} decorations without materials.`);
+          continue;
+        }
+      }
       if (!goOn()) break;
       for (const item of got.waiting) without.add(item);
       if (got.waiting.size > 0) inFurnace = true;
@@ -1729,7 +1844,7 @@ async function buildOn(): Promise<number> {
         // (no reason given, and nothing of it on the way: it can't be had. With
         // none counted, the shift for two flowers ran again every few seconds)
         const why = got.short.get(item) ?? (got.waiting.has(item) ? undefined : "none to be had");
-        if (why !== undefined) await cameShort(item, why, got.uncrafted.has(item) ? CRAFT_TRIES : TRIES);
+        if (!optional && why !== undefined) await cameShort(item, why, got.uncrafted.has(item) ? CRAFT_TRIES : TRIES);
       }
       // Had after all: whatever went wrong before doesn't count any more
       await saveJob({ short: Object.fromEntries(Object.entries(job()?.short ?? {}).filter(([item]) => !missing.includes(item) || without.has(item))) });
@@ -2034,7 +2149,7 @@ async function finish(j: Job, house: House): Promise<void> {
     kind: "house",
     name: design.name,
     ...j.site,
-    details: { width: house.width, depth: house.depth, height: house.height, description: design.description, design: j.design, furnishing: j.furnishing, wood: j.wood, swaps: j.swaps, skipped: j.skipped, kind: j.kind ?? kindOfOld(design.description) },
+    details: { finishPaths: true, width: house.width, depth: house.depth, height: house.height, description: design.description, design: j.design, furnishing: j.furnishing, wood: j.wood, swaps: j.swaps, skipped: j.skipped, kind: j.kind ?? kindOfOld(design.description) },
   });
   for (const [k, piece] of house.cells) {
     if (!["chest", "barrel"].includes(kindOf(piece.block)!)) continue;

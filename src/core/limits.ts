@@ -81,6 +81,8 @@ export const KEEP = {
 
 /** How much is enough: with this much, it collects no more of it for itself. */
 export const STOP_COLLECTING = {
+  /** Time for extra trips for the decorations of one building, across all shifts. */
+  decorationMs: 5 * 60_000,
   /** By ore: what it has of it, raw, smelted (charcoal is coal too) and as blocks (9 each). */
   ores: { copper: 256, coal: 1_000 } as Record<string, number>,
   /** Ore on its trips outside only (iron has no limit). */

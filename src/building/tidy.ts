@@ -8,6 +8,7 @@ import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
 import { closeWindow, openFurnaceAt, windowStep } from "../core/containers";
+import { isTheirs } from "../core/changes";
 import { forbiddenAt } from "../core/forbidden";
 import { inOwnPassage, isProtected } from "../core/movements";
 import { overGround } from "../core/overGround";
@@ -50,21 +51,19 @@ async function emptied(at: Vec3): Promise<boolean> {
 
 /** Takes away the furnaces and its own crafting tables left outside a house it built. How many. */
 export async function takeLeftOvers(h: Box, goOn: () => boolean): Promise<number> {
-  const id = bot.registry.blocksByName["furnace"]?.id;
-  const by = (p: P3): boolean => inBox(h, p, ROUND) && !inBox(h, p) && Math.abs(p.y - h.y) <= UP_OR_DOWN && !isProtected(p) && forbiddenAt(new Vec3(p.x, p.y, p.z)) === null && openSky(p);
-  const middle = new Vec3(h.x + Math.floor(h.width / 2), h.y, h.z + Math.floor(h.depth / 2));
-  const furnaces = id === undefined ? [] : bot.findBlocks({ matching: id, maxDistance: Math.max(h.width, h.depth) + ROUND, point: middle, count: 16 });
-  const tables = getPlaces("crafting_table")
-    .filter((t) => (t.dimension ?? currentDimension()) === currentDimension())
-    .map((t) => new Vec3(t.x, t.y, t.z))
-    .filter((p) => knownBlock(p)?.name === "crafting_table");
+  const by = (p: P3): boolean => inBox(h, p, ROUND) && !inBox(h, p) && Math.abs(p.y - h.y) <= UP_OR_DOWN && !isProtected(p) && !isTheirs(p) && forbiddenAt(new Vec3(p.x, p.y, p.z)) === null && openSky(p);
+  // A nearby furnace alone doesn't say who built it.
+  const left = [...getPlaces("furnace"), ...getPlaces("crafting_table")];
   let taken = 0;
-  for (const at of [...furnaces, ...tables].filter(by)) {
+  for (const piece of left) {
+    if ((piece.dimension ?? currentDimension()) !== currentDimension() || !by(piece)) continue;
+    const at = new Vec3(piece.x, piece.y, piece.z);
+    if (knownBlock(at)?.name !== piece.kind) continue;
     if (!goOn()) break;
     const there = await overGround(() => goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 2)));
     if (wasStopped(there)) break;
     if (!there.ok || (knownBlock(at)?.name === "furnace" && !(await emptied(at)))) continue;
-    if ((await breakBlock(at)).ok) taken++;
+    if (goOn() && by(at) && knownBlock(at)?.name === piece.kind && (await breakBlock(at)).ok) taken++;
     await overGround(() => pickupNearbyItems(bot, 4));
   }
   if (taken > 0) console.log(`Tidying up: took away ${taken} thing${taken === 1 ? "" : "s"} I left by the house at ${h.x}, ${h.z}.`);
@@ -201,9 +200,10 @@ export const byHouse = (h: Box): ((s: P3) => boolean) => (s) => inBox(h, s, PLAC
  * place where `further` allows: all it left about the land, by default. How many.
  */
 export async function tidyScaffolds(goOn: () => boolean = () => !isCommandCancelled(), further: (s: P3) => boolean = () => true): Promise<number> {
-  const before = (await scaffoldsHome()) ?? [];
+  const nearby = async (): Promise<P3[]> => ((await scaffoldsHome()) ?? []).filter(further);
+  const before = await nearby();
   let failed = 0;
-  for (let left = (await scaffoldsHome()) ?? []; left.length > 0 && failed < MOST_FAILED && goOn(); left = (await scaffoldsHome()) ?? []) {
+  for (let left = await nearby(); left.length > 0 && failed < MOST_FAILED && goOn(); left = await nearby()) {
     const me = bot.entity.position;
     // (what stands in a doorway first: it shuts a way)
     const far = (s: P3): number => Math.hypot(s.x - me.x, s.z - me.z) - s.y / 100 - (besideADoor(s) ? 1000 : 0);

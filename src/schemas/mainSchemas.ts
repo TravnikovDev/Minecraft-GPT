@@ -322,6 +322,9 @@ const WorldMemory = z.object({
       // Gathered for, and since when it waits for its smelting (kept over a restart)
       gathered: z.boolean().optional(),
       smeltFrom: z.number().optional(),
+      // A joint stock check once both plans are in, and time left for optional trips.
+      priced: z.boolean().optional(),
+      decorationMs: z.number().optional(),
       // Its store by it (building/depot), while it's built
       depot: z
         .object({
@@ -342,7 +345,7 @@ const WorldMemory = z.object({
     })
     .optional(),
   // A house designed and not begun yet (its place is picked by its home)
-  houseDesign: z.object({ design: z.record(z.string(), z.unknown()), furnishing: z.record(z.string(), z.unknown()).optional(), wood: z.string(), kind: z.string().optional() }).optional(),
+  houseDesign: z.object({ decorationMs: z.number().optional(), design: z.record(z.string(), z.unknown()), furnishing: z.record(z.string(), z.unknown()).optional(), wood: z.string(), kind: z.string().optional() }).optional(),
   // The place picked for its next house: its north-west corner, how much room
   // there is, and whether what there is round it has been collected
   // Its roads between its buildings' entrances (skills/roads): each way's
@@ -361,7 +364,7 @@ const WorldMemory = z.object({
     .optional(),
   // Its next mine's stairs, which way they go (picked with its entrance house's place)
   nextMine: z.object({ direction: z.enum(["north", "south", "east", "west"]) }).optional(),
-  housePlace: z.object({ site: z.object({ x: z.number(), y: z.number(), z: z.number() }), side: z.number(), height: z.number(), gathered: z.boolean().optional(), kit: z.boolean().optional(), kitTries: z.number().optional(), kind: z.string().optional(), options: z.array(z.string()).optional() }).optional(),
+  housePlace: z.object({ decorationMs: z.number().optional(), site: z.object({ x: z.number(), y: z.number(), z: z.number() }), side: z.number(), height: z.number(), gathered: z.boolean().optional(), kit: z.boolean().optional(), kitTries: z.number().optional(), kind: z.string().optional(), options: z.array(z.string()).optional() }).optional(),
   // The day it last looked for a place for a house, asked for one and for its
   // furnishing, and the day it finished its last one
   // The kind of its next building as the model chose it, for the building after so many built ("none": no answer, its own order goes)

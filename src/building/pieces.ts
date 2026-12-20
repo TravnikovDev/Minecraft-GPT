@@ -110,11 +110,11 @@ export function itemOf(block: string): string {
 /** The flower that goes in the pot ("potted_poppy": poppy), or null. */
 export const flowerOf = (block: string): string | null => (block.startsWith("potted_") ? block.slice("potted_".length) : null);
 
-// Clicked with something in hand these open instead: never built against
 // Nothing goes against these
 // (leaves hold what goes against them: the trapdoors round a window box)
 const HOLDS_NOTHING = new Set<Kind>(["torch", "wall_torch", "carpet", "ladder", "lantern", "painting", "stand", "flower", "plant"]);
-const OPENS = new Set<Kind>(["gate", "door", "trapdoor", "bed", "chest", "barrel", "furnace", "table", "pot"]);
+// A barrel has a full top and opens from the front. Placing on it sneaks.
+const OPENS = new Set<Kind>(["gate", "door", "trapdoor", "bed", "chest", "furnace", "table", "pot"]);
 /** True when another piece can go against this one. */
 export const holds = (block: string): boolean => {
   const kind = kindOf(block);

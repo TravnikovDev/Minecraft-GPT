@@ -29,6 +29,8 @@ import { breakBlock, carried, equipItem, goTo, knownBlock, useBlock } from "../c
 import { catalog } from "../core/catalog";
 import { fail, ok, type ActionResult } from "../core/result";
 import { workingTime } from "../core/daylight";
+import { isTheirs } from "../core/changes";
+import { forbiddenAt } from "../core/forbidden";
 import { byACliff } from "../core/cliffs";
 import { groundTop } from "../core/pits";
 import { breathe } from "../core/chunks";
@@ -218,6 +220,36 @@ export function doorEntrances(plot: { width: number; depth: number; cells?: Read
     }
   }
   return [...out.values()];
+}
+
+/** Join the doorstep to the point where the road starts outside the plot.
+ * Only wear exposed soil. The porch, threshold, garden and paving stay. */
+export async function pathsToDoors(site: P3, house: import("../building/design").House, goOn: () => boolean): Promise<void> {
+  const { cellOf } = await import("../building/design");
+  const { kindOf } = await import("../building/pieces");
+  const { RING } = await import("../building/kinds");
+  const { within } = await import("../building/construct");
+  const soil = (p: Vec3): boolean =>
+    SHOVELLED.test(knownBlock(p)?.name ?? "") && !isProtected(p) && !isTheirs(p) && !forbiddenAt(p) &&
+    knownBlock(p.offset(0, 1, 0))?.name === "air" && !byACliff(p.x, p.z, p.y);
+  for (const [k, piece] of house.cells) {
+    if (!goOn()) return;
+    if (piece.part || kindOf(piece.block) !== "door" || !piece.facing) continue;
+    const door = cellOf(k);
+    if (door.y !== 1) continue;
+    const exit = doorEntrances(house, [{ ...door, facing: piece.facing }], RING)[0];
+    if (!exit) continue;
+    const step = STEP[piece.facing]!;
+    const distance = Math.abs(exit.x - door.x) + Math.abs(exit.z - door.z);
+    for (let i = 1; i <= distance && goOn(); i++) {
+      const p = new Vec3(site.x + door.x - step.x * i, site.y, site.z + door.z - step.z * i);
+      if (!soil(p)) continue;
+      if (!bot.inventory.items().some((item) => catalog().toolKind(item.name) === "shovel")) {
+        if (!(await (await import("./gearUp")).getBest("shovel")).ok || !goOn()) return;
+      }
+      if ((await within(site.y, p)).ok && goOn() && soil(p)) await wearPath(p);
+    }
+  }
 }
 
 /** Every entrance of its settlement here (see the file's header). */
@@ -969,7 +1001,7 @@ async function lampPost(post: XZ, edge: XZ): Promise<void> {
     if (arm.ok) await placeBlockResult("lantern", edge.x, y + 3, edge.z, "top");
     return;
   }
-  if (carried("torch") > 0) await placeBlockResult("torch", post.x, y + 4, post.z);
+  if (carried("torch") > 0) await placeBlockResult("torch", post.x, y + 4, post.z, "post");
 }
 
 /** Paves the next stretch of a road (see the file's header). */
@@ -1080,7 +1112,7 @@ async function pathLamp(post: XZ, wood: string): Promise<void> {
     else if (b && b.boundingBox !== "empty") return;
   }
   for (let dy = 1; dy <= 2; dy++) if (!(await placeBlockResult(fence, post.x, y + dy, post.z)).ok) return;
-  await placeBlockResult("lantern", post.x, y + 3, post.z);
+  await placeBlockResult("lantern", post.x, y + 3, post.z, "post");
 }
 
 /** Paves a graded road's next stretch, up to centre cell `end`: each of its cells at its height, level across, as a dirt path (see "The look"). */

@@ -459,6 +459,9 @@ export async function putIn(site: Site, house: House, k: string): Promise<Action
       last = there;
       continue;
     }
+    // A scaffold in place of a lamp post would take the torch down with it.
+    const post = piece.block === "torch" && kindOf(house.cells.get(key(at(p, "down")))?.block ?? "") === "fence";
+    if (post && !knownBlock(near)?.name.endsWith("_fence")) continue;
     const placed = isEntityPiece(piece.block) ? await putUp(piece.block, support, vec(way.against).scaled(-1)) : await placeBlockAt(item, target, { against: vec(way.against), exactly: true, half: way.half, look: way.look && vec(way.look) });
     if (isIn()) {
       await strip(target, piece);

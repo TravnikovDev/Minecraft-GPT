@@ -93,6 +93,7 @@ export async function placeBlockResult(blockType: string, x: number, y: number, 
 
   const targetBlock = knownBlock(targetDest);
   if (!targetBlock) return done(fail("unknown_block", `${targetDest} isn't loaded`));
+  if (placeOn === "post" && !isReplaceable(targetBlock)) return done(fail("occupied", "the top of the post is occupied"));
   if (targetBlock.name === blockType) return done(fail("occupied", `${blockType} is already there`));
 
   // Something solid in the way: break it first
@@ -131,11 +132,20 @@ export async function placeBlockResult(blockType: string, x: number, y: number, 
   }
 
   const against = placeOn === "side" ? undefined : FACE_BY_NAME[placeOn];
-  const first = await placeBlockAt(blockType, targetDest, { against });
+  const place = async (): Promise<ActionResult<{ name: string }>> => {
+    if (placeOn !== "post") return placeBlockAt(blockType, targetDest, { against });
+    const post = targetDest.offset(0, -1, 0);
+    const support = knownBlock(post)?.name;
+    if (!support || !/_(fence|wall)$/.test(support)) return fail("no_support", "the lamp post is missing");
+    const put = await placeBlockAt(blockType, targetDest, { against: FACE_BY_NAME["bottom"]!, exactly: true });
+    if (put.ok && (put.value.name !== blockType || knownBlock(post)?.name !== support)) return fail("refused", "the light isn't standing on its post");
+    return put;
+  };
+  const first = await place();
   // The spot was in reach but the block it goes against wasn't: closer, once more
   if (!first.ok && first.reason === "out_of_reach") {
     const closer = await moveCloser(targetDest);
-    if (closer.ok) return done(await placeBlockAt(blockType, targetDest, { against }));
+    if (closer.ok) return done(await place());
   }
   return done(first);
 }
