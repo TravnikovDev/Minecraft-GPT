@@ -251,11 +251,24 @@ function swatFlyer(): void {
   void lookAt(flyer.position.offset(0, (flyer.height ?? 0.5) / 2, 0)).catch(() => {});
 }
 
+let equipping: Promise<void> | null = null;
+
 /** Takes out the best sword or axe (a pickaxe or shovel if that's all there is). */
-async function equipWeapon(): Promise<void> {
+function equipWeapon(recovering = false): Promise<void> {
+  if (equipping) return equipping;
   const best = bestMeleeWeapon(bot.inventory.items(), true);
-  if (!best) return; // fists
-  if (bot.heldItem?.name !== best.name) await equipItem(best.name, "hand");
+  const held = bot.heldItem?.name;
+  if (!best || held === best.name) return Promise.resolve();
+  const pending = equipItem(best.name, "hand")
+    .then((result) => {
+      if (recovering && result.ok) console.log(`Combat reflex: switched from ${held ?? "empty hand"} back to ${best.name}.`);
+    })
+    .catch((error) => console.error("Combat reflex: equipping a weapon failed:", error))
+    .finally(() => {
+      if (equipping === pending) equipping = null;
+    });
+  equipping = pending;
+  return pending;
 }
 
 function engage(mob: Entity): void {
@@ -271,11 +284,9 @@ function engage(mob: Entity): void {
     takeOverBody(); // pause the task's walking; it resumes when we're done
     console.log(`Combat reflex: fighting ${mob.name} ${distanceTo(mob).toFixed(1)} blocks away.`);
   }
-  void equipWeapon()
-    .catch((error) => console.error("Combat reflex: equipping a weapon failed:", error))
-    .then(() => {
-      if (target?.id === mob.id) void fighting.attack(mob, ARCHERS.has(mob.name ?? ""));
-    });
+  void equipWeapon().then(() => {
+    if (target === mob) void fighting.attack(mob, ARCHERS.has(mob.name ?? ""));
+  });
 }
 
 // In a fight it stood still this long with the mob out of reach: the log says what its walk was doing
@@ -548,6 +559,10 @@ function tick(): void {
         return;
       }
       noteStanding(target);
+      // Pathfinder equips blocks and tools during a chase. PvP swings whatever it left in hand.
+      if (distanceTo(target) <= MELEE_RANGE && !bot.pathfinder?.isBuilding() && !bot.pathfinder?.isMining()) {
+        void equipWeapon(true);
+      }
       // Re-assert every tick: if something else cleared pvp's target, attack
       // again instead of standing "in combat" doing nothing
       if (SHOOTERS.has(target.name ?? "") && distanceTo(target) > MELEE_RANGE) fighting.guard();
@@ -605,6 +620,7 @@ function watchFlyers(): void {
 /** Starts the reflex for the current bot instance. */
 export function registerCombatReflex(): void {
   target = null; // fresh state for this connection
+  equipping = null;
   eatingInFight = false;
   ignored.clear();
   setReflexActive("combat", false);

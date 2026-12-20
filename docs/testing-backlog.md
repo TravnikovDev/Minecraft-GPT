@@ -605,3 +605,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Approach distant scaffolding where a drop becomes visible on arrival. Check that the bot remembers the danger even if it digs nothing and skips that spot after rejoining far away.
 - [ ] Watch a sand trip near a bridge over deep water. Check that the bot skips scouting points in open water, still lands beside a solid bank and turns home before dark. When its head dips under water, check that it can still find a nearby bank.
 - [ ] Watch a pearl patrol leave the mine by its stairs, move between dark open spots, pass unrelated mobs and change direction after a failed walk. Compare attempts, enderman deaths and pearls with the server. Check healing, lost gear, dawn, a rejoin on the post and the next rest night.
+- [ ] Watch a defensive chase across a gap. Check that the bot finishes placing blocks, takes its weapon back out within reach of the mob and keeps fighting with it.
