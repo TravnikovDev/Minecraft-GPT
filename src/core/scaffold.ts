@@ -13,7 +13,7 @@ import { on } from "./events";
 import { forbiddenAt } from "./forbidden";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 
-type Placed = { x: number; y: number; z: number; name: string | null; holdsLiquid?: boolean; overWater?: boolean };
+type Placed = { x: number; y: number; z: number; name: string | null; holdsLiquid?: boolean; overWater?: boolean; blocked?: boolean };
 const placed = new Map<string, Placed>();
 let onPurpose = 0;
 const key = (p: { x: number; y: number; z: number }): string => `${p.x},${p.y},${p.z}`;
@@ -91,7 +91,7 @@ export function forgetScaffold(p: { x: number; y: number; z: number }): void {
 
 // A bridge can stand several blocks above water without holding any back.
 // Keep both observations when the land goes out of sight.
-function rememberWater(p: P3, field: "holdsLiquid" | "overWater", seen?: boolean): boolean {
+function rememberGround(p: P3, field: "holdsLiquid" | "overWater" | "blocked", seen?: boolean): boolean {
   const k = key(p);
   const entry = placed.get(k);
   if (!entry || seen === undefined || !!entry[field] === seen) return !!entry?.[field];
@@ -100,8 +100,9 @@ function rememberWater(p: P3, field: "holdsLiquid" | "overWater", seen?: boolean
   return seen;
 }
 
-export const scaffoldByLiquid = (p: P3, seen?: boolean): boolean => rememberWater(p, "holdsLiquid", seen);
-export const scaffoldOverWater = (p: P3, seen?: boolean): boolean => rememberWater(p, "overWater", seen);
+export const scaffoldByLiquid = (p: P3, seen?: boolean): boolean => rememberGround(p, "holdsLiquid", seen);
+export const scaffoldOverWater = (p: P3, seen?: boolean): boolean => rememberGround(p, "overWater", seen);
+export const scaffoldBlocked = (p: P3, seen?: boolean): boolean => rememberGround(p, "blocked", seen);
 
 // --- Doors: blocks it closes its shelter with -----------------------------------
 // Not scaffolding (the idle cleanup never takes them down), but the walking

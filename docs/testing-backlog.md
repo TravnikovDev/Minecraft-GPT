@@ -601,3 +601,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] After a cleanup beside water, rejoin far away. Check that a walkway over water alone draws no return trip, that dry scaffolding still gets a visit and that picking up steps built on the way there does not count towards the chore.
 - [ ] Stock food after tidying at home and again after a harvest. Check that the same bread stays in the bag, spare meals go into storage and a small supply still leaves enough to eat.
 - [ ] Load potatoes with one piece of coal and reopen the furnace during workshop chores. Check that the potatoes stay in while the block is lit and that leftover input can still come out when the fire dies.
+- [ ] Visit a temporary walkway whose only free end is by a cliff. Rejoin out of sight and check that its supports alone draw no return trip. Check that a newly exposed safe end is considered when the area is in sight again.

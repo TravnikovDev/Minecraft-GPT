@@ -14,7 +14,7 @@ import { inOwnPassage, isProtected } from "../core/movements";
 import { overGround } from "../core/overGround";
 import { breakBlock, goTo, knownBlock } from "../core/primitives";
 import { describeFailure, wasStopped } from "../core/result";
-import { besideADoor, hangingPiece, isOwnScaffold, ownScaffolds, scaffoldByLiquid, scaffoldOverWater, strands } from "../core/scaffold";
+import { besideADoor, hangingPiece, isOwnScaffold, ownScaffolds, scaffoldBlocked, scaffoldByLiquid, scaffoldOverWater, strands } from "../core/scaffold";
 import { inACave, openSky } from "../core/underRock";
 import { currentDimension } from "../actions/perception";
 import { pickupNearbyItems } from "../actions/pickup";
@@ -91,13 +91,19 @@ async function scaffoldsHome(): Promise<P3[] | null> {
 }
 
 /** Surface cleanup targets, yielding between groups of terrain checks. */
-async function surfaceScaffolds(all: P3[]): Promise<P3[]> {
+async function surfaceScaffolds(all: P3[], afterVisit = false): Promise<P3[]> {
   const { breathe } = await import("../core/chunks");
   const out: P3[] = [];
   for (let i = 0; i < all.length; i++) {
     if (i % DROP_TESTS_A_TURN === DROP_TESTS_A_TURN - 1) await breathe();
     const s = all[i]!;
-    if (!unsafeToTake(s)) out.push(s);
+    const unsafe = unsafeToTake(s);
+    // A walkway can have its only free end by a cliff. The middle looks
+    // safe but taking it down would leave the end hanging.
+    if ((afterVisit || scaffoldBlocked(s)) && knownBlock(new Vec3(s.x, s.y, s.z))) {
+      if (scaffoldBlocked(s, unsafe || strands(s))) continue;
+    }
+    if (!unsafe) out.push(s);
   }
   return out;
 }
@@ -114,6 +120,7 @@ const PLACE = 24;
 const TERRAIN_KEPT_MS = 30 * 60_000;
 const terrain = new Map<string, { skip: boolean; at: number }>();
 function unsafeToTake(s: P3, quick = false): boolean {
+  if (scaffoldBlocked(s) && !knownBlock(new Vec3(s.x, s.y, s.z))) return true;
   if ((!quick || scaffoldByLiquid(s)) && holdsBackLiquid(s)) return true;
   const k = key(s);
   const known = terrain.get(k);
@@ -193,7 +200,7 @@ async function tidyFarScaffolds(goOn: () => boolean, which: (s: P3) => boolean):
     // Check the ground even for pieces already tried, while the water below is visible.
     if (goOn()) {
       const remaining = ownScaffolds().filter(here);
-      const safe = new Set((await surfaceScaffolds(remaining)).map(key));
+      const safe = new Set((await surfaceScaffolds(remaining, reached)).map(key));
       for (const p of remaining) if (tried(p) || !safe.has(key(p))) notNow.add(key(p));
     }
   }
