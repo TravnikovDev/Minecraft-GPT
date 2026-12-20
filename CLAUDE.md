@@ -105,6 +105,8 @@ To cut a log, `breakBlockAtResult` in `actions/blockBreaking.ts` aims its walk w
 
 Before walking to scaffolding, `holdsBackLiquid` in `actions/scaffolding.ts` checks the same sides and top as the dig. `scaffoldByLiquid` in `core/scaffold.ts` remembers a block that holds back water or lava until all those faces are in sight and dry. The bot keeps the block on its list. `unsafeToTake` in `building/tidy.ts` also leaves scaffolding in a dark cave out of trips over the surface. `tidyScaffolds` counts what came down. If nothing did, `takeTurn` in `skills/choreTurns.ts` records an unsuccessful trip even when it set every block aside.
 
+For trips away from home, `unsafeToTake` in `building/tidy.ts` uses `scaffoldOverWater` in `core/scaffold.ts` to remember which walkways stand above water even after rejoining. It checks again when it can see the ground. `tidyFarScaffolds` counts only blocks that were there before the trip, so picking up temporary steps on the shore earns no credit.
+
 To take down a tall pillar, `takeDownTallPillar` in `actions/scaffolding.ts` starts its own pillar beside it where a block can go underfoot. It skips flowers even though it can walk through them.
 
 For surface cleanup, `unsafeToTake` in `building/tidy.ts` and `takeDownScaffolding` in `actions/scaffolding.ts` use `buriedScaffold` to skip walks to blocks directly under three layers of ground. Dirt the bot put up as scaffolding does not count as ground.

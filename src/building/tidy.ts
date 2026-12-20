@@ -14,7 +14,7 @@ import { inOwnPassage, isProtected } from "../core/movements";
 import { overGround } from "../core/overGround";
 import { breakBlock, goTo, knownBlock } from "../core/primitives";
 import { describeFailure, wasStopped } from "../core/result";
-import { besideADoor, hangingPiece, isOwnScaffold, ownScaffolds, scaffoldByLiquid, strands } from "../core/scaffold";
+import { besideADoor, hangingPiece, isOwnScaffold, ownScaffolds, scaffoldByLiquid, scaffoldOverWater, strands } from "../core/scaffold";
 import { inACave, openSky } from "../core/underRock";
 import { currentDimension } from "../actions/perception";
 import { pickupNearbyItems } from "../actions/pickup";
@@ -119,10 +119,15 @@ function unsafeToTake(s: P3, quick = false): boolean {
   const known = terrain.get(k);
   if (known && Date.now() - known.at < TERRAIN_KEPT_MS) return known.skip;
   // Unknown ground looks like a cliff. Check it once the land is in sight.
-  if (quick || !knownBlock(new Vec3(s.x, s.y, s.z))) return false;
+  const wet = scaffoldOverWater(s);
+  if (quick && !wet) return false;
+  const at = new Vec3(s.x, s.y, s.z);
+  if (!knownBlock(at)) return wet;
+  const aboveWater = scaffoldOverWater(s, overWater(at));
+  if (quick) return aboveWater;
   // A walk over the ground ends on the roof of a cave. What it left
   // down there can still come down when it works inside the cave.
-  const skip = buriedScaffold(s) || onACliff(s) || overWater(new Vec3(s.x, s.y, s.z)) || inACave(new Vec3(s.x, s.y + 1, s.z));
+  const skip = aboveWater || buriedScaffold(s) || onACliff(s) || inACave(new Vec3(s.x, s.y + 1, s.z));
   terrain.set(k, { skip, at: Date.now() });
   return skip;
 }
@@ -148,6 +153,9 @@ export const scaffoldsLeft = (): number | null => {
 /** Goes to the places further off where its scaffolding still stands (those `which` allows), the nearest first, and takes it down there. How many blocks. */
 async function tidyFarScaffolds(goOn: () => boolean, which: (s: P3) => boolean): Promise<number> {
   const { goToKnown } = await import("../actions/goToKnown");
+  // The walk from shore can put down blocks of its own. Taking those
+  // back up does not make progress on the scaffolding it set out for.
+  const original = new Set(ownScaffolds().map(key));
   let gone = 0;
   for (let place = 0; place < FAR_PLACES && goOn(); place++) {
     const me = bot.entity.position;
@@ -170,24 +178,26 @@ async function tidyFarScaffolds(goOn: () => boolean, which: (s: P3) => boolean):
       if (wasStopped(closer)) break;
     }
     // (counted from what stands there: land that has just loaded drops some from the list that never came down)
-    const standing = (): number => ownScaffolds().filter(here).length;
-    const before = standing();
+    const before = ownScaffolds().filter((p) => here(p) && original.has(key(p)));
     const from = bot.entity.position.clone();
     const reached = Math.hypot(foot.x - from.x, foot.z - from.z) <= PLACE;
     if (reached) await overGround(() => takeDownScaffolding(true, goOn, true));
     await overGround(() => pickupNearbyItems(bot, 12));
-    const down = Math.max(0, before - standing());
+    const down = before.filter((p) => !isOwnScaffold(p)).length;
     gone += down;
     const why = reached ? "" : `, couldn't get there (${there.ok ? "still too far off" : describeFailure(there)})`;
-    console.log(`Scaffolding at (${s.x}, ${s.y}, ${s.z}): ${down} of ${before} blocks down${why}.`);
+    console.log(`Scaffolding at (${s.x}, ${s.y}, ${s.z}): ${down} of ${before.length} blocks down${why}.`);
     // What it couldn't get down there waits till it joins again (not what it was only called away from,
     // nor what was too far from where it stood to be tried: that's a place of its own)
     const tried = (p: P3): boolean => !reached || (p.x === s.x && p.z === s.z) || from.distanceTo(new Vec3(p.x + 0.5, p.y + 0.5, p.z + 0.5)) <= PLACE;
-    // And what it sees here now is by a drop or over water: out of sight again it can't tell, so it would be
-    // picked from home and gone to over and over (which is why this isn't taken from scaffoldsFar)
-    if (goOn()) for (const p of ownScaffolds().filter((q) => here(q) && (tried(q) || unsafeToTake(q)))) notNow.add(key(p));
+    // Check the ground even for pieces already tried, while the water below is visible.
+    if (goOn()) {
+      const remaining = ownScaffolds().filter(here);
+      const safe = new Set((await surfaceScaffolds(remaining)).map(key));
+      for (const p of remaining) if (tried(p) || !safe.has(key(p))) notNow.add(key(p));
+    }
   }
-  if (gone > 0) console.log(`Tidying up: ${gone} more blocks of my scaffolding are down, place by place; ${(await scaffoldsFar()).length} left.`);
+  if (gone > 0) console.log(`Tidying up: ${gone} more blocks of my scaffolding are down, place by place; ${(await scaffoldsFar()).length} still eligible this turn.`);
   return gone;
 }
 

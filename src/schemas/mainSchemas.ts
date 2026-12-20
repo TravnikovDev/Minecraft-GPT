@@ -163,7 +163,7 @@ const WorldMemory = z.object({
   // Areas it must not dig or build in: marked by the owner, or protected by the server
   forbidden: z.array(ForbiddenAreaSchema).optional(),
   // Blocks it put down only to get somewhere (it takes them down again; kept across restarts)
-  scaffolds: z.array(z.object({ x: z.number(), y: z.number(), z: z.number(), name: z.string().nullable(), holdsLiquid: z.boolean().optional() })).optional(),
+  scaffolds: z.array(z.object({ x: z.number(), y: z.number(), z: z.number(), name: z.string().nullable(), holdsLiquid: z.boolean().optional(), overWater: z.boolean().optional() })).optional(),
   // Blocks its tunnels put into water or lava (dug through like stone, never taken down)
   plugs: z.array(z.object({ x: z.number(), y: z.number(), z: z.number() })).optional(),
   // The last night it logged a hit with a mob or arrow nearby
