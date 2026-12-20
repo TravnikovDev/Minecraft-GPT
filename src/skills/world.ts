@@ -3,6 +3,7 @@
 // planner, crafting, and the sources of raw materials (trees, stone, sheep,
 // coal). Kept apart so the planner itself can be tested with a fake world.
 
+import { breedingPairs } from "./penned";
 import { coalFromOutside, mayGoOutForCoal } from "./coalTrip";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
@@ -142,6 +143,7 @@ export const SOURCES: Source[] = [
     gets: (m) => /_wool$/.test(m),
     needs: () => (toolTier("sword") >= TIER.wooden ? [] : [{ item: "wooden_sword", count: 1 }]),
     run: async (_m, count) => {
+      if (breedingPairs().has("sheep")) return fail("missing_items", "waiting for surplus sheep from the pen");
       const allWool = (): number => bot.inventory.items().filter((i) => /_wool$/.test(i.name)).reduce((n, i) => n + i.count, 0);
       const before = allWool();
       // None near the shelter any more: look farther first
@@ -162,6 +164,7 @@ export const SOURCES: Source[] = [
     gets: (m) => m === "feather",
     needs: () => (toolTier("sword") >= TIER.wooden ? [] : [{ item: "wooden_sword", count: 1 }]),
     run: async (_m, count) => {
+      if (breedingPairs().has("chicken")) return fail("missing_items", "waiting for surplus chickens from the pen");
       const before = carried("feather");
       const { exploreFor, inSight } = await import("./explore");
       await exploreFor("chickens", () => inSight((n) => n === "chicken"));
@@ -179,6 +182,7 @@ export const SOURCES: Source[] = [
     gets: (m) => m === "leather",
     needs: () => (toolTier("sword") >= TIER.wooden ? [] : [{ item: "wooden_sword", count: 1 }]),
     run: async (_m, count) => {
+      if (breedingPairs().has("cow")) return fail("missing_items", "waiting for surplus cows from the pen");
       const before = carried("leather");
       const { exploreFor, inSight } = await import("./explore");
       await exploreFor("cows", () => inSight((n) => n === "cow" || n === "mooshroom"));

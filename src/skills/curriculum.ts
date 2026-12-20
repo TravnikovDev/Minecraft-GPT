@@ -44,6 +44,7 @@ import { basicsFine, CHORE_PREFIX, choreTurn, lookAtChores, resetChoreLooks } fr
 import { milkTask } from "./badOmen";
 import { plantingTask, resetGrove } from "./grove";
 import { daylight, workingTime } from "../core/daylight";
+import { rememberPairs } from "./penned";
 import { loadBed } from "../core/session";
 
 // A milestone that failed waits a little (10 minutes left it idle in a field)
@@ -201,9 +202,7 @@ const PEARL_HEALTH = 16;
 /** A pearl hunt can start on foot even before the post stands. */
 async function pearlNightDue(): Promise<boolean> {
   const { postReady } = await import("./pearlHunt");
-  if (!huntingForPearls() || !(postReady() || readyToPatrol())) return false;
-  const sleptLately = gameDay() - (getMemory().restedDay ?? -Infinity) < restEveryDays();
-  return !(restDue() && !(alone() && sleptLately));
+  return !daylight() && huntingForPearls() && (postReady() || readyToPatrol());
 }
 
 /** True while what it does is side work: a plan's step or a chore (never its main quest's work). */
@@ -212,8 +211,7 @@ const sideWorkRunning = (): boolean => /^(plan|chore): /.test(currentTask()?.nam
 /** True when no one else is on the server. */
 const alone = (): boolean => Object.keys(bot.players ?? {}).every((name) => name === bot.username);
 
-// While its eyes of ender wait for pearls, one night more between two in
-// bed: two hunts for each night's sleep (phantoms come only after three)
+// A short rest on the third evening leaves the night for hunting.
 const REST_EVERY_FOR_PEARLS = REST_EVERY + 1;
 /** Game days it may go between two nights in bed. */
 const restEveryDays = (): number => (huntingForPearls() ? REST_EVERY_FOR_PEARLS : REST_EVERY);
@@ -230,12 +228,9 @@ function restNight(): boolean {
   return restDue() && bedNear() && !buildingFirst();
 }
 
-/**
- * True on an evening it hunts (skills/nightHunt), on the nights it isn't
- * due to sleep: a hunt fills the night, and with it a night in bed it never
- * had (and with no one else on, its sleep skips the night at once).
- */
+/** A pearl patrol can hunt its way home from a distant errand. */
 function huntNight(): boolean {
+  if (huntingForPearls()) return !daylight() && stillDark() && (readyToPatrol() || (bedNear() && huntDueNow()));
   return !restDue() && bedNear() && huntDueNow();
 }
 
@@ -443,8 +438,11 @@ function nightTask(): TaskSpec {
       const pearls = huntingForPearls();
       const patrol = pearls && !onPearlPost() && readyToPatrol();
       if (pearls && (patrol || postReady())) {
-        if (toBed) console.log("Pearl hunt: not tonight (to bed).");
-        else if (bot.health < PEARL_HEALTH) console.log(`Pearl hunt: not tonight (hurt, health ${Math.round(bot.health)}).`);
+        if (!sleptLately && bedNear() && !onPearlPost() && bot.health >= PEARL_HEALTH && !daylight()) {
+          await (await import("../commands/Sleep")).restBeforeHunt();
+          if (isCommandCancelled() || bot.isSleeping || daylight()) return;
+        }
+        if (bot.health < PEARL_HEALTH) console.log(`Pearl hunt: not tonight (hurt, health ${Math.round(bot.health)}).`);
         else if (patrol) hunt = await huntTonight("pearls");
         else hunt = await pearlNight(() => !stillDark());
       } else {
@@ -653,6 +651,7 @@ export async function considerNextStep(): Promise<void> {
   await announce();
   lap("announce");
   clearDoneFailures();
+  await rememberPairs();
   // Dusk: tomorrow is planned now, busy or not (the night routine starts at
   // dusk and runs till dawn: checked after it, this never fired)
   await planAtDusk();

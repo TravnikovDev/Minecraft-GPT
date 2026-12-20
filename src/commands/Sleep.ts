@@ -8,7 +8,7 @@ import { bot } from "../core/body";
 import { reportOnce } from "../core/narrator";
 import { giveWay } from "../core/arbiter";
 import { daylight } from "../core/daylight";
-import { lookAt, sleepIn, useBlock, withinReach } from "../core/primitives";
+import { lookAt, sleepIn, useBlock, wakeUp, withinReach } from "../core/primitives";
 import { rareNear } from "../core/chunks";
 import { setSheltered } from "../core/sheltered";
 import { holdPosition } from "../managers/stuckWatch";
@@ -136,6 +136,30 @@ async function ownBed(): Promise<Block | null | "gone" | "unreachable"> {
   if (!bed) return "unreachable";
   await saveBed(null);
   return "gone";
+}
+
+/** Leave as soon as the server confirms sleep, before a solo night can skip. */
+export async function restBeforeHunt(): Promise<void> {
+  const own = await ownBed();
+  if (isCommandCancelled() || daylight()) return;
+  const bed = own && typeof own !== "string" ? own : findNearestBed(24);
+  if (!bed || (!withinReach(bed.position) && !(await goToPosition(bed.position.x, bed.position.y, bed.position.z, 2)))) {
+    console.log("Pearl hunt: couldn't reach a bed for a short rest.");
+    return;
+  }
+  if (isCommandCancelled() || daylight()) return;
+  const down = await sleepIn(bed);
+  if (!down.ok && !bot.isSleeping) {
+    console.log(`Pearl hunt: no rest (${describeFailure(down)}).`);
+    return;
+  }
+  const up = await wakeUp();
+  if (!up.ok) {
+    console.log(`Pearl hunt: couldn't get up (${describeFailure(up)}).`);
+    return;
+  }
+  await noteRested();
+  console.log("Pearl hunt: rested briefly and got up.");
 }
 
 /** The order: to bed, and in it until morning. */

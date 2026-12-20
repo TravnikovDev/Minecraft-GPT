@@ -7,7 +7,7 @@
 // The planning is pure (plain data in, plain data out) so it can be tested
 // without a game; the scan reads the world.
 
-import { penned } from "../skills/penned";
+import { breedingPairs, penned } from "../skills/penned";
 import type { Entity } from "prismarine-entity";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
@@ -82,13 +82,14 @@ function toPrey(e: Entity, distance: number): Prey {
  * The animals a player standing here would know about: in sight within
  * SIGHT_RANGE, or close enough to hear. Nearest first.
  */
-export function lookForAnimals(): Prey[] {
+export function lookForAnimals(explicit = false): Prey[] {
+  const kept = explicit ? null : breedingPairs();
   const eyes = bot.entity.position.offset(0, 1.62, 0);
   const world = bot.world as unknown as SightWorld;
   const found: Prey[] = [];
   const hidden: string[] = [];
   for (const e of Object.values(bot.entities)) {
-    if (e === bot.entity || !e.name || !catalog().isHuntable(e.name) || penned(e)) continue; // animals, by game data; never its pens'
+    if (e === bot.entity || !e.name || kept?.has(e.name) || !catalog().isHuntable(e.name) || penned(e)) continue; // animals, by game data; never its pens'
     const distance = e.position.distanceTo(bot.entity.position);
     if (distance > SIGHT_RANGE) continue;
     const middle = e.position.offset(0, (e.height ?? 1) / 2, 0);
@@ -120,11 +121,12 @@ export function skyAbove(pos: { x: number; y: number; z: number }, look: (x: num
  * first, out in the open only: one in a cave is no food to go for (game
  * test: it dug a 147-block tunnel down to y 7 after a chicken in a cave).
  */
-export function knownAnimals(range = KNOWN_RANGE): Prey[] {
+export function knownAnimals(range = KNOWN_RANGE, explicit = false): Prey[] {
+  const kept = explicit ? null : breedingPairs();
   const me = bot.entity.position;
   const look = (x: number, y: number, z: number) => bot.blockAt(new Vec3(x, y, z));
   return Object.values(bot.entities)
-    .filter((e) => e !== bot.entity && !!e.name && catalog().isHuntable(e.name) && e.position.distanceTo(me) <= range && !penned(e))
+    .filter((e) => e !== bot.entity && !!e.name && !kept?.has(e.name) && catalog().isHuntable(e.name) && e.position.distanceTo(me) <= range && !penned(e))
     .filter((e) => skyAbove(e.position, look))
     .map((e) => toPrey(e, e.position.distanceTo(me)))
     .sort((a, b) => a.distance - b.distance);

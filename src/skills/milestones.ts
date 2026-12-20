@@ -6,6 +6,9 @@
 // shelter, stone tools, food, a bed (spawn point set) and the shelter set up with its
 // stuff put away. Later tiers are listed for Phase 7 to plan toward.
 
+import { breedingPairs } from "./penned";
+import { GAME_ANIMALS } from "../actions/hunting";
+import { storedInReach } from "../actions/storage";
 import { onMyStands } from "./armorStands";
 import { gearIsLeft, leftGear } from "./tripGear";
 import { bot } from "../core/body";
@@ -188,6 +191,11 @@ export async function stockFood(options: { emergency?: boolean } = {}): Promise<
   // Food it left cooking counts, unless it's hungry now (then it's taken out first)
   const short = (): boolean => foodPoints() + (hungryNow() ? 0 : cookingFoodPoints()) < FOOD_STOCK && !isCommandCancelled();
   const byDay = daylight;
+  const needsHunt = (): boolean => {
+    if (!short() || (enoughForMeals() && !(emergency && foodPoints() === 0))) return false;
+    const pairs = breedingPairs();
+    return [...GAME_ANIMALS].some((name) => !pairs.has(name));
+  };
   // What's done in a furnace it left cooking comes out first (all of what's
   // ready when hungry)
   await collectFromOvens(hungryNow());
@@ -208,11 +216,11 @@ export async function stockFood(options: { emergency?: boolean } = {}): Promise<
     if (short()) await pickBerries();
     if (short()) await cocoaAndCookies();
     if (short()) await wildFood();
-    if (short()) await hunt({ maxDistance: NEAR_HUNT, mobType: null, count: 4, upTo: null, walkFar: false });
+    if (needsHunt()) await hunt({ maxDistance: NEAR_HUNT, mobType: null, count: 4, upTo: null, walkFar: false });
     // Starving with nothing near (game test: it starved twice, no animal
     // within 32): by day the walk may go further, to animals out under the
     // sky up to FAR_HUNT away; dying of hunger is the bigger risk
-    if (emergency && foodPoints() === 0 && !hasRawFood() && byDay() && !isCommandCancelled()) {
+    if (emergency && foodPoints() === 0 && !hasRawFood() && byDay() && needsHunt()) {
       const { knownAnimals } = await import("../actions/hunting");
       const { isGame } = await import("../actions/hunting");
       // The one it would walk to (the nearest it would really take) within reach
@@ -256,9 +264,9 @@ export async function stockFood(options: { emergency?: boolean } = {}): Promise<
   // out under the sky within RESTOCK_HUNT too (game test: pigs 47 blocks off,
   // the restock hunted only within 32, and it sat with no food, refusing
   // the mine)
-  if (short()) await hunt({ maxDistance: NEAR_HUNT, mobType: null, count: null, upTo: huntCount(await stockShortfall()), walkFar: false });
+  if (needsHunt()) await hunt({ maxDistance: NEAR_HUNT, mobType: null, count: null, upTo: huntCount(stockShortfall()), walkFar: false });
   // The herds it knows of, by day: enough for its stock and the reserve at home
-  if ((short() || (await stockShortfall()) > 0) && !hasRawFood() && byDay() && !isCommandCancelled()) await huntTheHerd(emergency, hunt);
+  if (needsHunt() && !hasRawFood() && byDay() && !isCommandCancelled()) await huntTheHerd(emergency, hunt);
   if (hasRawFood()) await cookTheMeat(cookFood);
   // What's over its carried stock goes in its chests at home: the reserve
   await storeFoodReserve();
@@ -266,8 +274,10 @@ export async function stockFood(options: { emergency?: boolean } = {}): Promise<
 }
 
 /** Food points short of its carried stock and the reserve in its chests near home (as last seen). */
-async function stockShortfall(): Promise<number> {
-  const { storedInReach } = await import("../actions/storage");
+/** A full stock of ready meals is enough. Hunting just to fill the reserve can wait. */
+export const enoughForMeals = (): boolean => foodPoints() >= FOOD_STOCK || stockShortfall() <= STORE_RESERVE;
+
+function stockShortfall(): number {
   const foods = (bot.registry.foodsByName ?? {}) as Record<string, { foodPoints?: number }>;
   const stored = READY_FOOD.reduce((n, name) => n + (foods[name]?.foodPoints ?? 2) * storedInReach(name), 0);
   return Math.max(0, FOOD_STOCK + STORE_RESERVE - foodPoints() - stored);
@@ -299,6 +309,7 @@ export function walkToHerd(nearest: number | null, herd: number, health: number,
 /** Out to the herd it knows of, hunting enough for its stock and reserve (leaving a pair of each kind). */
 async function huntTheHerd(emergency: boolean, hunt: (args: Record<string, unknown>) => Promise<unknown>): Promise<void> {
   const { knownAnimals, isGame } = await import("../actions/hunting");
+  if (enoughForMeals() && foodPoints() > 0) return;
   const game = knownAnimals().filter((p) => isGame(p, null));
   const first = game[0];
   const at = first ? bot.entities[first.id]?.position : undefined;
@@ -320,7 +331,7 @@ async function huntTheHerd(emergency: boolean, hunt: (args: Record<string, unkno
     if (first) console.log(`Food: not walking to the ${first.name} ${Math.round(first.distance)} blocks off (${herd} there, health ${Math.round(bot.health ?? 0)}).`);
     return;
   }
-  const count = huntCount(await stockShortfall());
+  const count = huntCount(stockShortfall());
   console.log(`Food: out to the ${herd > 1 ? "herd" : first!.name} ${Math.round(first!.distance)} blocks off for ${count} animals (a stock and a reserve at home).`);
   await hunt({ maxDistance: NEAR_HUNT, mobType: null, count: null, upTo: count, walkFar: true });
 }

@@ -347,7 +347,9 @@ async function makePlan(trigger: Trigger, ownerRequest: string | null, mine: num
     const id = Date.now();
     // Planned at dusk or at night: it's tomorrow's plan
     const forDay = trigger === "dusk" || (bot.time?.timeOfDay ?? 0) >= 12000 ? today + 1 : today;
-    const stored: StoredPlan = { id, madeAt: id, day: forDay, narrative: honest(projectHistory(plan.narrative)), steps: accepted };
+    // A rejected hunt must not still be promised in the introduction.
+    const omittedHunt = rejected.some(({ step }) => /^(hunt|explore)\b/.test(step));
+    const stored: StoredPlan = { id, madeAt: id, day: forDay, narrative: omittedHunt ? "" : honest(projectHistory(plan.narrative)), steps: accepted };
     await savePlan(stored);
     if (stale()) return false;
     // The old plan's steps still waiting are dropped. The one running stops
@@ -372,7 +374,7 @@ async function makePlan(trigger: Trigger, ownerRequest: string | null, mine: num
     // Its extra note is said only when it adds something: the model tends to
     // write the plan's own line again in other words
     const message = honest(projectHistory(plan.ownerMessage ?? ""));
-    if (message && !repeatsNarrative(message, plan.narrative)) report(message);
+    if (!omittedHunt && message && !repeatsNarrative(message, plan.narrative)) report(message);
     return true;
   } catch (error) {
     if (!stale()) lastFailureAt = Date.now();

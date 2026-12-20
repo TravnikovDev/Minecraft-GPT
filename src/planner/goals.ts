@@ -11,7 +11,8 @@ import { STOP_COLLECTING } from "../core/limits";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
-import { MILESTONES, heldBy, milestoneHere } from "../skills/milestones";
+import { breedingPairs } from "../skills/penned";
+import { enoughForMeals, MILESTONES, heldBy, milestoneHere } from "../skills/milestones";
 import { foodPoints, shelter, TIER, toolTier } from "../skills/capabilities";
 import { liveWorld } from "../skills/world";
 import { forbiddenAt } from "../core/forbidden";
@@ -165,6 +166,15 @@ function collectable(item: string, count: number): Feasible {
 /** The animals it hunts, as the plan names them. */
 export const GAME_ANIMAL_NAMES = ["cow", "pig", "sheep", "chicken", "rabbit"] as const;
 
+/** Planned hunts are for food. Specific materials have their own sources. */
+function foodHunt(animal?: string): Feasible {
+  const pairs = breedingPairs();
+  if (animal && pairs.has(animal)) return no(`I breed ${animal} at home`);
+  if (enoughForMeals()) return no("I have enough food");
+  if (GAME_ANIMAL_NAMES.every((name) => pairs.has(name))) return no("I breed all those animals at home");
+  return yes;
+}
+
 /** The animals it knows are about now, by kind ("3 cow, 2 sheep"), for the menu. */
 function animalsKnown(): string {
   if (!bot.entity) return "";
@@ -209,7 +219,7 @@ export const GOALS: Goal[] = [
   },
   {
     name: "stockFood",
-    about: "hunt and pick berries until it carries a couple of days' food, cooking raw meat",
+    about: "stock meals from chests, cooking and farms first",
     args: z.object({}),
     feasible: () => yes,
     menu: () => "always possible",
@@ -326,8 +336,8 @@ export const GOALS: Goal[] = [
     about: "walk off in a direction it hasn't tried lately, looking for animals or sheep",
     args: z.object({ lookFor: z.enum(["animals", "sheep"]) }),
     defaults: { lookFor: "animals" },
-    feasible: () => yes,
-    menu: () => "always possible",
+    feasible: (a) => a["lookFor"] === "sheep" ? (breedingPairs().has("sheep") ? no("I breed sheep at home") : yes) : foodHunt(),
+    menu: () => [foodHunt().ok ? "animals for food" : "", breedingPairs().has("sheep") ? "" : "sheep for wool"].filter(Boolean).join(", ") || "unnecessary",
     run: async (a) => {
       const { animalsInSight, exploreFor, inSight } = await import("../skills/explore");
       const sheep = (): boolean => inSight((n) => n === "sheep");
@@ -379,11 +389,16 @@ export const GOALS: Goal[] = [
   },
   {
     name: "hunt",
-    about: "hunt one kind of animal for its meat and drops (cow: beef and leather for armour; sheep: mutton and wool; chicken: chicken and feathers; pig; rabbit), never babies or named pets; it walks to ones it knows of up to 200 blocks away",
+    about: "hunt for food only when meals are short, skipping species with a breeding pair at home",
     args: z.object({ animal: z.enum(GAME_ANIMAL_NAMES), count: z.number().int().min(1).max(8) }),
     defaults: { count: 3 },
-    feasible: () => yes,
-    menu: () => `possible once that animal is about; animals it knows of now: ${animalsKnown() || "none (explore for animals first)"}`,
+    feasible: (a) => foodHunt(String(a["animal"])),
+    menu: () => {
+      const can = foodHunt();
+      if (!can.ok) return can.why;
+      const pairs = breedingPairs();
+      return `possible kinds: ${GAME_ANIMAL_NAMES.filter((a) => !pairs.has(a)).join(", ")}; known now: ${animalsKnown() || "none"}`;
+    },
     // None of that kind known when the step starts: skipped, not walked out for and failed
     ready: (a) => (knownAnimals().some((p) => isGame(p, String(a["animal"]))) ? yes : no(`no ${String(a["animal"])} it could take is known within 200 blocks`)),
     run: async (a) => {

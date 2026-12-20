@@ -175,8 +175,11 @@ export async function resetRunningSteps(): Promise<void> {
   const plan = currentPlan();
   if (!plan) return;
   const forTable = plan.steps.some((s) => prematureTable(s.args));
-  const steps = plan.steps.filter((s) => !((s.status === "pending" || s.status === "running") &&
-    prematureTable(s.args, forTable || /enchanting.table/i.test(s.why))));
+  const steps = plan.steps.filter((s) => {
+    if (s.status !== "pending" && s.status !== "running") return true;
+    if (s.goal === "hunt" || s.goal === "explore") return goalNamed(s.goal)?.feasible(s.args).ok;
+    return !prematureTable(s.args, forTable || /enchanting.table/i.test(s.why));
+  });
   const changed = steps.length !== plan.steps.length;
   const narrative = changed ? "" : projectHistory(plan.narrative);
   if (!changed && narrative === plan.narrative && !steps.some((s) => s.status === "running")) return;
@@ -213,5 +216,5 @@ export function describePlan(plan: StoredPlan | null = currentPlan()): string {
   const done = plan.steps.filter((s) => s.status === "done").length;
   const left = plan.steps.filter((s) => s.status === "pending" || s.status === "running");
   if (left.length === 0) return `My plan for day ${plan.day} is finished (${done} of ${plan.steps.length} done).`;
-  return `${plan.narrative} Next: ${left.map(label).join(", then ")} (${done} of ${plan.steps.length} done).`;
+  return `${plan.narrative} Next: ${left.map(label).join(", then ")} (${done} of ${plan.steps.length} done).`.trim();
 }

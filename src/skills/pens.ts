@@ -50,6 +50,7 @@ const FARMS_FIRST = 2;
 const WILD_ROUND = 128;
 // Animal entity data: a baby
 const BABY = 16;
+const CUSTOM_NAME = 2;
 // An animal led that gets no further along its way for this long is left
 const LAG_MS = 60_000;
 // How long the way home with them may take
@@ -120,7 +121,13 @@ const wild = (animal: string): Entity[] => {
   const home = shelter();
   return home ? animals(animal).filter((e) => adult(e) && !penned(e) && Math.hypot(e.position.x - home.x, e.position.z - home.z) <= WILD_ROUND) : [];
 };
-const inside = (pen: Place, animal: string): Entity[] => animals(animal).filter((e) => inPen(pen, e.position));
+const inside = (pen: Place, animal: string): Entity[] =>
+  animals(animal).filter((e) => inPen(pen, e.position) && Math.abs(e.position.y - pen.y - 1) <= 2);
+
+/** The label is for stocking an empty pen. A mixed pen can have several herds. */
+function herds(pen: Place) {
+  return PEN_ANIMALS.map((kept) => ({ kept, here: inside(pen, kept.animal) })).filter(({ here }) => here.length);
+}
 const loaded = (pen: Place): boolean => knownBlock(new Vec3(pen.x, pen.y, pen.z)) !== null;
 const foodFor = (k: Kept): string | null => k.food.find((f) => count(f) > 0) ?? null;
 const foodCount = (k: Kept): number => k.food.reduce((n, f) => n + count(f), 0);
@@ -135,23 +142,37 @@ function penWork(): { what: "build" | "shut" | "lure" | "breed" | "cull"; kept: 
   const home = shelter()!;
   const open = myPens().filter(built).find((p) => knownBlock(gateOf(p, home).gate)?.getProperties()["open"] === true);
   if (open && kindOfPen(open)) return { what: "shut", kept: kindOfPen(open)!, pen: open };
-  let atTarget: { kept: Kept; pen: Place } | undefined;
+  type Herd = { kept: Kept; pen: Place };
+  let atTarget: Herd | undefined;
+  let hungry: Herd | undefined;
+  let needsPair: Herd | undefined;
+  const present = new Set<string>();
   for (const pen of myPens().filter(built)) {
-    const kept = kindOfPen(pen);
-    if (!kept || !loaded(pen)) continue;
-    const grown = inside(pen, kept.animal).filter(adult);
-    if (grown.length > PEN_ADULTS) return { what: "cull", kept, pen };
-    if (grown.length < 2 && wild(kept.animal).length > 0) return { what: "lure", kept, pen };
-    if (grown.length < 2 || pen.details?.["fed"] === gameDay()) continue;
-    if (grown.length < PEN_ADULTS) return { what: "breed", kept, pen };
-    // Keep breeding cows at the target size without taking every other pen's turn.
-    if (kept.animal === "cow") atTarget = { kept, pen };
+    if (!loaded(pen)) continue;
+    const stock = herds(pen);
+    const intended = kindOfPen(pen);
+    if (!stock.length && intended && wild(intended.animal).length) needsPair ??= { kept: intended, pen };
+    for (const { kept, here } of stock) {
+      present.add(kept.animal);
+      const grown = here.filter(adult);
+      if (grown.length > PEN_ADULTS && grown.some((e) => !e.metadata?.[CUSTOM_NAME])) return { what: "cull", kept, pen };
+      if (grown.length < 2) {
+        if (here.length === 1 && wild(kept.animal).length) needsPair ??= { kept, pen };
+        continue;
+      }
+      if (pen.details?.["fed"] === gameDay()) continue;
+      if (grown.length < PEN_ADULTS) hungry ??= { kept, pen };
+      else if (grown.length === PEN_ADULTS && here.length === grown.length &&
+        (!atTarget || Number(pen.details?.["fed"] ?? -1) < Number(atTarget.pen.details?.["fed"] ?? -1))) atTarget = { kept, pen };
+    }
   }
+  if (hungry) return { what: "breed", ...hungry };
+  if (needsPair) return { what: "lure", ...needsPair };
   // (with its library due and no pen of an animal that gives leather, one of
   // those first: its books take a piece each)
   const leatherPen = myPens().some((p) => LEATHER_ANIMALS.includes(String(p.details?.["animal"])));
   const order = libraryDue() && !leatherPen ? [...PEN_ANIMALS].sort((a, b) => Number(LEATHER_ANIMALS.includes(b.animal)) - Number(LEATHER_ANIMALS.includes(a.animal))) : [...PEN_ANIMALS];
-  const next = order.find((k) => !myPens().some((p) => p.details?.["animal"] === k.animal) && wild(k.animal).length >= 2);
+  const next = order.find((k) => !present.has(k.animal) && !myPens().some((p) => p.details?.["animal"] === k.animal) && wild(k.animal).length >= 2);
   if (next) return { what: "build", kept: next, pen: null };
   return atTarget ? { what: "breed", ...atTarget } : null;
 }
@@ -166,10 +187,11 @@ export const pensIdle = (): string =>
 export async function tendPens(): Promise<void> {
   protectPens();
   for (const pen of myPens().filter(built).filter(loaded)) {
-    const kept = kindOfPen(pen);
-    if (!kept) continue;
-    const here = inside(pen, kept.animal);
-    console.log(`Pens: in the ${kept.animal} pen: ${here.filter(adult).length} grown, ${here.length - here.filter(adult).length} young (${here.map((e) => e.position.floored()).join(" ")}).`);
+    const stock = herds(pen);
+    if (!stock.length) console.log(`Pens: ${pen.name} is empty.`);
+    for (const { kept, here } of stock) {
+      console.log(`Pens: in the ${pen.name}: ${here.filter(adult).length} grown, ${here.filter((e) => !adult(e)).length} young ${kept.animal} (${here.map((e) => e.position.floored()).join(" ")}).`);
+    }
   }
   const work = penWork();
   if (!work) return;
@@ -601,16 +623,19 @@ async function breed(pen: Place, kept: Kept): Promise<ActionResult> {
 
 /** The adults over PEN_ADULTS taken, and what they drop picked up. */
 async function cull(pen: Place, kept: Kept): Promise<ActionResult> {
-  const sword = bot.inventory.items().find((i) => /_sword$/.test(i.name));
-  if (sword) await equipItem(sword.name, "hand");
+  // A sword sweep can kill the young and the adults it meant to keep.
+  const tool = bot.inventory.items().find((i) => /_axe$/.test(i.name)) ?? bot.inventory.items().find((i) => !i.name.endsWith("_sword"));
+  if (!tool || !(await equipItem(tool.name, "hand")).ok) return fail("missing_items", "no safe tool to take the surplus");
   const entered = await crossGate(pen, "in");
   if (!entered.ok) return entered;
   let taken = 0;
-  const extra = inside(pen, kept.animal).filter(adult).length - PEN_ADULTS;
-  for (const e of inside(pen, kept.animal).filter(adult).slice(0, Math.max(0, extra))) {
+  const grown = () => inside(pen, kept.animal).filter(adult);
+  const adults = grown();
+  for (const e of adults.filter((e) => !e.metadata?.[CUSTOM_NAME]).slice(0, Math.max(0, adults.length - PEN_ADULTS))) {
     for (const until = Date.now() + 10_000; e.isValid && Date.now() < until && !isCommandCancelled(); ) {
       if (e.position.distanceTo(bot.entity.position) > 2.5) await stepTo(e.position.floored());
       await lookAt(e.position.offset(0, 0.5, 0));
+      if (isCommandCancelled() || bot.heldItem?.name !== tool.name || !inPen(pen, e.position) || grown().length <= PEN_ADULTS) break;
       hitEntity(e);
       await sleep(650);
     }

@@ -68,10 +68,10 @@ function inventoryCounts(): Map<string, number> {
 }
 
 /** The nearest animal it may still take (kind not yet at its limit), alive and in range. */
-function nextPrey(take: Map<string, number>, taken: Map<string, number>, mobType: string | null, maxDistance: number): Entity | null {
+function nextPrey(take: Map<string, number>, taken: Map<string, number>, mobType: string | null, maxDistance: number, explicit: boolean): Entity | null {
   const wantedKinds = new Set([...take.keys()].filter((name) => (taken.get(name) ?? 0) < take.get(name)!));
   if (wantedKinds.size === 0) return null;
-  const preyIds = new Set(lookForAnimals().filter((p) => wantedKinds.has(p.name) && isGame(p, mobType) && p.distance <= maxDistance).map((p) => p.id));
+  const preyIds = new Set(lookForAnimals(explicit).filter((p) => wantedKinds.has(p.name) && isGame(p, mobType) && p.distance <= maxDistance).map((p) => p.id));
   return bot.nearestEntity((e) => preyIds.has(e.id));
 }
 
@@ -91,6 +91,7 @@ export async function huntAnimals(args: unknown): Promise<ActionResult> {
   const maxDistance = Math.min(parsed.data.maxDistance ?? SIGHT_RANGE, SIGHT_RANGE);
   const mobType = parsed.data.mobType ?? null;
   const count = parsed.data.count ?? null;
+  const explicit = currentTask()?.name === BotCommands.Hunting && currentTask()?.bucket === Bucket.Owner;
   const what = mobType ? mobType.replace(/_/g, " ") : "animals"; // owner: never "game"
 
   // The animals are up on the ground: up there by its mine's stairs first
@@ -104,12 +105,12 @@ export async function huntAnimals(args: unknown): Promise<ActionResult> {
 
   // 1. Look around and say what's there. None to take in sight, but the
   // server says some are about (up to 200 blocks): walk there until they are
-  let found = lookForAnimals().filter((p) => p.distance <= maxDistance);
+  let found = lookForAnimals(explicit).filter((p) => p.distance <= maxDistance);
   const upTo = parsed.data.upTo ?? null;
   let plan = planHunt(found, mobType, count, upTo);
   if (plan.total === 0 && parsed.data.walkFar !== false) {
     const inView = new Set(found.map((p) => p.id));
-    const far = knownAnimals().find((p) => isGame(p, mobType) && !inView.has(p.id));
+    const far = knownAnimals(undefined, explicit).find((p) => isGame(p, mobType) && !inView.has(p.id));
     if (far) {
       tellOwner(`No ${what} to take in sight; there's ${far.name.replace(/_/g, " ")} about ${Math.round(far.distance)} blocks away, going there.`);
       // Leaving by the front can take a distant animal out of server range.
@@ -132,7 +133,7 @@ export async function huntAnimals(args: unknown): Promise<ActionResult> {
       }, { range: 6 });
       if (isCommandCancelled()) return fail("aborted", "stopped");
       if (!arrived.ok) console.log(`Couldn't get to the ${far.name}: ${arrived.ok ? "" : arrived.detail}.`);
-      found = lookForAnimals().filter((p) => p.distance <= maxDistance);
+      found = lookForAnimals(explicit).filter((p) => p.distance <= maxDistance);
       plan = planHunt(found, mobType, count, upTo);
     }
   }
@@ -151,7 +152,7 @@ export async function huntAnimals(args: unknown): Promise<ActionResult> {
   let misses = 0;
   while (killed < plan.total && misses < 3) {
     if (isCommandCancelled()) return fail("aborted", "stopped");
-    const prey = nextPrey(plan.take, taken, mobType, maxDistance);
+    const prey = nextPrey(plan.take, taken, mobType, maxDistance, explicit);
     if (!prey?.name) break; // the rest ran off or out of sight
     console.log(`Hunting ${prey.name} (${killed + 1}/${plan.total}).`);
     const result = await catchOne(prey);
@@ -193,7 +194,7 @@ export async function huntAnimals(args: unknown): Promise<ActionResult> {
       ? `I couldn't catch any ${what}.`
       : `Hunted ${countList(taken)}${gained.size > 0 ? `, got ${countList(gained)}` : ""}.`;
 
-  const more = planHunt(lookForAnimals(), mobType, null);
+  const more = planHunt(lookForAnimals(explicit), mobType, null);
   // Only the owner's own hunt asks to go on; its own errands (food, wool) just report
   const forOwner = currentTask()?.bucket === Bucket.Owner;
   if (more.total > 0 && forOwner) {

@@ -9,9 +9,8 @@
 // count too), a stop at a time, dark stops first (where mobs come: never
 // round its lit village), waiting a little at each for what comes.
 // Only on open ground (no dark caves, no pits: keepOutside). It hunts the
-// whole night, home only at dawn or badly hurt (LEAVE_HEALTH); a night it
-// must sleep (none the night before) the night routine sends it to bed
-// instead. While its eyes of ender wait for pearls (blaze rods in), an
+// whole night, home only at dawn or badly hurt (LEAVE_HEALTH).
+// While its eyes of ender wait for pearls (blaze rods in), an
 // enderman in sight comes first. A hit doesn't end a hunt (that's
 // what it's out for); what else comes at it the fight reflexes deal with
 // as always. Out for string only (no iron armour yet) it hunts spiders alone.
@@ -39,9 +38,9 @@ import { getMemory, getPlaces, updateMemory } from "../managers/persistenceManag
 import { foodPoints, shelter } from "./capabilities";
 
 // At most one hunt in this many game days (rare: the main quest comes first),
-// but every second night while its eyes of ender wait for pearls
+// but every night while its eyes of ender wait for pearls
 const EVERY_DAYS = 5;
-const PEARL_EVERY_DAYS = 2;
+const PEARL_EVERY_DAYS = 1;
 // How long one lasts at most: till dawn (a whole night is about 9 minutes); this is only a stop for a night that never ends
 const HUNT_MS = 12 * 60_000;
 // Its torches up on the ground this near its buildings and shelter count for its ground (a village's or a ruin's further off don't)
