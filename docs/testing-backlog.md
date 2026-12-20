@@ -581,3 +581,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a hungry bot on a walk that digs and places blocks between partial paths. Check that it finishes an ordinary meal before starting another walk and still stops for an urgent meal.
 - [ ] Watch the bot plan a road to a building with a recessed ground entrance and a loading door above. Check that the road leads to the ground entrance.
 - [ ] Watch the bot cut a tall tree by water. Check that it starts its pillar on dry land or falls back to cutting from below.
+- [ ] With a road to one end of a bridge and a building on the far bank, watch the road from the building reach the other landing. Check that the deck stays intact and the next turn leaves the joined ends alone.

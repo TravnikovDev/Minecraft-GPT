@@ -178,7 +178,7 @@ const saveRoads = (segments: Segment[]): Promise<void> => updateMemory({ roads: 
 // --- Where they go ------------------------------------------------------------------
 
 /** An entrance a road goes to: the cell in front of it, and whether a main road goes there. */
-export type Entrance = { at: P3; name: string; main: boolean };
+export type Entrance = { at: P3; name: string; main: boolean; across?: XZ };
 
 const STEP: Record<string, XZ> = { north: { x: 0, z: -1 }, south: { x: 0, z: 1 }, east: { x: 1, z: 0 }, west: { x: -1, z: 0 } };
 
@@ -278,8 +278,16 @@ export async function entrances(): Promise<Entrance[]> {
   for (const b of getPlaces("bridge").filter((p) => p.dimension === dim)) {
     const plan = b.details?.["plan"] as { start: P3; step: { dx: number; dz: number }; span: number } | undefined;
     if (!plan) continue;
-    out.push({ at: { x: plan.start.x - plan.step.dx, y: plan.start.y, z: plan.start.z - plan.step.dz }, name: "a bridge's end", main: false });
-    out.push({ at: { x: plan.start.x + plan.step.dx * plan.span, y: plan.start.y, z: plan.start.z + plan.step.dz * plan.span }, name: "a bridge's end", main: false });
+    const landing = (i: number): P3 => ({ x: plan.start.x + i * plan.step.dx, y: plan.start.y, z: plan.start.z + i * plan.step.dz });
+    const first = landing(-1);
+    const last = landing(plan.span);
+    let whole = !b.details?.["torn"] && !b.details?.["downTries"];
+    for (let i = 0; whole && i < plan.span; i++) {
+      const deck = knownBlock(landing(i));
+      if (deck && deck.boundingBox !== "block") whole = false;
+    }
+    out.push({ at: first, name: "a bridge's end", main: false, across: whole ? last : undefined });
+    out.push({ at: last, name: "a bridge's end", main: false, across: whole ? first : undefined });
   }
   // Its portal: in front of it, off its floor, on the side nearer home (the
   // portal's own cell is up in its frame: no road can start there)
@@ -498,6 +506,14 @@ async function planNext(goOn: () => boolean): Promise<Segment | null> {
   // Its round square is where every road leads: its cells count as road for the ones that come to it
   const { squareCells } = await import("./square");
   const cells = new Set([...roadCells, ...squareCells().map(([x, z]) => `${x},${z}`)]);
+  // A bridge carries the road to the other bank. Only the landings are paving targets.
+  for (const net of [roadCells, cells]) {
+    let before: number;
+    do {
+      before = net.size;
+      for (const end of all) if (end.across && joined(end.across, net)) net.add(key(end.at));
+    } while (net.size > before);
+  }
   // (the square's own entrance joins it to the roads there are, not to itself)
   const netOf = (e: Entrance): Set<string> => (e.name === "my square" ? roadCells : cells);
   const tried = getMemory().roads?.noWay ?? {};
