@@ -576,3 +576,6 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] While healthy on a bank, take a shot from an unreachable skeleton in the water. Check that the bot keeps moving away while the skeleton can shoot and does not announce a serious injury. Check that it fights again when the skeleton comes within reach.
 - [ ] Land beside a shallow bank with a sword or axe in the bag. Check that the empty boat breaks, the bot picks it up and walks ashore without repeated position corrections. Check that occupied boats and chest boats stay intact.
 - [ ] Watch the bot furnish a garden with a flower drawn over stone. Check that it leaves the stone alone, skips the flower without trying to plant it and continues to the next layer. Flowers on dirt and in pots should still go in.
+- [ ] Search for trees across a deep open ravine. Check that the bottom below a tree does not count as arrival and that a failed climb lets the search try another stand of trees.
+- [ ] Look for a stronghold from the shelter. Check the first throw outside and a failed walk to the next throwing spot. The bot should keep the remaining eyes and the bearings it has already taken.
+- [ ] Watch a hungry bot on a walk that digs and places blocks between partial paths. Check that it finishes an ordinary meal before starting another walk and still stops for an urgent meal.

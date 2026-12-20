@@ -14,7 +14,7 @@ import { mayGo, monuments, nearMonument, wayRound } from "../core/monuments";
 import { goTo, knownBlock, NEAR_MONUMENT } from "../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { pathing } from "../core/plugins";
-import { groundTop, surfaceTop } from "../core/pits";
+import { groundTop, inAPit, PIT_DEEP, surfaceTop } from "../core/pits";
 import { BOAT_TRIP_BLOCKS, crossWaterByBoat, ensureBoat, hasBoat, isOpenWater, waterAhead } from "./boat";
 
 /** Distance beyond which a trip is walked in legs instead of one path search. */
@@ -43,7 +43,10 @@ class GoalOnTheLand extends pf.goals.Goal {
     // Over the top of the land at its column: no rock over it, known at once;
     // in its own passages (its shelter, its mine's stairs) it's arrived too
     const top = groundTop(Math.floor(node.x), Math.floor(node.z));
-    if ((top !== null && Math.floor(node.y) > top) || inOwnPassage(node) || inMinePassage(node)) return true;
+    if (inOwnPassage(node) || inMinePassage(node)) return true;
+    // A ravine can be open to the sky all the way to its bottom.
+    if (this.y !== null && this.y - node.y >= PIT_DEEP && inAPit(node)) return false;
+    if (top !== null && Math.floor(node.y) > top) return true;
     // (looking up no further than the top of its column)
     return !underRock(node, (c) => (top !== null && c.y > top ? null : bot.blockAt(c)));
   }
@@ -202,7 +205,11 @@ export async function travelToResult(
 
       // Close enough horizontally: arrived. The owner's y is often approximate
       // (e.g. 100 for ground at 70), so never insist on reaching an exact height.
-      if (remaining <= range + 1) return ok();
+      if (remaining <= range + 1) {
+        if (target.y !== null) return ok();
+        const land = onTheLand(target.x, target.z, range + 1);
+        if (!(land instanceof GoalOnTheLand) || land.isEnd(pos.floored())) return ok();
+      }
 
       // Water in the way: row across, in a boat made for it if need be; it
       // doesn't swim that far (core/water)
@@ -234,6 +241,9 @@ export async function travelToResult(
         if (last.ok) return last;
         if (wasStopped(last)) return last;
         if (isAnyReflexActive()) continue; // interrupted by a reflex, not a real failure
+        // The final leg has no sidesteps. From a pit, repeating the same
+        // failed climb keeps a search from trying another part of the rim.
+        if (target.y === null && goal instanceof GoalOnTheLand && bot.entity && inAPit(bot.entity.position) && (last.reason === "unreachable" || last.reason === "timeout")) return last;
         failures++;
         console.log(`travelTo final leg failed (${describeFailure(last)}), retry ${failures}`);
         continue;

@@ -12,6 +12,8 @@ import { bot } from "../../core/body";
 import { isCommandCancelled } from "../../core/commandContext";
 import { equipItem, goTo, lookToward, useBlock, useHeldItem } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
+import { underRock } from "../../core/underRock";
+import { inAPit } from "../../core/pits";
 import { report } from "../../core/narrator";
 import { triangulate } from "./geometry";
 import { count, endgame, goToDimension, noteEndgame, waitForDimension } from "./state";
@@ -120,8 +122,18 @@ export async function locateStronghold(): Promise<ActionResult> {
     const spot = nextThrowSpot(throws);
     if (spot) {
       const went = await travelToResult(() => ({ x: spot.x, y: null, z: spot.z }), { range: 8 });
-      if (!went.ok && Math.hypot(bot.entity.position.x - spot.x, bot.entity.position.z - spot.z) > 32) return fail(went.reason, `I couldn't get on toward the stronghold (${went.ok ? "" : went.detail})`);
+      if (!went.ok) return went;
+    } else if (underRock(bot.entity.position)) {
+      // The first bearing often starts at the chests in the shelter.
+      const { shelterLayout } = await import("../../actions/building");
+      const top = shelterLayout()?.start;
+      if (top && Math.hypot(top.x - bot.entity.position.x, top.z - bot.entity.position.z) <= 64) {
+        const out = await goTo(new pf.goals.GoalNear(top.x, top.y, top.z, 1));
+        if (!out.ok) return out;
+      }
     }
+    if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
+    if (underRock(bot.entity.position) || inAPit(bot.entity.position)) return fail("unreachable", "I need to get above ground to throw an eye of ender");
     const t = await throwEye();
     if (t) await saveThrow(t);
   }

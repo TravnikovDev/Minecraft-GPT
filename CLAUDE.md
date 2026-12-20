@@ -47,6 +47,10 @@ When a chicken carries a zombie, `watchRiding` in `core/vehicle.ts` follows the 
 
 On the way home, `tripHeldBack` in `actions/goToKnown.ts` lets the bot try again even if it could not reach the house from somewhere else. Other errands still wait after a failed walk.
 
+For a trip to the surface, `travelToResult` in `actions/movement.ts` checks that it is on the land even when it is already close on the map. The bottom of a deep ravine under the destination does not count. When the final climb out of a pit fails, it lets the search try another place. In `skills/endgame/stronghold.ts`, `locateStronghold` walks out of its shelter for the first throw and keeps its eye after a failed walk or while still under rock or in a pit.
+
+In `actions/upkeep.ts`, `eatWhenHungry` waits for the walk to finish before an ordinary meal and holds the movement and hands together until it finishes eating. A pause while the pathfinder works out its next steps is still part of the walk. An urgent meal can still stop the walk.
+
 After making a boat, `travelToResult` in `actions/movement.ts` checks the way from the crafting table. It may have crossed the water on foot already. If the boat stalls, `rowAlong` in `actions/boat.ts` records where it stopped, which point it was rowing to and how often the server moved it back.
 
 When it drops a stack, `tossing` in `actions/pickup.ts` waits for the server to say what each new item is. It marks only matching items and stops once it has seen the amount it threw. Fresh crops that land beside it while it makes room are still worth picking up.

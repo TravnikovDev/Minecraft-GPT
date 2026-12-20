@@ -10,7 +10,7 @@ import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { borrow, release, runAs, takeUrgently, type Holder } from "../core/leases";
 import { consumeItem } from "../core/primitives";
-import { atMeal, bodyAtRest, fighting, takeOverBody } from "../core/plugins";
+import { atMeal, bodyAtRest, fighting, pathing, takeOverBody } from "../core/plugins";
 import { describeFailure } from "../core/result";
 
 const HUNGRY_AT = 14; // food points (of 20), like auto-eat's default
@@ -162,13 +162,15 @@ export async function eatWhenHungry(): Promise<void> {
     // (a golden apple when badly hurt: at once, it doesn't wait for a gap)
     const done = apple !== null || mustEatNow(bot.health, bot.food) ? null : await borrow(
       holder,
-      ["hands"],
+      ["movement", "hands"],
       async () => {
         await job();
         return true;
       },
       starving || hurt ? 3_000 : 10_000,
-      bodyAtRest
+      // Between partial paths isMoving goes false, but the next step
+      // can still equip a tool or a block before the bite finishes.
+      () => bodyAtRest() && !pathing.hasGoal()
     );
     if (done === null && (starving || hurt)) {
       // No gap came: starving or badly hurt, stop and eat now (walking resumes after)
