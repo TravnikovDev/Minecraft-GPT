@@ -3,6 +3,7 @@ import { Vec3 } from "vec3";
 import { catalog } from "../core/catalog";
 import { breathe, findStates, statesOf } from "../core/chunks";
 import { overGround } from "../core/overGround";
+import { placingOnly } from "../core/movements";
 import { breakBlockAt } from "./blockBreaking";
 import { pickupNearbyItems } from "./pickup";
 import { climbDownTree } from "../core/primitives";
@@ -321,8 +322,13 @@ export function crownTop(top: { x: number; y: number; z: number }, blockAt: (p: 
  */
 export function pillarSpot(top: { x: number; y: number; z: number }, standY: number, blockAt: (p: Vec3) => { boundingBox: string; name: string } | null): Vec3 | null {
   for (const r of [2, 3, 4]) {
+    // A corner can leave the pillar too far from the leaves to step across.
+    let closest: Vec3 | null = null;
+    let steps = Infinity;
     for (let dx = -r; dx <= r; dx++) {
       for (const dz of Math.abs(dx) === r ? Array.from({ length: 2 * r + 1 }, (_, k) => k - r) : [-r, r]) {
+        const across = Math.abs(dx) + Math.abs(dz);
+        if (across >= steps) continue;
         const x = top.x + dx;
         const z = top.z + dz;
         // The ground under this column: the first solid block going down
@@ -338,9 +344,13 @@ export function pillarSpot(top: { x: number; y: number; z: number }, standY: num
         let clear = true;
         // Water above a riverbed has an empty collision box too.
         for (let y = feet; y <= standY + 1 && clear; y++) clear = /^(air|cave_air|void_air)$/.test(blockAt(new Vec3(x, y, z))?.name ?? "");
-        if (clear) return new Vec3(x, feet, z);
+        if (!clear) continue;
+        closest = new Vec3(x, feet, z);
+        if (across === r) return closest;
+        steps = across;
       }
     }
+    if (closest) return closest;
   }
   return null;
 }
@@ -366,8 +376,12 @@ async function climbBesideCrown(top: Vec3, crown: number): Promise<boolean> {
     if (!(await pillarUp(name)).ok) return false;
     recordScaffold(feet, name);
   }
-  // Across the crown's top to over the trunk (walking on leaves, never digging them)
-  const over = await pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalBlock(top.x, standY, top.z), { timeoutMs: 15_000 }));
+  // It may walk round on leaves, but only bridge the gap to the trunk.
+  const over = await placingOnly(
+    (p) => p.x >= Math.min(spot.x, top.x) && p.x <= Math.max(spot.x, top.x) &&
+      p.z >= Math.min(spot.z, top.z) && p.z <= Math.max(spot.z, top.z),
+    () => pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalBlock(top.x, standY, top.z), { timeoutMs: 15_000, offLedge: true }))
+  );
   return over.ok;
 }
 

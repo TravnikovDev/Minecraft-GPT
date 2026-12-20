@@ -585,3 +585,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Follow a descent to an older mine floor where several steps over a pokehole have lost their supports. Watch the bot replace each support from the step above, reach the floor without falling and come back up.
 - [ ] Watch a reconnect on the pearl post during a hunt. Check that the bot resumes the same night. After a daylight reconnect on the platform, check that it uses the ladder before starting an errand.
 - [ ] Watch the bot pack for a road with a full bag. Check that it keeps its dirt, gravel, steps and lamp parts as it crafts. If it runs out of dirt or fill on the road, check that it brings supplies back to the first unfinished row.
+- [ ] Watch the bot cut a tree with room for a pillar both at a corner and straight across from the trunk. Check that it takes the shorter crossing, leaves no long bridge around the tree and takes the pillar down.

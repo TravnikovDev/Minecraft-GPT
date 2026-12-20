@@ -188,7 +188,7 @@ The day planner (Phase 7) is in `src/planner/`: the diary code writes (`diary.ts
 
 `goalMenu` in `planner/goals.ts` tells the planner that crafting a chest or barrel leaves it in the bag. Tidying can free space by combining part stacks in existing chests.
 
-When it climbs beside a tree, `pillarSpot` in `actions/gatherWood.ts` looks for air all the way from the ground to above its head. This keeps it from trying to start a pillar underwater.
+When it climbs beside a tree, `pillarSpot` in `actions/gatherWood.ts` looks for air all the way from the ground to above its head. This keeps it from trying to start a pillar underwater. Among clear spots at the same radius it prefers the shortest crossing to the trunk. In `climbBesideCrown` the bot can walk around on leaves and place blocks only between the pillar and the trunk.
 
 For a wood step in its plan, `gatherWood` in `actions/gatherWood.ts` counts the logs it adds to its bag and its chests together. When another task cuts in, `planStepTask` in `planner/runner.ts` marks the step done if it has enough. Otherwise `markStep` in `planner/plan.ts` saves how many are left. A fresh trip still takes whole trees and at least the usual minimum.
 
