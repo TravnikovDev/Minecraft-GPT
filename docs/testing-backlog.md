@@ -593,3 +593,5 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Check shallow dips, slopes, scaffolding and the path from an outside door to the road after construction. Check that the bot leaves nearby water, paving, crops and player blocks alone.
 - [ ] Watch cleanup under a walkway four blocks overhead. Check that the bot skips supports, reaches a free end from safe ground and avoids repeated walks under the same span.
 - [ ] Watch a launch beside a walkway. Check for clear space over the boat and no new blocks on the approach. On a winding crossing check that rowing continues through a long bend away from the landing and still stops if the boat cannot pass the next point.
+- [ ] Watch a low hanging scaffold with only one block of air underneath. Check that the bot walks beside it and takes it down without stalling.
+- [ ] Watch the low edge of a square or road. Check that the bot stands clear, fills from the bottom and finishes the path on top.

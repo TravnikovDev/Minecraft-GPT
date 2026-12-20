@@ -25,7 +25,7 @@ import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
 import { report } from "../core/narrator";
 import { isNatural, isProtected } from "../core/movements";
-import { breakBlock, carried, equipItem, goTo, knownBlock, useBlock } from "../core/primitives";
+import { bodyReaches, breakBlock, carried, equipItem, goTo, knownBlock, useBlock, withinReach } from "../core/primitives";
 import { catalog } from "../core/catalog";
 import { fail, ok, type ActionResult } from "../core/result";
 import { workingTime } from "../core/daylight";
@@ -873,6 +873,27 @@ let skipped: string[] = [];
 /** The cells paveGraded couldn't pave since the last call, and why (for what paves outside a road's stretch). */
 export const paveSkips = (): string[] => skipped.splice(0);
 
+/** The paving can be in reach while the ground under the first layer of fill is too far down. */
+async function besideFill(base: Vec3, surface: Vec3): Promise<boolean> {
+  const column = Array.from({ length: surface.y - base.y }, (_, i) => base.offset(0, i + 1, 0));
+  const ready = () => withinReach(base) && withinReach(surface) && !bodyReaches(bot.entity.position, column);
+  if (ready()) return true;
+  const spots = [];
+  for (const d of Object.values(STEP)) {
+    for (const dy of [1, 2, 3, 0]) {
+      const feet = base.offset(d.x, dy, d.z);
+      const floor = knownBlock(feet.offset(0, -1, 0));
+      if (!floor || !PAVED_OVER.test(floor.name)) continue;
+      if (![feet, feet.offset(0, 1, 0)].every((p) => /^(air|cave_air|short_grass|tall_grass)$/.test(knownBlock(p)?.name ?? ""))) continue;
+      spots.push(new pf.goals.GoalBlock(feet.x, feet.y, feet.z));
+    }
+  }
+  // Without a clear spot beside it, let the usual placement walk find a way.
+  if (spots.length === 0) return true;
+  const there = await goTo(new pf.goals.GoalCompositeAny(spots));
+  return there.ok && ready();
+}
+
 /** paveGraded's work: null once the road's block is there, else why not. */
 async function paveGradedWhy(x: number, z: number, h: number, block: string): Promise<string | null> {
   // (its lamp posts' arms and lanterns over the road stay: the land's top is under them)
@@ -904,6 +925,7 @@ async function paveGradedWhy(x: number, z: number, h: number, block: string): Pr
     if (b && CLEARED.test(b.name)) await breakBlock(at(y));
     const fill = carried(SOIL) > 0 ? SOIL : EDGE;
     if (carried(fill) === 0) return NO_FILL;
+    if (y === floor + 1 && !(await besideFill(at(floor), at(h)))) return "couldn't stand beside the fill";
     if (!(await placeBlockResult(fill, x, y, z)).ok) return "couldn't fill under it";
   }
   // What goes at its height

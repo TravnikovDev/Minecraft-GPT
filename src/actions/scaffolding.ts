@@ -168,7 +168,10 @@ function groundUnderneath(p: { x: number; y: number; z: number }, part: (q: Vec3
     if (b.boundingBox === "empty" || b.name.endsWith("_leaves") || part(at)) continue;
     if (b.boundingBox !== "block") return null;
     const feet = at.offset(0, 1, 0);
-    return feet.y < p.y ? feet : null;
+    // A low overhang can occupy the head space of the very spot below it.
+    // Approach from the side so the walk need not dig the target to arrive.
+    const blocked = [feet, feet.offset(0, 1, 0)].some((q) => part(q) && bot.blockAt(q)?.boundingBox === "block");
+    return feet.y < p.y && !blocked ? feet : null;
   }
   return null;
 }

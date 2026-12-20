@@ -107,6 +107,10 @@ On a walk to take down scaffolding, `GoalNearScaffold` in `actions/scaffolding.t
 
 In `actions/scaffolding.ts`, `takeDownScaffolding` skips walks to blocks that still hold up a walkway. For a block overhead, `GoalNearScaffold` counts reach from head height while checking the ground under the feet.
 
+For a low hanging block, `groundUnderneath` in `actions/scaffolding.ts` skips a spot where the block would be in the way of the bot's head or feet. `reachHanging` then tries the sides.
+
+When a road or the square needs filling underneath, `besideFill` in `skills/roads.ts` looks for a place beside the gap where the bot can reach both the bottom and the paving. It checks its position again after the walk.
+
 When a vein goes through the tunnel floor, `mineOreAround` in `skills/mine.ts` tells `pickupInTunnel` which blocks it just mined. In `actions/pickup.ts`, `firstDrop` takes the lowest ore drop in those holes first. Otherwise, collecting a shallow drop can fill the steps it needs for the deeper ones.
 
 After mining a vein in the tunnel or a pocket beside it, `mineOreAround` and `minePocketsLeft` in `skills/mine.ts` pass the holes to `collectDrops` in `actions/pickup.ts`. It waits for the drops to land and looks up to eight blocks away for ore drops, since it can reach higher with its pick than it can collect from the floor. Loose rock still has the shorter range. It leaves drops that would take a long detour through another tunnel.
