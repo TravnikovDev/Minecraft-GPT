@@ -176,8 +176,12 @@ async function tidyFarScaffolds(goOn: () => boolean, which: (s: P3) => boolean):
     if (wasStopped(there)) break;
     // (held back for now, by night or hurt: another day)
     if (!there.ok && there.reason === "refused") break;
-    // Now that the land is in sight it may see water against the block.
-    if (unsafeToTake(foot)) continue;
+    // The first view of the ground can rule out the whole visit before
+    // any digging. Remember the hazards here too, while still in sight.
+    if (unsafeToTake(foot)) {
+      await surfaceScaffolds(ownScaffolds().filter(here), true);
+      continue;
+    }
     // (that only brings it within sight, up to 48 off, which counted as "couldn't get there": the rest on foot)
     if (there.ok && Math.hypot(foot.x - bot.entity.position.x, foot.z - bot.entity.position.z) > 2 * NEAR_IT) {
       const { onTheLand } = await import("../actions/movement");

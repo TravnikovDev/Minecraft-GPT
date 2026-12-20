@@ -109,7 +109,7 @@ Before walking to scaffolding, `holdsBackLiquid` in `actions/scaffolding.ts` che
 
 For trips away from home, `unsafeToTake` in `building/tidy.ts` uses `scaffoldOverWater` in `core/scaffold.ts` to remember which walkways stand above water even after rejoining. It checks again when it can see the ground. `tidyFarScaffolds` counts only blocks that were there before the trip, so picking up temporary steps on the shore earns no credit.
 
-After a visit, `surfaceScaffolds` remembers which pieces are unsafe to remove or still support others. A walkway whose only free end is by a cliff no longer draws another trip after rejoining. It checks those pieces again when the ground is in sight.
+After a visit, `surfaceScaffolds` remembers which pieces are unsafe to remove or still support others. `tidyFarScaffolds` records them even when a drop at the foot of the column stops work before the first dig. A walkway whose only free end is by a cliff no longer draws another trip after rejoining. It checks those pieces again when the ground is in sight.
 
 To take down a tall pillar, `takeDownTallPillar` in `actions/scaffolding.ts` starts its own pillar beside it where a block can go underfoot. It skips flowers even though it can walk through them.
 
