@@ -16,11 +16,11 @@ import { bot } from "./body";
 import { guarded } from "./guard";
 import { paceClicks } from "./pace";
 import { pathing, setMeal, shieldInHand, tools } from "./plugins";
-import { adrift, inEmergency, inWater, MOST_WATER, nearestLand, swamTooFar } from "./water";
+import { adrift, inEmergency, inWater, isWater, MOST_WATER, nearestLand, swamTooFar } from "./water";
 import { landLoaded, waitForLand } from "./chunks";
 import { tooNear } from "./monuments";
 import { couldNotGetOff, isCutOff, keepOutside, offTheLedge, wayOffTo } from "./overGround";
-import { inACave, underRock } from "./underRock";
+import { cutOff, inACave, underRock } from "./underRock";
 import { avoidStep, byOwnPassage, inMinePassage, inOwnPassage, isNatural, isProtected, liquidBehind, setWalledIn, walksMayDig, walledIn } from "./movements";
 import { isAnyReflexActive } from "./reflexes";
 import { placeKey, recentFailure } from "./failures";
@@ -544,6 +544,23 @@ async function darkKeptOut(goal: Goal, walk: () => Promise<ActionResult>): Promi
 /** Why it doesn't go there. */
 export const NEAR_MONUMENT = "there's an ocean monument near there, and I keep away from its guardians";
 
+// Digging up a bank can remove the very block it meant to stand on.
+// A neighbouring spot on the rim is enough if it can walk on from there.
+class GoalOffLedge extends pf.goals.GoalBlock {
+  override isEnd(node: pf.Move): boolean {
+    if (super.isEnd(node)) return true;
+    if (node.y !== this.y || Math.abs(node.x - this.x) + Math.abs(node.z - this.z) !== 1) return false;
+    if (bot.blockAt(new Vec3(this.x, this.y - 1, this.z))?.boundingBox !== "empty") return false;
+    const feet = new Vec3(node.x, node.y, node.z);
+    if (bot.blockAt(feet.offset(0, -1, 0))?.boundingBox !== "block") return false;
+    for (const p of [feet, feet.offset(0, 1, 0)]) {
+      const b = bot.blockAt(p);
+      if (b?.boundingBox !== "empty" || isWater(b.name) || b.name === "lava") return false;
+    }
+    return !cutOff(feet);
+  }
+}
+
 async function goThere(goal: Goal, options: GoOptions): Promise<ActionResult> {
   // (no land under it yet: every way would be taken for none)
   if (!landLoaded(0)) {
@@ -599,7 +616,7 @@ async function goThere(goal: Goal, options: GoOptions): Promise<ActionResult> {
       couldNotGetOff();
       return result;
     }
-    const off = await offTheLedge(() => goTo(new pf.goals.GoalBlock(beyond.x, beyond.y, beyond.z), { offLedge: true }));
+    const off = await offTheLedge(() => goTo(new GoalOffLedge(beyond.x, beyond.y, beyond.z), { offLedge: true }));
     if (!off.ok) {
       console.log(`Couldn't get to ${beyond}: ${describeFailure(off)}.`);
       if (!wasStopped(off) && off.reason !== "interrupted") couldNotGetOff();
