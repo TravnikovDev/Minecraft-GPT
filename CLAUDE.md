@@ -77,6 +77,10 @@ When the chest with the most of an item has only full stacks, `planCare` in `ski
 
 A crop from an older field can grow where the new field needs dirt. In `skills/farm.ts`, `columnWork` leaves it in place until the bot wants the crop and it is ripe. Then `tendFarm` picks it, fills the dip and sows at the new height.
 
+When a harvest starts far from home, `tendFarm` in `skills/farm.ts` uses `goToKnown` to get back by land or boat before walking through the gate. If the trip fails, the other fields wait.
+
+When a walk would put a block above open water, `throughLittleWater` in `core/movements.ts` checks for a bank at the water surface, even with air between the block and the water. The bot can still walk on an existing bridge.
+
 Before setting out for the pearl post, `pearlNight` in `skills/pearlHunt.ts` takes the mine stairs up even when the ladder is just overhead. If it cannot get out or reach the post over the ground, it skips the hunt. The last steps to the foot of the ladder follow the same rules as the walk there.
 
 After joining on the pearl post, `considerNextStep` in `skills/curriculum.ts` resumes a hunt that is still due even if it already started that night. If morning has come or the bot cannot hunt, `leavePearlPost` in `skills/pearlHunt.ts` takes the ladder down before the next errand. In `skills/pearlHunt.ts`, `pearlNight` skips `climbPost` when `onPearlPost` finds the bot already on the platform.

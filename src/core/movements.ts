@@ -21,7 +21,7 @@ import { Vec3 } from "vec3";
 import { besideADoor, isOwnBlock, isOwnScaffold, strands } from "./scaffold";
 import { forbiddenAt } from "./forbidden";
 import { isKeptOpen } from "./keptOpen";
-import { adrift, mayCross, MOST_WATER, swimsFreely, swumSoFar, wetIn } from "./water";
+import { adrift, isWater, mayCross, MOST_WATER, swimsFreely, swumSoFar, wetIn } from "./water";
 
 // Natural blocks the bot may dig through when its path needs it
 const NATURAL = [
@@ -457,6 +457,19 @@ export function safeMovements(bot: Bot): pf.Movements {
     return is;
   };
   const crossable = new Map<string, boolean>();
+  // A bridge a block above the surface has air at both the feet and
+  // the proposed floor. Check new supports at the water level. Walking
+  // on an existing bridge still counts as dry ground.
+  const crossing = (m: Swimming) => {
+    if (wet(m.x, m.y, m.z)) return m;
+    if (!m.toPlace?.length) return null;
+    for (let d = 1; d <= DROP_UNDER_PLACED + 1; d++) {
+      const b = bot.blockAt(new Vec3(m.x, m.y - d, m.z), false);
+      if (!b || b.boundingBox === "block") break;
+      if (isWater(b.name)) return { x: m.x, y: m.y - d + 1, z: m.z };
+    }
+    return null;
+  };
   let rule = { when: 0, free: false, swum: 0 };
   const throughLittleWater = (from: Swimming, moves: Swimming[]): Swimming[] => {
     // (worked out again at once when an emergency begins: kept from before
@@ -468,7 +481,8 @@ export function safeMovements(bot: Bot): pf.Movements {
       known.clear();
     }
     return moves.filter((m) => {
-      if (!wet(m.x, m.y, m.z)) {
+      const at = crossing(m);
+      if (!at) {
         m.swum = 0;
         return true;
       }
@@ -477,13 +491,12 @@ export function safeMovements(bot: Bot): pf.Movements {
       m.cost += WATER_COST;
       if (rule.free) return true;
       if (m.swum > MOST_WATER) return false;
-      // Bridges only by land (up a steep bank): it swims across what's short
-      // enough, and working out bridges over open water takes seconds. (From
-      // where it is, any: it may be the only way out, off the sea floor)
-      if ((m.toPlace?.length ?? 0) > 0 && from.swum !== undefined && !mayCross(m, wet, 1)) return false;
-      const key = posKey(m);
+      // A first step out of the water may be the only way up from the
+      // sea floor. A new span above the surface needs a bank even then.
+      if (m.toPlace?.length && (from.swum !== undefined || at.y !== m.y) && !mayCross(at, wet, 1)) return false;
+      const key = posKey(at);
       let may = crossable.get(key);
-      if (may === undefined) crossable.set(key, (may = mayCross(m, wet)));
+      if (may === undefined) crossable.set(key, (may = mayCross(at, wet)));
       return may;
     });
   };

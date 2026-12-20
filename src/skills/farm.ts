@@ -24,6 +24,7 @@ import { pathing } from "../core/plugins";
 import { forbiddenAt } from "../core/forbidden";
 import { addPlace, getPlaces } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
+import { LONG_TRIP_BLOCKS } from "../actions/movement";
 import { findRipeCrops, growsOnFarmland } from "../actions/farming";
 import { storedOwn } from "../actions/storage";
 import { shelter } from "./capabilities";
@@ -1345,6 +1346,17 @@ export async function tendFarm(hungry = false): Promise<number> {
   let harvested = 0;
   for (const [i, made] of myFarms().entries()) {
     if (isCommandCancelled()) break;
+    // A harvest can start far from home after another errand. Get back
+    // by land or boat before trying the short walks through the gates.
+    const at = new Vec3(made.x, made.y + 1, made.z);
+    if (bot.entity.position.distanceTo(at) > LONG_TRIP_BLOCKS) {
+      const { goToKnown } = await import("../actions/goToKnown");
+      const trip = await goToKnown(at, false, true);
+      if (!trip.ok) {
+        console.log(`Farm: couldn't get back to the fields: ${describeFailure(trip)}.`);
+        return harvested;
+      }
+    }
     // One begun under the river's level is given up: another is made on dry ground
     if (drowned(made)) {
       const { forgetPlaces } = await import("../managers/persistenceManager");
