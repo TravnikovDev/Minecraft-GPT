@@ -17,7 +17,8 @@ import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { isUpTop, overGround } from "../core/overGround";
 import { bot } from "../core/body";
-import { surfaceTop } from "../core/pits";
+import { inAPit, PIT_DEEP, surfaceTop } from "../core/pits";
+import { recordScaffold } from "../core/scaffold";
 import { inWater as standingInWater } from "../core/water";
 import { isAnyReflexActive, reflexTakeovers } from "../core/reflexes";
 import { isKeptOpen } from "../core/keptOpen";
@@ -29,7 +30,7 @@ import { nearMonument } from "../core/monuments";
 import { forgetBlasted, isBlasted, isTheirs } from "../core/changes";
 import { diggingOnly, isNatural, isProtected, placingOnly, protectCells, protectedBy, setStepRule } from "../core/movements";
 import { chatter } from "../core/narrator";
-import { breakBlock, goTo, knownBlock, placeBlockAt, setControl, withinReach } from "../core/primitives";
+import { breakBlock, goTo, knownBlock, pillarUp, placeBlockAt, setControl, withinReach } from "../core/primitives";
 import { fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { placeBlockResult } from "../actions/blockPlacing";
 import { goToKnown } from "../actions/goToKnown";
@@ -172,6 +173,72 @@ function fitsRavine(p: BridgePlan, saved: boolean): boolean {
     else if (!saved || !rock.includes(knownBlock(q)?.name ?? "")) return false;
   }
   return needed <= stock().reduce((n, item) => n + item.count, 0);
+}
+
+/** Stand beside a sheer bank and build straight up to a solid landing.
+ * Null leaves an ordinary slope to the walk. Never walk off a partial pillar. */
+export async function pillarToBank(to: P2): Promise<boolean | null> {
+  const connection = bot, takeovers = reflexTakeovers();
+  const stop = () => bot !== connection || !bot.entity || bot.health <= 0 || !!bot.vehicle || isCommandCancelled()
+    || isAnyReflexActive() || reflexTakeovers() !== takeovers;
+  if (stop()) return false;
+  const from = bot.entity.position.floored();
+  const blocks = () => bot.inventory.items().filter((i) => i.name === "dirt" || rock.includes(i.name));
+  const supply = blocks().reduce((n, i) => n + i.count, 0);
+  const clear = (q: Vec3) => air(q) && !isProtected(q) && !isKeptOpen(q) && !isTheirs(q) && !forbiddenAt(q);
+  const landing = (q: Vec3) => {
+    const b = knownBlock(q);
+    return b?.boundingBox === "block" && isNatural(b.name) && !/leaves|magma|powder_snow|dripstone/.test(b.name)
+      && clearAbove(q) && !nearMonument(q) && !inAPit(q.offset(0, 1, 0));
+  };
+  const sites: { foot: Vec3; bank: Vec3; cost: number }[] = [];
+  const tops = new Map<string, number | null>();
+  const top = (x: number, z: number) => {
+    const key = x + "," + z;
+    if (!tops.has(key)) tops.set(key, surfaceTop(x, z));
+    return tops.get(key)!;
+  };
+  for (let x = from.x - 12; x <= from.x + 12; x++) {
+    await breathe();
+    if (stop()) return false;
+    for (let z = from.z - 12; z <= from.z + 12; z++) {
+      const y = top(x, z);
+      if (y === null || Math.abs(y + 1 - from.y) > 8 || knownBlock(new Vec3(x, y, z))?.boundingBox !== "block") continue;
+      const foot = new Vec3(x, y + 1, z);
+      if (nearMonument(foot)) continue;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const rim = top(x + dx, z + dz);
+        if (rim === null || rim - y < PIT_DEEP || rim - y > Math.min(64, supply)) continue;
+        const bank = new Vec3(x + dx, rim, z + dz);
+        if (!landing(bank)) continue;
+        let up = foot;
+        while (up.y <= rim + 2 && clear(up)) up = up.offset(0, 1, 0);
+        if (up.y > rim + 2) sites.push({ foot, bank, cost: 2 * from.distanceTo(foot) + rim - y + apart(bank, to) });
+      }
+    }
+  }
+  for (const { foot, bank } of sites.sort((a, b) => a.cost - b.cost).slice(0, 3)) {
+    if (stop()) return false;
+    const stand = async (p: Vec3) => {
+      await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), { stopWhen: stop, timeoutMs: 8_000 });
+      for (let i = 0; i < 8 && !stop() && !bot.entity.onGround; i++) await bot.waitForTicks(1);
+      return !stop() && bot.entity.onGround && bot.entity.position.floored().equals(p);
+    };
+    if (!await stand(foot) || !landing(bank)) continue;
+    console.log(`Ravine: climbing from ${foot} beside the bank at ${bank}.`);
+    for (let at = foot; at.y <= bank.y; at = at.offset(0, 1, 0)) {
+      if (stop() || !bot.entity.position.floored().equals(at) || !clear(at) || !air(at.offset(0, 2, 0))) return false;
+      const item = blocks()[0];
+      if (!item || !(await pillarUp(item.name)).ok) return false;
+      recordScaffold(at, item.name);
+      for (let i = 0; i < 15 && !stop() && !bot.entity.onGround; i++) await bot.waitForTicks(1);
+      if (stop() || !bot.entity.onGround || knownBlock(at)?.name !== item.name) return false;
+    }
+    if (!landing(bank) || !await stand(bank.offset(0, 1, 0))) return false;
+    console.log(`Ravine: reached the bank at ${bot.entity.position.floored()}.`);
+    return true;
+  }
+  return null;
 }
 
 /** Null if the ordinary walk should continue, false if an attempted crossing was interrupted. */

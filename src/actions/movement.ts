@@ -220,8 +220,11 @@ export async function travelToResult(
       if (!inOwnPassage(feet) && !inMinePassage(feet) && (inAPit(feet) || inAPit(feet, groundTop, 24))) {
         await waitForReflexes(isCommandCancelled);
         if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
-        if (belowRim(bot.entity.position) && !await climbToRim(first, (p) => !nearMonument(p), isCommandCancelled)) {
-          return fail("unreachable", "I couldn't reach the rim of the ravine");
+        if (belowRim(bot.entity.position)) {
+          const { pillarToBank } = await import("../skills/bridge");
+          const out = await pillarToBank(first) ?? await climbToRim(first, (p) => !nearMonument(p), isCommandCancelled);
+          if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
+          if (!out) return fail("unreachable", "I couldn't reach the rim of the ravine");
         }
       }
     }
