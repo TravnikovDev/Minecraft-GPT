@@ -620,6 +620,7 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
   let waitedHere = Date.now();
   let furthest = 0;
   let nowhere = 0;
+  let failedLegs = 0;
   let gatherAt = 0;
   let healingSince = 0;
   const { dropsLyingNear, pickupNearbyItems, collectValuables, valuablesLeft } = await import("../actions/pickup");
@@ -705,10 +706,20 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
         await sleep(1_000);
         continue;
       }
-      const stop = nextStop(home, bearing, route);
+      const stop = failedLegs >= NOWHERE_TRIES ? null : nextStop(home, bearing, route);
       if (!stop) {
-        // (nowhere on from here: back the other way; nowhere at all, and the hunt is over)
-        if (++nowhere >= NOWHERE_TRIES) break;
+        if (++nowhere >= NOWHERE_TRIES || failedLegs >= NOWHERE_TRIES) {
+          if (!route) break;
+          // A patrol leg stays level. Getting back to the surface can take
+          // a staircase through rock before there's anywhere to patrol.
+          const { climbToRim } = await import("../actions/movement");
+          const interrupt = () => shiftEnded() || !!nextQuarry(home, q, true);
+          const out = await placingOnly(route.outsidePlots, () => climbToRim(home, route.outsidePlots, interrupt));
+          if (isCommandCancelled() || bot !== connection || !bot.entity) break;
+          if (!out && !isAnyReflexActive() && !interrupt()) break;
+          failedLegs = nowhere = 0;
+          continue;
+        }
         bearing += Math.PI;
         await sleep(1_000);
         continue;
@@ -732,6 +743,7 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
             () => overGround(() => goTo(goal, { timeoutMs: PATROL_LEG_MS, stopWhen })))
         : await goTo(goal);
       if (spotted) continue;
+      if (route && !isAnyReflexActive()) failedLegs = went.ok ? 0 : failedLegs + 1;
       if (patrol && went.ok) stops++;
       if (patrol && (!went.ok || stops % 5 === 1))
         console.log(`Pearl patrol: ${stops} stops, at ${bot.entity.position.floored()} (${went.ok ? "there" : went.reason}), ${looks} looks, ${killed.size} deaths, ${count("ender_pearl") - before.pearls} pearls.`);
@@ -772,6 +784,8 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
   }
   const got = { arrows: count("arrow") - before.arrows, bows: count("bow") - before.bows, pearls: count("ender_pearl") - before.pearls, string: count("string") - before.string };
   if (patrol) {
+    // No hunt took place. Let patrolTask back off before it tries again.
+    if (!stops && !looks && !killed.size && got.pearls <= 0) return;
     const summary = `Hunted endermen on foot. I made ${stops} stops, tried ${looks} ${looks === 1 ? "time" : "times"} to draw them in, saw ${killed.size} die and picked up ${got.pearls} ${got.pearls === 1 ? "pearl" : "pearls"}.`;
     report(summary);
     return summary;

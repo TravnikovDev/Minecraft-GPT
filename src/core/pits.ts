@@ -86,11 +86,11 @@ export function groundTop(x: number, z: number): number | null {
  * more higher than it on most sides. `top`: the ground's top at a column.
  * Pure over `top`.
  */
-export function inAPit(p: P, top: (x: number, z: number) => number | null = groundTop): boolean {
+export function inAPit(p: P, top: (x: number, z: number) => number | null = groundTop, radius = PIT_ROUND): boolean {
   let high = 0;
   for (let k = 0; k < PIT_SIDES; k++) {
     const a = (2 * Math.PI * k) / PIT_SIDES;
-    const t = top(Math.floor(p.x + PIT_ROUND * Math.cos(a)), Math.floor(p.z + PIT_ROUND * Math.sin(a)));
+    const t = top(Math.floor(p.x + radius * Math.cos(a)), Math.floor(p.z + radius * Math.sin(a)));
     if (t !== null && t >= Math.floor(p.y) + PIT_DEEP) high++;
     // (can't make it any more)
     if (high + PIT_SIDES - 1 - k < PIT_WALLS) return false;

@@ -26,6 +26,38 @@ const MAX_BOAT_CROSSINGS = 4; // per trip
 type XZ = { x: number; z: number };
 const distXZ = (a: XZ, b: XZ): number => Math.hypot(a.x - b.x, a.z - b.z);
 
+// The bottom of a broad ravine can be flat and open to the sky. Check
+// the wider ring at a halt, keeping it out of the pathfinder's inner loop.
+export function belowRim(p: Vec3): boolean {
+  return underRock(p) || inAPit(p) || inAPit(p, groundTop, 24);
+}
+
+/** Aim for dry ground at its actual height. Ordinary walks can cut steps up through natural rock. */
+export async function climbToRim(toward: XZ, allowed: (p: XZ) => boolean, stopWhen: () => boolean): Promise<boolean> {
+  const from = bot.entity.position.clone();
+  if (inMinePassage(from.floored()) || inOwnPassage(from.floored()) || !belowRim(from)) return false;
+  const bearing = Math.atan2(toward.z - from.z, toward.x - from.x);
+  let tries = 0;
+  for (const turn of [0, Math.PI / 2, -Math.PI / 2, Math.PI, 0.7, -0.7, 2.4, -2.4]) {
+    if (isCommandCancelled() || isAnyReflexActive() || stopWhen()) return false;
+    const x = Math.floor(from.x + 24 * Math.cos(bearing + turn));
+    const z = Math.floor(from.z + 24 * Math.sin(bearing + turn));
+    const top = groundTop(x, z);
+    if (top === null || top < from.y || !allowed({ x, z })) continue;
+    const at = new Vec3(x, top + 1, z);
+    if (![at, at.offset(0, 1, 0)].every((p) => {
+      const b = bot.blockAt(p);
+      return b?.boundingBox === "empty" && !/water|lava|fire|bubble_column/.test(b.name);
+    }) || inAPit(at)) continue;
+    console.log(`Climbing from ${bot.entity.position.floored()} toward the rim at ${at}.`);
+    await goTo(new pf.goals.GoalNear(x, top + 1, z, 2), { timeoutMs: 35_000, stopWhen });
+    if (isCommandCancelled() || !bot.entity || isAnyReflexActive() || stopWhen()) return false;
+    if (!belowRim(bot.entity.position)) return true;
+    if (++tries >= 2) break;
+  }
+  return false;
+}
+
 /**
  * Within `range` of (x, z), and not under natural rock there (on the land,
  * in a building or under trees, never in a cave under the spot). `y`: the

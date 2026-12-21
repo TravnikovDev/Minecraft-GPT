@@ -109,6 +109,10 @@ When a pearl patrol starts in the shelter with room in the bag, `armForPatrol` i
 
 `patrolGround` in `skills/nightHunt.ts` keeps pearl patrol stops and scaffolding off the plots of its buildings. The bot can still walk through a doorway and use bridges.
 
+When a pearl patrol runs out of stops or fails three walks in a row below ground, `huntTonight` tries to climb back to open ground. If the patrol made no stops and found nothing, `patrolTask` in `skills/curriculum.ts` waits before trying again in the same part of the day. The diary skips empty patrols.
+
+`climbToRim` in `actions/movement.ts` checks the height of the land 12 and 24 blocks away and tries two ways up to dry ground. Before a throw on land, `locateStronghold` in `skills/endgame/stronghold.ts` uses the same check and keeps the eye if it cannot get out.
+
 On the way home from a distant errand, `nextQuarry` in `skills/nightHunt.ts` checks for endermen within sight of the bot even outside its usual hunting ground. If the direct way back is blocked, `nextStop` can follow a dry bank that takes it closer to home.
 
 If the bot retreats during a pearl hunt, `huntTonight` in `skills/nightHunt.ts` gives the defensive fight up to 25 seconds to finish before it counts deaths and pearls. It also tracks endermen it swings at in defence through `fighting.onSwing` in `core/plugins.ts`, even when another mob interrupted the first look. In `skills/curriculum.ts`, `considerNextStep` waits for the reflex to finish before starting another patrol so the bot can eat and heal.

@@ -13,7 +13,6 @@ import { isCommandCancelled } from "../../core/commandContext";
 import { equipItem, goTo, lookToward, useBlock, useHeldItem } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { underRock } from "../../core/underRock";
-import { inAPit } from "../../core/pits";
 import { report } from "../../core/narrator";
 import { triangulate } from "./geometry";
 import { count, endgame, goToDimension, noteEndgame, waitForDimension } from "./state";
@@ -128,7 +127,7 @@ export async function locateStronghold(): Promise<ActionResult> {
   if (endgame().stronghold) return ok();
   const back = await goToDimension("overworld");
   if (!back.ok) return back;
-  const { travelToResult } = await import("../../actions/movement");
+  const { travelToResult, belowRim, climbToRim } = await import("../../actions/movement");
   for (let round = 0; round < ROUNDS && !isCommandCancelled(); round++) {
     const throws = endgame().throws ?? [];
     const guess = strongholdFromThrows(throws);
@@ -169,7 +168,12 @@ export async function locateStronghold(): Promise<ActionResult> {
       }
     }
     if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
-    if (underRock(bot.entity.position) || inAPit(bot.entity.position)) return fail("unreachable", "I need to get above ground to throw an eye of ender");
+    if (belowRim(bot.entity.position)) {
+      const last = throws.at(-1);
+      const p = bot.entity.position;
+      const ahead = { x: p.x + (last?.dx ?? 1), z: p.z + (last?.dz ?? 0) };
+      if (!(await climbToRim(ahead, () => true, isCommandCancelled))) return fail("unreachable", "I need to get above ground to throw an eye of ender");
+    }
     await throwEye();
   }
   return fail("not_found", "my eyes of ender haven't led me to the stronghold yet; I'll go on next time");

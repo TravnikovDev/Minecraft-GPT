@@ -254,7 +254,7 @@ function patrolTask(): TaskSpec {
       const summary = await huntTonight("pearls", () => night() !== startedAtNight);
       if (isCommandCancelled()) return;
       if (summary) await note(summary);
-      else patrolRetryAt = Date.now() + NIGHT_RETRY_MS;
+      else if (night() === startedAtNight) patrolRetryAt = Date.now() + NIGHT_RETRY_MS;
     },
   };
 }

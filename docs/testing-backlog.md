@@ -633,3 +633,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a recovery with scattered gear. If one valuable is out of reach, check that the bot picks up the others before retrying it and comes back to it while there is time.
 - [ ] Follow an eye that goes down offshore. Check the bag after the eye floats up. Watch the bot walk inland before digging. After a blocked descent or a stop, check that it keeps the bearings and comes back to the same shore without throwing again.
 - [ ] Watch a hungry bot disconnect while it waits for a walk to finish. Check that it leaves the old meal behind and eats from the new inventory after spawning.
+- [ ] Follow a pearl patrol trapped below a broad ravine. Check that it climbs out and resumes hunting or waits before retrying without recording empty hunts. Follow a stronghold bearing into a ravine and check that it gets out before throwing another eye.
