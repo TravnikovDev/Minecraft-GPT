@@ -286,7 +286,7 @@ async function fight(mob: Entity, patrol = false): Promise<void> {
   let until = Date.now() + (mob.name === "enderman" ? ENDER_FIGHT_MS : FIGHT_MS);
   let target = mob;
   let nearest = mob.position.distanceTo(bot.entity.position);
-  const { combatHasBody, SHOOTERS } = await import("../actions/combatReflex");
+  const { combatHasBody, isShooter } = await import("../actions/combatReflex");
   const { isCreeperReflexActive } = await import("../actions/creeperReflex");
   let interrupted = false;
   while (Date.now() < until && bot.entities[mob.id] && bot.health > leaveHealth && !isCommandCancelled()) {
@@ -312,7 +312,7 @@ async function fight(mob: Entity, patrol = false): Promise<void> {
       continue;
     }
     // Shield up on the way to what shoots (the hunt walked at skeletons with it down, and took an arrow every few seconds)
-    if (SHOOTERS.has(target.name ?? "") && target.position.distanceTo(bot.entity.position) > GOT_AT) fighting.guard();
+    if (isShooter(target) && target.position.distanceTo(bot.entity.position) > GOT_AT) fighting.guard();
     // (the nearest mob at it, if it isn't the one it's after)
     const close = Object.values(bot.entities)
       .filter((e) => e.isValid && HUNTABLE.has(e.name ?? "") && e.position.distanceTo(bot.entity.position) <= CLOSE_ROUND)

@@ -432,7 +432,7 @@ async function downPost(plan: ReturnType<typeof postPlan>): Promise<void> {
     await sleep(300);
   }
   const down = (): boolean => bot.entity.onGround && bot.entity.position.floored().equals(bottom);
-  const { SHOOTERS, SHOT_FROM } = await import("../actions/combatReflex");
+  const { isShooter, SHOT_FROM } = await import("../actions/combatReflex");
   const until = Date.now() + 12_000;
   // Once it has let go of forward, turning cannot move it off the ladder.
   // Facing the pillar leaves its back exposed all the way down.
@@ -441,7 +441,7 @@ async function downPost(plan: ReturnType<typeof postPlan>): Promise<void> {
     while (!stop() && !down() && Date.now() < until) {
       if (fighting.hasShield() && knownBlock(bot.entity.position)?.name === "ladder") {
         const eyes = bot.entity.position.offset(0, 1.62, 0);
-        const near = bot.nearestEntity((e) => SHOOTERS.has(e.name ?? "") && e.isValid && e.health !== 0 &&
+        const near = bot.nearestEntity((e) => isShooter(e) && e.isValid && e.health !== 0 &&
           canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, e.height * 0.85, 0), SHOT_FROM));
         fighting.guard();
         if (near) await lookAt(near.position.offset(0, near.height * 0.85, 0));

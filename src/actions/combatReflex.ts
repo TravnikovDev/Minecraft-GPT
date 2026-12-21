@@ -63,7 +63,12 @@ export const ARCHERS = new Set(["skeleton", "stray", "pillager", "witch", "pigli
 const ARCHER_RANGE = 16;
 // Their arrows are stopped by a shield (not a witch's potions), and so are a blaze's fireballs
 export const SHOOTERS = new Set(["skeleton", "stray", "pillager", "blaze"]);
-// How far off a skeleton, a stray or a pillager still hits it
+// A drowned with a trident can stand outside sword reach and keep
+// throwing. An unarmed one closes the gap like any other zombie.
+const throwsTridents = (e: Entity): boolean => e.name === "drowned" && e.heldItem?.name === "trident";
+const isArcher = (e: Entity): boolean => ARCHERS.has(e.name ?? "") || throwsTridents(e);
+export const isShooter = (e: Entity): boolean => SHOOTERS.has(e.name ?? "") || throwsTridents(e);
+// How far off a shooter still hits it
 export const SHOT_FROM = 24;
 // An archer this close is charged even when hurt: running from it down a
 // tunnel only gets it shot in the back (game test: at 8 health it backed off
@@ -129,7 +134,7 @@ const outOfItsWay = (e: Entity): boolean => isPatrol(e) && !fightingPatrols() &&
 function chargeArcher(e: Entity | null): boolean {
   if (!e || (ignored.get(e.id) ?? 0) > Date.now() || downOrWet(e) || outOfItsWay(e)) return false;
   if (isFast(e)) return distanceTo(e) <= FAST_CHARGE;
-  return ARCHERS.has(e.name ?? "") && distanceTo(e) <= ARCHER_CHARGE;
+  return isArcher(e) && distanceTo(e) <= ARCHER_CHARGE;
 }
 
 /** The nearest mob right on it (any kind it may fight), or null: cornered. */
@@ -282,10 +287,12 @@ function engage(mob: Entity): void {
     fought = { since: Date.now(), swings: 0, gone: 0 };
     setReflexActive("combat", true);
     takeOverBody(); // pause the task's walking; it resumes when we're done
-    console.log(`Combat reflex: fighting ${mob.name} ${distanceTo(mob).toFixed(1)} blocks away.`);
+    console.log(`Combat reflex: fighting ${mob.name}${throwsTridents(mob) ? " with a trident" : ""} ${distanceTo(mob).toFixed(1)} blocks away.`);
   }
   void equipWeapon().then(() => {
-    if (target === mob) void fighting.attack(mob, ARCHERS.has(mob.name ?? ""));
+    if (target !== mob) return;
+    if (isShooter(mob) && distanceTo(mob) > MELEE_RANGE) fighting.guard();
+    void fighting.attack(mob, isArcher(mob));
   });
 }
 
@@ -322,7 +329,7 @@ function finish(reason: string): void {
 
 /** An archer it cannot chase can still shoot it at full health. */
 function unreachableArcher(e: Entity): boolean {
-  return ARCHERS.has(e.name ?? "") && ((ignored.get(e.id) ?? 0) > Date.now() || downOrWet(e));
+  return isArcher(e) && ((ignored.get(e.id) ?? 0) > Date.now() || downOrWet(e));
 }
 
 /** Stops fighting and runs from `threat` (the task stays paused). */
@@ -366,7 +373,7 @@ function stopRetreat(reason: string): void {
 
 /** An archer within ARCHER_RANGE that can see it (so it's the one shooting), ignored ones too. */
 function nearestArcher(): Entity | null {
-  return getPriorityTargets(ARCHER_RANGE).find((e) => isAlive(e) && ARCHERS.has(e.name ?? "") && canGetAt(e)) ?? null;
+  return getPriorityTargets(ARCHER_RANGE).find((e) => isAlive(e) && isArcher(e) && canGetAt(e)) ?? null;
 }
 
 /**
@@ -376,11 +383,11 @@ function nearestArcher(): Entity | null {
  * stood where it was, never swung, and was shot.
  */
 function archerToCharge(): Entity | null {
-  return getPriorityTargets(ARCHER_RANGE).find((e) => isAlive(e) && ARCHERS.has(e.name ?? "") && canGetAt(e) && chargeArcher(e)) ?? null;
+  return getPriorityTargets(ARCHER_RANGE).find((e) => isAlive(e) && isArcher(e) && canGetAt(e) && chargeArcher(e)) ?? null;
 }
 
 /** True with two or more that hit in close (not archers) on it at once. */
-const outnumbered = (): boolean => threatsWithin(SWARM_RANGE).filter((e) => !ARCHERS.has(e.name ?? "")).length >= 2;
+const outnumbered = (): boolean => threatsWithin(SWARM_RANGE).filter((e) => !isArcher(e)).length >= 2;
 
 /**
  * Too many to take on: outnumbered, or hurt with two or more about, archers
@@ -568,8 +575,8 @@ function tick(): void {
       }
       // Re-assert every tick: if something else cleared pvp's target, attack
       // again instead of standing "in combat" doing nothing
-      if (SHOOTERS.has(target.name ?? "") && distanceTo(target) > MELEE_RANGE) fighting.guard();
-      if (fighting.target()?.id !== target.id) void fighting.attack(target, ARCHERS.has(target.name ?? ""));
+      if (isShooter(target) && distanceTo(target) > MELEE_RANGE) fighting.guard();
+      if (fighting.target()?.id !== target.id) void fighting.attack(target, isArcher(target));
       else if (fighting.unstick()) console.log(`Combat reflex: the attack timer was stuck; hitting the ${target.name} again (${howItWent()}).`);
       // Another reflex cleared the walk after it: the fight still "had" its
       // mob, so it stood 30 seconds being shot without a step or a swing
@@ -577,7 +584,7 @@ function tick(): void {
         regoalAt = Date.now();
         console.log(`Combat reflex: my walk to the ${target.name} was gone; after it again.`);
         fighting.stop();
-        void fighting.attack(target, ARCHERS.has(target.name ?? ""));
+        void fighting.attack(target, isArcher(target));
       }
       return;
     }

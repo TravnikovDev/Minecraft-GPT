@@ -638,3 +638,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Follow a returning pearl patrol to a wide river with seagrass. Check that it counts only dry stops, uses its boat when blocked, recovers it and resumes hunting. Without a boat, check that it gets out of the water.
 - [ ] Watch a close creeper interrupt a melee fight. Check that the shield stays up through the turn and blocks the blast.
 - [ ] After a death in a crater, check that the bot walks up the side to collect valuables on the rim two blocks above it before leaving.
+- [ ] Watch a drowned throw a trident from outside sword reach. Check that the bot raises its shield, closes the gap on land and backs away from shots across deep water. An unarmed drowned should still get the usual melee response.

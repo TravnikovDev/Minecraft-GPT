@@ -39,7 +39,7 @@ import { abortForDisconnect, handleBotRejoin } from "./managers/actionManager";
 import { OWNER_USERNAME } from "./config/env";
 import { handleChat, isOwner } from "./managers/chatGateway";
 import { report } from "./core/narrator";
-import { registerCombatReflex, SHOOTERS, SHOT_FROM } from "./actions/combatReflex";
+import { registerCombatReflex, isShooter, SHOT_FROM } from "./actions/combatReflex";
 import { resetReflexes } from "./core/reflexes";
 import { pathing, shieldState } from "./core/plugins";
 import { eatWhenHungry } from "./actions/upkeep";
@@ -259,7 +259,7 @@ on("bot:damaged", ({ amount, health }) => {
   const attacker = bot.nearestEntity((e) => {
     if (e === bot.entity) return false;
     const far = e.position.distanceTo(bot.entity.position);
-    return (far < 10 && (e.name === "arrow" || catalog().attacksPlayers(e.name ?? ""))) || (far < SHOT_FROM && SHOOTERS.has(e.name ?? ""));
+    return (far < 10 && (e.name === "arrow" || catalog().attacksPlayers(e.name ?? ""))) || (far < SHOT_FROM && isShooter(e));
   });
   if (attacker && !daylight() && !attackedTonight()) {
     const night = noteAttacked();
