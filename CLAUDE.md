@@ -97,6 +97,8 @@ When a walk would put a block above open water, `throughLittleWater` in `core/mo
 
 While its eyes of ender need pearls, `patrolTask` in `skills/curriculum.ts` sends it out on foot day and night when `readyToPatrol` in `skills/nightHunt.ts` finds a diamond sword and chestplate or better, iron leggings or better, a shield and food. It keeps to the post if it rejoins there or lacks supplies for a patrol. `armForPatrol` goes home for a fresh sword below 24 uses and `equipItemNow` in `core/primitives.ts` chooses the less worn sword of the same kind. On the third evening since its last rest, if its bed is near, `restBeforeHunt` in `commands/Sleep.ts` lies down and gets up as soon as the server confirms sleep. If the bed is unavailable, the hunt goes ahead. An order to sleep or the owner going to bed still takes priority.
 
+When a pearl patrol starts in the shelter with room in the bag, `armForPatrol` in `skills/nightHunt.ts` tries to pack a spare shield from nearby supplies even if the sword is still good. It can leave with one shield if it cannot get a spare.
+
 `patrolGround` in `skills/nightHunt.ts` keeps pearl patrol stops and scaffolding off the plots of its buildings. The bot can still walk through a doorway and use bridges.
 
 On the way home from a distant errand, `nextQuarry` in `skills/nightHunt.ts` checks for endermen within sight of the bot even outside its usual hunting ground. If the direct way back is blocked, `nextStop` can follow a dry bank that takes it closer to home.

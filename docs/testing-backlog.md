@@ -618,3 +618,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] With ripe fields, wheat and enough food, watch the next milestone start at dawn without a baking or harvest task ahead of it. Check that low food still triggers a restock and the farm gets a free daylight turn when the quest has to wait.
 - [ ] Watch a walk where the server repeatedly puts the bot back at one step. Check that it tries a different path once before the stall timeout and leaves a combat reflex's path alone.
 - [ ] With a full bag after a hunt and enough ingots at home, watch the bot make room and replace broken armour without a mining trip. Check that it stops if it cannot free a slot.
+- [ ] Start a pearl patrol in the shelter with a good sword and one shield. Check that the bot packs a spare from nearby supplies and uses it when the first breaks. A patrol already out in the field should keep going with one shield.

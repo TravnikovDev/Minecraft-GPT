@@ -477,6 +477,8 @@ function nextStop(home: Vec3, bearing: number, patrol?: Patrol): { at: Vec3; bea
 
 // Shields it sets out with: the one in its off hand and one in its bag
 const SHIELDS = 2;
+// Use the shelter's nearby supplies without starting another trip for a spare.
+const SHELTER_REACH = 16;
 
 function patrolSword() {
   return bot.inventory.items().find((i) => /^(diamond|netherite)_sword$/.test(i.name) &&
@@ -497,6 +499,14 @@ async function armForPatrol(): Promise<boolean> {
     if (!made.ok) console.log(`Pearl patrol: could not replace my sword (${describeFailure(made)}).`);
     if (isCommandCancelled() || !patrolSword()) return false;
     await spareShield();
+  } else if (count("shield") === 0 && bot.inventory.emptySlotCount() > 0 && !isCommandCancelled()) {
+    // The shield can wear out before the sword. Restock while already
+    // at the table, including after replacing a broken shield.
+    const { inShelterRoom } = await import("../actions/building");
+    if (inShelterRoom(bot.entity.position)) {
+      const { keepNear, reachNow } = await import("../actions/goToKnown");
+      await keepNear(Math.min(SHELTER_REACH, reachNow()), spareShield);
+    }
   }
   const sword = patrolSword();
   return !!sword && !isCommandCancelled() && (await equipItem(sword.name)).ok;
