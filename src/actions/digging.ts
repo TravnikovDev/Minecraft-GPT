@@ -1234,8 +1234,9 @@ export async function tunnelTo(target: Vec3, label: string, options: { aroundWat
       start = end;
     }
   }
-  // Only climb back by an open passage. Digging up may open the seabed.
-  if (options.aroundWater && start.y < target.y) return false;
+  // A broken step can cut off the old passage. Continue across at this
+  // depth instead of digging up through the seabed.
+  if (options.aroundWater && start.y < target.y) target = new Vec3(target.x, start.y, target.z);
   const dy = target.y - start.y;
   let here = start.clone();
 

@@ -240,6 +240,15 @@ async function startInland(shore: Vec3, target: Vec3): Promise<ActionResult> {
   return fail("unreachable", "I couldn't find a dry start for the stronghold stairs");
 }
 
+/** The passage from shore belongs to the expedition, even below the home mine entrance. */
+export function inStrongholdApproach(): boolean {
+  const { stronghold: target, strongholdShore: shore, endPortal } = endgame();
+  const p = bot.entity?.position;
+  if (!String(bot.game?.dimension ?? "overworld").endsWith("overworld") || !p || !shore || !target || endPortal || p.y >= shore.y - 3) return false;
+  const via = Math.hypot(target.x - p.x, target.z - p.z) + Math.hypot(shore.x - p.x, shore.z - p.z);
+  return via < Math.abs(target.x - shore.x) + Math.abs(target.z - shore.z) + 80 && underRock(p);
+}
+
 /** Digs down at the stronghold's spot and follows its stone bricks until the portal frame is in sight. */
 export async function findPortalRoom(): Promise<ActionResult> {
   const e = endgame();
@@ -253,8 +262,7 @@ export async function findPortalRoom(): Promise<ActionResult> {
   const distance = (p: { x: number; z: number }): number => Math.hypot(p.x - bot.entity.position.x, p.z - bot.entity.position.z);
   // A retry can start at home. Walk back before digging, unless already
   // partway through the tunnel from shore.
-  const below = shore && bot.entity.position.y < shore.y - 3 && underRock(bot.entity.position) &&
-    distance(target) + distance(shore) < Math.abs(target.x - shore.x) + Math.abs(target.z - shore.z) + 80;
+  const below = inStrongholdApproach();
   if (!below && (distance(target) > 48 || (shore && bot.entity.position.y >= shore.y - 3))) {
     if (distance(approach) > 16) {
       const { travelToResult } = await import("../../actions/movement");

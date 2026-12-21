@@ -315,7 +315,9 @@ function milestoneTask(m: Milestone): TaskSpec {
       // Work up top (fields, lighting, the shelter, food) from down in its
       // mine: up its own stairs first (game test: from 50 blocks down, the
       // walk to a new field dug its own tunnel up through the rock)
-      if (!UNDERGROUND.has(m.id)) await (await import("./mine")).upFromTheMine();
+      const resuming = m.id === "stronghold" &&
+        (await import("./endgame/stronghold")).inStrongholdApproach();
+      if (!UNDERGROUND.has(m.id) && !resuming) await (await import("./mine")).upFromTheMine();
       let result = await m.achieve();
       await announce();
       // "Done" without being done is a failure too (review: it was proposed
