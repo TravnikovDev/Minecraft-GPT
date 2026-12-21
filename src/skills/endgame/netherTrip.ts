@@ -493,9 +493,14 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   if (isCommandCancelled()) return fail("aborted", "stopped");
   const { acquire } = await import("../acquire");
   const { liveWorld } = await import("../world");
-  for (const [piece] of GOLD) if (GOLD.filter(([p]) => count(p) > 0).length < GOLD_PIECES && count(piece) === 0) await fromMyChests(piece, 1);
-  for (const piece of GOLD_MADE) if (GOLD.filter(([p]) => count(p) > 0).length < GOLD_PIECES && count(piece) === 0) await acquire(piece, 1, liveWorld);
-  const gold = GOLD.filter(([p]) => count(p) > 0).slice(0, GOLD_PIECES);
+  // Auto armour can move a piece out of the bag between two chest visits.
+  const haveArmour = (piece: string): boolean => wornArmor().includes(piece) || count(piece) > 0;
+  const availableGold = () => GOLD.filter(([piece]) => haveArmour(piece));
+  for (const [piece] of GOLD) if (availableGold().length < GOLD_PIECES && !haveArmour(piece)) await fromMyChests(piece, 1);
+  for (const piece of GOLD_MADE) if (availableGold().length < GOLD_PIECES && !haveArmour(piece)) await acquire(piece, 1, liveWorld);
+  // Keep the gold already on so a spare helmet doesn't force a new pair of iron leggings.
+  const wearing = wornArmor();
+  const gold = availableGold().sort(([a], [b]) => Number(wearing.includes(b)) - Number(wearing.includes(a))).slice(0, GOLD_PIECES);
   let healedByFood = false;
   // For blazes: its diamond sword, and golden food to heal by (golden carrots made at home from its gold)
   if (trip.blazes) {
@@ -535,12 +540,12 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   // Iron on the rest, made when it has none (it burned with it once)
   const goldSlots: string[] = gold.map(([, slot]) => slot);
   for (const [piece, slot] of IRON) {
-    if (goldSlots.includes(slot) || count(piece) > 0) continue;
+    if (goldSlots.includes(slot) || haveArmour(piece)) continue;
     await fromMyChests(piece, 1);
-    if (count(piece) === 0 && !isCommandCancelled()) await acquire(piece, 1, liveWorld);
+    if (!haveArmour(piece) && !isCommandCancelled()) await acquire(piece, 1, liveWorld);
   }
   // What it's to wear there, slot by slot: never put away while it packs
-  const dressFor: [string, "head" | "torso" | "legs" | "feet"][] = [...gold, ...IRON.filter(([piece, slot]) => !goldSlots.includes(slot) && count(piece) > 0).map(([piece, slot]) => [piece, slot] as [string, "head" | "torso" | "legs" | "feet"])];
+  const dressFor: [string, "head" | "torso" | "legs" | "feet"][] = [...gold, ...IRON.filter(([piece, slot]) => !goldSlots.includes(slot) && haveArmour(piece)).map(([piece, slot]) => [piece, slot] as [string, "head" | "torso" | "legs" | "feet"])];
   for (const item of ["iron_sword", "flint_and_steel"]) {
     if (count(item) > 0) continue;
     await fromMyChests(item, 1);
@@ -651,7 +656,7 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   for (const it of bot.inventory.items().filter((i) => sign > 0 && i.name.endsWith("_sign")).slice(0, 1)) keep.set(it.name, 1);
   if (forBase) keep.set("crafting_table", Math.min(1, count("crafting_table")));
   for (const door of bot.inventory.items().filter((i) => /_door$/.test(i.name) && !/iron/.test(i.name))) keep.set(door.name, (keep.get(door.name) ?? 0) + door.count);
-  for (const [piece] of dressFor) keep.set(piece, 1);
+  for (const [piece] of dressFor) if (!wornArmor().includes(piece)) keep.set(piece, 1);
   // Home again first: what it fetched may have taken it down its mine, and
   // its gear is left in its chests at home (down there it had none, and
   // set out for its portal from the bottom of its mine)
@@ -663,7 +668,7 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   const first = await leaveTheRest(keep);
   if (!first.ok) return first;
   // Its armour: iron, and its gold where that goes
-  const worn = await wearIron(IRON.filter(([piece, slot]) => !goldSlots.includes(slot) && (count(piece) > 0 || piece !== "iron_helmet")).map(([piece]) => piece));
+  const worn = await wearIron(IRON.filter(([piece, slot]) => !goldSlots.includes(slot) && (haveArmour(piece) || piece !== "iron_helmet")).map(([piece]) => piece));
   if (!worn.ok) return worn;
   for (const [piece, slot] of gold) {
     const on = await equipItem(piece, slot);
