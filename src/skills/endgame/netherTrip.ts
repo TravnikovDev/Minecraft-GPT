@@ -14,6 +14,7 @@ import { bagNearlyFull } from "../../core/bag";
 import { findStates, statesOf } from "../../core/chunks";
 import { catalog } from "../../core/catalog";
 import { isCommandCancelled } from "../../core/commandContext";
+import { KEEP } from "../../core/limits";
 import { setNetherDig, setStepRule } from "../../core/movements";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { shieldInHand } from "../../core/plugins";
@@ -21,7 +22,7 @@ import { FENCE_WINDOW, netherPassageCells, spawnerWayLeft, upFromTheFortress, WI
 import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
-import { storeItems, storedNear, storedThere, takeItems } from "../../actions/storage";
+import { stackSize, storeItems, storedNear, storedThere, takeItems } from "../../actions/storage";
 import { wornArmor } from "../../actions/armor";
 import { CLIMB, filling, fromMyChests, IRON, keepSome, leaveTheRest, myChestsHere, saturation, signWood, takeGearBack, wearIron } from "../tripGear";
 import { count, dimensionNow, endgame, goToDimension, portalHeldBack } from "./state";
@@ -40,8 +41,7 @@ const LAVA_UNDER = 6;
 const TRAIL_EVERY = 6;
 // What it takes along
 const FOOD = 32;
-// Blocks: its base and its tunnels there take a lot of them, and two stacks
-// it leaves in its chests there each trip
+// Leave up to two stacks at the base when there is stone to spare.
 const RESERVE = 128;
 const BASE_BLOCKS = 256 + RESERVE;
 // Its covered way from the foot of its shaft to the blaze spawner, walls and roof
@@ -325,6 +325,25 @@ function baseChestSpots(): { x: number; y: number; z: number }[] {
 /** True when its base is finished and its chests there hold a trip's blocks (as it last saw them). */
 const stockedThere = (trip: TripFor): boolean => (endgame().netherBaseVersion ?? 0) >= BASE_VERSION && storedThere(baseChestSpots(), "the_nether", CLIMB) >= tripBlocks(trip, false);
 
+// Take only what fits. Otherwise clearing a full bag throws the stone back out.
+function stoneNeeded(name: string, wanted: number): number {
+  const capacity = KEEP.trip.stoneSlots[name]! * stackSize(name);
+  return Math.min(wanted - count(...CLIMB), capacity - count(name));
+}
+
+/** At home, use the ordinary distance and depth rules for bulk materials. */
+async function packStone(wanted: number): Promise<void> {
+  for (const name of CLIMB) {
+    while (!isCommandCancelled()) {
+      const need = stoneNeeded(name, wanted);
+      if (need <= 0) break;
+      const before = count(name);
+      await takeItems([{ name, count: need }], true);
+      if (count(name) <= before) break;
+    }
+  }
+}
+
 /** The blocks its trip takes, out of its base's chests there. */
 async function blocksFromTheBase(wanted: number): Promise<void> {
   const before = count(...CLIMB);
@@ -332,14 +351,15 @@ async function blocksFromTheBase(wanted: number): Promise<void> {
     for (const name of CLIMB) {
       if (isCommandCancelled() || dimensionNow() !== "the_nether" || count(...CLIMB) >= wanted) break;
       const chest = bot.blockAt(new Vec3(spot.x, spot.y, spot.z));
-      if (chest?.name === "chest" && storedThere([spot], "the_nether", [name]) > 0) await takeItems([{ name, count: wanted - count(...CLIMB) }], false, chest);
+      const need = stoneNeeded(name, wanted);
+      if (need > 0 && chest?.name === "chest" && storedThere([spot], "the_nether", [name]) > 0) await takeItems([{ name, count: need }], false, chest);
     }
   }
   console.log(`Nether: took ${count(...CLIMB) - before} blocks out of my chests here (${count(...CLIMB)} on me).`);
 }
 
 /**
- * Two stacks of strong blocks left in its base's chests there each trip:
+ * Spare strong blocks left in its base's chests there each trip:
  * what it keeps its base and tunnels up with (they fill, and another
  * double chest goes in).
  */
@@ -349,7 +369,8 @@ async function leaveReserve(): Promise<void> {
   const { netherBase } = await import("./portalSite");
   const chests = netherBase(e.netherPortal, e.netherAxis).chests.flat().map((c) => new Vec3(c.x, c.y, c.z)).filter((c) => bot.blockAt(c)?.name === "chest");
   if (chests.length === 0) return;
-  let left = RESERVE;
+  let left = Math.min(RESERVE, count(...CLIMB) - CARRIED_THERE);
+  if (left <= 0) return;
   const wanted: { name: string; count: number }[] = [];
   for (const name of CLIMB) {
     const n = Math.min(left, count(name));
@@ -546,8 +567,7 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   const forBase = (endgame().netherBaseVersion ?? 0) < BASE_VERSION;
   // (no stone hauled there while its chests there have plenty)
   const blocks = stockedThere(trip) ? CARRIED_THERE : tripBlocks(trip, forBase);
-  if (count(...CLIMB) < blocks) await fromMyChests("cobblestone", blocks - count(...CLIMB));
-  if (count(...CLIMB) < blocks) await fromMyChests("cobbled_deepslate", blocks - count(...CLIMB));
+  await packStone(blocks);
   if (forBase) {
     if (count("crafting_table") === 0) await fromMyChests("crafting_table", 1);
     if (count("crafting_table") === 0) await acquire("crafting_table", 1, liveWorld);
@@ -638,8 +658,7 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   const left = await leaveTheRest(keep);
   if (!left.ok) return left;
   // Its blocks once more: taken out with a full bag, they may be short
-  if (count(...CLIMB) < blocks) await fromMyChests("cobblestone", blocks - count(...CLIMB));
-  if (count(...CLIMB) < blocks) await fromMyChests("cobbled_deepslate", blocks - count(...CLIMB));
+  await packStone(blocks);
   // What it wears, by the server's word once it has caught up (with chests
   // opened in between, a piece put on can come off again), put right
   let wrong = await dress(dressFor);
