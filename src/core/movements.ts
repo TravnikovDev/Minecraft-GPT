@@ -223,7 +223,7 @@ function outOfBounds(block: { position?: { x: number; y: number; z: number }; sk
 // taken into the Nether in its diamond gear
 let portalsOk = 0;
 function intoAPortal(block: { name?: string }): number {
-  return portalsOk === 0 && block.name === "nether_portal" ? 10_000 : 0;
+  return portalsOk === 0 && (block.name === "nether_portal" || block.name === "end_portal") ? 10_000 : 0;
 }
 
 /** Runs `fn` with its walks allowed into portals (going through one on purpose). */

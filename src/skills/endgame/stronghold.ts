@@ -252,7 +252,7 @@ export function inStrongholdApproach(returning = false): boolean {
   const p = bot.entity?.position;
   if (!String(bot.game?.dimension ?? "overworld").endsWith("overworld") || !p || !shore || !target || p.y >= shore.y - 3) return false;
   const via = Math.hypot(target.x - p.x, target.z - p.z) + Math.hypot(shore.x - p.x, shore.z - p.z);
-  return via < Math.abs(target.x - shore.x) + Math.abs(target.z - shore.z) + 80 && underRock(p);
+  return via < Math.abs(target.x - shore.x) + Math.abs(target.z - shore.z) + 80 && (underRock(p) || (returning && p.y <= descentLevels[0]! + 5));
 }
 
 // The nearest few hundred stone bricks can all belong to the same wall.
@@ -360,14 +360,35 @@ export async function backToShore(): Promise<boolean> {
         continue;
       }
     }
-    const path = await openPassageToLevel(p, new Vec3(coast.x, p.y, coast.z), stop);
+    // A detour around water can end several steps above the passage.
+    // Aim for the passage height even when standing on a ledge.
+    const path = await openPassageToLevel(p, new Vec3(coast.x, Math.min(p.y, upper), coast.z), stop);
     if (stop()) return false;
-    const next = path[Math.min(path.length, 48) - 1];
-    if (!next) {
-      console.log(`Stronghold: no open passage toward shore from ${p}.`);
-      return false;
+    if (path.length) {
+      const walkOpen = (goal: Vec3) => diggingOnly(() => false, () => placingOnly(() => false, () => walk(goal, true)));
+      let reached = true;
+      for (let i = 0; i < Math.min(48, path.length); i += 8) {
+        if (stop()) return false;
+        if (!(await walkOpen(path[Math.min(i + 7, path.length - 1)]!))) {
+          reached = false;
+          break;
+        }
+      }
+      if (reached) continue;
     }
-    if (!(await diggingOnly(() => false, () => placingOnly(() => false, () => walk(next, true))))) return false;
+    // A broken stair can disconnect the two ends. Rejoin a nearby
+    // open stretch on the shore side before looking for a longer walk.
+    const here = bot.entity.position.floored();
+    const west = Math.sign(coast.x - here.x);
+    let landing: Vec3 | null = null;
+    if (Math.abs(here.y - upper) <= 6 && Math.abs(here.x - coast.x) > 24) {
+      for (let step = 6; step <= 32 && !landing; step++) {
+        const x = here.x + step * west;
+        const at = landingOnLine(x, upper, coast.z);
+        if (at && [1, 2].every((dx) => landingOnLine(x + dx * west, upper, at.z)?.z === at.z)) landing = at;
+      }
+    }
+    if (!landing || !(await walk(landing))) return false;
   }
   return false;
 }
@@ -422,8 +443,12 @@ async function approachRoom(center: Vec3): Promise<ActionResult> {
 
 /** Digs down at the stronghold's spot and follows its stone bricks until the portal frame is in sight. */
 export async function findPortalRoom(): Promise<ActionResult> {
+  if (endgame().endPortal) return ok();
+  return followApproach();
+}
+
+async function followApproach(): Promise<ActionResult> {
   const e = endgame();
-  if (e.endPortal) return ok();
   if (!e.stronghold) return fail("not_found", "I don't know where the stronghold is yet");
   const s = e.stronghold;
   const { tunnelTo } = await import("../../actions/digging");
@@ -433,7 +458,9 @@ export async function findPortalRoom(): Promise<ActionResult> {
   const distance = (p: { x: number; z: number }): number => Math.hypot(p.x - bot.entity.position.x, p.z - bot.entity.position.z);
   // A retry can start at home. Walk back before digging, unless already
   // partway through the tunnel from shore.
-  const below = inStrongholdApproach();
+  const below = inStrongholdApproach(Boolean(e.endPortal));
+  if (e.endPortal && distance(e.endPortal) <= 48 && bot.entity.position.y <= e.endPortal.y + 32)
+    return approachRoom(new Vec3(e.endPortal.x, e.endPortal.y, e.endPortal.z));
   if (!below && (distance(target) > 48 || (shore && bot.entity.position.y >= shore.y - 3))) {
     if (distance(approach) > 16) {
       const { travelToResult } = await import("../../actions/movement");
@@ -455,6 +482,7 @@ export async function findPortalRoom(): Promise<ActionResult> {
   }
   if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
   if (distance(target) > 48 && !framesInSight().length) return fail("unreachable", "my tunnel hasn't reached the stronghold yet");
+  if (e.endPortal) return approachRoom(new Vec3(e.endPortal.x, e.endPortal.y, e.endPortal.z));
   const c = await portalRing(target);
   if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
   if (!c) return fail("not_found", "there is no complete portal frame in the loaded stronghold");
@@ -484,18 +512,16 @@ async function breakSilverfishSpawner(room: Vec3): Promise<void> {
   else console.log(`Stronghold: couldn't break the silverfish spawner at ${spawner} (${broken.detail}).`);
 }
 
-/**
- * To the End portal room from wherever it is (home, the Nether): the long
- * way over the surface first, then the last blocks through the stronghold.
- */
-async function toPortalRoom(): Promise<ActionResult> {
+/** The original descent stays in use until the tunnel has passed its round trip. */
+export async function toPortalRoom(): Promise<ActionResult> {
   const c = endgame().endPortal;
   if (!c) return fail("not_found", "I haven't found the End portal yet");
   const back = await goToDimension("overworld");
   if (!back.ok) return back;
-  if (Math.hypot(bot.entity.position.x - c.x, bot.entity.position.z - c.z) > 48) {
-    const { travelToResult } = await import("../../actions/movement");
-    await travelToResult(() => ({ x: c.x, y: c.y, z: c.z }), { range: 4 });
+  if (!endgame().shortcut?.verified) return followApproach();
+  if (bot.entity.position.distanceTo(new Vec3(c.x, c.y, c.z)) > 48) {
+    const trip = await (await import("./shortcut")).toStrongholdByTunnel();
+    if (!trip.ok) return trip;
   }
   // Close enough when the frame is in sight (the room's lava and stairs can keep it a few blocks off the middle)
   if ((await reach(new Vec3(c.x, c.y, c.z), 4)) || framesInSight(12).length > 0) return ok();

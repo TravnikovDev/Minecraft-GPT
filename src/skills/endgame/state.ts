@@ -10,10 +10,22 @@ import { bot } from "../../core/body";
 import { goTo } from "../../core/primitives";
 import { fail, ok, type ActionResult, type Failed } from "../../core/result";
 import { getMemory, updateMemory } from "../../managers/persistenceManager";
-import type { P3 } from "./geometry";
+import type { Stretch } from "./netherTunnels";
+import type { Axis, P3 } from "./geometry";
 
 export type Dimension = "overworld" | "the_nether" | "the_end";
+export type Gate = { inner: P3; axis: Axis };
+export type Shortcut = {
+  room: Gate;
+  lit?: boolean;
+  tunnel: Stretch[];
+  far: Gate;
+  dug: number;
+  whole?: boolean;
+  verified?: boolean;
+};
 export type Endgame = {
+  shortcut?: Shortcut;
   /** The game day it last found no lava it could get to safely from its mine. */
   noLavaDay?: number;
   /** How it looked then (LAVA_LOOK). */
@@ -97,6 +109,12 @@ export type Endgame = {
 /** What it knows about the late game so far. */
 export function endgame(): Endgame {
   return (getMemory().endgame as Endgame | undefined) ?? {};
+}
+
+/** Once the room is found, all supply runs belong to the link until it works both ways. */
+export function shortcutDue(): boolean {
+  const e = endgame();
+  return Boolean(e.endPortal && e.overworldPortal && e.netherPortal && e.netherAxis && !e.shortcut?.verified && dimensionNow() === "overworld");
 }
 
 /** Remembers more about the late game (merged). */
@@ -188,7 +206,9 @@ export async function throughPortal(cell: P3, to: Dimension): Promise<ActionResu
   if (patrolBy(cell)) return patrol();
   // Up its mine's stairs first, from down there: no walk finds its way from
   // its bottom floors to its portal through the rock
-  if (dimensionNow() === "overworld") await (await import("../mine")).upFromTheMine();
+  const room = endgame().shortcut?.room.inner;
+  const atStronghold = room && room.x === cell.x && room.y === cell.y && room.z === cell.z;
+  if (!atStronghold && dimensionNow() === "overworld") await (await import("../mine")).upFromTheMine();
   await relight(cell);
   const { throughPortals } = await import("../../core/movements");
   const walked = await throughPortals(() => goTo(new pf.goals.GoalBlock(cell.x, cell.y, cell.z)));
@@ -250,7 +270,8 @@ export function registerPortalWatch(): void {
       const spot = { x: p.x, y: p.y, z: p.z };
       const dim = dimensionNow();
       const e = endgame();
-      if (dim === "the_nether") void noteEndgame({ netherPortal: spot, netherVisited: e.netherVisited ?? Date.now() });
+      // The other end of the stronghold tunnel is a separate portal.
+      if (dim === "the_nether" && (!e.netherPortal || !e.netherVisited)) void noteEndgame({ netherPortal: e.netherPortal ?? spot, netherVisited: e.netherVisited ?? Date.now() });
       else if (dim === "overworld" && !e.overworldPortal) void noteEndgame({ overworldPortal: spot });
     }, 1_500);
   });

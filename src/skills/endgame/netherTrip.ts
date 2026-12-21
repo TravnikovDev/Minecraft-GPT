@@ -26,7 +26,7 @@ import { wornArmor } from "../../actions/armor";
 import { CLIMB, filling, fromMyChests, IRON, keepSome, leaveTheRest, myChestsHere, saturation, signWood, takeGearBack, wearIron } from "../tripGear";
 import { count, dimensionNow, endgame, goToDimension, portalHeldBack } from "./state";
 import { carriedHealing, HEAL_FOOD, HEAL_SATURATION, packHealingFood } from "./healing";
-import { BASE_VERSION, netherBase } from "./portalSite";
+import { BASE_VERSION, netherBase, portalAt } from "./portalSite";
 
 /** How far from its portal its walks in the Nether go. */
 export const NETHER_LEASH = 160;
@@ -150,7 +150,7 @@ function passageSet(): Set<string> {
   if (passages && Date.now() - passagesAt < CELLS_MS) return passages.cells;
   passagesAt = Date.now();
   const e = endgame();
-  const of = JSON.stringify([e.netherTunnel?.dug, e.netherSleeve?.dug, e.netherExplore, e.netherWay?.done, e.netherWay?.levels, e.fortress, e.spawnerWay?.path.length, e.spawnerNook]);
+  const of = JSON.stringify([e.shortcut?.lit, e.shortcut?.dug, e.netherTunnel?.dug, e.netherSleeve?.dug, e.netherExplore, e.netherWay?.done, e.netherWay?.levels, e.fortress, e.spawnerWay?.path.length, e.spawnerNook]);
   if (passages?.of !== of) passages = { of, cells: new Set(netherPassageCells().map((p) => `${p.x},${p.y},${p.z}`)) };
   return passages.cells;
 }
@@ -364,7 +364,7 @@ async function leaveReserve(): Promise<void> {
 
 /** True when it should turn back: hurt with nothing to eat, out of food, or out too long. */
 /** What a trip is for, where packing and turning back differ: `blazes`, a fight by their spawner (its diamond sword, golden food to heal). */
-export type TripFor = { blazes?: boolean };
+export type TripFor = { blazes?: boolean; shortcut?: boolean; portalBlocks?: number };
 
 // Fighting blazes, it heals with golden food: it goes home only this hurt
 // with no golden apple left (or hurt as usual with no golden food at all)
@@ -446,7 +446,7 @@ const FENCE_LOGS = 8;
 const WOODS = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry"];
 
 // What a Nether trip packs that no making room while it packs ever puts away
-const TRIP_GEAR = /^(flint_and_steel|shield|bow|arrow|ladder|torch|chest|crafting_table|iron_bars|.*_door|.*_fence|.*_sign|(iron|golden|diamond)_(helmet|chestplate|leggings|boots|sword|pickaxe)|golden_(apple|carrot)|ender_pearl)$/;
+const TRIP_GEAR = /^(obsidian|flint_and_steel|shield|bow|arrow|ladder|torch|chest|crafting_table|iron_bars|.*_door|.*_fence|.*_sign|(iron|golden|diamond)_(helmet|chestplate|leggings|boots|sword|pickaxe)|golden_(apple|carrot)|ender_pearl)$/;
 
 /** Packed at home for the Nether: two pieces of gold armour and iron, its other gear in its chests. */
 async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
@@ -597,6 +597,11 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   if (meals() < FOOD / 2) return fail("missing_items", "I have too little food for the Nether");
   const c = catalog();
   const keep = new Map<string, number>([["flint_and_steel", 1], ["shield", trip.blazes ? SHIELDS : 1], ["bow", 1], ["arrow", ARROWS]]);
+  if (trip.portalBlocks) {
+    await fromMyChests("obsidian", trip.portalBlocks - count("obsidian"));
+    if (count("obsidian") < trip.portalBlocks || !count("flint_and_steel")) return fail("missing_items", "missing portal supplies for the stronghold tunnel");
+    keep.set("obsidian", trip.portalBlocks);
+  }
   for (const pick of bot.inventory.items().filter((i) => c.toolKind(i.name) === "pickaxe" && c.toolTier(i.name) < c.toolTier("diamond_pickaxe")).sort((a, b) => c.toolTier(b.name) - c.toolTier(a.name)).slice(0, MOST_PICKAXES)) keep.set(pick.name, (keep.get(pick.name) ?? 0) + 1);
   keep.set("iron_sword", 1);
   if (withDiamond) keep.set("diamond_pickaxe", 1);
@@ -697,6 +702,11 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
     if (!went.ok) return went;
   }
   if (dimensionNow() !== "the_nether") return fail("refused", "I'm not in the Nether");
+  if (trip.shortcut) {
+    const entry = endgame();
+    const seen = portalAt(bot.entity.position);
+    if (!seen || !entry.netherPortal || seen.axis !== entry.netherAxis || !seen.inner.equals(new Vec3(entry.netherPortal.x, entry.netherPortal.y, entry.netherPortal.z))) return fail("refused", "I didn't arrive at my Nether base");
+  }
   let since = Date.now();
   trail.length = 0;
   witheredOnTrip = false;
@@ -726,8 +736,20 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
   }
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (why) report(`Back from the Nether: ${why}.`);
-  const back = await backThroughThePortal();
+  if (dimensionNow() !== "the_nether") return fail("interrupted", "the trip ended outside the Nether");
+  if (trip.shortcut) keepSafeInTheNether(true);
+  let back: ActionResult;
+  try {
+    back = await backThroughThePortal();
+  } finally {
+    if (trip.shortcut) keepSafeInTheNether(false);
+  }
   if (!back.ok) return back;
+  if (trip.shortcut) {
+    const home = endgame();
+    const seen = portalAt(bot.entity.position);
+    if (!seen || !home.overworldPortal || seen.axis !== home.overworldAxis || !seen.inner.equals(new Vec3(home.overworldPortal.x, home.overworldPortal.y, home.overworldPortal.z))) return fail("refused", "I didn't come out at home");
+  }
   if (await takeGearBack()) await (await import("../../actions/armor")).wearBestArmor();
   return done ? ok() : fail("partial", why ?? "not done on this trip");
 }

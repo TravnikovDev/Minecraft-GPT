@@ -29,7 +29,7 @@ import { bestTools, enoughPickaxe, toolsDueNow } from "./gearUp";
 import { gearIsLeft } from "./tripGear";
 import { keepNear } from "../actions/goToKnown";
 import { foodPoints, shelter } from "./capabilities";
-import { dimensionNow, endgame } from "./endgame/state";
+import { dimensionNow, endgame, shortcutDue } from "./endgame/state";
 import { getMemory } from "../managers/persistenceManager";
 import { diamondPieceDue } from "./milestones";
 import { inOwnPassage, whileGathering } from "../core/movements";
@@ -155,7 +155,7 @@ export async function considerOpportunities(): Promise<void> {
   if (!running || running.bucket > Bucket.Owner) {
     if (await recoveryAgain()) return;
   }
-  if (running?.name.startsWith("milestone: ")) return;
+  if (running?.name.startsWith("milestone: ") || shortcutDue()) return;
   // The expedition continues between searches and while the first task
   // after a reconnect is still being chosen. Its spare tools are far away.
   if (endgame().stronghold && (await import("./endgame/stronghold")).inStrongholdApproach()) return;

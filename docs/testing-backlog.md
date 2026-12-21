@@ -660,3 +660,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Check that a fight on the portal stairs lets the bot resume breaking the spawner and that cleanup leaves scaffolding above lava in place.
 - [ ] Return from a deep offshore portal room with supplies at home. Check that the bot climbs to the tunnel and follows it to shore without starting a tunnel to the home mine.
 - [ ] Break the last pick while climbing out of a stronghold. Check for a stone replacement made on the spot and another walk to the same landing.
+- [ ] Start with the End frame found and too little obsidian. Check the trip out to shore and back, the first portal inside the stronghold, the covered branch from the Nether base and the old ladder. Interrupt each build and check that it resumes. Verify both crossings and the return home before the route is marked ready. Leave the End untouched.

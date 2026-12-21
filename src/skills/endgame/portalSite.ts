@@ -219,6 +219,10 @@ export function protectPortals(): void {
     const base = netherBase(e.netherPortal, e.netherAxis);
     cells.push(...frame, ...inside, ...base.floor, ...base.shell);
   }
+  if (e.shortcut?.lit) for (const gate of e.shortcut.verified ? [e.shortcut.room, e.shortcut.far] : [e.shortcut.room]) {
+    const { frame, inside } = portalFrame(gate.inner, gate.axis);
+    cells.push(...frame, ...inside);
+  }
   if (cells.length > 0) protectCells(cells, "portal");
 }
 
@@ -303,6 +307,8 @@ export async function secureNetherSide(): Promise<ActionResult> {
   if (!found) return fail("not_found", "I can't see my portal from here");
   const { inner, axis } = found;
   const at = { x: inner.x, y: inner.y, z: inner.z };
+  const home = endgame().netherPortal;
+  if (home && endgame().shortcut && inner.distanceTo(v(home)) > 3) return fail("refused", "this isn't my home portal");
   if (!endgame().netherAxis || endgame().netherPortal?.x !== at.x || endgame().netherPortal?.y !== at.y || endgame().netherPortal?.z !== at.z) await noteEndgame({ netherPortal: at, netherAxis: axis });
   // (by its number: the name a block gives its biome can be empty)
   const here = (bot.blockAt(bot.entity.position.floored()) as unknown as { biome?: { id?: number; name?: string } } | null)?.biome;

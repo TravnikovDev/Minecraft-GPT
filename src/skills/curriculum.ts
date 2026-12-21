@@ -15,6 +15,7 @@ import { huntDue as huntDueNow, huntingForPearls, readyToPatrol } from "./nightH
 import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planner/diaryHooks";
 import { failureKey, goesOn, heldForFurnace, heldForMine, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
+import { shortcutDue } from "./endgame/state";
 import { ENDGAME_NIGHT_OK, NETHER_TRIPS, NETHER_TRIP_MAX_MS } from "./endgame/milestones";
 import { isTripTask, obsidianTripTask, portalTripFirst } from "./endgame/obsidianTrip";
 import { isOreTrip, newOreTrip, oreTripOn } from "./oreTrip";
@@ -208,6 +209,7 @@ async function pearlNightDue(): Promise<boolean> {
 
 // A top-up can wait after the first supply. Hunger still needs attention.
 function mainQuest(): Milestone | null {
+  if (shortcutDue()) return MILESTONES.find((m) => m.id === "stronghold_shortcut") ?? null;
   const reached = reachedAt();
   return nextMilestone(MILESTONES, (id) => {
     if (isBlocked(id)) return true;
@@ -341,6 +343,7 @@ function milestoneTask(m: Milestone): TaskSpec {
         (await import("./endgame/stronghold")).inStrongholdApproach();
       if (!UNDERGROUND.has(m.id) && !resuming) await (await import("./mine")).upFromTheMine();
       if (m.id === "stronghold") await prepareTrip(resuming);
+      else if (m.id === "stronghold_shortcut") await (await import("../actions/tripInventory")).trimBag(undefined, true, true);
       else await (await import("../actions/tripInventory")).trimBag();
       if (isCommandCancelled()) return;
       const pick = resuming && toolTier("pickaxe") < TIER.stone ? await tunnelPick() : null;
@@ -759,6 +762,14 @@ export async function considerNextStep(): Promise<void> {
       const { leavePearlPost } = await import("./pearlHunt");
       if (propose({ name: "down the pearl post ladder", bucket: Bucket.Upkeep, run: leavePearlPost }))
         ladderRetryAt = Date.now() + NIGHT_RETRY_MS;
+    }
+    return;
+  }
+  // A retry wait on the link is too short to start a different expedition.
+  if (shortcutDue()) {
+    if (!busyWith(Bucket.Self) && !isBlocked("stronghold_shortcut")) {
+      const link = mainQuest();
+      if (link) propose(milestoneTask(link));
     }
     return;
   }

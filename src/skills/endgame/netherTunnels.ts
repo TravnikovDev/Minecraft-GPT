@@ -25,7 +25,7 @@ import { count, dimensionNow, endgame, noteEndgame } from "./state";
 import { signWood } from "../tripGear";
 
 /** One straight stretch: its first column's left cell (at its feet), the way it goes, its side (where the second cell is), how many columns, and how much lower each next column is (0, or 1 for stairs down). */
-export type Stretch = { from: P3; dir: P3; side: P3; length: number; down?: number };
+export type Stretch = { from: P3; dir: P3; side: P3; length: number; down?: number; chamber?: boolean };
 
 // It stops this far short of the fortress (its bricks are in reach from there)
 const SHORT_OF = 6;
@@ -95,19 +95,20 @@ export function waysOut(inner: P3, axis: Axis): [Way, Way, Way, Way] {
  * the door on the target's side straight on to the target's line, then
  * along to it, stopping SHORT_OF it. Never back through the base. Pure.
  */
-export function tunnelTo(inner: P3, axis: Axis, target: P3): Stretch[] {
+export function tunnelTo(inner: P3, axis: Axis, target: P3, shortOf = SHORT_OF, preferred?: P3): Stretch[] {
   const ways = waysOut(inner, axis);
   const [front, rear, end, otherEnd] = ways;
   const far = (w: Way): number => (target.x - w.from.x) * w.out.x + (target.z - w.from.z) * w.out.z;
   // Front or back where it lies beyond that wall, else out of the end nearer it
-  const way = far(front) >= 0 ? front : far(rear) >= 0 ? rear : far(end) >= far(otherEnd) ? end : otherEnd;
+  const shared = preferred && ways.find((w) => far(w) >= 6 && w.out.x === preferred.x && w.out.z === preferred.z);
+  const way = shared ?? (far(front) >= 0 ? front : far(rear) >= 0 ? rear : far(end) >= far(otherEnd) ? end : otherEnd);
   const sideFar = (target.x - way.from.x) * way.side.x + (target.z - way.from.z) * way.side.z;
   // (2 at least: the turn is 2 wide, and shorter it ran into the base's wall)
   const len1 = Math.max(2, far(way));
   const stretches: Stretch[] = [{ from: way.from, dir: way.out, side: way.side, length: len1 }];
   const turn = add(way.from, way.out, len1 - 1);
   const dir2 = sideFar >= 0 ? way.side : back(way.side);
-  const len2 = Math.abs(sideFar) - SHORT_OF;
+  const len2 = Math.abs(sideFar) - shortOf;
   // (the turn is 2 wide: on the second cell's side it goes on from past that)
   if (len2 > 0) stretches.push({ from: add(turn, dir2, sideFar >= 0 ? 2 : 1), dir: dir2, side: back(way.out), length: len2 });
   return stretches;
@@ -126,9 +127,9 @@ export function lookedEveryWay(): boolean {
 }
 
 /** Column `k` of the whole tunnel: where it is, which way it goes, its side, and whether it's a stair. */
-function columnAt(stretches: Stretch[], k: number): { at: P3; dir: P3; side: P3; stair: boolean } | null {
+function columnAt(stretches: Stretch[], k: number): { at: P3; dir: P3; side: P3; stair: boolean; chamber?: boolean; first?: boolean; last?: boolean } | null {
   for (const s of stretches) {
-    if (k < s.length) return { at: { ...add(s.from, s.dir, k), y: s.from.y - (s.down ?? 0) * k }, dir: s.dir, side: s.side, stair: (s.down ?? 0) > 0 };
+    if (k < s.length) return { at: { ...add(s.from, s.dir, k), y: s.from.y - (s.down ?? 0) * k }, dir: s.dir, side: s.side, stair: (s.down ?? 0) > 0, chamber: s.chamber, first: k === 0, last: k === s.length - 1 };
     k -= s.length;
   }
   return null;
@@ -146,21 +147,28 @@ const blocksLeft = (): number => STRONG.reduce((n, b) => n + count(b), 0);
 const FILL_BACK = 12;
 
 /** What a column is: the cells dug (2 wide, 3 high; a stair 4, to step down into the next), and its floor, walls and roof. */
-function cellsOf(c: { at: P3; side: P3; dir?: P3; stair?: boolean }): { dig: P3[]; shell: P3[] } {
+function cellsOf(c: { at: P3; side: P3; dir?: P3; stair?: boolean; chamber?: boolean; first?: boolean; last?: boolean }): { dig: P3[]; shell: P3[] } {
   const dig: P3[] = [];
   const shell: P3[] = [];
-  const high = c.stair ? 3 : 2;
+  const high = c.chamber ? 4 : c.stair ? 3 : 2;
+  const widths = c.chamber ? [-1, 0, 1, 2] : [0, 1];
   // A step down over open air: its floor and walls are a block lower than
   // the step behind's and diagonal to them, with nothing to put them
   // against; a block under the step behind's comes first, for each
   if (c.stair && c.dir) for (const w of [-1, 0, 1, 2]) shell.push(add(add(add(c.at, c.dir, -1), c.side, w), { x: 0, y: -1, z: 0 }));
-  for (const w of [0, 1]) {
+  for (const w of widths) {
     const cell = add(c.at, c.side, w);
     for (let dy = 0; dy <= high; dy++) dig.push(add(cell, { x: 0, y: dy, z: 0 }));
     shell.push(add(cell, { x: 0, y: -1, z: 0 }), add(cell, { x: 0, y: high + 1, z: 0 }));
   }
   // Its walls, on a block of their own (over open air one needs something under it)
-  for (let dy = -1; dy <= high; dy++) shell.push(add(add(c.at, c.side, -1), { x: 0, y: dy, z: 0 }), add(add(c.at, c.side, 2), { x: 0, y: dy, z: 0 }));
+  for (let dy = -1; dy <= high; dy++) {
+    for (const w of c.chamber ? [-2, 3] : [-1, 2]) shell.push(add(add(c.at, c.side, w), { x: 0, y: dy, z: 0 }));
+    if (c.chamber && c.first && c.dir) for (const w of widths) {
+      if (dy > 2 || w < 0 || w > 1) shell.push(add(add(add(c.at, c.side, w), c.dir, -1), { x: 0, y: dy, z: 0 }));
+    }
+    if (c.chamber && c.last && c.dir) for (const w of widths) shell.push(add(add(add(c.at, c.side, w), c.dir), { x: 0, y: dy, z: 0 }));
+  }
   // (from the bottom up: each block on the one under it)
   return { dig, shell: shell.sort((a, b) => a.y - b.y) };
 }
@@ -178,7 +186,7 @@ export function windowCells(
 ): P3[] {
   let i = k;
   const s = stretches.find((st) => i < st.length || ((i -= st.length), false));
-  if (!s || (s.down ?? 0) > 0 || i < 2 || i > s.length - 3) return [];
+  if (!s || s.chamber || (s.down ?? 0) > 0 || i < 2 || i > s.length - 3) return [];
   // (a column's two walls: the cell each is in, and the one beyond it)
   const walls = (at: P3, side: P3) => ([[-1, -2], [2, 3]] as const).map(([wall, beyond]) => WINDOW_LEVELS.map((dy) => ({ in: { ...add(at, side, wall), y: at.y + dy }, past: { ...add(at, side, beyond), y: at.y + dy } })));
   for (let j = Math.max(0, k - WINDOW_APART + 1); j < k + WINDOW_APART; j++) {
@@ -211,15 +219,17 @@ async function wallUp(stretches: Stretch[], k: number, cells: P3[]): Promise<num
 }
 
 /** Which of its tunnels: to the fortress, the sleeve into it, or out looking for one. */
-type Which = "fortress" | "sleeve" | "explore";
+type Which = "shortcut" | "fortress" | "sleeve" | "explore";
 type Progress = { dug: number; whole?: boolean };
 const progressOf = (which: Which): Progress | undefined => {
   const e = endgame();
+  if (which === "shortcut") return e.shortcut;
   return which === "fortress" ? e.netherTunnel : which === "sleeve" ? e.netherSleeve : e.netherExplore;
 };
 const keep = (which: Which, p: Progress): Promise<void> =>
+  which === "shortcut" ? noteEndgame({ shortcut: { ...endgame().shortcut!, ...p } }) :
   noteEndgame(which === "fortress" ? { netherTunnel: p } : which === "sleeve" ? { netherSleeve: { ...endgame().netherSleeve!, ...p } } : { netherExplore: { ...endgame().netherExplore, ...p } });
-const TITLE: Record<Which, string> = { fortress: "tunnel to the fortress", sleeve: "way into the fortress", explore: "tunnel out looking for a fortress" };
+const TITLE: Record<Which, string> = { shortcut: "tunnel to the stronghold", fortress: "tunnel to the fortress", sleeve: "way into the fortress", explore: "tunnel out looking for a fortress" };
 
 /**
  * Digs on along one of its tunnels till it's done, it comes to a
@@ -257,7 +267,7 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     const gaps = await fillShells(stretches, Math.min(Math.max(0, k - FILL_BACK), firstGap(stretches, k)), k);
     if (gaps === null) return null;
     if (gaps > 0) console.log(`Nether tunnel: ${gaps} gaps behind where I got to; going on.`);
-    await alongTunnel(stretches, Math.max(0, k - 1));
+    if (!(await alongTunnel(stretches, Math.max(0, k - 1), which === "shortcut"))) return null;
   }
   report(k === 0 ? `I'm starting my ${TITLE[which]}.` : `On with my ${TITLE[which]} (${k} of ${length} blocks dug).`);
   let torchDue = false;
@@ -272,12 +282,16 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     const cells = cellsOf(col);
     // (its way out at the end, into the fortress: dug, never walled)
     const dig = [...cells.dig, ...(k === length - 1 ? opening : [])];
-    const shell = cells.shell.filter((p) => !isOpening(p));
+    const shell = (which === "shortcut" ? shellOf(stretches, col) : cells.shell).filter((p) => !isOpening(p));
     // Lava (or water) in or round it sealed first: nothing next to it is dug
     for (const p of [...dig, ...shell]) if (isLiquid(p)) await place(p);
     for (const p of dig) {
       if (isOpenCell(p)) continue;
       // A fortress's bricks: it's there (they're the fortress's, never dug)
+      if (which === "shortcut" && /nether_brick|obsidian|ancient_debris|chest|barrel|ladder|_door|portal/.test(nameAt(p))) {
+        console.log(`Stronghold tunnel: leaving ${nameAt(p)} in column ${k} intact.`);
+        return null;
+      }
       if (/nether_brick/.test(nameAt(p))) {
         await keep(which, { dug: length, whole: false });
         return p;
@@ -343,12 +357,12 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     if (noFloor.length > 0) {
       console.log(`Nether tunnel: column ${k}'s floor couldn't be put in (${noFloor.length} block${noFloor.length === 1 ? "" : "s"}); it ends here for now.`);
       // (never across a tunnel it already has: that only shut its own way)
-      if (!dugBefore(col.at)) await closeFront(dig, place);
+      if (!dugBefore(col.at) && !sharedPassages.get(stretches)?.has(keyOf(col.at))) await closeFront(dig, place);
       return null;
     }
     // (a column with windows takes none: the next one then)
     torchDue ||= k % TORCH_EVERY === 0;
-    if (torchDue && count("torch") > 0 && (await hangTorch(col))) torchDue = false;
+    if (!col.chamber && torchDue && count("torch") > 0 && (await hangTorch(col))) torchDue = false;
     // On into it (never counted as dug till it stands in it: with that
     // walk failing, its record ran on past where it could go)
     // (what it knew of lava there is out of date now it's sealed)
@@ -358,11 +372,11 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
       const me = bot.entity.position;
       console.log(`Nether tunnel: no way into column ${k} at ${col.at.x}, ${col.at.y}, ${col.at.z} (${describeFailure(into)}), from ${me.x.toFixed(2)}, ${me.y.toFixed(3)}, ${me.z.toFixed(2)}, ${bot.entity.onGround ? "on the ground" : "in the air"}; it ends here for now.`);
       // (never across a tunnel it already has: that only shut its own way)
-      if (!dugBefore(col.at)) await closeFront(dig, place);
+      if (!dugBefore(col.at) && !sharedPassages.get(stretches)?.has(keyOf(col.at))) await closeFront(dig, place);
       return null;
     }
     await keep(which, { dug: k + 1, whole: false });
-    if (k % LOOK_EVERY === 0) {
+    if (which !== "shortcut" && k % LOOK_EVERY === 0) {
       await lookRound();
       if (await looking(k)) return null;
     }
@@ -407,6 +421,7 @@ async function closeFront(dig: P3[], place: (p: P3) => Promise<boolean>): Promis
   if (closed > 0) console.log(`Nether tunnel: closed off its open end (${closed} block${closed === 1 ? "" : "s"}).`);
 }
 
+const sharedPassages = new WeakMap<Stretch[], Set<string>>();
 const walkways = new WeakMap<Stretch[], Set<string>>();
 
 /**
@@ -425,9 +440,10 @@ function waysOf(stretches: Stretch[]): Set<string> {
 }
 
 /** The floor, walls and roof of column `k` that are its own, never a cell another column digs. */
-function shellOf(stretches: Stretch[], col: { at: P3; side: P3; dir?: P3; stair?: boolean }): P3[] {
+function shellOf(stretches: Stretch[], col: { at: P3; side: P3; dir?: P3; stair?: boolean; chamber?: boolean; first?: boolean; last?: boolean }): P3[] {
   const ways = waysOf(stretches);
-  return cellsOf(col).shell.filter((p) => !ways.has(keyOf(p)));
+  const shared = sharedPassages.get(stretches);
+  return cellsOf(col).shell.filter((p) => !ways.has(keyOf(p)) && !shared?.has(keyOf(p)));
 }
 
 // Along its tunnel in legs this long: what lies further off is not loaded, and a walk that far finds no way
@@ -439,7 +455,7 @@ const LEG = 30;
  * gap fill, or by someone) is broken again from the column before it. True
  * once it's there.
  */
-async function alongTunnel(stretches: Stretch[], to: number): Promise<boolean> {
+async function alongTunnel(stretches: Stretch[], to: number, walkOnly = false): Promise<boolean> {
   const { breakBlockAtResult } = await import("../../actions/blockBreaking");
   const me = bot.entity.position;
   let at = 0;
@@ -459,7 +475,7 @@ async function alongTunnel(stretches: Stretch[], to: number): Promise<boolean> {
   let opened = 0;
   while (at < to && !isCommandCancelled()) {
     const next = Math.min(to, at + LEG);
-    for (let c = at + 1; c <= next; c++) {
+    for (let c = at + 1; !walkOnly && c <= next; c++) {
       const blocked = cellsOf(columnAt(stretches, c)!).dig.filter((p) => solid(p));
       if (blocked.length === 0) continue;
       const before = columnAt(stretches, c - 1)!.at;
@@ -507,7 +523,7 @@ async function fillShells(stretches: Stretch[], from: number, to: number): Promi
     if (k < 3) console.log(`Nether tunnel: column ${k} has open cells: ${open.map((p) => `${p.x},${p.y},${p.z} ${nameAt(p) || "?"}`).join("; ")}.`);
     const stand = columnAt(stretches, Math.max(0, k - 1))!.at;
     // (with no way to the column before it, nothing further on is reached either)
-    if (!(await alongTunnel(stretches, Math.max(0, k - 1)))) {
+    if (!(await alongTunnel(stretches, Math.max(0, k - 1), sharedPassages.has(stretches)))) {
       const me = bot.entity.position;
       console.log(`Nether tunnel: no way to column ${Math.max(0, k - 1)} at ${stand.x}, ${stand.y}, ${stand.z} to fill its gaps, from ${me.x.toFixed(1)}, ${me.y.toFixed(1)}, ${me.z.toFixed(1)}.`);
       return null;
@@ -543,17 +559,18 @@ const DIG_AHEAD = 3;
  * each is dug, its walkway, its shaft and the way out at its foot. Its walks
  * there keep to them (netherTrip's keepSafeInTheNether). Pure but for its memory.
  */
-export function netherPassageCells(): P3[] {
+export function netherPassageCells(includeShortcut = true): P3[] {
   const e = endgame();
   if (!e.netherPortal || !e.netherAxis) return [];
   const cells: P3[] = [];
   const along = (stretches: Stretch[], dug: number): void => {
-    for (let k = 0; k < Math.min(dug + DIG_AHEAD, total(stretches)); k++) {
+    for (let k = 0; k < Math.min(dug + (includeShortcut ? DIG_AHEAD : 0), total(stretches)); k++) {
       const c = columnAt(stretches, k);
       if (!c) break;
       cells.push(...cellsOf(c).dig);
     }
   };
+  if (includeShortcut && e.shortcut?.lit) along(e.shortcut.tunnel, e.shortcut.dug);
   if (e.fortress && (e.netherTunnel?.dug ?? 0) > 0) along(tunnelTo(e.netherPortal, e.netherAxis, e.fortress), e.netherTunnel!.dug);
   if (e.netherSleeve && e.netherSleeve.dug > 0) along(e.netherSleeve.stretches as Stretch[], e.netherSleeve.dug);
   // (every door's tunnel as far as it's dug; the one it digs now a little
@@ -1626,4 +1643,38 @@ export async function tunnelTrip(): Promise<ActionResult> {
   const { netherTrip } = await import("./netherTrip");
   const went = await netherTrip((turnBack) => digTunnel(turnBack));
   return went.ok ? ok() : went.reason === "partial" ? fail("partial", "my tunnel isn't finished yet") : went;
+}
+
+/** The last five columns give the second portal room for its frame and a landing on either side. */
+export function shortcutPlan(home: P3, axis: Axis, room: P3): { tunnel: Stretch[]; far: { inner: P3; axis: Axis } } | null {
+  const target = { x: Math.floor(room.x / 8), y: home.y, z: Math.floor(room.z / 8) };
+  if (Math.max(Math.abs(target.x - home.x), Math.abs(target.z - home.z)) <= 20) return null;
+  // Keep the existing exit when the fortress passage heads toward the room.
+  const e = endgame();
+  const first = e.fortress && e.netherTunnel?.dug ? tunnelTo(home, axis, e.fortress)[0] : undefined;
+  const tunnel = tunnelTo(home, axis, target, 0, first?.dir);
+  const last = tunnel[tunnel.length - 1]!;
+  // Keep the room clear of the bend even when the second leg is short.
+  last.length = Math.max(3, last.length - 2);
+  const from = add(last.from, last.dir, last.length);
+  tunnel.push({ ...last, from, length: 5, chamber: true });
+  const middle = add(from, last.dir, 2);
+  const lower = last.side.x < 0 || last.side.z < 0 ? add(middle, last.side) : middle;
+  return { tunnel, far: { inner: up(lower), axis: last.side.x ? "x" : "z" } };
+}
+
+/** A trip starts again at the last column it walked into. */
+export async function digShortcut(turnBack: () => string | null): Promise<boolean> {
+  const link = endgame().shortcut;
+  if (!link) return false;
+  // A new wall at an intersection must leave the old route open.
+  sharedPassages.set(link.tunnel, new Set(netherPassageCells(false).map(keyOf)));
+  return (await digAlong("shortcut", link.tunnel, turnBack)) === "done";
+}
+
+/** Once the frame stands, a walk must never dig through it. */
+export async function walkShortcut(out: boolean): Promise<boolean> {
+  const link = endgame().shortcut;
+  if (!link?.whole || dimensionNow() !== "the_nether") return false;
+  return alongTunnel(link.tunnel, out ? total(link.tunnel) - 5 : 0, true);
 }

@@ -109,6 +109,8 @@ export const STOP_COLLECTING = {
   reserves: { iron_ingot: 128, diamond: 64 },
   /** Obsidian it makes from lava (skills/endgame/lavaObsidian), on it and in its chests. */
   obsidian: 10,
+  // Four frame corners and spare stone to mend the landings.
+  shortcutStone: 12,
   /** Night hunts (skills/nightHunt) go on till it has this many arrows, and with diamond gear this many ender pearls, on it and in its chests; spiders while it has under this much string (a fishing rod takes 2, a bow 3). */
   nightHunt: { arrows: 256, enderPearls: 16, string: 3 },
   /** Blaze rods from the fortress's spawner (skills/endgame/blazes), on it and in its chests: 6 for 12 eyes of ender, 1 for a brewing stand, 1 spare. */
