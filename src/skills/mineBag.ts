@@ -77,12 +77,14 @@ const FURNACE_HOLDS = 64;
 const FLOOR_CHESTS_NEAR = 8;
 
 /** The raw ore it carries into the furnace on this floor (with fuel), and more from the floor's chests while it has room. */
-async function smeltOnFloor(): Promise<void> {
+async function smeltOnFloor(keep: string[]): Promise<void> {
   const { ovensNear, smeltHere } = await import("../actions/furnaces");
   if (ovensNear(["furnace"]).length === 0) return;
-  let put = await smeltHere(RAW_ORE);
+  // The job that sent it for ore counts what is still in the bag on return.
+  const spare = RAW_ORE.filter((raw) => !keep.includes(raw));
+  let put = await smeltHere(spare);
   const { storedNear, takeItems } = await import("../actions/storage");
-  for (const raw of RAW_ORE) {
+  for (const raw of spare) {
     if (put >= FURNACE_HOLDS || isCommandCancelled()) break;
     if (storedNear(raw, FLOOR_CHESTS_NEAR) <= 0) continue;
     await takeItems([{ name: raw, count: FURNACE_HOLDS - put }], true, undefined, FLOOR_CHESTS_NEAR);
@@ -96,7 +98,7 @@ async function emptyAt(floor: MineFloor, keep: string[], enough: number): Promis
   const { path, level, hub } = floor;
   if (!(await goToRoom(level, undefined, path)).ok || isCommandCancelled()) return 0;
   await mendFloor(hub);
-  await smeltOnFloor();
+  await smeltOnFloor(keep);
   const thrown = await throwFrom(floor, toThrow(keep));
   if (thrown.length > 0) console.log(`Mine: threw away ${thrown.map((t) => `${t.count} ${t.name.replace(/_/g, " ")}`).join(", ")}.`);
   const chests = (): KnownChest[] => {

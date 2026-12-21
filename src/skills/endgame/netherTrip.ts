@@ -528,7 +528,7 @@ const WOODS = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangro
 const TRIP_GEAR = /^(obsidian|flint_and_steel|shield|bow|arrow|ladder|torch|chest|crafting_table|iron_bars|.*_door|.*_fence|.*_sign|(iron|golden|diamond)_(helmet|chestplate|leggings|boots|sword|pickaxe)|golden_(apple|carrot)|ender_pearl)$/;
 
 /** Packed at home for the Nether: two pieces of gold armour and iron, its other gear in its chests. */
-async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
+async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise<ActionResult> {
   const { comeHome } = await import("../choreTurns");
   const home = await comeHome();
   if (!home.ok) return home;
@@ -736,6 +736,8 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   // ... and then what it took off
   const left = await leaveTheRest(keep);
   if (!left.ok) return left;
+  // Until the gear is ready, ore runs must still be able to unload their rubble.
+  protectLoad();
   // Its blocks once more: taken out with a full bag, they may be short
   if (trip.building && count(...CLIMB) < blocks) {
     // A disconnect can leave the previous load on the floor by the chests.
@@ -791,17 +793,30 @@ export const onANetherTrip = (): boolean => atIt > 0;
  * there, then `job` on safe walks, and home again with its gear back.
  */
 export async function netherTrip(job: (turnBack: () => string | null) => Promise<boolean>, trip: TripFor = {}): Promise<ActionResult> {
-  return keepingStone(trip.building === true, () => asNetherTrip(() => tripThere(job, trip)));
+  return asNetherTrip(() => withStoneLoad(trip.building === true, (protect) => tripThere(job, trip, protect)));
 }
 
 export async function keepingStone<T>(building: boolean, job: () => Promise<T>): Promise<T> {
-  // The usual rubble cleanup must leave the load alone, even on the mine stairs.
-  const protect = building ? CLIMB.filter((name) => !gathering.has(name)) : [];
-  for (const name of protect) gathering.add(name);
+  return withStoneLoad(building, (protect) => {
+    protect();
+    return job();
+  });
+}
+
+async function withStoneLoad<T>(building: boolean, job: (protect: () => void) => Promise<T>): Promise<T> {
+  const added: string[] = [];
+  const protect = () => {
+    if (!building) return;
+    for (const name of CLIMB) {
+      if (gathering.has(name)) continue;
+      gathering.add(name);
+      added.push(name);
+    }
+  };
   try {
-    return await job();
+    return await job(protect);
   } finally {
-    for (const name of protect) gathering.delete(name);
+    for (const name of added) gathering.delete(name);
   }
 }
 
@@ -815,7 +830,7 @@ export async function asNetherTrip<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-async function tripThere(job: (turnBack: () => string | null) => Promise<boolean>, trip: TripFor): Promise<ActionResult> {
+async function tripThere(job: (turnBack: () => string | null) => Promise<boolean>, trip: TripFor, protectLoad: () => void): Promise<ActionResult> {
   const building = Boolean(trip.building);
   if (dimensionNow() === "overworld") {
     // (a pillager patrol by its portal: later, with nothing packed for it now)
@@ -826,11 +841,11 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
       return fail("held_back", `a pillager patrol is by my portal at ${portal.x}, ${portal.y}, ${portal.z}`);
     }
     const { whilePacking } = await import("../../actions/overflow");
-    const packed = await whilePacking(TRIP_GEAR, () => packForTheNether(trip));
+    const packed = await whilePacking(TRIP_GEAR, () => packForTheNether(trip, protectLoad));
     if (!packed.ok) return packed;
     const went = await goToDimension("the_nether", building ? baseStone() : 0);
     if (!went.ok) return went;
-  }
+  } else protectLoad();
   if (dimensionNow() !== "the_nether") return fail("refused", "I'm not in the Nether");
   if (trip.shortcut) {
     const entry = endgame();

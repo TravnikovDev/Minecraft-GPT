@@ -95,6 +95,8 @@ Everything the bot says goes through the Narrator (`src/core/narrator.ts`): `rep
 
 When it checks the furniture on the way down, `seeToFloorChests` in `skills/mineBag.ts` works out the stairs once for all the rooms. It looks again if the mine changes. `stairWalk` in `skills/mine.ts` only works out where it walks, so checking each room no longer holds up its other work.
 
+While making gear for a Nether build, the bot can unload the stone it digs up looking for iron. `smeltOnFloor` in `skills/mineBag.ts` leaves the ore the job needs in the bag. `packForTheNether` in `skills/endgame/netherTrip.ts` asks `withStoneLoad` to protect stone only when it starts loading the building blocks after the gear is ready.
+
 When it joins a world, `stairCellsOf` in `skills/mine.ts` checks the walls of each stairway against the floor layout for each direction. It works out each layout once. The blocks under the steps stay protected even where a tunnel crosses them.
 
 If a tunnel crosses a chest's place, `chestsToPut` in `skills/mine.ts` leaves that place open. The bot checks before it walks to the room and again before it makes a chest.
