@@ -500,8 +500,6 @@ function nextStop(home: Vec3, bearing: number, patrol?: Patrol): { at: Vec3; bea
   return null;
 }
 
-// Shields it sets out with: the one in its off hand and one in its bag
-const SHIELDS = 2;
 // Use the shelter's nearby supplies without starting another trip for a spare.
 const SHELTER_REACH = 16;
 
@@ -539,22 +537,27 @@ async function armForPatrol(): Promise<boolean> {
 
 /** Takes or makes the shields it's short of for a hunt, from its chests only (never a trip for iron at dusk). */
 async function spareShield(): Promise<void> {
-  const held = bot.inventory.slots[45]?.name === "shield" ? 1 : 0;
-  // (`carried` counts its bag, not its off hand)
-  const want = SHIELDS - held;
-  if (count("shield") >= want) return;
+  await packShields("Night hunt");
+}
+
+/** At home take a spare too. Out on the road only replace a missing shield from the bag. */
+export async function packShields(job: string, onRoad = false): Promise<void> {
+  const offhand = () => bot.inventory.slots[45]?.name;
+  if (offhand() === "totem_of_undying" || isCommandCancelled()) return;
+  const held = offhand() === "shield" ? 1 : 0;
+  const want = (onRoad ? 1 : KEEP.trip.shields) - held;
+  if (held && count("shield") >= want) return;
   const { acquire } = await import("./acquire");
   const { liveWorld, SOURCES } = await import("./world");
-  const world = { ...liveWorld, sources: SOURCES.filter((s) => s.name === "taking from my chests") };
+  const world = { ...liveWorld, sources: onRoad ? [] : SOURCES.filter((s) => s.name === "taking from my chests") };
+  if (onRoad && !count("shield") && liveWorld.plan("shield", 1).missing.length) return;
   // One at a time: with the iron for only one, asked for both it made none
   let got = await acquire("shield", Math.min(want, count("shield") + 1), world);
-  if (got.ok && count("shield") < want) got = await acquire("shield", want, world);
-  // (none held before: one goes up in its off hand now, the other stays in its bag)
-  if (!held && count("shield") > 0) {
-    await equipItem("shield", "off-hand");
-  }
-  if (got.ok) console.log(`Night hunt: a spare shield in my bag (${count("shield") + (bot.inventory.slots[45]?.name === "shield" ? 1 : 0)} in all).`);
-  else console.log(`Night hunt: no spare shield tonight (${describeFailure(got)}).`);
+  if (got.ok && count("shield") < want && !isCommandCancelled()) got = await acquire("shield", want, world);
+  if (isCommandCancelled() || offhand() === "totem_of_undying") return;
+  if (offhand() !== "shield" && count("shield") > 0) await equipItem("shield", "off-hand");
+  if (!got.ok) console.log(`${job}: couldn't finish packing shields (${describeFailure(got)}).`);
+  console.log(`${job}: shield in hand ${offhand() === "shield"}, ${count("shield")} in my bag.`);
 }
 
 /** Returns a diary line if it went out hunting. */

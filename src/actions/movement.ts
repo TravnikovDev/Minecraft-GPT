@@ -180,6 +180,13 @@ export async function travelToResult(
   // must stay under the 8 s a walk may stand still (core/primitives)
   pathing.thinkTimeout = 6000;
   let failures = 0;
+  // The supply leg can continue under healing after a fight. Between
+  // legs try once per lost shield, without a separate trip for materials.
+  const { currentTask, Bucket } = await import("../core/arbiter");
+  const task = currentTask();
+  const replaceShield = total >= LONG_TRIP_BLOCKS && (task?.bucket === Bucket.Self || task?.name === "healing") &&
+    (await import("../skills/endgame/state")).shortcutDue();
+  let triedShield = false;
   let crossings = 0;
   let triedBoat = false;
   // Legs round water since it was this close
@@ -251,6 +258,16 @@ export async function travelToResult(
     while (failures < tries) {
       if (isCommandCancelled()) return fail("aborted", "stopped");
       await waitForReflexes(isCommandCancelled); // creepers, mobs and running out of air come first
+      if (replaceShield && bot.entity && !isCommandCancelled()) {
+        if (bot.inventory.slots[45]?.name === "shield") triedShield = false;
+        else if (!triedShield && bot.entity.onGround && !bot.vehicle && !bot.currentWindow && !isAnyReflexActive()) {
+          triedShield = true;
+          const { packShields } = await import("../skills/nightHunt");
+          await packShields("Stronghold", true);
+          if (isCommandCancelled()) return fail("aborted", "stopped");
+          await waitForReflexes(isCommandCancelled);
+        }
+      }
       const target = getTarget();
       if (!target) return fail("not_found", "lost the target");
       if (nearMonument(target)) return fail("refused", NEAR_MONUMENT);

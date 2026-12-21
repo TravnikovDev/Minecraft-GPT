@@ -151,12 +151,17 @@ async function buildRoomGate(): Promise<ActionResult> {
     const home = await homeForSupplies();
     if (!home.ok) return home;
     await packMeals();
+    const { packShields } = await import("../nightHunt");
+    await packShields("Stronghold");
     for (const [item, n] of [["obsidian", STOP_COLLECTING.obsidian - placed], ["flint_and_steel", 1], ["cobblestone", STOP_COLLECTING.shortcutStone]] as const) {
       if (isCommandCancelled()) return fail("aborted", "stopped");
       const got = await supplies(item, n);
       if (!got.ok) return got;
     }
-    // A lava trip can change both the food and the tools in the bag.
+    // The lava trip puts spare gear away. Check again before the long walk.
+    await packShields("Stronghold");
+    if (!["shield", "totem_of_undying"].includes(bot.inventory.slots[45]?.name ?? ""))
+      return fail("missing_items", "I need protection for the walk to the stronghold");
     await packMeals();
     if (count("bread") < KEEP.carried.food) {
       const food = await supplies("bread", KEEP.carried.food);
