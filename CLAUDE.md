@@ -81,6 +81,8 @@ When a chase takes building or digging, `tick` in `actions/combatReflex.ts` take
 
 In `actions/combatReflex.ts`, `isArcher` and `isShooter` check whether a drowned holds a trident. The bot raises its shield and closes to sword range on land. If it cannot reach the thrower, it backs away when hit.
 
+When a drowned without a trident slips out of reach below the bank, `tick` remembers it. In `actions/combatReflex.ts`, `pickTarget` lets that drowned come within melee range before fighting it again unless it hits the bot or takes out a trident.
+
 When a fast mob catches up and the bot turns to fight it, `tick` gives it the same six seconds to stand its ground as when cornered. Another mob closing in during those seconds no longer makes it turn its back straight away.
 
 When an archer shoots from a place the bot cannot reach, `tick` in `actions/combatReflex.ts` checks `unreachableArcher` before it ends the retreat on health alone. `retreat` reports a serious injury only at half health or less. When a boat is unavailable, `travelToResult` in `actions/movement.ts` looks for a way around the water without assuming a shortage of wood.

@@ -173,6 +173,10 @@ const NEARER = 2;
 let target: Entity | null = null;
 // Mobs the bot gave up on (id -> until when), so it doesn't re-engage forever
 const ignored = new Map<number, number>();
+// At a bank a drowned can come back into sight on each step into the
+// water. Let it close the gap after a failed chase instead of stopping
+// the walk for another chase each time.
+const letApproach = new WeakSet<Entity>();
 let startedAt = 0;
 // This fight so far, for the log: how many swings, and mobs gone (killed, most likely)
 let fought = { since: 0, swings: 0, gone: 0 };
@@ -241,7 +245,10 @@ function canGetAt(e: Entity): boolean {
 /** The mob to fight within range, or null (never a flying one: those get swatted). */
 function pickTarget(range: number): Entity | null {
   const now = Date.now();
-  return getPriorityTargets(range).find((e) => isAlive(e) && !flies(e) && canFight(e) && !outOfItsWay(e) && (ignored.get(e.id) ?? 0) < now) ?? null;
+  return getPriorityTargets(range).find((e) => {
+    if (letApproach.has(e) && distanceTo(e) > MELEE_RANGE && !throwsTridents(e) && (hitBy.get(e.id) ?? 0) <= now) return false;
+    return isAlive(e) && !flies(e) && canFight(e) && !outOfItsWay(e) && (ignored.get(e.id) ?? 0) < now;
+  }) ?? null;
 }
 
 /** A swing at a flying mob within reach, without chasing it or stopping the task's walk. */
@@ -607,6 +614,7 @@ function tick(): void {
         return;
       }
     }
+    if (target.name === "drowned" && !mine && !throwsTridents(target) && isAlive(target) && downOrWet(target)) letApproach.add(target);
     finish(`all clear (the ${target.name} is ${over})`);
     return;
   }
