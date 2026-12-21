@@ -279,6 +279,8 @@ In the tunnel from shore, `considerNextStep` in `skills/curriculum.ts` keeps a f
 
 After checking for lost gear, `considerOpportunities` in `skills/opportunities.ts` leaves the stronghold expedition alone between tasks, including just after a reconnect. Tools stored at home can wait.
 
+`trimBag` and `leaveDrop` in `actions/tripInventory.ts` keep two slots each of cobblestone and cobbled deepslate and one each of granite and diorite. After diamond armour they leave rotten flesh, raw copper, eggs, flint, grass blocks and plain stone swords. They keep gunpowder and spare what the job is collecting. On trips and gathering runs the bot leaves bones and string. On a trip `stashSpares` saves spare bows and wood in its own chest, keeping the best bow and one stack each of logs, planks and sticks. Wood can fill the bag while gathering. Before leaving, `packMeals` in `skills/tripGear.ts` aims for 32 bread and four golden carrots or apples from nearby supplies.
+
 When a throw would take it out to sea, `travelToResult` in `actions/movement.ts` lets it throw from the boat at the target. In `actions/boat.ts`, `rowToDrop` rows over a floating eye and `crossWaterByBoat` takes the bot back to shore before it gets out.
 
 `goalMenu` in `planner/goals.ts` tells the planner that crafting a chest or barrel leaves it in the bag. Tidying can free space by combining part stacks in existing chests.

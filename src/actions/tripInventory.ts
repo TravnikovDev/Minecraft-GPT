@@ -1,0 +1,148 @@
+// Path: src/actions/tripInventory.ts
+// A carried slot is more expensive than a chest slot. Keep the fullest
+// stacks, and never throw away useful spares to enforce a packing choice.
+import type { Item } from "prismarine-item";
+import { Vec3 } from "vec3";
+import { Bucket, currentTask } from "../core/arbiter";
+import { bot } from "../core/body";
+import { catalog } from "../core/catalog";
+import { isCommandCancelled } from "../core/commandContext";
+import { isPlain } from "../core/commonTools";
+import { depositInto, STORAGE_BLOCKS } from "../core/containers";
+import { KEEP } from "../core/limits";
+import { mergeStacks } from "../core/primitives";
+import { isAnyReflexActive } from "../core/reflexes";
+import { gathering, neverThrown } from "../core/stockLimits";
+import { getMemory } from "../managers/persistenceManager";
+import { collecting } from "../skills/acquire";
+import { wornArmor } from "./armor";
+
+const limits = KEEP.trip;
+const afterDiamond = (): boolean => getMemory().milestones?.["diamond_armor"] !== undefined ||
+  wornArmor().filter((piece) => /^(diamond|netherite)_/.test(piece)).length === 4;
+const wanted = (name: string): boolean => gathering.has(name) || collecting.getStore() === name;
+export const trash = (name: string): boolean => limits.afterDiamond.includes(name) && !wanted(name) && afterDiamond();
+const wood = (name: string) => catalog().isLog(name) ? "logs" : catalog().isPlanks(name) ? "planks" : name === "stick" ? "sticks" : null;
+
+function onTrip(): boolean {
+  const task = currentTask();
+  return !!task && (task.name.startsWith("milestone: ") || task.name.startsWith("my trip "));
+}
+
+function gatheringNow(): boolean {
+  return gathering.size > 0 || !!collecting.getStore() || !!currentTask()?.name.startsWith("my trip for ");
+}
+
+/** Don't walk back for the same rubble. A partial stack can still take a drop. */
+export function leaveDrop(name: string): boolean {
+  const task = currentTask();
+  if ((task && task.bucket <= Bucket.Owner) || wanted(name)) return false;
+  if (trash(name)) return true;
+  const trip = onTrip();
+  const gatheringItems = gatheringNow();
+  if ((trip || gatheringItems) && limits.leaveAtHome.includes(name)) return true;
+  const slots = limits.stoneSlots[name];
+  const group = trip && !gatheringItems ? wood(name) : null;
+  if (!slots && !group && name !== "bow") return false;
+  const stacks = bot.inventory.items().filter((i) => group ? wood(i.name) === group : i.name === name);
+  if (name === "bow") return stacks.length >= limits.bows && stacks.some((i) => (i.maxDurability ?? 0) - i.durabilityUsed >= KEEP.patrolSwordUses);
+  return stacks.length >= (slots ?? limits.woodSlots) && !stacks.some((i) => i.name === name && i.count < i.stackSize);
+}
+
+function discardable(): Item[] {
+  const used = new Map<string, number>();
+  return bot.inventory.items().sort((a, b) => b.count - a.count).filter((item) => {
+    const name = item.name;
+    if (wanted(name) || neverThrown(name) || !isPlain(item) || (item.nbt && name !== "stone_sword")) return false;
+    if (trash(name)) return true;
+    if (!limits.stoneSlots[name]) return false;
+    const n = (used.get(name) ?? 0) + 1;
+    used.set(name, n);
+    return n > limits.stoneSlots[name];
+  });
+}
+
+const busy = (): boolean => !!bot.currentWindow || isCommandCancelled() || isAnyReflexActive() || !!bot.vehicle;
+let retryAt = 0;
+
+/** Run inside the current job, before a craft or between tunnel steps. */
+export async function trimBag(next?: Vec3, force = false): Promise<void> {
+  if (busy() || (currentTask()?.bucket ?? Bucket.Idle) <= Bucket.Owner || (!force && Date.now() < retryAt)) return;
+  const extra = discardable();
+  if (!extra.length) return;
+  retryAt = Date.now() + 10_000;
+  if (extra.some((i) => limits.stoneSlots[i.name] && i.count < i.stackSize)) await mergeStacks();
+  const { faceOpenSpace } = await import("./surplus");
+  const { tossing } = await import("./pickup");
+  await faceOpenSpace(next);
+  const dropped: string[] = [];
+  // Every server sync replaces the slot objects. Bound the work even if
+  // water pushes a thrown stack straight back.
+  for (let n = 0; n < extra.length && !busy(); n++) {
+    const item = discardable()[0];
+    if (!item) break;
+    const result = await tossing(item, item.count, { wholeSlot: true });
+    if (!result.ok) {
+      console.log(`Bag: couldn't discard ${item.name} (${result.detail ?? result.reason}).`);
+      break;
+    }
+    dropped.push(`${result.value} ${item.name}`);
+  }
+  if (dropped.length) console.log(`Bag: discarded ${dropped.join(", ")}. ${bot.inventory.emptySlotCount()} free slots.`);
+}
+
+// A barely working enchanted bow may only last a few shots.
+function bowQuality(i: Item): number {
+  const uses = (i.maxDurability ?? 0) - i.durabilityUsed;
+  return uses * (1 + i.enchants.reduce((n, e) => n + e.lvl, 0));
+}
+
+function toStore(items: Item[]): Item[] {
+  const groups = new Map<string, Item[]>();
+  const spare: Item[] = [];
+  for (const i of items) {
+    if (wanted(i.name)) continue;
+    if (limits.leaveAtHome.includes(i.name)) spare.push(i);
+    const group = i.name === "bow" ? "bow" : gatheringNow() ? null : wood(i.name);
+    if (!group) continue;
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)!.push(i);
+  }
+  for (const [group, stacks] of groups) {
+    const bow = group === "bow";
+    stacks.sort((a, b) => bow ? bowQuality(b) - bowQuality(a) : b.count - a.count);
+    spare.push(...stacks.slice(bow ? limits.bows : limits.woodSlots));
+  }
+  return spare;
+}
+
+/** Use only its own storage. Down a long tunnel a spare chest can stay in the wall. */
+export async function stashSpares(tunnel: boolean): Promise<void> {
+  if (busy() || (bot.entity as { isInWater?: boolean }).isInWater) return;
+  const extras = toStore(bot.inventory.items());
+  if (!extras.length) return;
+  const { ownChestsWith, withChest } = await import("./storage");
+  const here = bot.entity.position;
+  const spots = ownChestsWith(() => true).map((c) => new Vec3(c.x, c.y, c.z))
+    .filter((p) => p.distanceTo(here) <= (tunnel ? 5 : 16)).sort((a, b) => here.distanceTo(a) - here.distanceTo(b));
+  const chests = spots.map((p) => bot.blockAt(p)).filter((b) => b && STORAGE_BLOCKS.has(b.name));
+  if (tunnel && !chests.length && extras.some((i) => i.name === "bow") &&
+      bot.inventory.items().some((i) => catalog().isLog(i.name) && i.count >= limits.spareLogsForChest)) {
+    const { fromBag } = await import("../skills/mine");
+    if ((await fromBag("chest")).ok && !busy()) chests.push(await (await import("./placement")).placeChestOutOfTheWay());
+  }
+  for (const chest of chests) {
+    if (!chest || busy() || !toStore(bot.inventory.items()).length) break;
+    try {
+      await withChest(chest, async (open) => {
+        for (const item of toStore(open.items?.() ?? bot.inventory.items())) {
+          if (isCommandCancelled()) break;
+          const moved = await depositInto(open, item, item.count);
+          if (moved.ok) console.log(`Bag: stored ${moved.value} ${item.name} at ${chest.position}.`);
+        }
+      });
+    } catch (error) {
+      console.log(`Bag: couldn't store my spares (${error}).`);
+    }
+  }
+}

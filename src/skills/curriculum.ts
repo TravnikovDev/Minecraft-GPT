@@ -251,6 +251,8 @@ function patrolTask(): TaskSpec {
         await (await import("../commands/Sleep")).restBeforeHunt();
       }
       if (isCommandCancelled() || bot.isSleeping) return;
+      await prepareTrip();
+      if (isCommandCancelled()) return;
       const summary = await huntTonight("pearls", () => night() !== startedAtNight);
       if (isCommandCancelled()) return;
       if (summary) await note(summary);
@@ -305,6 +307,14 @@ async function announce(): Promise<void> {
   }
 }
 
+async function prepareTrip(): Promise<void> {
+  const { trimBag, stashSpares } = await import("../actions/tripInventory");
+  await trimBag(undefined, true);
+  if (!nearHome() || isCommandCancelled()) return;
+  await stashSpares(false);
+  if (!isCommandCancelled()) await (await import("./tripGear")).packMeals();
+}
+
 /** A worn pick needn't send the expedition all the way back to the home mine. */
 async function tunnelPick() {
   if (bot.inventory.emptySlotCount() === 0) {
@@ -330,7 +340,12 @@ function milestoneTask(m: Milestone): TaskSpec {
       const resuming = m.id === "stronghold" &&
         (await import("./endgame/stronghold")).inStrongholdApproach();
       if (!UNDERGROUND.has(m.id) && !resuming) await (await import("./mine")).upFromTheMine();
+      if (m.id === "stronghold") await prepareTrip();
+      else await (await import("../actions/tripInventory")).trimBag();
+      if (isCommandCancelled()) return;
       const pick = resuming && toolTier("pickaxe") < TIER.stone ? await tunnelPick() : null;
+      if (resuming && (!pick || pick.ok)) await (await import("../actions/tripInventory")).stashSpares(true);
+      if (isCommandCancelled()) return;
       let result = pick && !pick.ok ? pick : await m.achieve();
       await announce();
       // "Done" without being done is a failure too (review: it was proposed

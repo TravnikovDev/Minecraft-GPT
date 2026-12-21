@@ -29,6 +29,7 @@ import { carriedSurplus, isSapling, isStone } from "../core/stockLimits";
 import { storedOwnWhere } from "./storage";
 import { canFillIn, goByWay, handedOver, wayFromHere } from "./dropWay";
 import { ownerEntity } from "../managers/ownerDialog";
+import { leaveDrop, trimBag } from "./tripInventory";
 import { penned } from "../skills/penned";
 
 const PICKUP_WAIT_MS = 1500; // after arriving: the half-second pickup delay, plus slack
@@ -71,7 +72,7 @@ export const isDroppedItem = (e: Entity): boolean => e.name === "item";
  * Runs a toss (discard, give) and marks the item entities it throws, so no
  * pickup ever grabs them back.
  */
-export async function tossing(item: Item, count: number, { pickUpLater = false } = {}): Promise<ActionResult<number>> {
+export async function tossing(item: Item, count: number, { pickUpLater = false, wholeSlot = false } = {}): Promise<ActionResult<number>> {
   // Each toss listens for its item for a second; when two tosses overlap
   // (junk thrown away, then a stack set down for later), the newest one owns
   // what spawns, so the stack isn't taken for junk
@@ -101,7 +102,7 @@ export async function tossing(item: Item, count: number, { pickUpLater = false }
   current.on("entitySpawn", onSpawn);
   current.on("itemDrop", onDrop);
   try {
-    return await tossStack(item, count);
+    return await tossStack(item, count, wholeSlot);
   } finally {
     // The item entity arrives a tick or two after the toss
     if (left > 0) setTimeout(stop, 1000);
@@ -253,7 +254,7 @@ function looseItems(radius: number, skip: Map<number, number>, onlyVisible: bool
   const eyes = bot.entity.position.offset(0, 1.62, 0);
   const world = bot.world as unknown as SightWorld;
   return Object.values(bot.entities)
-    .filter((e) => isDroppedItem(e) && !tossedByMe.has(e) && !leave(e) && !tooFarDown(e) && (skip.get(e.id) ?? 0) < MAX_TRIES_PER_ITEM)
+    .filter((e) => isDroppedItem(e) && !tossedByMe.has(e) && !leaveDrop(dropped(e)?.name ?? "") && !leave(e) && !tooFarDown(e) && (skip.get(e.id) ?? 0) < MAX_TRIES_PER_ITEM)
     .filter((e) => (unreachableUntil.get(e) ?? 0) < Date.now() && hasRoomFor(e) && !onLeaves(e) && !tooMany(e) && !byLava(e) && !underCover(e) && !inMyPen(e))
     .map((e) => ({ e, d: e.position.distanceTo(bot.entity.position) }))
     .filter(({ e, d }) => d <= radius && (!onlyVisible || d <= 3 || canSeePoint(world, eyes, e.position.offset(0, 0.25, 0), radius)))
@@ -324,6 +325,7 @@ export async function collectDrops(
     vein?: ReadonlySet<string>;
   } = {}
 ): Promise<number> {
+  if (bot.inventory.items().length >= KEEP.fullBag) await trimBag();
   const skip = new Map<number, number>();
   let collected = 0;
   // Reach for mining is measured from the eyes. A drop in the roof can
@@ -574,7 +576,7 @@ async function dropClutter(): Promise<boolean> {
 /** Items still lying within `radius` that it has no room for. */
 function leftForLackOfRoom(radius: number, leave: (e: Entity) => boolean): Entity[] {
   return Object.values(bot.entities).filter(
-    (e) => isDroppedItem(e) && !tossedByMe.has(e) && !leave(e) && e.position.distanceTo(bot.entity.position) <= radius && !hasRoomFor(e)
+    (e) => isDroppedItem(e) && !tossedByMe.has(e) && !leaveDrop(dropped(e)?.name ?? "") && !leave(e) && e.position.distanceTo(bot.entity.position) <= radius && !hasRoomFor(e)
   );
 }
 
@@ -660,6 +662,7 @@ export async function pickupNearbyItems(_bot: Bot, distance = 8): Promise<boolea
  * up for half a second, and it stood there waiting after every column).
  */
 export async function pickupInTunnel({ distance = 4, next = null, vein }: { distance?: number; next?: Vec3 | null; vein?: ReadonlySet<string> } = {}): Promise<void> {
+  await trimBag(next ?? undefined);
   // (only those close enough to be picked up at all: the way to one far off isn't searched)
   // (a drop still in the air counts by where it lands)
   const landing = (e: Entity): Cell => ({ x: e.position.x, y: Math.min(e.position.y, groundUnder(e.position).y + 1), z: e.position.z });

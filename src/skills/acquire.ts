@@ -9,8 +9,12 @@
 // Nothing here calls the ensure* helpers, and they call this (actions/ensure):
 // the old ensure -> tools -> crafting -> gathering recursion is gone.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { fail, isMineTrouble, ok, type ActionResult } from "../core/result";
 import { isCommandCancelled } from "../core/commandContext";
+
+// A material the planner went out for may otherwise look like incidental loot.
+export const collecting = new AsyncLocalStorage<string>();
 
 const MAX_ROUNDS = 6;
 const MAX_DEPTH = 6;
@@ -169,7 +173,7 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
         if (!got.ok) return got;
       }
       // The margin only for collecting raw resources, never for making things
-      const result = await source.run(m.name, source.collects ? withMargin(m.count) : m.count);
+      const result = await collecting.run(m.name, () => source.run(m.name, source.collects ? withMargin(m.count) : m.count));
       if (isCommandCancelled()) return fail("aborted", "stopped");
       // A trip can run out of chest space even with room in the bag.
       // Packing again won't help with that, nightfall or a busy furnace.

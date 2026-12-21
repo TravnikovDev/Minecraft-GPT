@@ -5,6 +5,7 @@
 
 import { bot } from "../core/body";
 import { STOP_COLLECTING } from "../core/limits";
+import { trash } from "../actions/tripInventory";
 import { storedOwn } from "../actions/storage";
 
 // What counts as owning some of each capped ore, and how many each is worth
@@ -48,6 +49,7 @@ export function oreKindOf(name: string): string | null {
 export function oreCapped(name: string): boolean {
   const kind = oreKindOf(name);
   if (!kind) return false;
+  if (kind === "copper" && trash("raw_copper")) return true;
   const carried = (item: string): number => (bot.inventory?.items() ?? []).filter((i) => i.name === item).reduce((n, i) => n + i.count, 0);
   return oreCappedBy(kind, (item) => carried(item) + storedOwn(item));
 }

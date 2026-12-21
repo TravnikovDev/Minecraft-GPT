@@ -1241,12 +1241,15 @@ async function consumeItemNow(itemName: string): Promise<ActionResult> {
 }
 
 /** Throws `count` of the exact item stack `item` on the ground in front, and checks they left. */
-async function tossStackNow(item: Item, count: number): Promise<ActionResult<number>> {
+async function tossStackNow(item: Item, count: number, wholeSlot: boolean): Promise<ActionResult<number>> {
   const before = carried(item.name);
   const n = Math.min(count, item.count);
   // (mineflayer's toss takes any item of that kind: a tool is thrown from its
   // own slot, as another one of them may be enchanted)
-  const fromItsSlot = item.stackSize === 1 && !bot.currentWindow;
+  if (wholeSlot && (bot.currentWindow || bot.inventory.slots[item.slot] !== item || count !== item.count)) {
+    return fail("refused", "the stack changed before I could throw it");
+  }
+  const fromItsSlot = wholeSlot || (item.stackSize === 1 && !bot.currentWindow);
   if (fromItsSlot && bot.inventory.slots[item.slot]?.type !== item.type) return fail("not_found", `the ${item.name} isn't where it was`);
   const done = await guarded(`throwing ${item.name}`, () => (fromItsSlot ? bot.tossStack(item) : bot.toss(item.type, null, n)), { timeoutMs: TOSS_TIMEOUT_MS });
   if (!done.ok) return done;
@@ -1699,8 +1702,8 @@ export function mergeStacks(): Promise<ActionResult<number>> {
 }
 
 /** tossStack, waiting its turn while a reflex or a borrower has the body (core/leases). */
-export function tossStack(item: Item, count: number): Promise<ActionResult<number>> {
-  return using(["hands"], () => tossStackNow(item, count));
+export function tossStack(item: Item, count: number, wholeSlot = false): Promise<ActionResult<number>> {
+  return using(["hands"], () => tossStackNow(item, count, wholeSlot));
 }
 
 /** useBlock, waiting its turn while a reflex or a borrower has the body (core/leases). */

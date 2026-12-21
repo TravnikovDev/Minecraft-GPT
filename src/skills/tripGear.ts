@@ -14,6 +14,7 @@ import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
+import { KEEP } from "../core/limits";
 import { report } from "../core/narrator";
 import { allOf, itemsNow } from "../core/ownItems";
 import { equipItem, unequipSlot, type EquipSlot } from "../core/primitives";
@@ -27,6 +28,30 @@ import { shelter } from "./capabilities";
 import { count, endgame, noteEndgame } from "./endgame/state";
 
 export const IRON: [string, EquipSlot][] = [["iron_helmet", "head"], ["iron_chestplate", "torso"], ["iron_leggings", "legs"], ["iron_boots", "feet"]];
+/** Pack from nearby stores only. A shortfall mid-trip is no reason to turn back. */
+export async function packMeals(): Promise<void> {
+  const topUp = async (name: string, goal: number) => {
+    while (count(name) < goal && storedNear(name, CHESTS_NEAR) && !isCommandCancelled()) {
+      const before = count(name);
+      await takeItems([{ name, count: goal - before }], true, undefined, CHESTS_NEAR);
+      if (count(name) <= before) break;
+    }
+  };
+  await topUp("bread", KEEP.carried.food);
+  const missing = KEEP.carried.food - count("bread");
+  if (missing > 0 && count("wheat") + storedNear("wheat", CHESTS_NEAR) >= 3 && !isCommandCancelled()) {
+    await topUp("wheat", missing * 3);
+    const bake = Math.min(missing, Math.floor(count("wheat") / 3));
+    if (bake && !isCommandCancelled()) {
+      const { acquire } = await import("./acquire");
+      const { liveWorld } = await import("./world");
+      await acquire("bread", count("bread") + bake, { ...liveWorld, sources: [] });
+    }
+  }
+  await topUp("golden_carrot", KEEP.trip.goldenFood - count("golden_apple"));
+  await topUp("golden_apple", KEEP.trip.goldenFood - count("golden_carrot"));
+}
+
 /** Cooked meat first, then bread. */
 export const MEALS = ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "cooked_rabbit", "cooked_salmon", "cooked_cod", "bread"];
 // Food it heals by: this much saturation or more (bread 6, cooked meat 7 to
@@ -174,6 +199,11 @@ export async function wearIron(only: string[] = IRON.map(([piece]) => piece)): P
 
 /** Everything it carries but `keep` (how many of each stays on it) in its chests near home. Its gear is written down first. */
 export async function leaveTheRest(keep: Map<string, number>): Promise<ActionResult> {
+  if (keep.has("bow")) await (await import("../actions/tripInventory")).stashSpares(false);
+  for (const name of ["bread", "golden_carrot", "golden_apple"]) {
+    const reserve = name === "bread" ? KEEP.carried.food : KEEP.trip.goldenFood;
+    keep.set(name, Math.max(keep.get(name) ?? 0, reserve));
+  }
   // Its good armour on the stands in its house, where it has any (a piece left there is gear left too)
   const shown = await displayArmour(bot.inventory.items().filter((i) => SHOWN.test(i.name) && count(i.name) > (keep.get(i.name) ?? 0)).map((i) => i.name));
   if (shown.length > 0) {
@@ -192,6 +222,7 @@ export async function leaveTheRest(keep: Map<string, number>): Promise<ActionRes
   if (chests.length === 0) return fail("not_found", "I have no chest of my own here");
   await keepNote({ left, looked: undefined, chests: chests.filter((c, i) => chests.findIndex((d) => d.x === c.x && d.y === c.y && d.z === c.z) === i) });
   await putInMine(put);
+  if (!isCommandCancelled()) await packMeals();
   return isCommandCancelled() ? fail("aborted", "stopped") : ok();
 }
 

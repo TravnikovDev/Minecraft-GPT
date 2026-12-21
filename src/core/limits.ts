@@ -59,7 +59,7 @@ export const KEEP = {
   ] as readonly string[],
 
   /** Never thrown away, not even to make room: what only geodes have (taken out of one, it doesn't come back), and its lava for obsidian. */
-  never: ["amethyst_block", "calcite", "lava_bucket", "ender_pearl"],
+  never: ["amethyst_block", "calcite", "lava_bucket", "ender_pearl", "gunpowder"],
   /** No use at all: thrown away to make room. */
   junk: ["poisonous_potato", "dead_bush", "spider_eye"],
   /** Of no use to its houses either: thrown away with its bag full. */
@@ -79,6 +79,16 @@ export const KEEP = {
   fullBag: 33,
   /** Cobblestone, cobbled deepslate and dirt it keeps to get about with, all together, when it makes room for something better. */
   blocksToWalkWith: 32,
+  /** Slots in the bag, independent of how much fits in storage. */
+  trip: {
+    stoneSlots: { cobblestone: 2, cobbled_deepslate: 2, diorite: 1, granite: 1 } as Record<string, number>,
+    woodSlots: 1,
+    bows: 1,
+    goldenFood: 4,
+    afterDiamond: ["rotten_flesh", "raw_copper", "egg", "flint", "grass_block", "stone_sword"] as readonly string[],
+    leaveAtHome: ["bone", "string"] as readonly string[],
+    spareLogsForChest: 4,
+  },
 } as const;
 
 /** How much is enough: with this much, it collects no more of it for itself. */

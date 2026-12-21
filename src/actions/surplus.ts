@@ -53,7 +53,7 @@ const THROW = 5; // how far a thrown item can get
  * at its feet (and back in its bag); of those, the way that leads off `from`
  * (where it goes next).
  */
-async function faceOpenSpace(from?: Vec3): Promise<void> {
+export async function faceOpenSpace(from?: Vec3): Promise<void> {
   const feet = bot.entity.position.floored();
   const openFor = (d: Vec3): number => {
     for (let i = 1; i <= THROW; i++) {
