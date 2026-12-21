@@ -723,6 +723,19 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   const left = await leaveTheRest(keep);
   if (!left.ok) return left;
   // Its blocks once more: taken out with a full bag, they may be short
+  if (trip.building && count(...CLIMB) < blocks) {
+    // A disconnect can leave the previous load on the floor by the chests.
+    const { collectDrops } = await import("../../actions/pickup");
+    const before = count(...CLIMB);
+    await collectDrops(8, {
+      makeSpace: false,
+      leave: (entity) => {
+        const item = entity.getDroppedItem();
+        return !item || !CLIMB.includes(item.name) || item.count > stoneNeeded(item.name, blocks, true);
+      },
+    });
+    if (count(...CLIMB) > before) console.log(`Nether: recovered ${count(...CLIMB) - before} loose building blocks at home.`);
+  }
   await packStone(blocks, trip.building);
   const mineLoad = trip.building ? blocks : RESERVE;
   if (count(...CLIMB) < mineLoad) {
@@ -856,12 +869,16 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
     const seen = portalAt(bot.entity.position);
     if (!seen || !home.overworldPortal || seen.axis !== home.overworldAxis || !seen.inner.equals(new Vec3(home.overworldPortal.x, home.overworldPortal.y, home.overworldPortal.z))) return fail("refused", "I didn't come out at home");
   }
-  if (building) {
-    const extra = CLIMB.map((name) => ({ name, count: count(name) - KEEP.trip.stoneSlots[name]! * stackSize(name) })).filter((w) => w.count > 0);
-    if (extra.length) await putInMine(extra);
-  }
+  if (building) await storeBuildingLoad();
   if (await takeGearBack()) await (await import("../../actions/armor")).wearBestArmor();
   return done ? ok() : fail("partial", why ?? "not done on this trip");
+}
+
+/** A reconnect can end the trip before it puts the spare stone away. */
+export async function storeBuildingLoad(): Promise<void> {
+  if (dimensionNow() !== "overworld" || isCommandCancelled()) return;
+  const extra = CLIMB.map((name) => ({ name, count: count(name) - KEEP.trip.stoneSlots[name]! * stackSize(name) })).filter((w) => w.count > 0);
+  if (extra.length) await putInMine(extra);
 }
 
 /** Home from the Nether with nothing to do there: through its portal (its way there kept to), then its gear back. */
@@ -874,6 +891,7 @@ export async function homeFromTheNether(): Promise<ActionResult> {
     keepSafeInTheNether(false);
   }
   if (!back.ok) return back;
+  await storeBuildingLoad();
   if (await takeGearBack()) await (await import("../../actions/armor")).wearBestArmor();
   return ok();
 }

@@ -343,6 +343,10 @@ function milestoneTask(m: Milestone): TaskSpec {
         (await import("./endgame/stronghold")).inStrongholdApproach();
       if (!UNDERGROUND.has(m.id) && !resuming) await (await import("./mine")).upFromTheMine();
       if (m.id === "stronghold") await prepareTrip(resuming);
+      else if (m.id === "stronghold_shortcut" && nearHome()) {
+        // The previous load can still be in the bag after a restart at home.
+        await (await import("./endgame/netherTrip")).storeBuildingLoad();
+      }
       else if (m.id === "stronghold_shortcut") await (await import("../actions/tripInventory")).trimBag(undefined, true, true);
       else await (await import("../actions/tripInventory")).trimBag();
       if (isCommandCancelled()) return;
