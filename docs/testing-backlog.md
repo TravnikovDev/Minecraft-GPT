@@ -621,3 +621,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Start a pearl patrol in the shelter with a good sword and one shield. Check that the bot packs a spare from nearby supplies and uses it when the first breaks. A patrol already out in the field should keep going with one shield.
 - [ ] Watch a chestplate break with low ore reserves, enough material for a replacement at home and a bag full of spare gear. Check that the bot skips the ore trip, puts spares away and has room to craft and wear the replacement.
 - [ ] Watch another mob interrupt a look at an enderman that attacks later. Check that the patrol follows the defensive fight through retreat, counts a confirmed death only once and waits until the fight ends before trying to eat for the next patrol.
+- [ ] Unload after a hunt with more rotten flesh than bread. Check that the bot leaves with bread. With only rotten flesh available it should keep some to eat.

@@ -302,6 +302,8 @@ In `actions/furnaces.ts`, `burning` checks whether the furnace block is still li
 
 When another task takes over on the way to a crafting table, `craftRecipe` in `actions/crafting.ts` stops trying tables. The next task can still use them. Only a failed trip makes `markTableUnreachable` in `skills/capabilities.ts` set a table aside for five minutes.
 
+When unloading or putting half its supplies away, `chooseToStore` in `actions/storage.ts` keeps ready meals ahead of raw meat, rotten flesh and food saved for fights. It uses `everydayFood` in `actions/upkeep.ts` to tell them apart. It can still carry rotten flesh when it has nothing better.
+
 To free a slot, `chooseToStore` in `actions/storage.ts` picks the cheapest whole stacks that fit under the chest limits. `craftRecipe` in `actions/crafting.ts` keeps the ingredients for the recipe. If the bag stays full and nothing came out, `acquire` in `skills/acquire.ts` stops. A full bag gives it no reason to try another chest or give up on the one it found in `skills/world.ts`.
 
 When its diamond gear won't fit in the chests before a lava trip, `acquire` reports that and stops after one try. After sunset `fromPool` in `skills/endgame/lavaObsidian.ts` waits for daylight. Neither stop counts against the source. `isWait` in `planner/failures.ts` treats nightfall as a wait and leaves the mine out of it.

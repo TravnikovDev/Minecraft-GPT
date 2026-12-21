@@ -23,7 +23,8 @@ import { ActionError, describeFailure, expectOk, explain, wasStopped } from "../
 import { goToKnown, longTripsWait, NEAR_TRIP, noteCouldNot, reachNow, tripHeldBack } from "./goToKnown";
 import { forgetChest, isChestAt, loadChests, rememberChest, type KnownChest } from "../core/session";
 import { isCommandCancelled } from "../core/commandContext";
-import { shelter } from "../skills/capabilities";
+import { RAW_FOOD, shelter } from "../skills/capabilities";
+import { everydayFood } from "./upkeep";
 import { KEEP } from "../core/limits";
 import { limitKey, roomUnderLimit } from "../core/stockLimits";
 import { itemMatcher } from "./inventory";
@@ -246,7 +247,8 @@ export function chooseToStore(stacks: Stack[], mode: StoreMode, wanted: Wanted[]
       [...totals].filter(([n]) => is(n)).sort(([a, x], [b, y]) => y - x || Number(b === first) - Number(a === first))[0]?.[0] ?? null;
     const isFood = (n: string): boolean => catalog().isFood(n) && !JUNK.has(n);
     const isFuel = (n: string): boolean => n === "coal" || n === "charcoal";
-    const food = oneKind(isFood, "bread");
+    // A large haul of rotten flesh must not displace the food it heals with.
+    const food = oneKind((n) => isFood(n) && everydayFood(n) && !RAW_FOOD.has(n), "bread") ?? oneKind(isFood, "bread");
     const fuel = oneKind(isFuel, "coal");
     // and a door, for air under water (actions/drowningReflex)
     const isDoor = (n: string): boolean => n.endsWith("_door");

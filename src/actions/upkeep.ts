@@ -38,6 +38,10 @@ export const mustEatNow = (health: number, food: number): boolean => food < 20 &
 const LAST_RESORT = new Set(["rotten_flesh", "poisonous_potato", "spider_eye", "pufferfish", "suspicious_stew"]);
 // Kept for fights (blazes: skills/endgame/blazes eats them itself), never everyday food but starving
 const KEPT_FOR_FIGHTS = new Set(["golden_apple", "enchanted_golden_apple", "golden_carrot"]);
+
+/** Whether a food can be eaten regularly without dipping into emergency supplies. */
+export const everydayFood = (name: string): boolean => !LAST_RESORT.has(name) && !KEPT_FOR_FIGHTS.has(name);
+
 // Badly hurt (a fight, burning, withering): a golden apple, full or not.
 // Its regeneration and absorption are what outlast fire and the wither;
 // ordinary food does nothing at full hunger
