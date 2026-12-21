@@ -484,3 +484,5 @@ On a covered Nether route, `downOrWet` in `actions/edges.ts` checks `onCombatRou
 When a trip extends the covered Nether tunnel or seals the last gap, `buildShortcut` in `skills/endgame/shortcut.ts` reports the progress after the bot returns home. `goesOn` and `milestoneTask` start the retry count over. Trips that leave the tunnel unchanged still count toward the usual limit. The bot still checks both crossings before it marks the route ready.
 
 While extending the stronghold tunnel, `tripThere` in `skills/endgame/netherTrip.ts` keeps the stone brought from home and fills the remaining stone slots from the Nether base, even when its chests hold less than a full load. Before walking to the end of the tunnel, `digShortcut` checks that the bot has enough blocks to start another section.
+
+Before a trip to extend the stronghold tunnel, `tripThere` tells `packNetherKit` in `skills/endgame/state.ts` how much stone the bot last saw in the finished Nether base. If that and the blocks on hand cover the trip minimum, it goes to the portal without starting a mining trip. It checks the actual supply at the base before walking down the tunnel.

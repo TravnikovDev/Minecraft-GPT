@@ -223,7 +223,7 @@ export async function throughPortal(cell: P3, to: Dimension): Promise<ActionResu
  * a gold helmet when it has the gold (piglins leave a player in gold alone),
  * blocks to bridge and wall off with. Best effort: it says what's missing.
  */
-async function packNetherKit(): Promise<void> {
+async function packNetherKit(blocksAtBase: number): Promise<void> {
   const { acquire } = await import("../acquire");
   const { liveWorld } = await import("../world");
   const missing: string[] = [];
@@ -231,7 +231,7 @@ async function packNetherKit(): Promise<void> {
   const goldOn = bot.inventory.slots.some((i) => i?.name.startsWith("golden_"));
   if (!goldOn && count("golden_helmet") === 0 && count("gold_ingot") >= 5) await acquire("golden_helmet", 1, liveWorld);
   if (count("golden_helmet") === 0 && !goldOn) missing.push("a gold helmet");
-  if (count("cobblestone", "cobbled_deepslate", "dirt") < 32) await acquire("cobblestone", 32, liveWorld);
+  if (count("cobblestone", "cobbled_deepslate", "dirt") + blocksAtBase < 32) await acquire("cobblestone", 32, liveWorld);
   if (missing.length > 0) console.log(`Nether: going without ${missing.join(" or ")}.`);
 }
 
@@ -239,7 +239,7 @@ async function packNetherKit(): Promise<void> {
  * Gets it to the Nether or the overworld through the portals it knows
  * (the End is only reached through the stronghold: see stronghold.ts).
  */
-export async function goToDimension(dim: "overworld" | "the_nether"): Promise<ActionResult> {
+export async function goToDimension(dim: "overworld" | "the_nether", blocksAtBase = 0): Promise<ActionResult> {
   const now = dimensionNow();
   if (now === dim) return ok();
   const e = endgame();
@@ -249,7 +249,7 @@ export async function goToDimension(dim: "overworld" | "the_nether"): Promise<Ac
   // (a pillager patrol by its portal: later, and nothing packed for it now)
   const { patrolBy } = await import("../../actions/patrolReflex");
   if (patrolBy(portal)) return fail("held_back", `a pillager patrol is by my portal at ${portal.x}, ${portal.y}, ${portal.z}`);
-  if (dim === "the_nether") await packNetherKit();
+  if (dim === "the_nether") await packNetherKit(blocksAtBase);
   const went = await throughPortal(portal, dim);
   if (went.ok && dim === "the_nether") {
     const { wearBestArmor } = await import("../../actions/armor");

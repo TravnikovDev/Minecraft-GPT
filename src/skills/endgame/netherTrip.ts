@@ -336,8 +336,9 @@ function baseChestSpots(): { x: number; y: number; z: number }[] {
   return e.netherPortal && e.netherAxis ? netherBase(e.netherPortal, e.netherAxis).chests.flat() : [];
 }
 
-/** True when its base is finished and its chests there hold a trip's blocks (as it last saw them). */
-const stockedThere = (trip: TripFor): boolean => (endgame().netherBaseVersion ?? 0) >= BASE_VERSION && storedThere(baseChestSpots(), "the_nether", CLIMB) >= tripBlocks(trip, false);
+/** Stone last seen in the finished base, available just after crossing. */
+const baseStone = (): number => (endgame().netherBaseVersion ?? 0) >= BASE_VERSION ? storedThere(baseChestSpots(), "the_nether", CLIMB) : 0;
+const stockedThere = (trip: TripFor): boolean => baseStone() >= tripBlocks(trip, false);
 
 // Take only what fits. Otherwise clearing a full bag throws the stone back out.
 function stoneNeeded(name: string, wanted: number): number {
@@ -720,6 +721,7 @@ export async function asNetherTrip<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 async function tripThere(job: (turnBack: () => string | null) => Promise<boolean>, trip: TripFor): Promise<ActionResult> {
+  const extending = trip.shortcut && !trip.portalBlocks;
   if (dimensionNow() === "overworld") {
     // (a pillager patrol by its portal: later, with nothing packed for it now)
     const portal = endgame().overworldPortal;
@@ -731,7 +733,7 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
     const { whilePacking } = await import("../../actions/overflow");
     const packed = await whilePacking(TRIP_GEAR, () => packForTheNether(trip));
     if (!packed.ok) return packed;
-    const went = await goToDimension("the_nether");
+    const went = await goToDimension("the_nether", extending ? baseStone() : 0);
     if (!went.ok) return went;
   }
   if (dimensionNow() !== "the_nether") return fail("refused", "I'm not in the Nether");
@@ -757,7 +759,7 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
     if (!safe.ok) console.log(`Nether: my base round my portal isn't finished (${describeFailure(safe)}).`);
     // A load for the stronghold tunnel is already needed at the work face.
     // Even a partly filled chest can top it up within the bag's slot limits.
-    if ((trip.shortcut && !trip.portalBlocks) || stockedThere(trip)) await blocksFromTheBase(tripBlocks(trip, false));
+    if (extending || stockedThere(trip)) await blocksFromTheBase(tripBlocks(trip, false));
     else await leaveReserve();
     since = Date.now(); // (its time out there starts once its base stands)
     keepSafeInTheNether(true);
