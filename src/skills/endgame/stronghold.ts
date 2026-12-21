@@ -246,10 +246,11 @@ async function startInland(shore: Vec3, target: Vec3): Promise<ActionResult> {
 }
 
 /** The passage from shore belongs to the expedition, even below the home mine entrance. */
-export function inStrongholdApproach(): boolean {
+export function inStrongholdApproach(returning = false): boolean {
   const { stronghold: target, strongholdShore: shore, endPortal } = endgame();
+  if (Boolean(endPortal) !== returning) return false;
   const p = bot.entity?.position;
-  if (!String(bot.game?.dimension ?? "overworld").endsWith("overworld") || !p || !shore || !target || endPortal || p.y >= shore.y - 3) return false;
+  if (!String(bot.game?.dimension ?? "overworld").endsWith("overworld") || !p || !shore || !target || p.y >= shore.y - 3) return false;
   const via = Math.hypot(target.x - p.x, target.z - p.z) + Math.hypot(shore.x - p.x, shore.z - p.z);
   return via < Math.abs(target.x - shore.x) + Math.abs(target.z - shore.z) + 80 && underRock(p);
 }
@@ -272,6 +273,93 @@ async function portalRing(target: Vec3): Promise<Vec3 | null> {
 
 const masonry = ["stone_bricks", "cracked_stone_bricks", "mossy_stone_bricks"];
 
+async function walkByRoom(center: Vec3, goal: Vec3, climbing = false): Promise<ActionResult> {
+  const offRing = (p: Vec3) => Math.max(Math.abs(p.x - center.x), Math.abs(p.z - center.z)) > 2;
+  // Ordinary walks cannot cross even one brick. For this walk only, let
+  // the pathfinder open plain walls below ground near the ring. Keep the
+  // usual liquid, falling block and protection checks on each dig.
+  const rules = walkingRules(bot);
+  const blocksCantBreak = new Set(rules.blocksCantBreak);
+  for (const name of masonry) {
+    const id = bot.registry.blocksByName[name]?.id;
+    if (id !== undefined) blocksCantBreak.delete(id);
+  }
+  const exclusionAreasBreak: typeof rules.exclusionAreasBreak = [...rules.exclusionAreasBreak];
+  exclusionAreasBreak.push((b) => masonry.includes(b.name) &&
+    (b.position.distanceTo(center) > 64 || !offRing(b.position) || b.skyLight > 0 || isProtected(b.position) || isAnyReflexActive()) ? 10000 : 0);
+  const exclusionAreasStep: typeof rules.exclusionAreasStep = [...rules.exclusionAreasStep];
+  exclusionAreasStep.push((b) => b.name === "end_portal" || (b.position && !offRing(b.position) && Math.abs(b.position.y - center.y) < 4) ? 10000 : 0);
+  return pathing.withRules({ blocksCantBreak, exclusionAreasBreak, exclusionAreasStep, digCost: climbing ? 1 : 0.15, allow1by1towers: climbing || rules.allow1by1towers }, () =>
+    goTo(new pf.goals.GoalBlock(goal.x, goal.y, goal.z), { timeoutMs: 90_000 }));
+}
+
+const descentLevels = [40, 25, 10, -5, -20];
+
+// The last leg of each tunnel runs along Z on the Eye's X coordinate.
+// Look for its open floor, not the rock at the estimated destination.
+function landingOnLine(x: number, y: number, z: number): Vec3 | null {
+  const open = (p: Vec3) => /^(air|cave_air|torch|wall_torch)$/.test(bot.blockAt(p)?.name ?? "");
+  for (let i = 0; i <= 16; i++) for (const dz of [i, -i]) {
+    const p = new Vec3(x, y, z + dz);
+    if (!open(p) || !open(p.offset(0, 1, 0))) continue;
+    const floor = bot.blockAt(p.offset(0, -1, 0));
+    if (floor?.boundingBox === "block" && !/magma|cactus|campfire|portal|dripstone|powder_snow/.test(floor.name)) return p;
+  }
+  return null;
+}
+
+/** Leave the stronghold by the landings of the search and the passage to shore. */
+export async function backToShore(): Promise<boolean> {
+  const { stronghold: target, strongholdShore: shore, endPortal } = endgame();
+  if (!target || !shore || !endPortal) return false;
+  const center = new Vec3(endPortal.x, endPortal.y, endPortal.z);
+  const coast = new Vec3(shore.x, shore.y, shore.z);
+  const connection = bot;
+  const stop = () => isCommandCancelled() || bot !== connection || !bot.entity || bot.health <= 0;
+  const { openPassageToLevel } = await import("../../actions/digging");
+  const { breathe } = await import("../../core/chunks");
+  const { diggingOnly, placingOnly } = await import("../../core/movements");
+  const walk = async (goal: Vec3) => {
+    console.log(`Stronghold: returning from ${bot.entity.position.floored()} to ${goal} on the way to shore.`);
+    const result = await walkByRoom(center, goal, true);
+    return !stop() && result.ok;
+  };
+  // Work up to the long passage first. A cave or a fall can leave a
+  // gap between the lowest landing and the stronghold itself.
+  for (const y of [...descentLevels].reverse()) {
+    if (stop()) return false;
+    const p = bot.entity.position;
+    if (y <= p.y || Math.hypot(p.x - target.x, p.z - target.z) > 64) continue;
+    const landing = landingOnLine(target.x, y, target.z);
+    if (landing && !(await walk(landing))) return false;
+  }
+  // Follow existing passages in loaded chunks, checking for the upper
+  // passage where the descent changed levels short of the destination.
+  for (let leg = 0; leg < 32; leg++) {
+    await breathe();
+    if (stop()) return false;
+    const p = bot.entity.position.floored();
+    if (p.distanceTo(coast) <= 48) return await walk(coast) && !underRock(bot.entity.position);
+    const upper = descentLevels[0]!;
+    if (p.y < upper && Math.abs(p.x - target.x) <= 16) {
+      const landing = landingOnLine(target.x, upper, p.z);
+      if (landing && landing.distanceTo(p) <= 24) {
+        if (!(await walk(landing))) return false;
+        continue;
+      }
+    }
+    const path = await openPassageToLevel(p, new Vec3(coast.x, p.y, coast.z), stop);
+    if (stop()) return false;
+    const next = path[Math.min(path.length, 48) - 1];
+    if (!next) {
+      console.log(`Stronghold: no open passage toward shore from ${p}.`);
+      return false;
+    }
+    if (!(await diggingOnly(() => false, () => placingOnly(() => false, () => walk(next))))) return false;
+  }
+  return false;
+}
+
 // Approach the stairs from the side. The middle of the ring is over lava
 // and an open portal must never be a shortcut through the room.
 async function approachRoom(center: Vec3): Promise<ActionResult> {
@@ -289,20 +377,6 @@ async function approachRoom(center: Vec3): Promise<ActionResult> {
     if (!offRing(p) || !masonry.includes(bot.blockAt(p.offset(0, -1, 0))?.name ?? "") || !clear(p) || !clear(p.offset(0, 1, 0))) continue;
     if (canSee(world, p.offset(0.5, 1.62, 0.5), marker, spawner ? 4 : 8)) places.push(p);
   }
-  // Ordinary walks cannot cross even one brick. For this walk only, let
-  // the pathfinder open plain walls below ground near the ring. Keep the
-  // usual liquid, falling block and protection checks on each dig.
-  const rules = walkingRules(bot);
-  const blocksCantBreak = new Set(rules.blocksCantBreak);
-  for (const name of masonry) {
-    const id = bot.registry.blocksByName[name]?.id;
-    if (id !== undefined) blocksCantBreak.delete(id);
-  }
-  const exclusionAreasBreak: typeof rules.exclusionAreasBreak = [...rules.exclusionAreasBreak];
-  exclusionAreasBreak.push((b) => masonry.includes(b.name) &&
-    (b.position.distanceTo(center) > 64 || !offRing(b.position) || b.skyLight > 0 || isProtected(b.position) || isAnyReflexActive()) ? 10000 : 0);
-  const exclusionAreasStep: typeof rules.exclusionAreasStep = [...rules.exclusionAreasStep];
-  exclusionAreasStep.push((b) => b.name === "end_portal" || (b.position && !offRing(b.position) && Math.abs(b.position.y - center.y) < 4) ? 10000 : 0);
   const inSight = () => canSee(world, bot.entity.position.offset(0, 1.62, 0), marker, spawner ? 4 : 8);
   // A fight can move it away from the stairs while the dig is on hold.
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -312,8 +386,7 @@ async function approachRoom(center: Vec3): Promise<ActionResult> {
       const goal = places.sort((a, b) => a.distanceTo(from) - b.distanceTo(from))[0];
       if (!goal) return fail("unreachable", "I can't see dry footing by the portal stairs");
       console.log(`Stronghold: complete frame around ${center}, walking to ${goal} by ${marker.name} at ${focus}.`);
-      const walk = await pathing.withRules({ blocksCantBreak, exclusionAreasBreak, exclusionAreasStep, digCost: 0.15 }, () =>
-        goTo(new pf.goals.GoalBlock(goal.x, goal.y, goal.z), { timeoutMs: 90_000 }));
+      const walk = await walkByRoom(center, goal);
       if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
       if (!inSight()) {
         if (!walk.ok && walk.reason === "interrupted") continue;
@@ -361,7 +434,7 @@ export async function findPortalRoom(): Promise<ActionResult> {
     }
   }
   // Strongholds lie deep: down in steps, looking around at each
-  for (const y of [40, 25, 10, -5, -20]) {
+  for (const y of descentLevels) {
     if (isCommandCancelled() || !bot.entity || framesInSight().length > 0) break;
     // A side trip below the approach is no sign the descent at the
     // stronghold has begun. Regain the open tunnel before going deeper.

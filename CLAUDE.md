@@ -279,6 +279,8 @@ In the tunnel from shore, `considerNextStep` in `skills/curriculum.ts` keeps a f
 
 After checking for lost gear, `considerOpportunities` in `skills/opportunities.ts` leaves the stronghold expedition alone between tasks, including just after a reconnect. Tools stored at home can wait.
 
+After finding the portal room offshore, `backToMyMine` in `skills/mine.ts` calls `backToShore` in `skills/endgame/stronghold.ts` from the passage. It climbs back to the search landings, follows open stretches toward the remembered shore and goes home from there. If the passage is blocked it stops before digging toward the home mine.
+
 In the stronghold, `portalRing` in `skills/endgame/stronghold.ts` looks for all twelve frames in the loaded chunks around the Eye destination. `approachRoom` walks to dry ground beside the stairs. On that walk it can open stone brick walls near the room, staying clear of the ring. It checks the view from the room, breaks the silverfish spawner and confirms the frame before saving the destination. If a fight moves it away, it tries to get back in reach twice. If it can already reach the spawner it breaks it from there.
 
 `holdsBackLiquid` in `actions/scaffolding.ts` keeps the footing over lava even where the drop is short.

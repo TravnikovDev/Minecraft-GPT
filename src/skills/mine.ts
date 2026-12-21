@@ -900,6 +900,12 @@ export async function backToMyMine(): Promise<boolean> {
   const place = minePlace(here);
   if (place && place.where !== "out" && place.off <= BY_MY_MINE) return true;
   if (!isTrapped(here)) return (await intoMineTop(rec, true)).ok;
+  // The offshore passage can be many chunks longer than the search
+  // for open sky. Its exit is on shore, far from the home mine.
+  if (getMemory().endgame && !byMyStairs(here)) {
+    const { inStrongholdApproach, backToShore } = await import("./endgame/stronghold");
+    if (inStrongholdApproach(true)) return (await backToShore()) && (await intoMineTop(rec, true)).ok;
+  }
   // Whatever way it came down, a tunnel it dug or a cave it fell into, is still there: up it first, with
   // pillars where the way goes up more than it climbs (a fall of 4 blocks into a cave was "trapped",
   // and it dug 70 blocks of its own to its mine with the surface 30 blocks over it)
