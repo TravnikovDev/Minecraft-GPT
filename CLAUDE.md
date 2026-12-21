@@ -472,3 +472,5 @@ On the stronghold supply run `travelToResult` in `actions/movement.ts` checks th
 On long crossings `planWaterRoute` in `actions/boat.ts` lets the bot handle server updates between small batches of water cells. It stops searching if the trip is cancelled or the rider loses the boat. On the way out and back `crossWaterByBoat` checks whether the boat moved during the search before it starts rowing.
 
 After the lava trip, `castIt` in `skills/endgame/lavaObsidian.ts` checks for a pick that can mine obsidian. If the old pick is gone it looks in its chests and makes a diamond pickaxe if needed. It checks the pick again before pouring lava.
+
+When an open step in the stronghold tunnel has water beside it, `wetStrongholdColumn` in `actions/digging.ts` sends the bot around it on dry ground. The water may have no solid face to place a plug against.

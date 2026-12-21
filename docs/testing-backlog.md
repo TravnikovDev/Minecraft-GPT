@@ -664,3 +664,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Break a shield during the stronghold supply run. Check that the next safe leg uses the carried spare or makes a shield from carried iron and wood. Check the off hand and spare after the lava trip, including a run with a totem equipped.
 - [ ] Cross a wide ocean with several changes of course. Check that planning near a bank and in open water leaves the bot responsive. Check a floating drop, a cancelled trip and a return to the bank with no landing ahead.
 - [ ] Start a second portal with lava at home and only iron picks in the bag. Try a spare diamond pickaxe in a chest and then only diamonds. Check that the bot gets a suitable pick before pouring, mines the obsidian and resumes the portal job.
+- [ ] Revisit a stronghold tunnel with a broken floor and water beside an open step. Check that the bot takes a dry detour, rejoins the passage and keeps its portal supplies.

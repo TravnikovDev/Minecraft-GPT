@@ -1105,7 +1105,11 @@ export function wetStrongholdColumn(p: Vec3): boolean {
   for (let h = 0; h <= 2; h++) {
     const at = p.offset(0, h, 0);
     if (WET.test(look(at) ?? "") || underWetPile(at, look)) return true;
-    if (h < 2 && isPlug(at) && SIDES.some((d) => WET.test(look(at.plus(d)) ?? ""))) return true;
+    // A breach in an old passage can leave water beside open air with
+    // no face to place a plug against. Take the same dry detour as for
+    // water ahead, keeping ordinary solid walls available for plugging.
+    if (h < 2 && (isPlug(at) || bot.blockAt(at)?.boundingBox === "empty") &&
+        SIDES.some((d) => WET.test(look(at.plus(d)) ?? ""))) return true;
   }
   return false;
 }
