@@ -9,7 +9,8 @@
 import type { Milestone } from "../milestones";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { bot } from "../../core/body";
-import { storedNear } from "../../actions/storage";
+import { isCommandCancelled } from "../../core/commandContext";
+import { storedNear, takeItems } from "../../actions/storage";
 import { eyesNeeded } from "./geometry";
 import { poolToGoTo } from "./lavaPools";
 import { portalWaits, somewhereToGo } from "./obsidianTrip";
@@ -95,6 +96,28 @@ export async function makeBowAndArrows(): Promise<ActionResult> {
 /** Blaze rods still wanted, counting powder and eyes already made (a rod is two powder, an eye one powder). Pure over counts. */
 export function rodsWanted(eyes: number, powder: number, wanted: number): number {
   return Math.max(0, Math.ceil((wanted - eyes - powder) / 2));
+}
+
+// An eye can be a long way down the route, with its next pearl and powder
+// still at home. Let the nearest chest supply any part of the same trip.
+async function packEyes(want: number): Promise<void> {
+  while (!isCommandCancelled() && bot.inventory.emptySlotCount() > 0) {
+    const short = want - count("ender_eye");
+    if (short <= 0) return;
+    const eyes = Math.min(short, storedNear("ender_eye"));
+    const make = Math.min(short - eyes, count("ender_pearl") + storedNear("ender_pearl"));
+    const powder = Math.min(Math.max(0, make - count("blaze_powder")), storedNear("blaze_powder"));
+    const rods = rodsWanted(0, count("blaze_powder") + powder, make);
+    const wanted = [
+      { name: "ender_eye", count: eyes },
+      { name: "ender_pearl", count: make - count("ender_pearl") },
+      { name: "blaze_powder", count: powder },
+      { name: "blaze_rod", count: rods - count("blaze_rod") },
+    ].filter((item) => item.count > 0);
+    if (!wanted.length) return;
+    const got = await takeItems(wanted, true, undefined, Infinity);
+    if (!got?.taken.size || got.full) return;
+  }
 }
 
 const acquireOne = async (item: string): Promise<ActionResult> => {
@@ -200,15 +223,8 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     achieve: async () => {
       const back = await goToDimension("overworld");
       if (!back.ok) return back;
-      // (its pearls, rods and eyes are in its chests at home)
-      const { fromMyChests } = await import("../tripGear");
       const want = eyesWanted();
-      await fromMyChests("ender_eye", want);
-      if (count("ender_eye") < want) {
-        await fromMyChests("ender_pearl", want - count("ender_eye"));
-        await fromMyChests("blaze_powder", want - count("ender_eye") - count("blaze_powder"));
-        await fromMyChests("blaze_rod", Math.ceil((want - count("ender_eye") - count("blaze_powder")) / 2) - count("blaze_rod"));
-      }
+      await packEyes(want);
       return (await import("./pearls")).craftEyes(want);
     },
   },
@@ -228,18 +244,12 @@ export const ENDGAME_MILESTONES: Milestone[] = [
       const s = await import("./stronghold");
       if (!endgame().stronghold) {
         // All its eyes, and its pearls made into more, to throw
-        const { fromMyChests } = await import("../tripGear");
         const want = eyesWanted();
-        await fromMyChests("ender_eye", want);
-        if (count("ender_eye") < want) {
-          await fromMyChests("ender_pearl", want - count("ender_eye"));
-          const more = Math.min(count("ender_pearl"), want - count("ender_eye"));
-          if (more > 0) {
-            await fromMyChests("blaze_powder", more - count("blaze_powder"));
-            await fromMyChests("blaze_rod", Math.ceil((more - count("blaze_powder")) / 2) - count("blaze_rod"));
-            const made = await (await import("./pearls")).craftEyes(count("ender_eye") + more);
-            if (!made.ok && count("ender_eye") === 0) return made;
-          }
+        await packEyes(want);
+        const more = Math.min(count("ender_pearl"), want - count("ender_eye"));
+        if (more > 0) {
+          const made = await (await import("./pearls")).craftEyes(count("ender_eye") + more);
+          if (!made.ok && count("ender_eye") === 0) return made;
         }
         const located = await s.locateStronghold();
         if (!located.ok) return located;

@@ -628,3 +628,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Resume a stronghold search after crafting eyes has brought the rod count below its target. Check that the bot counts powder and eyes in its bag and chests and continues the search when it has enough.
 - [ ] Watch a stronghold search with a full bag. Check that making room keeps the eyes and powder on hand and that the bot picks up an eye after it lands.
 - [ ] Follow a bearing out to open water. Check that the bot saves the next throw from the boat, rows over a floating eye and lands back at shore without repeating the crossing for the same throw.
+- [ ] Start near home with a pearl, powder in a nearby chest and five eyes stored along the route. Check that the bot takes the powder before leaving, collects the eyes and makes the sixth without walking back home.

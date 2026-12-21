@@ -234,6 +234,8 @@ The day planner (Phase 7) is in `src/planner/`: the diary code writes (`diary.ts
 
 `craftEyes` in `skills/endgame/pearls.ts` gets enough blaze powder for the eyes still to make. It asks `acquire` for the full number of eyes so the ones already in the bag count only once.
 
+`packEyes` in `skills/endgame/milestones.ts` checks which eyes, pearls, powder and rods it needs together. It takes what it needs from the nearest of its own chests first, so it can pick up powder near home on the way to eyes stored farther along the route.
+
 `rodsForEyes` in `skills/endgame/blazes.ts` counts each pair of blaze powder or finished eyes as one rod towards the milestone. The bot uses stored powder before taking more rods for the stronghold search.
 
 When the bag fills on a trip, `itemValue` in `actions/storage.ts` keeps eyes of ender and blaze powder out of the chest it uses to make room. After each throw, `throwEye` in `skills/endgame/stronghold.ts` saves the direction and waits for the eye to land before going after it.
