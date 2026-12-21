@@ -514,7 +514,19 @@ async function getLava(wanted: number): Promise<ActionResult> {
 /** Turns its lava to obsidian, `wanted` of them. */
 async function castIt(wanted: number): Promise<ActionResult> {
   if (gearIsLeft() && !(await takeGearBack())) return isCommandCancelled() ? fail("aborted", "stopped") : fail("no_tool", "my diamond pickaxe isn't back out of my chests yet");
-  if (toolTier("pickaxe") < TIER.diamond) return fail("no_tool", "obsidian needs a diamond pickaxe");
+  // A later portal may need obsidian after the original pick has worn out.
+  // Only fetch its replacement once the lava trip is over.
+  if (toolTier("pickaxe") < TIER.diamond) {
+    await fromMyChests("diamond_pickaxe", 1);
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    if (toolTier("pickaxe") < TIER.diamond) {
+      const { makeDiamondGear } = await import("../milestones");
+      const made = await makeDiamondGear("diamond_pickaxe");
+      if (!made.ok) return made;
+    }
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    if (toolTier("pickaxe") < TIER.diamond) return fail("no_tool", "obsidian needs a diamond pickaxe");
+  }
   // Room in its bag first: a bucket of lava takes a slot of its own, and
   // the obsidian and the water want theirs
   await storeItems("unload", [], [], myChestsHere());

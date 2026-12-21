@@ -470,3 +470,5 @@ Once the End portal room is known, `shortcutDue` in `skills/endgame/state.ts` pu
 On the stronghold supply run `travelToResult` in `actions/movement.ts` checks the shield between walks, including the walk home to heal. On dry ground after a fight, `packShields` in `skills/nightHunt.ts` takes a spare or tries to make a replacement from the bag. At home `buildRoomGate` in `skills/endgame/shortcut.ts` packs a spare when available and checks the off hand again after gathering obsidian.
 
 On long crossings `planWaterRoute` in `actions/boat.ts` lets the bot handle server updates between small batches of water cells. It stops searching if the trip is cancelled or the rider loses the boat. On the way out and back `crossWaterByBoat` checks whether the boat moved during the search before it starts rowing.
+
+After the lava trip, `castIt` in `skills/endgame/lavaObsidian.ts` checks for a pick that can mine obsidian. If the old pick is gone it looks in its chests and makes a diamond pickaxe if needed. It checks the pick again before pouring lava.
