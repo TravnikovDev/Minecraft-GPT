@@ -490,3 +490,5 @@ Before a trip to extend the stronghold tunnel, `tripThere` tells `packNetherKit`
 Before extending the stronghold route, `digAlong` in `skills/endgame/netherTunnels.ts` checks the last stretch for lava and resumes on the dry side of any flow. On a straight section, `stopTunnelFlow` extends the roof over falling lava and plugs the opening from the top down. A floor under a lava fall would spread it into the tunnel. If the seal fails or liquid remains in the way, the bot turns back.
 
 When packing for the Nether, `packForTheNether` in `skills/endgame/netherTrip.ts` counts the armour the bot wears as well as the pieces in its bag. It keeps the gold pieces already on and leaves spare copies at home.
+
+When the bot has less than a stack of stone on hand and at the Nether base combined, `packFromMine` in `skills/endgame/netherTrip.ts` looks in its own mine rooms for blocks to extend the stronghold tunnel. It tries a chest with a full stack first, takes only what fits and returns home before crossing.

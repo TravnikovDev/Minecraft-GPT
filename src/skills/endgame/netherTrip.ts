@@ -23,7 +23,7 @@ import { FENCE_WINDOW, netherPassageCells, spawnerWayLeft, upFromTheFortress, WI
 import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
-import { stackSize, storeItems, storedNear, storedThere, takeItems } from "../../actions/storage";
+import { chooseChest, stackSize, storeItems, storedNear, storedThere, takeItems } from "../../actions/storage";
 import { wornArmor } from "../../actions/armor";
 import { setNetherChase } from "../../actions/edges";
 import { CLIMB, filling, fromMyChests, IRON, keepSome, leaveTheRest, myChestsHere, saturation, signWood, takeGearBack, wearIron } from "../tripGear";
@@ -359,6 +359,30 @@ async function packStone(wanted: number): Promise<void> {
   }
 }
 
+/** For a tunnel load, a trip down the stairs is cheaper than making tools
+ * to mine fresh stone. Only use the chests by its own mine rooms. */
+async function packFromMine(wanted: number): Promise<void> {
+  const { mineRecord, mineFloors, chestsByRoom } = await import("../mine");
+  const rec = mineRecord();
+  if (!rec) return;
+  const rooms = mineFloors(rec).flatMap(({ hub }) => chestsByRoom(rec, hub));
+  const tried: Vec3[] = [];
+  const before = count(...CLIMB);
+  const reserve = baseStone();
+  const findLoad = (minimum: number) => chooseChest((contents, _away, c) =>
+      rooms.some((r) => r.x === c.x && r.y === c.y && r.z === c.z) &&
+      CLIMB.some((name) => Math.min(contents[name] ?? 0, stoneNeeded(name, wanted)) >= minimum), true, tried);
+  while (!isCommandCancelled() && count(...CLIMB) + reserve < CARRIED_THERE) {
+    const chest = (await findLoad(CARRIED_THERE)) ?? (await findLoad(1));
+    if (!chest || isCommandCancelled()) break;
+    tried.push(chest.position);
+    const ask = CLIMB.map((name) => ({ name, count: stoneNeeded(name, wanted) })).filter((w) => w.count > 0);
+    const result = await takeItems(ask, true, chest);
+    if (result?.full || result?.failed) break;
+  }
+  if (count(...CLIMB) > before) console.log(`Nether: took ${count(...CLIMB) - before} blocks from my mine for the stronghold tunnel.`);
+}
+
 /** The blocks its trip takes, out of its base's chests there. */
 async function blocksFromTheBase(wanted: number): Promise<void> {
   const before = count(...CLIMB);
@@ -646,6 +670,7 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   keep.set("iron_sword", 1);
   if (withDiamond) keep.set("diamond_pickaxe", 1);
   if (trip.blazes) for (const it of ["diamond_sword", ...GOLDEN, "arrow"]) if (count(it) > 0) keep.set(it, count(it));
+  if (trip.shortcut && !trip.portalBlocks && count(...CLIMB) + baseStone() < CARRIED_THERE) await packFromMine(blocks);
   keepSome(keep, CLIMB, blocks);
   keepSome(keep, foods(), healedByFood ? HEAL_FOOD : FOOD);
   keep.set("chest", Math.min(CHESTS, count("chest")));
