@@ -61,7 +61,7 @@ import { resetTrips } from "./actions/goToKnown";
 import { waitForLand } from "./core/chunks";
 import { byMonument, despawnClock, getLastDeath, MOST_TRIES, needsRecoveryAfterRestart, noteWhatItKept, promoteOlder, recordDeath, takeRecoveryPending, worthGoingBack } from "./actions/recovery";
 import { BotCommands } from "./commands/types";
-import { autonomyOn, considerNextStep, greetOwner, resetCurriculum } from "./skills/curriculum";
+import { autonomyOn, considerNextStep, greetOwner, restockAfterRecovery, resetCurriculum } from "./skills/curriculum";
 import { watchItsSleep } from "./skills/endgame/obsidianTrip";
 import { registerRuinWatch } from "./skills/endgame/ruins";
 import { watchOreTrips } from "./skills/oreTrip";
@@ -359,15 +359,17 @@ async function startRecovery(currentBot: mineflayer.Bot): Promise<void> {
   const home = await hasHome();
   // Said as it is: it may not have been going back for them, and with no bed
   // of its own it goes to the owner, not home (game test)
+  const restock = home && autonomyOn();
   if (home) {
-    steps.push({ command: BotCommands.HomeChores, args: {} });
+    if (!restock) steps.push({ command: BotCommands.HomeChores, args: {} });
   } else if (ownerOnline) {
     steps.push({ command: BotCommands.GoToPlayer, args: { player_name: OWNER_USERNAME, closeness: 3 } });
   }
   for (const step of steps) {
     queueCommand({ id: crypto.randomUUID(), priority: 0, retryCount: 0, ...step });
   }
-  console.log(`Recovery queued: ${steps.map((s) => s.command).join(" -> ")}`);
+  if (restock) restockAfterRecovery();
+  console.log(`Recovery queued: ${[...steps.map((s) => s.command), ...(restock ? ["restock"] : [])].join(" -> ")}`);
 }
 
 // --- Command loop ----------------------------------------------------------

@@ -217,6 +217,24 @@ function mainQuest(): Milestone | null {
   });
 }
 
+/** Decide once the dropped gear is back. A full tidy can wait for a free day. */
+export function restockAfterRecovery(): void {
+  propose({
+    name: "restocking after recovery",
+    bucket: Bucket.Upkeep,
+    maxMs: MILESTONE_MAX_MS,
+    run: async () => {
+      if (!autonomyOn() || isCommandCancelled()) return;
+      if (!mainQuest() && !(huntingForPearls() && readyToPatrol())) {
+        await (await import("../commands/HomeChores")).execute();
+        return;
+      }
+      await (await import("./homeChores")).putAwayHaul();
+      if (!isCommandCancelled()) await (await import("./milestones")).foodFromChests();
+    },
+  });
+}
+
 let patrolRetryAt = 0;
 function patrolTask(): TaskSpec {
   return {
