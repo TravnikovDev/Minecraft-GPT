@@ -755,7 +755,9 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
   try {
     const safe = await (await import("./portalSite")).secureNetherSide();
     if (!safe.ok) console.log(`Nether: my base round my portal isn't finished (${describeFailure(safe)}).`);
-    if (stockedThere(trip)) await blocksFromTheBase(tripBlocks(trip, false));
+    // A load for the stronghold tunnel is already needed at the work face.
+    // Even a partly filled chest can top it up within the bag's slot limits.
+    if ((trip.shortcut && !trip.portalBlocks) || stockedThere(trip)) await blocksFromTheBase(tripBlocks(trip, false));
     else await leaveReserve();
     since = Date.now(); // (its time out there starts once its base stands)
     keepSafeInTheNether(true);

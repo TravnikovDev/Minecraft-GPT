@@ -1667,6 +1667,11 @@ export function shortcutPlan(home: P3, axis: Axis, room: P3): { tunnel: Stretch[
 export async function digShortcut(turnBack: () => string | null): Promise<boolean> {
   const link = endgame().shortcut;
   if (!link) return false;
+  // Check the same supply minimum before walking the length of the tunnel.
+  if (link.dug < total(link.tunnel) && blocksLeft() < BLOCKS_LEFT) {
+    report("I need more blocks before I can extend the tunnel to the stronghold.");
+    return false;
+  }
   // A new wall at an intersection must leave the old route open.
   sharedPassages.set(link.tunnel, new Set(netherPassageCells(false).map(keyOf)));
   return (await digAlong("shortcut", link.tunnel, turnBack)) === "done";
