@@ -9,7 +9,8 @@ import { Vec3 } from "vec3";
 import { chatter } from "../core/narrator";
 import { getItemCount } from "./inventory";
 import pf from "mineflayer-pathfinder";
-import { diggingOnly, inOwnPassage, isNatural, isProtected, isWoodenDoor, protectedBy } from "../core/movements";
+import { diggingOnly, inOwnPassage, isNatural, isProtected, isWoodenDoor, placingOnly, protectedBy } from "../core/movements";
+import { underRock } from "../core/underRock";
 import { isOwnBlock } from "../core/scaffold";
 import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
@@ -1082,7 +1083,7 @@ export async function dryBypass(from: Vec3, dir: DirectionType, left: number, st
     }
     for (const step of node.across < 0 ? leftward : right) {
       const along = node.along + step.dot(forward), across = node.across + step.dot(side);
-      if (along < -6 || along > Math.min(32, left) || Math.abs(across) > 16) continue;
+      if (along < -6 || along > Math.min(32, left) || Math.abs(across) > 32) continue;
       const key = `${along},${across}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -1157,6 +1158,38 @@ async function strongholdLeg(dir: DirectionType, length: number, start: Vec3): P
   return length === 0 && !stop();
 }
 
+/** After a trip up a side passage, the rock over a fresh staircase may
+ * be holding back the sea. Look for a walk back to the level already dug. */
+export async function openPassageToLevel(from: Vec3, target: Vec3, stop: () => boolean): Promise<Vec3[]> {
+  const open = (p: Vec3) => /^(air|cave_air|torch|wall_torch)$/.test(bot.blockAt(p)?.name ?? "");
+  const queue = [{ at: from, parent: -1 }];
+  const seen = new Set([from.toString()]);
+  let best = 0;
+  for (let i = 0; i < queue.length && i < 1024; i++) {
+    if (i % 32 === 0) await breathe();
+    if (stop()) return [];
+    const { at } = queue[i]!;
+    if (at.y === target.y && at.distanceTo(target) < queue[best]!.at.distanceTo(target)) best = i;
+    for (const step of BESIDE) {
+      for (const dy of [0, -1, 1]) {
+        const p = at.plus(step).offset(0, dy, 0);
+        if (p.y < target.y || p.y > from.y + 3 || seen.has(p.toString())) continue;
+        if (!open(p) || !open(p.offset(0, 1, 0))) continue;
+        const floor = bot.blockAt(p.offset(0, -1, 0));
+        if (floor?.boundingBox !== "block" || /magma|powder_snow|dripstone|campfire|cactus|portal/.test(floor.name)) continue;
+        // A one block step needs headroom above its lower end in both directions.
+        if (dy && !open((dy > 0 ? at : p).offset(0, 2, 0))) continue;
+        if (sculkListenerNear(p)) continue;
+        seen.add(p.toString());
+        queue.push({ at: p, parent: i });
+      }
+    }
+  }
+  const path: Vec3[] = [];
+  for (let i = best; i > 0; i = queue[i]!.parent) path.push(queue[i]!.at);
+  return path.reverse();
+}
+
 /**
  * Tunnels to a buried block the way a miner does: a diagonal tunnel down
  * (digDiagonalTunnel) or up (digDiagonalTunnelUp) to its level, then
@@ -1165,7 +1198,28 @@ async function strongholdLeg(dir: DirectionType, length: number, start: Vec3): P
  */
 export async function tunnelTo(target: Vec3, label: string, options: { aroundWater?: boolean } = {}): Promise<boolean> {
   resetTorchSpacing();
-  const start = bot.entity.position.floored();
+  let start = bot.entity.position.floored();
+  if (options.aroundWater && start.y > target.y && underRock(start)) {
+    const connection = bot;
+    const stop = () => isCommandCancelled() || bot !== connection || !bot.entity || bot.health <= 0;
+    const path = await openPassageToLevel(start, target, stop);
+    if (stop()) return false;
+    if (path.length) {
+      const end = path[path.length - 1]!;
+      console.log(`Stronghold: following the open passage from ${start} to ${end} in ${path.length} steps.`);
+      const reached = await diggingOnly(() => false, () => placingOnly(() => false, async () => {
+        for (let i = 0; i < path.length; i += 10) {
+          if (stop()) return false;
+          const p = path[Math.min(i + 9, path.length - 1)]!;
+          const walk = await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
+          if (!walk.ok || stop() || !bot.entity.position.floored().equals(p)) return false;
+        }
+        return true;
+      }));
+      if (!reached || stop()) return false;
+      start = end;
+    }
+  }
   const dy = target.y - start.y;
   let here = start.clone();
 

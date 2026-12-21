@@ -648,3 +648,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a fight interrupt a ravine climb. Check that the stronghold trip looks for a landing again when the fight ends, even if the fight moved the bot.
 - [ ] Check that the bot passes over isolated rock spurs on a ravine climb. From a ledge below the rim, check that it builds up to the height of the far bank, finishes both sides of the deck and walks off onto connected ground.
 - [ ] Follow the level tunnel to the stronghold where water blocks the way. Check that it leaves the plugs in place, digs around the pool, walks back onto the original line and continues toward the target. With no dry way round, check that the tunnel stops.
+- [ ] Resume a stronghold trip from a side passage above a tunnel with a wide pool ahead. Check that the bot walks back to the tunnel without changing the passage, leaves the plugs in place and comes back to the same line past the pool.
