@@ -5597,7 +5597,7 @@ async function logsForTheFloors(): Promise<void> {
 }
 
 /** One `item` made from what it carries alone (nothing fetched, mined or chopped). */
-async function fromBag(item: string): Promise<ActionResult> {
+export async function fromBag(item: string): Promise<ActionResult> {
   const { acquire } = await import("./acquire");
   const { liveWorld } = await import("./world");
   return acquire(item, 1, { ...liveWorld, sources: [] });

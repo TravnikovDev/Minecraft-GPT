@@ -34,7 +34,7 @@ import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { heldBy, MILESTONES, milestoneHere, needsIronTrip, nextMilestone, noteReached, reachedAt, smeltIronAndMakePickaxe, STARVING_FOOD, stoneToolsFromBag, tier1Reached, type Milestone } from "./milestones";
 import { foodPoints, hasBed, shelter, TIER, toolTier } from "./capabilities";
 import { Vec3 } from "vec3";
-import { fitForTheMine } from "./mine";
+import { fitForTheMine, fromBag } from "./mine";
 import { HEALING, healingDue, healTask } from "./heal";
 import { keepNear } from "../actions/goToKnown";
 import { buildShelter, enterShelter, leaveShelter, shelterIntact } from "../actions/building";
@@ -305,6 +305,18 @@ async function announce(): Promise<void> {
   }
 }
 
+/** A worn pick needn't send the expedition all the way back to the home mine. */
+async function tunnelPick() {
+  if (bot.inventory.emptySlotCount() === 0) {
+    const { liveWorld } = await import("./world");
+    if (liveWorld.plan("stone_pickaxe", 1).missing.length) return fail("missing_items", "I can't make a pickaxe from what I carry");
+    const { spareTunnelStone, throwAway } = await import("../actions/surplus");
+    const stone = spareTunnelStone(bot.inventory.items());
+    if (stone && !isCommandCancelled()) await throwAway([{ name: stone.name, count: stone.count }]);
+  }
+  return fromBag("stone_pickaxe");
+}
+
 /** The task that goes for a milestone (resumed from where things stand if something cuts in). */
 function milestoneTask(m: Milestone): TaskSpec {
   const spec: TaskSpec = {
@@ -318,7 +330,8 @@ function milestoneTask(m: Milestone): TaskSpec {
       const resuming = m.id === "stronghold" &&
         (await import("./endgame/stronghold")).inStrongholdApproach();
       if (!UNDERGROUND.has(m.id) && !resuming) await (await import("./mine")).upFromTheMine();
-      let result = await m.achieve();
+      const pick = resuming && toolTier("pickaxe") < TIER.stone ? await tunnelPick() : null;
+      let result = pick && !pick.ok ? pick : await m.achieve();
       await announce();
       // "Done" without being done is a failure too (review: it was proposed
       // again every second)
@@ -745,7 +758,23 @@ export async function considerNextStep(): Promise<void> {
   if (!isOnline() || busyWith(Bucket.Self)) return;
   // The same order applies at dusk and at dawn. A patrol is work toward
   // the stronghold while there are too few eyes to start the search.
-  const main = mainQuest();
+  let main = mainQuest();
+  // A search on cooldown leaves a gap for supplies. A trip to a distant
+  // chest can take much longer than the wait and undo the approach.
+  if (!resumeHunt && (!main || ["diamonds", "diamond_pickaxe", "diamond_tools", "iron_pickaxe", "iron_tools"].includes(main.id)) &&
+      getMemory().endgame?.stronghold && foodPoints() >= STARVING_FOOD &&
+      (await import("./endgame/stronghold")).inStrongholdApproach()) {
+    const search = MILESTONES.find((m) => m.id === "stronghold");
+    const { wornArmor } = await import("../actions/armor");
+    if (!isOnline() || busyWith(Bucket.Self) || !autonomyOn() || areChoresMuted()) return;
+    const armor = wornArmor();
+    if (search && !search.done() && !search.waits?.() && armor.length === 4 &&
+        armor.every((piece) => piece.startsWith("diamond_")) && toolTier("sword") >= TIER.iron &&
+        bot.inventory.slots.some((item) => item?.name === "shield")) {
+      if (isBlocked(search.id)) return;
+      main = search;
+    }
+  }
   if (main && !resumeHunt) {
     const trip = needsIronTrip(main.id) ? newOreTrip(autonomyOn) : null;
     propose(trip ?? milestoneTask(main));
