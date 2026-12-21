@@ -20,8 +20,8 @@ import { chatter, report } from "../../core/narrator";
 import { goTo, knownBlock, lookAt, placeBlockAt, setControl } from "../../core/primitives";
 import { describeFailure, fail, ok, type ActionResult } from "../../core/result";
 import type { Axis, P3 } from "./geometry";
-import { BASE_VERSION } from "./portalSite";
-import { count, dimensionNow, endgame, noteEndgame } from "./state";
+import { BASE_VERSION, portalAt } from "./portalSite";
+import { count, dimensionNow, endgame, noteEndgame, type Gate, type Shortcut } from "./state";
 import { signWood } from "../tripGear";
 
 /** One straight stretch: its first column's left cell (at its feet), the way it goes, its side (where the second cell is), how many columns, and how much lower each next column is (0, or 1 for stairs down). */
@@ -626,6 +626,7 @@ export function netherPassageCells(includeShortcut = true, ahead = includeShortc
     }
   };
   if (includeShortcut && e.shortcut?.lit) along(e.shortcut.tunnel, e.shortcut.dug);
+  if (includeShortcut && e.shortcut?.way) cells.push(e.shortcut.far.inner, up(e.shortcut.far.inner));
   if (e.fortress && (e.netherTunnel?.dug ?? 0) > 0) along(tunnelTo(e.netherPortal, e.netherAxis, e.fortress), e.netherTunnel!.dug);
   if (e.netherSleeve && e.netherSleeve.dug > 0) along(e.netherSleeve.stretches as Stretch[], e.netherSleeve.dug);
   // (every door's tunnel as far as it's dug; the one it digs now a little
@@ -636,8 +637,8 @@ export function netherPassageCells(includeShortcut = true, ahead = includeShortc
     if (dug > 0 || door === (looked.door ?? 0)) along([lookingFrom(e.netherPortal, e.netherAxis, door, door === (looked.door ?? 0) ? reachOf(looked) : dug)], dug);
   }
   cells.push(...spawnerWayCells());
-  const way = e.netherWay;
-  if (way) {
+  for (const way of [e.netherWay, includeShortcut && e.shortcut?.way]) {
+    if (!way) continue;
     for (const p of way.path as P3[]) cells.push(p, up(p), up(p, 2));
     for (let y = way.shaft.bottom; y <= way.shaft.top + 2; y++) cells.push({ x: way.shaft.x, y, z: way.shaft.z });
     const exit = way.exit as P3;
@@ -1017,7 +1018,7 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
 /** The four ways along the ground. */
 const AROUND: P3[] = [{ x: 1, y: 0, z: 0 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, { x: 0, y: 0, z: -1 }];
 const up = (p: P3, n = 1): P3 => ({ ...p, y: p.y + n });
-const sameXZ = (a: P3, b: P3): boolean => a.x === b.x && a.z === b.z;
+const sameXZ = (a: P3, b: Pick<P3, "x" | "z">): boolean => a.x === b.x && a.z === b.z;
 // Its way down looks this far round its tunnel's end for the fortress's bridge
 const DECK_ROUND = 24;
 const DECK_DOWN = 30;
@@ -1245,7 +1246,7 @@ const HOLD_OVER = 0.4;
 /** On its ladder in its shaft, down to `y` (letting go, then holding on again). */
 async function slideTo(y: number): Promise<boolean> {
   setControl("sneak", false);
-  const until = Date.now() + 8_000;
+  const until = Date.now() + 8_000 + Math.max(0, bot.entity.position.y - y) * 500;
   while (Date.now() < until && bot.entity.position.y > y + HOLD_OVER) await pause(20);
   setControl("sneak", true);
   await pause(250);
@@ -1256,7 +1257,7 @@ async function slideTo(y: number): Promise<boolean> {
 async function outOfShaft(top: number, to: P3): Promise<void> {
   setControl("sneak", false);
   setControl("jump", true);
-  const until = Date.now() + 10_000;
+  const until = Date.now() + 10_000 + Math.max(0, top - bot.entity.position.y) * 500;
   while (Date.now() < until && bot.entity.position.y < top - 0.05) await pause(25);
   await lookAt({ x: to.x + 0.5, y: bot.entity.position.y + 1.6, z: to.z + 0.5 });
   setControl("forward", true);
@@ -1285,8 +1286,7 @@ export async function downToTheFortress(): Promise<boolean> {
   const exit = plan.exit as P3;
   const there = (): boolean => bot.entity.position.distanceTo(v(exit).offset(0.5, 0, 0.5)) < 3;
   if (there()) return true;
-  const path = plan.path as P3[];
-  const entrance = path[path.length - 1] ?? (plan.start as P3);
+  const entrance = entranceOf(plan);
   // Along its tunnel from its portal first, a leg at a time: the walkway is hundreds of blocks off, and one walk that far finds no way
   const e = endgame();
   if (e.netherPortal && e.netherAxis && e.fortress && bot.entity.position.distanceTo(v(entrance)) > LEG) {
@@ -1298,8 +1298,17 @@ export async function downToTheFortress(): Promise<boolean> {
       return false;
     }
   }
-  await goTo(new pf.goals.GoalBlock(entrance.x, entrance.y, entrance.z));
-  if (isCommandCancelled()) return false;
+  return descendWay(plan);
+}
+
+function entranceOf(plan: WayPlan): P3 {
+  return plan.path[plan.path.length - 1] ?? plan.start;
+}
+
+async function descendWay(plan: WayPlan): Promise<boolean> {
+  const entrance = entranceOf(plan);
+  const exit = plan.exit;
+  if (!(await goTo(new pf.goals.GoalBlock(entrance.x, entrance.y, entrance.z))).ok || isCommandCancelled()) return false;
   try {
     if (!(await intoShaft({ x: plan.shaft.x, y: plan.shaft.top, z: plan.shaft.z }))) return false;
     if (!(await slideTo(plan.shaft.bottom))) return false;
@@ -1308,7 +1317,7 @@ export async function downToTheFortress(): Promise<boolean> {
     setControl("forward", false);
   }
   await goTo(new pf.goals.GoalBlock(exit.x, exit.y, exit.z));
-  return there();
+  return bot.entity.position.distanceTo(v(exit).offset(0.5, 0, 0.5)) < 1.5;
 }
 
 // How far from the way out at its shaft's foot it counts as down by the fortress
@@ -1331,10 +1340,15 @@ export async function upFromTheFortress(): Promise<boolean> {
   const along = ((endgame().spawnerWay?.path ?? []) as P3[]).some((p) => me().distanceTo(v(p)) <= 4);
   if (me().y > shaft.bottom + 3 || (me().distanceTo(v(exit)) > BY_THE_FOOT && !along)) return true;
   await clearWayBack();
+  return climbWay(plan);
+}
+
+async function climbWay(plan: WayPlan): Promise<boolean> {
+  const { exit, shaft } = plan;
+  const me = (): Vec3 => bot.entity.position;
   if (me().distanceTo(v(exit).offset(0.5, 0, 0.5)) > 1.5) await goTo(new pf.goals.GoalBlock(exit.x, exit.y, exit.z));
   if (isCommandCancelled() || me().distanceTo(v(exit).offset(0.5, 0, 0.5)) > 2) return false;
-  const path = plan.path as P3[];
-  const entrance = path[path.length - 1] ?? (plan.start as P3);
+  const entrance = entranceOf(plan);
   try {
     if (!(await intoShaft({ x: shaft.x, y: shaft.bottom, z: shaft.z }))) return false;
     await outOfShaft(shaft.top, entrance);
@@ -1367,17 +1381,24 @@ async function wayDown(tunnel: Stretch[], turnBack: () => string | null): Promis
     plan = endgame().netherWay!;
   }
   const keepWay = (p: Partial<WayPlan>): Promise<void> => noteEndgame({ netherWay: { ...endgame().netherWay!, ...p } });
+  report(plan.done === 0 && plan.levels === 0 ? "I'm building my way down to the fortress." : "On with my way down to the fortress.");
+  if (!(await buildWay(plan, keepWay, turnBack))) return false;
+  report("My way down to the fortress is open.");
+  return finishWay(tunnel, turnBack);
+}
+
+/** The same covered walkway and enclosed ladder serve both destinations. */
+async function buildWay(plan: WayPlan, keepWay: (patch: Partial<WayPlan>) => Promise<void>, turnBack: () => string | null, gate?: Gate): Promise<boolean> {
   const { breakBlockAtResult } = await import("../../actions/blockBreaking");
   const { placeBlockResult } = await import("../../actions/blockPlacing");
   const S = plan.start as P3;
   const path = plan.path as P3[];
   const W = plan.shaft.top;
-  const Q = (y: number): P3 => ({ x: plan!.shaft.x, y, z: plan!.shaft.z });
+  const Q = (y: number): P3 => ({ x: plan.shaft.x, y, z: plan.shaft.z });
   const entrance = path[path.length - 1] ?? S;
   const exit = plan.exit as P3;
   const inWay = (p: P3): boolean => sameXZ(p, S) || path.some((c) => sameXZ(c, p)) || sameXZ(p, Q(0));
   const stop = (): boolean => isCommandCancelled() || dimensionNow() !== "the_nether" || turnBack() !== null;
-  report(plan.done === 0 && plan.levels === 0 ? "I'm building my way down to the fortress." : "On with my way down to the fortress.");
   // The walkway, a block at a time from the one before it (what someone stood in, at the end)
   const later: P3[] = [];
   for (let i = plan.done; i < path.length; i++) {
@@ -1423,19 +1444,19 @@ async function wayDown(tunnel: Stretch[], turnBack: () => string | null): Promis
   const ladderAt = async (y: number): Promise<boolean> => {
     if (nameAt(Q(y)) === "ladder") return true;
     if (count("ladder") === 0) return false;
-    return (await placeBlockResult("ladder", plan!.shaft.x, y, plan!.shaft.z, FACE[`${ladderOn.x},${ladderOn.z}`])).ok;
+    return (await placeBlockResult("ladder", plan.shaft.x, y, plan.shaft.z, FACE[`${ladderOn.x},${ladderOn.z}`])).ok;
   };
   // To a fortress under the rock its shaft is dug, a level at a time from
   // over it: never a block with lava or water in it, beside it or under it
   const digShaft = async (y: number): Promise<boolean> => {
     const q = Q(y);
-    if (!plan!.buried || isOpenCell(q)) return true;
+    if (!plan.buried || isOpenCell(q) || nameAt(q) === "ladder") return true;
     if ([q, up(q, -1), ...AROUND.map((d) => add(q, d))].some(isLiquid)) return (console.log(`Nether way: lava or water by my shaft at ${q.x}, ${q.y}, ${q.z}; it stops there.`), false);
     const broken = await breakBlockAtResult(q.x, q.y, q.z);
     return broken.ok || isOpenCell(q);
   };
   const TOP_LEVELS = Math.min(3, W - bottom + 1);
-  await goTo(new pf.goals.GoalBlock(entrance.x, entrance.y, entrance.z));
+  if (!(await goTo(new pf.goals.GoalBlock(entrance.x, entrance.y, entrance.z))).ok) return false;
   if (stop()) return false;
   for (const y of [W + 1, W]) if (!(await digShaft(y))) return (console.log("Nether way: the top of my shaft couldn't be dug."), false);
   if ((await fill([...wallsAt(W), ...wallsAt(W + 1), up(Q(W), 2)])) > 0) return (console.log("Nether way: the top of my shaft wouldn't go in."), false);
@@ -1448,7 +1469,7 @@ async function wayDown(tunnel: Stretch[], turnBack: () => string | null): Promis
   try {
     if (!(await intoShaft(Q(W)))) return (console.log("Nether way: couldn't get onto my ladder."), false);
     inShaft = true;
-    for (let level = Math.min(W - TOP_LEVELS, W - endgame().netherWay!.levels); level >= bottom; level--) {
+    for (let level = Math.min(W - TOP_LEVELS, W - plan.levels); level >= bottom; level--) {
       if (stop()) return false;
       if (blocksLeft() < BLOCKS_LEFT || count("ladder") === 0) return (report("I'm out of blocks or ladders for my way down; more next time."), false);
       // From the level over it, on its ladder
@@ -1459,6 +1480,13 @@ async function wayDown(tunnel: Stretch[], turnBack: () => string | null): Promis
     }
     // Down onto the bridge (it's right under it)
     if (!(await slideTo(bottom))) return (console.log("Nether way: couldn't get down onto the bridge."), false);
+    if (gate) {
+      // Enclose the one step from the foot to the portal without touching the frame.
+      const side = gate.axis === "x" ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 };
+      const sides = [add(exit, side), add(exit, side, -1)];
+      if (stop() || !solid(up(exit, -1)) || !isOpenCell(exit) || !isOpenCell(up(exit)) ||
+          await fill([...sides, ...sides.map((p) => up(p)), up(exit, 2)])) return false;
+    }
     inShaft = false;
   } finally {
     if (inShaft) await outOfShaft(W, entrance);
@@ -1467,10 +1495,9 @@ async function wayDown(tunnel: Stretch[], turnBack: () => string | null): Promis
     setControl("jump", false);
   }
   // Out onto the bridge
-  await goTo(new pf.goals.GoalBlock(exit.x, exit.y, exit.z));
+  if (!(await goTo(new pf.goals.GoalBlock(exit.x, exit.y, exit.z))).ok) return false;
   await keepWay({ open: true });
-  report("My way down to the fortress is open.");
-  return finishWay(tunnel, turnBack);
+  return true;
 }
 
 /**
@@ -1483,8 +1510,7 @@ async function buildHall(tunnel: Stretch[], turnBack: () => string | null): Prom
   const plan = endgame().netherWay!;
   const keepWay = (p: Partial<WayPlan>): Promise<void> => noteEndgame({ netherWay: { ...endgame().netherWay!, ...p } });
   const stop = (): boolean => isCommandCancelled() || dimensionNow() !== "the_nether" || turnBack() !== null;
-  const path = plan.path as P3[];
-  const entrance = path[path.length - 1] ?? (plan.start as P3);
+  const entrance = entranceOf(plan);
   const { shaft } = plan;
   const exit = plan.exit as P3;
   if (stop()) return false;
@@ -1736,5 +1762,95 @@ export async function digShortcut(turnBack: () => string | null): Promise<boolea
 export async function walkShortcut(out: boolean): Promise<boolean> {
   const link = endgame().shortcut;
   if (!link || (out && !link.whole) || !link.dug || dimensionNow() !== "the_nether") return false;
+  if (!out && !(await upFromShortcut())) return false;
   return alongTunnel(link.tunnel, out ? total(link.tunnel) - 5 : 0, true);
+}
+
+/** A straight spur off either lane, with the ladder one step from the portal landing. */
+function portalDescent(link: Shortcut, gate: Gate): WayPlan | null {
+  const candidates: WayPlan[] = [];
+  const floor = (p: P3): boolean => solid(up(p, -1)) && !/magma|_fence$/.test(nameAt(up(p, -1)));
+  const dry = (p: P3): boolean => !!nameAt(p) && !isLiquid(p) && !/portal|obsidian|bedrock|chest|ladder|fire/.test(nameAt(p));
+  const tunnel = new Set<string>();
+  const starts: { start: P3; dir: P3 }[] = [];
+  for (let k = 0; k < link.dug; k++) {
+    const c = columnAt(link.tunnel, k)!;
+    for (const p of cellsOf(c).dig) tunnel.add(keyOf(p));
+    if (c.chamber || c.stair) continue;
+    starts.push({ start: c.at, dir: back(c.side) }, { start: add(c.at, c.side), dir: c.side });
+  }
+  for (const face of AROUND.filter((d) => d[gate.axis] === 0)) {
+    const exit = add(gate.inner, face);
+    const foot = add(exit, face);
+    if (!floor(foot) || !floor(exit) || ![exit, up(exit), foot, up(foot)].every(isOpenCell)) continue;
+    for (const { start, dir } of starts) {
+      const distance = (foot.x - start.x) * dir.x + (foot.z - start.z) * dir.z;
+      if (distance < 2 || distance > DECK_ROUND || start.y < foot.y + 3 || !sameXZ(add(start, dir, distance), foot)) continue;
+      const path = Array.from({ length: distance - 1 }, (_, i) => add(start, dir, i + 1));
+      if (path.some((p) => ![p, up(p), up(p, -1), up(p, 2), ...AROUND.flatMap((d) => [add(p, d), up(add(p, d))])].every(dry) || tunnel.has(keyOf(p)))) continue;
+      const top = add(start, dir, distance);
+      const shaft = { x: foot.x, z: foot.z, top: top.y, bottom: foot.y };
+      let clear = true;
+      for (let y = foot.y; y <= top.y + 2 && clear; y++) {
+        const q = { ...foot, y };
+        if (![q, ...AROUND.map((d) => add(q, d))].every((p) => dry(p) && !tunnel.has(keyOf(p)))) clear = false;
+      }
+      if (clear) candidates.push({ start, path, shaft, exit, done: 0, levels: 0, buried: true });
+    }
+  }
+  return candidates.sort((a, b) => a.path.length - b.path.length)[0] ?? null;
+}
+
+/** Check the full height of the loaded destination before spending obsidian.
+ * A lower gate in range can take the return crossing even with a new gate above it. */
+export async function connectShortcut(stop: () => boolean): Promise<boolean> {
+  const link = endgame().shortcut!;
+  if (link.way?.open) return descendWay(link.way);
+  if (!link.way) {
+    const { waitForLand } = await import("../../core/chunks");
+    if (!(await waitForLand(2, stop))) return false;
+    const room = link.room.inner;
+    const target = new Vec3(Math.floor(room.x / 8), room.y, Math.floor(room.z / 8));
+    const found = await findStates(target, 1, statesOf(["nether_portal"]), () => !stop());
+    if (!found || stop()) return false;
+    const closest = found.filter(({ at }) => Math.max(Math.abs(at.x - target.x), Math.abs(at.z - target.z)) <= 16)
+      .sort((a, b) => a.at.distanceTo(target) - b.at.distanceTo(target))[0];
+    if (!closest) {
+      if (!link.surveyed) await noteEndgame({ shortcut: { ...link, surveyed: true } });
+      return link.surveyed === true;
+    }
+    const gate = portalAt(closest.at);
+    if (!gate) return false;
+    if (gate.inner.equals(v(link.far.inner)) && gate.axis === link.far.axis) return true;
+    const way = portalDescent(link, gate);
+    if (!way) {
+      console.log(`Stronghold tunnel: no dry way down to the existing portal at ${gate.inner}.`);
+      return false;
+    }
+    await noteEndgame({ shortcut: { ...link, far: gate, surveyed: true, way } });
+    console.log(`Stronghold tunnel: existing portal at ${gate.inner}, shaft at ${way.shaft.x}, ${way.shaft.z} from ${way.shaft.top} to ${way.shaft.bottom}.`);
+  }
+  const current = endgame().shortcut!;
+  const way = current.way!;
+  if (stop() || count("ladder") < way.shaft.top - way.shaft.bottom + 1 - way.levels) return false;
+  const keep = (patch: Partial<WayPlan>): Promise<void> => {
+    const latest = endgame().shortcut!;
+    return noteEndgame({ shortcut: { ...latest, way: { ...latest.way!, ...patch } } });
+  };
+  report("I'm building a covered ladder down to the stronghold portal.");
+  return buildWay(way, keep, () => stop() ? "stopped" : null, current.far);
+}
+
+/** Also used after a reconnect, when there may be no trip left to retrace. */
+export async function upFromShortcut(): Promise<boolean> {
+  const plan = endgame().shortcut?.way;
+  if (!plan || dimensionNow() !== "the_nether") return true;
+  const { shaft } = plan;
+  const p = bot.entity.position;
+  if (p.y >= shaft.top - 0.5 || Math.hypot(p.x - shaft.x, p.z - shaft.z) > 5) return true;
+  if (sameXZ(p.floored(), shaft)) {
+    await outOfShaft(shaft.top, entranceOf(plan));
+    return bot.entity.position.y >= shaft.top - 0.5;
+  }
+  return climbWay(plan);
 }

@@ -11,9 +11,9 @@ import { fail, ok, type ActionResult } from "../../core/result";
 import { report } from "../../core/narrator";
 import { portalFrame, type P3 } from "./geometry";
 import { portalAt, protectPortals, supportsOf } from "./portalSite";
-import { digShortcut, shortcutPlan, walkShortcut } from "./netherTunnels";
+import { connectShortcut, digShortcut, shortcutPlan, walkShortcut } from "./netherTunnels";
 import { asNetherTrip, keepSafeInTheNether, netherTrip } from "./netherTrip";
-import { count, dimensionNow, endgame, noteEndgame, throughPortal, type Gate, type Shortcut } from "./state";
+import { count, dimensionNow, endgame, noteEndgame, throughPortal, type Gate } from "./state";
 import { fromMyChests, packMeals } from "../tripGear";
 
 const v = (p: P3): Vec3 => new Vec3(p.x, p.y, p.z);
@@ -199,9 +199,11 @@ async function cross(from: Gate, to: Gate, dim: "overworld" | "the_nether"): Pro
   return ok();
 }
 
-async function checkLink(link: Shortcut, stop: () => boolean): Promise<boolean> {
+async function checkLink(stop: () => boolean): Promise<boolean> {
   if (!(await walkShortcut(true)) || stop()) return false;
-  const lit = await lightGate(link.far, stop);
+  if (!(await connectShortcut(stop)) || stop()) return false;
+  const link = endgame().shortcut!;
+  const lit = link.way ? ok() : await lightGate(link.far, stop);
   if (!lit.ok) {
     console.log(`Stronghold tunnel: ${lit.detail}`);
     return false;
@@ -226,7 +228,7 @@ export async function buildShortcut(): Promise<ActionResult> {
   const link = endgame().shortcut;
   if (dimensionNow() !== "overworld") return fail("not_ready", "I need to start at home");
   if (!link?.lit) return buildRoomGate();
-  const portalBlocks = link.whole ? STOP_COLLECTING.obsidian : 0;
+  const portalBlocks = link.whole && link.surveyed && !link.way ? STOP_COLLECTING.obsidian : 0;
   const home = await homeForSupplies();
   if (!home.ok) return home;
   if (portalBlocks) {
@@ -238,12 +240,16 @@ export async function buildShortcut(): Promise<ActionResult> {
       await digShortcut(turnBack);
       return false;
     }
-    const works = await checkLink(link, () => isCommandCancelled() || dimensionNow() !== "the_nether" || Boolean(turnBack()));
+    const works = await checkLink(() => isCommandCancelled() || dimensionNow() !== "the_nether" || Boolean(turnBack()));
     if (isCommandCancelled() || dimensionNow() !== "the_nether") return false;
     return (await walkShortcut(false)) && works;
-  }, { shortcut: true, portalBlocks, building: !link.whole });
+  }, { shortcut: true, portalBlocks, building: !link.whole || (!portalBlocks && !link.way?.open) });
   if (!trip.ok) {
     const now = endgame().shortcut;
+    if (trip.reason === "partial" && now && ((!link.surveyed && now.surveyed) ||
+        (now.way?.levels ?? 0) > (link.way?.levels ?? 0) || (now.way?.done ?? 0) > (link.way?.done ?? 0) || (!link.way?.open && now.way?.open))) {
+      return { ...trip, advanced: true, detail: now.way ? `the portal ladder has ${now.way.levels} levels` : "the portal site is checked" };
+    }
     if (trip.reason === "partial" && !link.whole && now && (now.dug > link.dug || now.whole)) {
       const progress = now.whole ? "the tunnel is sealed" : `the tunnel now reaches column ${now.dug}`;
       return { ...trip, advanced: true, detail: `${progress}, ${trip.detail}` };
@@ -251,7 +257,7 @@ export async function buildShortcut(): Promise<ActionResult> {
     return trip;
   }
   if (!link.whole || dimensionNow() !== "overworld") return fail("partial", "the return trip is still unchecked");
-  await noteEndgame({ shortcut: { ...link, verified: true } });
+  await noteEndgame({ shortcut: { ...endgame().shortcut!, verified: true } });
   protectPortals();
   report("My tunnel from home to the stronghold works both ways.");
   return ok();
@@ -268,6 +274,7 @@ export async function toStrongholdByTunnel(): Promise<ActionResult> {
     keepSafeInTheNether(true);
     try {
       if (!atGate({ inner: netherPortal, axis: netherAxis }) || !(await walkShortcut(true))) return fail("unreachable", "I couldn't follow my stronghold tunnel");
+      if (shortcut.way && !(await connectShortcut(isCommandCancelled))) return fail("unreachable", "I couldn't get down the portal ladder");
       return await cross(shortcut.far, shortcut.room, "overworld");
     } finally {
       keepSafeInTheNether(false);

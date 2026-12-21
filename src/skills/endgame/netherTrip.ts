@@ -20,7 +20,7 @@ import { holderOf } from "../../core/leases";
 import { setNetherDig, setStepRule } from "../../core/movements";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { shieldInHand } from "../../core/plugins";
-import { FENCE_WINDOW, netherPassageCells, spawnerWayLeft, upFromTheFortress, WINDOW } from "./netherTunnels";
+import { FENCE_WINDOW, netherPassageCells, spawnerWayLeft, upFromShortcut, upFromTheFortress, WINDOW } from "./netherTunnels";
 import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
@@ -152,7 +152,7 @@ function passageSet(builtOnly = false): Set<string> {
   if (!passages || Date.now() - passagesAt >= CELLS_MS) {
     passagesAt = Date.now();
     const e = endgame();
-    const of = JSON.stringify([e.shortcut?.lit, e.shortcut?.dug, e.netherTunnel?.dug, e.netherSleeve?.dug, e.netherExplore, e.netherWay?.done, e.netherWay?.levels, e.fortress, e.spawnerWay?.path.length, e.spawnerNook]);
+    const of = JSON.stringify([e.shortcut?.lit, e.shortcut?.dug, e.shortcut?.way?.levels, e.shortcut?.way?.done, e.netherTunnel?.dug, e.netherSleeve?.dug, e.netherExplore, e.netherWay?.done, e.netherWay?.levels, e.fortress, e.spawnerWay?.path.length, e.spawnerNook]);
     if (passages?.of !== of) passages = { of, cells: new Set(netherPassageCells().map((p) => `${p.x},${p.y},${p.z}`)) };
   }
   if (builtOnly) return passages.built ??= new Set(netherPassageCells(true, 0).map((p) => `${p.x},${p.y},${p.z}`));
@@ -312,6 +312,7 @@ const trail: Vec3[] = [];
 async function backThroughThePortal(): Promise<ActionResult> {
   report("Heading back to my portal.");
   // (down by the fortress: up its ladder first, as it came down)
+  if (!(await upFromShortcut())) return fail("unreachable", "I couldn't climb the stronghold portal ladder");
   await upFromTheFortress();
   const went = await goToDimension("overworld");
   if (went.ok || wasStopped(went) || dimensionNow() !== "the_nether") return went;
@@ -639,7 +640,13 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   }
   if (count("torch") < TORCHES) await fromMyChests("torch", TORCHES - count("torch"));
   // Ladders for its way down to the fortress, till that's built
-  const ladders = endgame().fortress && !endgame().netherWay?.open ? LADDERS : 0;
+  // On the first survey take existing ladders for the possible drop to the
+  // Nether floor. Once the portal is seen, craft only what remains to build.
+  const link = trip.shortcut ? endgame().shortcut : undefined;
+  const way = link?.way;
+  const ladders = way ? Math.max(0, way.shaft.top - way.shaft.bottom + 1 - way.levels)
+    : link?.whole && !link.surveyed ? Math.min(endgame().netherPortal!.y, count("ladder") + storedNear("ladder"))
+    : endgame().fortress && !endgame().netherWay?.open ? LADDERS : 0;
   if (count("ladder") < ladders) await fromMyChests("ladder", ladders - count("ladder"));
   if (count("ladder") < ladders && !isCommandCancelled()) await acquire("ladder", ladders, liveWorld);
   // A sign for its way down, till that has one

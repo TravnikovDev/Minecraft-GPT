@@ -20,6 +20,9 @@ export type Shortcut = {
   lit?: boolean;
   tunnel: Stretch[];
   far: Gate;
+  /** Only plan a new frame after looking for the portal the game put there. */
+  surveyed?: boolean;
+  way?: Endgame["netherWay"];
   dug: number;
   whole?: boolean;
   verified?: boolean;
