@@ -156,6 +156,9 @@ export async function considerOpportunities(): Promise<void> {
     if (await recoveryAgain()) return;
   }
   if (running?.name.startsWith("milestone: ")) return;
+  // The expedition continues between searches and while the first task
+  // after a reconnect is still being chosen. Its spare tools are far away.
+  if (endgame().stronghold && (await import("./endgame/stronghold")).inStrongholdApproach()) return;
   // What a better tool takes, or the diamonds for its next piece of armour:
   // made at once, before anything but the owner's orders and threats (the
   // walk to the shelter at night too), tools before armour. Not in the

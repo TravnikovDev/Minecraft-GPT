@@ -653,3 +653,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Restart below the stronghold tunnel with a step missing on the way back up. Check that the stronghold task heads toward the target at its current depth without first heading for the home mine or digging upward.
 - [ ] Follow a stronghold dig with a full bag, spare stone and no torches. Check that it goes back for loose coal in the dry passage, makes torches, keeps its crossing blocks and resumes digging at the same face.
 - [ ] Let a stronghold search miss the portal room with coal at home and none in the bag. Check that it waits underground and retries there. Break its last pick and check that it makes a stone one locally and resumes. Check that healing and urgent food still come first.
+- [ ] Reconnect in the stronghold tunnel with an iron pick and diamonds at home. Check that the bot resumes the search before any trip for better tools.
