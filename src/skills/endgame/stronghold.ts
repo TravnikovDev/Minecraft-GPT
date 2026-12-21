@@ -153,6 +153,10 @@ export async function locateStronghold(): Promise<ActionResult> {
       if (!went.ok) return went;
       if (atSea) {
         if (!measured) return fail("not_found", "I couldn't follow the eye from my boat");
+        if (endgame().throws?.at(-1)?.down && bot.entity && !bot.vehicle) {
+          const { x, y, z } = bot.entity.position.floored();
+          await noteEndgame({ strongholdShore: { x, y, z } });
+        }
         continue;
       }
     } else if (underRock(bot.entity.position)) {
@@ -188,6 +192,49 @@ function framesInSight(range = 48): Block[] {
   return bot.findBlocks({ matching: id, maxDistance: range, count: 16 }).map((p) => bot.blockAt(p)).filter((b): b is Block => b !== null);
 }
 
+/** Start far enough back from the landing for the stairs to pass under the water. */
+async function startInland(shore: Vec3, target: Vec3): Promise<ActionResult> {
+  const { directionToward, tunnelBlocked } = await import("../../actions/digging");
+  const { isNatural } = await import("../../core/movements");
+  const { waitForReflexes } = await import("../../core/reflexes");
+  const { breathe } = await import("../../core/chunks");
+  const toward = (p: Vec3): Vec3 => {
+    const d = directionToward(target.x - p.x, target.z - p.z);
+    return new Vec3(d === "east" ? 1 : d === "west" ? -1 : 0, 0, d === "south" ? 1 : d === "north" ? -1 : 0);
+  };
+  const clear = (p: Vec3): boolean => {
+    const step = toward(p);
+    for (let i = 0; i <= 16; i++) {
+      const feet = p.offset(step.x * i, -i, step.z * i);
+      const floor = bot.blockAt(feet.offset(0, -1, 0));
+      if (floor?.boundingBox !== "block" || !isNatural(floor.name) || floor.name.endsWith("_leaves")) return false;
+      for (let h = 0; h <= 3; h++) if (tunnelBlocked(feet.offset(0, h, 0))) return false;
+    }
+    return true;
+  };
+  const step = toward(shore);
+  let tries = 0;
+  for (const back of [20, 26, 32, 14]) {
+    for (const side of [0, 5, -5, 10, -10, 16, -16]) {
+      await breathe();
+      await waitForReflexes(isCommandCancelled);
+      if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
+      const column = shore.offset(-step.x * back + step.z * side, 0, -step.z * back - step.x * side);
+      for (let dy = 12; dy >= -1; dy--) {
+        const p = column.offset(0, dy, 0);
+        if (bot.blockAt(p)?.boundingBox !== "empty" || bot.blockAt(p.offset(0, 1, 0))?.boundingBox !== "empty" || !clear(p)) continue;
+        const walk = await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
+        await waitForReflexes(isCommandCancelled);
+        if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
+        if (walk.ok && bot.entity.position.floored().equals(p) && clear(p)) return ok();
+        if (++tries >= 3) return fail("unreachable", "I couldn't reach a dry start for the stronghold stairs");
+        break;
+      }
+    }
+  }
+  return fail("unreachable", "I couldn't find a dry start for the stronghold stairs");
+}
+
 /** Digs down at the stronghold's spot and follows its stone bricks until the portal frame is in sight. */
 export async function findPortalRoom(): Promise<ActionResult> {
   const e = endgame();
@@ -195,15 +242,36 @@ export async function findPortalRoom(): Promise<ActionResult> {
   if (!e.stronghold) return fail("not_found", "I don't know where the stronghold is yet");
   const s = e.stronghold;
   const { tunnelTo } = await import("../../actions/digging");
+  const target = new Vec3(s.x, s.y, s.z);
+  const shore = e.strongholdShore;
+  const approach = shore ?? s;
+  const distance = (p: { x: number; z: number }): number => Math.hypot(p.x - bot.entity.position.x, p.z - bot.entity.position.z);
+  // A retry can start at home. Walk back before digging, unless already
+  // partway through the tunnel from shore.
+  const below = shore && bot.entity.position.y < shore.y - 3 && underRock(bot.entity.position) &&
+    distance(target) + distance(shore) < Math.abs(target.x - shore.x) + Math.abs(target.z - shore.z) + 80;
+  if (!below && (distance(target) > 48 || (shore && bot.entity.position.y >= shore.y - 3))) {
+    if (distance(approach) > 16) {
+      const { travelToResult } = await import("../../actions/movement");
+      const walk = await travelToResult(() => ({ x: approach.x, y: null, z: approach.z }), { range: 8 });
+      if (!walk.ok) return walk;
+    }
+    if (shore) {
+      const start = await startInland(new Vec3(shore.x, shore.y, shore.z), target);
+      if (!start.ok) return start;
+    }
+  }
   // Strongholds lie deep: down in steps, looking around at each
   for (const y of [40, 25, 10, -5, -20]) {
-    if (framesInSight().length > 0 || isCommandCancelled()) break;
-    if (bot.entity.position.y > y) await tunnelTo(new Vec3(s.x, y, s.z), "the stronghold");
+    if (isCommandCancelled() || !bot.entity || framesInSight().length > 0) break;
+    if (bot.entity.position.y > y && !(await tunnelTo(new Vec3(s.x, y, s.z), "stronghold"))) break;
   }
+  if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
+  if (distance(target) > 48 && !framesInSight().length) return fail("unreachable", "my tunnel hasn't reached the stronghold yet");
   // Its corridors: from stone bricks to stone bricks, a few hops
   const bricks = bot.registry.blocksByName["stone_bricks"]?.id;
   const visited: Vec3[] = [];
-  for (let hop = 0; hop < 12 && framesInSight().length === 0 && bricks !== undefined && !isCommandCancelled(); hop++) {
+  for (let hop = 0; hop < 12 && !isCommandCancelled() && bot.entity && bricks !== undefined && framesInSight().length === 0; hop++) {
     const next = bot
       .findBlocks({ matching: bricks, maxDistance: 48, count: 256 })
       .filter((p) => visited.every((v) => v.distanceTo(p) > 16))
@@ -212,11 +280,10 @@ export async function findPortalRoom(): Promise<ActionResult> {
     visited.push(next);
     await goTo(new pf.goals.GoalNear(next.x, next.y + 1, next.z, 3));
   }
+  if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
   const frames = framesInSight();
   if (frames.length === 0) {
-    // A wrong spot: forget it (and its throws), so the next try throws again
-    await noteEndgame({ stronghold: undefined, throws: [] });
-    return fail("not_found", "no End portal frame under the spot my eyes showed; I'll throw again");
+    return fail("not_found", "I know where the stronghold is but haven't found the portal room yet");
   }
   const c = frames.reduce((acc, f) => acc.plus(f.position), new Vec3(0, 0, 0)).scaled(1 / frames.length).floored();
   await noteEndgame({ endPortal: { x: c.x, y: frames[0]!.position.y, z: c.z }, framesFilled: frames.filter(hasEye).length });

@@ -244,6 +244,8 @@ The day planner (Phase 7) is in `src/planner/`: the diary code writes (`diary.ts
 
 When the bag fills on a trip, `itemValue` in `actions/storage.ts` keeps eyes of ender and blaze powder out of the chest it uses to make room. After each throw, `throwEye` in `skills/endgame/stronghold.ts` saves the direction and waits for the eye to land before going after it.
 
+On water, `rowToDrop` in `actions/boat.ts` follows the floating eye for up to six seconds as it rises or drifts. When an eye goes down offshore, `locateStronghold` in `skills/endgame/stronghold.ts` remembers the shore. In the same file, `findPortalRoom` looks inland for a dry way down and keeps the stronghold and its bearings if the tunnel stops or the room is still out of sight.
+
 When a throw would take it out to sea, `travelToResult` in `actions/movement.ts` lets it throw from the boat at the target. In `actions/boat.ts`, `rowToDrop` rows over a floating eye and `crossWaterByBoat` takes the bot back to shore before it gets out.
 
 `goalMenu` in `planner/goals.ts` tells the planner that crafting a chest or barrel leaves it in the bag. Tidying can free space by combining part stacks in existing chests.

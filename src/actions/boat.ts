@@ -451,7 +451,7 @@ const LANDING = 5;
 type RowResult = "done" | "stuck" | "cancelled" | "lost" | "monument";
 
 /** Rows the boat through the route's cells, one small move per tick. */
-async function rowAlong(boat: Entity, cells: Cell[], boatY: number): Promise<RowResult> {
+async function rowAlong(boat: Entity, cells: Cell[], boatY: number, stop?: () => boolean): Promise<RowResult> {
   let pos = boat.position.clone();
   let corrections = 0;
   let corrected: Vec3 | undefined;
@@ -464,7 +464,7 @@ async function rowAlong(boat: Entity, cells: Cell[], boatY: number): Promise<Row
   let lastProgressAt = Date.now();
   try {
     for (let i = 1; i < cells.length; ) {
-      if (isCommandCancelled()) return "cancelled";
+      if (isCommandCancelled() || stop?.()) return "cancelled";
       if (!bot.vehicle) return "lost";
       // One it has only just found out about, on its way: another way, at once
       if (!mayGo(monuments(), cells[Math.min(i + LOOK_AHEAD, cells.length - 1)]!, pos)) return "monument";
@@ -554,9 +554,19 @@ export async function rowToDrop(drop: Entity): Promise<void> {
   const trip = inBoat() && boardedBoat();
   if (!trip || isCommandCancelled() || isAnyReflexActive()) return;
   const { boat, surfaceY } = trip;
-  if (distXZ(boat.position, drop.position) > 20) return;
-  const route = planWaterRoute(boat.position.floored(), drop.position, surfaceY, 0.75);
-  if (route.cells.length > 1 && route.cells.length <= 24) await rowAlong(boat, route.cells, boat.position.y);
+  // An item can sink, drift and float back up after the boat first reaches it.
+  const until = Date.now() + 6_000;
+  const stop = (): boolean => Date.now() >= until || bot.vehicle !== boat || bot.entities[drop.id] !== drop || isAnyReflexActive();
+  while (!isCommandCancelled() && !stop()) {
+    const distance = distXZ(boat.position, drop.position);
+    if (distance > 20) return;
+    if (distance > 1) {
+      const route = planWaterRoute(boat.position.floored(), drop.position, surfaceY, 0.75);
+      if (route.cells.length <= 1 || route.cells.length > 24) return;
+      if (await rowAlong(boat, route.cells, boat.position.y, stop) !== "done") return;
+    }
+    await sleep(150);
+  }
 }
 
 /**

@@ -52,6 +52,8 @@ export type Endgame = {
   bastion?: P3;
   fortress?: P3;
   stronghold?: P3;
+  /** Where it landed after an eye went down over open water. */
+  strongholdShore?: P3;
   endPortal?: P3;
   netherVisited?: number;
   /** When the End portal was seen open (it stays open). */
