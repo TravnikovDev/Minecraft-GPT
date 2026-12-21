@@ -321,6 +321,8 @@ In `building/library.ts`, `eyesReached` uses the first recorded completion of `e
 
 In `skills/milestones.ts`, `needsIronTrip` checks how much iron the next job takes. If the bot can make the next piece, topping up the ore reserve waits. In the shelter `roomForGear` puts away spare tools and armour when the bag is nearly full so the materials and the finished piece both fit.
 
+After it has made a full diamond set, `diamondArmorReplacement` in `skills/milestones.ts` checks whether it can replace a missing piece with diamonds it already has before going out for iron. Gear left behind for a trip stays put. If it cannot fetch the diamonds or make the piece, it tries iron.
+
 In `skills/milestones.ts`, `takeFromAll` makes room before taking iron or diamonds from a chest. If a pickup fills the last slot on the way, it tries once more. If the bag stays full, `makeFromIron` stops before sending the bot down the mine for iron it already has.
 
 Before taking worn tools out of its chests, `mergeToolsInChests` in `skills/mergeTools.ts` makes room for a pair. It stops when there is too little room for the next pair. Only kinds it could take out and put back count as checked.

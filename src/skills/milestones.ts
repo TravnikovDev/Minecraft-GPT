@@ -1012,6 +1012,12 @@ export const MILESTONES: Milestone[] = [
     achieve: async () => {
       const { wearBestArmor } = await import("../actions/armor");
       const { storedNear } = await import("../actions/storage");
+      const replacement = diamondArmorReplacement();
+      if (replacement) {
+        const made = await makeDiamondGear(replacement, false);
+        if (isCommandCancelled() || (!made.ok && made.reason === "aborted")) return fail("aborted", "stopped");
+        if (!made.ok) console.log(`Diamond gear: couldn't replace ${replacement} (${describeFailure(made)}). Trying iron.`);
+      }
       const iron = (): number => carriedOf(["iron_ingot", "raw_iron"]) + storedNear("iron_ingot") + storedNear("raw_iron");
       for (const [piece, n] of armorPiecesNow(iron(), ownsArmor)) {
         if (isCommandCancelled()) return fail("aborted", "stopped");
@@ -1340,6 +1346,17 @@ export function armorPiecesNow(iron: number, owned: (item: string) => boolean): 
 /** The iron tools of the kinds it has no iron or better one of, with what each takes. */
 const ironToolsMissing = (): Array<[string, number]> => TOOLS.filter(([tool]) => toolTier(tool) < TIER.iron).map(([tool, cost]) => [`iron_${tool}`, cost]);
 
+// Losing a piece brings the iron milestone back before the usual diamond
+// upgrade can run. A replacement from stock also fills that armour slot.
+function diamondArmorReplacement(): string | null {
+  if (!reachedAt()["diamond_armor"] || gearIsLeft()) return null;
+  const due = diamondPieceDue();
+  if (!due) return null;
+  const [piece, cost] = due;
+  if (!(piece in DIAMOND_SLOTS) || ownsArmor(piece.replace(/^diamond_/, "iron_"))) return null;
+  return carriedOf(["diamond"]) + storedInReach("diamond") >= cost ? piece : null;
+}
+
 /** A low ore reserve alone cannot put a trip ahead of a piece it can make now. */
 export function needsIronTrip(id: string): boolean {
   const iron = () => carriedOf(["iron_ingot", "raw_iron"]) + storedInReach("iron_ingot") + storedInReach("raw_iron");
@@ -1350,7 +1367,7 @@ export function needsIronTrip(id: string): boolean {
     case "shield": return iron() < 1;
     case "iron_spares": return iron() < (shieldsOwned() < SPARE_SHIELDS ? 1 : 3);
     case "iron_tools": return iron() < ironToolsMissing().reduce((n, [, cost]) => n + cost, 0);
-    case "iron_armor": return armorPiecesNow(iron(), ownsArmor).length === 0;
+    case "iron_armor": return !diamondArmorReplacement() && armorPiecesNow(iron(), ownsArmor).length === 0;
     default: return false;
   }
 }
