@@ -99,6 +99,8 @@ When it joins a world, `stairCellsOf` in `skills/mine.ts` checks the walls of ea
 
 If a tunnel crosses a chest's place, `chestsToPut` in `skills/mine.ts` leaves that place open. The bot checks before it walks to the room and again before it makes a chest.
 
+When the bot puts things away on its own, `storeItems` in `actions/storage.ts` passes the planned deposits to `fullChests`. It still tries a nearby chest of its own with every slot occupied if a matching stack has room for a whole deposit. It checks the space again after opening the chest.
+
 When tidying a mine floor or a building, `careForMineChests` in `skills/chestCare.ts` visits the nearest chest left to check from where it stands. After it moves the stacks, it skips another trip if it knows every chest and has no more work there. It still looks inside before deciding what to move or throw away.
 
 When the chest with the most of an item has only full stacks, `planCare` in `skills/chestCare.ts` looks for two other chests in the same group whose part stacks fit together. It leaves the receiving stack in place for the round.

@@ -629,7 +629,7 @@ export async function storeItems(mode: StoreMode, wanted: Wanted[] = [], keep: s
   }
   let leftOver = new Map<string, number>();
   // (the owner's own order tries every chest)
-  const full = BY_ITSELF.has(mode) && !into ? fullChests() : [];
+  const full = BY_ITSELF.has(mode) && !into ? fullChests(todo) : [];
   const used: Vec3[] = [...full];
   let first: Block | null = null;
   let problem: string | undefined;
@@ -878,12 +878,21 @@ export const slotsUsed = (contents: Record<string, number>): number => Object.en
  * The chests it knows were full, near ones too: trying its shelter's six
  * full chests first, it never got to the empty ones in its buildings, and
  * added another chest in its shelter instead (every look into a chest keeps
- * what it knows of it up to date).
+ * what it knows of it up to date). Nearby, a matching stack can still
+ * take a whole deposit. The open container gets the final check.
  */
-export function fullChests(): Vec3[] {
+export function fullChests(todo: readonly Deposit[] = []): Vec3[] {
   return loadChests()
     .filter((c) => c.dimension === dimension() && c.contents !== null)
     .filter((c) => slotsUsed(c.contents!) >= slotsOf(c))
+    .filter((c) => {
+      if (!todo.length || !ownChest(c) || bot.entity.position.distanceTo(new Vec3(c.x, c.y, c.z)) > SHELTER_CHEST_RANGE) return true;
+      return !todo.some(({ stack, count }) => {
+        const size = stackSize(stack.name);
+        const partial = (c.contents![stack.name] ?? 0) % size;
+        return partial > 0 && partial + count <= size;
+      });
+    })
     .map((c) => new Vec3(c.x, c.y, c.z));
 }
 
