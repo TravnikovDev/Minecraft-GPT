@@ -279,6 +279,8 @@ In the tunnel from shore, `considerNextStep` in `skills/curriculum.ts` keeps a f
 
 After checking for lost gear, `considerOpportunities` in `skills/opportunities.ts` leaves the stronghold expedition alone between tasks, including just after a reconnect. Tools stored at home can wait.
 
+In the stronghold, `portalRing` in `skills/endgame/stronghold.ts` looks for all twelve frames in the loaded chunks around the Eye destination. `approachRoom` walks to dry ground beside the stairs. On that walk it can open stone brick walls near the room, staying clear of the ring. It checks the view from the room, breaks the silverfish spawner and confirms the frame before saving the destination.
+
 `trimBag` and `leaveDrop` in `actions/tripInventory.ts` keep two slots each of cobblestone and cobbled deepslate and one each of granite and diorite. After diamond armour they leave rotten flesh, raw copper, eggs, flint, grass blocks and plain stone swords. They keep gunpowder and spare what the job is collecting. On trips and gathering runs the bot leaves bones and string. On a trip `stashSpares` saves spare bows and wood in its own chest, keeping the best bow and one stack each of logs, planks and sticks. Wood can fill the bag while gathering. Before leaving, `packMeals` in `skills/tripGear.ts` aims for 32 bread and four golden carrots or apples from nearby supplies.
 
 `milestoneTask` checks the bag again after the walk through the stronghold. At a dead end `faceTunnelOpening` in `actions/tripInventory.ts` throws through an opening at head height. If there is none, the bot can dig two blocks into plain dry stone to put the drops beyond reach. `moveToAndCraft` in `actions/crafting.ts` checks for space again before making a pick at a table.

@@ -656,3 +656,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Reconnect in the stronghold tunnel with an iron pick and diamonds at home. Check that the bot resumes the search before any trip for better tools.
 - [ ] Check that a full bag in the stronghold tunnel leaves room to make a pick, keeps the best bow and collects coal without chasing discarded stacks. At home check the food reserve, then gather several stacks of wood and check the bag again on departure.
 - [ ] Return through discarded stacks to a narrow dead end and check the bag after the pickup delay. The floor and stronghold bricks should stay intact.
+- [ ] Reach the stronghold from below, walk to dry ground by the portal stairs, break the spawner and check the twelve frames without entering the End. Check that ordinary walks still leave brick walls alone.

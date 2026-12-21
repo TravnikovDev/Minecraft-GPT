@@ -12,6 +12,11 @@ import { bot } from "../../core/body";
 import { isCommandCancelled } from "../../core/commandContext";
 import { equipItem, goTo, lookToward, useBlock, useHeldItem } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
+import { findStates, rareNear, statesOf } from "../../core/chunks";
+import { isProtected, walkingRules } from "../../core/movements";
+import { pathing } from "../../core/plugins";
+import { isAnyReflexActive } from "../../core/reflexes";
+import { canSee, type SightWorld } from "../../actions/sight";
 import { underRock } from "../../core/underRock";
 import { report } from "../../core/narrator";
 import { triangulate } from "./geometry";
@@ -249,6 +254,74 @@ export function inStrongholdApproach(): boolean {
   return via < Math.abs(target.x - shore.x) + Math.abs(target.z - shore.z) + 80 && underRock(p);
 }
 
+// The nearest few hundred stone bricks can all belong to the same wall.
+// Check the rooms in the loaded stronghold, one chunk at a time. A partial
+// frame at the edge of the loaded area doesn't tell us where the middle is.
+async function portalRing(target: Vec3): Promise<Vec3 | null> {
+  const connection = bot;
+  const found = await findStates(target, 8, statesOf(["end_portal_frame"]), () => bot === connection && !isCommandCancelled());
+  if (!found) return null;
+  const cells = new Set(found.map(({ at }) => at.toString()));
+  for (const { at } of found) {
+    const middle = at.offset(0, 0, 2);
+    if ([-1, 0, 1].every((i) => [-2, 2].every((j) =>
+      cells.has(middle.offset(i, 0, j).toString()) && cells.has(middle.offset(j, 0, i).toString())))) return middle;
+  }
+  return null;
+}
+
+const masonry = ["stone_bricks", "cracked_stone_bricks", "mossy_stone_bricks"];
+
+// Approach the stairs from the side. The middle of the ring is over lava
+// and an open portal must never be a shortcut through the room.
+async function approachRoom(center: Vec3): Promise<ActionResult> {
+  const spawner = rareNear(center, 8, statesOf(["spawner"])).find((p) =>
+    (p.x === center.x || p.z === center.z) && p.distanceTo(center) >= 3);
+  const focus = spawner ?? center;
+  const marker = spawner ? bot.blockAt(spawner) : bot.blockAt(center.offset(0, 0, -2));
+  if (!marker) return fail("not_found", "the portal room isn't loaded");
+  const world = bot.world as unknown as SightWorld;
+  const clear = (p: Vec3) => /^(air|cave_air)$/.test(bot.blockAt(p)?.name ?? "");
+  const offRing = (p: Vec3) => Math.max(Math.abs(p.x - center.x), Math.abs(p.z - center.z)) > 2;
+  const places: Vec3[] = [];
+  for (let x = -4; x <= 4; x++) for (let z = -4; z <= 4; z++) for (let y = -3; y <= 1; y++) {
+    const p = focus.offset(x, y, z);
+    if (!offRing(p) || !masonry.includes(bot.blockAt(p.offset(0, -1, 0))?.name ?? "") || !clear(p) || !clear(p.offset(0, 1, 0))) continue;
+    if (canSee(world, p.offset(0.5, 1.62, 0.5), marker, spawner ? 4 : 8)) places.push(p);
+  }
+  if (!places.length) return fail("unreachable", "I can't see dry footing by the portal stairs");
+  const from = bot.entity.position;
+  const goal = places.sort((a, b) => a.distanceTo(from) - b.distanceTo(from))[0]!;
+  console.log(`Stronghold: complete frame around ${center}, walking to ${goal} by ${marker.name} at ${focus}.`);
+  // Ordinary walks cannot cross even one brick. For this walk only, let
+  // the pathfinder open plain walls below ground near the ring. Keep the
+  // usual liquid, falling block and protection checks on each dig.
+  const rules = walkingRules(bot);
+  const blocksCantBreak = new Set(rules.blocksCantBreak);
+  for (const name of masonry) {
+    const id = bot.registry.blocksByName[name]?.id;
+    if (id !== undefined) blocksCantBreak.delete(id);
+  }
+  const exclusionAreasBreak: typeof rules.exclusionAreasBreak = [...rules.exclusionAreasBreak];
+  exclusionAreasBreak.push((b) => masonry.includes(b.name) &&
+    (b.position.distanceTo(center) > 64 || !offRing(b.position) || b.skyLight > 0 || isProtected(b.position) || isAnyReflexActive()) ? 10000 : 0);
+  const exclusionAreasStep: typeof rules.exclusionAreasStep = [...rules.exclusionAreasStep];
+  exclusionAreasStep.push((b) => b.name === "end_portal" || (b.position && !offRing(b.position) && Math.abs(b.position.y - center.y) < 4) ? 10000 : 0);
+  const walk = await pathing.withRules({ blocksCantBreak, exclusionAreasBreak, exclusionAreasStep, digCost: 0.15 }, () =>
+    goTo(new pf.goals.GoalBlock(goal.x, goal.y, goal.z), { timeoutMs: 90_000 }));
+  if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
+  if (!canSee(world, bot.entity.position.offset(0, 1.62, 0), marker, spawner ? 4 : 8)) {
+    return walk.ok ? fail("unreachable", "the portal stairs are still behind a wall") : walk;
+  }
+  if (spawner && bot.blockAt(spawner)?.name === "spawner") {
+    const { breakBlock } = await import("../../core/primitives");
+    const broken = await breakBlock(spawner, { allowWithoutHarvest: true });
+    if (!broken.ok) return broken;
+    report("Broke the silverfish spawner in the End portal room.");
+  }
+  return ok();
+}
+
 /** Digs down at the stronghold's spot and follows its stone bricks until the portal frame is in sight. */
 export async function findPortalRoom(): Promise<ActionResult> {
   const e = endgame();
@@ -284,27 +357,15 @@ export async function findPortalRoom(): Promise<ActionResult> {
   }
   if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
   if (distance(target) > 48 && !framesInSight().length) return fail("unreachable", "my tunnel hasn't reached the stronghold yet");
-  // Its corridors: from stone bricks to stone bricks, a few hops
-  const bricks = bot.registry.blocksByName["stone_bricks"]?.id;
-  const visited: Vec3[] = [];
-  for (let hop = 0; hop < 12 && !isCommandCancelled() && bot.entity && bricks !== undefined && framesInSight().length === 0; hop++) {
-    const next = bot
-      .findBlocks({ matching: bricks, maxDistance: 48, count: 256 })
-      .filter((p) => visited.every((v) => v.distanceTo(p) > 16))
-      .sort((a, b) => b.distanceTo(bot.entity.position) - a.distanceTo(bot.entity.position))[0];
-    if (!next) break;
-    visited.push(next);
-    await goTo(new pf.goals.GoalNear(next.x, next.y + 1, next.z, 3));
-  }
+  const c = await portalRing(target);
   if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
-  const frames = framesInSight();
-  if (frames.length === 0) {
-    return fail("not_found", "I know where the stronghold is but haven't found the portal room yet");
-  }
-  const c = frames.reduce((acc, f) => acc.plus(f.position), new Vec3(0, 0, 0)).scaled(1 / frames.length).floored();
+  if (!c) return fail("not_found", "there is no complete portal frame in the loaded stronghold");
+  const arrived = await approachRoom(c);
+  if (!arrived.ok) return arrived;
+  const frames = framesInSight(16).filter((f) => f.position.y === c.y && f.position.distanceTo(c) <= 3);
+  if (frames.length !== 12) return fail("not_found", "I couldn't confirm all twelve frames from the room");
   await noteEndgame({ endPortal: { x: c.x, y: frames[0]!.position.y, z: c.z }, framesFilled: frames.filter(hasEye).length });
   report(`Found the End portal room at ${c.x}, ${frames[0]!.position.y}, ${c.z}!`);
-  await breakSilverfishSpawner(c);
   return ok();
 }
 
