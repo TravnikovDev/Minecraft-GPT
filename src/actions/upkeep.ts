@@ -182,7 +182,9 @@ export async function eatWhenHungry(): Promise<void> {
       starving || hurt ? 3_000 : 10_000,
       // Between partial paths isMoving goes false, but the next step
       // can still equip a tool or a block before the bite finishes.
-      () => gone() || (bodyAtRest() && !pathing.hasGoal())
+      () => bodyAtRest() && !pathing.hasGoal(),
+      // A queued meal holds the eating flag that a fight needs for an apple.
+      () => gone() || isTakenUrgently("hands")
     );
     if (done === null && (starving || hurt)) {
       // A fight may have started while waiting for a gap.

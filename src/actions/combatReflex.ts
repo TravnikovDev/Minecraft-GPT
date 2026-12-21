@@ -456,7 +456,8 @@ function tick(): void {
   // (nor while it eats any other way: a swing, a sword taken out or the
   // shield raised stops the eating, and cornered at 5 hearts it never ate)
   if (eatingInFight || isEating()) return;
-  if ((target || fleeing) && goldenAppleDue()) {
+  // Stopping PvP lowers the shield. Keep fighting until the meal slot is free.
+  if ((target || fleeing) && !aboutToEat() && goldenAppleDue()) {
     eatingInFight = true;
     if (fighting.target()) fighting.stop();
     void eatGoldenApple().finally(() => (eatingInFight = false));

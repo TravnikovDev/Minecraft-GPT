@@ -69,7 +69,7 @@ For a trip to the surface, `travelToResult` in `actions/movement.ts` checks that
 
 In `actions/upkeep.ts`, `eatWhenHungry` waits for the walk to finish before an ordinary meal and holds the movement and hands together until it finishes eating. A pause while the pathfinder works out its next steps is still part of the walk. An urgent meal can still stop the walk.
 
-While a reflex has the bot's hands, `eatWhenHungry` leaves meals to the reflex. It checks again after waiting for a chance to eat. If the connection ended while it waited, it drops the meal and chooses food again after it spawns. In `core/primitives.ts`, `consumeItem` treats death during a meal as an interruption even if the stack is gone on respawn.
+While a reflex has the bot's hands, `eatWhenHungry` leaves meals to the reflex. If a reflex takes its hands while it waits, `borrow` in `core/leases.ts` cancels the wait. In `actions/combatReflex.ts`, `tick` keeps fighting until `eatGoldenApple` can start. If the connection ended while it waited, it drops the meal and chooses food again after it spawns. In `core/primitives.ts`, `consumeItem` treats death during a meal as an interruption even if the stack is gone on respawn.
 
 After making a boat, `travelToResult` in `actions/movement.ts` checks the way from the crafting table. It may have crossed the water on foot already. If the boat stalls, `rowAlong` in `actions/boat.ts` records where it stopped, which point it was rowing to and how often the server moved it back.
 

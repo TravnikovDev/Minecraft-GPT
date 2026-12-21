@@ -166,19 +166,22 @@ export function beginUse(resource: Resource): () => void {
  * while `job` runs (the task waits at its next use), then gives them back.
  * `ready` adds a condition (the bot isn't walking, no window is open: the
  * pathfinder and windows use the hands on their own). Gives up (returns
- * null) after `maxWaitMs`.
+ * null) after `maxWaitMs` or if `cancelled` becomes true while waiting.
  */
 export async function borrow<T>(
   holder: Holder,
   resources: Resource[],
   job: () => Promise<T>,
   maxWaitMs = 10_000,
-  ready: () => boolean = () => true
+  ready: () => boolean = () => true,
+  cancelled: () => boolean = () => false
 ): Promise<T | null> {
   const end = Date.now() + maxWaitMs;
   for (const r of resources) borrowersWaiting.set(r, (borrowersWaiting.get(r) ?? 0) + 1);
   try {
-    while (resources.some((r) => (inUse.get(r) ?? 0) > 0 || isTakenUrgently(r)) || !ready()) {
+    while (true) {
+      if (cancelled()) return null;
+      if (!resources.some((r) => (inUse.get(r) ?? 0) > 0 || isTakenUrgently(r)) && ready()) break;
       if (Date.now() > end) return null;
       await sleep(25);
     }
