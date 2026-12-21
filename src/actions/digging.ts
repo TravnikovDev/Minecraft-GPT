@@ -3,7 +3,7 @@ import { breathe } from "../core/chunks";
 import { currentDimension } from "./perception";
 import { breakBlockAt, breakBlockAtResult } from "./blockBreaking";
 import { moveCloser, placeBlock, placeBlockResult } from "./blockPlacing";
-import { pickupInTunnel, pickupNearbyItems } from "./pickup";
+import { pickupInTunnel, pickupNearbyItems, tunnelCoal } from "./pickup";
 import { getMemory, saveMineLocation, updateMemory } from "../managers/persistenceManager";
 import { Vec3 } from "vec3";
 import { chatter } from "../core/narrator";
@@ -1121,6 +1121,60 @@ function dryColumn(p: Vec3): boolean {
   return true;
 }
 
+/** A full bag can leave the tunnel dark even after digging through coal.
+ * Make room at the drop, so walking there can't fill it with rock first. */
+async function strongholdTorches(back: Vec3, stop: () => boolean): Promise<boolean> {
+  if (getItemCount("torch") || stop()) return !stop();
+  const start = bot.entity.position.floored();
+  const fuel = () => getItemCount("coal") + getItemCount("charcoal");
+  const drop = fuel() ? undefined : tunnelCoal(start, back, TORCH_EVERY * 2);
+  if (!fuel() && !drop) return true;
+  const sticks = getItemCount("stick");
+  const planks = getItemCount("planks");
+  if (!sticks && planks < 2 && !bot.inventory.items().some((i) => catalog().isLog(i.name))) return true;
+  const { spareTunnelStone, throwAway } = await import("./surplus");
+  if (stop()) return false;
+  const room = async (slots: number): Promise<boolean> => {
+    for (let i = 0; i < slots && bot.inventory.emptySlotCount() < slots; i++) {
+      if (stop()) return false;
+      const stone = spareTunnelStone(bot.inventory.items());
+      if (!stone) return false;
+      const away = bot.entity.position.minus(back);
+      const gone = await throwAway([{ name: stone.name, count: stone.count }], { from: away });
+      if (!gone.length) return false;
+    }
+    return !stop() && bot.inventory.emptySlotCount() >= slots;
+  };
+  const walk = (p: Vec3) => diggingOnly(() => false, () => placingOnly(() => false,
+    () => goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), { timeoutMs: 12_000 })));
+  if (drop) {
+    const at = drop.position.floored();
+    if (!start.equals(at)) {
+      console.log(`Stronghold: going back for coal in the tunnel at ${at}.`);
+      await walk(at);
+    }
+    if (stop()) return false;
+    // Loose rock can take the first slot on the same tick as the toss.
+    for (let attempt = 0; attempt < 2 && !stop() && !fuel() &&
+      bot.entity.position.floored().equals(at) && bot.entities[drop.id] === drop; attempt++) {
+      await room(1);
+      for (let i = 0; i < 10 && !stop() && !fuel() && bot.entities[drop.id] === drop; i++) await sleep(80);
+      if (bot.inventory.emptySlotCount() > 0) break;
+    }
+  }
+  // The coal, any intermediate ingredients and the finished torches
+  // each need a slot. Craft before walking over more loose stone.
+  if (!stop() && fuel() && await room(1 + Number(!sticks) + Number(!sticks && planks < 2))) {
+    await torchReady();
+  }
+  if (stop()) return false;
+  if (!bot.entity.position.floored().equals(start)) {
+    const backAtStart = await walk(start);
+    if (!backAtStart.ok || stop() || !bot.entity.position.floored().equals(start)) return false;
+  }
+  return true;
+}
+
 /** A straight dig stops at water. Only a stronghold trip looks for a
  * detour, and it checks the whole route before opening a side wall. */
 async function strongholdLeg(dir: DirectionType, length: number, start: Vec3): Promise<boolean> {
@@ -1128,11 +1182,15 @@ async function strongholdLeg(dir: DirectionType, length: number, start: Vec3): P
   const stop = () => isCommandCancelled() || bot !== connection || !bot.entity || bot.health <= 0;
   const { x, z } = OFFSETS[dir];
   let here = start;
+  const back = new Vec3(-x, 0, -z);
+  let dugCoal = false;
   while (length > 0 && !stop()) {
     let wetAt = 0;
     const done = await digStraightTunnel(dir, length, here, 1, 2, {
       before: async (p, i) => {
         if (stop()) return "stop";
+        if ((dugCoal || (i - 1) % TORCH_EVERY === 0) && !await strongholdTorches(back, stop)) return "stop";
+        dugCoal = [p, p.offset(0, 1, 0)].some((q) => bot.blockAt(q)?.name.endsWith("coal_ore"));
         if (!wetStrongholdColumn(p)) return "go";
         wetAt = i;
         return "stop";

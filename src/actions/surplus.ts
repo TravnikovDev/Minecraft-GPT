@@ -10,7 +10,7 @@ import { isCommonTool, plainOnes, specialTools, travelBoat } from "../core/commo
 import { lootWorth } from "../core/lootWorth";
 import { knownBlock, turnTo } from "../core/primitives";
 import { KEEP } from "../core/limits";
-import { carriedSurplus, gathering, limitKey, neverThrown } from "../core/stockLimits";
+import { carriedSurplus, gathering, isStone, limitKey, neverThrown } from "../core/stockLimits";
 import { describeFailure } from "../core/result";
 import { isCommandCancelled } from "../core/commandContext";
 import { discard } from "./inventory";
@@ -128,6 +128,17 @@ export async function packSnow(): Promise<number> {
 
 // Blocks to get about with: some always stay
 const TO_WALK_WITH = /^(cobblestone|cobbled_deepslate|dirt)$/;
+
+/** Only ordinary excavated stone may give up a slot for lighting. Keep
+ * enough blocks for crossing gaps even when the next drop is coal. */
+export function spareTunnelStone(items: ReadonlyArray<Pick<Item, "name" | "count" | "nbt">>) {
+  const blocks = items.filter((i) => TO_WALK_WITH.test(i.name)).reduce((n, i) => n + i.count, 0);
+  return items.filter(({ name, count }) =>
+    (isStone(name) || name in KEEP.rock) && !neverThrown(name) && !gathering.has(name) &&
+    !items.some((i) => i.name === name && i.nbt) &&
+    (!TO_WALK_WITH.test(name) || blocks - count >= KEEP.blocksToWalkWith)
+  ).sort((a, b) => a.count - b.count || Number(TO_WALK_WITH.test(a.name)) - Number(TO_WALK_WITH.test(b.name)))[0];
+}
 
 /**
  * The stack it can best do without, or null: never anything worth going back

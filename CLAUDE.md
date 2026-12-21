@@ -273,6 +273,8 @@ On the way to the stronghold, `wetStrongholdColumn` in `actions/digging.ts` chec
 
 Before a stronghold search, `milestoneTask` in `skills/curriculum.ts` checks `inStrongholdApproach` in `skills/endgame/stronghold.ts`. In the passage from shore it resumes the trip without trying to climb the home mine first. If the old passage above it is cut off, `tunnelTo` in `actions/digging.ts` continues toward the target at the current depth with the same water checks.
 
+When it runs out of torches on a stronghold dig, `strongholdTorches` in `actions/digging.ts` checks for coal in its bag and on the floor of the dry passage behind it. It can drop spare stone to pick up coal and make torches, keeps its reserve for crossing gaps and returns to the dig.
+
 When a throw would take it out to sea, `travelToResult` in `actions/movement.ts` lets it throw from the boat at the target. In `actions/boat.ts`, `rowToDrop` rows over a floating eye and `crossWaterByBoat` takes the bot back to shore before it gets out.
 
 `goalMenu` in `planner/goals.ts` tells the planner that crafting a chest or barrel leaves it in the bag. Tidying can free space by combining part stacks in existing chests.

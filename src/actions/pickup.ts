@@ -475,6 +475,22 @@ const dropped = (e: Entity): { name: string; count: number } | null => (e as Ent
 // In a pile its bag can fill up again on the way to what it's going for
 const VALUABLE_TRIES = 4;
 
+/** Loose coal still in the straight, open tunnel behind the digger. */
+export function tunnelCoal(here: Vec3, back: Vec3, range: number): Entity | undefined {
+  const coal = Object.values(bot.entities).filter((e) => isDroppedItem(e) && !tossedByMe.has(e) &&
+    e.position.distanceTo(here) <= range && dropped(e)?.name === "coal" && !byLava(e));
+  if (!coal.length) return;
+  for (let i = 0; i <= range; i++) {
+    const p = here.plus(back.scaled(i));
+    const floor = bot.blockAt(p.offset(0, -1, 0));
+    if (floor?.boundingBox !== "block" || /magma|campfire|dripstone|powder_snow/.test(floor.name)) return;
+    if (![p, p.offset(0, 1, 0)].every((at) => /^(air|cave_air|torch|wall_torch)$/.test(bot.blockAt(at)?.name ?? ""))) return;
+    const item = coal.find((e) => e.position.floored().equals(p));
+    if (item) return item;
+  }
+  return;
+}
+
 /** What one of a drop is worth going back for (core/lootWorth). */
 const worthOf = (e: Entity): number => {
   const d = dropped(e);
