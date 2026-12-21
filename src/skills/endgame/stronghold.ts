@@ -45,13 +45,33 @@ async function throwEye(): Promise<Throw | null> {
     if (!now) break;
     last = now.position.clone();
   }
-  // The eye drops after a moment (most of the time): pick it up again
-  await sleep(2_500);
-  const { pickupNearbyItems } = await import("../../actions/pickup");
-  await pickupNearbyItems(bot, 16);
   const dir = { x: last.x - first.x, z: last.z - first.z };
   if (Math.hypot(dir.x, dir.z) < 0.2 && last.y >= first.y) return null; // didn't see it fly
-  return { from, dir, down: last.y < first.y - 0.3 };
+  const bearing = { from, dir, down: last.y < first.y - 0.3 };
+  await saveThrow(bearing);
+  // The flying eye disappears before the item lands. A pickup while it is
+  // still high in the air marks it as unreachable for the next minute.
+  const { inBoat, rowToDrop } = await import("../../actions/boat");
+  const afloat = inBoat();
+  const until = Date.now() + 6_000;
+  while (!isCommandCancelled() && Date.now() < until) {
+    await sleep(100);
+    if (isCommandCancelled() || !bot.entity || afloat !== inBoat()) break;
+    const drop = bot.nearestEntity((e) => e.name === "item" && !before.has(String(e.id)) &&
+      e.getDroppedItem?.()?.name === "ender_eye" && e.position.distanceTo(from) <= 20);
+    if (!drop) continue;
+    const below = bot.blockAt(drop.position.offset(0, -0.25, 0).floored());
+    // Item entities start with onGround true even while falling.
+    if (below?.boundingBox !== "block" && below?.name !== "water") continue;
+    if (afloat) await rowToDrop(drop);
+    else {
+      const { collectDrops } = await import("../../actions/pickup");
+      await collectDrops(20, { leave: (e) => e.id !== drop.id });
+    }
+    break;
+  }
+  console.log(`Stronghold: eye from ${from.floored()}${afloat ? " by boat" : ""} went ${bearing.down ? "down" : "on"}, ${count("ender_eye")} eyes in the bag.`);
+  return bearing;
 }
 
 /** Saves a throw (kept between tries: a retry goes on from it, eyes aren't wasted). */
@@ -121,8 +141,20 @@ export async function locateStronghold(): Promise<ActionResult> {
     if (count("ender_eye") === 0) return fail("missing_items", "I've run out of eyes of ender to throw");
     const spot = nextThrowSpot(throws);
     if (spot) {
-      const went = await travelToResult(() => ({ x: spot.x, y: null, z: spot.z }), { range: 8 });
+      let atSea = false;
+      let measured = false;
+      const went = await travelToResult(() => ({ x: spot.x, y: null, z: spot.z }), {
+        range: 8,
+        atSea: async () => {
+          atSea = true;
+          measured = Boolean(await throwEye());
+        },
+      });
       if (!went.ok) return went;
+      if (atSea) {
+        if (!measured) return fail("not_found", "I couldn't follow the eye from my boat");
+        continue;
+      }
     } else if (underRock(bot.entity.position)) {
       // The first bearing often starts at the chests in the shelter.
       const { shelterLayout } = await import("../../actions/building");
@@ -134,8 +166,7 @@ export async function locateStronghold(): Promise<ActionResult> {
     }
     if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
     if (underRock(bot.entity.position) || inAPit(bot.entity.position)) return fail("unreachable", "I need to get above ground to throw an eye of ender");
-    const t = await throwEye();
-    if (t) await saveThrow(t);
+    await throwEye();
   }
   return fail("not_found", "my eyes of ender haven't led me to the stronghold yet; I'll go on next time");
 }

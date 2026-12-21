@@ -626,3 +626,5 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] After recovering gear with a milestone ready, check that the bot unloads and takes food before resuming the quest. With room in the bag it should skip sorting the chests. A request for home chores should still run in full.
 - [ ] Start the stronghold search with one eye, five pearls, one blaze powder and two rods. Check that the bot makes four more powder and sets out with six eyes.
 - [ ] Resume a stronghold search after crafting eyes has brought the rod count below its target. Check that the bot counts powder and eyes in its bag and chests and continues the search when it has enough.
+- [ ] Watch a stronghold search with a full bag. Check that making room keeps the eyes and powder on hand and that the bot picks up an eye after it lands.
+- [ ] Follow a bearing out to open water. Check that the bot saves the next throw from the boat, rows over a floating eye and lands back at shore without repeating the crossing for the same throw.

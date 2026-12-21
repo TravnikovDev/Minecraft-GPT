@@ -236,6 +236,10 @@ The day planner (Phase 7) is in `src/planner/`: the diary code writes (`diary.ts
 
 `rodsForEyes` in `skills/endgame/blazes.ts` counts each pair of blaze powder or finished eyes as one rod towards the milestone. The bot uses stored powder before taking more rods for the stronghold search.
 
+When the bag fills on a trip, `itemValue` in `actions/storage.ts` keeps eyes of ender and blaze powder out of the chest it uses to make room. After each throw, `throwEye` in `skills/endgame/stronghold.ts` saves the direction and waits for the eye to land before going after it.
+
+When a throw would take it out to sea, `travelToResult` in `actions/movement.ts` lets it throw from the boat at the target. In `actions/boat.ts`, `rowToDrop` rows over a floating eye and `crossWaterByBoat` takes the bot back to shore before it gets out.
+
 `goalMenu` in `planner/goals.ts` tells the planner that crafting a chest or barrel leaves it in the bag. Tidying can free space by combining part stacks in existing chests.
 
 When it climbs beside a tree, `pillarSpot` in `actions/gatherWood.ts` looks for air all the way from the ground to above its head. This keeps it from trying to start a pillar underwater. Among clear spots at the same radius it prefers the shortest crossing to the trunk. In `climbBesideCrown` the bot can walk around on leaves and place blocks only between the pillar and the trunk.

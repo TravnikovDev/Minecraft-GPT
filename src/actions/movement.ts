@@ -134,7 +134,7 @@ const MOST_ROUND = 30;
 
 export async function travelToResult(
   getTarget: () => { x: number; y: number | null; z: number } | null,
-  options: { range?: number; onProgress?: (percent: number) => void; tries?: number } = {}
+  options: { range?: number; onProgress?: (percent: number) => void; tries?: number; atSea?: () => Promise<void> } = {}
 ): Promise<ActionResult> {
   const range = options.range ?? 2;
   const tries = options.tries ?? MAX_LEG_FAILURES;
@@ -223,7 +223,14 @@ export async function travelToResult(
       }
       if (water && hasBoat()) {
         crossings++;
-        if (await crossWaterByBoat(target)) {
+        let visited = false;
+        const atSea = options.atSea;
+        const crossed = await crossWaterByBoat(target, atSea && (async () => {
+          visited = true;
+          await atSea();
+        }));
+        if (visited) return isCommandCancelled() ? fail("aborted", "stopped") : ok();
+        if (crossed) {
           failures = 0;
           continue;
         }
