@@ -95,8 +95,18 @@ export function rodsOwned(): number {
   return count("blaze_rod") + stored;
 }
 
+/** Each rod makes two powder. Turning that powder into eyes keeps the same credit. */
+export function rodsForEyes(): number {
+  let made = count("blaze_powder", "ender_eye");
+  for (const chest of getMemory().chests ?? []) {
+    const items = chest.contents as Record<string, number> | null;
+    made += (items?.["blaze_powder"] ?? 0) + (items?.["ender_eye"] ?? 0);
+  }
+  return rodsOwned() + Math.floor(made / 2);
+}
+
 /** True while it wants more blaze rods and its way down to the fortress is open. */
-export const blazesDue = (): boolean => Boolean(endgame().netherWay?.open) && rodsOwned() < STOP_COLLECTING.blazeRods;
+export const blazesDue = (): boolean => Boolean(endgame().netherWay?.open) && rodsForEyes() < STOP_COLLECTING.blazeRods;
 
 /** A trip to the fortress's blaze spawner for its rods. */
 export async function blazeTrip(): Promise<ActionResult> {

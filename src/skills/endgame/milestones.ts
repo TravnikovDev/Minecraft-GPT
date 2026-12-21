@@ -13,7 +13,7 @@ import { storedNear } from "../../actions/storage";
 import { eyesNeeded } from "./geometry";
 import { poolToGoTo } from "./lavaPools";
 import { portalWaits, somewhereToGo } from "./obsidianTrip";
-import { rodsOwned } from "./blazes";
+import { rodsForEyes } from "./blazes";
 import { STOP_COLLECTING } from "../../core/limits";
 import { eyesReached, myLibrary, tableInLibrary } from "../../building/library";
 import { getMemory, getPlaces } from "../../managers/persistenceManager";
@@ -151,7 +151,7 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     tier: 4,
     dimension: "any",
     requires: ["fortress"],
-    done: () => rodsOwned() >= STOP_COLLECTING.blazeRods,
+    done: () => rodsForEyes() >= STOP_COLLECTING.blazeRods,
     // (not its health now: the trip heals at home first, and a plan made
     // while it was hurt left the blazes out for the day)
     waits: () => (!endgame().netherWay?.open ? "my way down to the fortress isn't open yet" : null),
@@ -206,7 +206,8 @@ export const ENDGAME_MILESTONES: Milestone[] = [
       await fromMyChests("ender_eye", want);
       if (count("ender_eye") < want) {
         await fromMyChests("ender_pearl", want - count("ender_eye"));
-        await fromMyChests("blaze_rod", Math.ceil((want - count("ender_eye") - count("blaze_powder")) / 2));
+        await fromMyChests("blaze_powder", want - count("ender_eye") - count("blaze_powder"));
+        await fromMyChests("blaze_rod", Math.ceil((want - count("ender_eye") - count("blaze_powder")) / 2) - count("blaze_rod"));
       }
       return (await import("./pearls")).craftEyes(want);
     },
@@ -234,7 +235,8 @@ export const ENDGAME_MILESTONES: Milestone[] = [
           await fromMyChests("ender_pearl", want - count("ender_eye"));
           const more = Math.min(count("ender_pearl"), want - count("ender_eye"));
           if (more > 0) {
-            await fromMyChests("blaze_rod", Math.ceil((more - count("blaze_powder")) / 2));
+            await fromMyChests("blaze_powder", more - count("blaze_powder"));
+            await fromMyChests("blaze_rod", Math.ceil((more - count("blaze_powder")) / 2) - count("blaze_rod"));
             const made = await (await import("./pearls")).craftEyes(count("ender_eye") + more);
             if (!made.ok && count("ender_eye") === 0) return made;
           }
