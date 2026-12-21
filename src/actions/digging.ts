@@ -1094,11 +1094,28 @@ export async function dryBypass(from: Vec3, dir: DirectionType, left: number, st
   return null;
 }
 
+// A solid ceiling can be the last support for gravel under a kelp bed.
+// Include the roof before removing either of the two blocks below it.
+export function wetStrongholdColumn(p: Vec3): boolean {
+  const look = (at: Vec3): string | null => {
+    const b = bot.blockAt(at);
+    if (!b) return null;
+    return hasWaterIn(b) || /^(kelp|kelp_plant|seagrass|tall_seagrass)$/.test(b.name) ? "water" : b.name;
+  };
+  for (let h = 0; h <= 2; h++) {
+    const at = p.offset(0, h, 0);
+    if (WET.test(look(at) ?? "") || underWetPile(at, look)) return true;
+    if (h < 2 && isPlug(at) && SIDES.some((d) => WET.test(look(at.plus(d)) ?? ""))) return true;
+  }
+  return false;
+}
+
 function dryColumn(p: Vec3): boolean {
   const floor = bot.blockAt(p.offset(0, -1, 0));
   if (floor?.boundingBox !== "block" || /magma|powder_snow|dripstone/.test(floor.name)) return false;
+  if (wetStrongholdColumn(p)) return false;
   for (const q of [p, p.offset(0, 1, 0)]) {
-    if (isPlug(q) || tunnelBlocked(q) || underWetPile(q)) return false;
+    if (isPlug(q) || tunnelBlocked(q)) return false;
     if (SIDES.some((d) => !bot.blockAt(q.plus(d)))) return false;
   }
   return true;
@@ -1116,12 +1133,7 @@ async function strongholdLeg(dir: DirectionType, length: number, start: Vec3): P
     const done = await digStraightTunnel(dir, length, here, 1, 2, {
       before: async (p, i) => {
         if (stop()) return "stop";
-        const wet = [p, p.offset(0, 1, 0)].some((q) => {
-          const b = bot.blockAt(q);
-          return b?.name === "water" || hasWaterIn(b) ||
-            (isPlug(q) && SIDES.some((d) => bot.blockAt(q.plus(d))?.name === "water"));
-        });
-        if (!wet) return "go";
+        if (!wetStrongholdColumn(p)) return "go";
         wetAt = i;
         return "stop";
       },
@@ -1158,12 +1170,14 @@ async function strongholdLeg(dir: DirectionType, length: number, start: Vec3): P
   return length === 0 && !stop();
 }
 
-/** After a trip up a side passage, the rock over a fresh staircase may
+/** After a trip into a side passage, the rock over a fresh staircase may
  * be holding back the sea. Look for a walk back to the level already dug. */
 export async function openPassageToLevel(from: Vec3, target: Vec3, stop: () => boolean): Promise<Vec3[]> {
   const open = (p: Vec3) => /^(air|cave_air|torch|wall_torch)$/.test(bot.blockAt(p)?.name ?? "");
   const queue = [{ at: from, parent: -1 }];
   const seen = new Set([from.toString()]);
+  const low = Math.min(from.y, target.y);
+  const high = Math.max(from.y, target.y) + 4;
   let best = 0;
   for (let i = 0; i < queue.length && i < 1024; i++) {
     if (i % 32 === 0) await breathe();
@@ -1173,7 +1187,7 @@ export async function openPassageToLevel(from: Vec3, target: Vec3, stop: () => b
     for (const step of BESIDE) {
       for (const dy of [0, -1, 1]) {
         const p = at.plus(step).offset(0, dy, 0);
-        if (p.y < target.y || p.y > from.y + 3 || seen.has(p.toString())) continue;
+        if (p.y < low || p.y > high || seen.has(p.toString())) continue;
         if (!open(p) || !open(p.offset(0, 1, 0))) continue;
         const floor = bot.blockAt(p.offset(0, -1, 0));
         if (floor?.boundingBox !== "block" || /magma|powder_snow|dripstone|campfire|cactus|portal/.test(floor.name)) continue;
@@ -1199,7 +1213,7 @@ export async function openPassageToLevel(from: Vec3, target: Vec3, stop: () => b
 export async function tunnelTo(target: Vec3, label: string, options: { aroundWater?: boolean } = {}): Promise<boolean> {
   resetTorchSpacing();
   let start = bot.entity.position.floored();
-  if (options.aroundWater && start.y > target.y && underRock(start)) {
+  if (options.aroundWater && start.y !== target.y && underRock(start)) {
     const connection = bot;
     const stop = () => isCommandCancelled() || bot !== connection || !bot.entity || bot.health <= 0;
     const path = await openPassageToLevel(start, target, stop);
@@ -1220,6 +1234,8 @@ export async function tunnelTo(target: Vec3, label: string, options: { aroundWat
       start = end;
     }
   }
+  // Only climb back by an open passage. Digging up may open the seabed.
+  if (options.aroundWater && start.y < target.y) return false;
   const dy = target.y - start.y;
   let here = start.clone();
 

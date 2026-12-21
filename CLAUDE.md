@@ -269,6 +269,8 @@ When water blocks the level tunnel toward the stronghold, `strongholdLeg` in `ac
 
 When the bot resumes the stronghold trip underground, `openPassageToLevel` in `actions/digging.ts` looks for a walk back to the tunnel level before it digs fresh stairs. It follows the passage in short stretches without digging or placing blocks. At a flooded stretch, `dryBypass` looks up to 32 blocks to either side.
 
+On the way to the stronghold, `wetStrongholdColumn` in `actions/digging.ts` checks the roof for gravel or sand holding back water, including water among kelp and seagrass. The bot goes around the pile before it falls. If it went below the approach tunnel while still far from the target, `findPortalRoom` in `skills/endgame/stronghold.ts` sends it back up by an open passage before it goes deeper.
+
 When a throw would take it out to sea, `travelToResult` in `actions/movement.ts` lets it throw from the boat at the target. In `actions/boat.ts`, `rowToDrop` rows over a floating eye and `crossWaterByBoat` takes the bot back to shore before it gets out.
 
 `goalMenu` in `planner/goals.ts` tells the planner that crafting a chest or barrel leaves it in the bag. Tidying can free space by combining part stacks in existing chests.
