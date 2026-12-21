@@ -584,11 +584,13 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
   // Down in its mine at dusk, or gone down there just now for its shield's
   // iron: up its stairs first. The hunt walks out from home over the ground,
   // and from down there no stop up top is in reach
-  const { downInTheMine, upFromTheMine } = await import("./mine");
-  if (downInTheMine()) {
+  const { downInMyMine, downInTheMine, upFromTheMine } = await import("./mine");
+  // A patrol can start under rock far from any of the mine's passages.
+  const needsStairs = () => patrol ? downInMyMine(bot.entity.position) : downInTheMine();
+  if (needsStairs()) {
     await upFromTheMine();
-    if (isCommandCancelled()) return;
-    if (downInTheMine()) {
+    if (isCommandCancelled() || !bot.entity) return;
+    if (needsStairs()) {
       console.log("Night hunt: not tonight (no way up out of my mine).");
       return;
     }
