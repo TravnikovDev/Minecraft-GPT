@@ -559,12 +559,12 @@ const DIG_AHEAD = 3;
  * each is dug, its walkway, its shaft and the way out at its foot. Its walks
  * there keep to them (netherTrip's keepSafeInTheNether). Pure but for its memory.
  */
-export function netherPassageCells(includeShortcut = true): P3[] {
+export function netherPassageCells(includeShortcut = true, ahead = includeShortcut ? DIG_AHEAD : 0): P3[] {
   const e = endgame();
   if (!e.netherPortal || !e.netherAxis) return [];
   const cells: P3[] = [];
   const along = (stretches: Stretch[], dug: number): void => {
-    for (let k = 0; k < Math.min(dug + (includeShortcut ? DIG_AHEAD : 0), total(stretches)); k++) {
+    for (let k = 0; k < Math.min(dug + ahead, total(stretches)); k++) {
       const c = columnAt(stretches, k);
       if (!c) break;
       cells.push(...cellsOf(c).dig);

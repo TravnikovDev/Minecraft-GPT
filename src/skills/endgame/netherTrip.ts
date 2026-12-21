@@ -15,6 +15,7 @@ import { findStates, statesOf } from "../../core/chunks";
 import { catalog } from "../../core/catalog";
 import { isCommandCancelled } from "../../core/commandContext";
 import { KEEP } from "../../core/limits";
+import { holderOf } from "../../core/leases";
 import { setNetherDig, setStepRule } from "../../core/movements";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { shieldInHand } from "../../core/plugins";
@@ -24,6 +25,7 @@ import { equipItem, goTo, syncInventory } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
 import { stackSize, storeItems, storedNear, storedThere, takeItems } from "../../actions/storage";
 import { wornArmor } from "../../actions/armor";
+import { setNetherChase } from "../../actions/edges";
 import { CLIMB, filling, fromMyChests, IRON, keepSome, leaveTheRest, myChestsHere, saturation, signWood, takeGearBack, wearIron } from "../tripGear";
 import { count, dimensionNow, endgame, goToDimension, portalHeldBack } from "./state";
 import { carriedHealing, HEAL_FOOD, HEAL_SATURATION, packHealingFood } from "./healing";
@@ -143,16 +145,24 @@ const SPAWNER_ROUND = 24;
 // wall may be between)
 const BACK_IN = 8;
 
-let passages: { of: string; cells: Set<string> } | null = null;
+let passages: { of: string; cells: Set<string>; built?: Set<string> } | null = null;
 let passagesAt = 0;
 /** The cells of its passages there (see netherPassageCells), worked out again as they grow. */
-function passageSet(): Set<string> {
-  if (passages && Date.now() - passagesAt < CELLS_MS) return passages.cells;
-  passagesAt = Date.now();
-  const e = endgame();
-  const of = JSON.stringify([e.shortcut?.lit, e.shortcut?.dug, e.netherTunnel?.dug, e.netherSleeve?.dug, e.netherExplore, e.netherWay?.done, e.netherWay?.levels, e.fortress, e.spawnerWay?.path.length, e.spawnerNook]);
-  if (passages?.of !== of) passages = { of, cells: new Set(netherPassageCells().map((p) => `${p.x},${p.y},${p.z}`)) };
+function passageSet(builtOnly = false): Set<string> {
+  if (!passages || Date.now() - passagesAt >= CELLS_MS) {
+    passagesAt = Date.now();
+    const e = endgame();
+    const of = JSON.stringify([e.shortcut?.lit, e.shortcut?.dug, e.netherTunnel?.dug, e.netherSleeve?.dug, e.netherExplore, e.netherWay?.done, e.netherWay?.levels, e.fortress, e.spawnerWay?.path.length, e.spawnerNook]);
+    if (passages?.of !== of) passages = { of, cells: new Set(netherPassageCells().map((p) => `${p.x},${p.y},${p.z}`)) };
+  }
+  if (builtOnly) return passages.built ??= new Set(netherPassageCells(true, 0).map((p) => `${p.x},${p.y},${p.z}`));
   return passages.cells;
+}
+
+// A builder needs room for the next columns. A chase or retreat must
+// stay inside the ones already built, even at the open end of a tunnel.
+function onCombatRoute(p: { x: number; y: number; z: number }): boolean {
+  return inMyWays(passageSet(true), p, true);
 }
 
 /**
@@ -162,16 +172,18 @@ function passageSet(): Set<string> {
  * Across the open Nether it would die in between.
  */
 function byMyWays(p: { x: number; y: number; z: number }): boolean {
-  const ways = passageSet();
-  if (ways.size === 0 || isAnyReflexActive()) return true;
-  if (inMyWays(ways, p)) return true;
+  const combat = holderOf("movement")?.name === "combat";
+  if (!combat && isAnyReflexActive()) return true;
+  const ways = passageSet(combat);
+  if (!combat && ways.size === 0) return true;
+  if (inMyWays(ways, p, combat)) return true;
   // Off them: back in from where it found itself off them, a few blocks at
   // most. That spot doesn't move with it: allowed round wherever it stood,
   // the allowance went along with it, and it walked off across the open
   // Nether a few blocks at a time
   const me = bot.entity?.position.floored();
   if (!me) return false;
-  if (inMyWays(ways, me)) {
+  if (inMyWays(ways, me, combat)) {
     offFrom = null;
     backTo = null;
     return false;
@@ -232,10 +244,11 @@ function atShaftFoot(p: { x: number; y: number; z: number }): boolean {
 }
 
 /** True in or right beside its passages, in its base, or on the fortress side of its way down. */
-function inMyWays(ways: Set<string>, p: { x: number; y: number; z: number }): boolean {
+function inMyWays(ways: Set<string>, p: { x: number; y: number; z: number }, exact = false): boolean {
   const portal = endgame().netherPortal;
   if (portal && Math.max(Math.abs(p.x - portal.x), Math.abs(p.z - portal.z)) <= BASE_ROUND && Math.abs(p.y - portal.y) <= BASE_HIGH) return true;
   if (onFortressSide(p)) return true;
+  if (exact) return ways.has(`${p.x},${p.y},${p.z}`);
   for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) if (ways.has(`${p.x + dx},${p.y + dy},${p.z + dz}`)) return true;
   return false;
 }
@@ -287,6 +300,7 @@ export function keepSafeInTheNether(on: boolean): void {
     return !bad;
   };
   setStepRule("nether", on ? rule : null);
+  setNetherChase(on ? onCombatRoute : null);
   setNetherDig(on ? mayDigThere : null);
   offFrom = null;
   backTo = null;

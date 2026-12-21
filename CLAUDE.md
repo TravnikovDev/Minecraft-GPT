@@ -478,3 +478,5 @@ On long crossings `planWaterRoute` in `actions/boat.ts` lets the bot handle serv
 After the lava trip, `castIt` in `skills/endgame/lavaObsidian.ts` checks for a pick that can mine obsidian. If the old pick is gone it looks in its chests and makes a diamond pickaxe if needed. It checks the pick again before pouring lava.
 
 When an open step in the stronghold tunnel has water beside it, `wetStrongholdColumn` in `actions/digging.ts` sends the bot around it on dry ground. The water may have no solid face to place a plug against.
+
+On a covered Nether route, `downOrWet` in `actions/edges.ts` checks `onCombatRoute` in `skills/endgame/netherTrip.ts` before chasing a mob. The bot can hit back within reach. If an archer shoots from outside the tunnel, it backs away inside. During a fight `byMyWays` counts only the columns already built, leaving the next few columns to the builder.
