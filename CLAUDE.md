@@ -109,6 +109,8 @@ When a pearl patrol starts in the shelter with room in the bag, `armForPatrol` i
 
 `patrolGround` in `skills/nightHunt.ts` keeps pearl patrol stops and scaffolding off the plots of its buildings. The bot can still walk through a doorway and use bridges.
 
+In `skills/nightHunt.ts`, `nextStop` and `PatrolStop` count seagrass and kelp as water and require a dry stop. Outside the patrol area, if a walk fails or there is no stop closer to home and open water lies ahead, `huntTonight` tries its boat before looking for another stop. Stranded in water with no stop, it uses `toLand` in `core/primitives.ts` to reach the bank.
+
 Before a pearl patrol, `huntTonight` uses `downInMyMine` in `skills/mine.ts` to take the mine stairs only from inside its mine or underground near those stairs. When a pearl patrol runs out of stops or fails three walks in a row below ground, it tries to climb back to open ground. If the patrol made no stops and found nothing, `patrolTask` in `skills/curriculum.ts` waits before trying again in the same part of the day. The diary skips empty patrols.
 
 `climbToRim` in `actions/movement.ts` checks the height of the land 12 and 24 blocks away and tries two ways up to dry ground. Before a throw on land, `locateStronghold` in `skills/endgame/stronghold.ts` uses the same check and keeps the eye if it cannot get out.

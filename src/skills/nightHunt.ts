@@ -33,7 +33,8 @@ import { groundTop } from "../core/pits";
 import { underRock } from "../core/underRock";
 import { rareNear, statesOf } from "../core/chunks";
 import { fighting } from "../core/plugins";
-import { equipItem, goTo, lookAt } from "../core/primitives";
+import { equipItem, goTo, lookAt, toLand } from "../core/primitives";
+import { inWater, isWater } from "../core/water";
 import { canSeePoint, type SightWorld } from "../actions/sight";
 import { gameDay } from "../planner/diary";
 import { getMemory, getPlaces, updateMemory } from "../managers/persistenceManager";
@@ -386,6 +387,15 @@ const TURNS = [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.2, -2.2, Math.PI];
 
 type Patrol = { seekShade: boolean; recent: Vec3[]; outsidePlots: (p: { x: number; z: number }) => boolean };
 
+// Close enough to a dry stop can still be several blocks out in the water.
+class PatrolStop extends pf.goals.GoalNear {
+  override isEnd(node: pf.Move): boolean {
+    if (!super.isEnd(node)) return false;
+    const feet = bot.blockAt(new Vec3(node.x, node.y, node.z));
+    return !!feet && !isWater(feet.name) && !isWater(bot.blockAt(feet.position.offset(0, -1, 0))?.name);
+  }
+}
+
 async function patrolGround(): Promise<Patrol> {
   // A roof can be dark and open to the sky. Read the plots once, since
   // the pathfinder also checks every proposed scaffold against them.
@@ -439,7 +449,8 @@ function nextStop(home: Vec3, bearing: number, patrol?: Patrol): { at: Vec3; bea
         why.climb++;
         continue;
       }
-      if (/water|lava/.test(bot.blockAt(new Vec3(x, top + 1, z))?.name ?? "")) {
+      const floorCover = bot.blockAt(new Vec3(x, top + 1, z))?.name;
+      if (isWater(floorCover) || floorCover === "lava") {
         why.wet++;
         continue;
       }
@@ -623,6 +634,7 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
   let furthest = 0;
   let nowhere = 0;
   let failedLegs = 0;
+  let triedBoat = false;
   let gatherAt = 0;
   let healingSince = 0;
   const { dropsLyingNear, pickupNearbyItems, collectValuables, valuablesLeft } = await import("../actions/pickup");
@@ -709,9 +721,29 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
         continue;
       }
       const stop = failedLegs >= NOWHERE_TRIES ? null : nextStop(home, bearing, route);
+      // Outside the patrol area every stop must bring it closer. On the
+      // far bank the only such stops can be across a river too wide to swim.
+      if (route && !triedBoat && (!stop || failedLegs > 0) && fromHome(bot.entity.position, home) > farOut) {
+        const { hasBoat, waterAhead, crossWaterByBoat } = await import("../actions/boat");
+        if (isCommandCancelled() || isAnyReflexActive() || shiftEnded()) continue;
+        if (hasBoat() && waterAhead(home)) {
+          triedBoat = true;
+          const crossed = await placingOnly(route.outsidePlots, () => crossWaterByBoat(home));
+          if (isCommandCancelled() || bot !== connection || !bot.entity) break;
+          if (crossed) failedLegs = nowhere = 0;
+          // Even a failed launch can leave it on a different bank.
+          continue;
+        }
+      }
       if (!stop) {
         if (++nowhere >= NOWHERE_TRIES || failedLegs >= NOWHERE_TRIES) {
           if (!route) break;
+          if (inWater()) {
+            const ashore = await placingOnly(route.outsidePlots, () => toLand("no patrol stop", 0));
+            if (!ashore || isCommandCancelled() || bot !== connection || !bot.entity || inWater()) break;
+            failedLegs = nowhere = 0;
+            continue;
+          }
           // A patrol leg stays level. Getting back to the surface can take
           // a staircase through rock before there's anywhere to patrol.
           const { climbToRim } = await import("../actions/movement");
@@ -728,7 +760,8 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
       }
       nowhere = 0;
       bearing = stop.bearing;
-      const goal = new pf.goals.GoalNear(stop.at.x, stop.at.y, stop.at.z, 3);
+      const Goal = route ? PatrolStop : pf.goals.GoalNear;
+      const goal = new Goal(stop.at.x, stop.at.y, stop.at.z, 3);
       if (route) {
         route.seekShade = !route.seekShade;
         route.recent.push(bot.entity.position.clone());
@@ -745,8 +778,16 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
             () => overGround(() => goTo(goal, { timeoutMs: PATROL_LEG_MS, stopWhen })))
         : await goTo(goal);
       if (spotted) continue;
+      if (isCommandCancelled() || bot !== connection || !bot.entity) break;
+      if (route && went.ok && inWater()) {
+        failedLegs++;
+        continue;
+      }
       if (route && !isAnyReflexActive()) failedLegs = went.ok ? 0 : failedLegs + 1;
-      if (patrol && went.ok) stops++;
+      if (patrol && went.ok) {
+        triedBoat = false;
+        stops++;
+      }
       if (patrol && (!went.ok || stops % 5 === 1))
         console.log(`Pearl patrol: ${stops} stops, at ${bot.entity.position.floored()} (${went.ok ? "there" : went.reason}), ${looks} looks, ${killed.size} deaths, ${count("ender_pearl") - before.pearls} pearls.`);
       if (!went.ok) bearing += Math.PI / 2;

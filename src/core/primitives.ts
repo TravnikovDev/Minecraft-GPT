@@ -484,7 +484,7 @@ function noteWalk(result: ActionResult): boolean {
 const TOO_MUCH_WATER = `that takes me through more than ${MOST_WATER} blocks of water without a boat`;
 
 /** Out in water it may not be in, or can't get out of by the rule: to the nearest land, however far. True when it's there. */
-async function toLand(why = "too far out"): Promise<boolean> {
+export async function toLand(why = "too far out", range = 1): Promise<boolean> {
   // Land a swimmer can climb onto first (a block over the water at most):
   // its own walkway a block higher in a lake was the nearest, and there was
   // no way up onto it from the water
@@ -494,7 +494,7 @@ async function toLand(why = "too far out"): Promise<boolean> {
     if (!land || (last && land.equals(last))) continue;
     last = land;
     console.log(`In the water at ${bot.entity.position.floored()}, ${why}: to land at ${land}.`);
-    const there = await inEmergency(() => goTo(new pf.goals.GoalNear(land.x, land.y, land.z, 1), { ashore: true }));
+    const there = await inEmergency(() => goTo(new pf.goals.GoalNear(land.x, land.y, land.z, range), { ashore: true }));
     if (there.ok) return true;
     console.log(`Couldn't get to land at ${land}: ${describeFailure(there)}.`);
     if (wasStopped(there)) return false;
