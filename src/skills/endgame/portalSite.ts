@@ -26,7 +26,7 @@ import { nearMyHouses } from "../../building/myHouse";
 import { getPlaces } from "../../managers/persistenceManager";
 import { onARoad } from "../roads";
 import { portalFrame, type Axis, type P3 } from "./geometry";
-import { count, dimensionNow, endgame, noteEndgame } from "./state";
+import { count, dimensionNow, endgame, noteEndgame, type Gate } from "./state";
 
 /** How far from its shelter its portal stands. */
 export const PORTAL_FROM_HOME = { least: 10, most: 30 };
@@ -34,6 +34,7 @@ const OFF_HOUSES = 3;
 const OFF_FIELDS = 2;
 // Blocks it builds with in the Nether: strong ones only, the biome's own first
 const STRONG = ["cobblestone", "cobbled_deepslate", "blackstone", "polished_blackstone", "basalt", "polished_basalt"];
+export const strongStone = (name: string): boolean => name === "obsidian" || STRONG.includes(name);
 const BIOME_FIRST: Record<string, string[]> = { basalt_deltas: ["blackstone", "polished_blackstone", "basalt", "polished_basalt"] };
 
 const cell = (inner: P3, axis: Axis, i: number, j: number, dy: number): P3 =>
@@ -206,6 +207,30 @@ export function portalAt(near: P3, range = 3): { inner: Vec3; axis: Axis } | nul
   return { inner, axis };
 }
 
+/** Stone around the lower gate. The existing ladder passes through the roof.
+ * The extra bay along the frame leaves space for a table and furnace. */
+export function landingRoom(gate: Gate, exit: P3) {
+  const { inner, axis } = gate;
+  const across = axis === "x" ? "z" : "x";
+  const sign = exit[across] - inner[across];
+  const at = (i: number, j: number, h: number) => v(cell(inner, axis, i, j * sign, h));
+  const shell: Vec3[] = [];
+  for (let i = -2; i <= 4; i++) for (let j = -2; j <= 2; j++) {
+    const end = i === -2 || i === 4;
+    const side = Math.abs(j) === 2;
+    if (end && side) continue;
+    if (i === 0 && j === 2) {
+      for (let h = 0; h <= 4; h++) shell.push(at(0, 3, h));
+      continue;
+    }
+    // Leave the only return step on its original footing.
+    if (i !== 0 || j !== 1) shell.push(at(i, j, -1));
+    shell.push(at(i, j, 4));
+    if (end || side) for (let h = 0; h < 4; h++) shell.push(at(i, j, h));
+  }
+  return { at, shell: shell.sort((a, b) => a.y - b.y) };
+}
+
 /** Its portals' blocks, and what's round them, are off limits to its walks and digging. */
 export function protectPortals(): void {
   const e = endgame();
@@ -223,6 +248,7 @@ export function protectPortals(): void {
     const { frame, inside } = portalFrame(gate.inner, gate.axis);
     cells.push(...frame, ...inside);
   }
+  if (e.shortcut?.enclosed && e.shortcut.way) cells.push(...landingRoom(e.shortcut.far, e.shortcut.way.exit).shell);
   if (cells.length > 0) protectCells(cells, "portal");
 }
 

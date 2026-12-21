@@ -7,6 +7,7 @@
 import type { Milestone } from "../milestones";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { bot } from "../../core/body";
+import { daylightFor } from "../../core/daylight";
 import { isCommandCancelled } from "../../core/commandContext";
 import { storedNear, takeItems } from "../../actions/storage";
 import { eyesNeeded } from "./geometry";
@@ -261,7 +262,13 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     tier: 5,
     dimension: "overworld",
     requires: ["stronghold", "nether_portal"],
-    done: () => Boolean(endgame().shortcut?.verified),
+    done: () => {
+      const link = endgame().shortcut;
+      return Boolean(link?.verified && (!link.way || link.enclosed));
+    },
+    // A working shortcut can wait for the start of a day between pearl patrols.
+    waits: () => endgame().shortcut?.verified && !daylightFor(bot.time?.timeOfDay ?? 0, 8_000) &&
+      eyesWait(ownedAll("ender_pearl"), ownedAll("ender_eye"), eyesWanted()) ? "I'll reinforce the landing after the hunt" : null,
     achieve: async () => (await import("./shortcut")).buildShortcut(),
   },
   {

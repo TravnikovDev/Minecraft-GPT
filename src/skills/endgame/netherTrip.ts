@@ -326,6 +326,7 @@ async function backThroughThePortal(): Promise<ActionResult> {
 
 /** The blocks a trip takes to build with (its base finished or not: `forBase`). */
 const tripBlocks = (trip: TripFor, forBase: boolean): number =>
+  trip.roomBlocks && !forBase ? trip.roomBlocks + RESERVE :
   trip.building ? KEEP.trip.buildingStoneSlots * stackSize("cobbled_deepslate") :
   // (its base and its tunnels take a lot of them; a trip for blazes with its
   // base finished only what it leaves there and what's left of its covered
@@ -442,7 +443,7 @@ async function leaveReserve(returning = false): Promise<void> {
 
 /** True when it should turn back: hurt with nothing to eat, out of food, or out too long. */
 /** What a trip is for, where packing and turning back differ: `blazes`, a fight by their spawner (its diamond sword, golden food to heal). */
-export type TripFor = { blazes?: boolean; shortcut?: boolean; portalBlocks?: number; building?: boolean };
+export type TripFor = { blazes?: boolean; shortcut?: boolean; portalBlocks?: number; building?: boolean; roomBlocks?: number };
 
 // Fighting blazes, it heals with golden food: it goes home only this hurt
 // with no golden apple left (or hurt as usual with no golden food at all)

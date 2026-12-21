@@ -10,7 +10,7 @@ import { equipItem, goTo, knownBlock, useBlock } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { report } from "../../core/narrator";
 import { portalFrame, type P3 } from "./geometry";
-import { portalAt, protectPortals, supportsOf } from "./portalSite";
+import { landingRoom, portalAt, protectPortals, supportsOf } from "./portalSite";
 import { connectShortcut, digShortcut, shortcutPlan, walkShortcut } from "./netherTunnels";
 import { asNetherTrip, keepSafeInTheNether, netherTrip } from "./netherTrip";
 import { count, dimensionNow, endgame, noteEndgame, throughPortal, type Gate } from "./state";
@@ -203,6 +203,10 @@ async function checkLink(stop: () => boolean): Promise<boolean> {
   if (!(await walkShortcut(true)) || stop()) return false;
   if (!(await connectShortcut(stop)) || stop()) return false;
   const link = endgame().shortcut!;
+  if (link.way && !link.enclosed) {
+    report("I'm enclosing the stronghold gate at the foot of my ladder.");
+    if (!(await (await import("./portalLanding")).encloseLanding(link, stop))) return false;
+  }
   const lit = link.way ? ok() : await lightGate(link.far, stop);
   if (!lit.ok) {
     console.log(`Stronghold tunnel: ${lit.detail}`);
@@ -229,6 +233,7 @@ export async function buildShortcut(): Promise<ActionResult> {
   if (dimensionNow() !== "overworld") return fail("not_ready", "I need to start at home");
   if (!link?.lit) return buildRoomGate();
   const portalBlocks = link.whole && link.surveyed && !link.way ? STOP_COLLECTING.obsidian : 0;
+  const roomBlocks = link.way?.open && !link.enclosed ? landingRoom(link.far, link.way.exit).shell.length : 0;
   const home = await homeForSupplies();
   if (!home.ok) return home;
   if (portalBlocks) {
@@ -243,7 +248,7 @@ export async function buildShortcut(): Promise<ActionResult> {
     const works = await checkLink(() => isCommandCancelled() || dimensionNow() !== "the_nether" || Boolean(turnBack()));
     if (isCommandCancelled() || dimensionNow() !== "the_nether") return false;
     return (await walkShortcut(false)) && works;
-  }, { shortcut: true, portalBlocks, building: !link.whole || (!portalBlocks && !link.way?.open) });
+  }, { shortcut: true, portalBlocks, roomBlocks, building: !!roomBlocks || !link.whole || (!portalBlocks && !link.way?.open) });
   if (!trip.ok) {
     const now = endgame().shortcut;
     if (trip.reason === "partial" && now && ((!link.surveyed && now.surveyed) ||
@@ -257,7 +262,8 @@ export async function buildShortcut(): Promise<ActionResult> {
     return trip;
   }
   if (!link.whole || dimensionNow() !== "overworld") return fail("partial", "the return trip is still unchecked");
-  await noteEndgame({ shortcut: { ...endgame().shortcut!, verified: true } });
+  const checked = endgame().shortcut!;
+  await noteEndgame({ shortcut: { ...checked, verified: true, enclosed: Boolean(checked.way) } });
   protectPortals();
   report("My tunnel from home to the stronghold works both ways.");
   return ok();

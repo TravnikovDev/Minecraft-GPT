@@ -26,6 +26,7 @@ export type Shortcut = {
   dug: number;
   whole?: boolean;
   verified?: boolean;
+  enclosed?: boolean;
 };
 export type Endgame = {
   shortcut?: Shortcut;
