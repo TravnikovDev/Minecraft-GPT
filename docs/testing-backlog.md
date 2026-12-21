@@ -655,3 +655,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Let a stronghold search miss the portal room with coal at home and none in the bag. Check that it waits underground and retries there. Break its last pick and check that it makes a stone one locally and resumes. Check that healing and urgent food still come first.
 - [ ] Reconnect in the stronghold tunnel with an iron pick and diamonds at home. Check that the bot resumes the search before any trip for better tools.
 - [ ] Check that a full bag in the stronghold tunnel leaves room to make a pick, keeps the best bow and collects coal without chasing discarded stacks. At home check the food reserve, then gather several stacks of wood and check the bag again on departure.
+- [ ] Return through discarded stacks to a narrow dead end and check the bag after the pickup delay. The floor and stronghold bricks should stay intact.

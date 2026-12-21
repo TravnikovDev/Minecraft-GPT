@@ -214,6 +214,9 @@ export async function craftRecipe(
       // Opening the table only works within reach; don't wait 20 s on a
       // window that can't open
       if (isCommandCancelled() || !withinReach(craftingTable.position)) return false;
+      if (itemName.endsWith("_pickaxe") && bot.inventory.items().length >= KEEP.fullBag) {
+        await (await import("./tripInventory")).trimBag(undefined, true);
+      }
       const recipes = (bot.recipesFor(itemId, null, 1, craftingTable) ?? []).filter((r) => !pick || pick(r));
       return await attemptCraft(recipes, craftingTable);
     } catch (err) {

@@ -307,9 +307,9 @@ async function announce(): Promise<void> {
   }
 }
 
-async function prepareTrip(): Promise<void> {
+async function prepareTrip(tunnel = false): Promise<void> {
   const { trimBag, stashSpares } = await import("../actions/tripInventory");
-  await trimBag(undefined, true);
+  await trimBag(undefined, true, tunnel);
   if (!nearHome() || isCommandCancelled()) return;
   await stashSpares(false);
   if (!isCommandCancelled()) await (await import("./tripGear")).packMeals();
@@ -340,13 +340,17 @@ function milestoneTask(m: Milestone): TaskSpec {
       const resuming = m.id === "stronghold" &&
         (await import("./endgame/stronghold")).inStrongholdApproach();
       if (!UNDERGROUND.has(m.id) && !resuming) await (await import("./mine")).upFromTheMine();
-      if (m.id === "stronghold") await prepareTrip();
+      if (m.id === "stronghold") await prepareTrip(resuming);
       else await (await import("../actions/tripInventory")).trimBag();
       if (isCommandCancelled()) return;
       const pick = resuming && toolTier("pickaxe") < TIER.stone ? await tunnelPick() : null;
       if (resuming && (!pick || pick.ok)) await (await import("../actions/tripInventory")).stashSpares(true);
       if (isCommandCancelled()) return;
       let result = pick && !pick.ok ? pick : await m.achieve();
+      // Walking back through earlier drops bypasses the pickup filter.
+      if (resuming && !isCommandCancelled() && (await import("./endgame/stronghold")).inStrongholdApproach()) {
+        await (await import("../actions/tripInventory")).trimBag(undefined, true, true);
+      }
       await announce();
       // "Done" without being done is a failure too (review: it was proposed
       // again every second)

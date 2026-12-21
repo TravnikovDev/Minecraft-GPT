@@ -10,7 +10,8 @@ import { isCommandCancelled } from "../core/commandContext";
 import { isPlain } from "../core/commonTools";
 import { depositInto, STORAGE_BLOCKS } from "../core/containers";
 import { KEEP } from "../core/limits";
-import { mergeStacks } from "../core/primitives";
+import { isProtected } from "../core/movements";
+import { breakBlock, knownBlock, mergeStacks, turnTo } from "../core/primitives";
 import { isAnyReflexActive } from "../core/reflexes";
 import { gathering, neverThrown } from "../core/stockLimits";
 import { getMemory } from "../managers/persistenceManager";
@@ -65,8 +66,34 @@ function discardable(): Item[] {
 const busy = (): boolean => !!bot.currentWindow || isCommandCancelled() || isAnyReflexActive() || !!bot.vehicle;
 let retryAt = 0;
 
+// At a dead end the server hands a stack thrown against the wall straight
+// back. A head-high opening will do even when the floor rises by a block.
+async function faceTunnelOpening(): Promise<boolean> {
+  const head = bot.entity.position.floored().offset(0, 1, 0);
+  const ways = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
+  const air = (p: Vec3) => /^(air|cave_air)$/.test(knownBlock(p)?.name ?? "");
+  const stone = (p: Vec3) => !isProtected(p) && /^(stone|deepslate)$/.test(knownBlock(p)?.name ?? "");
+  const routes = ways.map((d) => [head.plus(d), head.plus(d.scaled(2))]);
+  // Use an existing opening first. Only excavate plain, dry rock inside
+  // the stronghold approach. Leave the floor and the masonry intact.
+  let route = routes.find((r) => r.every(air));
+  if (!route && bot.entity.onGround && bot.inventory.items().some((i) => i.name.endsWith("_pickaxe"))) {
+    route = routes.find((r) => r.every((p) => stone(p) && stone(p.offset(0, 1, 0)) &&
+      ways.every((d) => air(p.plus(d)) || stone(p.plus(d)))));
+    if (!route) return false;
+    for (const p of route) {
+      if (busy() || !stone(p) || !(await breakBlock(p)).ok) return false;
+    }
+    // Give the two drops time to join the stacks about to go out.
+    await bot.waitForTicks(12);
+  }
+  if (!route || busy() || !route.every(air) || !bot.entity.position.floored().offset(0, 1, 0).equals(head)) return false;
+  await turnTo(route[1]!.offset(0.5, 0.65, 0.5));
+  return true;
+}
+
 /** Run inside the current job, before a craft or between tunnel steps. */
-export async function trimBag(next?: Vec3, force = false): Promise<void> {
+export async function trimBag(next?: Vec3, force = false, tunnel = false): Promise<void> {
   if (busy() || (currentTask()?.bucket ?? Bucket.Idle) <= Bucket.Owner || (!force && Date.now() < retryAt)) return;
   const extra = discardable();
   if (!extra.length) return;
@@ -74,11 +101,12 @@ export async function trimBag(next?: Vec3, force = false): Promise<void> {
   if (extra.some((i) => limits.stoneSlots[i.name] && i.count < i.stackSize)) await mergeStacks();
   const { faceOpenSpace } = await import("./surplus");
   const { tossing } = await import("./pickup");
-  await faceOpenSpace(next);
+  if (!tunnel || !(await faceTunnelOpening())) await faceOpenSpace(next);
   const dropped: string[] = [];
   // Every server sync replaces the slot objects. Bound the work even if
   // water pushes a thrown stack straight back.
-  for (let n = 0; n < extra.length && !busy(); n++) {
+  const attempts = discardable().length;
+  for (let n = 0; n < attempts && !busy(); n++) {
     const item = discardable()[0];
     if (!item) break;
     const result = await tossing(item, item.count, { wholeSlot: true });
