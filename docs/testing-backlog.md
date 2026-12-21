@@ -639,3 +639,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a close creeper interrupt a melee fight. Check that the shield stays up through the turn and blocks the blast.
 - [ ] After a death in a crater, check that the bot walks up the side to collect valuables on the rim two blocks above it before leaving.
 - [ ] Watch a drowned throw a trident from outside sword reach. Check that the bot raises its shield, closes the gap on land and backs away from shots across deep water. An unarmed drowned should still get the usual melee response.
+- [ ] Follow a pearl patrol after a fight in a deep ravine open to the sky. Check that it looks for drops, climbs to the rim and resumes on new ground without counting walks along the bottom.

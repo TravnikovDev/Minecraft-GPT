@@ -29,7 +29,7 @@ import { report } from "../core/narrator";
 import { describeFailure } from "../core/result";
 import { keepOutside, overGround } from "../core/overGround";
 import { isAnyReflexActive } from "../core/reflexes";
-import { groundTop } from "../core/pits";
+import { groundTop, inAPit } from "../core/pits";
 import { underRock } from "../core/underRock";
 import { rareNear, statesOf } from "../core/chunks";
 import { fighting } from "../core/plugins";
@@ -387,6 +387,10 @@ const TURNS = [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.2, -2.2, Math.PI];
 
 type Patrol = { seekShade: boolean; recent: Vec3[]; outsidePlots: (p: { x: number; z: number }) => boolean };
 
+// A ravine floor can have full skylight and room for short walks in both
+// directions. Check the surrounding heights between walks, not at each step.
+const inPatrolPit = (at: Vec3): boolean => inAPit(at) || inAPit(at, groundTop, LEG);
+
 // Close enough to a dry stop can still be several blocks out in the water.
 class PatrolStop extends pf.goals.GoalNear {
   override isEnd(node: pf.Move): boolean {
@@ -464,7 +468,7 @@ function nextStop(home: Vec3, bearing: number, patrol?: Patrol): { at: Vec3; bea
         // can linger in daylight. Never choose a stop under rock.
         const feet = bot.blockAt(stop.at);
         if (!feet || feet.boundingBox === "block" || bot.blockAt(stop.at.offset(0, 1, 0))?.boundingBox !== "empty") continue;
-        if (feet.skyLight < 15 && underRock(stop.at)) continue;
+        if ((feet.skyLight < 15 && underRock(stop.at)) || inPatrolPit(stop.at)) continue;
         const recent = patrol.recent.some((p) => flat(p, stop.at) < LEG / 2);
         if (sideways) {
           // A river can rule out every direct leg. Follow new dry ground
@@ -720,10 +724,11 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
         await sleep(1_000);
         continue;
       }
-      const stop = failedLegs >= NOWHERE_TRIES ? null : nextStop(home, bearing, route);
+      const inPit = route && !inWater() && inPatrolPit(bot.entity.position);
+      const stop = inPit || failedLegs >= NOWHERE_TRIES ? null : nextStop(home, bearing, route);
       // Outside the patrol area every stop must bring it closer. On the
       // far bank the only such stops can be across a river too wide to swim.
-      if (route && !triedBoat && (!stop || failedLegs > 0) && fromHome(bot.entity.position, home) > farOut) {
+      if (route && !inPit && !triedBoat && (!stop || failedLegs > 0) && fromHome(bot.entity.position, home) > farOut) {
         const { hasBoat, waterAhead, crossWaterByBoat } = await import("../actions/boat");
         if (isCommandCancelled() || isAnyReflexActive() || shiftEnded()) continue;
         if (hasBoat() && waterAhead(home)) {
@@ -736,7 +741,7 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
         }
       }
       if (!stop) {
-        if (++nowhere >= NOWHERE_TRIES || failedLegs >= NOWHERE_TRIES) {
+        if (inPit || ++nowhere >= NOWHERE_TRIES || failedLegs >= NOWHERE_TRIES) {
           if (!route) break;
           if (inWater()) {
             const ashore = await placingOnly(route.outsidePlots, () => toLand("no patrol stop", 0));
@@ -779,7 +784,7 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
         : await goTo(goal);
       if (spotted) continue;
       if (isCommandCancelled() || bot !== connection || !bot.entity) break;
-      if (route && went.ok && inWater()) {
+      if (route && went.ok && (inWater() || inPatrolPit(bot.entity.position))) {
         failedLegs++;
         continue;
       }
