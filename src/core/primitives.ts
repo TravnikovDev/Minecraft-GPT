@@ -65,6 +65,8 @@ const CONFIRM_MS = 1_000; // how long the server gets to show the change
 // A walk that gets nowhere for this long is stuck (owner: 8 s at most; a
 // player notices in a few seconds). Digging or building a step counts as going
 export const WALK_NO_PROGRESS_MS = 8_000;
+// Repeated server corrections at the same step in one watchdog tick.
+const PUSHBACK_BURST = 8;
 // Digging or building its way along counts as progress, but not for ever in
 // one spot: it placed the same scaffold block by a tree for over a minute
 // (fresh-world test) and the 8 s limit never came: 8 s of it at most
@@ -734,6 +736,8 @@ async function walkTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult
   type Route = { status: string; visitedNodes?: number; time?: number; path: Array<Pos & { toBreak?: unknown[]; toPlace?: unknown[] }> };
   let route: Route | undefined;
   let replanned = false;
+  let detoured = false;
+  let pushback: { step: Pos; at: Vec3; count: number } | undefined;
   // Searches reported and goals set, for a walk that stands still with no way
   // worked out: still searching, or begun again and again
   let searches = 0;
@@ -741,6 +745,7 @@ async function walkTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult
   const onGoal = (): void => {
     goalsSet++;
     route = undefined;
+    pushback = undefined;
   };
   bot.on?.("goal_updated" as never, onGoal as never);
   const onPath = (r: Route): void => {
@@ -750,8 +755,21 @@ async function walkTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult
     route = r;
   };
   const checkRoute = (): void => {
+    const burst = pushback;
+    pushback = undefined;
     if (options.stopWhen && pathing.currentGoal() === goal && !isAnyReflexActive() && !currentSignal()?.aborted && options.stopWhen()) {
       pathing.stopIf(goal);
+      return;
+    }
+    // The pathfinder keeps walking into a rejected step after a position
+    // correction. Try another route once while the original goal still owns it.
+    if (burst && burst.count >= PUSHBACK_BURST && burst.step === route?.path[0] && bot.entity.position.distanceTo(burst.at) <= 0.5 &&
+        pathing.currentGoal() === goal && pathing.isMoving() && !isAnyReflexActive() && !currentSignal()?.aborted &&
+        !bot.pathfinder?.isMining?.() && !bot.pathfinder?.isBuilding?.() && !atGoal(goal)) {
+      detoured = true;
+      avoidStep(burst.step);
+      console.log(`Server pushed me back ${burst.count} times. Trying a way around ${floor(burst.step)}.`);
+      pathing.replan();
       return;
     }
     // The last step can be close enough to leave the path, yet the bot's
@@ -778,6 +796,10 @@ async function walkTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult
   let movedBack = 0;
   const onForced = (): void => {
     movedBack++;
+    const step = route?.path[0];
+    if (detoured || !step || !bot.entity || pathing.currentGoal() !== goal || isAnyReflexActive()) return;
+    if (pushback?.step === step && bot.entity.position.distanceTo(pushback.at) <= 0.5) pushback.count++;
+    else pushback = { step, at: bot.entity.position.clone(), count: 1 };
   };
   bot.on?.("forcedMove" as never, onForced as never);
   // The first few server teleports of a walk, raw, with where the bot was

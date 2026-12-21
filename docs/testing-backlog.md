@@ -616,3 +616,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a daylight patrol change a worn sword, stop mid-walk for an enderman, pick up its pearl and continue through dusk. With six pearls and eyes combined, check that the stronghold search takes priority over due chores and sleep.
 - [ ] Watch a pearl patrol by a cliff. Check that it chooses lower ground instead of stacking dirt to reach a lookout, can still bridge a gap and can get out if trapped.
 - [ ] With ripe fields, wheat and enough food, watch the next milestone start at dawn without a baking or harvest task ahead of it. Check that low food still triggers a restock and the farm gets a free daylight turn when the quest has to wait.
+- [ ] Watch a walk where the server repeatedly puts the bot back at one step. Check that it tries a different path once before the stall timeout and leaves a combat reflex's path alone.

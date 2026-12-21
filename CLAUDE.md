@@ -33,7 +33,7 @@ When swimming to safety, `nearestLand` in `core/water.ts` first follows the wate
 
 When the foot of a ladder is one block higher than the ground beside it, `intoLadders` in `core/ladders.ts` aims the jump into the lowest rung. Aiming at the top of that rung would put the target two blocks up.
 
-If the bot takes the last step of a path and still falls short, `walkTo` in `core/primitives.ts` asks for a fresh path once from where it stopped. If a walk stalls, it checks only the next step it still has to take. It leaves ground it already crossed alone.
+If the bot takes the last step of a path and still falls short, `walkTo` in `core/primitives.ts` asks for a fresh path once from where it stopped. If the server keeps pushing it back at the same step, `walkTo` tries a way around that step once before the walk stalls. If a walk stalls, it checks only the next step it still has to take. It leaves ground it already crossed alone.
 
 When it rows, `cellState` in `actions/boat.ts` looks for two blocks of air over the water so the rider clears low walkways. A low ceiling alone gives it nowhere to land. `rowAlong` aims ahead only along a straight stretch and goes to the bend before turning. If making a table used up planks for the boat or another item, `findAndUseCraftingTable` in `actions/crafting.ts` checks the recipe again and makes the missing planks from the wood it carries.
 
