@@ -17,6 +17,7 @@ import { Vec3 } from "vec3";
 import { travelBoat } from "../core/commonTools";
 import { KEEP } from "../core/limits";
 import { bot } from "../core/body";
+import { breathe } from "../core/chunks";
 import { mayGo, monuments, wayOut, wayRound } from "../core/monuments";
 import { isCommandCancelled, trackCleanup } from "../core/commandContext";
 import { pathing } from "../core/plugins";
@@ -221,7 +222,10 @@ function roomForBoat(x: number, z: number, state: (x: number, z: number) => Cell
  * cost more, so the boat keeps off the shore where it can. Returns the route
  * to the reachable cell closest to the target.
  */
-function planWaterRoute(start: Cell, target: XZ, y: number, reach = 2): Route {
+async function planWaterRoute(boat: Entity, target: XZ, y: number, reach = 2, stop?: () => boolean): Promise<Route | null> {
+  const connection = bot;
+  const start = boat.position.floored();
+  const destination = { x: target.x, z: target.z };
   const known = monuments();
   const key = (c: Cell): string => `${c.x},${c.z}`;
   const parse = (k: string): Cell => {
@@ -251,7 +255,7 @@ function planWaterRoute(start: Cell, target: XZ, y: number, reach = 2): Route {
     }
     return clear;
   };
-  const h = (c: Cell): number => distXZ({ x: c.x + 0.5, z: c.z + 0.5 }, target);
+  const h = (c: Cell): number => distXZ({ x: c.x + 0.5, z: c.z + 0.5 }, destination);
 
   const startKey = key(start);
   const g = new Map<string, number>([[startKey, 0]]);
@@ -262,6 +266,12 @@ function planWaterRoute(start: Cell, target: XZ, y: number, reach = 2): Route {
   let bestH = h(start);
   let expanded = 0;
   while (open.size > 0 && expanded < PLAN_BUDGET) {
+    // A distant shore can take the entire search budget. Let the server's
+    // updates and the bot's reflexes run between batches of water cells.
+    if (expanded % 64 === 0) {
+      if (expanded) await breathe();
+      if (bot !== connection || bot.vehicle !== boat || isCommandCancelled() || stop?.()) return null;
+    }
     const { key: k } = open.pop()!;
     const c = parse(k);
     expanded++;
@@ -561,8 +571,8 @@ export async function rowToDrop(drop: Entity): Promise<void> {
     const distance = distXZ(boat.position, drop.position);
     if (distance > 20) return;
     if (distance > 1) {
-      const route = planWaterRoute(boat.position.floored(), drop.position, surfaceY, 0.75);
-      if (route.cells.length <= 1 || route.cells.length > 24) return;
+      const route = await planWaterRoute(boat, drop.position, surfaceY, 0.75, stop);
+      if (!route || stop() || route.cells.length <= 1 || route.cells.length > 24) return;
       if (await rowAlong(boat, route.cells, boat.position.y, stop) !== "done") return;
     }
     await sleep(150);
@@ -597,8 +607,9 @@ export async function crossWaterByBoat(target: XZ, atSea?: () => Promise<void>):
       // Too near to an ocean monument: away from it first; then round it
       const out = wayOut(monuments(), start);
       const toward = out ?? wayRound(monuments(), start, target);
-      const route = planWaterRoute(start, toward, surfaceY);
-      if (route.cells.length <= 1) break; // nowhere closer by water
+      const route = await planWaterRoute(boat, toward, surfaceY);
+      if (!route || route.cells.length <= 1) break; // nowhere closer by water
+      if (distXZ(start, boat.position.floored()) > 1) continue;
       const result = await rowAlong(boat, route.cells, boatY);
       if (result === "monument") {
         console.log("Boat: an ocean monument on the way; going another way.");
@@ -612,7 +623,7 @@ export async function crossWaterByBoat(target: XZ, atSea?: () => Promise<void>):
       if (distXZ(route.best, target) <= 4 || route.exhausted) break;
     }
     // Out on the water with nowhere to land: back to where it set off
-    if (!isCommandCancelled() && bot.vehicle && !landNear(boat.position, surfaceY)) {
+    if (!isCommandCancelled() && bot.vehicle === boat && !landNear(boat.position, surfaceY)) {
       // An eye can be thrown here even though the rider can't get out here.
       if (atSea && distXZ(boat.position, target) <= 4 && !isAnyReflexActive()) {
         try {
@@ -623,15 +634,17 @@ export async function crossWaterByBoat(target: XZ, atSea?: () => Promise<void>):
       }
       console.log("Boat: no land to get out on here; going back to where I set off.");
       for (let plan = 0; plan < MAX_PLANS && bot.vehicle && distXZ(boat.position, from) > 6; plan++) {
-        const route = planWaterRoute({ x: Math.floor(boat.position.x), z: Math.floor(boat.position.z) }, from, surfaceY);
-        if (route.cells.length <= 1 || (await rowAlong(boat, route.cells, boatY)) !== "done") break;
+        const route = await planWaterRoute(boat, from, surfaceY);
+        if (!route || route.cells.length <= 1) break;
+        if (distXZ(route.cells[0]!, boat.position.floored()) > 1) continue;
+        if ((await rowAlong(boat, route.cells, boatY)) !== "done") break;
       }
     }
   } finally {
     // Getting out and taking the boat back also runs when the trip was
     // cancelled; the next command waits for it
     const landing = (async (): Promise<void> => {
-      if (bot.vehicle) {
+      if (bot.vehicle === boat) {
         void dismountVehicle();
         await waitFor("dismount", 3000);
         await sleep(600); // the server puts the bot on the shore
