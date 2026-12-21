@@ -57,7 +57,7 @@ The bot makes obsidian from lava under its mine, then builds a portal near home.
 
 The goal is a companion you play with that can also do everything by itself. The work has two stages.
 
-The first stage is the basics, where the project is today. The bot learns to play through the whole game on its own. Each stretch of the game it gets through adds things it can do, tried in a real world. So far it has reached the Nether fortress, where it takes blaze rods. Eyes of ender and the way to the stronghold were added later, so they are less tried. The End is switched off for now.
+The first stage is the basics, where the project is today. The bot learns to play through the whole game on its own. Each stretch of the game it gets through adds things it can do, tried in a real world. So far it has reached the Nether fortress, where it takes blaze rods. Eyes of ender and the way to the stronghold were added later, so they are less tried. It has reached the portal room and checked the covered Nether shortcut both ways. Packing for the End, setting up a recovery room in the stronghold and digging a shelter on the island still need a real game check. Automatic End entry and the dragon fight are off.
 
 The second stage is the companion. With those actions in place, the work turns to playing well alongside you.
 

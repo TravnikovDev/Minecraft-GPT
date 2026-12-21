@@ -71,7 +71,7 @@ const BED_REPLIES: Record<string, (where: string) => string> = {
  * reports what the server said, so the bot never claims a spawn point it
  * didn't get.
  */
-async function useBedByDay(bed: Block, where: string): Promise<{ text: string; spawnSet: boolean }> {
+export async function useBedByDay(bed: Block, where: string): Promise<{ text: string; spawnSet: boolean }> {
   const replies: string[] = [];
   const onMessage = (msg: { translate?: string }): void => {
     if (msg.translate && msg.translate in BED_REPLIES) replies.push(msg.translate);

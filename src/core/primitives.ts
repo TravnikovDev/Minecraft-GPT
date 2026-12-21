@@ -1169,12 +1169,12 @@ function equippedIn(slot: EquipSlot): Item | null {
 }
 
 /** Puts the exact item `itemName` in a hand or armor slot and checks it's there. */
-async function equipItemNow(itemName: string, slot: EquipSlot = "hand"): Promise<ActionResult> {
+async function equipItemNow(itemName: string, slot: EquipSlot = "hand", leastWorn = false): Promise<ActionResult> {
   const held = equippedIn(slot);
-  const sword = slot === "hand" && itemName.endsWith("_sword");
-  if (held?.name === itemName && !sword) return ok();
+  const preferFresh = leastWorn || (slot === "hand" && itemName.endsWith("_sword"));
+  if (held?.name === itemName && !preferFresh) return ok();
   const matches = bot.inventory.items().filter((i) => i.name === itemName);
-  if (sword) matches.sort((a, b) => (a.durabilityUsed ?? 0) - (b.durabilityUsed ?? 0));
+  if (preferFresh) matches.sort((a, b) => (a.durabilityUsed ?? 0) - (b.durabilityUsed ?? 0));
   const item = matches[0];
   if (held?.name === itemName && (held.durabilityUsed ?? 0) <= (item?.durabilityUsed ?? 0)) return ok();
   if (!item) return fail("missing_items", `no ${itemName}`);
@@ -1535,8 +1535,8 @@ export function putUp(name: string, on: Block, side: Vec3): Promise<ActionResult
 }
 
 /** equipItem, waiting its turn while a reflex or a borrower has the body (core/leases). */
-export function equipItem(itemName: string, slot: EquipSlot = "hand"): Promise<ActionResult> {
-  return using(["hands"], () => equipItemNow(itemName, slot));
+export function equipItem(itemName: string, slot: EquipSlot = "hand", leastWorn = false): Promise<ActionResult> {
+  return using(["hands"], () => equipItemNow(itemName, slot, leastWorn));
 }
 
 /** unequipSlot, waiting its turn while a reflex or a borrower has the body (core/leases). */

@@ -15,7 +15,7 @@ import { huntDue as huntDueNow, huntingForPearls, readyToPatrol } from "./nightH
 import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planner/diaryHooks";
 import { failureKey, goesOn, heldForFurnace, heldForMine, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
-import { shortcutDue } from "./endgame/state";
+import { dimensionNow, endgame, shortcutDue } from "./endgame/state";
 import { ENDGAME_NIGHT_OK, NETHER_TRIPS, NETHER_TRIP_MAX_MS } from "./endgame/milestones";
 import { isTripTask, obsidianTripTask, portalTripFirst } from "./endgame/obsidianTrip";
 import { isOreTrip, newOreTrip, oreTripOn } from "./oreTrip";
@@ -339,21 +339,23 @@ function milestoneTask(m: Milestone): TaskSpec {
       // Work up top (fields, lighting, the shelter, food) from down in its
       // mine: up its own stairs first (game test: from 50 blocks down, the
       // walk to a new field dug its own tunnel up through the rock)
+      const expedition = ["dragon_kit", "stronghold_base", "the_end", "end_shelter"].includes(m.id);
       const resuming = m.id === "stronghold" &&
         (await import("./endgame/stronghold")).inStrongholdApproach();
-      if (!UNDERGROUND.has(m.id) && !resuming) await (await import("./mine")).upFromTheMine();
+      if (!expedition && !UNDERGROUND.has(m.id) && !resuming) await (await import("./mine")).upFromTheMine();
       if (m.id === "stronghold") await prepareTrip(resuming);
       else if (m.id === "stronghold_shortcut" && nearHome()) {
         // The previous load can still be in the bag after a restart at home.
         await (await import("./endgame/netherTrip")).storeBuildingLoad();
       }
       else if (m.id === "stronghold_shortcut") await (await import("../actions/tripInventory")).trimBag(undefined, true, true);
-      else await (await import("../actions/tripInventory")).trimBag();
+      else if (!expedition) await (await import("../actions/tripInventory")).trimBag();
       if (isCommandCancelled()) return;
       const pick = resuming && toolTier("pickaxe") < TIER.stone ? await tunnelPick() : null;
       if (resuming && (!pick || pick.ok)) await (await import("../actions/tripInventory")).stashSpares(true);
       if (isCommandCancelled()) return;
-      let result = pick && !pick.ok ? pick : await m.achieve();
+      const achieve = async () => expedition ? (await import("./endgame/netherTrip")).keepingStone(true, () => m.achieve()) : m.achieve();
+      let result = pick && !pick.ok ? pick : await achieve();
       // Walking back through earlier drops bypasses the pickup filter.
       if (resuming && !isCommandCancelled() && (await import("./endgame/stronghold")).inStrongholdApproach()) {
         await (await import("../actions/tripInventory")).trimBag(undefined, true, true);
@@ -367,7 +369,7 @@ function milestoneTask(m: Milestone): TaskSpec {
       // once more, now with what it gathered
       if (result.ok && !m.done() && !isCommandCancelled()) {
         console.log(`Milestone ${m.title}: not done yet after all (something wore out or got used up on the way); once more.`);
-        result = await m.achieve();
+        result = await achieve();
       }
       if (result.ok && !m.done() && !isCommandCancelled()) result = fail("missing_items", `${m.title} still isn't done: something I made wore out or got used up on the way`);
       // Counted under the same name as the plan's step for this milestone
@@ -744,6 +746,21 @@ const lapTimer = (): ((what: string) => void) => {
 export async function considerNextStep(): Promise<void> {
   // Offline (the world closed): nothing to start until it's back
   if (!bot.entity || !isOnline() || !autonomyOn() || areChoresMuted()) return;
+  // A reconnect may leave the bot on the platform or partway home from the room.
+  // Neither place is a starting point for an Overworld errand.
+  const landed = dimensionNow() === "the_end" && Boolean(endgame().strongholdBase?.ready);
+  if (landed || endgame().baseTrip) {
+    const id = landed ? "end_shelter" : "stronghold_base";
+    const stage = MILESTONES.find(m => m.id === id);
+    if (!busyWith(Bucket.Self) && stage && !stage.done() && !isBlocked(id)) {
+      if (landed && !endgame().endVisited) {
+        const { noteEndgame } = await import("./endgame/state");
+        await noteEndgame({endVisited:Date.now()});
+      }
+      propose(milestoneTask(stage));
+    } else if (!busyWith(Bucket.Self)) (await import("../managers/stuckWatch")).holdPosition();
+    return;
+  }
   const lap = lapTimer();
   await announce();
   lap("announce");

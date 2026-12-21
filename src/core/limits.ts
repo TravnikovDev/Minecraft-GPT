@@ -114,6 +114,13 @@ export const STOP_COLLECTING = {
   obsidian: 10,
   // Four frame corners and spare stone to mend the landings.
   shortcutStone: 12,
+  /** Supplies for the stronghold link and the first crossing in the End. */
+  dragon: {
+    // Five blocks for each of at most 78 rows, with a stack to spare.
+    arrows: 64, blocks: 512, travelMeals: 4, spareBread: 8, spareBlocks: 32,
+    armourUses: 100, swordUses: 200, pickUses: 256, shieldUses: 100, bowUses: 64,
+    torches: 16, minHealth: 18, minFood: 18,
+  },
   /** Night hunts (skills/nightHunt) go on till it has this many arrows, and with diamond gear this many ender pearls, on it and in its chests; spiders while it has under this much string (a fishing rod takes 2, a bow 3). */
   nightHunt: { arrows: 256, enderPearls: 16, string: 3 },
   /** Blaze rods from the fortress's spawner (skills/endgame/blazes), on it and in its chests: 6 for 12 eyes of ender, 1 for a brewing stand, 1 spare. */

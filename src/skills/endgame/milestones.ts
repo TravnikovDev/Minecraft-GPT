@@ -1,9 +1,7 @@
 // Path: src/skills/endgame/milestones.ts
 // The late game as milestones (Phase 9), after diamonds: tier 4 is the
 // Nether (gear, the portal, a fortress, blaze rods, ender pearls), tier 5
-// the End (a bow and arrows, eyes of ender, the stronghold, the End portal,
-// the dragon). The
-// curriculum and the day planner pick them like any other milestone; each
+// the End. The curriculum and the day planner pick them like any other milestone; each
 // is checked live and gets itself to the right dimension.
 
 import type { Milestone } from "../milestones";
@@ -18,7 +16,7 @@ import { rodsForEyes } from "./blazes";
 import { STOP_COLLECTING } from "../../core/limits";
 import { eyesReached, myLibrary, tableInLibrary } from "../../building/library";
 import { getMemory, getPlaces } from "../../managers/persistenceManager";
-import { count, /* dimensionNow, */ endgame, goToDimension, noLavaLately, type Endgame } from "./state";
+import { count, dimensionNow, endgame, goToDimension, noLavaLately, type Endgame } from "./state";
 
 /**
  * Eyes of ender it still needs in all: none once the End portal is open (or
@@ -60,7 +58,7 @@ export const EYES_TO_LOOK = 6;
 
 // Arrows for the end crystals on the pillars (they heal the dragon): eight
 // of the ten can be shot from the ground, and not every arrow lands
-export const ARROWS_WANTED = 32;
+export const ARROWS_WANTED = STOP_COLLECTING.dragon.arrows;
 // Made a couple of crafts at a time (4 arrows a craft), so flint or feathers
 // found so far become arrows and a try cut short keeps what it made
 const ARROWS_A_BATCH = 8;
@@ -266,91 +264,53 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     done: () => Boolean(endgame().shortcut?.verified),
     achieve: async () => (await import("./shortcut")).buildShortcut(),
   },
-  // Further progression stays off until the route has been reviewed.
-  // {
-  //   id: "nether",
-  //   title: "a trip to the Nether",
-  //   tier: 4,
-  //   dimension: "any",
-  //   // Blazes and piglins hit hard: the diamond sword and chestplate first
-  //   requires: ["nether_portal", "shield", "diamond_sword", "diamond_chestplate"],
-  //   done: () => Boolean(endgame().netherVisited),
-  //   achieve: () => goToDimension("the_nether"),
-  // },
-  // {
-  //   id: "ender_pearls",
-  //   title: "ender pearls",
-  //   tier: 4,
-  //   dimension: "any",
-  //   requires: ["nether"],
-  //   done: () => count("ender_pearl") + count("ender_eye") >= eyesWanted(),
-  //   achieve: async () => (await import("./pearls")).getEnderPearls(eyesWanted()),
-  // },
-  // {
-  //   // First of the End's work: made at home, before the long walk to the stronghold
-  //   id: "bow_and_arrows",
-  //   title: "a bow and arrows",
-  //   tier: 5,
-  //   dimension: "any",
-  //   done: () => archeryDone(owns("bow") ? 1 : 0, count("arrow"), dimensionNow(), Boolean(endgame().dragonDefeated)),
-  //   achieve: makeBowAndArrows,
-  // },
-  // {
-  //   id: "end_portal",
-  //   title: "the End portal",
-  //   tier: 5,
-  //   dimension: "any",
-  //   requires: ["stronghold"],
-  //   done: () => endPortalDone(),
-  //   achieve: async () => {
-  //     const s = await import("./stronghold");
-  //     if (!s.endPortalOpen()) return s.lightEndPortal();
-  //     await s.noteEndPortalOpen(); // open already when it got here
-  //     return ok();
-  //   },
-  // },
-  // {
-  //   id: "the_end",
-  //   title: "a trip to the End",
-  //   tier: 5,
-  //   dimension: "any",
-  //   // The dragon and the endermen: full diamond armour first, and the bow for the crystals
-  //   requires: ["end_portal", "diamond_armor", "bow_and_arrows"],
-  //   done: () => Boolean(endgame().endVisited),
-  //   achieve: async () => (await import("./stronghold")).enterEnd(),
-  // },
-  // {
-  //   id: "dragon",
-  //   title: "the dragon",
-  //   tier: 5,
-  //   dimension: "any",
-  //   requires: ["the_end"],
-  //   done: () => Boolean(endgame().dragonDefeated),
-  //   achieve: async () => {
-  //     if (dimensionNow() !== "the_end") {
-  //       // Back through the stronghold (it died in the End, or went home)
-  //       const went = await (await import("./stronghold")).enterEnd();
-  //       if (!went.ok) return went;
-  //     }
-  //     return (await import("./dragon")).fightDragon();
-  //   },
-  // },
-  // {
-  //   id: "home_again",
-  //   title: "home from the End",
-  //   tier: 5,
-  //   dimension: "any",
-  //   requires: ["dragon"],
-  //   // Out through the exit portal (the credits are skipped), home again
-  //   done: () => Boolean(endgame().cameHome) || (Boolean(endgame().dragonDefeated) && dimensionNow() !== "the_end"),
-  //   achieve: async () => (await import("./dragon")).leaveEnd(),
-  // },
+  {
+    id: "dragon_kit",
+    title: "gear for the dragon and the crossing in the End",
+    tier: 5,
+    dimension: "overworld",
+    requires: ["stronghold_shortcut", "ender_eyes", "diamond_armor"],
+    done: () => Boolean(endgame().dragonKitChecked),
+    achieve: async () => (await import("./dragonPrep")).prepareDragonKit(),
+  },
+  {
+    id: "stronghold_base",
+    title: "a recovery room at the stronghold",
+    tier: 5,
+    dimension: "any",
+    requires: ["dragon_kit"],
+    waits: () => dimensionNow() !== "overworld" && !endgame().baseTrip ? "I need to start at home" : null,
+    done: () => Boolean(endgame().strongholdBase?.ready && !endgame().baseTrip),
+    achieve: async () => (await import("./strongholdBase")).establishBase(),
+  },
+  {
+    id: "end_shelter",
+    title: "a crossing and shelter on the main End island",
+    tier: 5,
+    dimension: "any",
+    requires: ["stronghold_base"],
+    waits: () => dimensionNow() === "the_end" && endgame().endVisited ? null : "I need to land in the End first",
+    done: () => Boolean(endgame().endShelter),
+    achieve: async () => (await import("./endLanding")).prepareLanding(),
+  },
 ];
+
+// Opening the portal and crossing it are a single trip. Keep this one-way
+// departure out of both planners until the expedition can continue beyond shelter.
+export const END_DEPARTURE: Milestone = {
+  id: "the_end",
+  title: "a trip to the End",
+  tier: 5,
+  dimension: "overworld",
+  requires: ["stronghold_base", "ender_eyes"],
+  done: () => Boolean(endgame().endVisited),
+  achieve: async () => (await import("./stronghold")).departForEnd(),
+};
 
 /** Late-game milestones it may work on at night (in the Nether and the End there's no night; pearls and the bow's string are night hunts). */
 // Trips into the Nether: their own clock turns them back (15 minutes there,
 // netherTrip.ts), so the task they run in has room for that and the way
-export const NETHER_TRIPS = new Set(["nether", "fortress", "blaze_rods", "stronghold_shortcut"]);
+export const NETHER_TRIPS = new Set(["dragon_kit", "stronghold_base", "the_end", "end_shelter", "nether", "fortress", "blaze_rods", "stronghold_shortcut"]);
 export const NETHER_TRIP_MAX_MS = 30 * 60_000;
 
-export const ENDGAME_NIGHT_OK = ["stronghold_shortcut", "nether", "fortress", "blaze_rods", "ender_pearls", "bow_and_arrows", "the_end", "dragon", "home_again"];
+export const ENDGAME_NIGHT_OK = ["stronghold_base", "end_shelter", "stronghold_shortcut", "nether", "fortress", "blaze_rods", "ender_pearls", "bow_and_arrows", "the_end", "dragon", "home_again"];

@@ -281,3 +281,30 @@ export async function toStrongholdByTunnel(): Promise<ActionResult> {
     }
   });
 }
+
+/** Supply runs leave by the room gate and retrace the ladder and covered tunnel. */
+export async function homeByShortcut(): Promise<ActionResult> {
+  const { shortcut, overworldPortal, netherPortal } = endgame();
+  if (!shortcut?.verified || !overworldPortal || !netherPortal) return fail("not_ready", "no checked shortcut");
+  return asNetherTrip(async () => {
+    if (dimensionNow() === "overworld") {
+      if (!atGate(shortcut.room) && bot.entity.position.distanceTo(v(shortcut.room.inner)) > 40)
+        return fail("unreachable", "I'm away from the stronghold gate");
+      if (!(await equipItem("golden_helmet", "head")).ok) return fail("missing_items", "no gold helmet for the Nether");
+      const went = await cross(shortcut.room, shortcut.far, "the_nether");
+      if (!went.ok) return went;
+    }
+    if (dimensionNow() !== "the_nether") return fail("refused", "outside the shortcut");
+    keepSafeInTheNether(true);
+    try {
+      if (!(await walkShortcut(false)) || isCommandCancelled()) return fail("unreachable", "I couldn't follow the tunnel home");
+      const home = await throughPortal(netherPortal, "overworld");
+      if (!home.ok) return home;
+      if (bot.entity.position.distanceTo(v(overworldPortal)) > 12) return fail("unreachable", "the gate didn't lead home");
+    } finally {
+      keepSafeInTheNether(false);
+    }
+    await (await import("../../actions/armor")).wearBestArmor();
+    return ok();
+  });
+}

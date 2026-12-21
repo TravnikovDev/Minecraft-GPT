@@ -395,6 +395,12 @@ async function packFromMine(wanted: number): Promise<void> {
   if (count(...CLIMB) > before) console.log(`Nether: took ${count(...CLIMB) - before} building blocks from my mine.`);
 }
 
+/** Load stone at home, using the same mine stairs and bag space as tunnel work. */
+export async function packCrossingStone(wanted: number): Promise<void> {
+  await packStone(wanted, true);
+  if (!isCommandCancelled() && count(...CLIMB) < wanted) await packFromMine(wanted);
+}
+
 /** The blocks its trip takes, out of its base's chests there. */
 async function blocksFromTheBase(wanted: number, building: boolean): Promise<void> {
   const before = count(...CLIMB);
@@ -784,11 +790,15 @@ export const onANetherTrip = (): boolean => atIt > 0;
  * there, then `job` on safe walks, and home again with its gear back.
  */
 export async function netherTrip(job: (turnBack: () => string | null) => Promise<boolean>, trip: TripFor = {}): Promise<ActionResult> {
+  return keepingStone(trip.building === true, () => asNetherTrip(() => tripThere(job, trip)));
+}
+
+export async function keepingStone<T>(building: boolean, job: () => Promise<T>): Promise<T> {
   // The usual rubble cleanup must leave the load alone, even on the mine stairs.
-  const protect = trip.building ? CLIMB.filter((name) => !gathering.has(name)) : [];
+  const protect = building ? CLIMB.filter((name) => !gathering.has(name)) : [];
   for (const name of protect) gathering.add(name);
   try {
-    return await asNetherTrip(() => tripThere(job, trip));
+    return await job();
   } finally {
     for (const name of protect) gathering.delete(name);
   }

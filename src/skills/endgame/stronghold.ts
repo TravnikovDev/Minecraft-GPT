@@ -10,7 +10,7 @@ import pf from "mineflayer-pathfinder";
 import type { Block } from "prismarine-block";
 import { bot } from "../../core/body";
 import { isCommandCancelled } from "../../core/commandContext";
-import { equipItem, goTo, lookToward, useBlock, useHeldItem } from "../../core/primitives";
+import { equipItem, goTo, knownBlock, lookToward, useBlock, useHeldItem } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { findStates, rareNear, statesOf } from "../../core/chunks";
 import { isProtected, walkingRules } from "../../core/movements";
@@ -19,8 +19,9 @@ import { isAnyReflexActive } from "../../core/reflexes";
 import { canSee, type SightWorld } from "../../actions/sight";
 import { underRock } from "../../core/underRock";
 import { report } from "../../core/narrator";
+import { STOP_COLLECTING } from "../../core/limits";
 import { triangulate } from "./geometry";
-import { count, endgame, goToDimension, noteEndgame, waitForDimension } from "./state";
+import { count, dimensionNow, endgame, goToDimension, noteEndgame, waitForDimension } from "./state";
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -528,26 +529,69 @@ export async function toPortalRoom(): Promise<ActionResult> {
   return fail("unreachable", "I couldn't get to the End portal room");
 }
 
-/** Puts an eye in every empty frame block; true when the portal opened. */
-export async function lightEndPortal(): Promise<ActionResult> {
-  const there = await toPortalRoom();
-  if (!there.ok) return there;
-  const room = endgame().endPortal;
-  if (room) await breakSilverfishSpawner(new Vec3(room.x, room.y, room.z));
-  const empty = framesInSight(12).filter((f) => !hasEye(f));
-  if (empty.length > count("ender_eye")) return fail("missing_items", `the frame needs ${empty.length} eyes and I have ${count("ender_eye")}`);
+function ring(c: Vec3): Block[] {
+  return framesInSight(16).filter(
+    ({ position: p }) =>
+      p.y === c.y && Math.max(Math.abs(p.x - c.x), Math.abs(p.z - c.z)) === 2 && Math.min(Math.abs(p.x - c.x), Math.abs(p.z - c.z)) <= 1,
+  );
+}
+
+export async function secureFrame(): Promise<ActionResult> {
+  const p = endgame().endPortal;
+  if (!p || dimensionNow() !== "overworld") return fail("not_ready", "no portal room here");
+  const c = new Vec3(p.x, p.y, p.z);
+  if (ring(c).length !== 12) return fail("not_found", "I can't confirm all twelve frames");
+  await breakSilverfishSpawner(c);
+  if (isCommandCancelled() || rareNear(c, 8, statesOf(["spawner"])).length)
+    return fail("refused", "I can't confirm the portal room is clear of spawners");
+  return ok();
+}
+
+/** Only approach from outside the ring. Inspect each socket again after using an eye. */
+async function lightEndPortal(c: Vec3): Promise<ActionResult> {
+  const frames = ring(c);
+  if (frames.length !== 12) return fail("not_found", "I can't confirm the frame");
+  const empty = frames.filter((f) => !hasEye(f));
+  if (empty.length > count("ender_eye")) return fail("missing_items", "not enough eyes for the frame");
   for (const frame of empty) {
-    if (isCommandCancelled()) return fail("aborted", "stopped");
-    await reach(frame.position, 3);
-    if (!(await equipItem("ender_eye")).ok) break;
-    await useBlock(frame);
-    await sleep(300);
+    if (isCommandCancelled() || dimensionNow() !== "overworld") return fail("aborted", "stopped");
+    const p = frame.position;
+    const world = bot.world as unknown as SightWorld;
+    const visible = () => canSee(world, bot.entity.position.offset(0, 1.62, 0), frame, 4);
+    // A patch of lava may occupy the nearest cell. Work from any dry
+    // step on this side with a clear view of the socket.
+    if (!visible()) {
+      const dx = Math.abs(p.x - c.x) === 2 ? Math.sign(p.x - c.x) : 0;
+      const dz = Math.abs(p.z - c.z) === 2 ? Math.sign(p.z - c.z) : 0;
+      const spots: Vec3[] = [];
+      for (const r of [3, 4])
+        for (const d of [0, 1, -1, 2, -2])
+          for (const h of [0, -1, -2, 1]) {
+            const q = c.offset(dx * r - dz * d, h, dz * r + dx * d);
+            if (
+              knownBlock(q.offset(0, -1, 0))?.boundingBox === "block" &&
+              [q, q.offset(0, 1, 0)].every((b) => /^(air|cave_air)$/.test(knownBlock(b)?.name ?? "")) &&
+              canSee(world, q.offset(0.5, 1.62, 0.5), frame, 4)
+            )
+              spots.push(q);
+          }
+      for (const q of spots.sort((a, b) => a.distanceTo(p) - b.distanceTo(p)).slice(0, 3)) {
+        if (isCommandCancelled() || visible()) break;
+        await walkByRoom(c, q);
+      }
+      if (isCommandCancelled() || !visible()) return fail("unreachable", "no safe step beside the frame");
+    }
+    const live = knownBlock(p);
+    if (live?.name !== "end_portal_frame") return fail("not_found", "the frame changed");
+    if (hasEye(live)) continue;
+    if (!(await equipItem("ender_eye")).ok || isCommandCancelled() || !(await useBlock(live)).ok)
+      return fail("partial", "I couldn't fill this socket");
+    await sleep(350);
+    const after = ring(c);
+    if (after.length !== 12 || !after.some((b) => b.position.equals(p) && hasEye(b))) return fail("partial", "the eye isn't in place");
+    await noteEndgame({ framesFilled: after.filter(hasEye).length });
   }
-  await sleep(1_000);
-  await noteEndgame({ framesFilled: framesInSight(12).filter(hasEye).length });
-  const portalId = bot.registry.blocksByName["end_portal"]?.id;
-  const open = portalId !== undefined && bot.findBlock({ matching: portalId, maxDistance: 12 }) !== null;
-  if (!open) return fail("refused", "the End portal didn't open (a frame block may be missing its eye)");
+  if (knownBlock(c)?.name !== "end_portal") return fail("refused", "the portal didn't open");
   await noteEndPortalOpen();
   return ok();
 }
@@ -569,37 +613,46 @@ export function endPortalOpen(): boolean {
   return bot.findBlock({ matching: portalId, maxDistance: 48 }) !== null;
 }
 
-/**
- * Into the End, ready for it: 64 blocks to build bridges with (the spawn
- * platform is out at sea), food; then onto the portal.
- */
-export async function enterEnd(): Promise<ActionResult> {
-  const { acquire } = await import("../acquire");
-  const { liveWorld } = await import("../world");
-  if (count("cobblestone", "dirt", "cobbled_deepslate") < 64) await acquire("cobblestone", 64, liveWorld); // the total wanted
-  const { foodPoints } = await import("../capabilities");
-  if (foodPoints() < 30) console.log("End: going in with little food.");
-  const c = endgame().endPortal;
-  if (!c) return fail("not_found", "I haven't found the End portal yet");
-  // It may be anywhere when its turn comes (home for the night, making its bow): to the portal room first
-  const there = await toPortalRoom();
-  if (!there.ok) return there;
-  const portalId = bot.registry.blocksByName["end_portal"]?.id;
-  const block = portalId === undefined ? null : bot.findBlock({ matching: portalId, maxDistance: 16 });
-  if (!block) return fail("refused", "the End portal isn't open");
-  // The pathfinder won't step onto a portal over the room's lava: up onto a
-  // frame block, then a step forward into the middle by hand
-  const frame = framesInSight(12).sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))[0];
-  if (!frame) return fail("not_found", "I can't see the portal's frame to step in from");
-  await reach(frame.position.offset(0, 1, 0), 0);
-  await goTo(new pf.goals.GoalBlock(frame.position.x, frame.position.y + 1, frame.position.z));
-  const { lookAt, setControl } = await import("../../core/primitives");
-  await lookAt(new Vec3(c.x + 0.5, frame.position.y + 1, c.z + 0.5));
-  setControl("forward", true);
-  await sleep(1_200);
-  setControl("forward", false);
-  if (!(await waitForDimension("the_end", 15_000))) return fail("refused", "the End portal didn't take me");
-  await noteEndgame({ endVisited: endgame().endVisited ?? Date.now() });
+/** Repack at home. Neither opening nor stepping in follows from a saved gear check alone. */
+export async function departForEnd(): Promise<ActionResult> {
+  const { dragonKitReady, prepareDragonKit } = await import("./dragonPrep");
+  const { nearBase, setDepartureSpawn } = await import("./strongholdBase");
+  const p = endgame().endPortal;
+  if (!p || !endgame().shortcut?.verified || !endgame().strongholdBase?.ready || dimensionNow() !== "overworld")
+    return fail("not_ready", "I need a checked route and recovery room");
+  if (!nearBase()) {
+    const got = await prepareDragonKit();
+    if (!got.ok) return got;
+    const trip = await (await import("./shortcut")).toStrongholdByTunnel();
+    if (!trip.ok) return trip;
+  }
+  const c = new Vec3(p.x, p.y, p.z);
+  await (await import("../../actions/armor")).wearBestArmor();
+  const kit = STOP_COLLECTING.dragon;
+  const ready = () => !isCommandCancelled() && nearBase() && dragonKitReady() && bot.health >= kit.minHealth && bot.food >= kit.minFood;
+  if (!ready()) return fail("not_ready", "I need my full End kit and health");
+  const room = await secureFrame();
+  if (!room.ok) return room;
+  const spawn = await setDepartureSpawn();
+  if (!spawn.ok || !ready()) return spawn.ok ? fail("not_ready", "I need to recover before entry") : spawn;
+  const lit = await lightEndPortal(c);
+  if (!lit.ok) return lit;
+  const frame = ring(c).sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))[0];
+  if (!frame || !ready()) return fail("not_ready", "not ready at the frame");
+  const step = await goTo(new pf.goals.GoalBlock(frame.position.x, frame.position.y + 1, frame.position.z));
+  if (dimensionNow() !== "the_end") {
+    if (!step.ok || !ready() || knownBlock(c)?.name !== "end_portal") return fail("unreachable", "I couldn't step onto the open frame");
+    const { lookAt, setControl } = await import("../../core/primitives");
+    if (!(await lookAt(c.offset(0.5, 1, 0.5))).ok || !ready()) return fail("interrupted", "stopped at the frame");
+    setControl("forward", true);
+    try {
+      for (let tick = 0; tick < 24 && !isCommandCancelled() && dimensionNow() === "overworld"; tick++) await sleep(50);
+    } finally {
+      setControl("forward", false);
+    }
+  }
+  if (!(await waitForDimension("the_end", 15000))) return fail("refused", "the portal didn't take me");
+  await noteEndgame({ endVisited: endgame().endVisited ?? Date.now(), endShelter: undefined });
   report("I'm in the End!");
-  return ok();
+  return (await import("./endLanding")).prepareLanding();
 }

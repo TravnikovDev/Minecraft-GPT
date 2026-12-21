@@ -1,0 +1,127 @@
+import type { Item } from "prismarine-item";
+import { bot } from "../../core/body";
+import { KEEP, STOP_COLLECTING } from "../../core/limits";
+import { isCommandCancelled } from "../../core/commandContext";
+import { equipItem, type EquipSlot } from "../../core/primitives";
+import { fail, ok, type ActionResult } from "../../core/result";
+import { whilePacking } from "../../actions/overflow";
+import { wearBestArmor } from "../../actions/armor";
+import { CLIMB, fromMyChests, packMeals, putInMine } from "../tripGear";
+import { makeBowAndArrows, eyesWanted } from "./milestones";
+import { count, dimensionNow, endgame, noteEndgame } from "./state";
+import { fillWater } from "./portal";
+
+const kit = STOP_COLLECTING.dragon;
+const armour = ["helmet", "chestplate", "leggings", "boots"] as const;
+const slots: EquipSlot[] = ["head", "torso", "legs", "feet"];
+const tools = { diamond_sword: kit.swordUses, diamond_pickaxe: kit.pickUses, bow: kit.bowUses };
+const protectedKit =
+  /^(diamond_.*|netherite_.*|shield|bow|arrow|water_bucket|bucket|cobblestone|cobbled_deepslate|bread|golden_.*|ender_eye|flint_and_steel|torch|.*_bed|chest|crafting_table|iron_pickaxe|iron_sword)$/;
+const uses = (item: Item | null | undefined): number => (item?.maxDurability ?? 0) - (item?.durabilityUsed ?? 0);
+const usable = (name: string, minimum: number): boolean => bot.inventory.items().some((i) => i.name === name && uses(i) >= minimum);
+function worn(i: number): boolean {
+  const item = bot.inventory.slots[5 + i];
+  return ["diamond", "netherite"].some((t) => item?.name === t + "_" + armour[i]) && uses(item) >= kit.armourUses;
+}
+const shield = (): boolean => bot.inventory.slots[45]?.name === "shield" && uses(bot.inventory.slots[45]) >= kit.shieldUses;
+
+/** The equipment check at the frame must not rely on an earlier inventory. */
+export function dragonKitReady(): boolean {
+  return (
+    armour.every((_, i) => worn(i)) &&
+    shield() &&
+    Object.entries(tools).every(([name, n]) => usable(name, n)) &&
+    count("water_bucket") > 0 &&
+    count("arrow") >= kit.arrows &&
+    count(...CLIMB) >= kit.blocks &&
+    count("bread") >= KEEP.carried.food &&
+    count("golden_apple", "golden_carrot") >= KEEP.trip.goldenFood &&
+    count("torch") >= kit.torches
+  );
+}
+
+export async function need(name: string, n = 1): Promise<ActionResult> {
+  if (isCommandCancelled() || dimensionNow() !== "overworld") return fail("aborted", "stopped packing");
+  if (count(name) < n) await fromMyChests(name, n - count(name));
+  if (count(name) >= n) return ok();
+  const { acquire } = await import("../acquire");
+  const { liveWorld } = await import("../world");
+  return acquire(name, n, liveWorld);
+}
+
+async function fresh(name: string, minimum: number, slot: EquipSlot): Promise<ActionResult> {
+  if (!usable(name, minimum)) {
+    await fromMyChests(name, 1);
+    if (!usable(name, minimum)) {
+      const { acquire } = await import("../acquire");
+      const { liveWorld } = await import("../world");
+      const got = await acquire(name, count(name) + 1, liveWorld);
+      if (!got.ok) return got;
+    }
+  }
+  if (!usable(name, minimum)) return fail("missing_items", "I need a less worn " + name);
+  return equipItem(name, slot, true);
+}
+
+export async function prepareDragonKit(): Promise<ActionResult> {
+  if (dimensionNow() !== "overworld" || !endgame().shortcut?.verified) return fail("not_ready", "I need my checked route to the stronghold");
+  const { comeHome } = await import("../choreTurns");
+  const home = await comeHome();
+  if (!home.ok) return home;
+  return whilePacking(protectedKit, async () => {
+    const extra = [...new Set(bot.inventory.items().map((i) => i.name))].filter((n) => !protectedKit.test(n) && !/_axe$|_shovel$/.test(n));
+    if (extra.length) await putInMine(extra.map((name) => ({ name, count: null })));
+    await wearBestArmor();
+    for (const [i, piece] of armour.entries()) {
+      if (worn(i)) continue;
+      const got = await fresh("diamond_" + piece, kit.armourUses, slots[i]!);
+      if (!got.ok) return got;
+    }
+    if (!shield()) {
+      const got = await fresh("shield", kit.shieldUses, "off-hand");
+      if (!got.ok) return got;
+    }
+    for (const [name, minimum] of Object.entries(tools)) {
+      const got = await fresh(name, minimum, "hand");
+      if (!got.ok) return got;
+    }
+    for (const [name, amount] of [
+      ["flint_and_steel", 1],
+      ["golden_helmet", 1],
+      ["torch", kit.torches],
+      ["ender_eye", eyesWanted()],
+    ] as const) {
+      const got = await need(name, amount);
+      if (!got.ok) return got;
+    }
+    if (!count("water_bucket")) await fromMyChests("water_bucket", 1);
+    if (!count("water_bucket")) {
+      const bucket = await need("bucket");
+      if (!bucket.ok) return bucket;
+      const water = await fillWater(true, 4);
+      if (!water.ok) return water;
+    }
+    if (count("arrow") < kit.arrows) await fromMyChests("arrow", kit.arrows - count("arrow"));
+    const bow = await makeBowAndArrows();
+    if (!bow.ok) return bow;
+    await packMeals();
+    const bread = await need("bread", KEEP.carried.food + kit.travelMeals);
+    if (!bread.ok) return bread;
+    const gold = await need("golden_carrot", KEEP.trip.goldenFood - count("golden_apple"));
+    if (!gold.ok) return gold;
+    const back = await comeHome();
+    if (!back.ok) return back;
+    await (await import("./netherTrip")).packCrossingStone(kit.blocks);
+    const up = await comeHome();
+    if (!up.ok) return up;
+    if (count(...CLIMB) < kit.blocks) {
+      const blocks = await need("cobblestone", kit.blocks - count("cobbled_deepslate"));
+      if (!blocks.ok) return blocks;
+    }
+    if (!dragonKitReady() || !count("golden_helmet") || !count("flint_and_steel") || count("ender_eye") < eyesWanted())
+      return fail("missing_items", "my End kit is incomplete");
+    if (isCommandCancelled() || dimensionNow() !== "overworld") return fail("aborted", "stopped packing");
+    await noteEndgame({ dragonKitChecked: Date.now() });
+    return ok();
+  });
+}

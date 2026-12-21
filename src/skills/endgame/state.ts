@@ -29,6 +29,11 @@ export type Shortcut = {
 };
 export type Endgame = {
   shortcut?: Shortcut;
+  dragonKitChecked?: number;
+  strongholdBase?: { door: P3; inward: P3; ready?: boolean };
+  baseTrip?: boolean;
+  endPlatform?: P3;
+  endShelter?: P3;
   /** The game day it last found no lava it could get to safely from its mine. */
   noLavaDay?: number;
   /** How it looked then (LAVA_LOOK). */
