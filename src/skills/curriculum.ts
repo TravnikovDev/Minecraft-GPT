@@ -316,7 +316,7 @@ async function prepareTrip(tunnel = false): Promise<void> {
 }
 
 /** A worn pick needn't send the expedition all the way back to the home mine. */
-async function tunnelPick() {
+export async function tunnelPick() {
   if (bot.inventory.emptySlotCount() === 0) {
     const { liveWorld } = await import("./world");
     if (liveWorld.plan("stone_pickaxe", 1).missing.length) return fail("missing_items", "I can't make a pickaxe from what I carry");

@@ -881,6 +881,7 @@ async function walkHome(room: { x: number; y: number; z: number; details?: Recor
       if (isCommandCancelled()) return fail("aborted", "stopped");
       const { TIER, toolTier } = await import("../skills/capabilities");
       if (toolTier("pickaxe") >= TIER.wooden) return fail("unreachable", "I can't dig my way to my mine from here");
+      if ((await import("../skills/endgame/stronghold")).inStrongholdApproach(true)) return fail("unreachable", "I need a pick to climb back to shore");
       console.log("On the way to my shelter: no pickaxe to dig to my mine with; the plain way home.");
       return walkHome(room, true);
     }

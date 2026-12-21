@@ -273,7 +273,7 @@ async function portalRing(target: Vec3): Promise<Vec3 | null> {
 
 const masonry = ["stone_bricks", "cracked_stone_bricks", "mossy_stone_bricks"];
 
-async function walkByRoom(center: Vec3, goal: Vec3, climbing = false): Promise<ActionResult> {
+async function walkByRoom(center: Vec3, goal: Vec3, climbing = false, stopWhen?: () => boolean): Promise<ActionResult> {
   const offRing = (p: Vec3) => Math.max(Math.abs(p.x - center.x), Math.abs(p.z - center.z)) > 2;
   // Ordinary walks cannot cross even one brick. For this walk only, let
   // the pathfinder open plain walls below ground near the ring. Keep the
@@ -290,7 +290,7 @@ async function walkByRoom(center: Vec3, goal: Vec3, climbing = false): Promise<A
   const exclusionAreasStep: typeof rules.exclusionAreasStep = [...rules.exclusionAreasStep];
   exclusionAreasStep.push((b) => b.name === "end_portal" || (b.position && !offRing(b.position) && Math.abs(b.position.y - center.y) < 4) ? 10000 : 0);
   return pathing.withRules({ blocksCantBreak, exclusionAreasBreak, exclusionAreasStep, digCost: climbing ? 1 : 0.15, allow1by1towers: climbing || rules.allow1by1towers }, () =>
-    goTo(new pf.goals.GoalBlock(goal.x, goal.y, goal.z), { timeoutMs: 90_000 }));
+    goTo(new pf.goals.GoalBlock(goal.x, goal.y, goal.z), { timeoutMs: 90_000, stopWhen }));
 }
 
 const descentLevels = [40, 25, 10, -5, -20];
@@ -319,10 +319,22 @@ export async function backToShore(): Promise<boolean> {
   const { openPassageToLevel } = await import("../../actions/digging");
   const { breathe } = await import("../../core/chunks");
   const { diggingOnly, placingOnly } = await import("../../core/movements");
-  const walk = async (goal: Vec3) => {
+  const { toolTier, TIER } = await import("../capabilities");
+  const missingPick = () => toolTier("pickaxe") < TIER.wooden;
+  const walk = async (goal: Vec3, open = false) => {
     console.log(`Stronghold: returning from ${bot.entity.position.floored()} to ${goal} on the way to shore.`);
-    const result = await walkByRoom(center, goal, true);
-    return !stop() && result.ok;
+    // A pick can wear out between two steps. Stop the walk before
+    // making a replacement, then resume from the last step reached.
+    for (let attempt = 0; attempt < 2 && !stop(); attempt++) {
+      if (!open && missingPick()) {
+        const { tunnelPick } = await import("../curriculum");
+        if (!(await tunnelPick()).ok || stop() || missingPick()) return false;
+      }
+      const result = await walkByRoom(center, goal, true, open ? undefined : missingPick);
+      if (stop()) return false;
+      if (result.ok || open || !missingPick()) return result.ok;
+    }
+    return false;
   };
   // Work up to the long passage first. A cave or a fall can leave a
   // gap between the lowest landing and the stronghold itself.
@@ -355,7 +367,7 @@ export async function backToShore(): Promise<boolean> {
       console.log(`Stronghold: no open passage toward shore from ${p}.`);
       return false;
     }
-    if (!(await diggingOnly(() => false, () => placingOnly(() => false, () => walk(next))))) return false;
+    if (!(await diggingOnly(() => false, () => placingOnly(() => false, () => walk(next, true))))) return false;
   }
   return false;
 }

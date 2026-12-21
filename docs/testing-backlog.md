@@ -659,3 +659,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Reach the stronghold from below, walk to dry ground by the portal stairs, break the spawner and check the twelve frames without entering the End. Check that ordinary walks still leave brick walls alone.
 - [ ] Check that a fight on the portal stairs lets the bot resume breaking the spawner and that cleanup leaves scaffolding above lava in place.
 - [ ] Return from a deep offshore portal room with supplies at home. Check that the bot climbs to the tunnel and follows it to shore without starting a tunnel to the home mine.
+- [ ] Break the last pick while climbing out of a stronghold. Check for a stone replacement made on the spot and another walk to the same landing.
