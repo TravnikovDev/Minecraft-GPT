@@ -642,3 +642,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Follow a pearl patrol after a fight in a deep ravine open to the sky. Check that it looks for drops, climbs to the rim and resumes on new ground without counting walks along the bottom.
 - [ ] Watch a drowned slip out of reach at a riverbank. Check that the bot keeps walking when the same drowned resurfaces further away, fights it up close and still responds to a trident.
 - [ ] Start a hunt near a shelter with many torches above and below ground. Check that the bot stays responsive while it finds the same surface lights and stops promptly if the hunt is cancelled.
+- [ ] Follow a stronghold trip across a ravine. Check both blocks of each row before the bot advances. Interrupt the build, then check it finishes the same deck, reaches the far bank and uses it again after a restart. Cleanup should leave the deck alone.

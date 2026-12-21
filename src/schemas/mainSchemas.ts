@@ -175,6 +175,12 @@ const WorldMemory = z.object({
   // tries that failed), and where it couldn't build one
   bridges: z
     .object({
+      ravines: z.array(z.object({
+        start: PositionSchema,
+        step: z.object({ dx: z.number(), dz: z.number() }),
+        side: z.object({ dx: z.number(), dz: z.number() }),
+        span: z.number().int().positive(),
+      })).optional(),
       looked: z.number().optional(),
       next: z.object({ plan: z.record(z.string(), z.unknown()), look: z.record(z.string(), z.string()).optional(), tries: z.number().optional(), rule: z.number().optional() }).optional(),
       not: z.array(z.object({ x: z.number(), z: z.number() })).optional(),

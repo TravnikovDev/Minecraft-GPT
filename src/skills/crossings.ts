@@ -12,6 +12,7 @@
 
 import { bot } from "../core/body";
 import { breathe, columnAt, statesOf, type Column } from "../core/chunks";
+import { PIT_DEEP } from "../core/pits";
 
 type P3 = { x: number; y: number; z: number };
 type P2 = { x: number; z: number };
@@ -182,6 +183,66 @@ export function crossingFrom(map: LandMap, x: number, z: number, step: { dx: num
 
 /** The banks a bridge goes between. Pure. */
 export const banksOf = (plan: BridgePlan): [P3, P3] => [cellOfBridge(plan, -1, 0), cellOfBridge(plan, plan.span, 0)];
+
+/** Find a level, two-wide crossing near the first deep drop on this leg.
+ * Look across the cut in both directions of travel, never along a diagonal.
+ * The far lip can be beyond the end of this leg. */
+export async function ravineAhead(from: P3, to: P2, leg: number, top: (x: number, z: number) => number | null,
+  fits: (p: BridgePlan) => boolean, stop: () => boolean): Promise<BridgePlan | null> {
+  const distance = (a: P2, b: P2) => Math.hypot(a.x - b.x, a.z - b.z);
+  const length = distance(from, to);
+  const dx = (to.x - from.x) / length, dz = (to.z - from.z) / length;
+  let high = from.y - 1;
+  let drop: P2 | null = null;
+  for (let i = 1; i <= Math.min(length, leg); i++) {
+    const x = Math.round(from.x + i * dx), z = Math.round(from.z + i * dz);
+    const y = top(x, z);
+    if (y === null) return null;
+    if (high - y >= PIT_DEEP) {
+      drop = { x, z };
+      break;
+    }
+    high = Math.max(high, y);
+  }
+  if (!drop) return null;
+  let best: BridgePlan | null = null;
+  let score = Infinity;
+  for (const step of STEPS) {
+    if (step.dx * dx + step.dz * dz < 0.4) continue;
+    const side = { dx: -step.dz, dz: step.dx };
+    for (let offset = -24; offset <= 24; offset++) {
+      await breathe();
+      if (stop()) return null;
+      const x = drop.x + offset * side.dx, z = drop.z + offset * side.dz;
+      const height = (k: number) => top(x + k * step.dx, z + k * step.dz);
+      for (let i = -16; i <= 8; i++) {
+        const y = height(i), next = height(i + 1);
+        if (y === null || next === null || y - next < 3) continue;
+        let low = next;
+        for (let span = 1; span <= MAX_SPAN; span++) {
+          const far = height(i + span + 1);
+          if (far === null) break;
+          if (far < y) {
+            low = Math.min(low, far);
+            continue;
+          }
+          if (far > y + 1 || y - low < PIT_DEEP) break;
+          const start = { x: x + (i + 1) * step.dx, y, z: z + (i + 1) * step.dz };
+          const plan = { start, step, side, span };
+          const [a, b] = banksOf(plan);
+          const cost = distance(from, a) + span + distance(b, to);
+          if (cost < score && distance(from, a) <= leg + 24 && distance(b, to) < distance(a, to)
+            && distance(b, to) < length - 2 && fits(plan)) {
+            best = plan;
+            score = cost;
+          }
+          break;
+        }
+      }
+    }
+  }
+  return best;
+}
 
 // --- The way round -------------------------------------------------------------------
 

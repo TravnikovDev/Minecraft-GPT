@@ -166,7 +166,7 @@ const MOST_ROUND = 30;
 
 export async function travelToResult(
   getTarget: () => { x: number; y: number | null; z: number } | null,
-  options: { range?: number; onProgress?: (percent: number) => void; tries?: number; atSea?: () => Promise<void> } = {}
+  options: { range?: number; onProgress?: (percent: number) => void; tries?: number; atSea?: () => Promise<void>; bridgeRavines?: boolean } = {}
 ): Promise<ActionResult> {
   const range = options.range ?? 2;
   const tries = options.tries ?? MAX_LEG_FAILURES;
@@ -267,6 +267,14 @@ export async function travelToResult(
           continue;
         }
         if (isCommandCancelled()) return fail("aborted", "stopped");
+      }
+
+      if (options.bridgeRavines && upTop && straight && !water && !failures && remaining > range + 1) {
+        const { crossRavine } = await import("../skills/bridge");
+        const crossed = await crossRavine(target, LEG_BLOCKS);
+        if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
+        if (crossed || isAnyReflexActive()) continue;
+        if (crossed === false) return fail("unreachable", "I couldn't finish crossing the ravine safely");
       }
 
       // Last stretch: walk to the spot on the ground. Use the height only when

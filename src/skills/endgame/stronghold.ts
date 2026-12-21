@@ -144,6 +144,7 @@ export async function locateStronghold(): Promise<ActionResult> {
       let measured = false;
       const went = await travelToResult(() => ({ x: spot.x, y: null, z: spot.z }), {
         range: 8,
+        bridgeRavines: true,
         atSea: async () => {
           atSea = true;
           measured = Boolean(await throwEye());
@@ -257,7 +258,7 @@ export async function findPortalRoom(): Promise<ActionResult> {
   if (!below && (distance(target) > 48 || (shore && bot.entity.position.y >= shore.y - 3))) {
     if (distance(approach) > 16) {
       const { travelToResult } = await import("../../actions/movement");
-      const walk = await travelToResult(() => ({ x: approach.x, y: null, z: approach.z }), { range: 8 });
+      const walk = await travelToResult(() => ({ x: approach.x, y: null, z: approach.z }), { range: 8, bridgeRavines: true });
       if (!walk.ok) return walk;
     }
     if (shore) {

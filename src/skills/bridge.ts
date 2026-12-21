@@ -17,15 +17,19 @@ import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { isUpTop, overGround } from "../core/overGround";
 import { bot } from "../core/body";
+import { surfaceTop } from "../core/pits";
+import { inWater as standingInWater } from "../core/water";
+import { isAnyReflexActive, reflexTakeovers } from "../core/reflexes";
+import { isKeptOpen } from "../core/keptOpen";
 import { catalog } from "../core/catalog";
 import { breathe, columnAt } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
 import { nearMonument } from "../core/monuments";
 import { forgetBlasted, isBlasted, isTheirs } from "../core/changes";
-import { isNatural, isProtected, protectCells } from "../core/movements";
+import { diggingOnly, isNatural, isProtected, placingOnly, protectCells, protectedBy, setStepRule } from "../core/movements";
 import { chatter } from "../core/narrator";
-import { breakBlock, goTo, knownBlock, withinReach } from "../core/primitives";
+import { breakBlock, goTo, knownBlock, placeBlockAt, setControl, withinReach } from "../core/primitives";
 import { fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { placeBlockResult } from "../actions/blockPlacing";
 import { goToKnown } from "../actions/goToKnown";
@@ -37,7 +41,7 @@ import { atHand, bring, offered, recipes } from "../building/supply";
 import { addPlace, forgetPlaces, getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
 import { gameDay } from "../planner/diary";
 import { shelter } from "./capabilities";
-import { banksOf, cellOfBridge, columnsOf, nextCrossing, onTheWayOut, readLand, waterBetween, type BridgePlan } from "./crossings";
+import { banksOf, cellOfBridge, columnsOf, nextCrossing, onTheWayOut, ravineAhead, readLand, waterBetween, type BridgePlan } from "./crossings";
 import { dimensionNow } from "./endgame/state";
 
 /** How far round its house its bridges are. */
@@ -137,6 +141,126 @@ export function protectBridge(): void {
   const next = nextPlan();
   const plans = [...built().map((p) => planOf(p)!), ...(next && bridges().next?.look ? [next] : [])];
   protectCells(plans.flatMap((plan) => partsOf(plan).map((p) => p.at)), "bridge");
+  protectCells((bridges().ravines ?? []).flatMap((p) => deckOf(p)), "ravine");
+}
+
+// Expedition crossings have only a deck. Settlement roads and upkeep leave them alone.
+const deckOf = (plan: BridgePlan): Vec3[] =>
+  Array.from({ length: plan.span }, (_, i) => [0, 1].map((c) => cell(cellOfBridge(plan, i, c)))).flat();
+const rock = ["cobblestone", "cobbled_deepslate", "stone", "andesite", "diorite", "granite", "tuff"];
+const stock = () => bot.inventory.items().filter((i) => rock.includes(i.name));
+const air = (p: Vec3) => /^(air|cave_air)$/.test(knownBlock(p)?.name ?? "");
+const clearAbove = (p: Vec3) => [1, 2].every((h) => {
+  const b = knownBlock(p.offset(0, h, 0));
+  return b?.boundingBox === "empty" && /^(air|cave_air|short_grass|tall_grass|fern)$/.test(b.name);
+});
+
+/** Check both lips and the whole deck before leaving the bank. Never mine a landing. */
+function fitsRavine(p: BridgePlan, saved: boolean): boolean {
+  const kept = (q: Vec3) => forbiddenAt(q) || isKeptOpen(q) || isTheirs(q) || nearMonument(q) ||
+    (isProtected(q) && !(saved && protectedBy(q) === "ravine"));
+  for (const i of [-1, p.span]) for (const c of [0, 1]) {
+    const q = cell(cellOfBridge(p, i, c));
+    const b = knownBlock(q);
+    if (!b || kept(q) || !isNatural(b.name) || b.boundingBox !== "block" ||
+      /leaves|magma|powder_snow|dripstone/.test(b.name) || !clearAbove(q)) return false;
+  }
+  let needed = 0;
+  for (const q of deckOf(p)) {
+    if (kept(q) || !clearAbove(q)) return false;
+    if (air(q)) needed++;
+    else if (!saved || !rock.includes(knownBlock(q)?.name ?? "")) return false;
+  }
+  return needed <= stock().reduce((n, item) => n + item.count, 0);
+}
+
+/** Null if the ordinary walk should continue, false if an attempted crossing was interrupted. */
+export async function crossRavine(to: P2, leg: number): Promise<boolean | null> {
+  const connection = bot;
+  const takeovers = reflexTakeovers();
+  const stop = () => bot !== connection || !bot.entity || bot.health <= 0 || !!bot.vehicle || isCommandCancelled()
+    || isAnyReflexActive() || reflexTakeovers() !== takeovers;
+  if (stop() || dimensionNow() !== "overworld" || !bot.entity.onGround || standingInWater()) return null;
+  const from = bot.entity.position.floored();
+  const saved = bridges().ravines ?? [];
+  let plan: BridgePlan | null = null;
+  let standingRow = -1;
+  for (const p of saved) {
+    const [a, b] = banksOf(p);
+    const forward = apart(a, to) > apart(b, to);
+    const near = forward ? a : b, far = forward ? b : a;
+    if (apart(from, near) > leg + 24) continue;
+    const oriented = forward ? p : { ...p, start: cellOfBridge(p, p.span - 1, 0), step: { dx: -p.step.dx, dz: -p.step.dz } };
+    const row = Math.floor(deckOf(oriented).findIndex((q) => q.equals(from.offset(0, -1, 0))) / 2);
+    if (row < 0 && (apart(from, far) < apart(from, near) || apart(far, to) >= apart(from, to) - 2 ||
+        apart(from, near) + p.span + apart(far, to) > apart(from, to) + 36)) continue;
+    if (!fitsRavine(p, true)) continue;
+    plan = oriented;
+    standingRow = row;
+    break;
+  }
+  const existing = !!plan;
+  if (!plan) {
+    const cache = new Map<string, number | null>();
+    const height = (x: number, z: number) => {
+      const key = x + "," + z;
+      if (!cache.has(key)) cache.set(key, surfaceTop(x, z));
+      return cache.get(key)!;
+    };
+    plan = await ravineAhead(from, to, leg, height, (p) => fitsRavine(p, false), stop);
+  }
+  if (!plan || stop()) return null;
+  const p = plan;
+  const at = (row: number, c = 0) => cell(cellOfBridge(p, row, c));
+  const stand = async (row: number) => {
+    if (stop()) return false;
+    const feet = at(row).offset(0, 1, 0);
+    if (!bot.entity.position.floored().equals(feet)) {
+      const went = await goTo(new pf.goals.GoalBlock(feet.x, feet.y, feet.z), { stopWhen: stop, timeoutMs: row < 0 ? 30_000 : 4_000 });
+      if (!went.ok) return false;
+    }
+    for (let tick = 0; tick < 6 && !stop() && !bot.entity.onGround; tick++) await bot.waitForTicks(1);
+    return !stop() && bot.entity.onGround && bot.entity.position.floored().equals(feet);
+  };
+  console.log(`Ravine: ${existing ? "using" : "planning"} a two-wide bridge from ${at(-1)} to ${at(p.span)}.`);
+  // Do not descend into the cut on the way to the first block.
+  setStepRule("ravine", (b) => stop() || b.position.y >= Math.min(from.y - 1, p.start.y) - 2);
+  try {
+    if (standingRow >= 0 && ![0, 1].every((c) => rock.includes(knownBlock(at(standingRow, c))?.name ?? ""))) standingRow = -1;
+    if (!await stand(standingRow) || !fitsRavine(p, existing)) return false;
+    if (!existing) {
+      await remember({ ravines: [...(bridges().ravines ?? []), p] });
+      protectBridge();
+    }
+    return await placingOnly(() => false, () => diggingOnly(() => false, async () => {
+      const against = new Vec3(-p.step.dx, 0, -p.step.dz);
+      for (let row = standingRow + 1; row < p.span; row++) {
+        if (stop() || !await stand(row - 1)) return false;
+        for (const c of [0, 1]) {
+          const q = at(row, c);
+          if (stop() || !clearAbove(q) || knownBlock(q.plus(against))?.boundingBox !== "block") return false;
+          if (air(q)) {
+            const item = stock()[0];
+            if (!item) return false;
+            setControl("sneak", true);
+            try {
+              const put = await placeBlockAt(item.name, q, { against, exactly: true });
+              if (!put.ok || stop()) return false;
+            } finally {
+              if (bot === connection && bot.entity) setControl("sneak", false);
+            }
+          }
+        }
+        // Both blocks must still be there after the second placement.
+        if (![0, 1].every((c) => rock.includes(knownBlock(at(row, c))?.name ?? ""))) return false;
+      }
+      if (stop() || !await stand(p.span - 1) || !await stand(p.span)) return false;
+      console.log(`Ravine: crossed ${p.span} rows to ${at(p.span)}.`);
+      return true;
+    }));
+  } finally {
+    setStepRule("ravine", null);
+  }
 }
 
 /** Bridges to build, mend or take down, from its memory: the same wherever it is. */
