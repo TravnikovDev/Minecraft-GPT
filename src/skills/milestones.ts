@@ -1234,7 +1234,8 @@ export async function makeDiamondGear(piece: string, mine = true): Promise<Actio
     console.log(`Diamond gear: everything for a ${what} is in my bag; at the nearest crafting table.`);
   } else {
     await enterShelter(); // its table, and its chests with the diamonds and wood
-    await takeFromAll("diamond", cost - carriedOf(["diamond"]));
+    const taken = await takeFromAll("diamond", cost - carriedOf(["diamond"]));
+    if (!taken.ok) return taken;
     if (carriedOf(["diamond"]) < cost && !mine) return fail("missing_items", `${cost - carriedOf(["diamond"])} diamonds I couldn't take out`);
   }
   const made = await acquire(piece, 1, mine ? liveWorld : fromItsChests());
@@ -1259,7 +1260,8 @@ async function makeSpareDiamondPickaxes(): Promise<ActionResult> {
     if (!mined.ok && owned(["diamond"]) < 3) return mined;
   }
   await enterShelter(); // its table, and its chests with the diamonds and wood
-  await takeFromAll("diamond", 3 * missing - carriedOf(["diamond"]));
+  const taken = await takeFromAll("diamond", 3 * missing - carriedOf(["diamond"]));
+  if (!taken.ok) return taken;
   for (let k = 0; k < missing && !isCommandCancelled(); k++) {
     const had = carriedOf(["diamond_pickaxe"]);
     const made = await acquire("diamond_pickaxe", had + 1, liveWorld);
@@ -1363,15 +1365,30 @@ function ownsArmor(piece: string): boolean {
 }
 
 /** Takes up to `n` of an item out of its chests, from one after another: it may lie in several. */
-async function takeFromAll(name: string, n: number): Promise<void> {
+async function takeFromAll(name: string, n: number): Promise<ActionResult> {
   const { storedInReach, takeItems } = await import("../actions/storage");
+  // Even topping up an existing stack needs a free slot to withdraw.
+  // A pickup on the way to the chest can fill the last slot again.
+  let retried = false;
   for (let left = n; left > 0 && storedInReach(name) > 0 && !isCommandCancelled(); ) {
+    if (bot.inventory.emptySlotCount() === 0) {
+      const { makeRoom } = await import("../actions/overflow");
+      const room = await makeRoom("fetch my materials", [name, "raw_iron", "iron_ingot", "coal", "charcoal", "stick"]);
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      if (!room) return fail("full", `no room for ${name}`);
+    }
     const before = carriedOf([name]);
-    await takeItems([{ name, count: left }], true);
+    const taken = await takeItems([{ name, count: left }], true);
     const got = carriedOf([name]) - before;
-    if (got <= 0) return;
+    if (taken?.full && got <= 0) {
+      if (retried) return fail("full", `no room for ${name}`);
+      retried = true;
+      continue;
+    }
+    if (got <= 0) break;
     left -= got;
   }
+  return isCommandCancelled() ? fail("aborted", "stopped") : ok();
 }
 
 // Raw iron taken out of its chests for its reserve, at least (a trip for a few isn't worth it)
@@ -1425,7 +1442,8 @@ export async function stockIngots(total: number): Promise<ActionResult> {
     if (!full()) {
       const there = await goForRawIron(short() - carriedOf(["raw_iron"]));
       if (!there.ok) return there;
-      await takeFromAll("raw_iron", Math.max(INGOTS_A_GO, short()) - carriedOf(["raw_iron"]));
+      const taken = await takeFromAll("raw_iron", Math.max(INGOTS_A_GO, short()) - carriedOf(["raw_iron"]));
+      if (!taken.ok && carriedOf(["raw_iron"]) === 0) return taken;
     }
   }
   if (isCommandCancelled()) return fail("aborted", "stopped");
@@ -1466,15 +1484,23 @@ export async function makeFromIron(things: Array<[string, number]>, mine = true)
   const { keepNear, reachNow } = await import("../actions/goToKnown");
   const { downInMyMine } = await import("./mine");
   const IRON = ["iron_ingot", "raw_iron"];
-  const takeIron = async (): Promise<void> => {
-    for (const name of IRON) await takeFromAll(name, ingots - have());
+  const takeIron = async (): Promise<ActionResult> => {
+    for (const name of IRON) {
+      if (have() >= ingots) break;
+      const taken = await takeFromAll(name, ingots - have());
+      if (!taken.ok) return taken;
+    }
+    return ok();
   };
   if (bot.entity && have() < ingots && downInMyMine(bot.entity.position)) {
-    await keepNear(Math.min(IN_MY_MINE, reachNow()), async () => {
-      if (have() + IRON.reduce((n, name) => n + storedInReach(name), 0) >= ingots) await takeIron();
+    const near = await keepNear(Math.min(IN_MY_MINE, reachNow()), async () => {
+      if (have() + IRON.reduce((n, name) => n + storedInReach(name), 0) >= ingots) return takeIron();
+      return ok();
     });
+    if (!near.ok) return near;
   }
-  await takeIron();
+  const taken = await takeIron();
+  if (!taken.ok) return taken;
   if (isCommandCancelled()) return fail("aborted", "stopped");
   // ... and what its furnaces are making of it: taken out, or waited for
   if (have() < ingots) {
