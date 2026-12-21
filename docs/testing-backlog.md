@@ -630,3 +630,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Follow a bearing out to open water. Check that the bot saves the next throw from the boat, rows over a floating eye and lands back at shore without repeating the crossing for the same throw.
 - [ ] Start near home with a pearl, powder in a nearby chest and five eyes stored along the route. Check that the bot takes the powder before leaving, collects the eyes and makes the sixth without walking back home.
 - [ ] Watch a boat disappear under the bot away from shore. Check that it can swim, face an attacker and swing in reach before any position correction. Also check a normal landing and the first steps after respawn.
+- [ ] Watch a recovery with scattered gear. If one valuable is out of reach, check that the bot picks up the others before retrying it and comes back to it while there is time.

@@ -507,7 +507,10 @@ export async function collectValuables(at: Vec3, radius: number, which: Which): 
   const { throwLeastNeeded } = await import("./surplus");
   const tries = new Map<number, number>();
   for (let i = 0; i < MAX_ITEMS && !isCommandCancelled(); i++) {
-    const item = valuablesLying(at, radius, which).find((e) => (tries.get(e.id) ?? 0) < VALUABLE_TRIES);
+    // A failed walk can take most of a minute. Other drops are ageing too.
+    // Keep the value order, but try another route before repeating a failed one.
+    const left = valuablesLying(at, radius, which).filter((e) => (tries.get(e.id) ?? 0) < VALUABLE_TRIES);
+    const item = left.find((e) => (unreachableUntil.get(e) ?? 0) <= Date.now()) ?? left[0];
     if (!item) return;
     tries.set(item.id, (tries.get(item.id) ?? 0) + 1);
     unreachableUntil.delete(item);
