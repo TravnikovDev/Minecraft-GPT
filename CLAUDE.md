@@ -242,6 +242,8 @@ Tools come first, before armour or anything else its materials could go into, an
 
 In `building/library.ts`, `eyesReached` uses the first recorded completion of `ender_eyes`. Throwing an eye later leaves that record in place. Until then `projectHistory` leaves library work out of the history shown to the planner and `prematureTable` keeps the table and its obsidian out of new plans and restarts (`validateSteps` and `resetRunningSteps`). The library has its own turn and stays out of the ordinary building choices. Between tasks `syncLibrary` saves a waiting library in `deferredLibrary` with its plot, design and work so far. Other buildings can go ahead. It resumes when the milestone is done, the materials for the books are ready and no other building is under way.
 
+In `skills/milestones.ts`, `needsIronTrip` checks how much iron the next job takes. If the bot can make the next piece, topping up the ore reserve waits. In the shelter `roomForGear` puts away spare tools and armour when the bag is nearly full so the materials and the finished piece both fit.
+
 In `skills/milestones.ts`, `takeFromAll` makes room before taking iron or diamonds from a chest. If a pickup fills the last slot on the way, it tries once more. If the bag stays full, `makeFromIron` stops before sending the bot down the mine for iron it already has.
 
 Before taking worn tools out of its chests, `mergeToolsInChests` in `skills/mergeTools.ts` makes room for a pair. It stops when there is too little room for the next pair. Only kinds it could take out and put back count as checked.

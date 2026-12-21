@@ -30,7 +30,7 @@ import { chatter, report } from "../core/narrator";
 import { setSheltered } from "../core/sheltered";
 import { describeFailure, fail } from "../core/result";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
-import { heldBy, MILESTONES, milestoneHere, nextMilestone, noteReached, reachedAt, smeltIronAndMakePickaxe, STARVING_FOOD, stoneToolsFromBag, tier1Reached, type Milestone } from "./milestones";
+import { heldBy, MILESTONES, milestoneHere, needsIronTrip, nextMilestone, noteReached, reachedAt, smeltIronAndMakePickaxe, STARVING_FOOD, stoneToolsFromBag, tier1Reached, type Milestone } from "./milestones";
 import { foodPoints, hasBed, shelter, TIER, toolTier } from "./capabilities";
 import { Vec3 } from "vec3";
 import { fitForTheMine } from "./mine";
@@ -726,7 +726,7 @@ export async function considerNextStep(): Promise<void> {
   // the stronghold while there are too few eyes to start the search.
   const main = mainQuest();
   if (main && !resumeHunt) {
-    const trip = IRON_QUESTS.has(main.id) ? newOreTrip(autonomyOn) : null;
+    const trip = needsIronTrip(main.id) ? newOreTrip(autonomyOn) : null;
     propose(trip ?? milestoneTask(main));
     return;
   }
@@ -844,8 +844,6 @@ async function pensProposed(): Promise<boolean> {
   propose({ name: "tending my animal pens", bucket: Bucket.Self, maxMs: 15 * 60_000, run });
   return true;
 }
-// Main quests short of iron go on a trip for ore outside first
-const IRON_QUESTS = new Set(["iron", "iron_pickaxe", "iron_tools", "shield", "iron_spares", "iron_sword", "iron_armor"]);
 
 /** A side quest: saplings, a chore that waited, a house's work, a trip for sand or ore. True when one was proposed. */
 async function sideQuestProposed(): Promise<boolean> {

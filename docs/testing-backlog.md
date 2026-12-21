@@ -619,3 +619,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a walk where the server repeatedly puts the bot back at one step. Check that it tries a different path once before the stall timeout and leaves a combat reflex's path alone.
 - [ ] With a full bag after a hunt and enough ingots at home, watch the bot make room and replace broken armour without a mining trip. Check that it stops if it cannot free a slot.
 - [ ] Start a pearl patrol in the shelter with a good sword and one shield. Check that the bot packs a spare from nearby supplies and uses it when the first breaks. A patrol already out in the field should keep going with one shield.
+- [ ] Watch a chestplate break with low ore reserves, enough material for a replacement at home and a bag full of spare gear. Check that the bot skips the ore trip, puts spares away and has room to craft and wear the replacement.

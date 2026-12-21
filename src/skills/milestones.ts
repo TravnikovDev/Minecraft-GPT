@@ -8,9 +8,10 @@
 
 import { breedingPairs } from "./penned";
 import { GAME_ANIMALS } from "../actions/hunting";
-import { storedInReach } from "../actions/storage";
+import { spareGear, storedInReach, storeItems } from "../actions/storage";
 import { onMyStands } from "./armorStands";
-import { gearIsLeft, leftGear } from "./tripGear";
+import { gearIsLeft, leftGear, myChestsHere } from "./tripGear";
+import { bagNearlyFull } from "../core/bag";
 import { bot } from "../core/body";
 import { STORAGE_BLOCKS } from "../core/containers";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
@@ -23,7 +24,7 @@ import { clearAroundHome, homeCleared } from "./clearing";
 import { bridgeBuilt, bridgeDone, buildBridge } from "./bridge";
 import { isCommandCancelled } from "../core/commandContext";
 import { bestWool, foodPoints, hasBed, RAW_FOOD, shelter, TIER, toolTier } from "./capabilities";
-import { buildShelter, chestInPlace, enterShelter, placeShelterTable, setupTheShelter, shelterIntact, shelterSlots } from "../actions/building";
+import { buildShelter, chestInPlace, enterShelter, inShelterRoom, placeShelterTable, setupTheShelter, shelterIntact, shelterSlots } from "../actions/building";
 import { branchMine, COAL, digMine, IRON, myMine, PAVING, paveMineStairs, stairsPaved, unpavedSteps } from "./mine";
 import { ENDGAME_MILESTONES } from "./endgame/milestones";
 import { chooseHome, homeChosen, timeToLook } from "./homeSite";
@@ -609,7 +610,7 @@ async function getBed(): Promise<ActionResult> {
 async function furnishShelter(): Promise<ActionResult> {
   const set = await setupTheShelter();
   if (!set.ok) return set;
-  const { lookInChest, storeItems } = await import("../actions/storage");
+  const { lookInChest } = await import("../actions/storage");
   const first = shelterSlots()?.chests[0];
   const chest = first ? knownBlock(first) : null;
   if (chest?.name === "chest") await lookInChest(chest); // remembered from now on
@@ -1230,10 +1231,15 @@ export async function makeDiamondGear(piece: string, mine = true): Promise<Actio
     if (!mined.ok && owned(["diamond"]) < cost) return mined;
   }
   const what = piece.replace(/_/g, " ");
-  if (diamondPieceCarried(piece, cost, bot.inventory.items())) {
+  const carried = diamondPieceCarried(piece, cost, bot.inventory.items());
+  if (carried) {
     console.log(`Diamond gear: everything for a ${what} is in my bag; at the nearest crafting table.`);
   } else {
     await enterShelter(); // its table, and its chests with the diamonds and wood
+  }
+  await roomForGear();
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  if (!carried) {
     const taken = await takeFromAll("diamond", cost - carriedOf(["diamond"]));
     if (!taken.ok) return taken;
     if (carriedOf(["diamond"]) < cost && !mine) return fail("missing_items", `${cost - carriedOf(["diamond"])} diamonds I couldn't take out`);
@@ -1272,7 +1278,6 @@ async function makeSpareDiamondPickaxes(): Promise<ActionResult> {
   // One stays on it; the spares wait in its chests
   const spare = carriedOf(["diamond_pickaxe"]) - 1;
   if (spare > 0) {
-    const { storeItems } = await import("../actions/storage");
     await storeItems("items", [{ name: "diamond_pickaxe", count: spare }]);
   }
   return owned(["diamond_pickaxe"]) >= DIAMOND_PICKAXES ? ok() : fail("partial", "not all the spare pickaxes yet", "diamond_pickaxe");
@@ -1334,6 +1339,30 @@ export function armorPiecesNow(iron: number, owned: (item: string) => boolean): 
 
 /** The iron tools of the kinds it has no iron or better one of, with what each takes. */
 const ironToolsMissing = (): Array<[string, number]> => TOOLS.filter(([tool]) => toolTier(tool) < TIER.iron).map(([tool, cost]) => [`iron_${tool}`, cost]);
+
+/** A low ore reserve alone cannot put a trip ahead of a piece it can make now. */
+export function needsIronTrip(id: string): boolean {
+  const iron = () => carriedOf(["iron_ingot", "raw_iron"]) + storedInReach("iron_ingot") + storedInReach("raw_iron");
+  switch (id) {
+    case "iron": return true; // finding the ore itself is the milestone
+    case "iron_pickaxe": return iron() < 3;
+    case "iron_sword": return iron() < 2;
+    case "shield": return iron() < 1;
+    case "iron_spares": return iron() < (shieldsOwned() < SPARE_SHIELDS ? 1 : 3);
+    case "iron_tools": return iron() < ironToolsMissing().reduce((n, [, cost]) => n + cost, 0);
+    case "iron_armor": return armorPiecesNow(iron(), ownsArmor).length === 0;
+    default: return false;
+  }
+}
+
+// Room for both the materials and the result. The usual overflow routine
+// keeps every tool and armour piece, including the spare ones from a trip.
+async function roomForGear(): Promise<void> {
+  if (isCommandCancelled() || !bot.entity || !bagNearlyFull() || gearIsLeft() || !inShelterRoom(bot.entity.position)) return;
+  const { wornArmor } = await import("../actions/armor");
+  const spare = spareGear(bot.inventory.items(), wornArmor());
+  if (spare.length) await storeItems("items", spare, [], myChestsHere());
+}
 
 /** Carried, worn or in the off-hand. */
 function owns(item: string): boolean {
@@ -1476,6 +1505,8 @@ export async function makeFromIron(things: Array<[string, number]>, mine = true)
   const missing = things.filter(([item]) => !owns(item));
   const ingots = missing.reduce((n, [, cost]) => n + cost, 0);
   if (ingots === 0) return ok();
+  await roomForGear();
+  if (isCommandCancelled()) return fail("aborted", "stopped");
   const have = (): number => carriedOf(["iron_ingot"]) + carriedOf(["raw_iron"]);
   // Iron in its own chests first (put away at home), then the mine (review).
   // Down there with enough of it in the chests near by, smelted or not, from
