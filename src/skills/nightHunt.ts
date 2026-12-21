@@ -628,6 +628,10 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
   const route = patrol ? await patrolGround() : undefined;
   const engaged = new Set<Entity>();
   const killed = new Set<Entity>();
+  // A defensive fight can interrupt the look before the enderman shows anger.
+  const stopWatchingSwings = patrol ? fighting.onSwing((target) => {
+    if (target.name === "enderman") engaged.add(target);
+  }) : undefined;
   const died = (e: Entity): void => {
     if (engaged.has(e)) killed.add(e);
   };
@@ -752,6 +756,7 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
       }
     }
   } finally {
+    stopWatchingSwings?.();
     if (patrol) connection.off("entityDead", died);
     keepOutside("nightHunt", false);
     if (!patrol || !isAnyReflexActive()) fighting.stop();

@@ -286,6 +286,16 @@ export const fighting = {
   target(): Entity | null {
     return (bot.pvp?.target as Entity | undefined) ?? null;
   },
+  /** PvP emits attackedTarget without a payload, just after swinging at its current target. */
+  onSwing(listener: (target: Entity) => void): () => void {
+    const connection = bot;
+    const swung = () => {
+      const target = connection.pvp?.target as Entity | undefined;
+      if (target) listener(target);
+    };
+    connection.on("attackedTarget" as never, swung as never);
+    return () => connection.off("attackedTarget" as never, swung as never);
+  },
 };
 
 // What a stone pickaxe digs, and nothing is lost with

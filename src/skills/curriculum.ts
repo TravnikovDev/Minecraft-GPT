@@ -26,6 +26,7 @@ import { Bucket, cancelRunning, type TaskSpec, currentTask, dropPending, isGiven
 import { areChoresMuted } from "../core/chores";
 import { isCommandCancelled } from "../core/commandContext";
 import { on } from "../core/events";
+import { isAnyReflexActive } from "../core/reflexes";
 import { chatter, report } from "../core/narrator";
 import { setSheltered } from "../core/sheltered";
 import { describeFailure, fail } from "../core/result";
@@ -731,7 +732,8 @@ export async function considerNextStep(): Promise<void> {
     return;
   }
   if (!resumeHunt && huntingForPearls() && readyToPatrol()) {
-    if (Date.now() >= patrolRetryAt) propose(patrolTask());
+    // Starting mid-fight can fail the meal before healing and cost a minute of hunting.
+    if (!isAnyReflexActive() && Date.now() >= patrolRetryAt) propose(patrolTask());
     return;
   }
   if ((isNight() || retryDue || resumeHunt) && !bot.isSleeping && !busyWith(Bucket.Self)) {
