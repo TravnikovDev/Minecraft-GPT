@@ -522,9 +522,17 @@ async function packForTheNether(trip: TripFor = {}): Promise<ActionResult> {
   const availableGold = () => GOLD.filter(([piece]) => haveArmour(piece));
   for (const [piece] of GOLD) if (availableGold().length < GOLD_PIECES && !haveArmour(piece)) await fromMyChests(piece, 1);
   for (const piece of GOLD_MADE) if (availableGold().length < GOLD_PIECES && !haveArmour(piece)) await acquire(piece, 1, liveWorld);
-  // Keep the gold already on so a spare helmet doesn't force a new pair of iron leggings.
+  // Putting its diamond gear back on at home can move both gold pieces
+  // into the bag. Use gold where it would otherwise need to make iron.
+  const needIron = IRON.filter(([piece]) => !haveArmour(piece));
+  const missingIron = new Set(needIron.filter(([piece]) => !storedNear(piece)).map(([, slot]) => slot));
+  const fetchIron = new Set(needIron.map(([, slot]) => slot));
   const wearing = wornArmor();
-  const gold = availableGold().sort(([a], [b]) => Number(wearing.includes(b)) - Number(wearing.includes(a))).slice(0, GOLD_PIECES);
+  const gold = availableGold().sort(([a, slotA], [b, slotB]) =>
+    Number(missingIron.has(slotB)) - Number(missingIron.has(slotA)) ||
+    Number(wearing.includes(b)) - Number(wearing.includes(a)) ||
+    Number(fetchIron.has(slotB)) - Number(fetchIron.has(slotA))
+  ).slice(0, GOLD_PIECES);
   let healedByFood = false;
   // For blazes: its diamond sword, and golden food to heal by (golden carrots made at home from its gold)
   if (trip.blazes) {
