@@ -289,10 +289,6 @@ async function approachRoom(center: Vec3): Promise<ActionResult> {
     if (!offRing(p) || !masonry.includes(bot.blockAt(p.offset(0, -1, 0))?.name ?? "") || !clear(p) || !clear(p.offset(0, 1, 0))) continue;
     if (canSee(world, p.offset(0.5, 1.62, 0.5), marker, spawner ? 4 : 8)) places.push(p);
   }
-  if (!places.length) return fail("unreachable", "I can't see dry footing by the portal stairs");
-  const from = bot.entity.position;
-  const goal = places.sort((a, b) => a.distanceTo(from) - b.distanceTo(from))[0]!;
-  console.log(`Stronghold: complete frame around ${center}, walking to ${goal} by ${marker.name} at ${focus}.`);
   // Ordinary walks cannot cross even one brick. For this walk only, let
   // the pathfinder open plain walls below ground near the ring. Keep the
   // usual liquid, falling block and protection checks on each dig.
@@ -307,19 +303,36 @@ async function approachRoom(center: Vec3): Promise<ActionResult> {
     (b.position.distanceTo(center) > 64 || !offRing(b.position) || b.skyLight > 0 || isProtected(b.position) || isAnyReflexActive()) ? 10000 : 0);
   const exclusionAreasStep: typeof rules.exclusionAreasStep = [...rules.exclusionAreasStep];
   exclusionAreasStep.push((b) => b.name === "end_portal" || (b.position && !offRing(b.position) && Math.abs(b.position.y - center.y) < 4) ? 10000 : 0);
-  const walk = await pathing.withRules({ blocksCantBreak, exclusionAreasBreak, exclusionAreasStep, digCost: 0.15 }, () =>
-    goTo(new pf.goals.GoalBlock(goal.x, goal.y, goal.z), { timeoutMs: 90_000 }));
-  if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
-  if (!canSee(world, bot.entity.position.offset(0, 1.62, 0), marker, spawner ? 4 : 8)) {
-    return walk.ok ? fail("unreachable", "the portal stairs are still behind a wall") : walk;
-  }
-  if (spawner && bot.blockAt(spawner)?.name === "spawner") {
+  const inSight = () => canSee(world, bot.entity.position.offset(0, 1.62, 0), marker, spawner ? 4 : 8);
+  // A fight can move it away from the stairs while the dig is on hold.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
+    if (!inSight()) {
+      const from = bot.entity.position;
+      const goal = places.sort((a, b) => a.distanceTo(from) - b.distanceTo(from))[0];
+      if (!goal) return fail("unreachable", "I can't see dry footing by the portal stairs");
+      console.log(`Stronghold: complete frame around ${center}, walking to ${goal} by ${marker.name} at ${focus}.`);
+      const walk = await pathing.withRules({ blocksCantBreak, exclusionAreasBreak, exclusionAreasStep, digCost: 0.15 }, () =>
+        goTo(new pf.goals.GoalBlock(goal.x, goal.y, goal.z), { timeoutMs: 90_000 }));
+      if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
+      if (!inSight()) {
+        if (!walk.ok && walk.reason === "interrupted") continue;
+        return walk.ok ? fail("unreachable", "the portal stairs are still behind a wall") : walk;
+      }
+    }
+    if (!spawner) return ok();
+    const block = bot.blockAt(spawner);
+    if (!block) return fail("unknown_block", "the portal stairs aren't loaded");
+    if (block.name !== "spawner") return ok();
     const { breakBlock } = await import("../../core/primitives");
     const broken = await breakBlock(spawner, { allowWithoutHarvest: true });
-    if (!broken.ok) return broken;
-    report("Broke the silverfish spawner in the End portal room.");
+    if (broken.ok) {
+      report("Broke the silverfish spawner in the End portal room.");
+      return ok();
+    }
+    if (broken.reason !== "out_of_reach" && broken.reason !== "interrupted") return broken;
   }
-  return ok();
+  return fail("interrupted", "I couldn't stay in reach of the portal stairs");
 }
 
 /** Digs down at the stronghold's spot and follows its stone bricks until the portal frame is in sight. */

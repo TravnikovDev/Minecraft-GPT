@@ -93,9 +93,16 @@ class GoalNearScaffold extends pf.goals.GoalNear {
   }
 }
 
-/** The same check as the dig, before walking there. A missing chunk can't show that the water is gone. */
+/** Keep liquid barriers and footing over lava. A missing chunk cannot show that the liquid is gone. */
 export function holdsBackLiquid(p: { x: number; y: number; z: number }): boolean {
   if (!bot.blockAt(new Vec3(p.x, p.y, p.z))) return scaffoldByLiquid(p);
+  // Lava below cannot flow up, but a short drop into it still burns.
+  for (let dy = 1; dy <= SAFE_FALL; dy++) {
+    const below = bot.blockAt(new Vec3(p.x, p.y - dy, p.z));
+    if (!below) return scaffoldByLiquid(p);
+    if (below.name === "lava") return scaffoldByLiquid(p, true);
+    if (below.boundingBox === "block") break;
+  }
   let complete = true;
   const wet = liquidBehind(p, (x, y, z) => {
     const b = bot.blockAt(new Vec3(x, y, z));
