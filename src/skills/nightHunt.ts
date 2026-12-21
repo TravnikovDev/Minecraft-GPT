@@ -31,7 +31,7 @@ import { keepOutside, overGround } from "../core/overGround";
 import { isAnyReflexActive } from "../core/reflexes";
 import { groundTop, inAPit } from "../core/pits";
 import { underRock } from "../core/underRock";
-import { rareNear, statesOf } from "../core/chunks";
+import { breathe, findStates, statesOf } from "../core/chunks";
 import { fighting } from "../core/plugins";
 import { equipItem, goTo, lookAt, toLand } from "../core/primitives";
 import { inWater, isWater } from "../core/water";
@@ -358,15 +358,25 @@ function buildingsAnd(home: Vec3): Vec3[] {
  * LIGHTS_FROM_HOME of them, one every LIGHTS_APART. Looked for once a hunt:
  * its lights don't move at night.
  */
-function lightsRound(home: Vec3): Vec3[] {
+async function lightsRound(home: Vec3, goOn: () => boolean): Promise<Vec3[] | null> {
   const built = buildingsAnd(home);
   const reach = Math.max(...built.map((b) => flat(b, home))) + LIGHTS_FROM_HOME;
-  const lights = rareNear(home, reach, statesOf(["torch", "wall_torch", "lantern"]));
+  const found = await findStates(home, Math.ceil(reach / 16), statesOf(["torch", "wall_torch", "lantern"]),
+    goOn, Math.floor(home.y - reach), Math.ceil(home.y + reach));
+  if (!found || !goOn()) return null;
+  const lights = found.map(({ at }) => at).filter((t) => t.distanceTo(home) <= reach)
+    .sort((a, b) => a.distanceTo(home) - b.distanceTo(home));
   const kept = [...built];
+  let checked = 0;
   for (const t of lights) {
-    if (Math.min(...built.map((b) => flat(t, b))) > LIGHTS_FROM_HOME || underRock(t)) continue;
+    if (!built.some((b) => flat(t, b) <= LIGHTS_FROM_HOME)) continue;
     if (kept.some((k) => flat(k, t) < LIGHTS_APART)) continue;
-    kept.push(t);
+    // A surface light can take a whole column of block reads up to the sky.
+    if (++checked % 8 === 0) {
+      await breathe();
+      if (!goOn()) return null;
+    }
+    if (!underRock(t, (p) => bot.blockAt(p, false))) kept.push(t);
   }
   return kept;
 }
@@ -622,7 +632,11 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
   report(patrol ? `I'm hunting ${what}.` : `I'm out hunting tonight: ${what}.`);
   const at = shelter();
   const home = at ? new Vec3(at.x, at.y, at.z) : bot.entity.position.clone();
-  ground = lightsRound(home);
+  const connection = bot;
+  const goOn = () => bot === connection && !!bot.entity && bot.health > 0 && !isCommandCancelled() && !shiftEnded();
+  const spots = await lightsRound(home, goOn);
+  if (!spots || !goOn()) return;
+  ground = spots;
   console.log(`Night hunt: my ground is within ${farOut} of ${ground.length} spots (my buildings, my shelter and my torches up top).`);
   const before = { arrows: count("arrow"), bows: count("bow"), pearls: count("ender_pearl"), string: count("string") };
   const { holdPosition } = await import("../managers/stuckWatch");
@@ -654,7 +668,6 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
   const died = (e: Entity): void => {
     if (engaged.has(e)) killed.add(e);
   };
-  const connection = bot;
   const pearl = (name: string): boolean => name === "ender_pearl";
   let looks = 0;
   let stops = 0;
