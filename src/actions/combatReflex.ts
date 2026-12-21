@@ -396,12 +396,9 @@ function archerToCharge(): Entity | null {
 /** True with two or more that hit in close (not archers) on it at once. */
 const outnumbered = (): boolean => threatsWithin(SWARM_RANGE).filter((e) => !isArcher(e)).length >= 2;
 
-/**
- * Too many to take on: outnumbered, or hurt with two or more about, archers
- * too. It charges none of them then: at 3 hearts it charged a witch and a
- * skeleton in turn with a spider on it, and was killed.
- */
-const swarmed = (): boolean => outnumbered() || (bot.health <= RETREAT_HEALTH && threatsWithin(ARCHER_CHARGE).length >= 2);
+// A step can put a pursuer just outside melee range. Keep the same health
+// threshold while backing off so a nearby archer cannot draw it back in.
+const swarmed = (): boolean => outnumbered() || (bot.health <= OUTNUMBERED_HEALTH && threatsWithin(ARCHER_CHARGE).length >= 2);
 
 /** Backing off with the mobs some way behind: food that heals, eaten as it goes (food not full: it can't eat then). */
 function eatOnTheRun(): boolean {
