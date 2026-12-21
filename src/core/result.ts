@@ -35,8 +35,9 @@ export type Ok<T> = { ok: true; value: T };
  * `item`: what it came short of, when the failure is about getting
  * something. `cause`: why it ended, when it ended early with part of it.
  * `until`: when what it waits for is done (a time, with "smelting").
+ * `advanced`: a partial result with a new checkpoint saved for the next run.
  */
-export type Failed = { ok: false; reason: FailReason; detail: string; item?: string; cause?: FailReason; until?: number };
+export type Failed = { ok: false; reason: FailReason; detail: string; item?: string; cause?: FailReason; until?: number; advanced?: true };
 export type ActionResult<T = void> = Ok<T> | Failed;
 
 export function ok(): Ok<void>;

@@ -242,7 +242,14 @@ export async function buildShortcut(): Promise<ActionResult> {
     if (isCommandCancelled() || dimensionNow() !== "the_nether") return false;
     return (await walkShortcut(false)) && works;
   }, { shortcut: true, portalBlocks });
-  if (!trip.ok) return trip;
+  if (!trip.ok) {
+    const now = endgame().shortcut;
+    if (trip.reason === "partial" && !link.whole && now && (now.dug > link.dug || now.whole)) {
+      const progress = now.whole ? "the tunnel is sealed" : `the tunnel now reaches column ${now.dug}`;
+      return { ...trip, advanced: true, detail: `${progress}, ${trip.detail}` };
+    }
+    return trip;
+  }
   if (!link.whole || dimensionNow() !== "overworld") return fail("partial", "the return trip is still unchecked");
   await noteEndgame({ shortcut: { ...link, verified: true } });
   protectPortals();

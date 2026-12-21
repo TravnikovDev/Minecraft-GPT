@@ -160,6 +160,11 @@ export function noteFailure(kind: FailureKind, key: string, what: string, reason
 export function goesOn(key: string, result: ActionResult<unknown> | null): boolean {
   if (!result || result.ok || result.reason !== "partial") return false;
   today();
+  // A long tunnel can take many loads. Only count retries at the same spot.
+  if (result.advanced) {
+    partials.delete(key);
+    return true;
+  }
   const runs = (partials.get(key) ?? 0) + 1;
   partials.set(key, runs);
   return runs <= MAX_PARTIAL_RUNS;

@@ -378,7 +378,10 @@ function milestoneTask(m: Milestone): TaskSpec {
       // goes on with the rest, a few times in a row
       if (!isCommandCancelled() && goesOn(job, result)) {
         noteProgress();
-        if (!result.ok) noteMilestonePart(m.title, result.detail);
+        if (!result.ok) {
+          if (result.advanced) failuresInRow.delete(m.id);
+          noteMilestonePart(m.title, result.detail);
+        }
         return;
       }
       // What it takes is in its furnaces: no failure either, it's on again
