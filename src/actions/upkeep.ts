@@ -6,7 +6,7 @@
 // whenever a plugin likes (mineflayer-auto-eat and armor-manager used to).
 // Starving or badly hurt, eating doesn't wait for a gap.
 
-import { bot } from "../core/body";
+import { bot, isOnline } from "../core/body";
 import { catalog } from "../core/catalog";
 import { borrow, isTakenUrgently, release, runAs, takeUrgently, type Holder } from "../core/leases";
 import { consumeItem } from "../core/primitives";
@@ -138,7 +138,11 @@ export async function eatGoldenApple(): Promise<boolean> {
 
 /** Called every couple of seconds: eats when hungry (or hurt), between the task's actions. */
 export async function eatWhenHungry(): Promise<void> {
-  if (eating || !bot.entity || !(bot.health > 0)) return;
+  if (eating || !isOnline() || !bot.entity || !(bot.health > 0)) return;
+  // A wait for the walk to finish can outlive the connection. The new
+  // bot has no goal yet and its inventory may still be loading.
+  const current = bot;
+  const gone = (): boolean => current !== bot || !isOnline();
   // A retreat has no PvP target. The combat reflex handles its own meals
   // and golden apples, including the turn back to fight a pursuer.
   if (isTakenUrgently("hands")) return;
@@ -159,6 +163,7 @@ export async function eatWhenHungry(): Promise<void> {
   eating = true;
   const holder: Holder = { name: "eating", bucket: starving || hurt ? 1 : 4 };
   const job = async (): Promise<void> => {
+    if (gone()) return;
     chewing = true;
     const result = await consumeItem(food).finally(() => (chewing = false));
     if (result.ok) console.log(`Ate ${food.replace(/_/g, " ")} (food ${bot.food}/20, health ${Math.round(bot.health)}/20).`);
@@ -177,11 +182,11 @@ export async function eatWhenHungry(): Promise<void> {
       starving || hurt ? 3_000 : 10_000,
       // Between partial paths isMoving goes false, but the next step
       // can still equip a tool or a block before the bite finishes.
-      () => bodyAtRest() && !pathing.hasGoal()
+      () => gone() || (bodyAtRest() && !pathing.hasGoal())
     );
     if (done === null && (starving || hurt)) {
       // A fight may have started while waiting for a gap.
-      if (isTakenUrgently("hands") || !bot.entity || !(bot.health > 0)) return;
+      if (gone() || isTakenUrgently("hands") || !bot.entity || !(bot.health > 0)) return;
       // No gap came: starving or badly hurt, stop and eat now (walking resumes after)
       const all = ["movement", "hands", "window"] as const;
       takeUrgently(holder, [...all]);

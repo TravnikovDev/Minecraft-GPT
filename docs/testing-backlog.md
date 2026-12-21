@@ -632,3 +632,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a boat disappear under the bot away from shore. Check that it can swim, face an attacker and swing in reach before any position correction. Also check a normal landing and the first steps after respawn.
 - [ ] Watch a recovery with scattered gear. If one valuable is out of reach, check that the bot picks up the others before retrying it and comes back to it while there is time.
 - [ ] Follow an eye that goes down offshore. Check the bag after the eye floats up. Watch the bot walk inland before digging. After a blocked descent or a stop, check that it keeps the bearings and comes back to the same shore without throwing again.
+- [ ] Watch a hungry bot disconnect while it waits for a walk to finish. Check that it leaves the old meal behind and eats from the new inventory after spawning.
