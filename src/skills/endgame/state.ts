@@ -199,7 +199,7 @@ export async function throughPortal(cell: P3, to: Dimension): Promise<ActionResu
   // to it, each time it was let go it came back within reach of them)
   const { blockedByPatrol, keepingOffAPatrol, patrolAbout, patrolBy } = await import("../../actions/patrolReflex");
   const patrol = (): Failed => {
-    heldBackAt = Date.now();
+    if (dimensionNow() === "overworld") heldBackAt = Date.now();
     blockedByPatrol();
     return fail("held_back", `a pillager patrol is by my portal at ${cell.x}, ${cell.y}, ${cell.z}`);
   };

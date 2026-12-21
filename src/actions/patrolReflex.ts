@@ -57,7 +57,7 @@ const TO_BED = /^night:|^going to sleep/;
 let patrol: Vec3[] = [];
 // Where it last saw one, and when: out of view from inside its house, a
 // trip packed, set off, met them again and unpacked, every few minutes
-let seen: { at: Vec3[]; when: number } = { at: [], when: 0 };
+let seen: { at: Vec3[]; when: number; dimension: string } = { at: [], when: 0, dimension: "" };
 const SEEN_FOR_MS = 10 * 60_000;
 // Kept from its way by them this long (stepping off again and again, or a
 // trip held back), they're fought after all, as long as it's fit for it
@@ -154,7 +154,7 @@ function tick(): void {
   patrol = Object.values(bot.entities)
     .filter((e: Entity) => isPatrol(e) && apart(e.position, me) <= KNOWN)
     .map((e) => e.position.clone());
-  if (patrol.length > 0) seen = { at: patrol, when: Date.now() };
+  if (patrol.length > 0) seen = { at: patrol, when: Date.now(), dimension: String(bot.game.dimension) };
   if (blockedSince !== null && Date.now() - seen.when > CLEAR_AFTER_MS) blockedSince = null;
   if (patrol.length > 0 && blockedSince !== null && Date.now() - blockedSince > BLOCKED_MS && !fightingPatrols() && fitToFight()) clearTheWay();
   const on = patrol.length > 0 && minds();
@@ -265,8 +265,11 @@ export const patrolAbout = (): boolean => patrol.length > 0;
 
 /** True when a pillager patrol it knows of is within `within` of `p`: going there waits. */
 export const patrolBy = (p: Pos, within = KEEP_OFF + 8): boolean => {
-  const at = patrol.length > 0 ? patrol : Date.now() - seen.when < SEEN_FOR_MS ? seen.at : [];
-  return at.some((q) => apart(q, p) < within);
+  if (seen.dimension !== String(bot.game.dimension)) return false;
+  if (patrol.length) return patrol.some((q) => apart(q, p) < within);
+  // A patrol can slip out of view while packing at home. In the Nether
+  // an old sighting at the only exit would trap it after the fight.
+  return /overworld$/.test(seen.dimension) && Date.now() - seen.when < SEEN_FOR_MS && seen.at.some((q) => apart(q, p) < within);
 };
 
 export function registerPatrolReflex(): void {

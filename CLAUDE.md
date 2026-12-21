@@ -465,6 +465,8 @@ declare module 'mineflayer-example-plugin' {
 
 Once the End portal room is known, `shortcutDue` in `skills/endgame/state.ts` puts the Nether link ahead of chores and top ups in `considerNextStep`. For missing supplies `backToShore` in `skills/endgame/stronghold.ts` follows the open passage in short walks and looks for the next landing beyond a broken step. `followApproach` takes the original descent back to the stairs.
 
+In the Nether, `patrolBy` in `actions/patrolReflex.ts` checks for pillagers still near the portal. Once they are gone the bot can go home. Only a patrol on the Overworld side makes `throughPortal` in `skills/endgame/state.ts` put off packing for the next trip.
+
 In `skills/endgame/netherTrip.ts`, `packStone` takes cobblestone and cobbled deepslate from nearby chests at home. It skips distant stores and chests down the mine. Both at home and in the Nether, `stoneNeeded` limits each kind to its share of the bag. When stone runs short, `leaveReserve` keeps a stack for the tunnel before storing any spare at the Nether base.
 
 `buildShortcut` in `skills/endgame/shortcut.ts` lights the first portal on a dry landing inside the stronghold. It leaves that portal alone until the matching end is ready. From the Nether base `shortcutPlan` in `skills/endgame/netherTunnels.ts` uses the fortress exit when it heads the right way. `digShortcut` continues the covered tunnel at the same height, keeps the shaft and crossings open and widens the far end for the frame. `checkLink` checks both crossings and the End frame. Only a return to the original home portal finishes the milestone. End travel and the fight stay paused.
