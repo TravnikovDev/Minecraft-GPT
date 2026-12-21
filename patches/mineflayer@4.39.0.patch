@@ -1,0 +1,14 @@
+diff --git a/lib/plugins/physics.js b/lib/plugins/physics.js
+index bd36f9641f10fd53141fc71fd48cbe89a65ed291..3b4659f1faf64eb0835fa3b87336a9ab610c3a29 100644
+--- a/lib/plugins/physics.js
++++ b/lib/plugins/physics.js
+@@ -80,2 +80,5 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+     if (bot._client.state !== 'play') return // do nothing outside of the play state (e.g. server transfer configuration phase)
++    // A destroyed boat can leave the rider in the water without a position packet.
++    // Pause only for the ride, keeping the login and respawn gates separate.
++    if (bot.vehicle) return
+     if (!bot.entity?.position || !Number.isFinite(bot.entity.position.x)) return // entity not ready
+@@ -478,3 +481,2 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+   let respawnTimer = 0
+-  bot.on('mount', () => { shouldUsePhysics = false })
+   bot.on('death', () => {
