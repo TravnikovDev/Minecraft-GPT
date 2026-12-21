@@ -269,7 +269,7 @@ export async function findPortalRoom(): Promise<ActionResult> {
   // Strongholds lie deep: down in steps, looking around at each
   for (const y of [40, 25, 10, -5, -20]) {
     if (isCommandCancelled() || !bot.entity || framesInSight().length > 0) break;
-    if (bot.entity.position.y > y && !(await tunnelTo(new Vec3(s.x, y, s.z), "stronghold"))) break;
+    if (bot.entity.position.y > y && !(await tunnelTo(new Vec3(s.x, y, s.z), "stronghold", { aroundWater: true }))) break;
   }
   if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
   if (distance(target) > 48 && !framesInSight().length) return fail("unreachable", "my tunnel hasn't reached the stronghold yet");

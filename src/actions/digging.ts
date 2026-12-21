@@ -1,4 +1,5 @@
 import { bot } from "../core/body";
+import { breathe } from "../core/chunks";
 import { currentDimension } from "./perception";
 import { breakBlockAt, breakBlockAtResult } from "./blockBreaking";
 import { moveCloser, placeBlock, placeBlockResult } from "./blockPlacing";
@@ -1058,13 +1059,111 @@ export function tunnelLength(from: { x: number; y: number; z: number }, to: { x:
   return steps + Math.abs(to.x - from.x - x * steps) + Math.abs(to.z - from.z - z * steps);
 }
 
+/** A short level way round a pool, ending back on the same line. Look
+ * behind too, since the water can wrap around the face of the tunnel. */
+export async function dryBypass(from: Vec3, dir: DirectionType, left: number, stop: () => boolean): Promise<Vec3[] | null> {
+  const { x, z } = OFFSETS[dir];
+  const forward = new Vec3(x, 0, z);
+  const side = new Vec3(z, 0, x);
+  // At equal distance prefer a straight side passage to a zigzag along the water.
+  const back = forward.scaled(-1), other = side.scaled(-1);
+  const right = [side, forward, other, back];
+  const leftward = [other, forward, side, back];
+  const queue = [{ at: from, along: 0, across: 0, parent: -1 }];
+  const seen = new Set(["0,0"]);
+  for (let i = 0; i < queue.length; i++) {
+    if (i % 16 === 0) await breathe();
+    if (stop()) return null;
+    const node = queue[i]!;
+    if (node.along > 0 && node.across === 0 && (node.along === left || dryColumn(node.at.plus(forward)))) {
+      const path: Vec3[] = [];
+      for (let j = i; j > 0; j = queue[j]!.parent) path.push(queue[j]!.at);
+      return path.reverse();
+    }
+    for (const step of node.across < 0 ? leftward : right) {
+      const along = node.along + step.dot(forward), across = node.across + step.dot(side);
+      if (along < -6 || along > Math.min(32, left) || Math.abs(across) > 16) continue;
+      const key = `${along},${across}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const at = node.at.plus(step);
+      if (dryColumn(at)) queue.push({ at, along, across, parent: i });
+    }
+  }
+  return null;
+}
+
+function dryColumn(p: Vec3): boolean {
+  const floor = bot.blockAt(p.offset(0, -1, 0));
+  if (floor?.boundingBox !== "block" || /magma|powder_snow|dripstone/.test(floor.name)) return false;
+  for (const q of [p, p.offset(0, 1, 0)]) {
+    if (isPlug(q) || tunnelBlocked(q) || underWetPile(q)) return false;
+    if (SIDES.some((d) => !bot.blockAt(q.plus(d)))) return false;
+  }
+  return true;
+}
+
+/** A straight dig stops at water. Only a stronghold trip looks for a
+ * detour, and it checks the whole route before opening a side wall. */
+async function strongholdLeg(dir: DirectionType, length: number, start: Vec3): Promise<boolean> {
+  const connection = bot;
+  const stop = () => isCommandCancelled() || bot !== connection || !bot.entity || bot.health <= 0;
+  const { x, z } = OFFSETS[dir];
+  let here = start;
+  while (length > 0 && !stop()) {
+    let wetAt = 0;
+    const done = await digStraightTunnel(dir, length, here, 1, 2, {
+      before: async (p, i) => {
+        if (stop()) return "stop";
+        const wet = [p, p.offset(0, 1, 0)].some((q) => {
+          const b = bot.blockAt(q);
+          return b?.name === "water" || hasWaterIn(b) ||
+            (isPlug(q) && SIDES.some((d) => bot.blockAt(q.plus(d))?.name === "water"));
+        });
+        if (!wet) return "go";
+        wetAt = i;
+        return "stop";
+      },
+    });
+    if (done) return true;
+    if (!wetAt || stop()) return false;
+    const dug = wetAt - 1;
+    here = here.offset(x * dug, 0, z * dug);
+    length -= dug;
+    const path = await dryBypass(here, dir, length, stop);
+    if (!path || stop()) {
+      if (!stop()) console.log(`Stronghold: no dry way around the water beyond ${here}.`);
+      return false;
+    }
+    const end = path[path.length - 1]!;
+    console.log(`Stronghold: going around water from ${here} to ${end} in ${path.length} steps.`);
+    length -= (end.x - here.x) * x + (end.z - here.z) * z;
+    // Keep the ordinary digging and lighting checks on each straight stretch.
+    for (let i = 0; i < path.length;) {
+      if (stop()) return false;
+      const step = path[i]!.minus(here);
+      let next = i + 1;
+      while (next < path.length && path[next]!.minus(path[next - 1]!).equals(step)) next++;
+      if (!await digStraightTunnel(directionToward(step.x, step.z), next - i, here, 1, 2, {
+        before: async (p) => !stop() && dryColumn(p) ? "go" : "stop",
+      })) return false;
+      here = path[next - 1]!;
+      i = next;
+    }
+    if (stop()) return false;
+    await diggingOnly(() => false, () => walkTo(end));
+    console.log(`Stronghold: back on the tunnel line at ${end}.`);
+  }
+  return length === 0 && !stop();
+}
+
 /**
  * Tunnels to a buried block the way a miner does: a diagonal tunnel down
  * (digDiagonalTunnel) or up (digDiagonalTunnelUp) to its level, then
  * straight tunnels (digStraightTunnel) along that level until next to it.
  * @returns Whether it got next to the target.
  */
-export async function tunnelTo(target: Vec3, label: string): Promise<boolean> {
+export async function tunnelTo(target: Vec3, label: string, options: { aroundWater?: boolean } = {}): Promise<boolean> {
   resetTorchSpacing();
   const start = bot.entity.position.floored();
   const dy = target.y - start.y;
@@ -1088,14 +1187,16 @@ export async function tunnelTo(target: Vec3, label: string): Promise<boolean> {
   const dx = target.x - here.x;
   const dz = target.z - here.z;
   const xLength = Math.abs(dz) > 0 ? Math.abs(dx) : Math.max(0, Math.abs(dx) - 1);
+  const leg = (dir: DirectionType, length: number) => options.aroundWater
+    ? strongholdLeg(dir, length, here) : digStraightTunnel(dir, length, here, 1);
   if (xLength > 0) {
-    if (!(await digStraightTunnel(dx > 0 ? "east" : "west", xLength, here, 1))) return false;
+    if (!(await leg(dx > 0 ? "east" : "west", xLength))) return false;
     here = here.offset(Math.sign(dx) * xLength, 0, 0);
     await walkTo(here);
   }
   const zLength = Math.max(0, Math.abs(dz) - 1);
   if (zLength > 0) {
-    if (!(await digStraightTunnel(dz > 0 ? "south" : "north", zLength, here, 1))) return false;
+    if (!(await leg(dz > 0 ? "south" : "north", zLength))) return false;
     here = here.offset(0, 0, Math.sign(dz) * zLength);
     await walkTo(here);
   }
