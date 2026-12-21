@@ -218,14 +218,15 @@ export async function travelToResult(
     if (options.bridgeRavines && overworld && bot.entity && !bot.vehicle) {
       const feet = bot.entity.position.floored();
       if (!inOwnPassage(feet) && !inMinePassage(feet) && (inAPit(feet) || inAPit(feet, groundTop, 24))) {
-        const { pillarToBank } = await import("../skills/bridge");
+        const { crossRavine, pillarToBank } = await import("../skills/bridge");
         const connection = bot;
         for (let attempt = 0; ; attempt++) {
           await waitForReflexes(isCommandCancelled);
           if (isCommandCancelled() || bot !== connection || !bot.entity || bot.health <= 0) return fail("aborted", "stopped");
           if (!belowRim(bot.entity.position)) break;
           const before = reflexTakeovers();
-          const out = await pillarToBank(first) ?? await climbToRim(first, (p) => !nearMonument(p), isCommandCancelled);
+          const out = await crossRavine(first, LEG_BLOCKS, true) ?? await pillarToBank(first)
+            ?? await climbToRim(first, (p) => !nearMonument(p), isCommandCancelled);
           if (isCommandCancelled() || bot !== connection || !bot.entity || bot.health <= 0) return fail("aborted", "stopped");
           if (out) break;
           // A fight can move it away from the foot of the pillar.

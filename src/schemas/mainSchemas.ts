@@ -177,6 +177,7 @@ const WorldMemory = z.object({
     .object({
       ravines: z.array(z.object({
         start: PositionSchema,
+        raised: z.boolean().optional(),
         step: z.object({ dx: z.number(), dz: z.number() }),
         side: z.object({ dx: z.number(), dz: z.number() }),
         span: z.number().int().positive(),

@@ -17,8 +17,8 @@ import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { isUpTop, overGround } from "../core/overGround";
 import { bot } from "../core/body";
-import { inAPit, PIT_DEEP, surfaceTop } from "../core/pits";
-import { recordScaffold } from "../core/scaffold";
+import { groundTop, inAPit, PIT_DEEP, surfaceTop } from "../core/pits";
+import { forgetScaffold, isOwnScaffold, recordScaffold } from "../core/scaffold";
 import { inWater as standingInWater } from "../core/water";
 import { isAnyReflexActive, reflexTakeovers } from "../core/reflexes";
 import { isKeptOpen } from "../core/keptOpen";
@@ -42,7 +42,7 @@ import { atHand, bring, offered, recipes } from "../building/supply";
 import { addPlace, forgetPlaces, getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
 import { gameDay } from "../planner/diary";
 import { shelter } from "./capabilities";
-import { banksOf, cellOfBridge, columnsOf, nextCrossing, onTheWayOut, ravineAhead, readLand, waterBetween, type BridgePlan } from "./crossings";
+import { banksOf, cellOfBridge, columnsOf, MAX_SPAN, nextCrossing, onTheWayOut, ravineAhead, readLand, waterBetween, type BridgePlan } from "./crossings";
 import { dimensionNow } from "./endgame/state";
 
 /** How far round its house its bridges are. */
@@ -161,6 +161,7 @@ function fitsRavine(p: BridgePlan, saved: boolean): boolean {
   const kept = (q: Vec3) => forbiddenAt(q) || isKeptOpen(q) || isTheirs(q) || nearMonument(q) ||
     (isProtected(q) && !(saved && protectedBy(q) === "ravine"));
   for (const i of [-1, p.span]) for (const c of [0, 1]) {
+    if (p.raised && i === -1) continue;
     const q = cell(cellOfBridge(p, i, c));
     const b = knownBlock(q);
     if (!b || kept(q) || !isNatural(b.name) || b.boundingBox !== "block" ||
@@ -173,6 +174,75 @@ function fitsRavine(p: BridgePlan, saved: boolean): boolean {
     else if (!saved || !rock.includes(knownBlock(q)?.name ?? "")) return false;
   }
   return needed <= stock().reduce((n, item) => n + item.count, 0);
+}
+
+// A spur in the middle of the cut can have a flat top but no way off it.
+function continuesInland(bank: Vec3): boolean {
+  if (inAPit(bank.offset(0, 1, 0), groundTop, 24)) return false;
+  const seen = new Set<string>();
+  const open = [bank];
+  for (const p of open) {
+    if (apart(p, bank) >= 5) return true;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const x = p.x + dx, z = p.z + dz;
+      const key = x + "," + z;
+      if (seen.has(key)) continue;
+      const y = groundTop(x, z);
+      if (y === null || Math.abs(y - p.y) > 1) continue;
+      seen.add(key);
+      const next = new Vec3(x, y, z);
+      if (clearAbove(next)) open.push(next);
+    }
+  }
+  return false;
+}
+
+/** On a ledge, a short climb can put the start of a deck level with the far bank. */
+async function raisedCrossing(from: Vec3, to: P2, stop: () => boolean): Promise<BridgePlan | null> {
+  if (!inAPit(from.offset(0, -4, 0), groundTop, 24) || continuesInland(from.offset(0, -1, 0))) return null;
+  const supply = stock().reduce((n, item) => n + item.count, 0);
+  let best: BridgePlan | null = null;
+  let cost = Infinity;
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    if ((to.x - from.x) * dx + (to.z - from.z) * dz <= 0) continue;
+    await breathe();
+    if (stop()) return null;
+    let low = Infinity;
+    for (let span = 1; span <= MAX_SPAN && span * 2 <= supply; span++) {
+      const x = from.x + dx * span, z = from.z + dz * span;
+      const y = surfaceTop(x, z);
+      if (y === null) break;
+      low = Math.min(low, y);
+      if (y < from.y || y > from.y + 16 || y - low < PIT_DEEP || span * 2 + y - from.y > supply) continue;
+      const far = new Vec3(x, y, z);
+      const score = apart(far, to) + span * 2 + y - from.y;
+      if (score >= cost || !continuesInland(far)) continue;
+      let at = from;
+      while (at.y < y && air(at) && !isProtected(at) && !isKeptOpen(at) && !isTheirs(at) && !forbiddenAt(at)) at = at.offset(0, 1, 0);
+      if (at.y !== y) continue;
+      for (const side of [{ dx: -dz, dz: dx }, { dx: dz, dz: -dx }]) {
+        const p = { start: { x: from.x, y, z: from.z }, step: { dx, dz }, side, span, raised: true };
+        if (!fitsRavine(p, false)) continue;
+        best = p;
+        cost = score;
+        break;
+      }
+    }
+  }
+  return best;
+}
+
+async function climbColumn(foot: Vec3, y: number, blocks: typeof stock, stop: () => boolean): Promise<boolean> {
+  for (let q = foot; q.y <= y; q = q.offset(0, 1, 0)) {
+    if (stop() || !bot.entity.position.floored().equals(q) || !air(q) || !air(q.offset(0, 2, 0))
+      || isProtected(q) || isKeptOpen(q) || isTheirs(q) || forbiddenAt(q)) return false;
+    const item = blocks()[0];
+    if (!item || !(await pillarUp(item.name)).ok) return false;
+    recordScaffold(q, item.name);
+    for (let i = 0; i < 15 && !stop() && !bot.entity.onGround; i++) await bot.waitForTicks(1);
+    if (stop() || !bot.entity.onGround || knownBlock(q)?.name !== item.name) return false;
+  }
+  return !stop() && bot.entity.position.floored().equals(new Vec3(foot.x, y + 1, foot.z));
 }
 
 /** Stand beside a sheer bank and build straight up to a solid landing.
@@ -189,7 +259,7 @@ export async function pillarToBank(to: P2): Promise<boolean | null> {
   const landing = (q: Vec3) => {
     const b = knownBlock(q);
     return b?.boundingBox === "block" && isNatural(b.name) && !/leaves|magma|powder_snow|dripstone/.test(b.name)
-      && clearAbove(q) && !nearMonument(q) && !inAPit(q.offset(0, 1, 0));
+      && clearAbove(q) && !nearMonument(q) && !inAPit(q.offset(0, 1, 0)) && continuesInland(q);
   };
   const sites: { foot: Vec3; bank: Vec3; cost: number }[] = [];
   const tops = new Map<string, number | null>();
@@ -226,14 +296,7 @@ export async function pillarToBank(to: P2): Promise<boolean | null> {
     };
     if (!await stand(foot) || !landing(bank)) continue;
     console.log(`Ravine: climbing from ${foot} beside the bank at ${bank}.`);
-    for (let at = foot; at.y <= bank.y; at = at.offset(0, 1, 0)) {
-      if (stop() || !bot.entity.position.floored().equals(at) || !clear(at) || !air(at.offset(0, 2, 0))) return false;
-      const item = blocks()[0];
-      if (!item || !(await pillarUp(item.name)).ok) return false;
-      recordScaffold(at, item.name);
-      for (let i = 0; i < 15 && !stop() && !bot.entity.onGround; i++) await bot.waitForTicks(1);
-      if (stop() || !bot.entity.onGround || knownBlock(at)?.name !== item.name) return false;
-    }
+    if (!await climbColumn(foot, bank.y, blocks, stop)) return false;
     if (!landing(bank) || !await stand(bank.offset(0, 1, 0))) return false;
     console.log(`Ravine: reached the bank at ${bot.entity.position.floored()}.`);
     return true;
@@ -242,7 +305,7 @@ export async function pillarToBank(to: P2): Promise<boolean | null> {
 }
 
 /** Null if the ordinary walk should continue, false if an attempted crossing was interrupted. */
-export async function crossRavine(to: P2, leg: number): Promise<boolean | null> {
+export async function crossRavine(to: P2, leg: number, ledgeOnly = false): Promise<boolean | null> {
   const connection = bot;
   const takeovers = reflexTakeovers();
   const stop = () => bot !== connection || !bot.entity || bot.health <= 0 || !!bot.vehicle || isCommandCancelled()
@@ -253,8 +316,10 @@ export async function crossRavine(to: P2, leg: number): Promise<boolean | null> 
   let plan: BridgePlan | null = null;
   let standingRow = -1;
   for (const p of saved) {
+    if (ledgeOnly && !p.raised) continue;
     const [a, b] = banksOf(p);
     const forward = apart(a, to) > apart(b, to);
+    if (p.raised && (!forward || !deckOf(p).some((q) => q.equals(from.offset(0, -1, 0))))) continue;
     const near = forward ? a : b, far = forward ? b : a;
     if (apart(from, near) > leg + 24) continue;
     const oriented = forward ? p : { ...p, start: cellOfBridge(p, p.span - 1, 0), step: { dx: -p.step.dx, dz: -p.step.dz } };
@@ -267,6 +332,8 @@ export async function crossRavine(to: P2, leg: number): Promise<boolean | null> 
     break;
   }
   const existing = !!plan;
+  if (!plan) plan = await raisedCrossing(from, to, stop);
+  if (!plan && ledgeOnly) return null;
   if (!plan) {
     const cache = new Map<string, number | null>();
     const height = (x: number, z: number) => {
@@ -289,12 +356,20 @@ export async function crossRavine(to: P2, leg: number): Promise<boolean | null> 
     for (let tick = 0; tick < 6 && !stop() && !bot.entity.onGround; tick++) await bot.waitForTicks(1);
     return !stop() && bot.entity.onGround && bot.entity.position.floored().equals(feet);
   };
-  console.log(`Ravine: ${existing ? "using" : "planning"} a two-wide bridge from ${at(-1)} to ${at(p.span)}.`);
+  console.log(`Ravine: ${existing ? "using" : "planning"} a two-wide bridge from ${at(p.raised ? 0 : -1)} to ${at(p.span)}.`);
+  if (p.raised && !existing) {
+    if (!await climbColumn(from, p.start.y, stock, stop)) return false;
+    const item = stock()[0];
+    const against = new Vec3(-p.side.dx, 0, -p.side.dz);
+    if (!item || !(await placeBlockAt(item.name, at(0, 1), { against, exactly: true })).ok || stop()) return false;
+    for (let q = at(0); isOwnScaffold(q); q = q.offset(0, -1, 0)) forgetScaffold(q);
+    standingRow = 0;
+  }
   // Do not descend into the cut on the way to the first block.
   setStepRule("ravine", (b) => stop() || b.position.y >= Math.min(from.y - 1, p.start.y) - 2);
   try {
     if (standingRow >= 0 && ![0, 1].every((c) => rock.includes(knownBlock(at(standingRow, c))?.name ?? ""))) standingRow = -1;
-    if (!await stand(standingRow) || !fitsRavine(p, existing)) return false;
+    if (!await stand(standingRow) || !fitsRavine(p, existing || !!p.raised)) return false;
     if (!existing) {
       await remember({ ravines: [...(bridges().ravines ?? []), p] });
       protectBridge();

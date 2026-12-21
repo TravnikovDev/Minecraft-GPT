@@ -646,3 +646,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Approach a wide ravine on a slope. Check that the bot looks along the bank for a level crossing and stays out of the bottom when short of blocks. Resume a trip from the bottom and check it climbs out first.
 - [ ] Resume a stronghold trip below a sheer bank. Check that the bot has enough blocks for the climb, builds straight up next to dry ground and walks onto it before resuming the trip. Check that any interrupted climb stops placing blocks.
 - [ ] Watch a fight interrupt a ravine climb. Check that the stronghold trip looks for a landing again when the fight ends, even if the fight moved the bot.
+- [ ] Check that the bot passes over isolated rock spurs on a ravine climb. From a ledge below the rim, check that it builds up to the height of the far bank, finishes both sides of the deck and walks off onto connected ground.

@@ -22,7 +22,7 @@ type P2 = { x: number; z: number };
  * cells, and the side its second walking column is on. With `rails`, there's
  * one more column on each side of those two, for what it's fenced with.
  */
-export type BridgePlan = { start: P3; step: { dx: number; dz: number }; side: { dx: number; dz: number }; span: number; rails?: boolean };
+export type BridgePlan = { start: P3; step: { dx: number; dz: number }; side: { dx: number; dz: number }; span: number; rails?: boolean; raised?: boolean };
 
 /** The widest water it bridges, and the narrowest: less it wades through. */
 export const MAX_SPAN = 48;
