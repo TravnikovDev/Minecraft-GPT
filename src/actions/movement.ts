@@ -9,7 +9,7 @@ import * as world from "./world.js";
 import { bot } from "../core/body";
 import { __actionsDelay, getRandomInt } from "../utils/utility.js";
 import { isCommandCancelled } from "../core/commandContext";
-import { isAnyReflexActive, waitForReflexes } from "../core/reflexes";
+import { isAnyReflexActive, reflexTakeovers, waitForReflexes } from "../core/reflexes";
 import { mayGo, monuments, nearMonument, wayRound } from "../core/monuments";
 import { goTo, knownBlock, NEAR_MONUMENT } from "../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../core/result";
@@ -218,13 +218,19 @@ export async function travelToResult(
     if (options.bridgeRavines && overworld && bot.entity && !bot.vehicle) {
       const feet = bot.entity.position.floored();
       if (!inOwnPassage(feet) && !inMinePassage(feet) && (inAPit(feet) || inAPit(feet, groundTop, 24))) {
-        await waitForReflexes(isCommandCancelled);
-        if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
-        if (belowRim(bot.entity.position)) {
-          const { pillarToBank } = await import("../skills/bridge");
+        const { pillarToBank } = await import("../skills/bridge");
+        const connection = bot;
+        for (let attempt = 0; ; attempt++) {
+          await waitForReflexes(isCommandCancelled);
+          if (isCommandCancelled() || bot !== connection || !bot.entity || bot.health <= 0) return fail("aborted", "stopped");
+          if (!belowRim(bot.entity.position)) break;
+          const before = reflexTakeovers();
           const out = await pillarToBank(first) ?? await climbToRim(first, (p) => !nearMonument(p), isCommandCancelled);
-          if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
-          if (!out) return fail("unreachable", "I couldn't reach the rim of the ravine");
+          if (isCommandCancelled() || bot !== connection || !bot.entity || bot.health <= 0) return fail("aborted", "stopped");
+          if (out) break;
+          // A fight can move it away from the foot of the pillar.
+          if (before === reflexTakeovers() || attempt >= tries - 1) return fail("unreachable", "I couldn't reach the rim of the ravine");
+          console.log("Ravine: interrupted on the climb, checking the banks again.");
         }
       }
     }

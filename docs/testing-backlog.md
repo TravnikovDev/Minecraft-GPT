@@ -645,3 +645,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Follow a stronghold trip across a ravine. Check both blocks of each row before the bot advances. Interrupt the build, then check it finishes the same deck, reaches the far bank and uses it again after a restart. Cleanup should leave the deck alone.
 - [ ] Approach a wide ravine on a slope. Check that the bot looks along the bank for a level crossing and stays out of the bottom when short of blocks. Resume a trip from the bottom and check it climbs out first.
 - [ ] Resume a stronghold trip below a sheer bank. Check that the bot has enough blocks for the climb, builds straight up next to dry ground and walks onto it before resuming the trip. Check that any interrupted climb stops placing blocks.
+- [ ] Watch a fight interrupt a ravine climb. Check that the stronghold trip looks for a landing again when the fight ends, even if the fight moved the bot.
