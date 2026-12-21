@@ -232,6 +232,8 @@ The day planner (Phase 7) is in `src/planner/`: the diary code writes (`diary.ts
 
 `craftable` in `planner/goals.ts` checks the recipe for a missing part when it has nowhere to get the part itself. It can plan eyes of ender with blaze rods in a chest and no powder on hand.
 
+`craftEyes` in `skills/endgame/pearls.ts` gets enough blaze powder for the eyes still to make. It asks `acquire` for the full number of eyes so the ones already in the bag count only once.
+
 `goalMenu` in `planner/goals.ts` tells the planner that crafting a chest or barrel leaves it in the bag. Tidying can free space by combining part stacks in existing chests.
 
 When it climbs beside a tree, `pillarSpot` in `actions/gatherWood.ts` looks for air all the way from the ground to above its head. This keeps it from trying to start a pillar underwater. Among clear spots at the same radius it prefers the shortest crossing to the trunk. In `climbBesideCrown` the bot can walk around on leaves and place blocks only between the pillar and the trunk.

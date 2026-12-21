@@ -624,3 +624,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Unload after a hunt with more rotten flesh than bread. Check that the bot leaves with bread. With only rotten flesh available it should keep some to eat.
 - [ ] Watch a hurt bot turn back to fight a fast pursuer as another mob closes in. Check that it keeps fighting, leaves meals to the combat reflex and never reports a meal finished because it died.
 - [ ] After recovering gear with a milestone ready, check that the bot unloads and takes food before resuming the quest. With room in the bag it should skip sorting the chests. A request for home chores should still run in full.
+- [ ] Start the stronghold search with one eye, five pearls, one blaze powder and two rods. Check that the bot makes four more powder and sets out with six eyes.
