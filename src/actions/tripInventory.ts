@@ -46,6 +46,9 @@ export function leaveDrop(name: string): boolean {
   const group = trip && !gatheringItems ? wood(name) : null;
   if (!slots && !group && name !== "bow") return false;
   const stacks = bot.inventory.items().filter((i) => group ? wood(i.name) === group : i.name === name);
+  // Walking over rubble can start an extra stack. Leave loose drops alone
+  // even while that extra stack still has room.
+  if (slots && stacks.length > slots) return true;
   if (name === "bow") return stacks.length >= limits.bows && stacks.some((i) => (i.maxDurability ?? 0) - i.durabilityUsed >= KEEP.patrolSwordUses);
   return stacks.length >= (slots ?? limits.woodSlots) && !stacks.some((i) => i.name === name && i.count < i.stackSize);
 }
@@ -99,6 +102,10 @@ export async function trimBag(next?: Vec3, force = false, tunnel = false): Promi
   if (!extra.length) return;
   retryAt = Date.now() + 10_000;
   if (extra.some((i) => limits.stoneSlots[i.name] && i.count < i.stackSize)) await mergeStacks();
+  // The server hands back anything tossed along the working tunnel.
+  // Mine unloading uses floor chests and a finished sleeve instead.
+  const { miningTrip, downInMyMine } = await import("../skills/mine");
+  if (busy() || !bot.entity || miningTrip() || downInMyMine(bot.entity.position)) return;
   const { faceOpenSpace } = await import("./surplus");
   const { tossing } = await import("./pickup");
   if (!tunnel || !(await faceTunnelOpening())) await faceOpenSpace(next);

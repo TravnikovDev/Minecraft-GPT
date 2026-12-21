@@ -353,7 +353,7 @@ export async function collectDrops(
     unreachableUntil.set(item, Date.now() + UNREACHABLE_MS);
     console.log(`Couldn't pick up the ${itemName(item)} at ${item.position}, standing at ${bot.entity.position}; leaving it for a minute.`);
   };
-  const { downInMyMine } = await import("../skills/mine");
+  const { downInMyMine, miningTrip } = await import("../skills/mine");
 
   for (let i = 0; i < MAX_ITEMS; i++) {
     if (isCommandCancelled() || !keepGoing()) break;
@@ -457,10 +457,9 @@ export async function collectDrops(
   const left = leftForLackOfRoom(radius, (e) => leave(e) || tooMany(e));
   if (left.length > 0 && makeSpace && keepGoing() && !isCommandCancelled()) {
     console.log(`Inventory is full; ${left.length} item(s) still on the ground.`);
-    // First the clutter from mining (owner: it killed a sheep and left the
-    // wool and the meat, its pockets full of andesite and the like): dropped
-    // here, like a player, then the drops picked up
-    if (await dropClutter()) {
+    // Outside, drop clutter to make room. In the mine makeRoom uses the
+    // floor chests so the bot won't walk back over its own drops.
+    if (!miningTrip() && !downInMyMine(bot.entity.position) && (await dropClutter())) {
       collected += await collectDrops(radius, { onlyVisible, keepGoing, leave, allSaplings, vein });
       if (leftForLackOfRoom(radius, leave).length === 0) return collected;
     }
