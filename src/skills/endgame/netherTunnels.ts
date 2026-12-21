@@ -17,7 +17,7 @@ import { bot } from "../../core/body";
 import { findStates, statesOf } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
 import { chatter, report } from "../../core/narrator";
-import { goTo, knownBlock, lookAt, setControl } from "../../core/primitives";
+import { goTo, knownBlock, lookAt, placeBlockAt, setControl } from "../../core/primitives";
 import { describeFailure, fail, ok, type ActionResult } from "../../core/result";
 import type { Axis, P3 } from "./geometry";
 import { BASE_VERSION } from "./portalSite";
@@ -231,6 +231,36 @@ const keep = (which: Which, p: Progress): Promise<void> =>
   noteEndgame(which === "fortress" ? { netherTunnel: p } : which === "sleeve" ? { netherSleeve: { ...endgame().netherSleeve!, ...p } } : { netherExplore: { ...endgame().netherExplore, ...p } });
 const TITLE: Record<Which, string> = { shortcut: "tunnel to the stronghold", fortress: "tunnel to the fortress", sleeve: "way into the fortress", explore: "tunnel out looking for a fortress" };
 
+/** A floor under falling lava spreads it sideways into the tunnel. Extend the
+ * roof first and hang the plugs from it, working from the dry side. */
+async function stopTunnelFlow(col: { at: P3; side: P3; dir: P3 }): Promise<boolean> {
+  const lanes = [col.at, add(col.at, col.side)];
+  const ahead = lanes.map((p) => add(p, col.dir));
+  const plug = async (p: P3): Promise<boolean> => {
+    if (solid(p)) return true;
+    const b = block();
+    if (!b || isCommandCancelled() || dimensionNow() !== "the_nether") return false;
+    // Never take a step closer for a better placing angle here.
+    return (await placeBlockAt(b, v(p))).ok && solid(p);
+  };
+  const wet = (p: P3) => [3, 2, 1, 0].some((h) => isLiquid(up(p, h)));
+  const span = [...lanes, ...ahead];
+  if (!span.some(wet)) return true;
+  const falling = ahead.some((p) => isLiquid(up(p, 3)));
+  for (const p of span) if (!(await plug(up(p, 3)))) return false;
+  // The next column stays plugged while this one is opened. A fall can
+  // spread to the other lane as soon as it hits a block.
+  for (const row of [ahead, lanes]) {
+    for (const h of [2, 1, 0]) {
+      for (const p of row) {
+        const q = up(p, h);
+        if ((isLiquid(q) || (falling && row === ahead)) && !(await plug(q))) return false;
+      }
+    }
+  }
+  return !span.some(wet);
+}
+
 /**
  * Digs on along one of its tunnels till it's done, it comes to a
  * fortress's bricks, `turnBack()` says, or it runs out of blocks or
@@ -264,10 +294,27 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     // without their floor can't be walked down
     // (from the first column with a gap it can see, however far back: started
     // in the middle of a stretch with no floor, it stood at its end for good)
-    const gaps = await fillShells(stretches, Math.min(Math.max(0, k - FILL_BACK), firstGap(stretches, k)), k);
+    const from = Math.max(0, k - FILL_BACK);
+    let repair = Math.min(from, firstGap(stretches, k));
+    const saved = k;
+    if (which === "shortcut") {
+      if (repair < from && (await fillShells(stretches, repair, from)) !== 0) return null;
+      repair = from;
+      // A flood can reach back into columns already walked. Load the end
+      // from dry ground and resume one column short of the first flow.
+      if (from > 0 && !(await alongTunnel(stretches, from - 1, true))) return null;
+      for (let i = from; i <= k; i++) {
+        if (!cellsOf(columnAt(stretches, i)!).dig.some(isLiquid)) continue;
+        k = Math.max(0, i - 1);
+        console.log(`Stronghold tunnel: liquid in column ${i}, sealing from column ${k}.`);
+        break;
+      }
+    }
+    const gaps = await fillShells(stretches, repair, k);
     if (gaps === null) return null;
     if (gaps > 0) console.log(`Nether tunnel: ${gaps} gaps behind where I got to; going on.`);
     if (!(await alongTunnel(stretches, Math.max(0, k - 1), which === "shortcut"))) return null;
+    if (k < saved) await keep(which, { dug: k, whole: false });
   }
   report(k === 0 ? `I'm starting my ${TITLE[which]}.` : `On with my ${TITLE[which]} (${k} of ${length} blocks dug).`);
   let torchDue = false;
@@ -283,6 +330,10 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     // (its way out at the end, into the fortress: dug, never walled)
     const dig = [...cells.dig, ...(k === length - 1 ? opening : [])];
     const shell = (which === "shortcut" ? shellOf(stretches, col) : cells.shell).filter((p) => !isOpening(p));
+    if (which === "shortcut" && !col.chamber && !col.last && !(await stopTunnelFlow(col))) {
+      report(`I couldn't seal the flow at column ${k} of my stronghold tunnel. I'm turning back.`);
+      return null;
+    }
     // Lava (or water) in or round it sealed first: nothing next to it is dug
     for (const p of [...dig, ...shell]) if (isLiquid(p)) await place(p);
     for (const p of dig) {
@@ -358,6 +409,10 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
       console.log(`Nether tunnel: column ${k}'s floor couldn't be put in (${noFloor.length} block${noFloor.length === 1 ? "" : "s"}); it ends here for now.`);
       // (never across a tunnel it already has: that only shut its own way)
       if (!dugBefore(col.at) && !sharedPassages.get(stretches)?.has(keyOf(col.at))) await closeFront(dig, place);
+      return null;
+    }
+    if (which === "shortcut" && dig.some((p) => isLiquid(p) || isLiquid(add(p, col.dir)))) {
+      report(`Liquid is still getting into my stronghold tunnel at column ${k}. I'm turning back.`);
       return null;
     }
     // (a column with windows takes none: the next one then)
