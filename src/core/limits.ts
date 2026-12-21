@@ -82,6 +82,8 @@ export const KEEP = {
   /** Slots in the bag, independent of how much fits in storage. */
   trip: {
     stoneSlots: { cobblestone: 2, cobbled_deepslate: 2, diorite: 1, granite: 1 } as Record<string, number>,
+    buildingStoneSlots: 20,
+    netherStone: 128,
     woodSlots: 1,
     bows: 1,
     goldenFood: 4,

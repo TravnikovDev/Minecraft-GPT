@@ -241,7 +241,7 @@ export async function buildShortcut(): Promise<ActionResult> {
     const works = await checkLink(link, () => isCommandCancelled() || dimensionNow() !== "the_nether" || Boolean(turnBack()));
     if (isCommandCancelled() || dimensionNow() !== "the_nether") return false;
     return (await walkShortcut(false)) && works;
-  }, { shortcut: true, portalBlocks });
+  }, { shortcut: true, portalBlocks, building: !link.whole });
   if (!trip.ok) {
     const now = endgame().shortcut;
     if (trip.reason === "partial" && !link.whole && now && (now.dug > link.dug || now.whole)) {

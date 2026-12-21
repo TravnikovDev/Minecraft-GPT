@@ -1696,7 +1696,7 @@ export function tunnelDue(): boolean {
 /** A trip of its own to dig on at its tunnel. */
 export async function tunnelTrip(): Promise<ActionResult> {
   const { netherTrip } = await import("./netherTrip");
-  const went = await netherTrip((turnBack) => digTunnel(turnBack));
+  const went = await netherTrip((turnBack) => digTunnel(turnBack), { building: true });
   return went.ok ? ok() : went.reason === "partial" ? fail("partial", "my tunnel isn't finished yet") : went;
 }
 
@@ -1735,6 +1735,6 @@ export async function digShortcut(turnBack: () => string | null): Promise<boolea
 /** Once the frame stands, a walk must never dig through it. */
 export async function walkShortcut(out: boolean): Promise<boolean> {
   const link = endgame().shortcut;
-  if (!link?.whole || dimensionNow() !== "the_nether") return false;
+  if (!link || (out && !link.whole) || !link.dug || dimensionNow() !== "the_nether") return false;
   return alongTunnel(link.tunnel, out ? total(link.tunnel) - 5 : 0, true);
 }
