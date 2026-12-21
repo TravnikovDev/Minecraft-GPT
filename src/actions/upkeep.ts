@@ -8,7 +8,7 @@
 
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
-import { borrow, release, runAs, takeUrgently, type Holder } from "../core/leases";
+import { borrow, isTakenUrgently, release, runAs, takeUrgently, type Holder } from "../core/leases";
 import { consumeItem } from "../core/primitives";
 import { atMeal, bodyAtRest, fighting, pathing, takeOverBody } from "../core/plugins";
 import { describeFailure } from "../core/result";
@@ -139,6 +139,9 @@ export async function eatGoldenApple(): Promise<boolean> {
 /** Called every couple of seconds: eats when hungry (or hurt), between the task's actions. */
 export async function eatWhenHungry(): Promise<void> {
   if (eating || !bot.entity || !(bot.health > 0)) return;
+  // A retreat has no PvP target. The combat reflex handles its own meals
+  // and golden apples, including the turn back to fight a pursuer.
+  if (isTakenUrgently("hands")) return;
   const apple = appleNow(bot.inventory.items(), bot.health, regenerating());
   if (!apple && bot.food >= 20) return;
   const starving = bot.food <= STARVING_AT;
@@ -177,6 +180,8 @@ export async function eatWhenHungry(): Promise<void> {
       () => bodyAtRest() && !pathing.hasGoal()
     );
     if (done === null && (starving || hurt)) {
+      // A fight may have started while waiting for a gap.
+      if (isTakenUrgently("hands") || !bot.entity || !(bot.health > 0)) return;
       // No gap came: starving or badly hurt, stop and eat now (walking resumes after)
       const all = ["movement", "hands", "window"] as const;
       takeUrgently(holder, [...all]);

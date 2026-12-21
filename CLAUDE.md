@@ -57,6 +57,8 @@ For a trip to the surface, `travelToResult` in `actions/movement.ts` checks that
 
 In `actions/upkeep.ts`, `eatWhenHungry` waits for the walk to finish before an ordinary meal and holds the movement and hands together until it finishes eating. A pause while the pathfinder works out its next steps is still part of the walk. An urgent meal can still stop the walk.
 
+While a reflex has the bot's hands, `eatWhenHungry` leaves meals to the reflex. It checks again after waiting for a chance to eat. In `core/primitives.ts`, `consumeItem` treats death during a meal as an interruption even if the stack is gone on respawn.
+
 After making a boat, `travelToResult` in `actions/movement.ts` checks the way from the crafting table. It may have crossed the water on foot already. If the boat stalls, `rowAlong` in `actions/boat.ts` records where it stopped, which point it was rowing to and how often the server moved it back.
 
 When it drops a stack, `tossing` in `actions/pickup.ts` waits for the server to say what each new item is. It marks only matching items and stops once it has seen the amount it threw. Fresh crops that land beside it while it makes room are still worth picking up.
@@ -68,6 +70,8 @@ It keeps 90 blocks off ocean monuments (`core/monuments.ts`, less only where its
 If the bot digs away its landing while climbing out, `GoalOffLedge` in `core/primitives.ts` also accepts dry ground one block to the side at the same height when it can walk on from there. It then resumes the original walk.
 
 When a chase takes building or digging, `tick` in `actions/combatReflex.ts` takes the best weapon back out once the mob is within reach and the bot has finished placing or digging the block.
+
+When a fast mob catches up and the bot turns to fight it, `tick` gives it the same six seconds to stand its ground as when cornered. Another mob closing in during those seconds no longer makes it turn its back straight away.
 
 When an archer shoots from a place the bot cannot reach, `tick` in `actions/combatReflex.ts` checks `unreachableArcher` before it ends the retreat on health alone. `retreat` reports a serious injury only at half health or less. When a boat is unavailable, `travelToResult` in `actions/movement.ts` looks for a way around the water without assuming a shortage of wood.
 

@@ -29,7 +29,7 @@ import { beginUse, holderOf, takeoverCount, waitTurn, type Resource } from "./le
 import { currentSignal } from "./commandContext";
 import { blocksMyMine } from "./keptOpen";
 import { isOwnBlock, isOwnScaffold, placingOnPurpose, strands } from "./scaffold";
-import { markSelfAction } from "./events";
+import { markSelfAction, on } from "./events";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "./result";
 import pf from "mineflayer-pathfinder";
 
@@ -1542,8 +1542,17 @@ export function unequipSlot(slot: EquipSlot): Promise<ActionResult> {
 }
 
 /** consumeItem, waiting its turn while a reflex or a borrower has the body (core/leases). */
-export function consumeItem(itemName: string): Promise<ActionResult> {
-  return using(["hands"], () => consumeItemNow(itemName));
+export async function consumeItem(itemName: string): Promise<ActionResult> {
+  // Losing the stack on death looks like a successful bite after respawn.
+  let died = false;
+  const off = on("bot:died", () => { died = true; });
+  const interrupted = () => fail("aborted", "died while eating");
+  try {
+    const result = await using(["hands"], () => died ? Promise.resolve(interrupted()) : consumeItemNow(itemName));
+    return died ? interrupted() : result;
+  } finally {
+    off();
+  }
 }
 
 /**

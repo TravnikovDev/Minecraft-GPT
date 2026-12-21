@@ -493,6 +493,9 @@ function tick(): void {
     const fast = many ? undefined : threatsWithin(FAST_CHARGE).find((e) => isFast(e) && chargeArcher(e));
     if (fast) {
       stopRetreat(`fighting the ${fast.name} (it's faster than me)`);
+      // It caught up. Turning away again as soon as a second mob arrives
+      // leaves the shield facing away from the one it cannot outrun.
+      standUntil = Date.now() + STAND_MS;
       engage(fast);
       return;
     }
