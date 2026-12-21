@@ -255,7 +255,7 @@ export async function crossRavine(to: P2, leg: number): Promise<boolean | null> 
         if (![0, 1].every((c) => rock.includes(knownBlock(at(row, c))?.name ?? ""))) return false;
       }
       if (stop() || !await stand(p.span - 1) || !await stand(p.span)) return false;
-      console.log(`Ravine: crossed ${p.span} rows to ${at(p.span)}.`);
+      console.log(`Ravine: crossed ${p.span} row${p.span === 1 ? "" : "s"} to ${at(p.span)}.`);
       return true;
     }));
   } finally {

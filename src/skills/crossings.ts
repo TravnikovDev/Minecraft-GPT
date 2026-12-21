@@ -210,12 +210,13 @@ export async function ravineAhead(from: P3, to: P2, leg: number, top: (x: number
   for (const step of STEPS) {
     if (step.dx * dx + step.dz * dz < 0.4) continue;
     const side = { dx: -step.dz, dz: step.dx };
-    for (let offset = -24; offset <= 24; offset++) {
+    for (let offset = -32; offset <= 32; offset++) {
       await breathe();
       if (stop()) return null;
       const x = drop.x + offset * side.dx, z = drop.z + offset * side.dz;
       const height = (k: number) => top(x + k * step.dx, z + k * step.dz);
-      for (let i = -16; i <= 8; i++) {
+      // The first low point can be well past the lip on a sloping bank.
+      for (let i = -32; i <= 8; i++) {
         const y = height(i), next = height(i + 1);
         if (y === null || next === null || y - next < 3) continue;
         let low = next;

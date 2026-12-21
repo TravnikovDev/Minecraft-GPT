@@ -57,7 +57,7 @@ If a walk to a dropped item fails, `collectValuables` in `actions/pickup.ts` tri
 
 For valuables on a nearby ledge, `collectDrops` in `actions/pickup.ts` checks for steps it can walk up before trying to break the block underneath.
 
-On the way to the stronghold, `travelToResult` in `actions/movement.ts` checks for a ravine ahead. When it can see both banks and has enough stone, `crossRavine` in `skills/bridge.ts` builds a level deck two blocks wide and one thick. It checks both blocks before stepping onto a row and remembers the crossing for later trips.
+On the way to the stronghold, `travelToResult` in `actions/movement.ts` checks for a ravine ahead. When it can see both banks and has enough stone, `crossRavine` in `skills/bridge.ts` builds a level deck two blocks wide and one thick. It checks both blocks before stepping onto a row and remembers the crossing for later trips. On broad ravines, `ravineAhead` looks farther along each bank for a level crossing. The walk avoids the low ground between the banks. If the trip starts there, `climbToRim` tries to get out first.
 
 When a creeper starts hissing close by during a fight, `tick` in `actions/creeperReflex.ts` asks `fighting.stop` in `core/plugins.ts` to keep the shield up as it turns to face the blast.
 

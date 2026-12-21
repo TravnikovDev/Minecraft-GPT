@@ -1,6 +1,6 @@
 // src/actions/movement.ts
 
-import { inMinePassage, inOwnPassage } from "../core/movements";
+import { inMinePassage, inOwnPassage, setStepRule } from "../core/movements";
 import { keepOutside, wayDownTo } from "../core/overGround";
 import { shutUnderground, underRock } from "../core/underRock";
 import pf from "mineflayer-pathfinder";
@@ -212,9 +212,32 @@ export async function travelToResult(
   // Over the land it keeps out of dark caves and deep pits (core/overGround
   // keepOutside), but for its own passages: a way down through the
   // dripstone cave under its home was shorter, and full of drops
-  const upTop = /overworld$/.test(String(bot.game?.dimension ?? "")) && !underRock(bot.entity.position.offset(0, 0.5, 0));
-  if (upTop) keepOutside("travel", true, (p) => inOwnPassage(p) || inMinePassage(p));
+  const overworld = /overworld$/.test(String(bot.game?.dimension ?? ""));
+  let upTop = false;
   try {
+    if (options.bridgeRavines && overworld && bot.entity && !bot.vehicle) {
+      const feet = bot.entity.position.floored();
+      if (!inOwnPassage(feet) && !inMinePassage(feet) && (inAPit(feet) || inAPit(feet, groundTop, 24))) {
+        await waitForReflexes(isCommandCancelled);
+        if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
+        if (belowRim(bot.entity.position) && !await climbToRim(first, (p) => !nearMonument(p), isCommandCancelled)) {
+          return fail("unreachable", "I couldn't reach the rim of the ravine");
+        }
+      }
+    }
+    upTop = overworld && !underRock(bot.entity.position.offset(0, 0.5, 0));
+    if (upTop) keepOutside("travel", true, (p) => inOwnPassage(p) || inMinePassage(p));
+    // A broad ravine can have a flat floor beyond the ordinary pit check.
+    const walkLeg = async (goal: Parameters<typeof goTo>[0]) => {
+      if (!options.bridgeRavines || !upTop) return goTo(goal);
+      const low = Math.floor(bot.entity.position.y) - PIT_DEEP;
+      setStepRule("travelRim", (b) => b.position.y > low || isAnyReflexActive() || !inAPit(b.position, groundTop, 24));
+      try {
+        return await goTo(goal);
+      } finally {
+        setStepRule("travelRim", null);
+      }
+    };
     while (failures < tries) {
       if (isCommandCancelled()) return fail("aborted", "stopped");
       await waitForReflexes(isCommandCancelled); // creepers, mobs and running out of air come first
@@ -269,7 +292,7 @@ export async function travelToResult(
         if (isCommandCancelled()) return fail("aborted", "stopped");
       }
 
-      if (options.bridgeRavines && upTop && straight && !water && !failures && remaining > range + 1) {
+      if (options.bridgeRavines && upTop && straight && !failures && remaining > range + 1) {
         const { crossRavine } = await import("../skills/bridge");
         const crossed = await crossRavine(target, LEG_BLOCKS);
         if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
@@ -284,7 +307,7 @@ export async function travelToResult(
         const goal = useHeight
           ? new pf.goals.GoalNear(target.x, target.y!, target.z, range)
           : onTheLand(target.x, target.z, range);
-        last = await goTo(goal);
+        last = await walkLeg(goal);
         if (last.ok) return last;
         if (wasStopped(last)) return last;
         if (isAnyReflexActive()) continue; // interrupted by a reflex, not a real failure
@@ -304,6 +327,11 @@ export async function travelToResult(
       // Never to a place out on the water: round it, by land
       const turn = LEG_TURNS.find((t) => {
         const end = { x: pos.x + Math.cos(angle + t) * step, z: pos.z + Math.sin(angle + t) * step };
+        if (options.bridgeRavines && upTop) {
+          const x = Math.round(end.x), z = Math.round(end.z);
+          const y = surfaceTop(x, z);
+          if (y !== null && y + 1 <= pos.y - PIT_DEEP && inAPit({ x, y: y + 1, z }, groundTop, 24)) return false;
+        }
         return !isOpenWater(end.x, end.z, pos.y) && mayGo(monuments(), end, pos);
       });
       if (!straight && ++round > MOST_ROUND) return fail("unreachable", "I found no way round the ocean monument");
@@ -314,7 +342,7 @@ export async function travelToResult(
       if (turn === undefined || (turn !== 0 && ++detours > MOST_DETOURS)) return fail("unreachable", "there's too much water on the way, and I have no boat on it");
       const legX = Math.round(pos.x + Math.cos(angle + turn) * step);
       const legZ = Math.round(pos.z + Math.sin(angle + turn) * step);
-      last = await goTo(onTheLand(legX, legZ, 3));
+      last = await walkLeg(onTheLand(legX, legZ, 3));
       if (last.ok) {
         // A leg that got it nowhere is no progress, or this could go on for good
         failures = distXZ(bot.entity.position, from) < 1 ? failures + 1 : 0;
