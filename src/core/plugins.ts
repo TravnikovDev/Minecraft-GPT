@@ -248,12 +248,14 @@ export const fighting = {
    * nothing was walking, 5 s later clears the goal and every path_stop
    * listener. forceStop() just clears pvp's target and the goal.
    */
-  stop(): void {
+  stop({ keepShield = false }: { keepShield?: boolean } = {}): void {
     const fought = (bot.pvp?.target ?? null) !== null;
     bot.pvp?.forceStop();
     // pvp raises the shield after each swing and lowers it before the next:
     // after the last one it stays up, and nothing else can be used meanwhile
-    if (fought && shieldInHand()) bot.deactivateItem();
+    // A creeper taking over mid-fight needs all five ticks of blocking.
+    // Releasing here also leaves the server's hand flags stale until it replies.
+    if (fought && !keepShield && shieldInHand()) bot.deactivateItem();
   },
   hasShield: (): boolean => shieldInHand(),
   /** The shield down again: raised against a blast, and it didn't come. */

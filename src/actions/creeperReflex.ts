@@ -13,7 +13,7 @@ import { inShelterRoom } from "./building";
 import type { Item } from "prismarine-item";
 import { bot, onConnectionEnd } from "../core/body";
 import { equipItem, hitEntity, lookAt, lookToward, setControl } from "../core/primitives";
-import { fighting, pathing, takeOverBody } from "../core/plugins";
+import { fighting, pathing, shieldState, takeOverBody } from "../core/plugins";
 import { areReflexesMuted, asReflex, isAnyReflexActive, registerReflexStopper, setReflexActive } from "../core/reflexes";
 import { isDrowningReflexActive } from "./drowningReflex";
 import { isLavaReflexActive } from "./lavaReflex";
@@ -283,6 +283,7 @@ async function tick(): Promise<void> {
 
   busy = true;
   try {
+    const brace = isFusing(creeper) && distance < BRACE_WITHIN && !swimming && fighting.hasShield();
     if (!active) {
       active = true;
       progressAt = Date.now();
@@ -290,7 +291,7 @@ async function tick(): Promise<void> {
       console.log(`Creeper reflex: creeper ${distance.toFixed(1)} blocks away${isNight() ? " (night)" : ""}.`);
       setReflexActive("creeper", true);
       takeOverBody(); // take over movement from whatever task is running
-      fighting.stop();
+      fighting.stop({ keepShield: brace });
     }
 
     // Getting anywhere? Closer than ever, or a hit (below)
@@ -298,13 +299,13 @@ async function tick(): Promise<void> {
       closest = distance;
       progressAt = Date.now();
     }
-    if (isFusing(creeper) && distance < BRACE_WITHIN && !swimming && fighting.hasShield()) {
-      if (!braced) console.log(`Creeper reflex: it's hissing ${distance.toFixed(1)} blocks away: shield up.`);
+    if (brace) {
+      fighting.guard();
+      if (!braced) console.log(`Creeper reflex: it's hissing ${distance.toFixed(1)} blocks away: ${shieldState(creeper)}.`);
       braced = true;
       progressAt = Date.now();
       setOnly({});
       await lookAt(creeper.position.offset(0, 1.2, 0));
-      fighting.guard();
       return;
     }
     unbrace();

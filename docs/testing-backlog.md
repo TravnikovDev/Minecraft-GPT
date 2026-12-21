@@ -636,3 +636,5 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Follow a pearl patrol trapped below a broad ravine. Check that it climbs out and resumes hunting or waits before retrying without recording empty hunts. Follow a stronghold bearing into a ravine and check that it gets out before throwing another eye.
 - [ ] Watch a pearl patrol start under rock far from home and another in the mine. Only the second should need the mine stairs.
 - [ ] Follow a returning pearl patrol to a wide river with seagrass. Check that it counts only dry stops, uses its boat when blocked, recovers it and resumes hunting. Without a boat, check that it gets out of the water.
+- [ ] Watch a close creeper interrupt a melee fight. Check that the shield stays up through the turn and blocks the blast.
+- [ ] After a death in a crater, check that the bot walks up the side to collect valuables on the rim two blocks above it before leaving.

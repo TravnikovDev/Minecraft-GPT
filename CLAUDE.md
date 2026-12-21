@@ -55,6 +55,10 @@ When a boat breaks, `watchRiding` clears the ride. The Mineflayer patch in `patc
 
 If a walk to a dropped item fails, `collectValuables` in `actions/pickup.ts` tries other valuables before repeating that walk. It can retry right away when nothing else is left.
 
+For valuables on a nearby ledge, `collectDrops` in `actions/pickup.ts` checks for steps it can walk up before trying to break the block underneath.
+
+When a creeper starts hissing close by during a fight, `tick` in `actions/creeperReflex.ts` asks `fighting.stop` in `core/plugins.ts` to keep the shield up as it turns to face the blast.
+
 On the way home, `tripHeldBack` in `actions/goToKnown.ts` lets the bot try again even if it could not reach the house from somewhere else. Other errands still wait after a failed walk.
 
 For a trip to the surface, `travelToResult` in `actions/movement.ts` checks that it is on the land even when it is already close on the map. The bottom of a deep ravine under the destination does not count. When the final climb out of a pit fails, it lets the search try another place. In `skills/endgame/stronghold.ts`, `locateStronghold` walks out of its shelter for the first throw and keeps its eye after a failed walk or while still under rock or in a pit.

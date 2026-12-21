@@ -372,10 +372,13 @@ export async function collectDrops(
     // is left at once
     const oreDrop = fromOre(dropped(item)?.name ?? "");
     const down = downInMyMine(bot.entity.position);
-    if (down || (oreDrop && item.position.distanceTo(bot.entity.position) <= ORE_DROP_NEAR)) {
+    // A drop two blocks up can be on the lip of a crater. Walk up the
+    // steps beside it before deciding that the block under it has to go.
+    const ledge = up >= 2 && worthOf(item) > 0;
+    if (down || ((oreDrop || ledge) && item.position.distanceTo(bot.entity.position) <= ORE_DROP_NEAR)) {
       const drop = { x: item.position.x, y: Math.max(p.y, Math.min(item.position.y, p.y + 1)), z: item.position.z };
       const first = (skip.get(item.id) ?? 0) === 0 ? wayFromHere(drop, { sure: false, dig: false }) : null;
-      const way = first ?? wayFromHere(drop, { sure: true, dig: oreDrop || worthOf(item) > 0 });
+      const way = first ?? wayFromHere(drop, { sure: true, dig: oreDrop || (down && worthOf(item) > 0) });
       if (way !== null && way !== "unknown" && canFillIn(way)) {
         const got = await goByWay(item, way, () => waitGone(item, PICKUP_WAIT_MS), () => isCommandCancelled() || !keepGoing());
         if (!bot.entities[item.id]) collected++;
