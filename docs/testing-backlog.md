@@ -718,3 +718,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a hit knock the bot onto a ledge one block beside the open bridge. Check that it builds up from solid ground, steps onto a clear row and resumes hunting there, including after a restart.
 - [ ] Watch the combat reflex kill an enderman on the open bridge. Check that the warped forest hunt counts that death once, even if the bot also hit it from under the roof. Compare pearl pickups separately.
 - [ ] Approach a warped forest door around a bend over open air. Check the old straight end is closed across both lanes, crossing passages stay open and the bot can retreat through the door and resume hunting after a blast.
+- [ ] Watch a disconnect during a bite or the inventory check before a retry. Check that the old meal stops, the new inventory stays untouched until spawn and the bot eats again if hungry.

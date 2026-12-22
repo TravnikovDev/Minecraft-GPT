@@ -12,7 +12,7 @@ import type { Entity } from "prismarine-entity";
 import type { Recipe } from "prismarine-recipe";
 import type { goals } from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
-import { bot } from "./body";
+import { bot, isOnline } from "./body";
 import { guarded } from "./guard";
 import { paceClicks } from "./pace";
 import { pathing, setMeal, shieldInHand, tools } from "./plugins";
@@ -1203,7 +1203,10 @@ export function carried(itemName: string): number {
 }
 
 /** Eats or drinks the exact item `itemName` and checks one is gone. */
-async function consumeItemNow(itemName: string): Promise<ActionResult> {
+async function consumeItemNow(itemName: string, stopped: () => boolean): Promise<ActionResult> {
+  const connection = bot;
+  const interrupted = () => fail("aborted", "meal interrupted");
+  if (stopped()) return interrupted();
   const before = carried(itemName);
   if (before === 0) return fail("missing_items", `no ${itemName}`);
   if (bot.food >= 20 && bot.game.gameMode !== "creative" && !EATEN_WHEN_FULL.has(itemName)) return fail("refused", "I'm not hungry");
@@ -1212,7 +1215,9 @@ async function consumeItemNow(itemName: string): Promise<ActionResult> {
   // meal. A meal is over once the food is gone
   const eaten = (): boolean => carried(itemName) < before;
   for (let bite = 1; bite <= BITES; bite++) {
-    const equipped = await equipItem(itemName, "hand");
+    // A reflex can take the hands between bites. Check again when it lets go.
+    const equipped = await using(["hands"], async () => stopped() ? interrupted() : equipItemNow(itemName, "hand"));
+    if (stopped()) return interrupted();
     if (!equipped.ok) return equipped;
     const started = Date.now();
     // A shield still up from a fight: nothing else can be used until it's down
@@ -1220,19 +1225,24 @@ async function consumeItemNow(itemName: string): Promise<ActionResult> {
     setMeal(true);
     const done = await guarded(
       `eating ${itemName}`,
-      async () => {
-        bot.activateItem();
-        await until(() => eaten() || bot.heldItem?.name !== itemName, EAT_MS);
+      async signal => {
+        if (stopped()) return;
+        connection.activateItem();
+        await until(() => signal.aborted || stopped() || eaten() || connection.heldItem?.name !== itemName, EAT_MS);
       },
-      { timeoutMs: CONSUME_TIMEOUT_MS, onStop: () => bot.deactivateItem() }
+      { timeoutMs: CONSUME_TIMEOUT_MS, onStop: () => connection.deactivateItem() }
     ).finally(() => setMeal(false));
     if (!done.ok) return done;
-    if (eaten() || (bot.heldItem?.name !== itemName && (await until(eaten, CONFIRM_MS)))) return ok();
+    if (stopped()) return interrupted();
+    if (connection.heldItem?.name !== itemName) await until(() => stopped() || eaten(), CONFIRM_MS);
+    if (stopped()) return interrupted();
+    if (eaten()) return ok();
     console.log(`Eating ${itemName}: not eaten after ${((Date.now() - started) / 1000).toFixed(1)} s (try ${bite} of ${BITES}), ${bot.heldItem?.name ?? "nothing"} in hand, food ${bot.food}.`);
     bot.deactivateItem();
     // The server may have something else in its hand: what it really has, and
     // the slot it holds, again
     await syncInventory();
+    if (stopped()) return interrupted();
     if (eaten()) return ok();
     bot.setQuickBarSlot((bot.quickBarSlot + 1) % 9);
     bot.setQuickBarSlot((bot.quickBarSlot + 8) % 9);
@@ -1546,13 +1556,16 @@ export function unequipSlot(slot: EquipSlot): Promise<ActionResult> {
 
 /** consumeItem, waiting its turn while a reflex or a borrower has the body (core/leases). */
 export async function consumeItem(itemName: string): Promise<ActionResult> {
-  // Losing the stack on death looks like a successful bite after respawn.
+  // A new connection starts with an empty bag. Losing the stack there
+  // or on death cannot confirm a bite from the previous life.
+  const connection = bot;
   let died = false;
   const off = on("bot:died", () => { died = true; });
-  const interrupted = () => fail("aborted", "died while eating");
+  const stopped = () => died || connection !== bot || !isOnline();
   try {
-    const result = await using(["hands"], () => died ? Promise.resolve(interrupted()) : consumeItemNow(itemName));
-    return died ? interrupted() : result;
+    const result = await using(["hands"], () => consumeItemNow(itemName, stopped));
+    if (died) return fail("aborted", "died while eating");
+    return stopped() ? fail("disconnected", "lost connection while eating") : result;
   } finally {
     off();
   }
