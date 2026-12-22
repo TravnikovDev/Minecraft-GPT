@@ -9,6 +9,7 @@ import { diggingOnly, isProtected, placingOnly } from "../../core/movements";
 import { breakBlock, goTo, knownBlock, placeBlockAt, useBlock, wakeUp } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { wearBestArmor } from "../../actions/armor";
+import { setClosedOff } from "../../actions/caveLighting";
 import { whilePacking } from "../../actions/overflow";
 import { CLIMB, packMeals, putInMine } from "../tripGear";
 import { crossingStone, need } from "./dragonPrep";
@@ -123,6 +124,16 @@ async function buildRoom(): Promise<ActionResult> {
   const s = endgame().strongholdBase ?? (await findRoom(c));
   if (!s || !sound(s, false)) return fail("no_support", "I need a dry wall beside the portal room");
   await noteEndgame({ strongholdBase: s });
+  // The room has its own light. A wall torch at head height can block the door.
+  setClosedOff(true);
+  try {
+    return await finishRoom(s);
+  } finally {
+    setClosedOff(false);
+  }
+}
+
+async function finishRoom(s: Site): Promise<ActionResult> {
   const door = at(s, 0);
   if (!name(door).endsWith("_door")) {
     for (let d = 0; d <= 3; d++) {
@@ -131,7 +142,8 @@ async function buildRoom(): Promise<ActionResult> {
         for (const y of [1, 0]) {
           const p = at(s, d, side, y);
           if (air(p) || (side && !y && /^(chest|crafting_table|torch|.*_bed)$/.test(name(p)))) continue;
-          if (stopped() || !rock(p) || isProtected(p) || !(await breakBlock(p)).ok || !air(p))
+          const temporaryLight = y === 1 && name(p) === "wall_torch";
+          if (stopped() || (!rock(p) && !temporaryLight) || isProtected(p) || !(await breakBlock(p)).ok || !air(p))
             return fail("partial", "the recovery room is still being dug");
         }
     }

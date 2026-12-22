@@ -76,6 +76,7 @@ export async function lightTheWay(): Promise<void> {
     // bridge), and a torch swapped in there breaks the dig or bridges with a
     // torch (review)
     await borrow(holder, ["hands"], async () => {
+      if (closedOff) return; // The room may have changed while waiting for the hands.
       const here = bot.entity.position.floored();
       if (!here.equals(feet)) return; // it moved on: the next check decides there
       // On a wall, up off the ground (never at its feet): here, or a column beside
