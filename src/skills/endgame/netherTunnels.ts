@@ -2315,7 +2315,7 @@ async function forestPlatform(turnBack: () => string | null, returnVia: (way: St
     plan = platformPlan(bridge, stairs);
     farm = { ...farm, stairs, ready: false };
     await saveForest({ farm });
-    console.log(`Warped forest: connecting the platform to the forest with ${stairs.length} steps from ${v(stairs.from)}, shelter at ${plan.center}.`);
+    console.log(`Warped forest: connecting the platform to the forest with ${stairs.length} ${stairs.length === 1 ? "step" : "steps"} from ${v(stairs.from)}, shelter at ${plan.center}.`);
   }
   const repair = async (incoming: () => boolean) => {
     const interrupted = () => stopped() || incoming();

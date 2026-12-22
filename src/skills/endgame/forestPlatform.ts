@@ -133,11 +133,11 @@ export async function buildPlatform(plan: Platform, stone: () => string | null, 
     if (!result.ok) console.log(`Warped forest: couldn't walk to ${p} from ${bot.entity.position} (${result.detail}).`);
     return result.ok;
   };
-  const put = async (p: Vec3) => {
+  const put = async (p: Vec3, against?: Vec3) => {
     if (solid(p)) return true;
     const item = stone();
     if (!item || stopped()) return false;
-    const placed = await placeBlockAt(item, p);
+    const placed = await placeBlockAt(item, p, against ? { against, exactly: true } : {});
     if (!solid(p)) console.log(`Warped forest: couldn't place ${item} at ${p} (${placed.ok ? "missing after placement" : placed.detail}).`);
     return solid(p);
   };
@@ -174,17 +174,29 @@ export async function buildPlatform(plan: Platform, stone: () => string | null, 
         const spaces = under.has(p.toString()) ? [head, p] : [head, p, high];
         if (steps.includes(row)) spaces.push(p.offset(0, 3, 0));
         if (!footing(p) || !spaces.every(clear)) {
-          if (!await reach(p)) return false;
+          if (steps.includes(row) && !footing(p)) {
+            // The floor below the new tread is one block farther away
+            // than the tread itself. A diagonal stand can miss that face.
+            const previous = p.minus(plan.stairDir!).offset(0, 1, 0);
+            if (!platformStep(previous)) return false;
+            forestWalk([start, ...floor.filter(platformStep)]);
+            if (!await walk(previous) || stopped()) return false;
+          } else if (!await reach(p)) return false;
           for (const q of spaces) if (!clear(q) && !await remove(q)) return false;
           if (!footing(p)) {
             // A descending tread only touches the previous one on a
             // corner. Hang a support below the last tread first.
             const tread = p.offset(0, -1, 0);
+            let against: Vec3 | undefined;
             if (steps.includes(row)) {
               if (/roots|sprouts|fungus/.test(knownBlock(tread)?.name ?? "") && !await remove(tread)) return false;
-              if (!solid(tread.offset(0, -1, 0)) && !await put(tread.minus(plan.stairDir!))) return false;
+              const below = tread.offset(0, -1, 0);
+              if (!solid(below) || !withinReach(below)) {
+                against = plan.stairDir!.scaled(-1);
+                if (!await put(tread.plus(against))) return false;
+              }
             }
-            if (!await put(tread) || !footing(p)) return false;
+            if (!await put(tread, against) || !footing(p)) return false;
           }
         }
       }
