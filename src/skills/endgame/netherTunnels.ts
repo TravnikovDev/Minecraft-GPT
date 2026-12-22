@@ -515,10 +515,9 @@ function dugBefore(at: P3): boolean {
 
 /** Cap the next column, leaving the last step clear for the trip home.
  * In open air extend the floor by one block to support the first row. */
-async function closeBranch(stretches: Stretch[], k: number): Promise<void> {
+async function closeBranch(stretches: Stretch[], k: number, shared = sharedPassages.get(stretches)): Promise<void> {
   if (isCommandCancelled() || dimensionNow() !== "the_nether" || isAnyReflexActive()) return;
   const col = columnAt(stretches, k)!;
-  const shared = sharedPassages.get(stretches);
   const front = cellsOf(col).dig.map(p => add(p, col.dir));
   const feet = front.find(p => p.y === col.at.y && !shared?.has(keyOf(p)) && !solid(p));
   if (feet) {
@@ -2138,6 +2137,24 @@ async function farmFrom(way: Stretch[], dug: number, old?: Farm): Promise<Farm |
   return farm;
 }
 
+// When the door goes in a side wall, the old straight end is still
+// open behind it. A ghast can shoot straight into the retreat there.
+async function coverForestBend({ tunnel, entrance }: Farm, turnBack: () => string | null): Promise<boolean> {
+  if (entrance < 1) return true;
+  const tip = columnAt(tunnel, entrance - 1)!;
+  const gate = columnAt(tunnel, entrance)!;
+  if (!tip.last || (tip.dir.x === gate.dir.x && tip.dir.z === gate.dir.z)) return true;
+  const cover = Math.max(0, entrance - 2);
+  if (!await alongTunnel(tunnel, cover, true) || turnBack() || isCommandCancelled()) return false;
+  const front = cellsOf(tip).dig.map(p => add(p, tip.dir));
+  if (front.every(solid)) return true;
+  const shared = new Set(netherPassageCells(true, 0).map(keyOf));
+  const closed = () => front.every(p => shared.has(keyOf(p)) || solid(p));
+  if (closed()) return true;
+  await closeBranch(tunnel, entrance - 1, shared);
+  return closed();
+}
+
 async function shelterAt(farm: NonNullable<Forest["farm"]>, turnBack: () => string | null): Promise<boolean> {
   const { tunnel, entrance } = farm;
   const gate = columnAt(tunnel, entrance)!;
@@ -2257,6 +2274,7 @@ async function forestPlatform(turnBack: () => string | null, returnVia: (way: St
   const here = bot.entity.position.floored();
   const outside = plan.rows.flat().some(p => p.equals(here));
   if (!outside) {
+    if (!await coverForestBend(farm, turnBack)) return false;
     if (!await alongTunnel(tunnel, entrance + 2, true)) return false;
     if (!farm.ready && !tunnel.some(s => s.platform) && !await shelterAt(farm, turnBack)) return false;
     if (!(await goTo(new pf.goals.GoalBlock(inside.x, inside.y, inside.z))).ok) return false;

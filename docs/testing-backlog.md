@@ -717,3 +717,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a second fireball arrive during the first fire cleanup. Check that the bot interrupts the repair, takes cover and clears the newly lit cells before walking to the center.
 - [ ] Watch a hit knock the bot onto a ledge one block beside the open bridge. Check that it builds up from solid ground, steps onto a clear row and resumes hunting there, including after a restart.
 - [ ] Watch the combat reflex kill an enderman on the open bridge. Check that the warped forest hunt counts that death once, even if the bot also hit it from under the roof. Compare pearl pickups separately.
+- [ ] Approach a warped forest door around a bend over open air. Check the old straight end is closed across both lanes, crossing passages stay open and the bot can retreat through the door and resume hunting after a blast.
