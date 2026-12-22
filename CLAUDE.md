@@ -311,6 +311,8 @@ Its way forward is diamond armour, then 10 obsidian, its Nether portal, a fortre
 
 After finding the portal room it lights a Nether portal nearby. It extends the covered tunnel from home and checks both crossings before using the shortcut (`buildShortcut` in `skills/endgame/shortcut.ts`). A lower portal gets a covered ladder. The home gate stays in memory.
 
+On either trip into the Nether by the checked shortcut, `withGoldHelmet` in `actions/armor.ts` puts on the gold helmet before the walk to the gate. `wearBestArmor` leaves the helmet alone until the crossing finishes or the attempt ends. It can still replace other armour and take up a shield.
+
 `packForTheNether` in `skills/endgame/netherTrip.ts` checks its chests for gold armour that covers a missing iron piece even when it already has two gold pieces. It can wear gold leggings and iron boots to save a mining trip.
 
 At a lower gate, `encloseLanding` in `skills/endgame/portalLanding.ts` builds stone walls, a roof and a floor around both faces from two covered spots by the ladder. It leaves the ladder and its return step on their original footing. The room has space beside the frame for a table and furnace. The bot checks the shell, climbs home and records the enclosure separately from the portal link. Even a previously checked route gets this work. While short of pearls it starts that extra trip early in the day between patrols. `tripBlocks` in `netherTrip.ts` packs for the size of the shell plus a reserve.

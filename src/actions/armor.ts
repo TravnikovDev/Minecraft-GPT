@@ -7,7 +7,7 @@ import { catalog } from "../core/catalog";
 import { borrow } from "../core/leases";
 import { bodyAtRest } from "../core/plugins";
 import { equipItem, unequipSlot, type EquipSlot } from "../core/primitives";
-import { describeFailure } from "../core/result";
+import { describeFailure, fail, type ActionResult } from "../core/result";
 
 // Inventory window slots worn on the body: head, chest, legs, feet
 const ARMOR_SLOTS = [5, 6, 7, 8];
@@ -23,6 +23,22 @@ export function wornArmor(): string[] {
 const EQUIP_SLOT: Record<string, EquipSlot> = { head: "head", chest: "torso", torso: "torso", legs: "legs", feet: "feet" };
 const SLOT_INDEX: Record<EquipSlot, number> = { head: 5, torso: 6, legs: 7, feet: 8, hand: -1, "off-hand": 45 };
 
+// The armour timer can run during the walk and the wait inside the portal.
+const enteringNether = new WeakSet<typeof bot>();
+
+export async function withGoldHelmet(cross: () => Promise<ActionResult>): Promise<ActionResult> {
+  const traveler = bot;
+  enteringNether.add(traveler);
+  try {
+    if (!(await equipItem("golden_helmet", "head")).ok) return fail("missing_items", "no gold helmet for the Nether");
+    const result = await cross();
+    if (result.ok) console.log(`Nether arrival: wearing ${traveler.inventory.slots[SLOT_INDEX.head]?.name ?? "no helmet"}.`);
+    return result;
+  } finally {
+    enteringNether.delete(traveler);
+  }
+}
+
 /**
  * Puts on the best armor the bot carries for each slot (better than what it
  * wears). Returns what it wears afterwards. Done by the bot itself, not the
@@ -35,6 +51,7 @@ export async function wearBestArmor(): Promise<string[]> {
   const inNether = String((bot.game as { dimension?: string }).dimension ?? "").replace(/^minecraft:/, "") === "the_nether";
   const wearingGold = (): boolean => (["head", "torso", "legs", "feet"] as const).some((s) => bot.inventory.slots[SLOT_INDEX[s]]?.name.startsWith("golden_"));
   for (const slot of ["head", "torso", "legs", "feet"] as const) {
+    if (slot === "head" && enteringNether.has(bot)) continue;
     const worn = bot.inventory.slots[SLOT_INDEX[slot]];
     if (inNether && worn?.name.startsWith("golden_")) continue;
     const pieces = bot.inventory.items().filter((i) => isArmorPiece(i.name) && EQUIP_SLOT[c.armorSlot(i.name) ?? ""] === slot);

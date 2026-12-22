@@ -9,6 +9,7 @@ import { isProtected } from "../../core/movements";
 import { equipItem, goTo, knownBlock, useBlock } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { report } from "../../core/narrator";
+import { withGoldHelmet } from "../../actions/armor";
 import { portalFrame, type P3 } from "./geometry";
 import { landingRoom, portalAt, protectPortals, supportsOf } from "./portalSite";
 import { connectShortcut, digShortcut, shortcutPlan, walkShortcut } from "./netherTunnels";
@@ -274,8 +275,7 @@ export async function toStrongholdByTunnel(): Promise<ActionResult> {
   const { shortcut, overworldPortal, netherPortal, netherAxis } = endgame();
   if (!shortcut?.verified || !overworldPortal || !netherPortal || !netherAxis) return fail("not_ready", "the stronghold shortcut hasn't been checked");
   return asNetherTrip(async () => {
-    if (!count("golden_helmet") || !(await equipItem("golden_helmet", "head")).ok) return fail("missing_items", "no gold helmet for the Nether");
-    const went = await throughPortal(overworldPortal, "the_nether");
+    const went = await withGoldHelmet(() => throughPortal(overworldPortal, "the_nether"));
     if (!went.ok) return went;
     keepSafeInTheNether(true);
     try {
@@ -296,8 +296,7 @@ export async function homeByShortcut(): Promise<ActionResult> {
     if (dimensionNow() === "overworld") {
       if (!atGate(shortcut.room) && bot.entity.position.distanceTo(v(shortcut.room.inner)) > 40)
         return fail("unreachable", "I'm away from the stronghold gate");
-      if (!(await equipItem("golden_helmet", "head")).ok) return fail("missing_items", "no gold helmet for the Nether");
-      const went = await cross(shortcut.room, shortcut.far, "the_nether");
+      const went = await withGoldHelmet(() => cross(shortcut.room, shortcut.far, "the_nether"));
       if (!went.ok) return went;
     }
     if (dimensionNow() !== "the_nether") return fail("refused", "outside the shortcut");
