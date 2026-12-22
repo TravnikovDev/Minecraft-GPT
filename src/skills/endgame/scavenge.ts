@@ -130,18 +130,38 @@ const books = () => count("book") + 3 * count("bookshelf");
 // Allow two blocks down from a shelf to the aisle for pickups and the way out.
 const downToAisle = <T>(walk: () => Promise<T>) => pathing.withRules({ maxDropDown: 3 }, walk);
 
-async function takeShelf(at: Vec3, goOn: () => boolean): Promise<boolean> {
-  const before = books();
-  if (!(await breakBlock(at)).ok || knownBlock(at)?.name === "bookshelf") return false;
-  // Drops can land a floor below the shelf or stay on the next row.
-  await bot.waitForTicks(8);
-  for (let i = 0; i < 3 && books() < before + 3 && goOn(); i++) {
+// Books slide under the next shelf, where there is only one block of headroom.
+// Reach from the aisle first. If that misses, try another side or step on the drop.
+class BesideBooks extends pf.goals.GoalNear {
+  constructor(p: Vec3, readonly tried: Set<string>) { super(p.x, p.y, p.z, 1); }
+  override isEnd(node: pf.Move): boolean {
+    if (node.constructor === Vec3 && !here().floored().equals(node)) return false;
+    return node.y === this.y && super.isEnd(node) && !this.tried.has(`${node.x},${node.z}`);
+  }
+}
+
+async function collectBooks(at: Vec3, goOn: () => boolean, collected: () => boolean): Promise<void> {
+  const tried = new Set<string>();
+  for (let i = 0; i < 3 && !collected() && goOn(); i++) {
     const drop = bookDrop(at);
     if (!drop) { await bot.waitForTicks(5); continue; }
     const p = drop.position.floored();
-    await downToAisle(() => goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), { timeoutMs: 5000, offLedge: true, stopWhen: () => !goOn() || books() >= before + 3 }));
+    const stand = knownBlock(p)?.boundingBox === "empty" && knownBlock(p.offset(0, 1, 0))?.boundingBox === "empty" &&
+      knownBlock(p.offset(0, -1, 0))?.boundingBox === "block";
+    const goal = i === 1 && stand ? new pf.goals.GoalBlock(p.x, p.y, p.z) : new BesideBooks(p, tried);
+    await downToAisle(() => goTo(goal, { timeoutMs: 5000, offLedge: true, stopWhen: () => !goOn() || collected() || !bot.entities[drop.id] }));
     await bot.waitForTicks(4);
+    if (!goOn()) return;
+    const feet = here().floored();
+    if (feet.y === p.y && feet.distanceTo(p) <= 1) tried.add(`${feet.x},${feet.z}`);
   }
+}
+
+async function takeShelf(at: Vec3, goOn: () => boolean): Promise<boolean> {
+  const before = books();
+  if (!(await breakBlock(at)).ok || knownBlock(at)?.name === "bookshelf") return false;
+  await bot.waitForTicks(8);
+  await collectBooks(at, goOn, () => books() >= before + 3);
   return books() >= before + 3;
 }
 
@@ -176,13 +196,8 @@ async function search(): Promise<boolean> {
     const at = v(loose);
     await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 5), { timeoutMs: 20000, offLedge: true, stopWhen: () => !goOn() });
     if (!goOn() || here().distanceTo(at) > 7) return false;
-    const drop = bookDrop(at);
-    if (drop) {
-      const p = drop.position.floored();
-      await downToAisle(() => goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), { timeoutMs: 6000, offLedge: true, stopWhen: () => !goOn() }));
-      await bot.waitForTicks(5);
-      if (bookDrop(at)) return false;
-    }
+    await collectBooks(at, goOn, () => !bookDrop(at));
+    if (!goOn() || bookDrop(at)) return false;
     await save({ loose: undefined });
     const p = gate();
     if (here().distanceTo(p) > 4 && !(await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 3), { offLedge: true })).ok) return false;
