@@ -125,6 +125,11 @@ async function emptyChest(chest: Block, goOn: () => boolean): Promise<boolean> {
 }
 
 const books = () => count("book") + 3 * count("bookshelf");
+
+// The pathfinder measures from the feet to the solid block under the landing.
+// Allow two blocks down from a shelf to the aisle for pickups and the way out.
+const downToAisle = <T>(walk: () => Promise<T>) => pathing.withRules({ maxDropDown: 3 }, walk);
+
 async function takeShelf(at: Vec3, goOn: () => boolean): Promise<boolean> {
   const before = books();
   if (!(await breakBlock(at)).ok || knownBlock(at)?.name === "bookshelf") return false;
@@ -134,7 +139,7 @@ async function takeShelf(at: Vec3, goOn: () => boolean): Promise<boolean> {
     const drop = bookDrop(at);
     if (!drop) { await bot.waitForTicks(5); continue; }
     const p = drop.position.floored();
-    await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), { timeoutMs: 5000, offLedge: true, stopWhen: () => !goOn() || books() >= before + 3 });
+    await downToAisle(() => goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), { timeoutMs: 5000, offLedge: true, stopWhen: () => !goOn() || books() >= before + 3 }));
     await bot.waitForTicks(4);
   }
   return books() >= before + 3;
@@ -158,7 +163,7 @@ async function inPassages<T>(work: () => Promise<T>): Promise<T> {
   };
   const exclusionAreasStep: typeof rules.exclusionAreasStep = [...rules.exclusionAreasStep];
   exclusionAreasStep.push(b => b.name === "end_portal" || (b.position && !away(b.position)) ? 10000 : 0);
-  return pathing.withRules({ blocksCantBreak, exclusionAreasStep, maxDropDown: 1, allow1by1towers: false },
+  return pathing.withRules({ blocksCantBreak, exclusionAreasStep, maxDropDown: 2, allow1by1towers: false },
     () => diggingOnly(mayDig, () => placingOnly(() => false, work)));
 }
 
@@ -174,7 +179,7 @@ async function search(): Promise<boolean> {
     const drop = bookDrop(at);
     if (drop) {
       const p = drop.position.floored();
-      await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), { timeoutMs: 6000, offLedge: true, stopWhen: () => !goOn() });
+      await downToAisle(() => goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), { timeoutMs: 6000, offLedge: true, stopWhen: () => !goOn() }));
       await bot.waitForTicks(5);
       if (bookDrop(at)) return false;
     }
@@ -311,7 +316,7 @@ export async function scavengeStronghold(): Promise<ActionResult> {
       }
       const p = gate();
       if (here().distanceTo(p) > 4) {
-        const walk = await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 3), { timeoutMs: 90000, offLedge: true });
+        const walk = await downToAisle(() => goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 3), { timeoutMs: 90000, offLedge: true }));
         if (!walk.ok) return walk;
       }
       if (cleared) await save({ cleared: (await survey(() => !stopped()))?.length === 0 });
