@@ -17,7 +17,7 @@ import { fail, ok, type ActionResult } from "../../core/result";
 import { isChestAt, loadChests } from "../../core/session";
 import { wearBestArmor, wornArmor } from "../../actions/armor";
 import { whilePacking } from "../../actions/overflow";
-import type { SightWorld } from "../../actions/sight";
+import { canSee, type SightWorld } from "../../actions/sight";
 import { spareGear, tally } from "../../actions/storage";
 import { MEALS, packMeals, putInMine } from "../tripGear";
 import { need } from "./dragonPrep";
@@ -103,7 +103,12 @@ class ReachLoot extends pf.goals.GoalNear {
 
 function inSight(eye: Vec3, at: Vec3): boolean {
   const delta = at.offset(.5, .5, .5).minus(eye);
-  return delta.norm() <= REACH && !!(bot.world as unknown as SightWorld).raycast(eye, delta.normalize(), REACH)?.position.equals(at);
+  if (delta.norm() > REACH) return false;
+  const world = bot.world as unknown as SightWorld;
+  if (world.raycast(eye, delta.normalize(), REACH)?.position.equals(at)) return true;
+  // From the narrow gallery the shelf above can hide the centre but leave the front open.
+  const block = knownBlock(at);
+  return block?.name === "bookshelf" && canSee(world, eye, block, REACH);
 }
 
 async function emptyChest(chest: Block, goOn: () => boolean): Promise<boolean> {
