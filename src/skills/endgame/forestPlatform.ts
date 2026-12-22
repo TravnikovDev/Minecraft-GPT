@@ -4,6 +4,7 @@ import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
 import { isCommandCancelled } from "../../core/commandContext";
 import { setStepRule } from "../../core/movements";
+import { pathing } from "../../core/plugins";
 import { bodyReaches, breakBlock, goTo, knownBlock, placeBlockAt, withinReach } from "../../core/primitives";
 import { isAnyReflexActive } from "../../core/reflexes";
 import type { P3 } from "./geometry";
@@ -64,6 +65,20 @@ export function lureWalks(plan: Platform) {
   return paths;
 }
 
+// The usual walk watchdog checks once a second. A fireball can
+// cross the bridge in that time. Interrupt only this task's goal.
+export async function platformWalk(goal: pf.goals.Goal, incoming: () => boolean, stopWhen?: () => boolean) {
+  const connection = bot;
+  const timer = setInterval(() => {
+    if (bot === connection && !isAnyReflexActive() && pathing.currentGoal() === goal && incoming()) pathing.stopIf(goal);
+  }, 40);
+  try {
+    return await goTo(goal, { timeoutMs: 10_000, stopWhen });
+  } finally {
+    clearInterval(timer);
+  }
+}
+
 // Fire beside a step also keeps the pathfinder off it. Work from
 // the nearest safe ground and never ask it to stand in the fire.
 export async function clearPlatformFires(plan: Platform, stopped: () => boolean): Promise<boolean> {
@@ -92,7 +107,7 @@ export async function clearPlatformFires(plan: Platform, stopped: () => boolean)
       forestWalk(usable);
       const goal = new pf.goals.GoalCompositeAny(stands.map(q => new pf.goals.GoalBlock(q.x, q.y, q.z)));
       try {
-        await goTo(goal, { timeoutMs: 10_000 });
+        await platformWalk(goal, stopped);
       } finally {
         forestWalk(null);
       }
@@ -107,11 +122,11 @@ export async function clearPlatformFires(plan: Platform, stopped: () => boolean)
   return true;
 }
 
-export async function buildPlatform(plan: Platform, stone: () => string | null, turnBack: () => string | null): Promise<boolean> {
+export async function buildPlatform(plan: Platform, stone: () => string | null, interrupted: () => boolean): Promise<boolean> {
   const { rows, center, roof, shelter } = plan;
-  const stopped = () => isCommandCancelled() || dimensionNow() !== "the_nether" || isAnyReflexActive() || turnBack();
+  const stopped = () => isCommandCancelled() || dimensionNow() !== "the_nether" || isAnyReflexActive() || interrupted();
   const walk = async (p: Vec3) => {
-    const result = await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
+    const result = await platformWalk(new pf.goals.GoalBlock(p.x, p.y, p.z), interrupted);
     if (!result.ok) console.log(`Warped forest: couldn't walk to ${p} from ${bot.entity.position} (${result.detail}).`);
     return result.ok;
   };

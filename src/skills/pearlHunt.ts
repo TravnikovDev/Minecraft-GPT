@@ -18,10 +18,10 @@ import { bot } from "../core/body";
 import { breathe } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
-import { forestWalk, lureWalks, type Platform } from "./endgame/forestPlatform";
+import { forestWalk, lureWalks, platformWalk, type Platform } from "./endgame/forestPlatform";
 import { isProtected, protectCells, setHurry, setStepRule } from "../core/movements";
 import { report } from "../core/narrator";
-import { atMeal, counterSwingDue, fighting, pathing, shieldUp } from "../core/plugins";
+import { atMeal, counterSwingDue, fighting, shieldUp } from "../core/plugins";
 import { bodyReaches, goTo, hitEntity, knownBlock, lookAt, pillarUp, placeBlockAt, equipItem, setControl, withinReach } from "../core/primitives";
 import { isAnyReflexActive } from "../core/reflexes";
 import { forgetScaffold, isOwnScaffold } from "../core/scaffold";
@@ -676,7 +676,10 @@ export async function pearlNight(over: () => boolean): Promise<string | undefine
 }
 
 /** Look out into the forest, draw one enderman back and fight under the roof. */
-export async function huntOnPlatform(plan: Platform, turnBack: () => string | null, recover: () => Promise<boolean>): Promise<boolean> {
+export async function huntOnPlatform(
+  plan: Platform, turnBack: () => string | null,
+  repair: (incoming: () => boolean) => Promise<boolean>, recover: () => Promise<boolean>,
+): Promise<boolean> {
   const { watchGhasts } = await import("./endgame/forestDefense");
   const { center, deck, shelter } = plan;
   const { missingPearls } = await import("./endgame/milestones");
@@ -707,19 +710,8 @@ export async function huntOnPlatform(plan: Platform, turnBack: () => string | nu
     const mobs = nearby();
     return mobs.find(threat) ?? mobs.find(e => !isAngry(e) && Date.now() >= (tried.get(e) ?? 0) && seesEyes(e));
   };
-  const at = async (p: Vec3, stopWhen?: () => boolean) => {
-    const goal = new pf.goals.GoalBlock(p.x, p.y, p.z);
-    // The ordinary walk watchdog checks once a second. A fireball can
-    // cross the whole bridge in that time. Stop only this walk.
-    const timer = setInterval(() => {
-      if (running() && pathing.currentGoal() === goal && defense.pending(false)) pathing.stopIf(goal);
-    }, 40);
-    try {
-      return (await goTo(goal, { timeoutMs: 7000, stopWhen })).ok;
-    } finally {
-      clearInterval(timer);
-    }
-  };
+  const at = async (p: Vec3, stopWhen?: () => boolean) =>
+    (await platformWalk(new pf.goals.GoalBlock(p.x, p.y, p.z), () => defense.pending(false), stopWhen)).ok;
   const home = async () => {
     setHurry(connection, "enderman", true);
     try {
@@ -755,7 +747,12 @@ export async function huntOnPlatform(plan: Platform, turnBack: () => string | nu
   };
   const defense = watchGhasts(plan, () => running() && !turnBack(), arm);
   let rounds = 0, looks = 0;
-  report("I'm hunting endermen at my open platform in the warped forest.");
+  let checkFloor = true;
+  let started = false;
+  const retreat = async () => {
+    checkFloor = true;
+    return recover();
+  };
   connection.on("entityDead", died);
   connection.on("entitySwingArm", swung);
   try {
@@ -763,8 +760,20 @@ export async function huntOnPlatform(plan: Platform, turnBack: () => string | nu
       if (defense.pending(!nearby().some(threat))) {
         release();
         holdPosition();
-        if (!await defense.respond(recover)) return false;
+        if (!await defense.respond(retreat)) return false;
         continue;
+      }
+      if (checkFloor) {
+        // New fire can appear on a row already cleared. Keep watch
+        // during repairs and start the check afresh after taking cover.
+        const incoming = () => defense.pending(false);
+        const ready = await repair(incoming);
+        if (incoming()) continue;
+        if (!ready) return false;
+        if (started) console.log("Warped forest: bridge, floor and roof checked after taking cover. Resuming the hunt.");
+        else report("I'm hunting endermen at my open platform in the warped forest.");
+        started = true;
+        checkFloor = false;
       }
       if (!await arm()) return false;
       const paths = lureWalks(plan);
@@ -886,6 +895,6 @@ export async function huntOnPlatform(plan: Platform, turnBack: () => string | nu
     forestWalk(null);
     connection.off("entityDead", died);
     connection.off("entitySwingArm", swung);
-    if (running()) report(`Warped forest hunt: ${looks} looks, ${killed.size} deaths and ${count("ender_pearl") - before} pearls collected.`);
+    if (started && running()) report(`Warped forest hunt: ${looks} looks, ${killed.size} deaths and ${count("ender_pearl") - before} pearls collected.`);
   }
 }

@@ -2237,12 +2237,14 @@ async function forestPlatform(turnBack: () => string | null, returnVia: (way: St
   const stone = () => block() ?? (count("netherrack") ? "netherrack" : null);
   const connection = bot;
   const stopped = () => bot !== connection || isCommandCancelled() || dimensionNow() !== "the_nether" || bot.health <= 0 || !!turnBack();
-  const repair = async () => await clearPlatformFires(plan, stopped) && await buildPlatform(plan, stone, turnBack);
-  if (!await repair()) {
-    if (farm.ready && !turnBack() && !isCommandCancelled()) await saveForest({ farm: { ...farm, ready: false } });
-    return false;
-  }
-  if (!farm.ready) await saveForest({ farm: { ...farm, ready: true } });
+  const repair = async (incoming: () => boolean) => {
+    const interrupted = () => stopped() || incoming();
+    const ready = await clearPlatformFires(plan, interrupted) && !interrupted() &&
+      await buildPlatform(plan, stone, interrupted);
+    if (!interrupted() && ready !== !!forest().farm?.ready)
+      await saveForest({ farm: { ...farm, ready } });
+    return ready;
+  };
   const { huntOnPlatform } = await import("../pearlHunt");
   const recover = async () => {
     if (stopped()) return false;
@@ -2258,7 +2260,7 @@ async function forestPlatform(turnBack: () => string | null, returnVia: (way: St
       if (stopped()) return false;
       if (!(await goTo(mouth, { timeoutMs: 12_000 })).ok) {
         // A fire or a missing floor block can cut off the bridge.
-        if (stopped() || !await repair() || stopped() || !(await goTo(mouth, { timeoutMs: 12_000 })).ok) return false;
+        if (stopped() || !await repair(() => false) || stopped() || !(await goTo(mouth, { timeoutMs: 12_000 })).ok) return false;
       }
       if (stopped() || !await alongTunnel(tunnel, Math.max(0, entrance - 2), true)) return false;
     } finally {
@@ -2270,12 +2272,9 @@ async function forestPlatform(turnBack: () => string | null, returnVia: (way: St
       if (Date.now() - since >= 6000 && bot.health >= 16 && !isAnyReflexActive()) break;
       await pause(200);
     }
-    if (stopped() || !await alongTunnel(tunnel, entrance + 2, true) || stopped() ||
-        !(await goTo(mouth)).ok || stopped() || !await repair()) return false;
-    console.log("Warped forest: bridge, floor and roof checked after taking cover. Resuming the hunt.");
-    return true;
+    return !stopped() && await alongTunnel(tunnel, entrance + 2, true) && !stopped() && (await goTo(mouth)).ok;
   };
-  return huntOnPlatform(plan, turnBack, recover);
+  return huntOnPlatform(plan, turnBack, repair, recover);
 }
 
 /** An interrupted return can leave it partway along the same passage. */
