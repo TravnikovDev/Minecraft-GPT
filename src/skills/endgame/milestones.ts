@@ -317,7 +317,7 @@ export const END_DEPARTURE: Milestone = {
 /** Late-game milestones it may work on at night (in the Nether and the End there's no night; pearls and the bow's string are night hunts). */
 // Trips into the Nether: their own clock turns them back (15 minutes there,
 // netherTrip.ts), so the task they run in has room for that and the way
-export const NETHER_TRIPS = new Set(["dragon_kit", "stronghold_base", "the_end", "end_shelter", "nether", "fortress", "blaze_rods", "stronghold_shortcut"]);
+export const NETHER_TRIPS = new Set(["warped_forest", "dragon_kit", "stronghold_base", "the_end", "end_shelter", "nether", "fortress", "blaze_rods", "stronghold_shortcut"]);
 export const NETHER_TRIP_MAX_MS = 30 * 60_000;
 
 export const ENDGAME_NIGHT_OK = ["stronghold_base", "end_shelter", "stronghold_shortcut", "nether", "fortress", "blaze_rods", "ender_pearls", "bow_and_arrows", "the_end", "dragon", "home_again"];

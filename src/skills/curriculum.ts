@@ -835,6 +835,19 @@ export async function considerNextStep(): Promise<void> {
     return;
   }
   if (!resumeHunt && huntingForPearls() && readyToPatrol()) {
+    // A covered search is a way to get pearls, never a prerequisite for
+    // opening the End. Keep hunting on foot if the four branches run out.
+    const surveyed = () => {
+      const search = endgame().warpedSearch;
+      return Boolean(search && (search.found || search.door >= 4));
+    };
+    if (endgame().shortcut?.verified && !surveyed() && !isBlocked("warped_forest")) {
+      if (!isAnyReflexActive()) propose(milestoneTask({
+        id: "warped_forest", title: "looking for a warped forest", tier: 5, done: surveyed,
+        achieve: async () => (await import("./endgame/netherTunnels")).findWarpedForest(),
+      }));
+      return;
+    }
     // Starting mid-fight can fail the meal before healing and cost a minute of hunting.
     if (!isAnyReflexActive() && Date.now() >= patrolRetryAt) propose(patrolTask());
     return;

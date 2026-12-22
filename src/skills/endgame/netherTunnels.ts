@@ -14,6 +14,7 @@
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
+import { biomeAt } from "../../core/oreBiomes";
 import { findStates, statesOf } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
 import { chatter, report } from "../../core/narrator";
@@ -205,6 +206,7 @@ export function windowCells(
  */
 async function wallUp(stretches: Stretch[], k: number, cells: P3[]): Promise<number> {
   const { placeBlockResult } = await import("../../actions/blockPlacing");
+  const floor = columnAt(stretches, k)!.at.y - 1;
   const windows = new Set(windowCells(stretches, k).map(keyOf));
   let gaps = 0;
   for (const p of cells) {
@@ -212,24 +214,27 @@ async function wallUp(stretches: Stretch[], k: number, cells: P3[]): Promise<num
     if (solid(p)) continue;
     const pane = windows.has(keyOf(p)) ? windowPane() : null;
     if (pane && (await placeBlockResult(pane, p.x, p.y, p.z)).ok) continue;
-    const b = block();
+    // Keep strong blocks for footing over lava and for plugs.
+    const b = p.y > floor && !isLiquid(p) && count("netherrack") > 0 ? "netherrack" : block();
     if ((b === null || !(await placeBlockResult(b, p.x, p.y, p.z)).ok) && !solid(p)) gaps++;
   }
   return gaps;
 }
 
 /** Which of its tunnels: to the fortress, the sleeve into it, or out looking for one. */
-type Which = "shortcut" | "fortress" | "sleeve" | "explore";
+type Which = "forest" | "shortcut" | "fortress" | "sleeve" | "explore";
 type Progress = { dug: number; whole?: boolean };
 const progressOf = (which: Which): Progress | undefined => {
   const e = endgame();
+  if (which === "forest") return e.warpedSearch;
   if (which === "shortcut") return e.shortcut;
   return which === "fortress" ? e.netherTunnel : which === "sleeve" ? e.netherSleeve : e.netherExplore;
 };
 const keep = (which: Which, p: Progress): Promise<void> =>
+  which === "forest" ? noteEndgame({ warpedSearch: { ...endgame().warpedSearch!, ...p } }) :
   which === "shortcut" ? noteEndgame({ shortcut: { ...endgame().shortcut!, ...p } }) :
   noteEndgame(which === "fortress" ? { netherTunnel: p } : which === "sleeve" ? { netherSleeve: { ...endgame().netherSleeve!, ...p } } : { netherExplore: { ...endgame().netherExplore, ...p } });
-const TITLE: Record<Which, string> = { shortcut: "tunnel to the stronghold", fortress: "tunnel to the fortress", sleeve: "way into the fortress", explore: "tunnel out looking for a fortress" };
+const TITLE: Record<Which, string> = { forest: "tunnel looking for a warped forest", shortcut: "tunnel to the stronghold", fortress: "tunnel to the fortress", sleeve: "way into the fortress", explore: "tunnel out looking for a fortress" };
 
 /** A floor under falling lava spreads it sideways into the tunnel. Extend the
  * roof first and hang the plugs from it, working from the dry side. */
@@ -267,6 +272,7 @@ async function stopTunnelFlow(col: { at: P3; side: P3; dir: P3 }): Promise<boole
  * pickaxes. "done", or where the bricks are, else null.
  */
 async function digAlong(which: Which, stretches: Stretch[], turnBack: () => string | null, looking: (k: number) => Promise<boolean> = async () => false, opening: P3[] = []): Promise<"done" | P3 | null> {
+  const guarded = which === "shortcut" || which === "forest";
   const isOpening = (p: P3): boolean => opening.some((o) => o.x === p.x && o.y === p.y && o.z === p.z);
   const length = total(stretches);
   let k = progressOf(which)?.dug ?? 0;
@@ -297,7 +303,7 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     const from = Math.max(0, k - FILL_BACK);
     let repair = Math.min(from, firstGap(stretches, k));
     const saved = k;
-    if (which === "shortcut") {
+    if (guarded) {
       if (repair < from && (await fillShells(stretches, repair, from)) !== 0) return null;
       repair = from;
       // A flood can reach back into columns already walked. Load the end
@@ -306,14 +312,14 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
       for (let i = from; i <= k; i++) {
         if (!cellsOf(columnAt(stretches, i)!).dig.some(isLiquid)) continue;
         k = Math.max(0, i - 1);
-        console.log(`Stronghold tunnel: liquid in column ${i}, sealing from column ${k}.`);
+        console.log(`Nether tunnel: liquid in column ${i}, sealing from column ${k}.`);
         break;
       }
     }
     const gaps = await fillShells(stretches, repair, k);
     if (gaps === null) return null;
     if (gaps > 0) console.log(`Nether tunnel: ${gaps} gaps behind where I got to; going on.`);
-    if (!(await alongTunnel(stretches, Math.max(0, k - 1), which === "shortcut"))) return null;
+    if (!(await alongTunnel(stretches, Math.max(0, k - 1), guarded))) return null;
     if (k < saved) await keep(which, { dug: k, whole: false });
   }
   report(k === 0 ? `I'm starting my ${TITLE[which]}.` : `On with my ${TITLE[which]} (${k} of ${length} blocks dug).`);
@@ -329,9 +335,9 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     const cells = cellsOf(col);
     // (its way out at the end, into the fortress: dug, never walled)
     const dig = [...cells.dig, ...(k === length - 1 ? opening : [])];
-    const shell = (which === "shortcut" ? shellOf(stretches, col) : cells.shell).filter((p) => !isOpening(p));
-    if (which === "shortcut" && !col.chamber && !col.last && !(await stopTunnelFlow(col))) {
-      report(`I couldn't seal the flow at column ${k} of my stronghold tunnel. I'm turning back.`);
+    const shell = (guarded ? shellOf(stretches, col) : cells.shell).filter((p) => !isOpening(p));
+    if (guarded && !col.chamber && !col.last && !(await stopTunnelFlow(col))) {
+      report(`I couldn't seal the flow at column ${k} of my ${TITLE[which]}. I'm turning back.`);
       return null;
     }
     // Lava (or water) in or round it sealed first: nothing next to it is dug
@@ -339,8 +345,8 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     for (const p of dig) {
       if (isOpenCell(p)) continue;
       // A fortress's bricks: it's there (they're the fortress's, never dug)
-      if (which === "shortcut" && /nether_brick|obsidian|ancient_debris|chest|barrel|ladder|_door|portal/.test(nameAt(p))) {
-        console.log(`Stronghold tunnel: leaving ${nameAt(p)} in column ${k} intact.`);
+      if (guarded && /nether_brick|obsidian|ancient_debris|chest|barrel|ladder|_door|portal/.test(nameAt(p))) {
+        console.log(`Nether tunnel: leaving ${nameAt(p)} in column ${k} intact.`);
         return null;
       }
       if (/nether_brick/.test(nameAt(p))) {
@@ -411,8 +417,8 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
       if (!dugBefore(col.at) && !sharedPassages.get(stretches)?.has(keyOf(col.at))) await closeFront(dig, place);
       return null;
     }
-    if (which === "shortcut" && dig.some((p) => isLiquid(p) || isLiquid(add(p, col.dir)))) {
-      report(`Liquid is still getting into my stronghold tunnel at column ${k}. I'm turning back.`);
+    if (guarded && dig.some((p) => isLiquid(p) || isLiquid(add(p, col.dir)))) {
+      report(`Liquid is still getting into my ${TITLE[which]} at column ${k}. I'm turning back.`);
       return null;
     }
     // (a column with windows takes none: the next one then)
@@ -431,7 +437,14 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
       return null;
     }
     await keep(which, { dug: k + 1, whole: false });
-    if (which !== "shortcut" && k % LOOK_EVERY === 0) {
+    if (which === "forest") {
+      const found = await looking(k);
+      if (found || k + 1 === length) {
+        const front = dig.map(p => add(p, col.dir)).filter(p => !sharedPassages.get(stretches)?.has(keyOf(p)));
+        await closeFront(front, place);
+      }
+      if (found) return null;
+    } else if (which !== "shortcut" && k % LOOK_EVERY === 0) {
       await lookRound();
       if (await looking(k)) return null;
     }
@@ -614,7 +627,7 @@ const DIG_AHEAD = 3;
  * each is dug, its walkway, its shaft and the way out at its foot. Its walks
  * there keep to them (netherTrip's keepSafeInTheNether). Pure but for its memory.
  */
-export function netherPassageCells(includeShortcut = true, ahead = includeShortcut ? DIG_AHEAD : 0): P3[] {
+export function netherPassageCells(includeShortcut = true, ahead = includeShortcut ? DIG_AHEAD : 0, includeForest = true): P3[] {
   const e = endgame();
   if (!e.netherPortal || !e.netherAxis) return [];
   const cells: P3[] = [];
@@ -635,6 +648,16 @@ export function netherPassageCells(includeShortcut = true, ahead = includeShortc
   for (let door = 0; looked && door < DOORS_OUT; door++) {
     const dug = doorDug(looked, door);
     if (dug > 0 || door === (looked.door ?? 0)) along([lookingFrom(e.netherPortal, e.netherAxis, door, door === (looked.door ?? 0) ? reachOf(looked) : dug)], dug);
+  }
+  const forest = includeForest && e.warpedSearch;
+  if (forest) {
+    for (const [door, dug] of forest.finished.entries()) {
+      if (dug > 0) along([lookingFrom(e.netherPortal, e.netherAxis, door, dug)], dug);
+    }
+    if (forest.door < DOORS_OUT) {
+      const length = forest.found ? forest.dug : FOREST_LENGTH;
+      along([lookingFrom(e.netherPortal, e.netherAxis, forest.door, length)], forest.dug);
+    }
   }
   cells.push(...spawnerWayCells());
   for (const way of [e.netherWay, includeShortcut && e.shortcut?.way]) {
@@ -1687,6 +1710,99 @@ export async function exploreForFortress(turnBack: () => string | null): Promise
     report(`Found a Nether fortress at ${went.x}, ${went.y}, ${went.z}!`);
   }
   return Boolean(endgame().fortress);
+}
+
+// Start along the longest existing passage. Only count a shared column
+// after walking through it, and never put a wall across a junction.
+const FOREST_LENGTH = 200;
+
+function commonLength(branch: Stretch, shared: Set<string>): number {
+  for (let i = 0; i < branch.length; i++) {
+    const at = add(branch.from, branch.dir, i);
+    if (![at, add(at, branch.side)].every(p => shared.has(keyOf(p)))) return i;
+  }
+  return branch.length;
+}
+
+async function searchBranch(turnBack: () => string | null): Promise<boolean> {
+  const { netherPortal, netherAxis } = endgame();
+  if (!netherPortal || !netherAxis || dimensionNow() !== "the_nether" || blocksLeft() < BLOCKS_LEFT) return false;
+  const shared = new Set(netherPassageCells(true, 0, false).map(keyOf));
+  const branches = waysOut(netherPortal, netherAxis).map((_, door) => {
+    const branch = lookingFrom(netherPortal, netherAxis, door, FOREST_LENGTH);
+    return { door, branch, common: commonLength(branch, shared) };
+  }).sort((a, b) => b.common - a.common);
+  const previous = endgame().warpedSearch;
+  if (previous?.found) return true;
+  const door = previous?.door ?? branches[0]!.door;
+  const route = branches.find(b => b.door === door);
+  if (!route) return true;
+  if (!previous) await noteEndgame({ warpedSearch: { door, dug: 0, finished: Array(DOORS_OUT).fill(-1) } });
+  const { branch, common } = route;
+  const tunnel = [branch];
+  sharedPassages.set(tunnel, shared);
+  const start = previous?.dug ?? 0;
+  const seen = async (k: number): Promise<boolean> => {
+    const at = add(branch.from, branch.dir, k);
+    const found = [at, add(at, branch.side)].find(p => biomeAt(p)?.replace(/^minecraft:/, "") === "warped_forest");
+    if (!found) return false;
+    const e = endgame();
+    await noteEndgame({
+      warpedSearch: { ...e.warpedSearch!, found },
+      netherBiomes: [...new Set([...(e.netherBiomes ?? []), "warped_forest"])],
+    });
+    report(`Found a warped forest in my tunnel at ${found.x}, ${found.y}, ${found.z}.`);
+    return true;
+  };
+  console.log(`Warped forest: from ${v(branch.from)} toward ${v(branch.dir)}, ${start}/${FOREST_LENGTH} checked, ${common} shared.`);
+  // Check both lanes of each stretch just walked while its chunks are loaded.
+  for (let i = start; i < common;) {
+    const to = Math.min(i + LEG, common);
+    if (isCommandCancelled() || turnBack() || !(await alongTunnel(tunnel, to - 1, true))) return false;
+    await keep("forest", { dug: to });
+    for (; i < to; i++) if (await seen(i)) return true;
+  }
+  const done = await digAlong("forest", tunnel, turnBack, seen);
+  const now = endgame().warpedSearch!;
+  if (isCommandCancelled() || dimensionNow() !== "the_nether") return false;
+  if (now.found) return true;
+  if (done !== "done" && (turnBack() || blocksLeft() < BLOCKS_LEFT)) return false;
+  // A protected structure may block one direction. Retry a stalled
+  // column once before switching doors, keeping the way back on file.
+  const stalls = now.dug > start ? 0 : (now.stalls ?? 0) + 1;
+  if (done !== "done" && stalls < 2) {
+    await noteEndgame({ warpedSearch: { ...now, stalls } });
+    return false;
+  }
+  const finished = [...now.finished];
+  finished[door] = now.dug;
+  const next = branches.find(b => finished[b.door] === -1);
+  console.log(`Warped forest: door ${door} ended at ${now.dug} columns, ${next ? "trying door " + next.door : "no more branches"}.`);
+  await noteEndgame({ warpedSearch: { door: next?.door ?? DOORS_OUT, dug: 0, finished } });
+  return !next;
+}
+
+export async function findWarpedForest(): Promise<ActionResult> {
+  const { netherTrip } = await import("./netherTrip");
+  const before = endgame().warpedSearch;
+  const trip = await netherTrip(async turnBack => {
+    const { netherPortal, netherAxis, warpedSearch } = endgame();
+    if (!netherPortal || !netherAxis) return false;
+    const done = await searchBranch(turnBack);
+    const now = endgame().warpedSearch;
+    if (!now) return false;
+    const walked = warpedSearch?.door ?? (now.finished.some(n => n >= 0) ? now.finished.findIndex(n => n >= 0) : now.door);
+    if (!isCommandCancelled() && dimensionNow() === "the_nether" && walked < DOORS_OUT) {
+      const length = now.door === walked ? now.dug : now.finished[walked] ?? 0;
+      if (length && !(await alongTunnel([lookingFrom(netherPortal, netherAxis, walked, length)], 0, true))) return false;
+    }
+    return done;
+  }, { building: true, forest: true });
+  const now = endgame().warpedSearch;
+  if (!trip.ok && trip.reason === "partial" && now && (now.dug > (before?.dug ?? 0) || (before && before.door !== now.door))) {
+    return { ...trip, advanced: true, detail: `warped forest search, ${now.dug} blocks along the current branch` };
+  }
+  return trip;
 }
 
 /** What's round it, written down: bastions (their gilded blackstone) and the biomes it passes. */
