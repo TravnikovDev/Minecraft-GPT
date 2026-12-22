@@ -87,15 +87,18 @@ export async function buildPlatform(plan: Platform, stone: () => string | null, 
     return result.ok && clear(p);
   };
   const under = new Set(shelter.map(p => p.toString()));
-  const done: Vec3[] = [];
+  const floor = rows.flat();
   const start = bot.entity.position.floored();
   const post = [center, center.offset(0, 1, 0)];
   const passable = (p: Vec3) => footing(p) && clear(p) && clear(p.offset(0, 1, 0));
   const reach = async (p: Vec3) => {
     if ([p, p.offset(0, -1, 0), p.offset(0, 2, 0)].every(q => withinReach(q, 3.8))) return true;
-    const near = done.filter(q => q.distanceTo(p) <= 2 && passable(q));
+    // A repair can start under the roof, on the far side of the
+    // obstruction. Check the walking surface in both directions.
+    const usable = floor.filter(passable);
+    const near = usable.filter(q => q.distanceTo(p) <= 2);
     near.sort((a, b) => a.distanceTo(p) - b.distanceTo(p));
-    forestWalk([start, ...done]);
+    forestWalk([start, ...usable]);
     return !!near.length && walk(near[0]!);
   };
   try {
@@ -111,11 +114,10 @@ export async function buildPlatform(plan: Platform, stone: () => string | null, 
           for (const q of spaces) if (!clear(q) && !await remove(q)) return false;
           if (!footing(p) && (!await put(p.offset(0, -1, 0)) || !footing(p))) return false;
         }
-        done.push(p);
       }
       if (i === rows.length - 12) console.log(`Warped forest: open bridge verified, ${i + 1} rows.`);
     }
-    forestWalk(done);
+    forestWalk(floor);
     if (!roof.every(solid)) {
       console.log(`Warped forest: 11 by 11 floor verified, building the roof over ${center}.`);
       // A temporary support makes the first overhead block possible in
@@ -132,7 +134,7 @@ export async function buildPlatform(plan: Platform, stone: () => string | null, 
         if (!await put(p)) return false;
       }
     }
-    return done.every(p => passable(p) && (under.has(p.toString()) || clear(p.offset(0, 2, 0)))) &&
+    return floor.every(p => passable(p) && (under.has(p.toString()) || clear(p.offset(0, 2, 0)))) &&
       roof.every(solid) && await walk(center);
   } finally {
     forestWalk(null);
