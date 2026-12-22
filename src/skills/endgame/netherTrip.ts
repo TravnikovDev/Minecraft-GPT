@@ -920,7 +920,7 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
   } else protectLoad();
   if (dimensionNow() !== "the_nether") return fail("refused", "I'm not in the Nether");
   const f = endgame().warpedSearch;
-  const resume = trip.forest && f?.farm?.ready && f.found &&
+  const resume = trip.forest && f?.farm && f.found &&
     bot.entity.position.distanceTo(new Vec3(f.found.x, f.found.y, f.found.z)) < 48;
   if (!resume && (trip.shortcut || trip.forest)) {
     const entry = endgame();

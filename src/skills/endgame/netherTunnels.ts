@@ -20,7 +20,7 @@ import { isCommandCancelled } from "../../core/commandContext";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { setStepRule } from "../../core/movements";
 import { chatter, report } from "../../core/narrator";
-import { bodyReaches, breakBlock, goTo, knownBlock, lookAt, placeBlockAt, setControl, withinReach } from "../../core/primitives";
+import { bodyReaches, breakBlock, goTo, knownBlock, lookAt, pillarUp, placeBlockAt, setControl, withinReach } from "../../core/primitives";
 import { describeFailure, fail, ok, type ActionResult } from "../../core/result";
 import type { Axis, P3 } from "./geometry";
 import { BASE_VERSION, portalAt } from "./portalSite";
@@ -173,6 +173,12 @@ function cellsOf(c: { at: P3; side: P3; dir?: P3; stair?: boolean; chamber?: boo
     if (c.chamber && c.last && c.dir) for (const w of widths) shell.push(add(add(add(c.at, c.side, w), c.dir), { x: 0, y: dy, z: 0 }));
   }
   // (from the bottom up: each block on the one under it)
+  // The outside roof strips need the middle two for support.
+  if (c.platform) {
+    const middle = [up(c.at, high + 1), up(add(c.at, c.side), high + 1)];
+    const inner = (p: P3) => Number(middle.some(q => keyOf(q) === keyOf(p)));
+    shell.sort((a, b) => inner(b) - inner(a));
+  }
   return { dig, shell: shell.sort((a, b) => a.y - b.y) };
 }
 
@@ -2100,6 +2106,34 @@ async function shelterAt(farm: NonNullable<Forest["farm"]>, turnBack: () => stri
   return door();
 }
 
+// A pickup can leave it directly under a finished row. Open just the
+// stone over its head and use the last jump to put that floor back.
+async function climbToPlatform(tunnel: Stretch[], dug: number): Promise<boolean> {
+  const here = bot.entity.position.floored();
+  const deck = tunnel[tunnel.length - 1]!;
+  if (here.y >= deck.from.y) return true;
+  const height = deck.from.y - here.y;
+  const over = here.offset(0, height, 0);
+  const built = Array.from({length: deck.length}, (_, i) => total(tunnel) - deck.length + i)
+    .some(k => k < dug && cellsOf(columnAt(tunnel, k)!).dig.some(p => v(p).equals(over)));
+  if (!built || height > 8 || blocksLeft() < height || !solid(up(here, -1))) return false;
+  for (let h = 0; h < height; h++) {
+    if (isCommandCancelled() || isAnyReflexActive() || dimensionNow() !== "the_nether") return false;
+    const feet = here.offset(0, h, 0);
+    const head = feet.offset(0, 2, 0);
+    if (!bot.entity.position.floored().equals(feet)) return false;
+    if (solid(head) && head.y === over.y - 1 && STRONG.includes(nameAt(head))) {
+      if (!(await breakBlock(head)).ok) return false;
+    }
+    const stone = block();
+    if (!stone || !isOpenCell(head) || !(await pillarUp(stone)).ok) return false;
+    for (let i = 0; i < 20 && !bot.entity.onGround && !isCommandCancelled(); i++) await pause(50);
+    if (!solid(feet)) return false;
+  }
+  console.log(`Warped forest: climbed back onto the platform at ${bot.entity.position}.`);
+  return bot.entity.position.floored().equals(over);
+}
+
 async function forestPlatform(turnBack: () => string | null, returnVia: (way: Stretch[]) => void): Promise<boolean> {
   const { netherPortal, netherAxis } = endgame();
   if (!netherPortal || !netherAxis || !forest().found || isCommandCancelled()) return false;
@@ -2147,15 +2181,20 @@ export async function findWarpedForest(): Promise<ActionResult> {
   const { netherTrip, homeFromTheNether, FOREST_SHIFT } = await import("./netherTrip");
   const { missingPearls } = await import("./milestones");
   const before = endgame().warpedSearch;
-  if (dimensionNow() === "the_nether" && (!before?.farm?.ready || !before.found ||
+  if (dimensionNow() === "the_nether" && (!before?.farm || !before.found ||
       bot.entity.position.distanceTo(v(before.found)) >= 48)) {
     const back = await homeFromTheNether();
     return back.ok ? fail("partial", "home to repack after an interrupted trip") : back;
+  }
+  if (dimensionNow() === "the_nether" && before?.farm) {
+    if (!await waitForLand(undefined, isCommandCancelled) || !await climbToPlatform(before.farm.tunnel, before.dug))
+      return fail("unreachable", "I can't climb back onto the spawning floor safely");
   }
   const short = missingPearls();
   const trip = await netherTrip(async turnBack => {
     let way: Stretch[] = [];
     const returnVia = (tunnel: Stretch[]) => { way = tunnel; };
+    if (forest()?.farm) returnVia(forest().farm!.tunnel);
     const there = forest()?.found || await searchBranch(turnBack, returnVia);
     const done = !!there && (!missingPearls() || await forestPlatform(turnBack, returnVia));
     if (!done && turnBack() === FOREST_SHIFT) return false;

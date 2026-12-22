@@ -623,6 +623,9 @@ export function isIdle(): boolean {
  */
 export async function tidyUpWhileIdle(): Promise<void> {
   if (isChoreRunning() || !isIdle()) return;
+  // On reconnect the trip has yet to restore its walking rules. Drops
+  // beside a half-built bridge can be on the ground far below it.
+  if (bot.game.dimension === "the_nether") return;
   const owner = ownerEntity();
   const nearOwner = (e: Entity): boolean => owner !== null && e.position.distanceTo(owner.position) < 3;
   const items = looseItems(IDLE_RADIUS, new Map(), true, nearOwner);

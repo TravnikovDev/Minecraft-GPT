@@ -546,3 +546,5 @@ In both walking lanes of a Nether tunnel, `digAlong` and `fillShells` in `skills
 When closing a Nether tunnel, `closeFront` in `skills/endgame/netherTunnels.ts` works from any solid face in reach. A block hung from the roof can support the next one down after a blast. The bot stays back, keeps shared passages clear and checks every cell before calling the end closed. It reports any remaining gaps.
 
 On a warped forest search, `digAlong` calls `closeBranch` before leaving for more blocks, a full bag or, before a sighting, the evening hunt. Over open air it extends the floor one block to support the wall just beyond the last step. The next trip opens that wall as it digs. `routineReturn` in `skills/endgame/netherTrip.ts` keeps emergency retreats immediate.
+
+After a disconnect in the Nether, `tidyUpWhileIdle` in `actions/pickup.ts` leaves drops to the trip. `findWarpedForest` in `skills/endgame/netherTunnels.ts` resumes even on an unfinished platform. Directly under a built row, `climbToPlatform` can open its stone floor and build up underfoot until the last block restores the floor. `cellsOf` puts the middle of the roof up before the outer strips.
