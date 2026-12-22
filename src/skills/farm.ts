@@ -1307,6 +1307,28 @@ export async function bakeBread(hungry = false): Promise<number> {
   return Math.max(0, count("bread") - had);
 }
 
+/** Harvest just the wheat for a trip, without changing the fields or clearing land. */
+export async function harvestTripWheat(wanted: number): Promise<void> {
+  const { harvestCrops } = await import("../actions/farming");
+  const enough = () => count("wheat") >= wanted || enoughWheat() || isCommandCancelled();
+  for (const farm of myFarms()) {
+    if (enough()) break;
+    if (STEMS[farm.seed]) continue;
+    const point = new Vec3(farm.x, farm.y + 1, farm.z);
+    const only = ["wheat"];
+    const maxDistance = farm.half + 2;
+    if (!findRipeCrops(maxDistance, only, point).length) continue;
+    if (!(await fieldWalk(new pf.goals.GoalNear(point.x, point.y, point.z, 4))).ok) continue;
+    const before = count("wheat");
+    await harvestCrops({
+      point, only, maxDistance, enough,
+      replant: (p) => p.y >= point.y,
+      seedAt: (p) => seedFor(farm.seed, p, farm, (s) => count(s) > 0),
+    });
+    console.log(`Farm: gathered ${count("wheat") - before} wheat for the trip, carrying ${count("wheat")} of ${wanted}.`);
+  }
+}
+
 /** Ripe crops on its farm it would harvest now; `hungry`: all of them, however much bread and wheat it has. */
 export function farmRipe(hungry = false): number {
   if (!hungry && fieldsRest()) return 0;

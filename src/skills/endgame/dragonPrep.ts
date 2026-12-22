@@ -5,7 +5,9 @@ import { isCommandCancelled } from "../../core/commandContext";
 import { equipItem, type EquipSlot } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { whilePacking } from "../../actions/overflow";
+import { storedInReach, storedNear } from "../../actions/storage";
 import { wearBestArmor } from "../../actions/armor";
+import { foodPoints } from "../capabilities";
 import { CLIMB, fromMyChests, packMeals, putInMine } from "../tripGear";
 import { makeBowAndArrows, eyesWanted } from "./milestones";
 import { count, dimensionNow, endgame, noteEndgame } from "./state";
@@ -16,7 +18,7 @@ const armour = ["helmet", "chestplate", "leggings", "boots"] as const;
 const slots: EquipSlot[] = ["head", "torso", "legs", "feet"];
 const tools = { diamond_sword: kit.swordUses, diamond_pickaxe: kit.pickUses, bow: kit.bowUses };
 const protectedKit =
-  /^(diamond_.*|netherite_.*|shield|bow|arrow|water_bucket|bucket|cobblestone|cobbled_deepslate|bread|golden_.*|ender_eye|flint_and_steel|torch|.*_bed|chest|crafting_table|iron_pickaxe|iron_sword)$/;
+  /^(diamond_.*|netherite_.*|shield|bow|arrow|water_bucket|bucket|cobblestone|cobbled_deepslate|bread|wheat|cooked_.*|baked_potato|golden_.*|ender_eye|flint_and_steel|torch|.*_bed|chest|crafting_table|iron_pickaxe|iron_sword)$/;
 const uses = (item: Item | null | undefined): number => (item?.maxDurability ?? 0) - (item?.durabilityUsed ?? 0);
 const usable = (name: string, minimum: number): boolean => bot.inventory.items().some((i) => i.name === name && uses(i) >= minimum);
 function worn(i: number): boolean {
@@ -46,6 +48,27 @@ export async function need(name: string, n = 1): Promise<ActionResult> {
   if (count(name) >= n) return ok();
   const { acquire } = await import("../acquire");
   const { liveWorld } = await import("../world");
+  if (name === "bread") {
+    const grain = 3 * (n - count("bread"));
+    const available = () => count("wheat") + 9 * count("hay_block");
+    if (available() + storedInReach("wheat") + 9 * storedInReach("hay_block") < grain) {
+      const home = await (await import("../choreTurns")).comeHome();
+      if (!home.ok) return home;
+      const { harvestTripWheat } = await import("../farm");
+      await harvestTripWheat(grain - 9 * count("hay_block"));
+      if (isCommandCancelled()) return fail("aborted", "stopped packing");
+    }
+    // A distant handful cannot finish the batch. Wheat and hay also
+    // craft into each other, so neither recipe can supply missing grain.
+    if (available() + storedNear("wheat") + 9 * storedNear("hay_block") < grain) {
+      const loaves = Math.floor(count("wheat") / 3);
+      if (loaves) {
+        const baked = await acquire("bread", count("bread") + loaves, liveWorld);
+        if (!baked.ok) return baked;
+      }
+      return fail("missing_items", "I need more wheat to ripen for the expedition bread", "wheat");
+    }
+  }
   return acquire(name, n, liveWorld);
 }
 
@@ -71,6 +94,14 @@ export async function prepareDragonKit(): Promise<ActionResult> {
   return whilePacking(protectedKit, async () => {
     const extra = [...new Set(bot.inventory.items().map((i) => i.name))].filter((n) => !protectedKit.test(n) && !/_axe$|_shovel$/.test(n));
     if (extra.length) await putInMine(extra.map((name) => ({ name, count: null })));
+    // Packing can take several trips before the expedition bread is ready.
+    if (!foodPoints()) await (await import("../milestones")).foodFromChests();
+    if (isCommandCancelled()) return fail("aborted", "stopped packing");
+    if (!foodPoints()) await packMeals();
+    if (!foodPoints()) {
+      const bread = await need("bread", KEEP.carried.food + kit.travelMeals);
+      if (!bread.ok) return bread;
+    }
     await wearBestArmor();
     for (const [i, piece] of armour.entries()) {
       if (worn(i)) continue;
