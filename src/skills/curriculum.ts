@@ -45,7 +45,7 @@ import { BUILD_PREFIX, buildingFirst, buildingTask, houseBegun, houseNeedsNoTurn
 import { basicsFine, CHORE_PREFIX, choreTurn, lookAtChores, resetChoreLooks } from "./choreTurns";
 import { milkTask } from "./badOmen";
 import { plantingTask, resetGrove } from "./grove";
-import { daylight, workingTime } from "../core/daylight";
+import { daylight, daylightFor, workingTime } from "../core/daylight";
 import { rememberPairs } from "./penned";
 import { loadBed } from "../core/session";
 
@@ -841,7 +841,9 @@ export async function considerNextStep(): Promise<void> {
       const search = endgame().warpedSearch;
       return Boolean(search && (search.found || search.door >= 4));
     };
-    if (endgame().shortcut?.verified && !surveyed() && !isBlocked("warped_forest")) {
+    // Allow time to change gear twice and walk the branch in both directions.
+    const time = bot.time?.timeOfDay;
+    if (time != null && daylightFor(time, 7_000) && endgame().shortcut?.verified && !surveyed() && !isBlocked("warped_forest")) {
       if (!isAnyReflexActive()) propose(milestoneTask({
         id: "warped_forest", title: "looking for a warped forest", tier: 5, done: surveyed,
         achieve: async () => (await import("./endgame/netherTunnels")).findWarpedForest(),

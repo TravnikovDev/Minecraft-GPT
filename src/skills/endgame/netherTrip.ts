@@ -10,6 +10,7 @@
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
+import { daylightFor } from "../../core/daylight";
 import { bagNearlyFull, slotsInUse } from "../../core/bag";
 import { gathering } from "../../core/stockLimits";
 import { findStates, statesOf } from "../../core/chunks";
@@ -469,11 +470,18 @@ export type TripFor = { blazes?: boolean; shortcut?: boolean; forest?: boolean; 
 const BLAZE_BACK_HEALTH = 6;
 const GOLDEN = ["golden_apple", "enchanted_golden_apple", "golden_carrot"];
 
+// daylight() is always true in the Nether. Use the server clock to
+// leave time for the trip home and the change back into hunting gear.
+const HUNT_RETURN_TICKS = 2_400;
+const surveyTime = (extra = 0): boolean =>
+  bot.time?.timeOfDay != null && daylightFor(bot.time.timeOfDay, HUNT_RETURN_TICKS + extra);
+
 function timeToGoBack(since: number, trip: TripFor = {}): string | null {
   const food = bot.inventory.items().filter((i) => catalog().isFood(i.name)).reduce((n, i) => n + i.count, 0);
   // (a wither skeleton's hit: it can't heal while it lasts, golden apples or
   // not; once on a trip, the trip's over)
   if (witheredOnTrip || withered()) return "a wither skeleton withered me";
+  if (trip.forest && !surveyTime()) return "time to hunt endermen in the Overworld";
   if (Date.now() - since > NETHER_MS) return "it's time to go home";
   // (what it digs there comes home with it, for building)
   if (bagNearlyFull()) return "my bag is full";
@@ -875,6 +883,11 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
     const { whilePacking } = await import("../../actions/overflow");
     const packed = await whilePacking(TRIP_GEAR, () => packForTheNether(trip, protectLoad));
     if (!packed.ok) return packed;
+    if (trip.forest && !surveyTime(1_200)) {
+      await storeBuildingLoad();
+      if (await takeGearBack()) await (await import("../../actions/armor")).wearBestArmor();
+      return fail("partial", "the next forest search can wait for daylight");
+    }
     const went = await goToDimension("the_nether", building ? baseStone() : 0);
     if (!went.ok) return went;
   } else protectLoad();
