@@ -39,15 +39,18 @@ function landing(bridge: Stretch) {
 }
 // The old bridge and roof remain the way to the sleeve. On a high
 // platform a second low roof at the foot of the steps keeps the sprint short.
-export type ForestStairs = Stretch & { short?: boolean };
+export type ForestStairs = Stretch & { short?: boolean; levelSteps?: number };
 export function platformPlan(bridge: Stretch, stairs?: ForestStairs) {
   const top = landing(bridge);
   const descent = stairs && landing(stairs);
   const steps = descent && stairs ? descent.rows.slice(0, stairs.length) : [];
   const bottom = descent && !stairs?.short ? descent : top;
   const levels = bottom === top ? [top] : [top, bottom];
-  const rows = [...top.rows, ...steps, ...(bottom === top ? [] : bottom.rows.slice(steps.length))];
-  const access = stairs?.short ? steps.flat() : [];
+  const levelSteps = stairs?.levelSteps ?? 0;
+  const rim = descent ? Array.from({ length: levelSteps }, (_, i) =>
+    steps[0]!.map(p => p.minus(descent.dir.scaled(levelSteps - i)).offset(0, 1, 0))) : [];
+  const rows = [...top.rows, ...rim, ...steps, ...(bottom === top ? [] : bottom.rows.slice(steps.length))];
+  const access = stairs?.short ? [...rim.flat(), ...steps.flat()] : [];
   return { ...bottom, rows, levels, steps, access, bridgeLength: bridge.length, stairDir: descent?.dir };
 }
 export type Platform = ReturnType<typeof platformPlan>;
@@ -176,8 +179,12 @@ export async function buildPlatform(plan: Platform, stone: () => string | null, 
           if (!footing(p)) {
             // A descending tread only touches the previous one on a
             // corner. Hang a support below the last tread first.
-            if (steps.includes(row) && !await put(p.minus(plan.stairDir!).offset(0, -1, 0))) return false;
-            if (!await put(p.offset(0, -1, 0)) || !footing(p)) return false;
+            const tread = p.offset(0, -1, 0);
+            if (steps.includes(row)) {
+              if (/roots|sprouts|fungus/.test(knownBlock(tread)?.name ?? "") && !await remove(tread)) return false;
+              if (!solid(tread.offset(0, -1, 0)) && !await put(tread.minus(plan.stairDir!))) return false;
+            }
+            if (!await put(tread) || !footing(p)) return false;
           }
         }
       }
