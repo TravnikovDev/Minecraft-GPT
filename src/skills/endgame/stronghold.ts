@@ -614,6 +614,31 @@ export function endPortalOpen(): boolean {
   return bot.findBlock({ matching: portalId, maxDistance: 48 }) !== null;
 }
 
+// The trip needs more health and food than would trigger an ordinary meal.
+async function recoverForPortal(): Promise<ActionResult> {
+  const connection = bot;
+  const { minFood, minHealth } = STOP_COLLECTING.dragon;
+  const { eatToHeal } = await import("../../actions/upkeep");
+  const { holdPosition } = await import("../../managers/stuckWatch");
+  const until = Date.now() + 30_000;
+  const resting = bot.food < minFood || bot.health < minHealth;
+  if (resting) console.log(`Portal trip: resting at home (health ${bot.health}, food ${bot.food}).`);
+  for (;;) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    if (bot !== connection || !bot.entity || !(bot.health > 0) || isAnyReflexActive())
+      return fail("interrupted", "I couldn't rest before the portal trip");
+    if (bot.food >= minFood && bot.health >= minHealth) {
+      if (resting) console.log(`Portal trip: recovered (health ${bot.health}, food ${bot.food}).`);
+      return ok();
+    }
+    if (Date.now() >= until) return fail("timeout", "I still need to recover before the portal trip");
+    holdPosition();
+    if (bot.food < minFood && !await eatToHeal())
+      return fail("missing_items", "I need a meal before the portal trip");
+    await sleep(500);
+  }
+}
+
 /** Light the frame from outside and retrace the checked route, even
  * when a socket needs another visit. Entry is a separate departure. */
 export async function openPortalAndReturn(): Promise<ActionResult> {
@@ -637,9 +662,8 @@ export async function openPortalAndReturn(): Promise<ActionResult> {
         if (!got.ok) return got;
       }
       await packEyes(eyesWanted());
-      const kit = STOP_COLLECTING.dragon;
-      return count("ender_eye") >= eyesWanted() && bot.health >= kit.minHealth && bot.food >= kit.minFood
-        ? ok() : fail("not_ready", "I need all the eyes and a meal for the trip");
+      if (count("ender_eye") < eyesWanted()) return fail("missing_items", "I need the remaining eyes for the frame", "ender_eye");
+      return recoverForPortal();
     });
     if (!packed.ok) return packed;
     if (isCommandCancelled()) return fail("aborted", "stopped");
