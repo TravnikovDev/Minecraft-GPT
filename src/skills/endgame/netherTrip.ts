@@ -22,7 +22,7 @@ import { holderOf } from "../../core/leases";
 import { setNetherDig, setStepRule } from "../../core/movements";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { shieldInHand } from "../../core/plugins";
-import { FENCE_WINDOW, forestRemaining, netherPassageCells, spawnerWayLeft, upFromShortcut, upFromTheFortress, WINDOW } from "./netherTunnels";
+import { FENCE_WINDOW, forestRemaining, netherPassageCells, onForestRoute, spawnerWayLeft, upFromShortcut, upFromTheFortress, WINDOW } from "./netherTunnels";
 import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory, withinReach } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
@@ -919,9 +919,7 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
     if (!went.ok) return went;
   } else protectLoad();
   if (dimensionNow() !== "the_nether") return fail("refused", "I'm not in the Nether");
-  const f = endgame().warpedSearch;
-  const resume = trip.forest && f?.farm && f.found &&
-    bot.entity.position.distanceTo(new Vec3(f.found.x, f.found.y, f.found.z)) < 48;
+  const resume = trip.forest && onForestRoute();
   if (!resume && (trip.shortcut || trip.forest)) {
     const entry = endgame();
     const seen = portalAt(bot.entity.position);

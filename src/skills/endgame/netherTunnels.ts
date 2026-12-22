@@ -458,7 +458,8 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     }
     // (a column with windows takes none: the next one then)
     torchDue ||= k % TORCH_EVERY === 0;
-    if (!col.chamber && torchDue && count("torch") > 0 && (await hangTorch(col))) torchDue = false;
+    const inFarm = which === "forest" && k >= (forest()?.farm?.entrance ?? Infinity);
+    if (!inFarm && !col.chamber && torchDue && count("torch") > 0 && (await hangTorch(col))) torchDue = false;
     // On into it (never counted as dug till it stands in it: with that
     // walk failing, its record ran on past where it could go)
     // (what it knew of lava there is out of date now it's sealed)
@@ -2088,6 +2089,7 @@ async function shelterAt(farm: NonNullable<Forest["farm"]>, turnBack: () => stri
     if (solid(p)) return true;
     const b = block();
     if (!b || turnBack() || isCommandCancelled() || dimensionNow() !== "the_nether") return false;
+    if (nameAt(p) === "wall_torch" && !(await breakBlock(p)).ok) return false;
     await placeBlockResult(b, p.x, p.y, p.z);
     return solid(p);
   };
@@ -2172,17 +2174,36 @@ async function forestPlatform(turnBack: () => string | null, returnVia: (way: St
   const deck = tunnel[tunnel.length - 1]!;
   const floor = Array.from({ length: deck.length }, (_, i) =>
     [-1, 0, 1, 2].map(w => v(add(add(deck.from, deck.dir, i), deck.side, w)))).flat();
+  // A bend can put a long walk inside the no-spawn radius.
+  let wait = entrance;
+  while (wait > 0) {
+    const at = v(columnAt(tunnel, wait)!.at);
+    if (floor.every(p => p.distanceTo(at) >= 26)) break;
+    wait--;
+  }
   const { huntOnPlatform } = await import("../pearlHunt");
   return huntOnPlatform(v(post.at), v(post.side), floor, async waiting =>
-    alongTunnel(tunnel, waiting ? Math.max(0, entrance - 28) : entrance + 2, true), turnBack);
+    alongTunnel(tunnel, waiting ? wait : entrance + 2, true), turnBack);
+}
+
+/** An interrupted return can leave it partway along the same passage. */
+export function onForestRoute(): boolean {
+  const f = endgame().warpedSearch;
+  if (!f?.farm || !f.found || dimensionNow() !== "the_nether") return false;
+  const here = bot.entity.position.floored();
+  if (here.distanceTo(v(f.found)) < 48) return true;
+  for (let i = 0; i < f.dug; i++) {
+    const col = columnAt(f.farm.tunnel, i);
+    if (col && (here.equals(v(col.at)) || here.equals(v(add(col.at, col.side))))) return true;
+  }
+  return false;
 }
 
 export async function findWarpedForest(): Promise<ActionResult> {
   const { netherTrip, homeFromTheNether, FOREST_SHIFT } = await import("./netherTrip");
   const { missingPearls } = await import("./milestones");
   const before = endgame().warpedSearch;
-  if (dimensionNow() === "the_nether" && (!before?.farm || !before.found ||
-      bot.entity.position.distanceTo(v(before.found)) >= 48)) {
+  if (dimensionNow() === "the_nether" && !onForestRoute()) {
     const back = await homeFromTheNether();
     return back.ok ? fail("partial", "home to repack after an interrupted trip") : back;
   }
