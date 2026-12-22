@@ -18,7 +18,7 @@ import { isChestAt, loadChests } from "../../core/session";
 import { wearBestArmor, wornArmor } from "../../actions/armor";
 import { whilePacking } from "../../actions/overflow";
 import type { SightWorld } from "../../actions/sight";
-import { tally } from "../../actions/storage";
+import { spareGear, tally } from "../../actions/storage";
 import { MEALS, packMeals, putInMine } from "../tripGear";
 import { need } from "./dragonPrep";
 import type { P3 } from "./geometry";
@@ -238,8 +238,12 @@ async function pack(): Promise<ActionResult> {
   await wearBestArmor();
   const atHome = new Set(["ender_eye", "ender_pearl", "book", "bookshelf", "enchanted_book", "paper", "bow", "arrow",
     "chest", "crafting_table", "egg", "gold_nugget", ...KEEP.trip.leaveAtHome]);
-  const leave = [...tally(bot.inventory.items()).keys()]
-    .filter(name => atHome.has(name) || /_(bed|hoe|seeds)$/.test(name)).map(name => ({ name, count: null }));
+  const items = bot.inventory.items();
+  // Tool upkeep replaces a missing hoe as soon as the trip ends.
+  const leave = spareGear(items.filter(i => i.name.endsWith("_hoe")));
+  for (const name of tally(items).keys()) {
+    if (atHome.has(name) || /_(bed|seeds)$/.test(name)) leave.push({ name, count: null });
+  }
   if (leave.length) await putInMine(leave);
   // The search turns back before the last few slots are filled.
   const roomForLoot = () => KEEP.fullBag - slotsInUse() >= KEEP.trip.strongholdLootSlots;
