@@ -609,7 +609,24 @@ async function alongTunnel(stretches: Stretch[], to: number, walkOnly = false): 
     if (d < best) [best, at] = [d, c];
   }
   const goal = columnAt(stretches, to)!.at;
-  // Back along it: legs too (nothing walls the way back: it walked it)
+  // Open the farm door on a short straight walk. A door changing state
+  // can invalidate a longer path round the corner while crossing it.
+  if (walkOnly && at > to && stretches.some(s => s.platform)) {
+    while (at > to && !isCommandCancelled()) {
+      let next = Math.max(to, at - LEG);
+      for (let k = at - 1; k > next; k--) {
+        if (columnAt(stretches, k)!.last) { next = k; break; }
+      }
+      const p = columnAt(stretches, next)!.at;
+      const step = await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
+      if (!step.ok) {
+        console.log(`Warped forest: walking back to ${v(p)} from ${bot.entity.position} failed (${describeFailure(step)}).`);
+        return false;
+      }
+      at = next;
+    }
+    return at === to;
+  }
   while (at > to + LEG && !isCommandCancelled()) {
     at -= LEG;
     const leg = columnAt(stretches, at)!.at;
@@ -2182,8 +2199,14 @@ async function forestPlatform(turnBack: () => string | null, returnVia: (way: St
     wait--;
   }
   const { huntOnPlatform } = await import("../pearlHunt");
-  return huntOnPlatform(v(post.at), v(post.side), floor, async waiting =>
-    alongTunnel(tunnel, waiting ? wait : entrance + 2, true), turnBack);
+  const shuttle = async (waiting: boolean): Promise<boolean> => {
+    for (let attempt = 0; attempt < 3 && !isCommandCancelled() && !turnBack(); attempt++) {
+      if (await alongTunnel(tunnel, waiting ? wait : entrance + 2, true)) return true;
+      await pause(500);
+    }
+    return false;
+  };
+  return huntOnPlatform(v(post.at), v(post.side), floor, shuttle, turnBack);
 }
 
 /** An interrupted return can leave it partway along the same passage. */
