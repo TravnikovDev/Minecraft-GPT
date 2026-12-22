@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 import { reply } from "../core/narrator";
+import { BotCommands } from "./types";
 // The curriculum is loaded when used: it reaches back to the command registry
 
 export const description = `Turns the bot's own life on or off. On: any job it has for the owner ends, and when the owner gives no orders, it works toward its
@@ -24,6 +25,12 @@ export async function execute(args: unknown): Promise<void> {
     return;
   }
   const { progressReport, setAutonomy } = await import("../skills/curriculum");
+  // This command runs outside the queue. A follow order would otherwise
+  // keep its turn ahead of every milestone, even after a pause.
+  if (parsed.data.on) {
+    const { dropCommand } = await import("../managers/actionManager");
+    await dropCommand(BotCommands.FollowPlayer, "returning to my own tasks");
+  }
   await setAutonomy(parsed.data.on);
   // Its own life means no job for the owner: one left on would cut in on it at once
   const ended = parsed.data.on ? await endJob() : null;
