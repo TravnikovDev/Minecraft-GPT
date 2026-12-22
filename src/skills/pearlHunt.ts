@@ -758,6 +758,11 @@ export async function huntOnPlatform(
     checkFloor = true;
     return recover();
   };
+  // On the bridge the combat reflex can finish the fight before the
+  // first swing under the roof. Both paths share the same death count.
+  const stopWatchingSwings = fighting.onSwing(target => {
+    if (target.name === "enderman") struck.add(target);
+  });
   connection.on("entityDead", died);
   connection.on("entitySwingArm", swung);
   try {
@@ -898,6 +903,7 @@ export async function huntOnPlatform(
     }
     return missingPearls() === 0;
   } finally {
+    stopWatchingSwings();
     defense.close();
     release();
     forestWalk(null);
