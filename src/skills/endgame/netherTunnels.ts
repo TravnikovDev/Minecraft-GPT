@@ -14,7 +14,7 @@
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
-import { buildPlatform, clearPlatformFires, forestWalk, platformPlan } from "./forestPlatform";
+import { buildPlatform, clearPlatformFires, forestWalk, platformPlan, platformStep } from "./forestPlatform";
 import { biomeAt } from "../../core/oreBiomes";
 import { breathe, findStates, statesOf, waitForLand } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
@@ -2170,28 +2170,57 @@ async function shelterAt(farm: NonNullable<Forest["farm"]>, turnBack: () => stri
 async function climbToPlatform(tunnel: Stretch[], dug: number): Promise<boolean> {
   const here = bot.entity.position.floored();
   const deck = tunnel[tunnel.length - 1]!;
-  if (here.y >= deck.from.y) return true;
   const height = deck.from.y - here.y;
+  if (height < 0) return true;
+  if (height > 8 || blocksLeft() < height) return false;
   const over = here.offset(0, height, 0);
   const bridge = forest().farm?.bridge;
-  const built = bridge && platformPlan(bridge).rows.flat().some(p => p.equals(over)) || Array.from({length: deck.length}, (_, i) => total(tunnel) - deck.length + i)
+  const floor = bridge ? platformPlan(bridge).rows.flat() : [];
+  const built = floor.some(p => p.equals(over)) || Array.from({length: deck.length}, (_, i) => total(tunnel) - deck.length + i)
     .some(k => k < dug && cellsOf(columnAt(tunnel, k)!).dig.some(p => v(p).equals(over)));
-  if (!built || height > 8 || blocksLeft() < height || !solid(up(here, -1))) return false;
+  // Knockback can leave it one block beside the bridge. Build straight
+  // up there only with a clear landing one level step away. A reconnect
+  // on top of the pillar still needs that step.
+  const landing = !built && bridge && !over.equals(v(bridge.from).minus(v(bridge.dir)))
+    ? floor.find(p => p.distanceTo(over) === 1 && platformStep(p))
+    : undefined;
+  if (!height && !landing) return true;
+  if ((!built && !landing) || !solid(up(here, -1))) return false;
+  if (landing) {
+    for (let y = 0; y <= height + 1; y++) if (!isOpenCell(up(here, y))) return false;
+    console.log(`Warped forest: climbing from ${here} beside the walk to ${landing}.`);
+  }
   for (let h = 0; h < height; h++) {
     if (isCommandCancelled() || isAnyReflexActive() || dimensionNow() !== "the_nether") return false;
     const feet = here.offset(0, h, 0);
     const head = feet.offset(0, 2, 0);
     if (!bot.entity.position.floored().equals(feet)) return false;
-    if (solid(head) && head.y === over.y - 1 && STRONG.includes(nameAt(head))) {
+    if (built && solid(head) && head.y === over.y - 1 && STRONG.includes(nameAt(head))) {
       if (!(await breakBlock(head)).ok) return false;
     }
     const stone = block();
-    if (!stone || !isOpenCell(head) || !(await pillarUp(stone)).ok) return false;
+    if (!stone || !isOpenCell(head)) return false;
+    const step = await pillarUp(stone);
+    if (!step.ok) {
+      console.log(`Warped forest: couldn't climb at ${feet} (${describeFailure(step)}).`);
+      return false;
+    }
     for (let i = 0; i < 20 && !bot.entity.onGround && !isCommandCancelled(); i++) await pause(50);
     if (!solid(feet)) return false;
   }
+  if (!bot.entity.position.floored().equals(over) || isCommandCancelled() || isAnyReflexActive()) return false;
+  if (landing) {
+    if (!platformStep(over) || !platformStep(landing)) return false;
+    forestWalk([over, landing]);
+    try {
+      const goal = new pf.goals.GoalBlock(landing.x, landing.y, landing.z);
+      if (!(await goTo(goal, { timeoutMs: 4000 })).ok || !bot.entity.position.floored().equals(landing)) return false;
+    } finally {
+      forestWalk(null);
+    }
+  }
   console.log(`Warped forest: climbed back onto the platform at ${bot.entity.position}.`);
-  return bot.entity.position.floored().equals(over);
+  return true;
 }
 
 async function forestPlatform(turnBack: () => string | null, returnVia: (way: Stretch[]) => void): Promise<boolean> {
@@ -2274,7 +2303,10 @@ async function forestPlatform(turnBack: () => string | null, returnVia: (way: St
     }
     return !stopped() && await alongTunnel(tunnel, entrance + 2, true) && !stopped() && (await goTo(mouth)).ok;
   };
-  return huntOnPlatform(plan, turnBack, repair, recover);
+  while (!await huntOnPlatform(plan, turnBack, repair, recover)) {
+    if (stopped() || bot.entity.position.y >= plan.center.y || !await climbToPlatform(tunnel, dug)) return false;
+  }
+  return true;
 }
 
 /** An interrupted return can leave it partway along the same passage. */
@@ -2292,7 +2324,7 @@ export function onForestRoute(): boolean {
 }
 
 export async function findWarpedForest(): Promise<ActionResult> {
-  const { netherTrip, homeFromTheNether, FOREST_SHIFT } = await import("./netherTrip");
+  const { netherTrip, homeFromTheNether, keepSafeInTheNether, FOREST_SHIFT } = await import("./netherTrip");
   const { missingPearls } = await import("./milestones");
   const before = endgame().warpedSearch;
   if (dimensionNow() === "the_nether" && !onForestRoute()) {
@@ -2300,8 +2332,13 @@ export async function findWarpedForest(): Promise<ActionResult> {
     return back.ok ? fail("partial", "home to repack after an interrupted trip") : back;
   }
   if (dimensionNow() === "the_nether" && before?.farm) {
-    if (!await waitForLand(undefined, isCommandCancelled) || !await climbToPlatform(before.farm.tunnel, before.dug))
-      return fail("unreachable", "I can't climb back onto the spawning floor safely");
+    keepSafeInTheNether(true);
+    try {
+      if (!await waitForLand(undefined, isCommandCancelled) || !await climbToPlatform(before.farm.tunnel, before.dug))
+        return fail("unreachable", "I can't climb back onto the spawning floor safely");
+    } finally {
+      keepSafeInTheNether(false);
+    }
   }
   const short = missingPearls();
   const trip = await netherTrip(async turnBack => {

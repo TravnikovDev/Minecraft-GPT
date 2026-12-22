@@ -715,3 +715,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Resume under the roof with a block in the way on the near rim. Check that the bot walks over clear floor, removes the block and stays to hunt.
 - [ ] Watch a ghast fire during a warped forest walk and a bow draw. Check the incoming fireball changes direction after a sword swing, the bow uses arrows through a clear opening and the bot takes cover behind the sleeve door after a blast. Check fire removal, repairs and a fresh lure walk without a trip home.
 - [ ] Watch a second fireball arrive during the first fire cleanup. Check that the bot interrupts the repair, takes cover and clears the newly lit cells before walking to the center.
+- [ ] Watch a hit knock the bot onto a ledge one block beside the open bridge. Check that it builds up from solid ground, steps onto a clear row and resumes hunting there, including after a restart.

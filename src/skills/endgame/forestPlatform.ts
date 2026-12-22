@@ -23,6 +23,8 @@ const footing = (p: Vec3) => {
   return b?.boundingBox === "block" && !/magma|soul_sand|fence|door|wall|slab|stairs/.test(b.name);
 };
 
+export const platformStep = (p: Vec3) => footing(p) && clear(p) && clear(p.offset(0, 1, 0));
+
 export function platformPlan(bridge: Stretch) {
   const dir = v(bridge.dir), side = v(bridge.side);
   const at = (i: number, w: number) => v(bridge.from).plus(dir.scaled(i)).plus(side.scaled(w));
@@ -101,7 +103,7 @@ export async function clearPlatformFires(plan: Platform, stopped: () => boolean)
     if (stopped()) return false;
     if (!burning(p)) continue;
     if (!withinReach(p, 4)) {
-      const usable = floor.filter(q => footing(q) && clear(q) && clear(q.offset(0, 1, 0)));
+      const usable = floor.filter(platformStep);
       const stands = usable.filter(q => q.offset(0, 1.12, 0).distanceTo(p) <= 4);
       if (!stands.length) return false;
       forestWalk(usable);
@@ -148,12 +150,11 @@ export async function buildPlatform(plan: Platform, stone: () => string | null, 
   const floor = rows.flat();
   const start = bot.entity.position.floored();
   const post = [center, center.offset(0, 1, 0)];
-  const passable = (p: Vec3) => footing(p) && clear(p) && clear(p.offset(0, 1, 0));
   const reach = async (p: Vec3) => {
     if ([p, p.offset(0, -1, 0), p.offset(0, 2, 0)].every(q => withinReach(q, 3.8))) return true;
     // A repair can start under the roof, on the far side of the
     // obstruction. Check the walking surface in both directions.
-    const usable = floor.filter(passable);
+    const usable = floor.filter(platformStep);
     const near = usable.filter(q => q.distanceTo(p) <= 2);
     near.sort((a, b) => a.distanceTo(p) - b.distanceTo(p));
     forestWalk([start, ...usable]);
@@ -192,7 +193,7 @@ export async function buildPlatform(plan: Platform, stone: () => string | null, 
         if (!await put(p)) return false;
       }
     }
-    return floor.every(p => passable(p) && (under.has(p.toString()) || clear(p.offset(0, 2, 0)))) &&
+    return floor.every(p => platformStep(p) && (under.has(p.toString()) || clear(p.offset(0, 2, 0)))) &&
       roof.every(solid) && await walk(center);
   } finally {
     forestWalk(null);
