@@ -715,7 +715,28 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   // (filling food only, the most filling first: melon slices hardly heal it)
   const foods = (): string[] => [...new Set(bot.inventory.items().map((i) => i.name))].filter((n) => catalog().isFood(n) && filling(n)).sort((a, b) => saturation(b) - saturation(a));
   const meals = (): number => foods().reduce((n, f) => n + count(f), 0);
-  for (const kind of ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_salmon", "cooked_chicken", "bread", "baked_potato"]) if (meals() < FOOD && !isCommandCancelled()) await fromMyChests(kind, FOOD - meals());
+  const kinds = ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_salmon", "cooked_chicken", "bread", "baked_potato"];
+  // A mine trip for one more chop can use up the morning. Try all the
+  // food at home first, topping up existing stacks even with a full bag.
+  if (trip.forest) {
+    const nearby = myChestsHere();
+    for (const kind of kinds) {
+      while (meals() < FOOD && !isCommandCancelled()) {
+        if (!bot.inventory.emptySlotCount() && count(kind) % stackSize(kind) === 0) break;
+        const chest = await chooseChest((items, _, c) => !!items[kind] &&
+          nearby.some(p => p.x === c.x && p.y === c.y && p.z === c.z), true);
+        if (!chest || isCommandCancelled()) break;
+        const before = meals();
+        await takeItems([{ name: kind, count: FOOD - before }], true, chest);
+        if (meals() <= before) break;
+      }
+    }
+  }
+  for (const kind of kinds) {
+    if (isCommandCancelled() || meals() >= (trip.forest ? FOOD / 2 : FOOD)) break;
+    if (trip.forest && !bot.inventory.emptySlotCount() && count(kind) % stackSize(kind) === 0) continue;
+    await fromMyChests(kind, FOOD - meals());
+  }
   if (isCommandCancelled()) return fail("aborted", "stopped");
   // (once more if it went missing as it packed)
   if (count("flint_and_steel") === 0) await fromMyChests("flint_and_steel", 1);

@@ -569,7 +569,9 @@ function firstGap(stretches: Stretch[], k: number): number {
 
 /** Along one of its tunnels once more: any gap in its floor, walls or roof filled. True once there's none left. */
 async function makeWhole(which: Which, stretches: Stretch[], length: number): Promise<boolean> {
-  const gaps = await fillShells(stretches, 0, length);
+  // A finished search branch is already walkable. Inspect it on the way
+  // home, while the far end is loaded, to get back before nightfall.
+  const gaps = await fillShells(stretches, 0, length, which === "forest");
   if (gaps === null) return false;
   await keep(which, { dug: length, whole: gaps === 0 });
   if (gaps > 0) console.log(`Nether tunnel: ${gaps} gaps in its walls left; next time.`);
@@ -581,19 +583,21 @@ async function makeWhole(which: Which, stretches: Stretch[], length: number): Pr
  * from the column before it (a step over open air has nothing to stand on
  * till it's done). How many it couldn't fill; null when stopped.
  */
-async function fillShells(stretches: Stretch[], from: number, to: number): Promise<number | null> {
+async function fillShells(stretches: Stretch[], from: number, to: number, returning = false): Promise<number | null> {
   let gaps = 0;
-  for (let k = from; k < to; k++) {
+  for (let i = 0; i < to - from; i++) {
+    const k = returning ? to - 1 - i : from + i;
     if (isCommandCancelled() || dimensionNow() !== "the_nether") return null;
     const col = columnAt(stretches, k)!;
     const open = shellOf(stretches, col).filter((p) => !solid(p));
     if (open.length === 0) continue;
     if (k < 3) console.log(`Nether tunnel: column ${k} has open cells: ${open.map((p) => `${p.x},${p.y},${p.z} ${nameAt(p) || "?"}`).join("; ")}.`);
-    const stand = columnAt(stretches, Math.max(0, k - 1))!.at;
+    const approach = returning ? Math.min(to - 1, k + 1) : Math.max(0, k - 1);
+    const stand = columnAt(stretches, approach)!.at;
     // (with no way to the column before it, nothing further on is reached either)
-    if (!(await alongTunnel(stretches, Math.max(0, k - 1), sharedPassages.has(stretches)))) {
+    if (!(await alongTunnel(stretches, approach, sharedPassages.has(stretches)))) {
       const me = bot.entity.position;
-      console.log(`Nether tunnel: no way to column ${Math.max(0, k - 1)} at ${stand.x}, ${stand.y}, ${stand.z} to fill its gaps, from ${me.x.toFixed(1)}, ${me.y.toFixed(1)}, ${me.z.toFixed(1)}.`);
+      console.log(`Nether tunnel: no way to column ${approach} at ${stand.x}, ${stand.y}, ${stand.z} to fill its gaps, from ${me.x.toFixed(1)}, ${me.y.toFixed(1)}, ${me.z.toFixed(1)}.`);
       return null;
     }
     // (looked at again once it's there: from afar what it couldn't see
