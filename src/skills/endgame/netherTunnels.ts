@@ -612,19 +612,28 @@ async function alongTunnel(stretches: Stretch[], to: number, walkOnly = false): 
     if (d < best) [best, at] = [d, c];
   }
   const goal = columnAt(stretches, to)!.at;
-  // Open the farm door on a short straight walk. A door changing state
-  // can invalidate a longer path round the corner while crossing it.
-  if (walkOnly && at > to && stretches.some(s => s.platform)) {
+  // Reach each bend before asking for the next straight walk. The shortcut
+  // has two lanes, while the farm door still needs its exact approach.
+  const shortcut = stretches.some(s => s.chamber);
+  if (walkOnly && at > to && (shortcut || stretches.some(s => s.platform))) {
     while (at > to && !isCommandCancelled()) {
       let next = Math.max(to, at - LEG);
       for (let k = at - 1; k > next; k--) {
         if (columnAt(stretches, k)!.last) { next = k; break; }
       }
-      const p = columnAt(stretches, next)!.at;
-      const step = await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
+      const col = columnAt(stretches, next)!;
+      const walk = (p: P3) => goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
+      const step = await walk(col.at);
       if (!step.ok) {
-        console.log(`Warped forest: walking back to ${v(p)} from ${bot.entity.position} failed (${describeFailure(step)}).`);
-        return false;
+        console.log(`${shortcut ? "Stronghold tunnel" : "Warped forest"}: walking back to ${v(col.at)} from ${bot.entity?.position} failed (${describeFailure(step)}).`);
+        if (!shortcut || isCommandCancelled() || dimensionNow() !== "the_nether" ||
+            (step.reason !== "unreachable" && step.reason !== "timeout")) return false;
+        const other = add(col.at, col.side);
+        const retry = await walk(other);
+        if (!retry.ok) {
+          console.log(`Stronghold tunnel: second lane to ${v(other)} failed (${describeFailure(retry)}).`);
+          return false;
+        }
       }
       at = next;
     }
