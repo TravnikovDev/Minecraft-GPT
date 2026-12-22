@@ -5,6 +5,7 @@ import { isCommandCancelled } from "../../core/commandContext";
 import { equipItem, type EquipSlot } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { whilePacking } from "../../actions/overflow";
+import { keepNear, NEAR_TRIP } from "../../actions/goToKnown";
 import { storedInReach, storedNear } from "../../actions/storage";
 import { wearBestArmor } from "../../actions/armor";
 import { foodPoints } from "../capabilities";
@@ -86,6 +87,27 @@ async function fresh(name: string, minimum: number, slot: EquipSlot): Promise<Ac
   return equipItem(name, slot, true);
 }
 
+// Both kinds of stone count for the crossing, including what the deep floors yield.
+// A chest on the way to the stronghold is too far away for a load of stone.
+async function crossingStone(): Promise<ActionResult> {
+  const { packCrossingStone } = await import("./netherTrip");
+  await packCrossingStone(kit.blocks);
+  if (isCommandCancelled()) return fail("aborted", "stopped packing");
+  if (count(...CLIMB) >= kit.blocks) return ok();
+  const { acquire } = await import("../acquire");
+  const { liveWorld } = await import("../world");
+  const { branchMine } = await import("../mine");
+  return keepNear(NEAR_TRIP, () => acquire("crossing_stone", kit.blocks, {
+    ...liveWorld,
+    have: () => count(...CLIMB),
+    sources: [{
+      name: "mining stone for the crossing",
+      gets: (name) => name === "crossing_stone",
+      run: () => branchMine([{ item: "cobblestone", enough: kit.blocks, counts: CLIMB }]),
+    }],
+  }));
+}
+
 export async function prepareDragonKit(): Promise<ActionResult> {
   if (dimensionNow() !== "overworld" || !endgame().shortcut?.verified) return fail("not_ready", "I need my checked route to the stronghold");
   const { comeHome } = await import("../choreTurns");
@@ -101,6 +123,13 @@ export async function prepareDragonKit(): Promise<ActionResult> {
     if (!foodPoints()) {
       const bread = await need("bread", KEEP.carried.food + kit.travelMeals);
       if (!bread.ok) return bread;
+    }
+    // The mine puts spare gear away and wears out tools. Pack and check them afterwards.
+    if (count(...CLIMB) < kit.blocks) {
+      const blocks = await crossingStone();
+      if (!blocks.ok) return blocks;
+      const up = await comeHome();
+      if (!up.ok) return up;
     }
     await wearBestArmor();
     for (const [i, piece] of armour.entries()) {
@@ -142,13 +171,6 @@ export async function prepareDragonKit(): Promise<ActionResult> {
     if (!gold.ok) return gold;
     const back = await comeHome();
     if (!back.ok) return back;
-    await (await import("./netherTrip")).packCrossingStone(kit.blocks);
-    const up = await comeHome();
-    if (!up.ok) return up;
-    if (count(...CLIMB) < kit.blocks) {
-      const blocks = await need("cobblestone", kit.blocks - count("cobbled_deepslate"));
-      if (!blocks.ok) return blocks;
-    }
     if (!dragonKitReady() || !count("golden_helmet") || !count("flint_and_steel") || count("ender_eye") < eyesWanted())
       return fail("missing_items", "my End kit is incomplete");
     if (isCommandCancelled() || dimensionNow() !== "overworld") return fail("aborted", "stopped packing");
