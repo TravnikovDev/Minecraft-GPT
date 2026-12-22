@@ -17,6 +17,7 @@ import { bot } from "../../core/body";
 import { biomeAt } from "../../core/oreBiomes";
 import { findStates, statesOf } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
+import { setStepRule } from "../../core/movements";
 import { chatter, report } from "../../core/narrator";
 import { goTo, knownBlock, lookAt, placeBlockAt, setControl } from "../../core/primitives";
 import { describeFailure, fail, ok, type ActionResult } from "../../core/result";
@@ -272,6 +273,10 @@ async function stopTunnelFlow(col: { at: P3; side: P3; dir: P3 }): Promise<boole
  * pickaxes. "done", or where the bricks are, else null.
  */
 async function digAlong(which: Which, stretches: Stretch[], turnBack: () => string | null, looking: (k: number) => Promise<boolean> = async () => false, opening: P3[] = []): Promise<"done" | P3 | null> {
+  if (which === "explore" || which === "fortress" || which === "shortcut") {
+    const title = which === "explore" ? "Fortress search" : which === "fortress" ? "Nether fortress" : "Stronghold";
+    if (stretches[0] && !turnBack()) await labelEntrance(stretches[0], title);
+  }
   const guarded = which === "shortcut" || which === "forest";
   const isOpening = (p: P3): boolean => opening.some((o) => o.x === p.x && o.y === p.y && o.z === p.z);
   const length = total(stretches);
@@ -1720,6 +1725,45 @@ export async function exploreForFortress(turnBack: () => string | null): Promise
 // after walking through it, and never put a wall across a junction.
 export const FOREST_LENGTH = 200;
 
+// The first tunnel column is one block outside the double doors. Put
+// the sign one block inside, against the stone above them. A shared
+// doorway can carry two different labels. Never edit an existing sign.
+async function labelEntrance(branch: Stretch, purpose: string): Promise<void> {
+  const e = endgame();
+  if (!e.netherPortal || !e.netherAxis || dimensionNow() !== "the_nether" || isCommandCancelled()) return;
+  const way = waysOut(e.netherPortal, e.netherAxis).find(w => keyOf(w.from) === keyOf(branch.from));
+  if (!way || v(e.netherPortal).distanceTo(bot.entity.position) > 8) return;
+  const { from, out, side } = way;
+  const direction = out.x > 0 ? "East" : out.x < 0 ? "West" : out.z > 0 ? "South" : "North";
+  const spots = [0, 1].map(i => v(up(add(add(from, out, -2), side, i), 2)));
+  const read = (p: Vec3): string => {
+    const b = knownBlock(p);
+    return b?.name.endsWith("_wall_sign") ? b.getSignText()[0].trim() : "";
+  };
+  if (spots.some(p => read(p).includes(purpose))) return;
+  const at = spots.find(p => knownBlock(p)?.name === "air" && knownBlock(p.plus(v(out)))?.boundingBox === "block");
+  const sign = bot.inventory.items().find(i => i.name.endsWith("_sign") && !i.name.endsWith("_hanging_sign"));
+  if (!at || !sign) return;
+  const stand = at.minus(v(out)).offset(0, -2, 0);
+  setStepRule("tunnelSign", b => knownBlock(b.position)?.name !== "nether_portal");
+  try {
+    if (!(await goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z), { timeoutMs: 6_000 })).ok) return;
+    if (isCommandCancelled() || dimensionNow() !== "the_nether" || knownBlock(at)?.name !== "air") return;
+    const put = await placeBlockAt(sign.name, at, { against: v(out), exactly: true });
+    if (!put.ok || !put.value.name.endsWith("_wall_sign")) {
+      console.log(`Nether signs: couldn't label the ${direction} tunnel (${put.ok ? put.value.name : describeFailure(put)}).`);
+      return;
+    }
+    const { writeSign } = await import("../../core/primitives");
+    const text = `${direction} tunnel\n${purpose}`;
+    const wrote = await writeSign(at, text);
+    for (let i = 0; wrote.ok && i < 10 && read(at) !== text && !isCommandCancelled(); i++) await pause(100);
+    console.log(`Nether signs: ${read(at) === text ? "confirmed" : "unconfirmed"} at ${at}, ${text.replaceAll("\n", " / ")}.`);
+  } finally {
+    setStepRule("tunnelSign", null);
+  }
+}
+
 function commonLength(branch: Stretch, shared: Set<string>): number {
   for (let i = 0; i < branch.length; i++) {
     const at = add(branch.from, branch.dir, i);
@@ -1743,6 +1787,13 @@ async function searchBranch(turnBack: () => string | null): Promise<boolean> {
   if (!route) return true;
   if (!previous) await noteEndgame({ warpedSearch: { door, dug: 0, finished: Array(DOORS_OUT).fill(-1) } });
   const { branch, common } = route;
+  // Mark the active door first, then earlier branches without a separate trip.
+  for (const b of [route, ...branches.filter(b => (previous?.finished[b.door] ?? 0) > 0)]) {
+    if (isCommandCancelled() || turnBack()) return false;
+    const sharedRoute = endgame().shortcut?.tunnel[0];
+    const link = sharedRoute && keyOf(sharedRoute.from) === keyOf(b.branch.from) ? "\nStronghold" : "";
+    await labelEntrance(b.branch, `Warped forest\nSurvey ${FOREST_LENGTH} m${link}`);
+  }
   const tunnel = [branch];
   sharedPassages.set(tunnel, shared);
   const start = previous?.dug ?? 0;

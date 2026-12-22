@@ -691,16 +691,23 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
     : endgame().fortress && !endgame().netherWay?.open ? LADDERS : 0;
   if (count("ladder") < ladders) await fromMyChests("ladder", ladders - count("ladder"));
   if (count("ladder") < ladders && !isCommandCancelled()) await acquire("ladder", ladders, liveWorld);
-  // A sign for its way down, till that has one
-  const sign = endgame().fortress && !endgame().netherWay?.signed ? 1 : 0;
-  const signs = (): number => bot.inventory.items().filter((i) => i.name.endsWith("_sign")).reduce((n, i) => n + i.count, 0);
-  if (sign > 0 && signs() === 0) {
-    const wood = signWood();
+  // Leave a separate sign for the fortress ladder. A hanging sign needs
+  // different support and cannot go flat against the doorway.
+  const ladderSign = endgame().fortress && !endgame().netherWay?.signed ? 1 : 0;
+  const labelTunnels = trip.forest || (trip.shortcut ? trip.building : !trip.blazes && (!endgame().fortress || !endgame().netherTunnel?.whole));
+  const sign = ladderSign + (labelTunnels ? KEEP.trip.tunnelSigns : 0);
+  const signNames = () => [...new Set(bot.inventory.items().map(i => i.name).filter(n => n.endsWith("_sign") && !n.endsWith("_hanging_sign")))];
+  const signs = (): number => signNames().reduce((n, name) => n + count(name), 0);
+  if (signs() < sign) {
+    const wood = WOODS.find(w => storedThere(myChestsHere(), "overworld", [`${w}_sign`]) > 0) ?? signWood();
     if (wood) {
-      if (storedNear(`${wood}_sign`) > 0) await fromMyChests(`${wood}_sign`, 1);
-      else if (count(`${wood}_log`) < 2) await fromMyChests(`${wood}_log`, 2);
+      const name = `${wood}_sign`;
+      const local = storedThere(myChestsHere(), "overworld", [name]);
+      if (local) await fromMyChests(name, Math.min(local, sign - signs()));
+      else if (!signs() && storedNear(name) > 0) await fromMyChests(name, 1);
+      else if (!signs() && count(`${wood}_log`) < 2) await fromMyChests(`${wood}_log`, 2);
     }
-    if (signs() === 0 && !isCommandCancelled()) await acquire(`${wood ?? "oak"}_sign`, 1, liveWorld);
+    if (!signs() && (wood || ladderSign) && !isCommandCancelled()) await acquire(`${wood ?? "oak"}_sign`, sign, liveWorld);
   }
   // Its base's doors, a double door in each of its four ways out: never in without them
   if (forBase) {
@@ -768,7 +775,7 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   if (ladders > 0) keep.set("ladder", Math.min(ladders, count("ladder")));
   if (!trip.blazes && count(WINDOW) > 0) keep.set(WINDOW, Math.min(WINDOW_BARS, count(WINDOW)));
   if (!trip.blazes) for (const f of bot.inventory.items().filter((i) => /_fence$/.test(i.name))) keep.set(f.name, Math.min(WINDOW_BARS, count(f.name)));
-  for (const it of bot.inventory.items().filter((i) => sign > 0 && i.name.endsWith("_sign")).slice(0, 1)) keep.set(it.name, 1);
+  keepSome(keep, signNames(), sign);
   if (forBase) keep.set("crafting_table", Math.min(1, count("crafting_table")));
   for (const door of bot.inventory.items().filter((i) => /_door$/.test(i.name) && !/iron/.test(i.name))) keep.set(door.name, (keep.get(door.name) ?? 0) + door.count);
   for (const [piece] of dressFor) if (!wornArmor().includes(piece)) keep.set(piece, 1);
