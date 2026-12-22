@@ -1714,7 +1714,7 @@ export async function exploreForFortress(turnBack: () => string | null): Promise
 
 // Start along the longest existing passage. Only count a shared column
 // after walking through it, and never put a wall across a junction.
-const FOREST_LENGTH = 200;
+export const FOREST_LENGTH = 200;
 
 function commonLength(branch: Stretch, shared: Set<string>): number {
   for (let i = 0; i < branch.length; i++) {

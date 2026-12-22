@@ -84,6 +84,8 @@ export const KEEP = {
     stoneSlots: { cobblestone: 2, cobbled_deepslate: 2, diorite: 1, granite: 1 } as Record<string, number>,
     buildingStoneSlots: 20,
     tunnelWallShare: 0.5,
+    tunnelDigSlots: 9,
+    tunnelOreSlots: 3,
     netherStone: 128,
     woodSlots: 1,
     bows: 1,

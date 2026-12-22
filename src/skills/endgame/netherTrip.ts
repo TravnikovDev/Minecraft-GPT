@@ -20,7 +20,7 @@ import { holderOf } from "../../core/leases";
 import { setNetherDig, setStepRule } from "../../core/movements";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { shieldInHand } from "../../core/plugins";
-import { FENCE_WINDOW, netherPassageCells, spawnerWayLeft, upFromShortcut, upFromTheFortress, WINDOW } from "./netherTunnels";
+import { FENCE_WINDOW, FOREST_LENGTH, netherPassageCells, spawnerWayLeft, upFromShortcut, upFromTheFortress, WINDOW } from "./netherTunnels";
 import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
@@ -402,8 +402,17 @@ export async function packCrossingStone(wanted: number): Promise<void> {
   if (!isCommandCancelled() && count(...CLIMB) < wanted) await packFromMine(wanted);
 }
 
-/** The blocks its trip takes, out of its base's chests there. */
 const TUNNEL_BLOCKS = [...CLIMB, "netherrack"];
+
+// Each solid column yields six blocks. Count the tools and meals actually
+// packed, then leave room for the next stretch of rock and separate ores.
+function forestLoad(): number {
+  const remaining = Math.max(0, FOREST_LENGTH - (endgame().warpedSearch?.dug ?? 0));
+  const rock = Math.min(KEEP.trip.tunnelDigSlots, Math.ceil(remaining * 6 / stackSize("netherrack")));
+  const gear = slotsInUse() - bot.inventory.items().filter(i => TUNNEL_BLOCKS.includes(i.name)).length;
+  const slots = Math.min(KEEP.trip.buildingStoneSlots, KEEP.fullBag - gear - rock - KEEP.trip.tunnelOreSlots);
+  return Math.max(RESERVE, slots * stackSize("cobbled_deepslate"));
+}
 
 // At most half the load is wall material. Floors and lava plugs need stone.
 function wallStock(wanted: number): number {
@@ -431,15 +440,15 @@ async function blocksFromTheBase(wanted: number, building: boolean, forest = fal
  * what it keeps its base and tunnels up with (they fill, and another
  * double chest goes in).
  */
-async function leaveReserve(returning = false): Promise<void> {
+async function leaveReserve(returning = false, forest = false): Promise<void> {
   const e = endgame();
   if (!e.netherPortal || !e.netherAxis || dimensionNow() !== "the_nether") return;
   const { netherBase } = await import("./portalSite");
   const chests = netherBase(e.netherPortal, e.netherAxis).chests.flat().map((c) => new Vec3(c.x, c.y, c.z)).filter((c) => bot.blockAt(c)?.name === "chest");
   if (chests.length === 0) return;
   let left = Math.min(returning ? Infinity : RESERVE, count(...CLIMB) - CARRIED_THERE);
-  if (left <= 0) return;
   const wanted: { name: string; count: number }[] = [];
+  if (forest && count("netherrack")) wanted.push({ name: "netherrack", count: count("netherrack") });
   for (const name of CLIMB) {
     const n = Math.min(left, count(name));
     if (n > 0) wanted.push({ name, count: n });
@@ -656,7 +665,7 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   // Count the stone already at the other end, but bring two stacks when available.
   // Load bulk stone last so the gear it leaves at home doesn't take up its slots.
   const load = tripBlocks(trip, forBase);
-  const blocks = trip.building ? Math.max(RESERVE, load - baseStone() - (trip.forest ? wallStock(load) : 0))
+  let blocks = trip.forest ? RESERVE : trip.building ? Math.max(RESERVE, load - baseStone())
     : stockedThere(trip) ? RESERVE : tripBlocks(trip, forBase);
   if (!trip.building) await packStone(blocks);
   if (forBase) {
@@ -756,6 +765,11 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   if (!left.ok) return left;
   // Until the gear is ready, ore runs must still be able to unload their rubble.
   protectLoad();
+  if (trip.forest) {
+    const target = forestLoad();
+    blocks = Math.max(RESERVE, target - baseStone() - wallStock(target));
+    console.log(`Warped forest: packing ${blocks} stone at home for a load of ${target} blocks with room for digging.`);
+  }
   // Its blocks once more: taken out with a full bag, they may be short
   if (trip.building && count(...CLIMB) < blocks) {
     // A disconnect can leave the previous load on the floor by the chests.
@@ -887,7 +901,7 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
     if (!safe.ok) console.log(`Nether: my base round my portal isn't finished (${describeFailure(safe)}).`);
     // A load for the stronghold tunnel is already needed at the work face.
     // Even a partly filled chest can top it up within the bag's slot limits.
-    if (building || stockedThere(trip) || count(...CLIMB) < RESERVE) await blocksFromTheBase(tripBlocks(trip, false), building, trip.forest);
+    if (building || stockedThere(trip) || count(...CLIMB) < RESERVE) await blocksFromTheBase(trip.forest ? forestLoad() : tripBlocks(trip, false), building, trip.forest);
     else await leaveReserve();
     since = Date.now(); // (its time out there starts once its base stands)
     keepSafeInTheNether(true);
@@ -896,7 +910,11 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
     if (forBase && !doorsStand()) why = DOORS_OPEN;
     else done = await job(() => (why = timeToGoBack(since, trip)));
     // Return spare stone before crossing, while walks still stay in the tunnel.
-    if (building && !isCommandCancelled() && !why && dimensionNow() === "the_nether" && count(...CLIMB) > CARRIED_THERE) {
+    const base = endgame().netherPortal;
+    if (trip.forest && !isCommandCancelled() && dimensionNow() === "the_nether" &&
+        base && bot.entity.position.distanceTo(new Vec3(base.x, base.y, base.z)) <= 8) {
+      await leaveReserve(true, true);
+    } else if (building && !isCommandCancelled() && !why && dimensionNow() === "the_nether" && count(...CLIMB) > CARRIED_THERE) {
       const nearBase = !trip.shortcut || await (await import("./netherTunnels")).walkShortcut(false);
       if (nearBase && !isCommandCancelled()) await leaveReserve(true);
     }
