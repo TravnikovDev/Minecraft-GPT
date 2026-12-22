@@ -13,7 +13,7 @@ import { isCommandCancelled } from "../../core/commandContext";
 import { equipItem, goTo, knownBlock, lookToward, useBlock, useHeldItem } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { findStates, rareNear, statesOf } from "../../core/chunks";
-import { isProtected, walkingRules } from "../../core/movements";
+import { isProtected, setStepRule, walkingRules } from "../../core/movements";
 import { pathing } from "../../core/plugins";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { canSee, type SightWorld } from "../../actions/sight";
@@ -552,6 +552,7 @@ async function lightEndPortal(c: Vec3): Promise<ActionResult> {
   const frames = ring(c);
   if (frames.length !== 12) return fail("not_found", "I can't confirm the frame");
   const empty = frames.filter((f) => !hasEye(f));
+  await noteEndgame({ framesFilled: frames.length - empty.length });
   if (empty.length > count("ender_eye")) return fail("missing_items", "not enough eyes for the frame");
   for (const frame of empty) {
     if (isCommandCancelled() || dimensionNow() !== "overworld") return fail("aborted", "stopped");
@@ -611,6 +612,58 @@ export function endPortalOpen(): boolean {
   if (!c || portalId === undefined || !bot.entity) return false;
   if (bot.entity.position.distanceTo(new Vec3(c.x, c.y, c.z)) > 48) return false;
   return bot.findBlock({ matching: portalId, maxDistance: 48 }) !== null;
+}
+
+/** Light the frame from outside and retrace the checked route, even
+ * when a socket needs another visit. Entry is a separate departure. */
+export async function openPortalAndReturn(): Promise<ActionResult> {
+  const { endPortal, shortcut, lightingTrip } = endgame();
+  if (!endPortal || !shortcut?.verified) return fail("not_ready", "I need the checked stronghold route");
+  const { nearBase } = await import("./strongholdBase");
+  const { homeByShortcut, toStrongholdByTunnel } = await import("./shortcut");
+  const c = new Vec3(endPortal.x, endPortal.y, endPortal.z);
+  if (!nearBase() && dimensionNow() === "overworld") {
+    if (lightingTrip) await noteEndgame({ lightingTrip: undefined });
+    if (endgame().endPortalOpened) return ok();
+    const home = await (await import("../choreTurns")).comeHome();
+    if (!home.ok) return home;
+    const { need } = await import("./dragonPrep");
+    const { eyesWanted, packEyes } = await import("./milestones");
+    const { whilePacking } = await import("../../actions/overflow");
+    const packed = await whilePacking(/^(ender_eye|golden_helmet|flint_and_steel|shield|diamond_.*)$/, async () => {
+      await (await import("../tripGear")).packMeals();
+      for (const name of ["golden_helmet", "flint_and_steel", "diamond_sword"]) {
+        const got = await need(name);
+        if (!got.ok) return got;
+      }
+      await packEyes(eyesWanted());
+      const kit = STOP_COLLECTING.dragon;
+      return count("ender_eye") >= eyesWanted() && bot.health >= kit.minHealth && bot.food >= kit.minFood
+        ? ok() : fail("not_ready", "I need all the eyes and a meal for the trip");
+    });
+    if (!packed.ok) return packed;
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    await noteEndgame({ lightingTrip: "out" });
+    const trip = await toStrongholdByTunnel();
+    if (!trip.ok) return trip;
+  }
+  let result = endgame().endPortalOpened ? ok() : fail("partial", "I need another trip to the frame");
+  setStepRule("outsideFrame", ({ position: p }) => dimensionNow() !== "overworld" ||
+    Math.abs(p.y - c.y) > 4 || Math.max(Math.abs(p.x - c.x), Math.abs(p.z - c.z)) > 2);
+  try {
+    if (nearBase() && lightingTrip !== "return" && !result.ok && !isCommandCancelled()) {
+      const room = await secureFrame();
+      result = room.ok ? await lightEndPortal(c) : room;
+    }
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    await noteEndgame({ lightingTrip: "return" });
+    const back = await homeByShortcut();
+    if (!back.ok) return back;
+    await noteEndgame({ lightingTrip: undefined });
+    return result;
+  } finally {
+    setStepRule("outsideFrame", null);
+  }
 }
 
 /** Repack at home. Neither opening nor stepping in follows from a saved gear check alone. */

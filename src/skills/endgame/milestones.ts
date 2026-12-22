@@ -22,13 +22,13 @@ import { count, dimensionNow, endgame, goToDimension, noLavaLately, type Endgame
 /**
  * Eyes of ender it still needs in all: none once the End portal is open (or
  * it's been to the End); once the portal room is found, what the frame
- * still needs plus one spare; before that, 12 plus spares for throws that
+ * still needs; before that, 12 plus spares for throws that
  * break. (A fixed 16 sent it back to the Nether for rods whenever an eye
  * broke.) Pure over its inputs.
  */
 export function eyesWanted(e: Pick<Endgame, "endVisited" | "endPortalOpened" | "endPortal" | "framesFilled"> = endgame()): number {
   if (e.endVisited || e.endPortalOpened) return 0;
-  return e.endPortal ? eyesNeeded(e.framesFilled ?? 0, 1) : eyesNeeded();
+  return e.endPortal ? eyesNeeded(e.framesFilled ?? 0, 0) : eyesNeeded();
 }
 
 /**
@@ -43,6 +43,8 @@ const hasObsidianFor = (): boolean => ownedAll("obsidian") >= 4 || ownedAll("enc
 /** How many of `name` it has, carried and in all its chests (as last seen). */
 const ownedAll = (name: string): number =>
   count(name) + (getMemory().chests ?? []).reduce((n, c) => n + ((c.contents as Record<string, number> | null)?.[name] ?? 0), 0);
+
+export const missingPearls = (): number => Math.max(0, eyesWanted() - ownedAll("ender_eye") - ownedAll("ender_pearl"));
 
 /**
  * Why the eyes of ender wait, or null: a pearl for each eye it still needs
@@ -99,7 +101,7 @@ export function rodsWanted(eyes: number, powder: number, wanted: number): number
 
 // An eye can be a long way down the route, with its next pearl and powder
 // still at home. Let the nearest chest supply any part of the same trip.
-async function packEyes(want: number): Promise<void> {
+export async function packEyes(want: number): Promise<void> {
   while (!isCommandCancelled() && bot.inventory.emptySlotCount() > 0) {
     const short = want - count("ender_eye");
     if (short <= 0) return;
@@ -173,7 +175,7 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     tier: 4,
     dimension: "any",
     requires: ["fortress"],
-    done: () => rodsForEyes() >= STOP_COLLECTING.blazeRods,
+    done: () => endPortalDone() || rodsForEyes() >= STOP_COLLECTING.blazeRods,
     // (not its health now: the trip heals at home first, and a plan made
     // while it was hurt left the blazes out for the day)
     waits: () => (!endgame().netherWay?.open ? "my way down to the fortress isn't open yet" : null),
@@ -272,11 +274,20 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     achieve: async () => (await import("./shortcut")).buildShortcut(),
   },
   {
+    id: "open_end_portal",
+    title: "opening the End portal",
+    tier: 5,
+    dimension: "any",
+    requires: ["stronghold_shortcut", "ender_eyes"],
+    done: () => endPortalDone() && !endgame().lightingTrip,
+    achieve: async () => (await import("./stronghold")).openPortalAndReturn(),
+  },
+  {
     id: "dragon_kit",
     title: "gear for the dragon and the crossing in the End",
     tier: 5,
     dimension: "overworld",
-    requires: ["stronghold_shortcut", "ender_eyes", "diamond_armor"],
+    requires: ["open_end_portal", "diamond_armor"],
     done: () => Boolean(endgame().dragonKitChecked),
     achieve: async () => (await import("./dragonPrep")).prepareDragonKit(),
   },
@@ -312,7 +323,7 @@ export const ENDGAME_MILESTONES: Milestone[] = [
   },
 ];
 
-// Opening the portal and crossing it are a single trip. Keep this one-way
+// Opening the portal ends with a trip home. Keep the one-way
 // departure out of both planners until the expedition can continue beyond shelter.
 export const END_DEPARTURE: Milestone = {
   id: "the_end",
@@ -327,7 +338,7 @@ export const END_DEPARTURE: Milestone = {
 /** Late-game milestones it may work on at night (in the Nether and the End there's no night; pearls and the bow's string are night hunts). */
 // Trips into the Nether: their own clock turns them back (15 minutes there,
 // netherTrip.ts), so the task they run in has room for that and the way
-export const NETHER_TRIPS = new Set(["warped_forest", "dragon_kit", "stronghold_base", "stronghold_scavenge", "the_end", "end_shelter", "nether", "fortress", "blaze_rods", "stronghold_shortcut"]);
+export const NETHER_TRIPS = new Set(["open_end_portal", "warped_forest", "dragon_kit", "stronghold_base", "stronghold_scavenge", "the_end", "end_shelter", "nether", "fortress", "blaze_rods", "stronghold_shortcut"]);
 export const NETHER_TRIP_MAX_MS = 30 * 60_000;
 
-export const ENDGAME_NIGHT_OK = ["stronghold_scavenge", "stronghold_base", "end_shelter", "stronghold_shortcut", "nether", "fortress", "blaze_rods", "ender_pearls", "bow_and_arrows", "the_end", "dragon", "home_again"];
+export const ENDGAME_NIGHT_OK = ["ender_eyes", "open_end_portal", "warped_forest", "stronghold_scavenge", "stronghold_base", "end_shelter", "stronghold_shortcut", "nether", "fortress", "blaze_rods", "ender_pearls", "bow_and_arrows", "the_end", "dragon", "home_again"];

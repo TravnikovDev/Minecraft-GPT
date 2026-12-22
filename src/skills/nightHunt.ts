@@ -21,7 +21,7 @@ import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
 import { daylight, mobsOut } from "../core/daylight";
-import { dimensionNow, endgame } from "./endgame/state";
+import { dimensionNow, endgame, forestLocated } from "./endgame/state";
 import { EYES_TO_LOOK, eyesWanted } from "./endgame/milestones";
 import { KEEP, STOP_COLLECTING } from "../core/limits";
 import { placingOnly } from "../core/movements";
@@ -151,7 +151,7 @@ function quarry(): { skeletons: boolean; endermen: boolean; spiders: boolean } {
     // (spiders come out at night only: its string for a fishing rod or a bow)
     spiders: owned("string") + 2 * owned("fishing_rod") < STOP_COLLECTING.nightHunt.string,
     // (an eye of ender is a pearl made into one: it counts)
-    endermen: diamondGear() && owned("ender_pearl") + owned("ender_eye") < STOP_COLLECTING.nightHunt.enderPearls,
+    endermen: !forestLocated() && diamondGear() && owned("ender_pearl") + owned("ender_eye") < STOP_COLLECTING.nightHunt.enderPearls,
   };
 }
 

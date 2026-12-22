@@ -15,8 +15,8 @@ import { huntDue as huntDueNow, huntingForPearls, readyToPatrol } from "./nightH
 import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planner/diaryHooks";
 import { failureKey, goesOn, heldForFurnace, heldForMine, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
-import { dimensionNow, endgame, shortcutDue } from "./endgame/state";
-import { ENDGAME_NIGHT_OK, NETHER_TRIPS, NETHER_TRIP_MAX_MS } from "./endgame/milestones";
+import { dimensionNow, endgame, forestLocated, shortcutDue } from "./endgame/state";
+import { endPortalDone, missingPearls, ENDGAME_NIGHT_OK, NETHER_TRIPS, NETHER_TRIP_MAX_MS } from "./endgame/milestones";
 import { isTripTask, obsidianTripTask, portalTripFirst } from "./endgame/obsidianTrip";
 import { isOreTrip, newOreTrip, oreTripOn } from "./oreTrip";
 import { isSandTrip, newSandTrip, sandTripOn } from "./sandTrip";
@@ -339,7 +339,7 @@ function milestoneTask(m: Milestone): TaskSpec {
       // Work up top (fields, lighting, the shelter, food) from down in its
       // mine: up its own stairs first (game test: from 50 blocks down, the
       // walk to a new field dug its own tunnel up through the rock)
-      const expedition = ["dragon_kit", "stronghold_base", "stronghold_scavenge", "the_end", "end_shelter"].includes(m.id);
+      const expedition = (m.id === "warped_forest" && dimensionNow() === "the_nether") || ["open_end_portal", "dragon_kit", "stronghold_base", "stronghold_scavenge", "the_end", "end_shelter"].includes(m.id);
       const resuming = m.id === "stronghold" &&
         (await import("./endgame/stronghold")).inStrongholdApproach();
       if (!expedition && !UNDERGROUND.has(m.id) && !resuming) await (await import("./mine")).upFromTheMine();
@@ -750,8 +750,8 @@ export async function considerNextStep(): Promise<void> {
   // Neither place is a starting point for an Overworld errand.
   const landed = dimensionNow() === "the_end" && Boolean(endgame().strongholdBase?.ready);
   const hauling = endgame().scavenging?.trip;
-  if (landed || endgame().baseTrip || (hauling && hauling !== "unload")) {
-    const id = landed ? "end_shelter" : hauling ? "stronghold_scavenge" : "stronghold_base";
+  if (landed || endgame().lightingTrip || endgame().baseTrip || (hauling && hauling !== "unload")) {
+    const id = landed ? "end_shelter" : endgame().lightingTrip ? "open_end_portal" : hauling ? "stronghold_scavenge" : "stronghold_base";
     const stage = MILESTONES.find(m => m.id === id);
     if (!busyWith(Bucket.Self) && stage && !stage.done() && !isBlocked(id)) {
       if (landed && !endgame().endVisited) {
@@ -830,6 +830,24 @@ export async function considerNextStep(): Promise<void> {
       main = search;
     }
   }
+  // A saved sighting commits the pearl hunt, including the work to get
+  // there. A failed trip waits for its retry even if it is dark outside.
+  const focused = forestLocated() && endgame().endPortal && !endPortalDone();
+  if (focused && !resumeHunt && (dimensionNow() === "the_nether" || !main || main.tier >= 5)) {
+    if (isAnyReflexActive()) return;
+    if (missingPearls() || dimensionNow() === "the_nether") {
+      if (!isBlocked("warped_forest")) propose(milestoneTask({
+        id: "warped_forest", title: "hunting endermen in the warped forest", tier: 5,
+        done: () => !missingPearls() && dimensionNow() === "overworld",
+        achieve: async () => (await import("./endgame/netherTunnels")).findWarpedForest(),
+      }));
+    } else {
+      const eyes = MILESTONES.find(m => m.id === "ender_eyes")!;
+      const stage = eyes.done() ? MILESTONES.find(m => m.id === "open_end_portal")! : eyes;
+      if (!isBlocked(stage.id)) propose(milestoneTask(stage));
+    }
+    return;
+  }
   if (main && !resumeHunt) {
     const trip = needsIronTrip(main.id) ? newOreTrip(autonomyOn) : null;
     propose(trip ?? milestoneTask(main));
@@ -838,7 +856,7 @@ export async function considerNextStep(): Promise<void> {
   if (!resumeHunt && huntingForPearls() && readyToPatrol()) {
     // A covered search is a way to get pearls, never a prerequisite for
     // opening the End. A sighting still needs a covered way to it.
-    const surveyed = () => Boolean(endgame().warpedSearch?.found);
+    const surveyed = () => forestLocated();
     // Allow time to change gear twice and walk the branch in both directions.
     const time = bot.time?.timeOfDay;
     if (time != null && daylightFor(time, 7_000) && endgame().shortcut?.verified && !surveyed() && !isBlocked("warped_forest")) {

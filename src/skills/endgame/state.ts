@@ -33,6 +33,7 @@ export type Endgame = {
   dragonKitChecked?: number;
   strongholdBase?: { door: P3; inward: P3; ready?: boolean };
   baseTrip?: boolean;
+  lightingTrip?: "out" | "return";
   /** Only emptied chests are checked off. Rescan the shelves after every load. */
   scavenging?: {
     trip?: "out" | "return" | "unload";
@@ -81,6 +82,7 @@ export type Endgame = {
   warpedSearch?: {
     door: number; dug: number; whole?: boolean; finished: number[]; found?: P3; stalls?: number;
     reach?: number; checkedTo?: number; revisit?: number[];
+    farm?: { tunnel: Stretch[]; entrance: number; ready?: boolean };
     sleeve?: { target: P3; tunnel: import("./netherTunnels").Stretch[] };
   };
   netherExplore?: { dug: number; whole?: boolean; door?: number; far?: boolean; reach?: number };
@@ -134,6 +136,11 @@ export type Endgame = {
 /** What it knows about the late game so far. */
 export function endgame(): Endgame {
   return (getMemory().endgame as Endgame | undefined) ?? {};
+}
+
+export function forestLocated(): boolean {
+  const f = endgame().warpedSearch;
+  return Boolean(f?.sleeve || f?.found);
 }
 
 /** Once the room is found, all supply runs belong to the link until it works both ways. */

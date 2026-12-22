@@ -28,7 +28,7 @@ import { count, dimensionNow, endgame, noteEndgame, type Gate, type Shortcut } f
 import { signWood } from "../tripGear";
 
 /** One straight stretch: its first column's left cell (at its feet), the way it goes, its side (where the second cell is), how many columns, and how much lower each next column is (0, or 1 for stairs down). */
-export type Stretch = { from: P3; dir: P3; side: P3; length: number; down?: number; chamber?: boolean };
+export type Stretch = { from: P3; dir: P3; side: P3; length: number; down?: number; chamber?: boolean; platform?: boolean };
 
 // It stops this far short of the fortress (its bricks are in reach from there)
 const SHORT_OF = 6;
@@ -130,9 +130,9 @@ export function lookedEveryWay(): boolean {
 }
 
 /** Column `k` of the whole tunnel: where it is, which way it goes, its side, and whether it's a stair. */
-function columnAt(stretches: Stretch[], k: number): { at: P3; dir: P3; side: P3; stair: boolean; chamber?: boolean; first?: boolean; last?: boolean } | null {
+function columnAt(stretches: Stretch[], k: number): { at: P3; dir: P3; side: P3; stair: boolean; chamber?: boolean; platform?: boolean; first?: boolean; last?: boolean } | null {
   for (const s of stretches) {
-    if (k < s.length) return { at: { ...add(s.from, s.dir, k), y: s.from.y - (s.down ?? 0) * k }, dir: s.dir, side: s.side, stair: (s.down ?? 0) > 0, chamber: s.chamber, first: k === 0, last: k === s.length - 1 };
+    if (k < s.length) return { at: { ...add(s.from, s.dir, k), y: s.from.y - (s.down ?? 0) * k }, dir: s.dir, side: s.side, stair: (s.down ?? 0) > 0, chamber: s.chamber, platform: s.platform, first: k === 0, last: k === s.length - 1 };
     k -= s.length;
   }
   return null;
@@ -150,10 +150,10 @@ const blocksLeft = (): number => STRONG.reduce((n, b) => n + count(b), 0);
 const FILL_BACK = 12;
 
 /** What a column is: the cells dug (2 wide, 3 high; a stair 4, to step down into the next), and its floor, walls and roof. */
-function cellsOf(c: { at: P3; side: P3; dir?: P3; stair?: boolean; chamber?: boolean; first?: boolean; last?: boolean }): { dig: P3[]; shell: P3[] } {
+function cellsOf(c: { at: P3; side: P3; dir?: P3; stair?: boolean; chamber?: boolean; platform?: boolean; first?: boolean; last?: boolean }): { dig: P3[]; shell: P3[] } {
   const dig: P3[] = [];
   const shell: P3[] = [];
-  const high = c.chamber ? 4 : c.stair ? 3 : 2;
+  const high = c.platform ? 2 : c.chamber ? 4 : c.stair ? 3 : 2;
   const widths = c.chamber ? [-1, 0, 1, 2] : [0, 1];
   // A step down over open air: its floor and walls are a block lower than
   // the step behind's and diagonal to them, with nothing to put them
@@ -468,7 +468,7 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     await keep(which, { dug: k + 1, whole: false });
     if (which === "forest") {
       const stop = await looking(k);
-      if (stop || col.last) await closeBranch(stretches, k);
+      if ((stop || col.last) && !col.platform && !endgame().warpedSearch?.found) await closeBranch(stretches, k);
       if (stop) return null;
     } else if (which !== "shortcut" && k % LOOK_EVERY === 0) {
       await lookRound();
@@ -577,7 +577,7 @@ function waysOf(stretches: Stretch[]): Set<string> {
 }
 
 /** The floor, walls and roof of column `k` that are its own, never a cell another column digs. */
-function shellOf(stretches: Stretch[], col: { at: P3; side: P3; dir?: P3; stair?: boolean; chamber?: boolean; first?: boolean; last?: boolean }): P3[] {
+function shellOf(stretches: Stretch[], col: { at: P3; side: P3; dir?: P3; stair?: boolean; chamber?: boolean; platform?: boolean; first?: boolean; last?: boolean }): P3[] {
   const ways = waysOf(stretches);
   const shared = sharedPassages.get(stretches);
   return cellsOf(col).shell.filter((p) => !ways.has(keyOf(p)) && !shared?.has(keyOf(p)));
@@ -611,7 +611,10 @@ async function alongTunnel(stretches: Stretch[], to: number, walkOnly = false): 
   if (at >= to) return (await goTo(new pf.goals.GoalBlock(goal.x, goal.y, goal.z))).ok;
   let opened = 0;
   while (at < to && !isCommandCancelled()) {
-    const next = Math.min(to, at + LEG);
+    let next = Math.min(to, at + LEG);
+    if (walkOnly) {
+      for (let c = at + 1; c < next; c++) if (columnAt(stretches, c)!.last) { next = c; break; }
+    }
     for (let c = at + 1; !walkOnly && c <= next; c++) {
       const blocked = cellsOf(columnAt(stretches, c)!).dig.filter((p) => solid(p));
       if (blocked.length === 0) continue;
@@ -619,8 +622,13 @@ async function alongTunnel(stretches: Stretch[], to: number, walkOnly = false): 
       if (!(await goTo(new pf.goals.GoalBlock(before.x, before.y, before.z))).ok) return false;
       for (const p of blocked) if ((await breakBlockAtResult(p.x, p.y, p.z)).ok) opened++;
     }
-    const stop = columnAt(stretches, next)!.at;
-    if (!(await goTo(new pf.goals.GoalBlock(stop.x, stop.y, stop.z))).ok) return false;
+    const col = columnAt(stretches, next)!;
+    const walk = (p: P3) => goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
+    const step = await walk(col.at);
+    if (!step.ok) {
+      console.log(`Nether tunnel: from ${bot.entity.position} to column ${next} at ${v(col.at)} failed (${describeFailure(step)}).`);
+      if (!walkOnly || isCommandCancelled() || !(await walk(add(col.at, col.side))).ok) return false;
+    }
     at = next;
   }
   if (opened > 0) console.log(`Nether tunnel: opened ${opened} blocks that stood in the way of columns it had dug.`);
@@ -735,7 +743,7 @@ export function netherPassageCells(includeShortcut = true, ahead = includeShortc
     }
     if (forest.door < DOORS_OUT) {
       const length = forest.found ? forest.dug : forest.reach ?? FOREST_LENGTH;
-      along(forest.sleeve?.tunnel ?? [lookingFrom(e.netherPortal, e.netherAxis, forest.door, length)], forest.dug);
+      along(forest.farm?.tunnel ?? forest.sleeve?.tunnel ?? [lookingFrom(e.netherPortal, e.netherAxis, forest.door, length)], forest.dug);
     }
   }
   cells.push(...spawnerWayCells());
@@ -1850,6 +1858,7 @@ const warped = (p: P3) => biomeAt(p)?.replace(/^minecraft:/, "") === "warped_for
 
 export function forestRemaining(): number {
   const f = endgame().warpedSearch;
+  if (f?.farm) return Math.max(0, total(f.farm.tunnel) - f.dug);
   return f ? Math.max(0, (f.sleeve ? total(f.sleeve.tunnel) : f.reach ?? FOREST_LENGTH) - f.dug) : FOREST_LENGTH;
 }
 
@@ -1965,7 +1974,7 @@ async function searchBranch(turnBack: () => string | null, returnVia: (way: Stre
     const tunnel = sleeve.tunnel;
     returnVia(tunnel);
     sharedPassages.set(tunnel, new Set(netherPassageCells(true, 0).map(keyOf)));
-    if (dug > 0) {
+    if (dug >= total(tunnel)) {
       if (!(await alongTunnel(tunnel, dug - 1, true))) return false;
       if (await reachedForest(columnAt(tunnel, dug - 1)!)) return true;
     }
@@ -2026,19 +2035,138 @@ async function searchBranch(turnBack: () => string | null, returnVia: (way: Stre
   return false;
 }
 
+// A two-high shelter at the mouth of a dark, three-high spawning floor.
+// Choose the way with most warped forest under the roof, from loaded cells.
+function farmFrom(way: Stretch[], dug: number): NonNullable<Forest["farm"]> | null {
+  const tip = columnAt(way, dug - 1);
+  if (!tip) return null;
+  const trunk: Stretch[] = [];
+  let left = dug;
+  for (const s of way) {
+    if (left <= 0) break;
+    trunk.push({ ...s, length: Math.min(s.length, left) });
+    left -= s.length;
+  }
+  const options = [{ from: add(tip.at, tip.dir), dir: tip.dir, side: tip.side },
+    { from: add(tip.at, tip.side, -1), dir: back(tip.side), side: back(tip.dir) },
+    { from: add(tip.at, tip.side, 2), dir: tip.side, side: back(tip.dir) }];
+  const built = new Set(netherPassageCells(true, 0).map(keyOf));
+  let best = 0, farm: Forest["farm"];
+  for (const option of options) {
+    const porch = { ...option, length: 3 };
+    const deck = { ...option, from: add(option.from, option.dir, porch.length), length: 16, chamber: true, platform: true };
+    let score = 0, clear = true;
+    for (const s of [porch, deck]) {
+      for (let i = 0; i < s.length; i++) {
+        const col = columnAt([s], i)!;
+        for (const p of cellsOf(col).dig) {
+          if (built.has(keyOf(p)) || isLiquid(p) || !nameAt(p)) clear = false;
+          if (s === deck && p.y === col.at.y && warped(p)) score++;
+        }
+      }
+    }
+    if (clear && score > best) {
+      best = score;
+      farm = { tunnel: [...trunk, porch, deck], entrance: dug };
+    }
+  }
+  console.log(`Warped forest: ${best} spawning spaces in the biome on the best clear platform.`);
+  return farm ?? null;
+}
+
+async function shelterAt(farm: NonNullable<Forest["farm"]>, turnBack: () => string | null): Promise<boolean> {
+  const { tunnel, entrance } = farm;
+  const gate = columnAt(tunnel, entrance)!;
+  const { placeBlockResult } = await import("../../actions/blockPlacing");
+  const build = async (p: P3) => {
+    if (solid(p)) return true;
+    const b = block();
+    if (!b || turnBack() || isCommandCancelled() || dimensionNow() !== "the_nether") return false;
+    await placeBlockResult(b, p.x, p.y, p.z);
+    return solid(p);
+  };
+  for (let k = entrance + 2; k >= entrance; k--) {
+    const col = columnAt(tunnel, k)!;
+    for (const p of [col.at, add(col.at, col.side)]) if (!await build(up(p, 2))) return false;
+  }
+  const other = add(gate.at, gate.side);
+  if (!await build(other) || !await build(up(other))) return false;
+  const door = () => [gate.at, up(gate.at)].every(p => /_door$/.test(nameAt(p)));
+  if (!door()) {
+    if (!await alongTunnel(tunnel, entrance - 1, true) || isCommandCancelled() || turnBack()) return false;
+    const item = bot.inventory.items().find(i => i.name.endsWith("_door") && i.name !== "iron_door");
+    if (item) await placeBlockAt(item.name, v(gate.at), { against: new Vec3(0, -1, 0), look: v(gate.dir) });
+  }
+  return door();
+}
+
+async function forestPlatform(turnBack: () => string | null, returnVia: (way: Stretch[]) => void): Promise<boolean> {
+  const { netherPortal, netherAxis } = endgame();
+  if (!netherPortal || !netherAxis || !forest().found || isCommandCancelled()) return false;
+  const { sleeve, door, dug } = forest();
+  let farm = forest().farm;
+  if (!farm) {
+    const approach = sleeve?.tunnel ?? [lookingFrom(netherPortal, netherAxis, door, dug)];
+    returnVia(approach);
+    if (!await alongTunnel(approach, dug - 1, true) || turnBack()) return false;
+    farm = farmFrom(approach, dug) ?? undefined;
+    if (!farm) {
+      await closeBranch(approach, dug - 1);
+      return false;
+    }
+    await saveForest({ farm, whole: false });
+    report("I'm building a covered platform for endermen in the warped forest.");
+  }
+  const { tunnel, entrance } = farm;
+  returnVia(tunnel);
+  sharedPassages.set(tunnel, new Set(netherPassageCells(true, 0).map(keyOf)));
+  const end = total(tunnel);
+  if (dug < end) {
+    await digAlong("forest", tunnel, turnBack, async k => k === end - 1);
+    if (forest().dug < end) return false;
+  }
+  if (isCommandCancelled() || turnBack()) return false;
+  if (!await alongTunnel(tunnel, entrance + 2, true)) return false;
+  // A completed length alone says nothing about holes in a wall or roof.
+  if (await fillShells(tunnel, entrance, end) !== 0) return false;
+  if (!await alongTunnel(tunnel, entrance + 2, true) || !await shelterAt(farm, turnBack)) {
+    console.log("Warped forest: the low roof or the door still needs work.");
+    return false;
+  }
+  if (!farm.ready) await saveForest({ farm: { ...farm, ready: true } });
+  const post = columnAt(tunnel, entrance + 2)!;
+  const deck = tunnel[tunnel.length - 1]!;
+  const floor = Array.from({ length: deck.length }, (_, i) =>
+    [-1, 0, 1, 2].map(w => v(add(add(deck.from, deck.dir, i), deck.side, w)))).flat();
+  const { huntOnPlatform } = await import("../pearlHunt");
+  return huntOnPlatform(v(post.at), v(post.side), floor, async waiting =>
+    alongTunnel(tunnel, waiting ? Math.max(0, entrance - 28) : entrance + 2, true), turnBack);
+}
+
 export async function findWarpedForest(): Promise<ActionResult> {
-  const { netherTrip } = await import("./netherTrip");
+  const { netherTrip, homeFromTheNether, FOREST_SHIFT } = await import("./netherTrip");
+  const { missingPearls } = await import("./milestones");
   const before = endgame().warpedSearch;
+  if (dimensionNow() === "the_nether" && (!before?.farm?.ready || !before.found ||
+      bot.entity.position.distanceTo(v(before.found)) >= 48)) {
+    const back = await homeFromTheNether();
+    return back.ok ? fail("partial", "home to repack after an interrupted trip") : back;
+  }
+  const short = missingPearls();
   const trip = await netherTrip(async turnBack => {
     let way: Stretch[] = [];
-    const done = await searchBranch(turnBack, tunnel => { way = tunnel; });
+    const returnVia = (tunnel: Stretch[]) => { way = tunnel; };
+    const there = forest()?.found || await searchBranch(turnBack, returnVia);
+    const done = !!there && (!missingPearls() || await forestPlatform(turnBack, returnVia));
+    if (!done && turnBack() === FOREST_SHIFT) return false;
+    if (!done && !turnBack()) console.log(`Warped forest: stopped at ${bot.entity.position}, ${forest()?.dug} columns built, ${blocksLeft()} stone.`);
     if (way.length && !isCommandCancelled() && dimensionNow() === "the_nether" &&
         bot.entity.position.distanceTo(v(way[0]!.from)) > 4 && !(await alongTunnel(way, 0, true))) return false;
     return done;
   }, { building: true, forest: true });
   const now = endgame().warpedSearch;
-  if (!trip.ok && trip.reason === "partial" && now && (now.dug > (before?.dug ?? 0) || before?.door !== now.door || (!before?.sleeve && now.sleeve))) {
-    return { ...trip, advanced: true, detail: `warped forest search, ${now.dug} blocks along the current branch` };
+  if (!trip.ok && trip.reason === "partial" && now && (short > missingPearls() || now.dug > (before?.dug ?? 0) || before?.door !== now.door || (!before?.sleeve && now.sleeve))) {
+    return { ...trip, advanced: true, detail: `warped forest, ${missingPearls()} pearls left, ${now.dug} blocks along the current branch` };
   }
   return trip;
 }

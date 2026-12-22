@@ -97,7 +97,7 @@ export function rodsOwned(): number {
 
 /** Each rod makes two powder. Turning that powder into eyes keeps the same credit. */
 export function rodsForEyes(): number {
-  let made = count("blaze_powder", "ender_eye");
+  let made = count("blaze_powder", "ender_eye") + (endgame().framesFilled ?? 0);
   for (const chest of getMemory().chests ?? []) {
     const items = chest.contents as Record<string, number> | null;
     made += (items?.["blaze_powder"] ?? 0) + (items?.["ender_eye"] ?? 0);

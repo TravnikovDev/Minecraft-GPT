@@ -30,13 +30,14 @@ import { chooseChest, stackSize, storeItems, storedNear, storedThere, takeItems 
 import { wornArmor } from "../../actions/armor";
 import { setNetherChase } from "../../actions/edges";
 import { CLIMB, filling, fromMyChests, IRON, keepSome, leaveTheRest, myChestsHere, putInMine, saturation, signWood, takeGearBack, wearIron } from "../tripGear";
-import { count, dimensionNow, endgame, goToDimension, portalHeldBack } from "./state";
+import { count, dimensionNow, endgame, forestLocated, goToDimension, portalHeldBack } from "./state";
 import { carriedHealing, HEAL_FOOD, HEAL_SATURATION, packHealingFood } from "./healing";
 import { BASE_VERSION, netherBase, portalAt } from "./portalSite";
 
 /** How far from its portal its walks in the Nether go. */
 export const NETHER_LEASH = 160;
 // How long it stays out at most
+export const FOREST_SHIFT = "another shift on the warped forest platform";
 const NETHER_MS = 15 * 60_000;
 // Below this health, with nothing more to eat, it turns back
 const BACK_HEALTH = 10;
@@ -413,7 +414,11 @@ function forestLoad(): number {
   const rock = Math.min(KEEP.trip.tunnelDigSlots, Math.ceil(remaining * 6 / stackSize("netherrack")));
   const gear = slotsInUse() - bot.inventory.items().filter(i => TUNNEL_BLOCKS.includes(i.name)).length;
   const slots = Math.min(KEEP.trip.buildingStoneSlots, KEEP.fullBag - gear - rock - KEEP.trip.tunnelOreSlots);
-  return Math.max(RESERVE, slots * stackSize("cobbled_deepslate"));
+  const capacity = Math.max(RESERVE, slots * stackSize("cobbled_deepslate"));
+  if (!forestLocated()) return capacity;
+  const farm = endgame().warpedSearch?.farm;
+  if (farm?.ready) return RESERVE;
+  return Math.min(capacity, KEEP.trip.forestPlatformStone + (farm ? 0 : remaining * 12));
 }
 
 // At most half the load is wall material. Floors and lava plugs need stone.
@@ -492,9 +497,10 @@ function timeToGoBack(since: number, trip: TripFor = {}): string | null {
   if (trip.blazes && (count(...GOLDEN) > 0 || carriedHealing() >= HEAL_SATURATION / 3)) {
     if (bot.health <= BLAZE_BACK_HEALTH && count("golden_apple", "enchanted_golden_apple") === 0) return "I'm hurt and out of golden apples";
   } else if (bot.health < BACK_HEALTH && bot.food >= 18) return "I'm hurt";
-  if (trip.forest && !surveyTime()) return DUSK;
-  if (Date.now() - since > NETHER_MS) return "it's time to go home";
+  if (trip.forest && forestLocated() && !count("iron_sword", "diamond_sword", "netherite_sword")) return "I need a sword";
+  if (trip.forest && !forestLocated() && !surveyTime()) return DUSK;
   if (bagNearlyFull()) return FULL_BAG;
+  if (Date.now() - since > NETHER_MS) return trip.forest && endgame().warpedSearch?.farm?.ready ? FOREST_SHIFT : "it's time to go home";
   return null;
 }
 
@@ -708,6 +714,11 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
     if (isCommandCancelled()) return fail("aborted", "stopped");
     if (have < DOORS) return fail("missing_items", `I have only ${have} of the ${DOORS} doors for my base in the Nether`);
   }
+  if (trip.forest && !endgame().warpedSearch?.farm?.ready) {
+    const { packDoors } = await import("./portalSite");
+    if (await packDoors(KEEP.trip.forestDoor) < KEEP.trip.forestDoor && forestLocated())
+      return fail("missing_items", "I need a door for the warped forest platform");
+  }
   // Bars for the windows of its tunnels where they're out in the open
   if (!trip.blazes) await packBars();
   if (isCommandCancelled()) return fail("aborted", "stopped");
@@ -738,14 +749,14 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   if (count("flint_and_steel") === 0) return fail("missing_items", "I have no flint and steel to light my way home again");
   // For blazes a spare shield (its fireballs wore through the one it had,
   // and it fought on with none): from its chests, else made
-  if (trip.blazes && !isCommandCancelled()) {
+  if ((trip.blazes || trip.forest) && !isCommandCancelled()) {
     const shields = (): number => count("shield") + (shieldInHand() ? 1 : 0);
     if (shields() < SHIELDS) await fromMyChests("shield", SHIELDS - shields());
     if (shields() < SHIELDS && !isCommandCancelled()) await acquire("shield", count("shield") + SHIELDS - shields(), liveWorld);
   }
   if (meals() < FOOD / 2) return fail("missing_items", "I have too little food for the Nether");
   const c = catalog();
-  const keep = new Map<string, number>([["flint_and_steel", 1], ["shield", trip.blazes ? SHIELDS : 1], ["bow", 1], ["arrow", ARROWS]]);
+  const keep = new Map<string, number>([["flint_and_steel", 1], ["shield", trip.blazes || trip.forest ? SHIELDS : 1], ["bow", 1], ["arrow", ARROWS]]);
   if (trip.portalBlocks) {
     await fromMyChests("obsidian", trip.portalBlocks - count("obsidian"));
     if (count("obsidian") < trip.portalBlocks || !count("flint_and_steel")) return fail("missing_items", "missing portal supplies for the stronghold tunnel");
@@ -899,7 +910,7 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
     const { whilePacking } = await import("../../actions/overflow");
     const packed = await whilePacking(TRIP_GEAR, () => packForTheNether(trip, protectLoad));
     if (!packed.ok) return packed;
-    if (trip.forest && !surveyTime(1_200)) {
+    if (trip.forest && !forestLocated() && !surveyTime(1_200)) {
       await storeBuildingLoad();
       if (await takeGearBack()) await (await import("../../actions/armor")).wearBestArmor();
       return fail("partial", "the next forest search can wait for daylight");
@@ -908,7 +919,10 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
     if (!went.ok) return went;
   } else protectLoad();
   if (dimensionNow() !== "the_nether") return fail("refused", "I'm not in the Nether");
-  if (trip.shortcut || trip.forest) {
+  const f = endgame().warpedSearch;
+  const resume = trip.forest && f?.farm?.ready && f.found &&
+    bot.entity.position.distanceTo(new Vec3(f.found.x, f.found.y, f.found.z)) < 48;
+  if (!resume && (trip.shortcut || trip.forest)) {
     const entry = endgame();
     const seen = portalAt(bot.entity.position);
     if (!seen || !entry.netherPortal || seen.axis !== entry.netherAxis || !seen.inner.equals(new Vec3(entry.netherPortal.x, entry.netherPortal.y, entry.netherPortal.z))) return fail("refused", "I didn't arrive at my Nether base");
@@ -926,18 +940,23 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
   // (before anything is built: a base finished on this trip has its doors in too)
   const forBase = (endgame().netherBaseVersion ?? 0) < BASE_VERSION;
   try {
-    const safe = await (await import("./portalSite")).secureNetherSide();
-    if (!safe.ok) console.log(`Nether: my base round my portal isn't finished (${describeFailure(safe)}).`);
-    // A load for the stronghold tunnel is already needed at the work face.
-    // Even a partly filled chest can top it up within the bag's slot limits.
-    if (building || stockedThere(trip) || count(...CLIMB) < RESERVE) await blocksFromTheBase(trip.forest ? forestLoad() : tripBlocks(trip, false), building, trip.forest);
-    else await leaveReserve();
+    if (!resume) {
+      const safe = await (await import("./portalSite")).secureNetherSide();
+      if (!safe.ok) console.log(`Nether: my base round my portal isn't finished (${describeFailure(safe)}).`);
+      // A load for the stronghold tunnel is already needed at the work face.
+      // Even a partly filled chest can top it up within the bag's slot limits.
+      if (building || stockedThere(trip) || count(...CLIMB) < RESERVE) await blocksFromTheBase(trip.forest ? forestLoad() : tripBlocks(trip, false), building, trip.forest);
+      else await leaveReserve();
+    }
     since = Date.now(); // (its time out there starts once its base stands)
     keepSafeInTheNether(true);
     // No further out while a way into its base is open: its doors come first
     const { doorsStand } = await import("./portalSite");
     if (forBase && !doorsStand()) why = DOORS_OPEN;
     else done = await job(() => (why = timeToGoBack(since, trip)));
+    if (why === FOREST_SHIFT && !done && !isCommandCancelled()) {
+      return { ok: false, reason: "partial", advanced: true, detail: FOREST_SHIFT };
+    }
     // Return spare stone before crossing, while walks still stay in the tunnel.
     const base = endgame().netherPortal;
     if (trip.forest && !isCommandCancelled() && dimensionNow() === "the_nether" &&
