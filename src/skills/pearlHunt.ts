@@ -20,7 +20,7 @@ import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
 import { isProtected, protectCells, setStepRule } from "../core/movements";
 import { report } from "../core/narrator";
-import { fighting, shieldUp } from "../core/plugins";
+import { atMeal, counterSwingDue, fighting, shieldUp } from "../core/plugins";
 import { bodyReaches, goTo, hitEntity, knownBlock, lookAt, pillarUp, placeBlockAt, equipItem, setControl, withinReach } from "../core/primitives";
 import { isAnyReflexActive } from "../core/reflexes";
 import { forgetScaffold, isOwnScaffold } from "../core/scaffold";
@@ -699,9 +699,33 @@ export async function huntOnPlatform(
     p.x === b.position.x && p.z === b.position.z && Math.abs(p.y - b.position.y) <= 1));
   const pearls = () => Object.values(bot.entities).find(e => e.name === "item" && onFloor(e.position) &&
     (e as Entity & { getDroppedItem?: () => { name: string } | null }).getDroppedItem?.()?.name === "ender_pearl");
+  // The combat reflex takes over only after a hit. Block the first one
+  // here without giving PvP a walking goal beyond the roof.
+  let guarding: Entity | null = null;
+  let waitingSince = 0;
+  let swungAt = 0;
+  const swung = (e: Entity) => { if (e === guarding) swungAt = Date.now(); };
+  const guard = (e: Entity) => {
+    if (!running() || isAnyReflexActive() || !fighting.hasShield() || atMeal()) return;
+    if (guarding !== e) {
+      guarding = e;
+      waitingSince = 0;
+      swungAt = 0;
+    }
+    fighting.guard();
+  };
+  const release = () => {
+    if (guarding && bot === connection && bot.entity && !isAnyReflexActive() && !atMeal()) fighting.lower();
+    guarding = null;
+  };
+  const arm = async () => {
+    const sword = bot.inventory.items().find(i => /^(iron|diamond|netherite)_sword$/.test(i.name));
+    return sword && (await equipItem(sword.name)).ok;
+  };
   let rounds = 0, looks = 0;
   report("I'm hunting endermen on my warped forest platform.");
   connection.on("entityDead", died);
+  connection.on("entitySwingArm", swung);
   try {
     while (running() && missingPearls() && !turnBack()) {
       if (!await walk(false)) break;
@@ -719,18 +743,26 @@ export async function huntOnPlatform(
         const close = nearby.find(e => e.position.distanceTo(bot.entity.position) <= 3.3 && direct(e));
         if (!missingPearls() && !nearby.some(isAngry)) return true;
         if (close) {
-          const sword = bot.inventory.items().find(i => /^(iron|diamond|netherite)_sword$/.test(i.name));
-          if (!sword || !(await equipItem(sword.name)).ok) return false;
-          await lookAt(close.position.offset(0, 1.2, 0));
-          if (running() && close.isValid && !isAnyReflexActive() && direct(close)) {
-            if (!struck.has(close)) console.log("Warped forest: an enderman came within sword reach.");
-            struck.add(close);
-            hitEntity(close);
-          }
           quietSince = Date.now();
-          await sleep(650);
+          if (!await arm()) return false;
+          await lookAt(close.position.offset(0, 1.2, 0));
+          if (!running() || !close.isValid || isAnyReflexActive() || !direct(close)) continue;
+          if (isAngry(close)) guard(close);
+          waitingSince ||= Date.now();
+          if (atMeal() || (guarding === close && fighting.hasShield() && !counterSwingDue(swungAt, waitingSince))) {
+            await sleep(50);
+            continue;
+          }
+          if (!struck.has(close)) console.log(`Warped forest: an enderman came within sword reach, shield up ${shieldUp()}, saw its swing ${swungAt > 0}.`);
+          release();
+          struck.add(close);
+          hitEntity(close);
+          await sleep(100);
+          if (close.isValid) guard(close);
+          await sleep(550);
           continue;
         }
+        waitingSince = 0;
         const visible = nearby.filter(e => onFloor(e.position) && seesEyes(e));
         const target = visible.find(isAngry) ?? visible[0];
         if (target) {
@@ -747,11 +779,14 @@ export async function huntOnPlatform(
           // It can already be angry when the bot returns to the roof.
           if (running() && target.isValid && isAngry(target) && !isAnyReflexActive()) {
             await lookAt(target.position);
+            if (!await arm()) return false;
+            guard(target);
           }
           quietSince = Date.now();
           await sleep(300);
           continue;
         }
+        release();
         // A pearl can land just past the lip. Only step onto the verified
         // floor while it is clear, and come straight back to cover.
         const drop = pearls();
@@ -766,6 +801,7 @@ export async function huntOnPlatform(
         if (Date.now() - quietSince > 6000) break;
         await sleep(400);
       }
+      release();
       if (!running() || turnBack() || !missingPearls()) break;
       if (endermen().some(e => isAngry(e) && e.position.distanceTo(bot.entity.position) < 12)) continue;
       setStepRule("pearl", null);
@@ -778,7 +814,9 @@ export async function huntOnPlatform(
     }
     return missingPearls() === 0;
   } finally {
+    release();
     setStepRule("pearl", null);
+    connection.removeListener("entitySwingArm", swung);
     connection.removeListener("entityDead", died);
     if (running()) report(`Warped forest hunt: ${looks} looks, ${killed.size} deaths and ${count("ender_pearl") - before} pearls collected.`);
   }

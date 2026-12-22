@@ -361,6 +361,11 @@ let blockingOff: number | null = null;
 // Whether the archer it blocks was drawing its bow on the last tick
 let wasDrawing = false;
 
+/** Answer a melee swing once. Some mobs never send a swing animation. */
+export function counterSwingDue(theirs: number, ours: number, now = Date.now()): boolean {
+  return now - theirs < AFTER_ITS_SWING_MS || now - Math.max(theirs, ours) > NO_SWING_MS;
+}
+
 /** Each tick: the shield up facing the mob in reach, and pvp's swing held till the mob has swung. */
 function blockTick(): void {
   const pvp = bot.pvp as unknown as { target?: Entity; timeToNextAttack: number } | undefined;
@@ -389,9 +394,7 @@ function blockTick(): void {
     if (wasDrawing && !drawing) itSwungAt = now;
     wasDrawing = drawing;
   }
-  const open = archer
-    ? !usingItem(mob) && (now - itSwungAt < AFTER_ITS_SWING_MS || now - Math.max(itSwungAt, iSwungAt) > NO_SWING_MS)
-    : now - itSwungAt < AFTER_ITS_SWING_MS || now - Math.max(itSwungAt, iSwungAt) > NO_SWING_MS;
+  const open = (!archer || !usingItem(mob)) && counterSwingDue(itSwungAt, iSwungAt, now);
   if (open) return;
   // (pvp swings when its timer goes below zero: it's kept at one till then)
   if (pvp.timeToNextAttack >= 0 && pvp.timeToNextAttack <= 1) pvp.timeToNextAttack = 1;
