@@ -20,7 +20,7 @@ import { report } from "../core/narrator";
 import { goTo, knownBlock, unequipSlot } from "../core/primitives";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { addPlace, forgetPlaces, getPlaces, type Place } from "../managers/persistenceManager";
-import { inLibrary, myLibrary } from "../building/library";
+import { inLibrary, libraryUnlocked, myLibrary } from "../building/library";
 
 type P3 = { x: number; y: number; z: number };
 
@@ -154,6 +154,7 @@ async function near(p: P3): Promise<void> {
 export async function setUpNook(): Promise<ActionResult> {
   const kept = myNook();
   if (kept && knownBlock(v(kept))?.name === "enchanting_table") return ok();
+  if (!libraryUnlocked()) return fail("not_ready", "the stronghold haul comes first");
   const lib = myLibrary();
   if (!lib) return fail("not_ready", "my library for it isn't built yet");
   const moved = await takeUpLooseTable();
@@ -183,6 +184,7 @@ const toMove = (): boolean => myLibrary() !== null && myNook() === null && getPl
 
 /** How many more shelves its nook takes (all of them with its table still to move in); null without one. */
 export function shelvesLeft(): number | null {
+  if (!libraryUnlocked()) return null;
   if (toMove()) return SHELVES;
   const nook = myNook();
   return nook ? Math.max(0, SHELVES - shelvesNow(nook)) : null;
@@ -190,6 +192,7 @@ export function shelvesLeft(): number | null {
 
 /** Up to `batch` more bookshelves round its table (made from its books and planks, the planner gets what's short). How many it put up. */
 export async function addShelves(batch: number): Promise<ActionResult<{ did: number }>> {
+  if (!libraryUnlocked()) return fail("not_ready", "the stronghold haul comes first");
   if (toMove()) {
     const moved = await setUpNook();
     if (!moved.ok) return moved;

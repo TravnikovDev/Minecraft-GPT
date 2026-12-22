@@ -155,7 +155,7 @@ export async function considerOpportunities(): Promise<void> {
   if (!running || running.bucket > Bucket.Owner) {
     if (await recoveryAgain()) return;
   }
-  if (running?.name.startsWith("milestone: ") || shortcutDue()) return;
+  if (running?.name.startsWith("milestone: ") || shortcutDue() || (endgame().scavenging?.trip && endgame().scavenging?.trip !== "unload")) return;
   // The expedition continues between searches and while the first task
   // after a reconnect is still being chosen. Its spare tools are far away.
   if (endgame().stronghold && (await import("./endgame/stronghold")).inStrongholdApproach()) return;

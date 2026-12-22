@@ -321,8 +321,8 @@ export const CHORES: Chore[] = [
   // Bookshelves round its enchanting table, a few a day till there are 15;
   // then its gear enchanted whenever it's at level 30 (skills/enchanting)
   // The paper its library's books take, as sugar cane it plants by the
-  // water near home and cuts as it grows (skills/canes), after the eyes
-  // of ender milestone: its library is begun only with all of it (building/library).
+  // water near home and cuts as it grows (skills/canes), after the stronghold
+  // books come home: its library is begun only with all of it (building/library).
   // With none of its own yet, from what grows wild near home
   {
     id: "paper",

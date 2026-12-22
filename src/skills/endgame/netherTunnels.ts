@@ -15,7 +15,7 @@ import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
 import { biomeAt } from "../../core/oreBiomes";
-import { findStates, statesOf } from "../../core/chunks";
+import { breathe, findStates, statesOf, waitForLand } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { setStepRule } from "../../core/movements";
@@ -316,7 +316,6 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
   if (k > 0 && start) {
     // (the land round it loaded first: just in the Nether, or after a
     // restart, every gap looked like none and it began in the wrong place)
-    const { waitForLand } = await import("../../core/chunks");
     await waitForLand(undefined, isCommandCancelled);
     // What's open behind where it got to first: steps dug over open air
     // without their floor can't be walked down
@@ -468,9 +467,9 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     }
     await keep(which, { dug: k + 1, whole: false });
     if (which === "forest") {
-      const found = await looking(k);
-      if (found || k + 1 === length) await closeBranch(stretches, k);
-      if (found) return null;
+      const stop = await looking(k);
+      if (stop || col.last) await closeBranch(stretches, k);
+      if (stop) return null;
     } else if (which !== "shortcut" && k % LOOK_EVERY === 0) {
       await lookRound();
       if (await looking(k)) return null;
@@ -735,8 +734,8 @@ export function netherPassageCells(includeShortcut = true, ahead = includeShortc
       if (dug > 0) along([lookingFrom(e.netherPortal, e.netherAxis, door, dug)], dug);
     }
     if (forest.door < DOORS_OUT) {
-      const length = forest.found ? forest.dug : FOREST_LENGTH;
-      along([lookingFrom(e.netherPortal, e.netherAxis, forest.door, length)], forest.dug);
+      const length = forest.found ? forest.dug : forest.reach ?? FOREST_LENGTH;
+      along(forest.sleeve?.tunnel ?? [lookingFrom(e.netherPortal, e.netherAxis, forest.door, length)], forest.dug);
     }
   }
   cells.push(...spawnerWayCells());
@@ -1393,7 +1392,6 @@ export async function downToTheFortress(): Promise<boolean> {
   // Along its tunnel from its portal first, a leg at a time: the walkway is hundreds of blocks off, and one walk that far finds no way
   const e = endgame();
   if (e.netherPortal && e.netherAxis && e.fortress && bot.entity.position.distanceTo(v(entrance)) > LEG) {
-    const { waitForLand } = await import("../../core/chunks");
     await waitForLand(undefined, isCommandCancelled);
     const tunnel = tunnelTo(e.netherPortal, e.netherAxis, e.fortress);
     if (!(await alongTunnel(tunnel, total(tunnel) - 1))) {
@@ -1843,89 +1841,203 @@ function commonLength(branch: Stretch, shared: Set<string>): number {
   return branch.length;
 }
 
-async function searchBranch(turnBack: () => string | null): Promise<boolean> {
+type Forest = NonNullable<ReturnType<typeof endgame>["warpedSearch"]>;
+const SURVEY_EVERY = 10;
+const EXTEND_BY = 100;
+const forest = () => endgame().warpedSearch!;
+const saveForest = (patch: Partial<Forest>) => noteEndgame({ warpedSearch: { ...forest(), ...patch } });
+const warped = (p: P3) => biomeAt(p)?.replace(/^minecraft:/, "") === "warped_forest";
+
+export function forestRemaining(): number {
+  const f = endgame().warpedSearch;
+  return f ? Math.max(0, (f.sleeve ? total(f.sleeve.tunnel) : f.reach ?? FOREST_LENGTH) - f.dug) : FOREST_LENGTH;
+}
+
+// Java sends the biome in four-block cells. Check the nearest point of
+// each cell at walking height, all the way out to the loaded chunk edge.
+async function nearbyForest(at: P3): Promise<P3 | null> {
+  let nearest: P3 | null = null, best = Infinity;
+  const clamp = (n: number, low: number) => Math.max(low, Math.min(n, low + 3));
+  const chunks = bot.world.getColumns();
+  for (const { chunkX, chunkZ } of chunks) {
+    await breathe();
+    if (isCommandCancelled() || dimensionNow() !== "the_nether") return null;
+    for (let i = 0; i < 16; i += 4) for (let j = 0; j < 16; j += 4) {
+      const x = clamp(at.x, chunkX * 16 + i), z = clamp(at.z, chunkZ * 16 + j);
+      const distance = (x - at.x) ** 2 + (z - at.z) ** 2;
+      if (distance < best && warped({ x, y: at.y, z })) {
+        nearest = { x, y: at.y, z };
+        best = distance;
+      }
+    }
+  }
+  console.log(`Warped forest: scanned ${chunks.length} loaded chunks at ${v(at)}, ${nearest ? "nearest " + v(nearest) : "none in sight"}.`);
+  return nearest;
+}
+
+// Follow the existing trunk to the target's line, then turn through
+// its side wall. Both lanes at the elbow stay open on the return.
+function forestSleeve(branch: Stretch, target: P3): Stretch[] | null {
+  const offset = (d: P3) => (target.x - branch.from.x) * d.x + (target.z - branch.from.z) * d.z;
+  const length = offset(branch.dir) + 1;
+  if (length < 2) return null;
+  const trunk = { ...branch, length };
+  const across = offset(branch.side);
+  if (across === 0 || across === 1) return [trunk];
+  const dir = across > 0 ? branch.side : back(branch.side);
+  const corner = add(branch.from, branch.dir, length - 1);
+  return [trunk, { from: add(corner, dir, across > 0 ? 2 : 1), dir, side: back(branch.dir),
+    length: across > 0 ? across - 1 : -across }];
+}
+
+async function reachedForest(col: { at: P3; side: P3 }): Promise<boolean> {
+  const found = [col.at, add(col.at, col.side)].find(p => bot.entity.position.distanceTo(v(p)) < 2 && warped(p));
+  if (!found) return false;
+  const e = endgame();
+  await noteEndgame({
+    warpedSearch: { ...forest(), found },
+    netherBiomes: [...new Set([...(e.netherBiomes ?? []), "warped_forest"])],
+  });
+  report(`Reached a warped forest in my tunnel at ${found.x}, ${found.y}, ${found.z}.`);
+  return true;
+}
+
+// Older searches looked only inside the tunnel. Revisit the old tips
+// and ten-block marks once, including worlds that ran out of doors.
+async function startSurvey(order: number[]): Promise<void> {
+  const old = endgame().warpedSearch;
+  if (old?.reach) return;
+  const finished = old ? [...old.finished] : Array<number>(DOORS_OUT).fill(-1);
+  if (old && old.door < DOORS_OUT) finished[old.door] = old.dug;
+  const revisit = finished.flatMap((n, door) => n > 0 ? [door] : []);
+  const door = revisit.shift() ?? order.find(d => finished[d]! < FOREST_LENGTH) ?? order[0]!;
+  await noteEndgame({ warpedSearch: { door, finished, dug: Math.max(0, finished[door]!), reach: FOREST_LENGTH, revisit } });
+}
+
+async function searchBranch(turnBack: () => string | null, returnVia: (way: Stretch[]) => void): Promise<boolean> {
   const { netherPortal, netherAxis } = endgame();
   if (!netherPortal || !netherAxis || dimensionNow() !== "the_nether" || blocksLeft() < BLOCKS_LEFT) return false;
+  if (endgame().warpedSearch?.found) return true;
   const shared = new Set(netherPassageCells(true, 0, false).map(keyOf));
   const branches = waysOut(netherPortal, netherAxis).map((_, door) => {
-    const branch = lookingFrom(netherPortal, netherAxis, door, FOREST_LENGTH);
+    const branch = lookingFrom(netherPortal, netherAxis, door, endgame().warpedSearch?.reach ?? FOREST_LENGTH);
     return { door, branch, common: commonLength(branch, shared) };
   }).sort((a, b) => b.common - a.common);
-  const previous = endgame().warpedSearch;
-  if (previous?.found) return true;
-  const door = previous?.door ?? branches[0]!.door;
-  const route = branches.find(b => b.door === door);
-  if (!route) return true;
-  if (!previous) await noteEndgame({ warpedSearch: { door, dug: 0, finished: Array(DOORS_OUT).fill(-1) } });
+  const order = branches.map(b => b.door);
+  await startSurvey(order);
+  const { door, dug: start, reach = FOREST_LENGTH } = forest();
+  const route = branches.find(b => b.door === door)!;
   const { branch, common } = route;
-  // Mark the active door first, then earlier branches without a separate trip.
-  for (const b of [route, ...branches.filter(b => (previous?.finished[b.door] ?? 0) > 0)]) {
+  const trunk = [branch];
+  sharedPassages.set(trunk, shared);
+  for (const b of [route, ...branches.filter(b => b !== route && forest().finished[b.door]! > 0)]) {
     if (isCommandCancelled() || turnBack()) return false;
     const sharedRoute = endgame().shortcut?.tunnel[0];
     const link = sharedRoute && keyOf(sharedRoute.from) === keyOf(b.branch.from) ? "\nStronghold" : "";
-    await labelEntrance(b.branch, `Warped forest\nSurvey ${FOREST_LENGTH} m${link}`);
+    await labelEntrance(b.branch, `Warped forest\nSurvey ${reach} m${link}`);
   }
-  const tunnel = [branch];
-  sharedPassages.set(tunnel, shared);
-  const start = previous?.dug ?? 0;
-  const seen = async (k: number): Promise<boolean> => {
-    const at = add(branch.from, branch.dir, k);
-    const found = [at, add(at, branch.side)].find(p => biomeAt(p)?.replace(/^minecraft:/, "") === "warped_forest");
-    if (!found) return false;
-    const e = endgame();
-    await noteEndgame({
-      warpedSearch: { ...e.warpedSearch!, found },
-      netherBiomes: [...new Set([...(e.netherBiomes ?? []), "warped_forest"])],
-    });
-    report(`Found a warped forest in my tunnel at ${found.x}, ${found.y}, ${found.z}.`);
-    return true;
-  };
-  console.log(`Warped forest: from ${v(branch.from)} toward ${v(branch.dir)}, ${start}/${FOREST_LENGTH} checked, ${common} shared.`);
-  // Check both lanes of each stretch just walked while its chunks are loaded.
-  for (let i = start; i < common;) {
-    const to = Math.min(i + LEG, common);
-    if (isCommandCancelled() || turnBack() || !(await alongTunnel(tunnel, to - 1, true))) return false;
-    await keep("forest", { dug: to });
-    for (; i < to; i++) if (await seen(i)) return true;
-  }
-  const done = await digAlong("forest", tunnel, turnBack, seen);
-  const now = endgame().warpedSearch!;
-  if (isCommandCancelled() || dimensionNow() !== "the_nether") return false;
-  if (now.found) return true;
-  if (done !== "done" && (turnBack() || blocksLeft() < BLOCKS_LEFT)) return false;
-  // A protected structure may block one direction. Retry a stalled
-  // column once before switching doors, keeping the way back on file.
-  const stalls = now.dug > start ? 0 : (now.stalls ?? 0) + 1;
-  if (done !== "done" && stalls < 2) {
-    await noteEndgame({ warpedSearch: { ...now, stalls } });
+  if (!(await waitForLand(undefined, isCommandCancelled))) return false;
+
+  const scan = async (k: number): Promise<boolean> => {
+    const col = columnAt(trunk, k)!;
+    if (await reachedForest(col)) return true;
+    const target = await nearbyForest(col.at);
+    if (isCommandCancelled() || dimensionNow() !== "the_nether") return true;
+    if (!target) return false;
+    // A forest behind the base is reached through the door on its side.
+    for (const b of [route, ...branches.filter(b => b !== route)]) {
+      const tunnel = forestSleeve(b.branch, target);
+      if (!tunnel) continue;
+      const finished = [...forest().finished];
+      finished[door] = Math.max(finished[door]!, forest().dug);
+      const dug = Math.min(tunnel[0]!.length, Math.max(finished[b.door]!, b.common));
+      await saveForest({ door: b.door, finished, sleeve: { tunnel, target }, dug, whole: false, stalls: 0 });
+      console.log(`Warped forest: saw ${v(target)} from ${v(col.at)}, building a covered sleeve through door ${b.door}.`);
+      return true;
+    }
     return false;
+  };
+
+  const follow = async (): Promise<boolean> => {
+    const { sleeve, dug } = forest();
+    if (!sleeve || blocksLeft() < BLOCKS_LEFT || turnBack() || isCommandCancelled() || dimensionNow() !== "the_nether") return false;
+    if (forest().door !== door && !(await alongTunnel(trunk, 0, true))) return false;
+    const tunnel = sleeve.tunnel;
+    returnVia(tunnel);
+    sharedPassages.set(tunnel, new Set(netherPassageCells(true, 0).map(keyOf)));
+    if (dug > 0) {
+      if (!(await alongTunnel(tunnel, dug - 1, true))) return false;
+      if (await reachedForest(columnAt(tunnel, dug - 1)!)) return true;
+    }
+    await digAlong("forest", tunnel, turnBack, k => reachedForest(columnAt(tunnel, k)!));
+    return !!forest().found;
+  };
+  if (forest().sleeve) return follow();
+  returnVia(trunk);
+  console.log(`Warped forest: from ${v(branch.from)} toward ${v(branch.dir)}, ${start}/${reach} built, ${common} shared.`);
+  // On the first visit to an old tunnel, check its tip before walking
+  // the intermediate marks. On later trips check where digging resumes.
+  if (start > 0) {
+    if (!(await alongTunnel(trunk, start - 1, true)) || turnBack()) return false;
+    if (!(await waitForLand(undefined, isCommandCancelled))) return false;
+    if (await scan(start - 1)) return !!forest().found || follow();
   }
+  const built = Math.max(start, common);
+  for (let checked = forest().checkedTo ?? 0; checked < built;) {
+    const to = Math.min(built, (Math.floor(checked / SURVEY_EVERY) + 1) * SURVEY_EVERY);
+    if (isCommandCancelled() || turnBack() || !(await alongTunnel(trunk, to - 1, true))) return false;
+    if (to > forest().dug) await keep("forest", { dug: to });
+    if (to !== start && await scan(to - 1)) return !!forest().found || follow();
+    await saveForest({ checkedTo: to });
+    checked = to;
+  }
+  const seen = async (k: number): Promise<boolean> => {
+    if ((k + 1) % SURVEY_EVERY && k + 1 !== reach) return reachedForest(columnAt(trunk, k)!);
+    if (await scan(k)) return true;
+    await saveForest({ checkedTo: k + 1 });
+    return false;
+  };
+  const done = await digAlong("forest", trunk, turnBack, seen);
+  if (isCommandCancelled() || dimensionNow() !== "the_nether") return false;
+  if (forest().found) return true;
+  if (forest().sleeve) return follow();
+  const now = forest();
+  if (done !== "done") {
+    const reason = turnBack();
+    if (now.dug > built && now.checkedTo !== now.dug && (await import("./netherTrip")).routineReturn(reason)
+        && await scan(now.dug - 1)) return !!forest().found || follow();
+    if (reason || blocksLeft() < BLOCKS_LEFT) return false;
+    const stalls = now.dug > start ? 0 : (now.stalls ?? 0) + 1;
+    if (stalls < 2) { await saveForest({ stalls }); return false; }
+  }
+
   const finished = [...now.finished];
   finished[door] = now.dug;
-  const next = branches.find(b => finished[b.door] === -1);
-  console.log(`Warped forest: door ${door} ended at ${now.dug} columns, ${next ? "trying door " + next.door : "no more branches"}.`);
-  await noteEndgame({ warpedSearch: { door: next?.door ?? DOORS_OUT, dug: 0, finished } });
-  return !next;
+  const revisit = [...(now.revisit ?? [])];
+  const limit = finished.every(n => n >= reach) ? reach + EXTEND_BY : reach;
+  // Rotate past stalled doors, keeping their actual length for another try.
+  const after = order.indexOf(door) + 1;
+  const choices = done === "done" ? order : [...order.slice(after), ...order.slice(0, after)];
+  const oldDoor = revisit.shift();
+  const next = oldDoor ?? choices.find(d => finished[d]! < limit)!;
+  const dug = Math.max(0, finished[next]!);
+  console.log(`Warped forest: door ${door} ended at ${now.dug} columns, next door ${next} from ${dug} to ${limit}.`);
+  await noteEndgame({ warpedSearch: { door: next, dug, finished, reach: limit, revisit, checkedTo: oldDoor == null ? dug : 0 } });
+  return false;
 }
 
 export async function findWarpedForest(): Promise<ActionResult> {
   const { netherTrip } = await import("./netherTrip");
   const before = endgame().warpedSearch;
   const trip = await netherTrip(async turnBack => {
-    const { netherPortal, netherAxis, warpedSearch } = endgame();
-    if (!netherPortal || !netherAxis) return false;
-    const done = await searchBranch(turnBack);
-    const now = endgame().warpedSearch;
-    if (!now) return false;
-    const walked = warpedSearch?.door ?? (now.finished.some(n => n >= 0) ? now.finished.findIndex(n => n >= 0) : now.door);
-    if (!isCommandCancelled() && dimensionNow() === "the_nether" && walked < DOORS_OUT) {
-      const length = now.door === walked ? now.dug : now.finished[walked] ?? 0;
-      if (length && !(await alongTunnel([lookingFrom(netherPortal, netherAxis, walked, length)], 0, true))) return false;
-    }
+    let way: Stretch[] = [];
+    const done = await searchBranch(turnBack, tunnel => { way = tunnel; });
+    if (way.length && !isCommandCancelled() && dimensionNow() === "the_nether" &&
+        bot.entity.position.distanceTo(v(way[0]!.from)) > 4 && !(await alongTunnel(way, 0, true))) return false;
     return done;
   }, { building: true, forest: true });
   const now = endgame().warpedSearch;
-  if (!trip.ok && trip.reason === "partial" && now && (now.dug > (before?.dug ?? 0) || (before && before.door !== now.door))) {
+  if (!trip.ok && trip.reason === "partial" && now && (now.dug > (before?.dug ?? 0) || before?.door !== now.door || (!before?.sleeve && now.sleeve))) {
     return { ...trip, advanced: true, detail: `warped forest search, ${now.dug} blocks along the current branch` };
   }
   return trip;

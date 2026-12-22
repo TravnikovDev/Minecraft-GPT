@@ -22,7 +22,7 @@ import { holderOf } from "../../core/leases";
 import { setNetherDig, setStepRule } from "../../core/movements";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { shieldInHand } from "../../core/plugins";
-import { FENCE_WINDOW, FOREST_LENGTH, netherPassageCells, spawnerWayLeft, upFromShortcut, upFromTheFortress, WINDOW } from "./netherTunnels";
+import { FENCE_WINDOW, forestRemaining, netherPassageCells, spawnerWayLeft, upFromShortcut, upFromTheFortress, WINDOW } from "./netherTunnels";
 import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory, withinReach } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
@@ -409,7 +409,7 @@ const TUNNEL_BLOCKS = [...CLIMB, "netherrack"];
 // Each solid column yields six blocks. Count the tools and meals actually
 // packed, then leave room for the next stretch of rock and separate ores.
 function forestLoad(): number {
-  const remaining = Math.max(0, FOREST_LENGTH - (endgame().warpedSearch?.dug ?? 0));
+  const remaining = forestRemaining();
   const rock = Math.min(KEEP.trip.tunnelDigSlots, Math.ceil(remaining * 6 / stackSize("netherrack")));
   const gear = slotsInUse() - bot.inventory.items().filter(i => TUNNEL_BLOCKS.includes(i.name)).length;
   const slots = Math.min(KEEP.trip.buildingStoneSlots, KEEP.fullBag - gear - rock - KEEP.trip.tunnelOreSlots);

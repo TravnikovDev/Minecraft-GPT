@@ -15,7 +15,7 @@ import { poolToGoTo } from "./lavaPools";
 import { portalWaits, somewhereToGo } from "./obsidianTrip";
 import { rodsForEyes } from "./blazes";
 import { STOP_COLLECTING } from "../../core/limits";
-import { eyesReached, myLibrary, tableInLibrary } from "../../building/library";
+import { libraryUnlocked, myLibrary, tableInLibrary } from "../../building/library";
 import { getMemory, getPlaces } from "../../managers/persistenceManager";
 import { count, dimensionNow, endgame, goToDimension, noLavaLately, type Endgame } from "./state";
 
@@ -196,7 +196,7 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     // lava by its mine; once its portal stands, from a ruined portal it knows
     // instead (./obsidianTrip))
     waits: () => {
-      if (!eyesReached()) return "the eyes of ender milestone comes first";
+      if (!libraryUnlocked()) return "the stronghold haul comes first";
       if (!myLibrary()) return "my library for it isn't built yet";
       // (a table set up in the open before only has to be moved)
       if (getPlaces("enchanting").length > 0 || hasObsidianFor()) return null;
@@ -291,6 +291,16 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     achieve: async () => (await import("./strongholdBase")).establishBase(),
   },
   {
+    id: "stronghold_scavenge",
+    title: "scavenging the stronghold chests and libraries",
+    tier: 5,
+    dimension: "any",
+    requires: ["shelter", "stronghold_shortcut", "stronghold_base"],
+    waits: () => dimensionNow() !== "overworld" && !endgame().scavenging?.trip ? "I need to start at home" : null,
+    done: () => Boolean(endgame().scavenging?.done),
+    achieve: async () => (await import("./scavenge")).scavengeStronghold(),
+  },
+  {
     id: "end_shelter",
     title: "a crossing and shelter on the main End island",
     tier: 5,
@@ -317,7 +327,7 @@ export const END_DEPARTURE: Milestone = {
 /** Late-game milestones it may work on at night (in the Nether and the End there's no night; pearls and the bow's string are night hunts). */
 // Trips into the Nether: their own clock turns them back (15 minutes there,
 // netherTrip.ts), so the task they run in has room for that and the way
-export const NETHER_TRIPS = new Set(["warped_forest", "dragon_kit", "stronghold_base", "the_end", "end_shelter", "nether", "fortress", "blaze_rods", "stronghold_shortcut"]);
+export const NETHER_TRIPS = new Set(["warped_forest", "dragon_kit", "stronghold_base", "stronghold_scavenge", "the_end", "end_shelter", "nether", "fortress", "blaze_rods", "stronghold_shortcut"]);
 export const NETHER_TRIP_MAX_MS = 30 * 60_000;
 
-export const ENDGAME_NIGHT_OK = ["stronghold_base", "end_shelter", "stronghold_shortcut", "nether", "fortress", "blaze_rods", "ender_pearls", "bow_and_arrows", "the_end", "dragon", "home_again"];
+export const ENDGAME_NIGHT_OK = ["stronghold_scavenge", "stronghold_base", "end_shelter", "stronghold_shortcut", "nether", "fortress", "blaze_rods", "ender_pearls", "bow_and_arrows", "the_end", "dragon", "home_again"];

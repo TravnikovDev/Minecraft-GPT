@@ -33,6 +33,16 @@ export type Endgame = {
   dragonKitChecked?: number;
   strongholdBase?: { door: P3; inward: P3; ready?: boolean };
   baseTrip?: boolean;
+  /** Only emptied chests are checked off. Rescan the shelves after every load. */
+  scavenging?: {
+    trip?: "out" | "return" | "unload";
+    checked: string[];
+    chests?: string[];
+    loose?: P3;
+    packed?: Record<string, number>;
+    cleared?: boolean;
+    done?: boolean;
+  };
   endPlatform?: P3;
   endShelter?: P3;
   /** The game day it last found no lava it could get to safely from its mine. */
@@ -68,7 +78,11 @@ export type Endgame = {
   netherDropped?: P3;
   netherWay?: { start: P3; path: P3[]; shaft: { x: number; z: number; top: number; bottom: number }; exit: P3; done: number; levels: number; buried?: boolean; open?: boolean; wide?: boolean; signed?: boolean; hall?: { room: P3[]; mouth: P3; done?: boolean } };
   /** One covered branch per base door. Finished branches remain walkable. */
-  warpedSearch?: { door: number; dug: number; whole?: boolean; finished: number[]; found?: P3; stalls?: number };
+  warpedSearch?: {
+    door: number; dug: number; whole?: boolean; finished: number[]; found?: P3; stalls?: number;
+    reach?: number; checkedTo?: number; revisit?: number[];
+    sleeve?: { target: P3; tunnel: import("./netherTunnels").Stretch[] };
+  };
   netherExplore?: { dug: number; whole?: boolean; door?: number; far?: boolean; reach?: number };
   /** What its tunnels passed: the Nether's biomes, and a bastion. */
   netherBiomes?: string[];

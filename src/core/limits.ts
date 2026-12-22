@@ -58,8 +58,8 @@ export const KEEP = {
     "blaze_rod", "blaze_powder", "ender_eye", "golden_apple", "enchanted_golden_apple", "experience_bottle",
   ] as readonly string[],
 
-  /** Never thrown away, not even to make room: what only geodes have (taken out of one, it doesn't come back), and its lava for obsidian. */
-  never: ["amethyst_block", "calcite", "lava_bucket", "ender_pearl", "gunpowder"],
+  /** Keep the whole library haul, geode blocks, lava for obsidian and rare drops even when the bag fills. */
+  never: ["book", "bookshelf", "enchanted_book", "amethyst_block", "calcite", "lava_bucket", "ender_pearl", "gunpowder"],
   /** No use at all: thrown away to make room. */
   junk: ["poisonous_potato", "dead_bush", "spider_eye"],
   /** Of no use to its houses either: thrown away with its bag full. */
@@ -85,6 +85,7 @@ export const KEEP = {
     buildingStoneSlots: 20,
     tunnelWallShare: 0.5,
     tunnelDigSlots: 9,
+    strongholdLootSlots: 8,
     tunnelOreSlots: 3,
     tunnelSigns: 2,
     tunnelPanes: 16,

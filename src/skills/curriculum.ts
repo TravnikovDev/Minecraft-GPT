@@ -339,7 +339,7 @@ function milestoneTask(m: Milestone): TaskSpec {
       // Work up top (fields, lighting, the shelter, food) from down in its
       // mine: up its own stairs first (game test: from 50 blocks down, the
       // walk to a new field dug its own tunnel up through the rock)
-      const expedition = ["dragon_kit", "stronghold_base", "the_end", "end_shelter"].includes(m.id);
+      const expedition = ["dragon_kit", "stronghold_base", "stronghold_scavenge", "the_end", "end_shelter"].includes(m.id);
       const resuming = m.id === "stronghold" &&
         (await import("./endgame/stronghold")).inStrongholdApproach();
       if (!expedition && !UNDERGROUND.has(m.id) && !resuming) await (await import("./mine")).upFromTheMine();
@@ -749,8 +749,9 @@ export async function considerNextStep(): Promise<void> {
   // A reconnect may leave the bot on the platform or partway home from the room.
   // Neither place is a starting point for an Overworld errand.
   const landed = dimensionNow() === "the_end" && Boolean(endgame().strongholdBase?.ready);
-  if (landed || endgame().baseTrip) {
-    const id = landed ? "end_shelter" : "stronghold_base";
+  const hauling = endgame().scavenging?.trip;
+  if (landed || endgame().baseTrip || (hauling && hauling !== "unload")) {
+    const id = landed ? "end_shelter" : hauling ? "stronghold_scavenge" : "stronghold_base";
     const stage = MILESTONES.find(m => m.id === id);
     if (!busyWith(Bucket.Self) && stage && !stage.done() && !isBlocked(id)) {
       if (landed && !endgame().endVisited) {
@@ -836,11 +837,8 @@ export async function considerNextStep(): Promise<void> {
   }
   if (!resumeHunt && huntingForPearls() && readyToPatrol()) {
     // A covered search is a way to get pearls, never a prerequisite for
-    // opening the End. Keep hunting on foot if the four branches run out.
-    const surveyed = () => {
-      const search = endgame().warpedSearch;
-      return Boolean(search && (search.found || search.door >= 4));
-    };
+    // opening the End. A sighting still needs a covered way to it.
+    const surveyed = () => Boolean(endgame().warpedSearch?.found);
     // Allow time to change gear twice and walk the branch in both directions.
     const time = bot.time?.timeOfDay;
     if (time != null && daylightFor(time, 7_000) && endgame().shortcut?.verified && !surveyed() && !isBlocked("warped_forest")) {

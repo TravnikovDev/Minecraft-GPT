@@ -545,7 +545,7 @@ async function pickPlace(): Promise<void> {
     report(`My mine is dug out: next I'm building a mine entrance house at ${site.x}, ${site.y}, ${site.z}, and my new mine goes down from inside it.`);
     return;
   }
-  // The library has its own turn after the eyes and the materials for its books.
+  // The library has its own turn after scavenging the stronghold and gathering any missing materials.
   const library = libraryWanted() ? kindById("library")! : null;
   // What it builds next, its size by its kind, and near what it serves
   const home0 = await homeCentre();

@@ -1,7 +1,8 @@
 // Path: src/building/library.ts
-// Its library is a separate project after the Eyes of Ender milestone.
+// Its library is a separate project after the stronghold haul comes home.
 // The enchanting table and its shelves go inside (skills/enchanting).
 
+import { endgame } from "../skills/endgame/state";
 import { bot } from "../core/body";
 import { getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
 
@@ -30,20 +31,27 @@ export const paperForLibrary = (): number => owned("sugar_cane") + owned("paper"
 /** The first completion stays recorded even after eyes are thrown or placed. */
 export const eyesReached = (): boolean => getMemory().milestones?.["ender_eyes"] !== undefined;
 
+/** The first haul can fill the whole library. Wait for the last trip before gathering materials. */
+export function libraryUnlocked(): boolean {
+  const { shortcut, strongholdBase, scavenging } = endgame();
+  return eyesReached() && getPlaces("basement").some(p => p.dimension === "overworld" && !p.details?.["incomplete"]) &&
+    Boolean(shortcut?.verified && (!shortcut.way || shortcut.enclosed) && strongholdBase?.ready && scavenging?.done);
+}
+
 /** Leave obsolete project notes out of planning without rewriting the saved diary. */
 export function projectHistory(text: string): string {
-  if (eyesReached() || !/\blibrar(?:y|ies)\b/i.test(text)) return text;
+  if (libraryUnlocked() || !/\blibrar(?:y|ies)\b/i.test(text)) return text;
   return text.split(/(?<=[.!?]) +|(?<=\n)/).filter((part) => !/\blibrar(?:y|ies)\b/i.test(part)).join(" ").trim();
 }
 
 /** The table can be requested by item name as well as by milestone. */
 export function prematureTable(args: Record<string, unknown>, forTable = false): boolean {
-  if (eyesReached()) return false;
-  return args["milestone"] === "enchanting_table" || args["item"] === "enchanting_table" ||
+  if (libraryUnlocked()) return false;
+  return args["milestone"] === "enchanting_table" || args["item"] === "enchanting_table" || args["item"] === "bookshelf" ||
     (args["item"] === "obsidian" && Boolean(getMemory().endgame?.overworldPortal) && forTable);
 }
 
-export const libraryDue = (): boolean => eyesReached() && myLibrary() === null && (Boolean(getMemory().endgame?.overworldPortal) || getPlaces("enchanting").some((t) => t.dimension === "overworld"));
+export const libraryDue = (): boolean => libraryUnlocked() && myLibrary() === null && (Boolean(getMemory().endgame?.overworldPortal) || getPlaces("enchanting").some((t) => t.dimension === "overworld"));
 
 /** The sugar cane it still wants for its library's books before it's begun (0 when it has it, or no library is due). */
 export const paperLeft = (): number => (libraryDue() ? Math.max(0, PAPER_FOR_LIBRARY - paperForLibrary()) : 0);
