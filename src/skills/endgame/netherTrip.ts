@@ -477,23 +477,24 @@ const HUNT_RETURN_TICKS = 2_400;
 const surveyTime = (extra = 0): boolean =>
   bot.time?.timeOfDay != null && daylightFor(bot.time.timeOfDay, HUNT_RETURN_TICKS + extra);
 
+const DUSK = "time to hunt endermen in the Overworld";
+const FULL_BAG = "my bag is full";
+export const routineReturn = (reason: string | null): boolean => !reason || reason === DUSK || reason === FULL_BAG;
+
 function timeToGoBack(since: number, trip: TripFor = {}): string | null {
   const food = bot.inventory.items().filter((i) => catalog().isFood(i.name)).reduce((n, i) => n + i.count, 0);
   // (a wither skeleton's hit: it can't heal while it lasts, golden apples or
   // not; once on a trip, the trip's over)
   if (witheredOnTrip || withered()) return "a wither skeleton withered me";
-  if (trip.forest && !surveyTime()) return "time to hunt endermen in the Overworld";
-  if (Date.now() - since > NETHER_MS) return "it's time to go home";
-  // (what it digs there comes home with it, for building)
-  if (bagNearlyFull()) return "my bag is full";
   if (food === 0) return "I'm out of food";
   if ((trip.blazes || trip.forest) && !shieldInHand() && count("shield") === 0) return "my shield broke";
   // (with no golden food, the filling food it carries heals it the same way)
   if (trip.blazes && (count(...GOLDEN) > 0 || carriedHealing() >= HEAL_SATURATION / 3)) {
     if (bot.health <= BLAZE_BACK_HEALTH && count("golden_apple", "enchanted_golden_apple") === 0) return "I'm hurt and out of golden apples";
-    return null;
-  }
-  if (bot.health < BACK_HEALTH && bot.food >= 18) return "I'm hurt";
+  } else if (bot.health < BACK_HEALTH && bot.food >= 18) return "I'm hurt";
+  if (trip.forest && !surveyTime()) return DUSK;
+  if (Date.now() - since > NETHER_MS) return "it's time to go home";
+  if (bagNearlyFull()) return FULL_BAG;
   return null;
 }
 

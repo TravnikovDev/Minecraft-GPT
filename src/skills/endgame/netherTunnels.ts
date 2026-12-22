@@ -17,6 +17,7 @@ import { bot } from "../../core/body";
 import { biomeAt } from "../../core/oreBiomes";
 import { findStates, statesOf } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
+import { isAnyReflexActive } from "../../core/reflexes";
 import { setStepRule } from "../../core/movements";
 import { chatter, report } from "../../core/narrator";
 import { bodyReaches, breakBlock, goTo, knownBlock, lookAt, placeBlockAt, setControl, withinReach } from "../../core/primitives";
@@ -345,11 +346,15 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
   }
   report(k === 0 ? `I'm starting my ${TITLE[which]}.` : `On with my ${TITLE[which]} (${k} of ${length} blocks dug).`);
   let torchDue = false;
+  const resumedAt = k;
   for (; k < length; k++) {
     if (isCommandCancelled() || dimensionNow() !== "the_nether") return null;
-    if (turnBack()) return null;
-    if (blocksLeft() < BLOCKS_LEFT) {
-      report(`I'm out of blocks for my ${TITLE[which]}; more next time.`);
+    const reason = turnBack();
+    if (reason || blocksLeft() < BLOCKS_LEFT) {
+      if (which === "forest" && k > resumedAt && (await import("./netherTrip")).routineReturn(reason)) {
+        await closeBranch(stretches, k - 1);
+      }
+      if (!reason) report(`I'm out of blocks for my ${TITLE[which]}; more next time.`);
       return null;
     }
     const col = columnAt(stretches, k)!;
@@ -464,9 +469,7 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     await keep(which, { dug: k + 1, whole: false });
     if (which === "forest") {
       const found = await looking(k);
-      if (found || k + 1 === length) {
-        await closeFront(dig.map(p => add(p, col.dir)), sharedPassages.get(stretches));
-      }
+      if (found || k + 1 === length) await closeBranch(stretches, k);
       if (found) return null;
     } else if (which !== "shortcut" && k % LOOK_EVERY === 0) {
       await lookRound();
@@ -503,6 +506,24 @@ function dugBefore(at: P3): boolean {
   return false;
 }
 
+/** Cap the next column, leaving the last step clear for the trip home.
+ * In open air extend the floor by one block to support the first row. */
+async function closeBranch(stretches: Stretch[], k: number): Promise<void> {
+  if (isCommandCancelled() || dimensionNow() !== "the_nether" || isAnyReflexActive()) return;
+  const col = columnAt(stretches, k)!;
+  const shared = sharedPassages.get(stretches);
+  const front = cellsOf(col).dig.map(p => add(p, col.dir));
+  const feet = front.find(p => p.y === col.at.y && !shared?.has(keyOf(p)) && !solid(p));
+  if (feet) {
+    const support = up(feet, -1);
+    const stone = block();
+    if (stone && !solid(support) && !shared?.has(keyOf(support)) && solid(add(support, back(col.dir)))) {
+      await placeBlockAt(stone, support, { against: v(back(col.dir)), exactly: true });
+    }
+  }
+  await closeFront(front, shared);
+}
+
 /**
  * A column it stopped at closed off where it's open: left open over a lava
  * lake, a nudge and its way home took it out of there and into the fire.
@@ -518,7 +539,7 @@ async function closeFront(dig: P3[], shared?: Set<string>): Promise<void> {
   let open = gaps();
   while (open.length) {
     for (const p of open) {
-      if (isCommandCancelled() || dimensionNow() !== "the_nether") return;
+      if (isCommandCancelled() || dimensionNow() !== "the_nether" || isAnyReflexActive()) return;
       const b = block();
       if (!b) break;
       const at = v(p);

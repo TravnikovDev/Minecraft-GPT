@@ -534,3 +534,5 @@ When packing for a Nether trip, `packForTheNether` changes armour before putting
 In both walking lanes of a Nether tunnel, `digAlong` and `fillShells` in `skills/endgame/netherTunnels.ts` use `replaceSoulSand` to lay netherrack over dry ground and use stone when there is no netherrack or the crossing needs a strong floor above lava. The bot leaves soul soil alone.
 
 When closing a Nether tunnel, `closeFront` in `skills/endgame/netherTunnels.ts` works from any solid face in reach. A block hung from the roof can support the next one down after a blast. The bot stays back, keeps shared passages clear and checks every cell before calling the end closed. It reports any remaining gaps.
+
+On a warped forest search, `digAlong` calls `closeBranch` before leaving for more blocks, a full bag or the evening hunt. Over open air it extends the floor one block to support the wall just beyond the last step. The next trip opens that wall as it digs. `routineReturn` in `skills/endgame/netherTrip.ts` keeps emergency retreats immediate.
