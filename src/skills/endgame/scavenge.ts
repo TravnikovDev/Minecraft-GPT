@@ -3,7 +3,7 @@ import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import type { Block } from "prismarine-block";
 import { bot } from "../../core/body";
-import { bagNearlyFull } from "../../core/bag";
+import { bagNearlyFull, slotsInUse } from "../../core/bag";
 import { breathe, columnAt, statesIn, statesOf, waitForLand } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
 import { closeStorage, openStorage, withdrawFrom } from "../../core/containers";
@@ -230,11 +230,15 @@ async function pack(): Promise<ActionResult> {
   const home = await comeHome();
   if (!home.ok) return home;
   await (await import("./netherTrip")).storeBuildingLoad();
-  if (bot.inventory.emptySlotCount() < KEEP.trip.strongholdLootSlots) await (await import("../homeChores")).putAwayHaul();
   await wearBestArmor();
-  const leave = ["ender_eye", "ender_pearl", "book", "bookshelf", "enchanted_book", "paper", "bow", "arrow"]
-    .filter(name => count(name)).map(name => ({ name, count: null }));
+  const atHome = new Set(["ender_eye", "ender_pearl", "book", "bookshelf", "enchanted_book", "paper", "bow", "arrow",
+    "chest", "crafting_table", "egg", "gold_nugget", ...KEEP.trip.leaveAtHome]);
+  const leave = [...tally(bot.inventory.items()).keys()]
+    .filter(name => atHome.has(name) || /_(bed|hoe|seeds)$/.test(name)).map(name => ({ name, count: null }));
   if (leave.length) await putInMine(leave);
+  // The search turns back before the last few slots are filled.
+  const roomForLoot = () => KEEP.fullBag - slotsInUse() >= KEEP.trip.strongholdLootSlots;
+  if (!roomForLoot()) await (await import("../homeChores")).putAwayHaul();
   if (count("ender_eye", "ender_pearl")) return fail("full", "I need to leave the eyes and pearls at home");
   await (await import("../nightHunt")).packShields("stronghold");
   await packMeals();
@@ -249,7 +253,7 @@ async function pack(): Promise<ActionResult> {
   const back = await comeHome();
   if (!back.ok) return back;
   if (count(...MEALS) < kit.travelMeals) return fail("not_ready", "I need food for the stronghold");
-  if (bot.inventory.emptySlotCount() < KEEP.trip.strongholdLootSlots) return fail("full", "I need space for stronghold loot");
+  if (!roomForLoot()) return fail("full", "I need space for stronghold loot");
   if (stopped() || bot.health < kit.minHealth || wornArmor().length < 4 || bot.inventory.slots[45]?.name !== "shield")
     return fail("not_ready", "I need to heal and equip my armour and shield first");
   return ok();
