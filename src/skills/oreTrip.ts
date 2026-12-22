@@ -38,9 +38,10 @@ import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { holdPosition } from "../managers/stuckWatch";
 import { gameDay, note } from "../planner/diary";
 import { acquire } from "./acquire";
+import { onMyStands } from "./armorStands";
 import { shelter, TIER, toolTier } from "./capabilities";
 import { count, dimensionNow } from "./endgame/state";
-import { reachedAt } from "./milestones";
+import { armorPiecesNow, reachedAt } from "./milestones";
 import { oreCapped } from "./oreCaps";
 import { carriedItems, flat, gained, outside, searchForOre, stopsRound } from "./oreSpots";
 import { boatAlong, CLIMB, doorAlong, fromMyChests, gearIsLeft, IRON, keepSome, leaveTheRest, MEALS, myChestsHere, putInMine, takeGearBack, wearIron } from "./tripGear";
@@ -142,13 +143,24 @@ function bodyArmour(): string[] {
   return BODY.filter((piece) => wornArmor().some((w) => c.armorSlot(w) === c.armorSlot(piece) && c.armorTier(w) >= c.armorTier(piece)));
 }
 
+// Packing can craft from stock but cannot mine the iron it is setting out for.
+// Check before leaving the mine. A first trip without armour still needs none.
+function canPackArmour(): boolean {
+  const missing = bodyArmour().filter((piece) =>
+    !wornArmor().includes(piece) && !count(piece) && !storedOwn(piece) && !onMyStands(piece));
+  if (!missing.length) return true;
+  const stock = (name: string) => count(name) + storedOwn(name);
+  const ingots = stock("iron_ingot") + 9 * stock("iron_block") + Math.floor(stock("iron_nugget") / 9);
+  return armorPiecesNow(ingots, (piece) => !missing.includes(piece)).length === missing.length;
+}
+
 /** True with what such a trip takes: a stone pickaxe and sword or better. */
 const equipped = (): boolean => TOOLS_ALONG.every((kind) => toolTier(kind) >= TIER.stone);
 /** Meals it has, on it and in its chests: enough for a trip is known before it goes home to pack. */
 const mealsOwned = (): number => MEALS.reduce((n, name) => n + count(name) + storedOwn(name), 0);
 
 const wanted = (): boolean =>
-  !bot.isSleeping && morning() && trip().day !== gameDay() && gameDay() >= (trip().notBefore ?? 0) && !gearIsLeft() && workingTime() && !longTripsWait() && bot.health >= FIT_HEALTH && reachedAt()["tier1"] !== undefined && equipped() && mealsOwned() >= MEALS_ALONG && shortOf().length > 0;
+  !bot.isSleeping && morning() && trip().day !== gameDay() && gameDay() >= (trip().notBefore ?? 0) && !gearIsLeft() && workingTime() && !longTripsWait() && bot.health >= FIT_HEALTH && reachedAt()["tier1"] !== undefined && equipped() && mealsOwned() >= MEALS_ALONG && shortOf().length > 0 && canPackArmour();
 
 /** A death ends its trip: its things come first (actions/recovery). Called for each new connection. */
 export function watchOreTrips(): void {
