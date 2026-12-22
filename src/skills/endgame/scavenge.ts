@@ -28,6 +28,7 @@ import { count, dimensionNow, endgame, noteEndgame, type Endgame } from "./state
 type Survey = NonNullable<Endgame["scavenging"]>;
 const v = (p: P3) => new Vec3(p.x, p.y, p.z);
 const kit = STOP_COLLECTING.dragon;
+const PASSAGE_WALK_MS = 90_000;
 const masonry = ["stone_bricks", "cracked_stone_bricks", "mossy_stone_bricks"];
 const bookDrop = (at: Vec3) => Object.values(bot.entities).find(e => e.name === "item" && e.position.distanceTo(at) < 9 &&
   ["book", "bookshelf"].includes(e.getDroppedItem?.()?.name ?? ""));
@@ -199,7 +200,8 @@ async function search(): Promise<boolean> {
   const loose = endgame().scavenging?.loose;
   if (loose) {
     const at = v(loose);
-    await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 5), { timeoutMs: 20000, offLedge: true, stopWhen: () => !goOn() });
+    // The saved drop can be a full trip through the passages from the gate.
+    await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 5), { timeoutMs: PASSAGE_WALK_MS, offLedge: true, stopWhen: () => !goOn() });
     if (!goOn() || here().distanceTo(at) > 7) return false;
     await collectBooks(at, goOn, () => !bookDrop(at));
     if (!goOn() || bookDrop(at)) return false;
@@ -340,7 +342,7 @@ export async function scavengeStronghold(): Promise<ActionResult> {
       }
       const p = gate();
       if (here().distanceTo(p) > 4) {
-        const walk = await downToAisle(() => goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 3), { timeoutMs: 90000, offLedge: true }));
+        const walk = await downToAisle(() => goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 3), { timeoutMs: PASSAGE_WALK_MS, offLedge: true }));
         if (!walk.ok) return walk;
       }
       if (cleared) await save({ cleared: (await survey(() => !stopped()))?.length === 0 });
