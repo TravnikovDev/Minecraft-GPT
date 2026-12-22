@@ -701,8 +701,13 @@ export async function huntOnPlatform(
   // An enderman can stay angry across a gap. If it teleports within
   // reach, turn back immediately and follow it through the retreat.
   const threat = (e: Entity) => {
-    if (!isAngry(e)) return false;
-    if (Date.now() < (stalled.get(e) ?? 0) && !inReach(e)) return false;
+    if (!isAngry(e)) {
+      stalled.delete(e);
+      return false;
+    }
+    const retry = stalled.get(e);
+    if (retry !== undefined && !inReach(e) &&
+        (Date.now() < retry || Math.abs(e.position.y - center.y) > 3)) return false;
     stalled.delete(e);
     return true;
   };
@@ -841,8 +846,11 @@ export async function huntOnPlatform(
         if (!inReach(mob)) {
           release();
           if (Date.now() - lastSeen > COME_MS) {
-            stalled.set(mob, Date.now() + COME_MS);
-            console.log(`Warped forest: enderman at ${mob.position.floored()} stayed out of reach from ${bot.entity.position.floored()}. Resuming the walk.`);
+            // All of them shared this wait. Timing out just the nearest
+            // lets two distant mobs take turns keeping it under the roof.
+            const retry = Date.now() + COME_MS;
+            for (const e of angry) stalled.set(e, retry);
+            console.log(`Warped forest: enderman at ${mob.position.floored()} stayed out of reach from ${bot.entity.position.floored()}. Resuming the walk after waiting for ${angry.length}.`);
             break;
           }
           await lookAt(mob.position);
