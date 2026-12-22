@@ -1556,8 +1556,9 @@ export async function makeFromIron(things: Array<[string, number]>, mine = true)
     const made = await fromFurnaces("iron_ingot", ingots - have());
     if (made && !made.ok) return made;
   }
-  // ... and in its home furnace (the workshop may be smelting it, review)
-  if (have() < ingots) {
+  // Recorded batches were checked above. A mining trip can resume below
+  // ground without climbing home just to look in the workshop furnace.
+  if (have() < ingots && bot.entity && (!mine || !downInMyMine(bot.entity.position))) {
     const { takeFromHomeFurnace } = await import("./workshop");
     await takeFromHomeFurnace(["iron_ingot", "raw_iron"]);
   }
