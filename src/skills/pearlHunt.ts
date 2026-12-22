@@ -21,7 +21,7 @@ import { forbiddenAt } from "../core/forbidden";
 import { forestWalk, lureWalks, type Platform } from "./endgame/forestPlatform";
 import { isProtected, protectCells, setHurry, setStepRule } from "../core/movements";
 import { report } from "../core/narrator";
-import { atMeal, counterSwingDue, fighting, shieldUp } from "../core/plugins";
+import { atMeal, counterSwingDue, fighting, pathing, shieldUp } from "../core/plugins";
 import { bodyReaches, goTo, hitEntity, knownBlock, lookAt, pillarUp, placeBlockAt, equipItem, setControl, withinReach } from "../core/primitives";
 import { isAnyReflexActive } from "../core/reflexes";
 import { forgetScaffold, isOwnScaffold } from "../core/scaffold";
@@ -676,7 +676,8 @@ export async function pearlNight(over: () => boolean): Promise<string | undefine
 }
 
 /** Look out into the forest, draw one enderman back and fight under the roof. */
-export async function huntOnPlatform(plan: Platform, turnBack: () => string | null): Promise<boolean> {
+export async function huntOnPlatform(plan: Platform, turnBack: () => string | null, recover: () => Promise<boolean>): Promise<boolean> {
+  const { watchGhasts } = await import("./endgame/forestDefense");
   const { center, deck, shelter } = plan;
   const { missingPearls } = await import("./endgame/milestones");
   const { isAngry } = await import("../actions/combat");
@@ -706,12 +707,23 @@ export async function huntOnPlatform(plan: Platform, turnBack: () => string | nu
     const mobs = nearby();
     return mobs.find(threat) ?? mobs.find(e => !isAngry(e) && Date.now() >= (tried.get(e) ?? 0) && seesEyes(e));
   };
-  const at = async (p: Vec3, stopWhen?: () => boolean) =>
-    (await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), { timeoutMs: 7000, stopWhen })).ok;
+  const at = async (p: Vec3, stopWhen?: () => boolean) => {
+    const goal = new pf.goals.GoalBlock(p.x, p.y, p.z);
+    // The ordinary walk watchdog checks once a second. A fireball can
+    // cross the whole bridge in that time. Stop only this walk.
+    const timer = setInterval(() => {
+      if (running() && pathing.currentGoal() === goal && defense.pending(false)) pathing.stopIf(goal);
+    }, 40);
+    try {
+      return (await goTo(goal, { timeoutMs: 7000, stopWhen })).ok;
+    } finally {
+      clearInterval(timer);
+    }
+  };
   const home = async () => {
     setHurry(connection, "enderman", true);
     try {
-      return await at(center) || (running() && await at(center));
+      return await at(center) || (running() && !defense.pending(false) && await at(center));
     } finally {
       setHurry(connection, "enderman", false);
     }
@@ -741,12 +753,19 @@ export async function huntOnPlatform(plan: Platform, turnBack: () => string | nu
     const sword = bot.inventory.items().find(i => /^(iron|diamond|netherite)_sword$/.test(i.name));
     return sword && (await equipItem(sword.name)).ok;
   };
+  const defense = watchGhasts(plan, () => running() && !turnBack(), arm);
   let rounds = 0, looks = 0;
   report("I'm hunting endermen at my open platform in the warped forest.");
   connection.on("entityDead", died);
   connection.on("entitySwingArm", swung);
   try {
-    while (running() && missingPearls() && !turnBack()) {
+    hunt: while (running() && missingPearls() && !turnBack()) {
+      if (defense.pending(!nearby().some(threat))) {
+        release();
+        holdPosition();
+        if (!await defense.respond(recover)) return false;
+        continue;
+      }
       if (!await arm()) return false;
       const paths = lureWalks(plan);
       const path = paths.length ? paths[rounds % paths.length] : undefined;
@@ -756,7 +775,7 @@ export async function huntOnPlatform(plan: Platform, turnBack: () => string | nu
       // same part of the forest on every visit.
       const distance = [10, 15, 5][Math.floor(rounds / Math.max(1, paths.length)) % 3]!;
       const stop = path?.[Math.min(path.length, distance) - 1] ?? center.plus(plan.dir.scaled(5));
-      const spotted = () => !!quarry() || !!pearls(cells) || !!turnBack();
+      const spotted = () => defense.pending() || !!quarry() || !!pearls(cells) || !!turnBack();
       if (!nearby().some(threat) && !pearls(cells)) {
         const reached = await at(stop, spotted);
         if (!reached && !spotted()) console.log(`Warped forest: couldn't reach lookout ${stop} from ${bot.entity.position}.`);
@@ -766,21 +785,26 @@ export async function huntOnPlatform(plan: Platform, turnBack: () => string | nu
         }
       }
       if (!running()) break;
+      if (defense.pending(false)) continue;
       const lookout = bot.entity.position.floored();
       const target = quarry();
       if (target && !isAngry(target) && !turnBack()) {
         looks++;
         tried.set(target, Date.now() + COME_MS);
         for (const end = Date.now() + STARE_MS; running() && target.isValid && !isAngry(target) &&
-          !isAnyReflexActive() && Date.now() < end && seesEyes(target); ) {
+          !isAnyReflexActive() && !defense.pending(false) && Date.now() < end && seesEyes(target); ) {
           await lookAt(target.position.offset(0, EYES_AT, 0));
           await sleep(100);
         }
         console.log(`Warped forest: looked at an enderman from ${bot.entity.position.floored()}, angry ${isAngry(target)}.`);
       }
       if (!running()) break;
+      if (defense.pending(false)) continue;
       if (target?.isValid && isAngry(target)) await lookAt(target.position);
-      if (!await home()) return false;
+      if (!await home()) {
+        if (defense.pending(false)) continue;
+        return false;
+      }
       forestWalk(shelter);
       let lastSeen = Date.now();
       while (running() && missingPearls() && !turnBack()) {
@@ -789,6 +813,7 @@ export async function huntOnPlatform(plan: Platform, turnBack: () => string | nu
           await sleep(200);
           continue;
         }
+        if (defense.pending(false)) continue hunt;
         const angry = nearby().filter(threat);
         const mob = angry.find(inReach) ?? angry[0];
         if (!mob) {
@@ -798,7 +823,10 @@ export async function huntOnPlatform(plan: Platform, turnBack: () => string | nu
         }
         if (!inCells(shelter, bot.entity.position)) {
           forestWalk(cells);
-          if (!await home()) return false;
+          if (!await home()) {
+            if (defense.pending(false)) continue hunt;
+            return false;
+          }
           forestWalk(shelter);
         }
         if (!inReach(mob)) {
@@ -834,7 +862,7 @@ export async function huntOnPlatform(plan: Platform, turnBack: () => string | nu
         hitEntity(mob);
         await sleep(100);
         if (mob.isValid) guard(mob);
-        await sleep(550);
+        for (let i = 0; i < 11 && !defense.pending(false); i++) await sleep(50);
       }
       release();
       if (!running() || turnBack()) break;
@@ -842,13 +870,18 @@ export async function huntOnPlatform(plan: Platform, turnBack: () => string | nu
       const drop = pearls(cells);
       if (drop && !nearby().some(threat)) {
         await at(drop.position.floored(), () => nearby().some(threat));
+        if (defense.pending(false)) continue;
         await sleep(500);
-        if (!running() || !await home()) return false;
+        if (!running() || !await home()) {
+          if (defense.pending(false)) continue;
+          return false;
+        }
       }
       console.log(`Warped forest: round ${++rounds}, lookout ${lookout}, ${looks} looks, ${killed.size} deaths, ${count("ender_pearl") - before} pearls, ${missingPearls()} still needed.`);
     }
     return missingPearls() === 0;
   } finally {
+    defense.close();
     release();
     forestWalk(null);
     connection.off("entityDead", died);

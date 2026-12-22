@@ -14,12 +14,12 @@
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
-import { buildPlatform, platformPlan } from "./forestPlatform";
+import { buildPlatform, clearPlatformFires, forestWalk, platformPlan } from "./forestPlatform";
 import { biomeAt } from "../../core/oreBiomes";
 import { breathe, findStates, statesOf, waitForLand } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
 import { isAnyReflexActive } from "../../core/reflexes";
-import { setStepRule } from "../../core/movements";
+import { setHurry, setStepRule } from "../../core/movements";
 import { chatter, report } from "../../core/narrator";
 import { bodyReaches, breakBlock, goTo, knownBlock, lookAt, pillarUp, placeBlockAt, setControl, withinReach } from "../../core/primitives";
 import { describeFailure, fail, ok, type ActionResult } from "../../core/result";
@@ -2234,13 +2234,48 @@ async function forestPlatform(turnBack: () => string | null, returnVia: (way: St
   }
   // Keep the bridge open on every subsequent visit. Never repair the
   // former chamber wall across its mouth.
-  if (!await buildPlatform(plan, () => block() ?? (count("netherrack") ? "netherrack" : null), turnBack)) {
+  const stone = () => block() ?? (count("netherrack") ? "netherrack" : null);
+  const connection = bot;
+  const stopped = () => bot !== connection || isCommandCancelled() || dimensionNow() !== "the_nether" || bot.health <= 0 || !!turnBack();
+  const repair = async () => await clearPlatformFires(plan, stopped) && await buildPlatform(plan, stone, turnBack);
+  if (!await repair()) {
     if (farm.ready && !turnBack() && !isCommandCancelled()) await saveForest({ farm: { ...farm, ready: false } });
     return false;
   }
   if (!farm.ready) await saveForest({ farm: { ...farm, ready: true } });
   const { huntOnPlatform } = await import("../pearlHunt");
-  return huntOnPlatform(plan, turnBack);
+  const recover = async () => {
+    if (stopped()) return false;
+    forestWalk(null);
+    const { forgetLavaCells } = await import("./netherTrip");
+    const { holdPosition } = await import("../../managers/stuckWatch");
+    const mouth = new pf.goals.GoalBlock(inside.x, inside.y, inside.z);
+    console.log("Warped forest: taking cover in the sleeve.");
+    setHurry(connection, "ghast", true);
+    try {
+      await putOutFires(bot.entity.position.floored());
+      forgetLavaCells();
+      if (stopped()) return false;
+      if (!(await goTo(mouth, { timeoutMs: 12_000 })).ok) {
+        // A fire or a missing floor block can cut off the bridge.
+        if (stopped() || !await repair() || stopped() || !(await goTo(mouth, { timeoutMs: 12_000 })).ok) return false;
+      }
+      if (stopped() || !await alongTunnel(tunnel, Math.max(0, entrance - 2), true)) return false;
+    } finally {
+      setHurry(connection, "ghast", false);
+    }
+    holdPosition(20_000);
+    const since = Date.now();
+    while (!stopped() && Date.now() - since < 20_000) {
+      if (Date.now() - since >= 6000 && bot.health >= 16 && !isAnyReflexActive()) break;
+      await pause(200);
+    }
+    if (stopped() || !await alongTunnel(tunnel, entrance + 2, true) || stopped() ||
+        !(await goTo(mouth)).ok || stopped() || !await repair()) return false;
+    console.log("Warped forest: bridge, floor and roof checked after taking cover. Resuming the hunt.");
+    return true;
+  };
+  return huntOnPlatform(plan, turnBack, recover);
 }
 
 /** An interrupted return can leave it partway along the same passage. */

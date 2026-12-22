@@ -665,7 +665,13 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
     if (pickaxes() === had) await acquire("iron_pickaxe", count("iron_pickaxe") + 1, liveWorld);
     if (pickaxes() === had) break;
   }
+  if (trip.forest && forestLocated() && !count("bow")) {
+    await fromMyChests("bow", 1);
+    if (!count("bow") && !isCommandCancelled()) await acquire("bow", 1, liveWorld);
+  }
   if (count("arrow") < ARROWS) await fromMyChests("arrow", ARROWS - count("arrow"));
+  if (trip.forest && forestLocated() && count("bow") && !count("arrow") && !isCommandCancelled())
+    await acquire("arrow", ARROWS, liveWorld);
   // A double chest's two chests, for its base there (another one when those are half full)
   if (count("chest") < CHESTS) await fromMyChests("chest", CHESTS - count("chest"));
   if (count("chest") < CHESTS) await acquire("chest", CHESTS, liveWorld);

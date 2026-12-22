@@ -64,6 +64,49 @@ export function lureWalks(plan: Platform) {
   return paths;
 }
 
+// Fire beside a step also keeps the pathfinder off it. Work from
+// the nearest safe ground and never ask it to stand in the fire.
+export async function clearPlatformFires(plan: Platform, stopped: () => boolean): Promise<boolean> {
+  const { forgetLavaCells } = await import("./netherTrip");
+  const floor = plan.rows.flat();
+  const burning = (p: Vec3) => /^(soul_)?fire$/.test(knownBlock(p)?.name ?? "");
+  const fires = new Map<string, Vec3>();
+  for (const p of floor) {
+    for (const q of [p, p.offset(1, 0, 0), p.offset(-1, 0, 0), p.offset(0, 0, 1), p.offset(0, 0, -1)]) {
+      for (const y of [-1, 0, 1, 2]) {
+        const at = q.offset(0, y, 0);
+        if (burning(at)) fires.set(at.toString(), at);
+      }
+    }
+  }
+  forgetLavaCells();
+  let out = 0;
+  const distance = (p: Vec3) => p.distanceTo(bot.entity.position);
+  for (const p of [...fires.values()].sort((a, b) => distance(a) - distance(b))) {
+    if (stopped()) return false;
+    if (!burning(p)) continue;
+    if (!withinReach(p, 4)) {
+      const usable = floor.filter(q => footing(q) && clear(q) && clear(q.offset(0, 1, 0)));
+      const stands = usable.filter(q => q.offset(0, 1.12, 0).distanceTo(p) <= 4);
+      if (!stands.length) return false;
+      forestWalk(usable);
+      const goal = new pf.goals.GoalCompositeAny(stands.map(q => new pf.goals.GoalBlock(q.x, q.y, q.z)));
+      try {
+        await goTo(goal, { timeoutMs: 10_000 });
+      } finally {
+        forestWalk(null);
+      }
+    }
+    if (stopped()) return false;
+    if (!burning(p)) continue;
+    if (!withinReach(p) || !(await breakBlock(p, { allowWithoutHarvest: true })).ok || burning(p)) return false;
+    forgetLavaCells();
+    out++;
+  }
+  if (out) console.log(`Warped forest: put out ${out} fires on the walk.`);
+  return true;
+}
+
 export async function buildPlatform(plan: Platform, stone: () => string | null, turnBack: () => string | null): Promise<boolean> {
   const { rows, center, roof, shelter } = plan;
   const stopped = () => isCommandCancelled() || dimensionNow() !== "the_nether" || isAnyReflexActive() || turnBack();
