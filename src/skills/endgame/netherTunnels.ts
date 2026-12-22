@@ -14,7 +14,8 @@
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
-import { buildPlatform, clearPlatformFires, forestWalk, platformPlan, platformStep } from "./forestPlatform";
+import { forestPatrol, forestStairs } from "./forestGround";
+import { buildPlatform, clearPlatformFires, forestWalk, platformPlan, platformStep, platformWalk, type Platform } from "./forestPlatform";
 import { biomeAt } from "../../core/oreBiomes";
 import { breathe, findStates, statesOf, waitForLand } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
@@ -771,7 +772,7 @@ export function netherPassageCells(includeShortcut = true, ahead = includeShortc
       const length = forest.found ? forest.dug : forest.reach ?? FOREST_LENGTH;
       const farm = forest.farm;
       if (farm?.bridge && (ahead || farm.ready)) {
-        for (const p of platformPlan(farm.bridge).rows.flat()) cells.push(p, up(p));
+        for (const p of platformPlan(farm.bridge, farm.stairs).rows.flat()) cells.push(p, up(p), up(p, 2));
       }
       along(forest.farm?.tunnel ?? forest.sleeve?.tunnel ?? [lookingFrom(e.netherPortal, e.netherAxis, forest.door, length)], forest.dug);
     }
@@ -2182,10 +2183,30 @@ async function shelterAt(farm: NonNullable<Forest["farm"]>, turnBack: () => stri
   return door();
 }
 
+// A reconnect, a blast or a return for supplies can start out among
+// the trees. Recheck the ground before releasing the forest walking rule.
+async function backToDeck(plan: Platform, interrupted: () => boolean): Promise<boolean> {
+  const here = bot.entity.position.floored();
+  if (plan.rows.flat().some(p => p.equals(here))) return true;
+  if (here.distanceTo(plan.center) > 34) return false;
+  const { terrain } = await forestPatrol(plan);
+  if (interrupted() || !terrain.some(p => p.distanceTo(here) <= 2)) return false;
+  forestWalk([...plan.deck.filter(platformStep), ...terrain]);
+  try {
+    const { x, y, z } = plan.center;
+    return (await platformWalk(new pf.goals.GoalBlock(x, y, z), interrupted, undefined, 18_000)).ok;
+  } finally {
+    forestWalk(null);
+  }
+}
+
 // A pickup can leave it directly under a finished row. Open just the
 // stone over its head and use the last jump to put that floor back.
 async function climbToPlatform(tunnel: Stretch[], dug: number): Promise<boolean> {
   const here = bot.entity.position.floored();
+  const farm = forest().farm;
+  if (farm?.bridge && await backToDeck(platformPlan(farm.bridge, farm.stairs), isCommandCancelled)) return true;
+  if (isCommandCancelled() || !here.equals(bot.entity.position.floored())) return false;
   const deck = tunnel[tunnel.length - 1]!;
   const height = deck.from.y - here.y;
   if (height < 0) return true;
@@ -2269,8 +2290,8 @@ async function forestPlatform(turnBack: () => string | null, returnVia: (way: St
     if (forest().dug < end) return false;
   }
   if (isCommandCancelled() || turnBack()) return false;
-  const plan = platformPlan(bridge);
-  const inside = v(bridge.from).minus(plan.dir);
+  let plan = platformPlan(bridge, farm.stairs);
+  const inside = v(bridge.from).minus(v(bridge.dir));
   const here = bot.entity.position.floored();
   const outside = plan.rows.flat().some(p => p.equals(here));
   if (!outside) {
@@ -2284,6 +2305,18 @@ async function forestPlatform(turnBack: () => string | null, returnVia: (way: St
   const stone = () => block() ?? (count("netherrack") ? "netherrack" : null);
   const connection = bot;
   const stopped = () => bot !== connection || isCommandCancelled() || dimensionNow() !== "the_nether" || bot.health <= 0 || !!turnBack();
+  if (!farm.stairs && !(await forestPatrol(plan, true)).lookouts.length) {
+    const stairs = await forestStairs(bridge, stopped);
+    if (stopped()) return false;
+    if (!stairs) {
+      console.log("Warped forest: no safe descent to a walkable patch of forest.");
+      return false;
+    }
+    plan = platformPlan(bridge, stairs);
+    farm = { ...farm, stairs, ready: false };
+    await saveForest({ farm });
+    console.log(`Warped forest: connecting the platform to the forest with ${stairs.length} steps from ${v(stairs.from)}, ground shelter at ${plan.center}.`);
+  }
   const repair = async (incoming: () => boolean) => {
     const interrupted = () => stopped() || incoming();
     const ready = await clearPlatformFires(plan, interrupted) && !interrupted() &&
@@ -2305,9 +2338,11 @@ async function forestPlatform(turnBack: () => string | null, returnVia: (way: St
       await putOutFires(bot.entity.position.floored());
       forgetLavaCells();
       if (stopped()) return false;
-      if (!(await goTo(mouth, { timeoutMs: 12_000 })).ok) {
+      await backToDeck(plan, stopped);
+      if (stopped()) return false;
+      if (!(await goTo(mouth, { timeoutMs: 12_000 + (farm.stairs?.length ?? 0) * 800 })).ok) {
         // A fire or a missing floor block can cut off the bridge.
-        if (stopped() || !await repair(() => false) || stopped() || !(await goTo(mouth, { timeoutMs: 12_000 })).ok) return false;
+        if (stopped() || !await repair(() => false) || stopped() || !(await goTo(mouth, { timeoutMs: 12_000 + (farm.stairs?.length ?? 0) * 800 })).ok) return false;
       }
       if (stopped() || !await alongTunnel(tunnel, Math.max(0, entrance - 2), true)) return false;
     } finally {
@@ -2322,7 +2357,8 @@ async function forestPlatform(turnBack: () => string | null, returnVia: (way: St
     return !stopped() && await alongTunnel(tunnel, entrance + 2, true) && !stopped() && (await goTo(mouth)).ok;
   };
   while (!await huntOnPlatform(plan, turnBack, repair, recover)) {
-    if (stopped() || bot.entity.position.y >= plan.center.y || !await climbToPlatform(tunnel, dug)) return false;
+    if (stopped() || bot.entity.position.y >= plan.center.y ||
+        plan.rows.flat().some(p => p.equals(bot.entity.position.floored())) || !await climbToPlatform(tunnel, dug)) return false;
   }
   return true;
 }
@@ -2332,7 +2368,10 @@ export function onForestRoute(): boolean {
   const f = endgame().warpedSearch;
   if (!f?.farm || !f.found || dimensionNow() !== "the_nether") return false;
   const here = bot.entity.position.floored();
-  if (f.farm.bridge && here.distanceTo(platformPlan(f.farm.bridge).center) <= 24) return true;
+  if (f.farm.bridge) {
+    const plan = platformPlan(f.farm.bridge, f.farm.stairs);
+    if (here.distanceTo(plan.center) <= 34 || plan.rows.some(row => row.some(p => here.distanceTo(p) <= 3))) return true;
+  }
   if (here.distanceTo(v(f.found)) < 48) return true;
   for (let i = 0; i < f.dug; i++) {
     const col = columnAt(f.farm.tunnel, i);
@@ -2369,9 +2408,9 @@ export async function findWarpedForest(): Promise<ActionResult> {
     if (!done && !turnBack()) console.log(`Warped forest: stopped at ${bot.entity.position}, ${forest()?.dug} columns built, ${blocksLeft()} stone.`);
     const bridge = forest()?.farm?.bridge;
     if (bridge && !isCommandCancelled() && dimensionNow() === "the_nether" &&
-      platformPlan(bridge).rows.flat().some(p => p.equals(bot.entity.position.floored()))) {
+      await backToDeck(platformPlan(bridge, forest().farm?.stairs), isCommandCancelled)) {
       const inside = v(bridge.from).minus(v(bridge.dir));
-      if (!(await goTo(new pf.goals.GoalBlock(inside.x, inside.y, inside.z))).ok) return false;
+      if (!(await goTo(new pf.goals.GoalBlock(inside.x, inside.y, inside.z), { timeoutMs: 60_000 })).ok) return false;
     }
     if (way.length && !isCommandCancelled() && dimensionNow() === "the_nether" &&
         bot.entity.position.distanceTo(v(way[0]!.from)) > 4 && !(await alongTunnel(way, 0, true))) return false;

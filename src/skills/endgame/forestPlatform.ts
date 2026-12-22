@@ -3,7 +3,7 @@ import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
 import { isCommandCancelled } from "../../core/commandContext";
-import { setStepRule } from "../../core/movements";
+import { setStepRule, setWalkingSurface } from "../../core/movements";
 import { pathing } from "../../core/plugins";
 import { bodyReaches, breakBlock, goTo, knownBlock, placeBlockAt, withinReach } from "../../core/primitives";
 import { isAnyReflexActive } from "../../core/reflexes";
@@ -25,9 +25,10 @@ const footing = (p: Vec3) => {
 
 export const platformStep = (p: Vec3) => footing(p) && clear(p) && clear(p.offset(0, 1, 0));
 
-export function platformPlan(bridge: Stretch) {
+function landing(bridge: Stretch) {
   const dir = v(bridge.dir), side = v(bridge.side);
-  const at = (i: number, w: number) => v(bridge.from).plus(dir.scaled(i)).plus(side.scaled(w));
+  const at = (i: number, w: number) => v(bridge.from).plus(dir.scaled(i)).plus(side.scaled(w))
+    .offset(0, -Math.min(i, bridge.length - 1) * (bridge.down ?? 0), 0);
   const rows = Array.from({ length: bridge.length + 11 }, (_, i) =>
     (i < bridge.length ? [0, 1] : across).map(w => at(i, w)));
   const center = at(bridge.length + 5, 0);
@@ -35,6 +36,15 @@ export function platformPlan(bridge: Stretch) {
   const shelter = deck.filter(p => Math.max(Math.abs(p.x - center.x), Math.abs(p.z - center.z)) <= 3);
   const roof = shelter.map(p => p.offset(0, 2, 0)).sort((a, b) => a.distanceTo(center) - b.distanceTo(center));
   return { center, rows, deck, shelter, roof, dir, side };
+}
+// The old bridge and roof remain the way to the sleeve. On a high
+// platform a second low roof at the foot of the steps keeps the sprint short.
+export function platformPlan(bridge: Stretch, stairs?: Stretch) {
+  const top = landing(bridge);
+  const bottom = stairs ? landing(stairs) : top;
+  const levels = stairs ? [top, bottom] : [top];
+  const rows = levels.flatMap(level => level.rows);
+  return { ...bottom, rows, levels, bridgeLength: bridge.length };
 }
 export type Platform = ReturnType<typeof platformPlan>;
 
@@ -46,36 +56,20 @@ export function onForestWalk(p: P3): boolean {
 }
 export function forestWalk(cells: Vec3[] | null): void {
   ground = new Set();
-  for (const p of cells ?? []) for (const y of [p.y, p.y + 1]) ground.add(`${p.x},${y},${p.z}`);
+  for (const p of cells ?? []) for (const y of [p.y, p.y + 1, p.y + 2]) ground.add(`${p.x},${y},${p.z}`);
+  setWalkingSurface(cells);
   setStepRule("forest", cells ? b => onForestWalk(b.position) : null);
-}
-
-// Flat, unobstructed runs out from the rim. The approach bridge always
-// gives another direction even when the other three sides drop away.
-export function lureWalks(plan: Platform) {
-  const { center, dir, side } = plan;
-  const paths: Vec3[][] = [];
-  for (const vector of [dir, side, side.scaled(-1), dir.scaled(-1)]) {
-    const path: Vec3[] = [];
-    for (let i = 6; i <= 20; i++) {
-      const p = center.plus(vector.scaled(i));
-      if (!footing(p) || !clear(p) || !clear(p.offset(0, 1, 0)) || !clear(p.offset(0, 2, 0))) break;
-      path.push(p);
-    }
-    if (path.length >= 5) paths.push(path);
-  }
-  return paths;
 }
 
 // The usual walk watchdog checks once a second. A fireball can
 // cross the bridge in that time. Interrupt only this task's goal.
-export async function platformWalk(goal: pf.goals.Goal, incoming: () => boolean, stopWhen?: () => boolean) {
+export async function platformWalk(goal: pf.goals.Goal, incoming: () => boolean, stopWhen?: () => boolean, timeoutMs = 10_000) {
   const connection = bot;
   const timer = setInterval(() => {
     if (bot === connection && !isAnyReflexActive() && pathing.currentGoal() === goal && incoming()) pathing.stopIf(goal);
   }, 40);
   try {
-    return await goTo(goal, { timeoutMs: 10_000, stopWhen });
+    return await goTo(goal, { timeoutMs, stopWhen, offLedge: true, climbedDown: true });
   } finally {
     clearInterval(timer);
   }
@@ -125,10 +119,10 @@ export async function clearPlatformFires(plan: Platform, stopped: () => boolean)
 }
 
 export async function buildPlatform(plan: Platform, stone: () => string | null, interrupted: () => boolean): Promise<boolean> {
-  const { rows, center, roof, shelter } = plan;
+  const { rows, center, levels } = plan;
   const stopped = () => isCommandCancelled() || dimensionNow() !== "the_nether" || isAnyReflexActive() || interrupted();
   const walk = async (p: Vec3) => {
-    const result = await platformWalk(new pf.goals.GoalBlock(p.x, p.y, p.z), interrupted);
+    const result = await platformWalk(new pf.goals.GoalBlock(p.x, p.y, p.z), interrupted, undefined, 40_000);
     if (!result.ok) console.log(`Warped forest: couldn't walk to ${p} from ${bot.entity.position} (${result.detail}).`);
     return result.ok;
   };
@@ -146,19 +140,22 @@ export async function buildPlatform(plan: Platform, stone: () => string | null, 
     if (!result.ok) console.log(`Warped forest: couldn't clear ${p} (${result.detail ?? result.reason}).`);
     return result.ok && clear(p);
   };
-  const under = new Set(shelter.map(p => p.toString()));
+  const under = new Set(levels.flatMap(level => level.shelter.map(p => p.toString())));
   const floor = rows.flat();
   const start = bot.entity.position.floored();
-  const post = [center, center.offset(0, 1, 0)];
+
   const reach = async (p: Vec3) => {
     if ([p, p.offset(0, -1, 0), p.offset(0, 2, 0)].every(q => withinReach(q, 3.8))) return true;
     // A repair can start under the roof, on the far side of the
     // obstruction. Check the walking surface in both directions.
     const usable = floor.filter(platformStep);
-    const near = usable.filter(q => q.distanceTo(p) <= 2);
-    near.sort((a, b) => a.distanceTo(p) - b.distanceTo(p));
+    const near = usable.filter(q => q.distanceTo(p) <= 2 && q.y <= p.y + 1);
+    if (!near.length) return false;
     forestWalk([start, ...usable]);
-    return !!near.length && walk(near[0]!);
+    const goal = new pf.goals.GoalCompositeAny(near.map(q => new pf.goals.GoalBlock(q.x, q.y, q.z)));
+    const result = await platformWalk(goal, interrupted, undefined, 40_000);
+    if (!result.ok) console.log(`Warped forest: couldn't reach the repair at ${p} from ${bot.entity.position} (${result.detail}).`);
+    return result.ok;
   };
   try {
     // Each row grows from the middle out so the first wide row has
@@ -171,17 +168,29 @@ export async function buildPlatform(plan: Platform, stone: () => string | null, 
         if (!footing(p) || !spaces.every(clear)) {
           if (!await reach(p)) return false;
           for (const q of spaces) if (!clear(q) && !await remove(q)) return false;
-          if (!footing(p) && (!await put(p.offset(0, -1, 0)) || !footing(p))) return false;
+          if (!footing(p)) {
+            // A descending tread only touches the previous one on a
+            // corner. Hang a support below the last tread first.
+            const support = p.minus(plan.dir).offset(0, -1, 0);
+            if (i >= levels[0]!.rows.length && !plan.deck.includes(p) &&
+                !await put(support)) return false;
+            if (!await put(p.offset(0, -1, 0)) || !footing(p)) return false;
+          }
         }
       }
-      if (i === rows.length - 12) console.log(`Warped forest: open bridge verified, ${i + 1} rows.`);
+      if (levels.length > 1 && i >= levels[0]!.rows.length && i < rows.length - 11 &&
+          (i - levels[0]!.rows.length + 1) % 5 === 0 && !plan.deck.every(platformStep))
+        console.log(`Warped forest: steps checked through ${row[0]}.`);
+      if (i === plan.bridgeLength - 1) console.log(`Warped forest: open bridge verified, ${i + 1} rows.`);
     }
     forestWalk(floor);
-    if (!roof.every(solid)) {
+    for (const { roof, center, dir } of levels) {
+      if (roof.every(solid)) continue;
+      const post = [center, center.offset(0, 1, 0)];
       console.log(`Warped forest: 11 by 11 floor verified, building the roof over ${center}.`);
       // A temporary support makes the first overhead block possible in
       // open air. Remove it immediately to leave the retreat path clear.
-      if (!await walk(center.minus(plan.dir.scaled(2)))) return false;
+      if (!await walk(center.minus(dir.scaled(2)))) return false;
       if (!solid(roof[0]!)) {
         for (const p of [...post, roof[0]!]) if (!await put(p)) return false;
         for (const p of post.reverse()) if (!await remove(p)) return false;
@@ -194,7 +203,7 @@ export async function buildPlatform(plan: Platform, stone: () => string | null, 
       }
     }
     return floor.every(p => platformStep(p) && (under.has(p.toString()) || clear(p.offset(0, 2, 0)))) &&
-      roof.every(solid) && await walk(center);
+      levels.every(level => level.roof.every(solid)) && await walk(center);
   } finally {
     forestWalk(null);
   }

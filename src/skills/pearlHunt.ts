@@ -18,7 +18,8 @@ import { bot } from "../core/body";
 import { breathe } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
-import { forestWalk, lureWalks, platformWalk, type Platform } from "./endgame/forestPlatform";
+import { forestPatrol } from "./endgame/forestGround";
+import { forestWalk, platformWalk, type Platform } from "./endgame/forestPlatform";
 import { isProtected, protectCells, setHurry, setStepRule } from "../core/movements";
 import { report } from "../core/narrator";
 import { atMeal, counterSwingDue, fighting, shieldUp } from "../core/plugins";
@@ -713,7 +714,8 @@ export async function huntOnPlatform(
   };
   const quarry = () => {
     const mobs = nearby();
-    return mobs.find(threat) ?? mobs.find(e => !isAngry(e) && Date.now() >= (tried.get(e) ?? 0) && seesEyes(e));
+    return mobs.find(threat) ?? mobs.find(e => !isAngry(e) && Math.abs(e.position.y - center.y) <= 6 &&
+      Date.now() >= (tried.get(e) ?? 0) && seesEyes(e));
   };
   const at = async (p: Vec3, stopWhen?: () => boolean) =>
     (await platformWalk(new pf.goals.GoalBlock(p.x, p.y, p.z), () => defense.pending(false), stopWhen)).ok;
@@ -786,15 +788,21 @@ export async function huntOnPlatform(
         checkFloor = false;
       }
       if (!await arm()) return false;
-      const paths = lureWalks(plan);
-      const path = paths.length ? paths[rounds % paths.length] : undefined;
-      const cells = [...deck, ...paths.flat()];
+      const { terrain, lookouts } = await forestPatrol(plan);
+      if (!running()) break;
+      if (defense.pending(false)) continue;
+      if (!lookouts.length) {
+        console.log("Warped forest: no reachable ground lookout beyond the rim.");
+        return false;
+      }
+      const cells = [...deck, ...terrain];
       forestWalk(cells);
-      // Alternate how far it goes so a tree or a ledge doesn't hide the
-      // same part of the forest on every visit.
-      const distance = [10, 15, 5][Math.floor(rounds / Math.max(1, paths.length)) % 3]!;
-      const stop = path?.[Math.min(path.length, distance) - 1] ?? center.plus(plan.dir.scaled(5));
-      const spotted = () => defense.pending() || !!quarry() || !!pearls(cells) || !!turnBack();
+      const group = lookouts[rounds % lookouts.length]!;
+      const distance = [10, 15, 5][Math.floor(rounds / lookouts.length) % 3]!;
+      const error = (p: Vec3) => Math.abs(Math.max(Math.abs(p.x - center.x), Math.abs(p.z - center.z)) - 5 - distance);
+      const stop = group.reduce((a, b) => error(a) <= error(b) ? a : b);
+      const onGround = () => inCells(terrain, bot.entity.position);
+      const spotted = () => defense.pending() || nearby().some(threat) || (onGround() && !!quarry()) || !!pearls(cells) || !!turnBack();
       if (!nearby().some(threat) && !pearls(cells)) {
         const reached = await at(stop, spotted);
         if (!reached && !spotted()) console.log(`Warped forest: couldn't reach lookout ${stop} from ${bot.entity.position}.`);
@@ -806,7 +814,7 @@ export async function huntOnPlatform(
       if (!running()) break;
       if (defense.pending(false)) continue;
       const lookout = bot.entity.position.floored();
-      const target = quarry();
+      const target = onGround() ? quarry() : nearby().find(threat);
       if (target && !isAngry(target) && !turnBack()) {
         looks++;
         tried.set(target, Date.now() + COME_MS);
@@ -899,7 +907,8 @@ export async function huntOnPlatform(
           return false;
         }
       }
-      console.log(`Warped forest: round ${++rounds}, lookout ${lookout}, ${looks} looks, ${killed.size} deaths, ${count("ender_pearl") - before} pearls, ${missingPearls()} still needed.`);
+      const surface = inCells(terrain, lookout) ? "forest ground" : "shelter";
+      console.log(`Warped forest: round ${++rounds}, ${surface} lookout ${lookout}, ${looks} looks, ${killed.size} deaths, ${count("ender_pearl") - before} pearls, ${missingPearls()} still needed.`);
     }
     return missingPearls() === 0;
   } finally {

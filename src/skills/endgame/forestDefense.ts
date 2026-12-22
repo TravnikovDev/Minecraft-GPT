@@ -64,7 +64,7 @@ export function watchGhasts(plan: Platform, running: () => boolean, arm: () => P
   const exploded = (packet: unknown) => {
     const p = packet as { x: number; y: number; z: number };
     const at = new Vec3(p.x, p.y, p.z);
-    if (floor.some(q => q.distanceTo(at) < 4)) {
+    if (floor.some(q => q.distanceTo(at) < 4) || bot.entity.position.distanceTo(at) < 6) {
       blast = true;
       console.log(`Warped forest: blast by the platform at ${at.floored()}.`);
     }

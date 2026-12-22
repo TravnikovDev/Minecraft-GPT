@@ -206,6 +206,13 @@ export async function placingOnly<T>(may: (p: { x: number; y: number; z: number 
 type StepRule = (block: { position: { x: number; y: number; z: number }; skyLight?: number; boundingBox?: string }) => boolean;
 const stepRules = new Map<string, StepRule>();
 
+// Jump and drop checks include the space over a step, sometimes without
+// asking about the landing. Only walk on the exact floor checked for a run.
+let walkingSurface: Set<string> | null = null;
+export function setWalkingSurface(feet: Array<{ x: number; y: number; z: number }> | null): void {
+  walkingSurface = feet && new Set(feet.map(posKey));
+}
+
 /** Its walks only go where `rule` allows from now on; null: no longer. */
 export function setStepRule(name: string, rule: StepRule | null): void {
   if (rule) stepRules.set(name, rule);
@@ -611,6 +618,11 @@ export function safeMovements(bot: Bot): pf.Movements {
     // gave up (core/primitives cuts a ledge at the water's edge instead)
     getNeighbors(...args: Parameters<pf.Movements["getNeighbors"]>): ReturnType<pf.Movements["getNeighbors"]> {
       const moves = super.getNeighbors(...args);
+      if (walkingSurface) {
+        const floor = walkingSurface;
+        return moves.filter(m => floor.has(posKey(m)) && Math.abs(m.y - args[0].y) <= 1 &&
+          !m.parkour && !m.toBreak.length && !m.toPlace.length);
+      }
       const at = (dy: number) => this.getBlock(args[0] as never, 0, dy, 0) as unknown as { liquid?: boolean; physical?: boolean };
       const may = at(0).liquid && !at(-1).physical ? moves.filter((m) => m.toBreak.length === 0) : moves;
       return throughLittleWater(args[0] as unknown as Swimming, may as unknown as Swimming[]) as unknown as typeof moves;
