@@ -545,6 +545,13 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   // into the bag. Use gold where it would otherwise need to make iron.
   const needIron = IRON.filter(([piece]) => !haveArmour(piece));
   const missingIron = new Set(needIron.filter(([piece]) => !storedNear(piece)).map(([, slot]) => slot));
+  // A full pair of gold pieces can still leave a gap. A stored gold
+  // replacement lets the iron it already owns cover a different slot.
+  for (const [piece, slot] of GOLD) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    if (availableGold().filter(([, s]) => missingIron.has(s)).length >= GOLD_PIECES) break;
+    if (missingIron.has(slot) && !haveArmour(piece) && storedNear(piece)) await fromMyChests(piece, 1);
+  }
   const fetchIron = new Set(needIron.map(([, slot]) => slot));
   const wearing = wornArmor();
   const gold = availableGold().sort(([a, slotA], [b, slotB]) =>
