@@ -689,13 +689,23 @@ export async function huntOnPlatform(plan: Platform, turnBack: () => string | nu
   const inCells = (cells: Vec3[], p: Vec3) => cells.some(q => q.equals(p.floored()));
   const running = () => !isCommandCancelled() && connection === bot && bot.game.dimension === "the_nether" && bot.health > 0;
   const nearby = () => endermen().filter(e => !killed.has(e) && e.isValid);
-  const tried = new Map<number, number>();
-  const quarry = () => {
-    const mobs = nearby();
-    return mobs.find(isAngry) ?? mobs.find(e => Date.now() >= (tried.get(e.id) ?? 0) && seesEyes(e));
-  };
+  const tried = new WeakMap<Entity, number>();
+  const stalled = new WeakMap<Entity, number>();
   const direct = (e: Entity) => canSeePoint(bot.world as unknown as SightWorld,
     bot.entity.position.offset(0, 1.62, 0), e.position.offset(0, 1.2, 0), 3.5);
+  const inReach = (e: Entity) => e.position.distanceTo(bot.entity.position) <= 3.3 && direct(e);
+  // An enderman can stay angry across a gap. If it teleports within
+  // reach, turn back immediately and follow it through the retreat.
+  const threat = (e: Entity) => {
+    if (!isAngry(e)) return false;
+    if (Date.now() < (stalled.get(e) ?? 0) && !inReach(e)) return false;
+    stalled.delete(e);
+    return true;
+  };
+  const quarry = () => {
+    const mobs = nearby();
+    return mobs.find(threat) ?? mobs.find(e => !isAngry(e) && Date.now() >= (tried.get(e) ?? 0) && seesEyes(e));
+  };
   const at = async (p: Vec3, stopWhen?: () => boolean) =>
     (await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), { timeoutMs: 7000, stopWhen })).ok;
   const home = async () => {
@@ -747,7 +757,7 @@ export async function huntOnPlatform(plan: Platform, turnBack: () => string | nu
       const distance = [10, 15, 5][Math.floor(rounds / Math.max(1, paths.length)) % 3]!;
       const stop = path?.[Math.min(path.length, distance) - 1] ?? center.plus(plan.dir.scaled(5));
       const spotted = () => !!quarry() || !!pearls(cells) || !!turnBack();
-      if (!nearby().some(isAngry) && !pearls(cells)) {
+      if (!nearby().some(threat) && !pearls(cells)) {
         const reached = await at(stop, spotted);
         if (!reached && !spotted()) console.log(`Warped forest: couldn't reach lookout ${stop} from ${bot.entity.position}.`);
         for (const end = Date.now() + 2500; running() && Date.now() < end && !spotted(); ) {
@@ -760,7 +770,7 @@ export async function huntOnPlatform(plan: Platform, turnBack: () => string | nu
       const target = quarry();
       if (target && !isAngry(target) && !turnBack()) {
         looks++;
-        tried.set(target.id, Date.now() + COME_MS);
+        tried.set(target, Date.now() + COME_MS);
         for (const end = Date.now() + STARE_MS; running() && target.isValid && !isAngry(target) &&
           !isAnyReflexActive() && Date.now() < end && seesEyes(target); ) {
           await lookAt(target.position.offset(0, EYES_AT, 0));
@@ -779,8 +789,8 @@ export async function huntOnPlatform(plan: Platform, turnBack: () => string | nu
           await sleep(200);
           continue;
         }
-        const angry = nearby().filter(isAngry);
-        const mob = angry.find(e => e.position.distanceTo(bot.entity.position) <= 3.3 && direct(e)) ?? angry[0];
+        const angry = nearby().filter(threat);
+        const mob = angry.find(inReach) ?? angry[0];
         if (!mob) {
           if (!target || killed.has(target) || !isAngry(target) || Date.now() - lastSeen > 2500) break;
           await sleep(150);
@@ -791,10 +801,13 @@ export async function huntOnPlatform(plan: Platform, turnBack: () => string | nu
           if (!await home()) return false;
           forestWalk(shelter);
         }
-        const close = mob.position.distanceTo(bot.entity.position) <= 3.3 && direct(mob);
-        if (!close) {
+        if (!inReach(mob)) {
           release();
-          if (Date.now() - lastSeen > COME_MS) break;
+          if (Date.now() - lastSeen > COME_MS) {
+            stalled.set(mob, Date.now() + COME_MS);
+            console.log(`Warped forest: enderman at ${mob.position.floored()} stayed out of reach from ${bot.entity.position.floored()}. Resuming the walk.`);
+            break;
+          }
           await lookAt(mob.position);
           // The center of a seven-wide roof is beyond sword reach.
           // Move up inside the roof, leaving a block of cover ahead.
@@ -827,8 +840,8 @@ export async function huntOnPlatform(plan: Platform, turnBack: () => string | nu
       if (!running() || turnBack()) break;
       forestWalk(cells);
       const drop = pearls(cells);
-      if (drop && !nearby().some(isAngry)) {
-        await at(drop.position.floored(), () => nearby().some(isAngry));
+      if (drop && !nearby().some(threat)) {
+        await at(drop.position.floored(), () => nearby().some(threat));
         await sleep(500);
         if (!running() || !await home()) return false;
       }
