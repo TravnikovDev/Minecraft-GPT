@@ -89,21 +89,21 @@ async function fresh(name: string, minimum: number, slot: EquipSlot): Promise<Ac
 
 // Both kinds of stone count for the crossing, including what the deep floors yield.
 // A chest on the way to the stronghold is too far away for a load of stone.
-async function crossingStone(): Promise<ActionResult> {
+export async function crossingStone(wanted: number): Promise<ActionResult> {
   const { packCrossingStone } = await import("./netherTrip");
-  await packCrossingStone(kit.blocks);
+  await packCrossingStone(wanted);
   if (isCommandCancelled()) return fail("aborted", "stopped packing");
-  if (count(...CLIMB) >= kit.blocks) return ok();
+  if (count(...CLIMB) >= wanted) return ok();
   const { acquire } = await import("../acquire");
   const { liveWorld } = await import("../world");
   const { branchMine } = await import("../mine");
-  return keepNear(NEAR_TRIP, () => acquire("crossing_stone", kit.blocks, {
+  return keepNear(NEAR_TRIP, () => acquire("crossing_stone", wanted, {
     ...liveWorld,
     have: () => count(...CLIMB),
     sources: [{
       name: "mining stone for the crossing",
       gets: (name) => name === "crossing_stone",
-      run: () => branchMine([{ item: "cobblestone", enough: kit.blocks, counts: CLIMB }]),
+      run: () => branchMine([{ item: "cobblestone", enough: wanted, counts: CLIMB }]),
     }],
   }));
 }
@@ -126,7 +126,7 @@ export async function prepareDragonKit(): Promise<ActionResult> {
     }
     // The mine puts spare gear away and wears out tools. Pack and check them afterwards.
     if (count(...CLIMB) < kit.blocks) {
-      const blocks = await crossingStone();
+      const blocks = await crossingStone(kit.blocks);
       if (!blocks.ok) return blocks;
       const up = await comeHome();
       if (!up.ok) return up;

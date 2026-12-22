@@ -10,8 +10,8 @@ import { breakBlock, goTo, knownBlock, placeBlockAt, useBlock, wakeUp } from "..
 import { fail, ok, type ActionResult } from "../../core/result";
 import { wearBestArmor } from "../../actions/armor";
 import { whilePacking } from "../../actions/overflow";
-import { packMeals, putInMine } from "../tripGear";
-import { need } from "./dragonPrep";
+import { CLIMB, packMeals, putInMine } from "../tripGear";
+import { crossingStone, need } from "./dragonPrep";
 import { homeByShortcut, toStrongholdByTunnel } from "./shortcut";
 import { count, dimensionNow, endgame, noteEndgame, type Endgame } from "./state";
 import type { P3 } from "./geometry";
@@ -68,7 +68,11 @@ async function findRoom(c: Vec3): Promise<Site | null> {
   return null;
 }
 
-const reserve: Record<string, number> = { bread: kit.spareBread, cobblestone: kit.spareBlocks, iron_sword: 1, iron_pickaxe: 1, shield: 1 };
+const reserve = { bread: kit.spareBread, iron_sword: 1, iron_pickaxe: 1, shield: 1 };
+const chestStock: [string[], number][] = [
+  [CLIMB, kit.spareBlocks],
+  ...Object.entries(reserve).map(([item, n]): [string[], number] => [[item], n]),
+];
 
 async function supplies(s: Site, stock: boolean): Promise<boolean> {
   const chest = knownBlock(at(s, 3, 1));
@@ -77,16 +81,16 @@ async function supplies(s: Site, stock: boolean): Promise<boolean> {
   if (!result.ok) return false;
   const window = result.value;
   try {
-    for (const [item, n] of Object.entries(reserve)) {
+    for (const [items, n] of chestStock) {
       const stored = () =>
         window
           .containerItems()
-          .filter((i) => i.name === item)
+          .filter((i) => items.includes(i.name))
           .reduce((a, i) => a + i.count, 0);
       if (stock)
         for (const stack of window.items?.() ?? []) {
           if (stored() >= n || stopped()) break;
-          if (stack.name === item && !(await depositInto(window, stack, Math.min(stack.count, n - stored()))).ok) return false;
+          if (items.includes(stack.name) && !(await depositInto(window, stack, Math.min(stack.count, n - stored()))).ok) return false;
         }
       if (stored() < n) return false;
     }
@@ -171,6 +175,9 @@ async function packBase(): Promise<ActionResult> {
   const valuables = ["ender_eye", "ender_pearl", "bow", "arrow"].filter((n) => count(n)).map((name) => ({ name, count: null }));
   if (valuables.length) await putInMine(valuables);
   if (count("ender_eye", "ender_pearl")) return fail("full", "I need safe storage for my eyes and pearls at home");
+  const load = kit.spareBlocks + KEEP.trip.netherStone;
+  const stone = await crossingStone(load);
+  if (!stone.ok) return stone;
   await wearBestArmor();
   await packMeals();
   const bed = await (await import("../milestones")).bedInHand();
@@ -182,7 +189,6 @@ async function packBase(): Promise<ActionResult> {
     oak_door: 1,
     torch: kit.torches,
     bread: KEEP.carried.food + kit.spareBread + kit.travelMeals,
-    cobblestone: kit.spareBlocks + KEEP.trip.netherStone,
     diamond_pickaxe: 1,
     diamond_sword: 1,
     golden_helmet: 1,
@@ -191,6 +197,7 @@ async function packBase(): Promise<ActionResult> {
     const got = await need(item, n);
     if (!got.ok) return got;
   }
+  if (count(...CLIMB) < load) return fail("missing_items", "I need stone for the route and the recovery chest");
   if (
     !bedName() ||
     !count("diamond_pickaxe") ||
@@ -218,7 +225,7 @@ export async function establishBase(): Promise<ActionResult> {
     if (endgame().baseTrip) await noteEndgame({ baseTrip: false });
     if (endgame().strongholdBase?.ready) return ok();
     const packed = await whilePacking(
-      /^(.*_bed|chest|oak_door|crafting_table|torch|shield|iron_.*|bread|cobblestone|golden_helmet|flint_and_steel)$/,
+      /^(.*_bed|chest|oak_door|crafting_table|torch|shield|iron_.*|bread|cobblestone|cobbled_deepslate|golden_helmet|flint_and_steel)$/,
       packBase,
     );
     if (!packed.ok) return packed;
