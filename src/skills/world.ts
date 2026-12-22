@@ -19,7 +19,7 @@ import { pickaxeFor, smeltedFrom, STANDS_IN_FOR } from "./techTree";
 import { mobsOut, workingTime } from "../core/daylight";
 import { ovensNear } from "../actions/furnaces";
 
-import { noLavaLately } from "./endgame/state";
+import { dimensionNow, noLavaLately } from "./endgame/state";
 
 // A lava trip that found no lava it could get to safely: none again for a game day
 const NO_LAVA_WAIT_MS = 20 * 60_000;
@@ -256,7 +256,11 @@ export const SOURCES: Source[] = [
     name: "mining ores",
     collects: true,
     // (coal: only after charcoal, below; with no home yet, what's in sight)
-    gets: (m) => m !== "cobblestone" && (m !== "coal" || shelter() === null) && catalog().oresFor(m).length > 0,
+    gets: (m) => {
+      // Only Nether gold ore drops nuggets. Elsewhere let acquire split ingots.
+      if (m === "gold_nugget" && dimensionNow() !== "the_nether") return false;
+      return m !== "cobblestone" && (m !== "coal" || shelter() === null) && catalog().oresFor(m).length > 0;
+    },
     needs: pickaxeNeeded,
     run: mineOre,
   },
