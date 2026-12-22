@@ -2158,7 +2158,12 @@ async function climbToPlatform(tunnel: Stretch[], dug: number): Promise<boolean>
 // The tunnel accepts any solid wall. A shroomlight in that wall can
 // keep half the spawning floor above the Nether light limit.
 async function darkenPlatform(tunnel: Stretch[], lip: number, floor: Vec3[], turnBack: () => string | null): Promise<boolean> {
-  const dark = () => floor.filter(p => (knownBlock(p)?.light ?? Infinity) <= 7).length;
+  // prismarine-chunk 1.41 reads each eight-byte row of light as a big-endian
+  // long. Reverse the eight pairs along X while keeping each pair in order.
+  // Only the light lookup changes. Block names and positions are already right.
+  const lightCells = bot.supportFeature("newLightingDataFormat")
+    ? floor.map(p => new Vec3(p.x ^ 14, p.y, p.z)) : floor;
+  const dark = () => lightCells.filter(p => (knownBlock(p)?.light ?? Infinity) <= 7).length;
   const before = dark();
   let moved = false;
   for (let k = lip + 1; k < total(tunnel); k++) {

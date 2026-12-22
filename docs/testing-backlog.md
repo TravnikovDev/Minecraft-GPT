@@ -710,3 +710,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch several walks from the roof through the farm door to the waiting spot and back, including one where the door opens during a turn. Verify the bot stays for another round.
 - [ ] Watch an enderman turn angry halfway down the warped forest floor. Check that the bot lowers its gaze, the enderman approaches and the bot swings from cover. Repeat with an already angry enderman and compare kills and pickups with the server counts.
 - [ ] Start a hunt with a shroomlight in the finished platform roof. Check the light at floor level before and after replacement, verify the roof is sealed, then watch the return to shelter and the next hunt. Check that the bot stays off an occupied floor.
+- [ ] Compare the reported dark spaces with the finished floor across a chunk boundary, including a row with light on only one side. Repeat after a change to prismarine-chunk.
