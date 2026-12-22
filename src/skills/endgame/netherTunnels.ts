@@ -20,7 +20,7 @@ import { isCommandCancelled } from "../../core/commandContext";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { setStepRule } from "../../core/movements";
 import { chatter, report } from "../../core/narrator";
-import { bodyReaches, breakBlock, goTo, knownBlock, lookAt, pillarUp, placeBlockAt, setControl, withinReach } from "../../core/primitives";
+import { bodyReaches, breakBlock, goTo, knownBlock, lookAt, pillarUp, placeBlockAt, setControl, someoneIn, withinReach } from "../../core/primitives";
 import { describeFailure, fail, ok, type ActionResult } from "../../core/result";
 import type { Axis, P3 } from "./geometry";
 import { BASE_VERSION, portalAt } from "./portalSite";
@@ -530,6 +530,10 @@ async function closeBranch(stretches: Stretch[], k: number): Promise<void> {
   await closeFront(front, shared);
 }
 
+const plugSupport = (at: Vec3) => [new Vec3(0, -1, 0), new Vec3(0, 1, 0), new Vec3(1, 0, 0),
+  new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)]
+  .find(d => solid(at.plus(d)) && withinReach(at.plus(d)));
+
 /**
  * A column it stopped at closed off where it's open: left open over a lava
  * lake, a nudge and its way home took it out of there and into the fire.
@@ -539,8 +543,6 @@ async function closeFront(dig: P3[], shared?: Set<string>): Promise<void> {
   if (!front.length) return;
   // A blast can knock the bot beyond reach of the floor. Build from any
   // reachable face, including the roof, without walking towards the gap.
-  const faces = [new Vec3(0, -1, 0), new Vec3(0, 1, 0), new Vec3(1, 0, 0),
-    new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
   const gaps = () => front.filter(p => !solid(p));
   let open = gaps();
   while (open.length) {
@@ -549,7 +551,7 @@ async function closeFront(dig: P3[], shared?: Set<string>): Promise<void> {
       const b = block();
       if (!b) break;
       const at = v(p);
-      const against = faces.find(d => solid(at.plus(d)) && withinReach(at.plus(d)));
+      const against = plugSupport(at);
       if (!against) continue;
       if (/^(soul_)?fire$/.test(nameAt(p))) await breakBlock(at, { allowWithoutHarvest: true });
       if (isOpenCell(p) || isLiquid(p)) await placeBlockAt(b, at, { against, exactly: true });
@@ -2153,6 +2155,40 @@ async function climbToPlatform(tunnel: Stretch[], dug: number): Promise<boolean>
   return bot.entity.position.floored().equals(over);
 }
 
+// The tunnel accepts any solid wall. A shroomlight in that wall can
+// keep half the spawning floor above the Nether light limit.
+async function darkenPlatform(tunnel: Stretch[], lip: number, floor: Vec3[], turnBack: () => string | null): Promise<boolean> {
+  const dark = () => floor.filter(p => (knownBlock(p)?.light ?? Infinity) <= 7).length;
+  const before = dark();
+  let moved = false;
+  for (let k = lip + 1; k < total(tunnel); k++) {
+    const col = columnAt(tunnel, k)!;
+    const glows = (p: P3) => /^(shroomlight|glowstone)$/.test(nameAt(p));
+    const lights = shellOf(tunnel, col).filter(glows);
+    if (!lights.length) continue;
+    if (turnBack() || isAnyReflexActive() || someoneIn(floor) || !block()) break;
+    // Work from the preceding row so even a light in the floor can be
+    // replaced without a step over the opening.
+    if (!await alongTunnel(tunnel, k - 1, true)) return false;
+    moved = true;
+    for (const p of lights) {
+      if (isCommandCancelled() || dimensionNow() !== "the_nether" || turnBack()) return false;
+      if (isAnyReflexActive() || someoneIn(floor)) break;
+      const stone = block();
+      if (!stone || !glows(p) || !withinReach(p) || bodyReaches(bot.entity.position, [p, up(p, 1)])) continue;
+      const against = plugSupport(v(p));
+      if (!against || !(await breakBlock(p)).ok) continue;
+      await placeBlockAt(stone, p, { against, exactly: true });
+      if (!solid(p)) await closeFront([p]);
+      if (!solid(p)) return false;
+      console.log(`Warped forest: replaced a light at ${v(p)} with ${nameAt(p)}.`);
+    }
+  }
+  if (moved && !await alongTunnel(tunnel, lip, true)) return false;
+  console.log(`Warped forest: ${dark()} of ${floor.length} spaces dark enough for endermen, ${before} before checking the walls, floor and roof.`);
+  return true;
+}
+
 async function forestPlatform(turnBack: () => string | null, returnVia: (way: Stretch[]) => void): Promise<boolean> {
   const { netherPortal, netherAxis } = endgame();
   if (!netherPortal || !netherAxis || !forest().found || isCommandCancelled()) return false;
@@ -2191,6 +2227,7 @@ async function forestPlatform(turnBack: () => string | null, returnVia: (way: St
   const deck = tunnel[tunnel.length - 1]!;
   const floor = Array.from({ length: deck.length }, (_, i) =>
     [-1, 0, 1, 2].map(w => v(add(add(deck.from, deck.dir, i), deck.side, w)))).flat();
+  if (!await darkenPlatform(tunnel, entrance + 2, floor, turnBack)) return false;
   // A bend can put a long walk inside the no-spawn radius.
   let wait = entrance;
   while (wait > 0) {
