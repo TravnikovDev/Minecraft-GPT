@@ -39,12 +39,16 @@ function landing(bridge: Stretch) {
 }
 // The old bridge and roof remain the way to the sleeve. On a high
 // platform a second low roof at the foot of the steps keeps the sprint short.
-export function platformPlan(bridge: Stretch, stairs?: Stretch) {
+export type ForestStairs = Stretch & { short?: boolean };
+export function platformPlan(bridge: Stretch, stairs?: ForestStairs) {
   const top = landing(bridge);
-  const bottom = stairs ? landing(stairs) : top;
-  const levels = stairs ? [top, bottom] : [top];
-  const rows = levels.flatMap(level => level.rows);
-  return { ...bottom, rows, levels, bridgeLength: bridge.length };
+  const descent = stairs && landing(stairs);
+  const steps = descent && stairs ? descent.rows.slice(0, stairs.length) : [];
+  const bottom = descent && !stairs?.short ? descent : top;
+  const levels = bottom === top ? [top] : [top, bottom];
+  const rows = [...top.rows, ...steps, ...(bottom === top ? [] : bottom.rows.slice(steps.length))];
+  const access = stairs?.short ? steps.flat() : [];
+  return { ...bottom, rows, levels, steps, access, bridgeLength: bridge.length, stairDir: descent?.dir };
 }
 export type Platform = ReturnType<typeof platformPlan>;
 
@@ -119,7 +123,7 @@ export async function clearPlatformFires(plan: Platform, stopped: () => boolean)
 }
 
 export async function buildPlatform(plan: Platform, stone: () => string | null, interrupted: () => boolean): Promise<boolean> {
-  const { rows, center, levels } = plan;
+  const { rows, center, levels, steps } = plan;
   const stopped = () => isCommandCancelled() || dimensionNow() !== "the_nether" || isAnyReflexActive() || interrupted();
   const walk = async (p: Vec3) => {
     const result = await platformWalk(new pf.goals.GoalBlock(p.x, p.y, p.z), interrupted, undefined, 40_000);
@@ -165,22 +169,19 @@ export async function buildPlatform(plan: Platform, stone: () => string | null, 
         if (stopped()) return false;
         const head = p.offset(0, 1, 0), high = p.offset(0, 2, 0);
         const spaces = under.has(p.toString()) ? [head, p] : [head, p, high];
+        if (steps.includes(row)) spaces.push(p.offset(0, 3, 0));
         if (!footing(p) || !spaces.every(clear)) {
           if (!await reach(p)) return false;
           for (const q of spaces) if (!clear(q) && !await remove(q)) return false;
           if (!footing(p)) {
             // A descending tread only touches the previous one on a
             // corner. Hang a support below the last tread first.
-            const support = p.minus(plan.dir).offset(0, -1, 0);
-            if (i >= levels[0]!.rows.length && !plan.deck.includes(p) &&
-                !await put(support)) return false;
+            if (steps.includes(row) && !await put(p.minus(plan.stairDir!).offset(0, -1, 0))) return false;
             if (!await put(p.offset(0, -1, 0)) || !footing(p)) return false;
           }
         }
       }
-      if (levels.length > 1 && i >= levels[0]!.rows.length && i < rows.length - 11 &&
-          (i - levels[0]!.rows.length + 1) % 5 === 0 && !plan.deck.every(platformStep))
-        console.log(`Warped forest: steps checked through ${row[0]}.`);
+      if (row === steps.at(-1)) console.log(`Warped forest: ${steps.length} steps verified through ${row[0]}.`);
       if (i === plan.bridgeLength - 1) console.log(`Warped forest: open bridge verified, ${i + 1} rows.`);
     }
     forestWalk(floor);

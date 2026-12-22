@@ -2191,7 +2191,7 @@ async function backToDeck(plan: Platform, interrupted: () => boolean): Promise<b
   if (here.distanceTo(plan.center) > 34) return false;
   const { terrain } = await forestPatrol(plan);
   if (interrupted() || !terrain.some(p => p.distanceTo(here) <= 2)) return false;
-  forestWalk([...plan.deck.filter(platformStep), ...terrain]);
+  forestWalk([...plan.deck.filter(platformStep), ...plan.access.filter(platformStep), ...terrain]);
   try {
     const { x, y, z } = plan.center;
     return (await platformWalk(new pf.goals.GoalBlock(x, y, z), interrupted, undefined, 18_000)).ok;
@@ -2315,7 +2315,7 @@ async function forestPlatform(turnBack: () => string | null, returnVia: (way: St
     plan = platformPlan(bridge, stairs);
     farm = { ...farm, stairs, ready: false };
     await saveForest({ farm });
-    console.log(`Warped forest: connecting the platform to the forest with ${stairs.length} steps from ${v(stairs.from)}, ground shelter at ${plan.center}.`);
+    console.log(`Warped forest: connecting the platform to the forest with ${stairs.length} steps from ${v(stairs.from)}, shelter at ${plan.center}.`);
   }
   const repair = async (incoming: () => boolean) => {
     const interrupted = () => stopped() || incoming();

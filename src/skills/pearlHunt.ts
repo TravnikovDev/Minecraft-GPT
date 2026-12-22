@@ -795,7 +795,7 @@ export async function huntOnPlatform(
         console.log("Warped forest: no reachable ground lookout beyond the rim.");
         return false;
       }
-      const cells = [...deck, ...terrain];
+      const cells = [...deck, ...plan.access, ...terrain];
       forestWalk(cells);
       const group = lookouts[rounds % lookouts.length]!;
       const distance = [10, 15, 5][Math.floor(rounds / lookouts.length) % 3]!;
