@@ -87,6 +87,7 @@ export const KEEP = {
     tunnelDigSlots: 9,
     tunnelOreSlots: 3,
     tunnelSigns: 2,
+    tunnelPanes: 16,
     netherStone: 128,
     woodSlots: 1,
     bows: 1,

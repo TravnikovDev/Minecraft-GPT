@@ -19,7 +19,7 @@ import { findStates, statesOf } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
 import { setStepRule } from "../../core/movements";
 import { chatter, report } from "../../core/narrator";
-import { goTo, knownBlock, lookAt, placeBlockAt, setControl } from "../../core/primitives";
+import { bodyReaches, breakBlock, goTo, knownBlock, lookAt, placeBlockAt, setControl, withinReach } from "../../core/primitives";
 import { describeFailure, fail, ok, type ActionResult } from "../../core/result";
 import type { Axis, P3 } from "./geometry";
 import { BASE_VERSION, portalAt } from "./portalSite";
@@ -222,6 +222,22 @@ async function wallUp(stretches: Stretch[], k: number, cells: P3[]): Promise<num
   return gaps;
 }
 
+/** Work from the previous step. Never open the floor under the bot or walk
+ * for a better angle while the floor is open. Lava crossings still need stone. */
+async function replaceSoulSand(feet: P3): Promise<void> {
+  const floor = up(feet, -1);
+  if (nameAt(floor) !== "soul_sand" || !withinReach(floor) || bodyReaches(bot.entity.position, [feet, floor])) return;
+  const { forgetLavaCells, wantsOwnFloor } = await import("./netherTrip");
+  const rock = !wantsOwnFloor(feet) && count("netherrack") > 0;
+  const stone = block();
+  if ((!rock && !stone) || isCommandCancelled() || dimensionNow() !== "the_nether") return;
+  if (!(await breakBlock(floor)).ok) return;
+  if (rock && !isLiquid(floor)) await placeBlockAt("netherrack", floor);
+  if (!solid(floor) && stone) await placeBlockAt(stone, floor);
+  forgetLavaCells();
+  console.log(`Nether tunnel: soul sand at ${v(floor)} is now ${nameAt(floor)}.`);
+}
+
 /** Which of its tunnels: to the fortress, the sleeve into it, or out looking for one. */
 type Which = "forest" | "shortcut" | "fortress" | "sleeve" | "explore";
 type Progress = { dug: number; whole?: boolean };
@@ -399,6 +415,10 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     for (const w of [0, 1]) {
       const feet = add(col.at, col.side, w);
       const under = { ...feet, y: feet.y - 1 };
+      if (nameAt(under) === "soul_sand") {
+        await replaceSoulSand(feet);
+        continue;
+      }
       if (!wantsOwnFloor(feet) || block() === null || !(await breakBlockAtResult(under.x, under.y, under.z)).ok) continue;
       await sealAround(under);
       await place(under);
@@ -595,7 +615,8 @@ async function fillShells(stretches: Stretch[], from: number, to: number, return
     if (isCommandCancelled() || dimensionNow() !== "the_nether") return null;
     const col = columnAt(stretches, k)!;
     const open = shellOf(stretches, col).filter((p) => !solid(p));
-    if (open.length === 0) continue;
+    const lanes = [col.at, add(col.at, col.side)];
+    if (!open.length && !lanes.some(p => nameAt(up(p, -1)) === "soul_sand")) continue;
     if (k < 3) console.log(`Nether tunnel: column ${k} has open cells: ${open.map((p) => `${p.x},${p.y},${p.z} ${nameAt(p) || "?"}`).join("; ")}.`);
     const approach = returning ? Math.min(to - 1, k + 1) : Math.max(0, k - 1);
     const stand = columnAt(stretches, approach)!.at;
@@ -607,6 +628,11 @@ async function fillShells(stretches: Stretch[], from: number, to: number, return
     }
     // (looked at again once it's there: from afar what it couldn't see
     // counted as open, and its own walls there as gaps it never filled)
+    for (const feet of lanes) {
+      if (nameAt(up(feet, -1)) !== "soul_sand") continue;
+      await replaceSoulSand(feet);
+      if (!solid(up(feet, -1))) return null;
+    }
     gaps += await wallUp(stretches, k, shellOf(stretches, col).filter((p) => !solid(p)));
   }
   return gaps;

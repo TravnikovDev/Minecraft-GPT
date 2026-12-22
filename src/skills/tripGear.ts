@@ -31,7 +31,7 @@ export const IRON: [string, EquipSlot][] = [["iron_helmet", "head"], ["iron_ches
 /** Pack from nearby stores only. A shortfall mid-trip is no reason to turn back. */
 export async function packMeals(): Promise<void> {
   const topUp = async (name: string, goal: number) => {
-    while (count(name) < goal && storedNear(name, CHESTS_NEAR) && !isCommandCancelled()) {
+    while (bot.inventory.emptySlotCount() && count(name) < goal && storedNear(name, CHESTS_NEAR) && !isCommandCancelled()) {
       const before = count(name);
       await takeItems([{ name, count: goal - before }], true, undefined, CHESTS_NEAR);
       if (count(name) <= before) break;
@@ -198,7 +198,7 @@ export async function wearIron(only: string[] = IRON.map(([piece]) => piece)): P
 }
 
 /** Everything it carries but `keep` (how many of each stays on it) in its chests near home. Its gear is written down first. */
-export async function leaveTheRest(keep: Map<string, number>): Promise<ActionResult> {
+export async function leaveTheRest(keep: Map<string, number>, { packFood = true } = {}): Promise<ActionResult> {
   if (keep.has("bow")) await (await import("../actions/tripInventory")).stashSpares(false);
   for (const name of ["bread", "golden_carrot", "golden_apple"]) {
     const reserve = name === "bread" ? KEEP.carried.food : KEEP.trip.goldenFood;
@@ -222,7 +222,7 @@ export async function leaveTheRest(keep: Map<string, number>): Promise<ActionRes
   if (chests.length === 0) return fail("not_found", "I have no chest of my own here");
   await keepNote({ left, looked: undefined, chests: chests.filter((c, i) => chests.findIndex((d) => d.x === c.x && d.y === c.y && d.z === c.z) === i) });
   await putInMine(put);
-  if (!isCommandCancelled()) await packMeals();
+  if (packFood && !isCommandCancelled()) await packMeals();
   return isCommandCancelled() ? fail("aborted", "stopped") : ok();
 }
 

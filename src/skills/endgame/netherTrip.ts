@@ -7,6 +7,7 @@
 // kept as it goes. It turns back hurt, out of food or after NETHER_MS, by
 // its portal (or its trail back to it), and takes its gear again at home.
 
+import type { Block } from "prismarine-block";
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
@@ -23,7 +24,7 @@ import { isAnyReflexActive } from "../../core/reflexes";
 import { shieldInHand } from "../../core/plugins";
 import { FENCE_WINDOW, FOREST_LENGTH, netherPassageCells, spawnerWayLeft, upFromShortcut, upFromTheFortress, WINDOW } from "./netherTunnels";
 import { report } from "../../core/narrator";
-import { equipItem, goTo, syncInventory } from "../../core/primitives";
+import { equipItem, goTo, syncInventory, withinReach } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
 import { chooseChest, stackSize, storeItems, storedNear, storedThere, takeItems } from "../../actions/storage";
 import { wornArmor } from "../../actions/armor";
@@ -519,37 +520,27 @@ async function dress(wanted: [string, "head" | "torso" | "legs" | "feet"][]): Pr
   return off().map(([piece]) => piece);
 }
 
-// The iron bars it takes for its tunnels' windows (4 a window at most, one in 20 blocks)
-const WINDOW_BARS = 16;
-
-/**
- * Iron bars for its tunnels' windows: from its chests, else made of the iron
- * ingots in them (6 make 16). Never a trip for iron, and no Nether trip fails
- * for them. Short of bars, fences instead: nether brick ones from its
- * chests, else wooden ones, from its chests or made of its wood.
- */
-async function packBars(): Promise<void> {
-  if (count(WINDOW) < WINDOW_BARS) await fromMyChests(WINDOW, WINDOW_BARS - count(WINDOW));
-  if (count(WINDOW) >= WINDOW_BARS / 2 || isCommandCancelled()) return;
-  const lots = Math.min(Math.ceil((WINDOW_BARS - count(WINDOW)) / 16), Math.floor((count("iron_ingot") + storedNear("iron_ingot")) / 6));
-  const { acquire } = await import("../acquire");
-  const { liveWorld } = await import("../world");
-  if (lots > 0) {
-    const made = await acquire(WINDOW, count(WINDOW) + lots * 16, liveWorld);
-    if (!made.ok) console.log(`Nether: no bars for my windows this time (${made.detail ?? made.reason}).`);
+/** Take a mix from one chest in a single visit, in order of preference. */
+async function takeMix(chest: Block, kinds: string[], need: number): Promise<void> {
+  const wanted = [];
+  for (const name of kinds) {
+    const n = Math.min(need, storedThere([chest.position], "overworld", [name]));
+    if (n > 0) wanted.push({ name, count: n });
+    need -= n;
+    if (!need) break;
   }
-  if (count(WINDOW) >= WINDOW_BARS / 2 || isCommandCancelled()) return;
-  // Fences instead (what's in its chests first: nether brick, then wood)
-  const fences = (): number => bot.inventory.items().filter((i) => /_fence$/.test(i.name)).reduce((n, i) => n + i.count, 0);
-  const kinds = [FENCE_WINDOW, ...WOODS.map((w) => `${w}_fence`)];
-  for (const kind of kinds) if (fences() < WINDOW_BARS && !isCommandCancelled() && storedNear(kind) > 0) await fromMyChests(kind, WINDOW_BARS - fences());
-  const wood = WOODS.find((w) => count(`${w}_log`) + storedNear(`${w}_log`) >= FENCE_LOGS || count(`${w}_planks`) + storedNear(`${w}_planks`) >= 4 * FENCE_LOGS);
-  if (fences() < WINDOW_BARS && wood && !isCommandCancelled()) await acquire(`${wood}_fence`, count(`${wood}_fence`) + WINDOW_BARS - fences(), liveWorld);
-  console.log(fences() > 0 ? `Nether: ${fences()} fences for my windows, no iron bars this time.` : "Nether: no bars or fences for my windows this time.");
+  if (wanted.length && !isCommandCancelled()) await takeItems(wanted, true, chest);
 }
-// The wood its window fences take (16 of them: 6 crafts of 4 planks and 2 sticks)
-const FENCE_LOGS = 8;
+
+// A solid wall works just as well when there are no panes here.
+async function packBars(): Promise<void> {
+  const missing = KEEP.trip.tunnelPanes - count(...PANES);
+  if (missing <= 0 || !bot.inventory.emptySlotCount() || isCommandCancelled()) return;
+  const chest = await chooseChest((items, _, c) => withinReach(c) && PANES.some(name => items[name]), true, [], { go: false });
+  if (chest) await takeMix(chest, PANES, missing);
+}
 const WOODS = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry"];
+const PANES = [WINDOW, FENCE_WINDOW, ...WOODS.map(w => `${w}_fence`)];
 
 // What a Nether trip packs that no making room while it packs ever puts away
 const TRIP_GEAR = /^(obsidian|flint_and_steel|shield|bow|arrow|ladder|torch|chest|crafting_table|iron_bars|.*_door|.*_fence|.*_sign|(iron|golden|diamond)_(helmet|chestplate|leggings|boots|sword|pickaxe)|golden_(apple|carrot)|ender_pearl)$/;
@@ -723,25 +714,20 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   const foods = (): string[] => [...new Set(bot.inventory.items().map((i) => i.name))].filter((n) => catalog().isFood(n) && filling(n)).sort((a, b) => saturation(b) - saturation(a));
   const meals = (): number => foods().reduce((n, f) => n + count(f), 0);
   const kinds = ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_salmon", "cooked_chicken", "bread", "baked_potato"];
-  // A mine trip for one more chop can use up the morning. Try all the
-  // food at home first, topping up existing stacks even with a full bag.
+  // Visit each home chest at most once, taking all the kinds needed there.
   if (trip.forest) {
     const nearby = myChestsHere();
-    for (const kind of kinds) {
-      while (meals() < FOOD && !isCommandCancelled()) {
-        if (!bot.inventory.emptySlotCount() && count(kind) % stackSize(kind) === 0) break;
-        const chest = await chooseChest((items, _, c) => !!items[kind] &&
-          nearby.some(p => p.x === c.x && p.y === c.y && p.z === c.z), true);
-        if (!chest || isCommandCancelled()) break;
-        const before = meals();
-        await takeItems([{ name: kind, count: FOOD - before }], true, chest);
-        if (meals() <= before) break;
-      }
+    const visited: Vec3[] = [];
+    while (meals() < FOOD && bot.inventory.emptySlotCount() && !isCommandCancelled()) {
+      const chest = await chooseChest((items, _, c) => kinds.some(name => items[name]) &&
+        nearby.some(p => p.x === c.x && p.y === c.y && p.z === c.z), true, visited);
+      if (!chest || isCommandCancelled()) break;
+      visited.push(chest.position);
+      await takeMix(chest, kinds, FOOD - meals());
     }
   }
   for (const kind of kinds) {
-    if (isCommandCancelled() || meals() >= (trip.forest ? FOOD / 2 : FOOD)) break;
-    if (trip.forest && !bot.inventory.emptySlotCount() && count(kind) % stackSize(kind) === 0) continue;
+    if (isCommandCancelled() || !bot.inventory.emptySlotCount() || meals() >= (trip.forest ? FOOD / 2 : FOOD)) break;
     await fromMyChests(kind, FOOD - meals());
   }
   if (isCommandCancelled()) return fail("aborted", "stopped");
@@ -773,8 +759,7 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   keep.set("chest", Math.min(CHESTS, count("chest")));
   keep.set("torch", Math.min(TORCHES, count("torch")));
   if (ladders > 0) keep.set("ladder", Math.min(ladders, count("ladder")));
-  if (!trip.blazes && count(WINDOW) > 0) keep.set(WINDOW, Math.min(WINDOW_BARS, count(WINDOW)));
-  if (!trip.blazes) for (const f of bot.inventory.items().filter((i) => /_fence$/.test(i.name))) keep.set(f.name, Math.min(WINDOW_BARS, count(f.name)));
+  if (!trip.blazes) keepSome(keep, PANES, KEEP.trip.tunnelPanes);
   keepSome(keep, signNames(), sign);
   if (forBase) keep.set("crafting_table", Math.min(1, count("crafting_table")));
   for (const door of bot.inventory.items().filter((i) => /_door$/.test(i.name) && !/iron/.test(i.name))) keep.set(door.name, (keep.get(door.name) ?? 0) + door.count);
@@ -785,10 +770,12 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   const { comeHome: backHome } = await import("../choreTurns");
   const again0 = await backHome();
   if (!again0.ok) return again0;
-  // What it doesn't take is put away first: with a full bag the armour it
-  // wears now can't come off for the iron
-  const first = await leaveTheRest(keep);
-  if (!first.ok) return first;
+  // Change first so the old armour and spare supplies go away together.
+  // Leave room for every piece even if the gold goes on last.
+  if (bot.inventory.emptySlotCount() < IRON.length) {
+    const first = await leaveTheRest(keep, { packFood: false });
+    if (!first.ok) return first;
+  }
   // Its armour: iron, and its gold where that goes
   const worn = await wearIron(IRON.filter(([piece, slot]) => !goldSlots.includes(slot) && (haveArmour(piece) || piece !== "iron_helmet")).map(([piece]) => piece));
   if (!worn.ok) return worn;
@@ -796,7 +783,7 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
     const on = await equipItem(piece, slot);
     if (!on.ok) console.log(`Nether: couldn't put on my ${piece.replace(/_/g, " ")} (${on.detail ?? on.reason}).`);
   }
-  // ... and then what it took off
+  // Store the old gear and top up bread and golden food once.
   const left = await leaveTheRest(keep);
   if (!left.ok) return left;
   // Until the gear is ready, ore runs must still be able to unload their rubble.
@@ -835,7 +822,7 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   const isPrecious = (name: string): boolean => /^(diamond|netherite)/.test(name) && !(trip.blazes && name === "diamond_sword") && !(withDiamond && name === "diamond_pickaxe");
   if (bot.inventory.items().some((i) => isPrecious(i.name))) {
     console.log(`Nether: my good gear is on me again after packing (${bot.inventory.items().filter((i) => isPrecious(i.name)).map((i) => i.name).join(", ")}; wearing ${wornArmor().join(", ")}); putting it away once more.`);
-    const again = await leaveTheRest(keep);
+    const again = await leaveTheRest(keep, { packFood: false });
     if (!again.ok) return again;
     wrong = await dress(dressFor);
   }
