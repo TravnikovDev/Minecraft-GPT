@@ -3198,7 +3198,15 @@ export function caveHooks(kind: "poke" | "sleeve", way: DirectionType, height: n
       // Its own plug: the cave behind it is closed already (a pokehole dug on
       // with after it was cut off; a sleeve taken up again dug its own plug
       // out, then wasn't let walk into the cave opening it made, 3 tries)
-      if (Array.from({ length: height }, (_, dy) => new Vec3(col.x, col.y + dy, col.z)).some((c) => plugs.has(c.toString()) && bot.blockAt(c)?.boundingBox === "block")) return "stop";
+      const face = Array.from({ length: height }, (_, dy) => col.offset(0, dy, 0));
+      if (face.some((c) => plugs.has(c.toString()) && bot.blockAt(c)?.boundingBox === "block")) return "stop";
+      // A short gap can be a cave mouth the last repair couldn't reach.
+      // Close it from here before asking for a step the walk would refuse.
+      if (face.slice(0, 2).some(unsealedHole)) {
+        const holes = face.filter(open);
+        if (holes.length) await plugCave(holes, dugCells, `my ${what} reaches a known cave opening at ${col}`);
+        return "stop";
+      }
       const cave = caveAt(kind, col, ahead, across, height, open);
       if (!cave.stopBefore) return "go";
       // A pokehole meeting a small air pocket digs on through it
@@ -3382,16 +3390,18 @@ function noteHolesLeft(holes: Pos[]): void {
   for (const h of holes) holesLeft.set(`${h.x},${h.y},${h.z}`, new Vec3(h.x, h.y, h.z));
 }
 
-setStepRule("mineHoles", (block) => {
-  if (holesLeft.size === 0) return true;
-  const p = block.position;
+function unsealedHole(p: Pos): boolean {
+  if (holesLeft.size === 0) return false;
   const k = `${p.x},${p.y},${p.z}`;
   const h = holesLeft.get(k);
-  if (!h) return true;
-  if (bot.blockAt(h)?.boundingBox === "block") {
-    holesLeft.delete(k);
-    return true;
-  }
+  if (!h) return false;
+  if (bot.blockAt(h)?.boundingBox !== "block") return true;
+  holesLeft.delete(k);
+  return false;
+}
+
+setStepRule("mineHoles", (block) => {
+  if (!unsealedHole(block.position)) return true;
   // Out in the cave already (fallen in): its way back leads through one
   const feet = bot.entity?.position.floored();
   return !feet || !ownNow().has(feet.toString());
