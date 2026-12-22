@@ -723,6 +723,7 @@ export async function huntOnPlatform(
           if (!sword || !(await equipItem(sword.name)).ok) return false;
           await lookAt(close.position.offset(0, 1.2, 0));
           if (running() && close.isValid && !isAnyReflexActive() && direct(close)) {
+            if (!struck.has(close)) console.log("Warped forest: an enderman came within sword reach.");
             struck.add(close);
             hitEntity(close);
           }
@@ -730,7 +731,8 @@ export async function huntOnPlatform(
           await sleep(650);
           continue;
         }
-        const target = nearby.find(e => onFloor(e.position) && seesEyes(e));
+        const visible = nearby.filter(e => onFloor(e.position) && seesEyes(e));
+        const target = visible.find(isAngry) ?? visible[0];
         if (target) {
           if (!isAngry(target)) {
             looks++;
@@ -740,6 +742,11 @@ export async function huntOnPlatform(
               await sleep(100);
             }
             console.log(`Warped forest: looked at an enderman, angry ${isAngry(target)}.`);
+          }
+          // Inside sixteen blocks, eye contact holds an angry enderman still.
+          // It can already be angry when the bot returns to the roof.
+          if (running() && target.isValid && isAngry(target) && !isAnyReflexActive()) {
+            await lookAt(target.position);
           }
           quietSince = Date.now();
           await sleep(300);
