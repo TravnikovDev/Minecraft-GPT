@@ -532,3 +532,5 @@ When building a tunnel from the home Nether portal, `packForTheNether` in `skill
 When packing for a Nether trip, `packForTheNether` changes armour before putting spare supplies away if it has room for all four pieces. Otherwise it makes room first. `leaveTheRest` tops up bread and golden food once after the change. The bot still checks its gear after loading stone. On a forest search `takeMix` takes several kinds of food from each home chest in one visit.
 
 In both walking lanes of a Nether tunnel, `digAlong` and `fillShells` in `skills/endgame/netherTunnels.ts` use `replaceSoulSand` to lay netherrack over dry ground and use stone when there is no netherrack or the crossing needs a strong floor above lava. The bot leaves soul soil alone.
+
+When closing a Nether tunnel, `closeFront` in `skills/endgame/netherTunnels.ts` works from any solid face in reach. A block hung from the roof can support the next one down after a blast. The bot stays back, keeps shared passages clear and checks every cell before calling the end closed. It reports any remaining gaps.

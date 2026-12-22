@@ -439,7 +439,7 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     if (noFloor.length > 0) {
       console.log(`Nether tunnel: column ${k}'s floor couldn't be put in (${noFloor.length} block${noFloor.length === 1 ? "" : "s"}); it ends here for now.`);
       // (never across a tunnel it already has: that only shut its own way)
-      if (!dugBefore(col.at) && !sharedPassages.get(stretches)?.has(keyOf(col.at))) await closeFront(dig, place);
+      if (!dugBefore(col.at) && !sharedPassages.get(stretches)?.has(keyOf(col.at))) await closeFront(dig, sharedPassages.get(stretches));
       return null;
     }
     if (guarded && dig.some((p) => isLiquid(p) || isLiquid(add(p, col.dir)))) {
@@ -458,15 +458,14 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
       const me = bot.entity.position;
       console.log(`Nether tunnel: no way into column ${k} at ${col.at.x}, ${col.at.y}, ${col.at.z} (${describeFailure(into)}), from ${me.x.toFixed(2)}, ${me.y.toFixed(3)}, ${me.z.toFixed(2)}, ${bot.entity.onGround ? "on the ground" : "in the air"}; it ends here for now.`);
       // (never across a tunnel it already has: that only shut its own way)
-      if (!dugBefore(col.at) && !sharedPassages.get(stretches)?.has(keyOf(col.at))) await closeFront(dig, place);
+      if (!dugBefore(col.at) && !sharedPassages.get(stretches)?.has(keyOf(col.at))) await closeFront(dig, sharedPassages.get(stretches));
       return null;
     }
     await keep(which, { dug: k + 1, whole: false });
     if (which === "forest") {
       const found = await looking(k);
       if (found || k + 1 === length) {
-        const front = dig.map(p => add(p, col.dir)).filter(p => !sharedPassages.get(stretches)?.has(keyOf(p)));
-        await closeFront(front, place);
+        await closeFront(dig.map(p => add(p, col.dir)), sharedPassages.get(stretches));
       }
       if (found) return null;
     } else if (which !== "shortcut" && k % LOOK_EVERY === 0) {
@@ -508,10 +507,35 @@ function dugBefore(at: P3): boolean {
  * A column it stopped at closed off where it's open: left open over a lava
  * lake, a nudge and its way home took it out of there and into the fire.
  */
-async function closeFront(dig: P3[], place: (p: P3) => Promise<boolean>): Promise<void> {
-  let closed = 0;
-  for (const p of dig) if (isOpenCell(p) && (await place(p))) closed++;
-  if (closed > 0) console.log(`Nether tunnel: closed off its open end (${closed} block${closed === 1 ? "" : "s"}).`);
+async function closeFront(dig: P3[], shared?: Set<string>): Promise<void> {
+  const front = dig.filter(p => !shared?.has(keyOf(p)));
+  if (!front.length) return;
+  // A blast can knock the bot beyond reach of the floor. Build from any
+  // reachable face, including the roof, without walking towards the gap.
+  const faces = [new Vec3(0, -1, 0), new Vec3(0, 1, 0), new Vec3(1, 0, 0),
+    new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
+  const gaps = () => front.filter(p => !solid(p));
+  let open = gaps();
+  while (open.length) {
+    for (const p of open) {
+      if (isCommandCancelled() || dimensionNow() !== "the_nether") return;
+      const b = block();
+      if (!b) break;
+      const at = v(p);
+      const against = faces.find(d => solid(at.plus(d)) && withinReach(at.plus(d)));
+      if (!against) continue;
+      if (/^(soul_)?fire$/.test(nameAt(p))) await breakBlock(at, { allowWithoutHarvest: true });
+      if (isOpenCell(p) || isLiquid(p)) await placeBlockAt(b, at, { against, exactly: true });
+    }
+    // Each new block can support one that had no neighbour in reach.
+    const left = gaps();
+    if (left.length >= open.length) {
+      console.log(`Nether tunnel: end still open at ${left.map(keyOf).join(" / ")}.`);
+      return;
+    }
+    open = left;
+  }
+  console.log(`Nether tunnel: verified the end at ${v(front[0]!)} (${front.length} solid blocks).`);
 }
 
 const sharedPassages = new WeakMap<Stretch[], Set<string>>();
