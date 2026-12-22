@@ -14,13 +14,14 @@
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
+import { buildPlatform, platformPlan } from "./forestPlatform";
 import { biomeAt } from "../../core/oreBiomes";
 import { breathe, findStates, statesOf, waitForLand } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { setStepRule } from "../../core/movements";
 import { chatter, report } from "../../core/narrator";
-import { bodyReaches, breakBlock, goTo, knownBlock, lookAt, pillarUp, placeBlockAt, setControl, someoneIn, withinReach } from "../../core/primitives";
+import { bodyReaches, breakBlock, goTo, knownBlock, lookAt, pillarUp, placeBlockAt, setControl, withinReach } from "../../core/primitives";
 import { describeFailure, fail, ok, type ActionResult } from "../../core/result";
 import type { Axis, P3 } from "./geometry";
 import { BASE_VERSION, portalAt } from "./portalSite";
@@ -769,6 +770,10 @@ export function netherPassageCells(includeShortcut = true, ahead = includeShortc
     }
     if (forest.door < DOORS_OUT) {
       const length = forest.found ? forest.dug : forest.reach ?? FOREST_LENGTH;
+      const farm = forest.farm;
+      if (farm?.bridge && (ahead || farm.ready)) {
+        for (const p of platformPlan(farm.bridge).rows.flat()) cells.push(p, up(p));
+      }
       along(forest.farm?.tunnel ?? forest.sleeve?.tunnel ?? [lookingFrom(e.netherPortal, e.netherAxis, forest.door, length)], forest.dug);
     }
   }
@@ -2061,9 +2066,11 @@ async function searchBranch(turnBack: () => string | null, returnVia: (way: Stre
   return false;
 }
 
-// A two-high shelter at the mouth of a dark, three-high spawning floor.
-// Choose the way with most warped forest under the roof, from loaded cells.
-function farmFrom(way: Stretch[], dug: number): NonNullable<Forest["farm"]> | null {
+type Farm = NonNullable<Forest["farm"]>;
+
+// The old enclosed platform is useful as the last covered part of the
+// approach. Open a side or the far end, leaving its entrance door in place.
+async function farmFrom(way: Stretch[], dug: number, old?: Farm): Promise<Farm | null> {
   const tip = columnAt(way, dug - 1);
   if (!tip) return null;
   const trunk: Stretch[] = [];
@@ -2073,31 +2080,62 @@ function farmFrom(way: Stretch[], dug: number): NonNullable<Forest["farm"]> | nu
     trunk.push({ ...s, length: Math.min(s.length, left) });
     left -= s.length;
   }
-  const options = [{ from: add(tip.at, tip.dir), dir: tip.dir, side: tip.side },
-    { from: add(tip.at, tip.side, -1), dir: back(tip.side), side: back(tip.dir) },
-    { from: add(tip.at, tip.side, 2), dir: tip.side, side: back(tip.dir) }];
-  const built = new Set(netherPassageCells(true, 0).map(keyOf));
-  let best = 0, farm: Forest["farm"];
-  for (const option of options) {
-    const porch = { ...option, length: 3 };
-    const deck = { ...option, from: add(option.from, option.dir, porch.length), length: 16, chamber: true, platform: true };
-    let score = 0, clear = true;
-    for (const s of [porch, deck]) {
-      for (let i = 0; i < s.length; i++) {
-        const col = columnAt([s], i)!;
-        for (const p of cellsOf(col).dig) {
-          if (built.has(keyOf(p)) || isLiquid(p) || !nameAt(p)) clear = false;
-          if (s === deck && p.y === col.at.y && warped(p)) score++;
-        }
-      }
+  const choices: (Farm & { bridge: Stretch })[] = [];
+  const last = trunk[trunk.length - 1]!;
+  if (old && last.platform && last.length >= 2) {
+    const approach = { tunnel: trunk, entrance: old.entrance };
+    choices.push({ ...approach, bridge: { from: add(tip.at, tip.dir), dir: tip.dir, side: tip.side, length: 20 } });
+    for (const i of new Set([0, Math.floor((last.length - 2) / 2), last.length - 2])) {
+      const row = add(last.from, last.dir, i);
+      for (const w of [-2, 3]) choices.push({ ...approach, bridge: {
+        from: add(row, last.side, w), dir: w < 0 ? back(last.side) : last.side, side: last.dir, length: 20,
+      } });
     }
-    if (clear && score > best) {
-      best = score;
-      farm = { tunnel: [...trunk, porch, deck], entrance: dug };
+  } else {
+    for (const option of [
+      { from: add(tip.at, tip.dir), dir: tip.dir, side: tip.side },
+      { from: add(tip.at, tip.side, -1), dir: back(tip.side), side: back(tip.dir) },
+      { from: add(tip.at, tip.side, 2), dir: tip.side, side: back(tip.dir) },
+    ]) {
+      const porch = { ...option, length: 3 };
+      choices.push({ tunnel: [...trunk, porch], entrance: dug,
+        bridge: { ...option, from: add(option.from, option.dir, porch.length), length: 20 } });
     }
   }
-  console.log(`Warped forest: ${best} spawning spaces in the biome on the best clear platform.`);
-  return farm ?? null;
+  const built = new Set(netherPassageCells(true, 0).map(keyOf));
+  let best = -Infinity, farm: Farm | null = null;
+  for (const length of [20, 16, 24]) {
+    if (farm) break;
+    for (const choice of choices) {
+      choice.bridge.length = length;
+      await breathe();
+      if (isCommandCancelled()) return null;
+      const { rows, deck, center, dir, side } = platformPlan(choice.bridge);
+      if (!last.platform && [0, 1, 2].some(i =>
+        cellsOf(columnAt(choice.tunnel, dug + i)!).dig.some(p => built.has(keyOf(p)) || isLiquid(p) || !nameAt(p)))) continue;
+      // Prefer an open view of warped forest beyond the rim over a landing
+      // buried in rock. Reject lava and crossings of existing passages.
+      const floor = rows.flat();
+      if (floor.some(p => built.has(keyOf(p)) || [-1, 0, 1, 2, 3].some(h => {
+        const name = nameAt(up(p, h));
+        return !name || /^(water|lava|magma_block|fire|soul_fire|gravel|bedrock|nether_portal|chest|soul_sand)$/.test(name);
+      }))) continue;
+      const inBiome = deck.filter(warped).length;
+      if (!inBiome) continue;
+      let view = 0;
+      for (const d of [dir, side, side.scaled(-1), dir.scaled(-1)]) {
+        for (const w of [-4, 0, 4]) for (let i = 6; i <= 20; i++) {
+          const p = center.offset(d.x * i + d.z * w, 1, d.z * i - d.x * w);
+          if (!isOpenCell(p)) break;
+          view += warped(p) ? 2 : 1;
+        }
+      }
+      if (!view) continue;
+      const score = view * 2 + inBiome + floor.filter(p => isOpenCell(up(p))).length;
+      if (score > best) { best = score; farm = choice; }
+    }
+  }
+  return farm;
 }
 
 async function shelterAt(farm: NonNullable<Forest["farm"]>, turnBack: () => string | null): Promise<boolean> {
@@ -2135,7 +2173,8 @@ async function climbToPlatform(tunnel: Stretch[], dug: number): Promise<boolean>
   if (here.y >= deck.from.y) return true;
   const height = deck.from.y - here.y;
   const over = here.offset(0, height, 0);
-  const built = Array.from({length: deck.length}, (_, i) => total(tunnel) - deck.length + i)
+  const bridge = forest().farm?.bridge;
+  const built = bridge && platformPlan(bridge).rows.flat().some(p => p.equals(over)) || Array.from({length: deck.length}, (_, i) => total(tunnel) - deck.length + i)
     .some(k => k < dug && cellsOf(columnAt(tunnel, k)!).dig.some(p => v(p).equals(over)));
   if (!built || height > 8 || blocksLeft() < height || !solid(up(here, -1))) return false;
   for (let h = 0; h < height; h++) {
@@ -2155,100 +2194,53 @@ async function climbToPlatform(tunnel: Stretch[], dug: number): Promise<boolean>
   return bot.entity.position.floored().equals(over);
 }
 
-// The tunnel accepts any solid wall. A shroomlight in that wall can
-// keep half the spawning floor above the Nether light limit.
-async function darkenPlatform(tunnel: Stretch[], lip: number, floor: Vec3[], turnBack: () => string | null): Promise<boolean> {
-  // prismarine-chunk 1.41 reads each eight-byte row of light as a big-endian
-  // long. Reverse the eight pairs along X while keeping each pair in order.
-  // Only the light lookup changes. Block names and positions are already right.
-  const lightCells = bot.supportFeature("newLightingDataFormat")
-    ? floor.map(p => new Vec3(p.x ^ 14, p.y, p.z)) : floor;
-  const dark = () => lightCells.filter(p => (knownBlock(p)?.light ?? Infinity) <= 7).length;
-  const before = dark();
-  let moved = false;
-  for (let k = lip + 1; k < total(tunnel); k++) {
-    const col = columnAt(tunnel, k)!;
-    const glows = (p: P3) => /^(shroomlight|glowstone)$/.test(nameAt(p));
-    const lights = shellOf(tunnel, col).filter(glows);
-    if (!lights.length) continue;
-    if (turnBack() || isAnyReflexActive() || someoneIn(floor) || !block()) break;
-    // Work from the preceding row so even a light in the floor can be
-    // replaced without a step over the opening.
-    if (!await alongTunnel(tunnel, k - 1, true)) return false;
-    moved = true;
-    for (const p of lights) {
-      if (isCommandCancelled() || dimensionNow() !== "the_nether" || turnBack()) return false;
-      if (isAnyReflexActive() || someoneIn(floor)) break;
-      const stone = block();
-      if (!stone || !glows(p) || !withinReach(p) || bodyReaches(bot.entity.position, [p, up(p, 1)])) continue;
-      const against = plugSupport(v(p));
-      if (!against || !(await breakBlock(p)).ok) continue;
-      await placeBlockAt(stone, p, { against, exactly: true });
-      if (!solid(p)) await closeFront([p]);
-      if (!solid(p)) return false;
-      console.log(`Warped forest: replaced a light at ${v(p)} with ${nameAt(p)}.`);
-    }
-  }
-  if (moved && !await alongTunnel(tunnel, lip, true)) return false;
-  console.log(`Warped forest: ${dark()} of ${floor.length} spaces dark enough for endermen, ${before} before checking the walls, floor and roof.`);
-  return true;
-}
-
 async function forestPlatform(turnBack: () => string | null, returnVia: (way: Stretch[]) => void): Promise<boolean> {
   const { netherPortal, netherAxis } = endgame();
   if (!netherPortal || !netherAxis || !forest().found || isCommandCancelled()) return false;
   const { sleeve, door, dug } = forest();
   let farm = forest().farm;
-  if (!farm) {
-    const approach = sleeve?.tunnel ?? [lookingFrom(netherPortal, netherAxis, door, dug)];
+  if (!farm?.bridge) {
+    const approach = farm?.tunnel ?? sleeve?.tunnel ?? [lookingFrom(netherPortal, netherAxis, door, dug)];
     returnVia(approach);
     if (!await alongTunnel(approach, dug - 1, true) || turnBack()) return false;
-    farm = farmFrom(approach, dug) ?? undefined;
-    if (!farm) {
-      await closeBranch(approach, dug - 1);
+    const chosen = await farmFrom(approach, dug, farm);
+    if (!chosen?.bridge) {
+      console.log("Warped forest: no clear way to an open platform from the sleeve.");
       return false;
     }
+    farm = chosen;
     await saveForest({ farm, whole: false });
-    report("I'm building a covered platform for endermen in the warped forest.");
+    report("I'm building an open bridge and an enderman shelter in the warped forest.");
+    console.log(`Warped forest: bridge starts at ${v(chosen.bridge.from)}, shelter center ${platformPlan(chosen.bridge).center}.`);
   }
-  const { tunnel, entrance } = farm;
+  const { tunnel, entrance, bridge } = farm;
+  if (!bridge) return false;
   returnVia(tunnel);
-  sharedPassages.set(tunnel, new Set(netherPassageCells(true, 0).map(keyOf)));
   const end = total(tunnel);
   if (dug < end) {
+    sharedPassages.set(tunnel, new Set(netherPassageCells(true, 0).map(keyOf)));
     await digAlong("forest", tunnel, turnBack, async k => k === end - 1);
     if (forest().dug < end) return false;
   }
   if (isCommandCancelled() || turnBack()) return false;
-  if (!await alongTunnel(tunnel, entrance + 2, true)) return false;
-  // A completed length alone says nothing about holes in a wall or roof.
-  if (await fillShells(tunnel, entrance, end) !== 0) return false;
-  if (!await alongTunnel(tunnel, entrance + 2, true) || !await shelterAt(farm, turnBack)) {
-    console.log("Warped forest: the low roof or the door still needs work.");
+  const plan = platformPlan(bridge);
+  const inside = v(bridge.from).minus(plan.dir);
+  const here = bot.entity.position.floored();
+  const outside = plan.rows.flat().some(p => p.equals(here));
+  if (!outside) {
+    if (!await alongTunnel(tunnel, entrance + 2, true)) return false;
+    if (!farm.ready && !tunnel.some(s => s.platform) && !await shelterAt(farm, turnBack)) return false;
+    if (!(await goTo(new pf.goals.GoalBlock(inside.x, inside.y, inside.z))).ok) return false;
+  }
+  // Keep the bridge open on every subsequent visit. Never repair the
+  // former chamber wall across its mouth.
+  if (!await buildPlatform(plan, () => block() ?? (count("netherrack") ? "netherrack" : null), turnBack)) {
+    if (farm.ready && !turnBack() && !isCommandCancelled()) await saveForest({ farm: { ...farm, ready: false } });
     return false;
   }
   if (!farm.ready) await saveForest({ farm: { ...farm, ready: true } });
-  const post = columnAt(tunnel, entrance + 2)!;
-  const deck = tunnel[tunnel.length - 1]!;
-  const floor = Array.from({ length: deck.length }, (_, i) =>
-    [-1, 0, 1, 2].map(w => v(add(add(deck.from, deck.dir, i), deck.side, w)))).flat();
-  if (!await darkenPlatform(tunnel, entrance + 2, floor, turnBack)) return false;
-  // A bend can put a long walk inside the no-spawn radius.
-  let wait = entrance;
-  while (wait > 0) {
-    const at = v(columnAt(tunnel, wait)!.at);
-    if (floor.every(p => p.distanceTo(at) >= 26)) break;
-    wait--;
-  }
   const { huntOnPlatform } = await import("../pearlHunt");
-  const shuttle = async (waiting: boolean): Promise<boolean> => {
-    for (let attempt = 0; attempt < 3 && !isCommandCancelled() && !turnBack(); attempt++) {
-      if (await alongTunnel(tunnel, waiting ? wait : entrance + 2, true)) return true;
-      await pause(500);
-    }
-    return false;
-  };
-  return huntOnPlatform(v(post.at), v(post.side), floor, shuttle, turnBack);
+  return huntOnPlatform(plan, turnBack);
 }
 
 /** An interrupted return can leave it partway along the same passage. */
@@ -2256,6 +2248,7 @@ export function onForestRoute(): boolean {
   const f = endgame().warpedSearch;
   if (!f?.farm || !f.found || dimensionNow() !== "the_nether") return false;
   const here = bot.entity.position.floored();
+  if (f.farm.bridge && here.distanceTo(platformPlan(f.farm.bridge).center) <= 24) return true;
   if (here.distanceTo(v(f.found)) < 48) return true;
   for (let i = 0; i < f.dug; i++) {
     const col = columnAt(f.farm.tunnel, i);
@@ -2285,12 +2278,18 @@ export async function findWarpedForest(): Promise<ActionResult> {
     const done = !!there && (!missingPearls() || await forestPlatform(turnBack, returnVia));
     if (!done && turnBack() === FOREST_SHIFT) return false;
     if (!done && !turnBack()) console.log(`Warped forest: stopped at ${bot.entity.position}, ${forest()?.dug} columns built, ${blocksLeft()} stone.`);
+    const bridge = forest()?.farm?.bridge;
+    if (bridge && !isCommandCancelled() && dimensionNow() === "the_nether" &&
+      platformPlan(bridge).rows.flat().some(p => p.equals(bot.entity.position.floored()))) {
+      const inside = v(bridge.from).minus(v(bridge.dir));
+      if (!(await goTo(new pf.goals.GoalBlock(inside.x, inside.y, inside.z))).ok) return false;
+    }
     if (way.length && !isCommandCancelled() && dimensionNow() === "the_nether" &&
         bot.entity.position.distanceTo(v(way[0]!.from)) > 4 && !(await alongTunnel(way, 0, true))) return false;
     return done;
   }, { building: true, forest: true });
   const now = endgame().warpedSearch;
-  if (!trip.ok && trip.reason === "partial" && now && (short > missingPearls() || now.dug > (before?.dug ?? 0) || before?.door !== now.door || (!before?.sleeve && now.sleeve))) {
+  if (!trip.ok && trip.reason === "partial" && now && (short > missingPearls() || now.dug > (before?.dug ?? 0) || before?.door !== now.door || (!before?.sleeve && now.sleeve) || (!before?.farm?.bridge && now.farm?.bridge))) {
     return { ...trip, advanced: true, detail: `warped forest, ${missingPearls()} pearls left, ${now.dug} blocks along the current branch` };
   }
   return trip;

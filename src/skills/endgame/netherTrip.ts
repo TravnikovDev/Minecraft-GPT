@@ -19,6 +19,7 @@ import { catalog } from "../../core/catalog";
 import { isCommandCancelled } from "../../core/commandContext";
 import { KEEP } from "../../core/limits";
 import { holderOf } from "../../core/leases";
+import { onForestWalk } from "./forestPlatform";
 import { setNetherDig, setStepRule } from "../../core/movements";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { shieldInHand } from "../../core/plugins";
@@ -288,11 +289,12 @@ export function withered(): boolean {
 export function keepSafeInTheNether(on: boolean): void {
   const portal = endgame().netherPortal;
   const rule = (b: { position: { x: number; y: number; z: number }; boundingBox?: string }): boolean => {
-    if (!byMyWays(b.position)) return false;
+    const onWalk = onForestWalk(b.position);
+    if (!onWalk && !byMyWays(b.position)) return false;
     if (b.boundingBox === "block") return true;
     const p = b.position;
     // (along its own tunnels it goes as far as they do: a fortress is often further)
-    if (portal && Math.hypot(p.x - portal.x, p.z - portal.z) > NETHER_LEASH && !(passageSet().size > 0 && inMyWays(passageSet(), p))) return false;
+    if (!onWalk && portal && Math.hypot(p.x - portal.x, p.z - portal.z) > NETHER_LEASH && !(passageSet().size > 0 && inMyWays(passageSet(), p))) return false;
     if (Date.now() - cellsFrom > CELLS_MS) {
       cells.clear();
       cellsFrom = Date.now();
@@ -417,7 +419,7 @@ function forestLoad(): number {
   const capacity = Math.max(RESERVE, slots * stackSize("cobbled_deepslate"));
   if (!forestLocated()) return capacity;
   const farm = endgame().warpedSearch?.farm;
-  if (farm?.ready) return RESERVE;
+  if (farm?.bridge && farm.ready) return RESERVE;
   return Math.min(capacity, KEEP.trip.forestPlatformStone + (farm ? 0 : remaining * 12));
 }
 
@@ -714,7 +716,7 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
     if (isCommandCancelled()) return fail("aborted", "stopped");
     if (have < DOORS) return fail("missing_items", `I have only ${have} of the ${DOORS} doors for my base in the Nether`);
   }
-  if (trip.forest && !endgame().warpedSearch?.farm?.ready) {
+  if (trip.forest && !endgame().warpedSearch?.farm?.tunnel.some(s => s.platform) && !endgame().warpedSearch?.farm?.ready) {
     const { packDoors } = await import("./portalSite");
     if (await packDoors(KEEP.trip.forestDoor) < KEEP.trip.forestDoor && forestLocated())
       return fail("missing_items", "I need a door for the warped forest platform");

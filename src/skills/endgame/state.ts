@@ -82,7 +82,7 @@ export type Endgame = {
   warpedSearch?: {
     door: number; dug: number; whole?: boolean; finished: number[]; found?: P3; stalls?: number;
     reach?: number; checkedTo?: number; revisit?: number[];
-    farm?: { tunnel: Stretch[]; entrance: number; ready?: boolean };
+    farm?: { tunnel: Stretch[]; entrance: number; bridge?: Stretch; ready?: boolean };
     sleeve?: { target: P3; tunnel: import("./netherTunnels").Stretch[] };
   };
   netherExplore?: { dug: number; whole?: boolean; door?: number; far?: boolean; reach?: number };
