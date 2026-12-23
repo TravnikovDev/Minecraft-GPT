@@ -63,6 +63,8 @@ In `core/movements.ts`, `SafeMovements.getMoveParkourForward` rules out jumps ac
 
 On the way to the stronghold, `travelToResult` in `actions/movement.ts` checks for a ravine ahead. When it can see both banks and has enough stone, `crossRavine` in `skills/bridge.ts` builds a level deck two blocks wide and one thick. It checks both blocks before stepping onto a row and remembers the crossing for later trips. On broad ravines, `ravineAhead` looks farther along each bank for a level crossing. The walk avoids the low ground between the banks. If the trip starts there, `pillarToBank` in `skills/bridge.ts` looks for a clear column next to a solid landing. It builds up underfoot one block at a time and steps onto the bank. Without a suitable column, `climbToRim` tries a walking route. After a fight interrupts a climb, `travelToResult` checks for a way out from where it stands now.
 
+A long surface errand or walk home also uses the wider ravine check in `travelToResult`. If it starts down in the cut, the bot tries to climb to a bank first. On the way it uses complete crossings it remembers. Only a stronghold trip builds or repairs a deck.
+
 A rock spur in a ravine can be too small to walk off. `continuesInland` checks that a landing leads to more ground. From a stranded ledge, `raisedCrossing` looks for a bank ahead and `crossRavine` can build up to its height before laying the deck.
 
 When a creeper starts hissing close by during a fight, `tick` in `actions/creeperReflex.ts` asks `fighting.stop` in `core/plugins.ts` to keep the shield up as it turns to face the blast.

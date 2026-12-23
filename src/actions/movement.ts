@@ -220,9 +220,13 @@ export async function travelToResult(
   // keepOutside), but for its own passages: a way down through the
   // dripstone cave under its home was shorter, and full of drops
   const overworld = /overworld$/.test(String(bot.game?.dimension ?? ""));
+  // A long errand or the walk home can cross the same cut as an expedition.
+  // Leave short walks and deliberate descents to their own goals.
+  const guardRim = options.bridgeRavines || (overworld && bot.entity && total >= LONG_TRIP_BLOCKS &&
+    (first.y === null || first.y > bot.entity.position.y - PIT_DEEP));
   let upTop = false;
   try {
-    if (options.bridgeRavines && overworld && bot.entity && !bot.vehicle) {
+    if (guardRim && overworld && bot.entity && !bot.vehicle) {
       const feet = bot.entity.position.floored();
       if (!inOwnPassage(feet) && !inMinePassage(feet) && (inAPit(feet) || inAPit(feet, groundTop, 24))) {
         const { crossRavine, pillarToBank } = await import("../skills/bridge");
@@ -232,7 +236,8 @@ export async function travelToResult(
           if (isCommandCancelled() || bot !== connection || !bot.entity || bot.health <= 0) return fail("aborted", "stopped");
           if (!belowRim(bot.entity.position)) break;
           const before = reflexTakeovers();
-          const out = await crossRavine(first, LEG_BLOCKS, true) ?? await pillarToBank(first)
+          const deck = options.bridgeRavines ? await crossRavine(first, LEG_BLOCKS, "ledge") : null;
+          const out = deck ?? await pillarToBank(first)
             ?? await climbToRim(first, (p) => !nearMonument(p), isCommandCancelled);
           if (isCommandCancelled() || bot !== connection || !bot.entity || bot.health <= 0) return fail("aborted", "stopped");
           if (out) break;
@@ -246,7 +251,7 @@ export async function travelToResult(
     if (upTop) keepOutside("travel", true, (p) => inOwnPassage(p) || inMinePassage(p));
     // A broad ravine can have a flat floor beyond the ordinary pit check.
     const walkLeg = async (goal: Parameters<typeof goTo>[0]) => {
-      if (!options.bridgeRavines || !upTop) return goTo(goal);
+      if (!guardRim || !upTop) return goTo(goal);
       const low = Math.floor(bot.entity.position.y) - PIT_DEEP;
       setStepRule("travelRim", (b) => b.position.y > low || isAnyReflexActive() || !inAPit(b.position, groundTop, 24));
       try {
@@ -319,9 +324,9 @@ export async function travelToResult(
         if (isCommandCancelled()) return fail("aborted", "stopped");
       }
 
-      if (options.bridgeRavines && upTop && straight && !failures && remaining > range + 1) {
+      if (guardRim && upTop && straight && !failures && remaining > range + 1) {
         const { crossRavine } = await import("../skills/bridge");
-        const crossed = await crossRavine(target, LEG_BLOCKS);
+        const crossed = await crossRavine(target, LEG_BLOCKS, options.bridgeRavines ? "build" : "saved");
         if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
         if (crossed || isAnyReflexActive()) continue;
         if (crossed === false) return fail("unreachable", "I couldn't finish crossing the ravine safely");
@@ -354,7 +359,7 @@ export async function travelToResult(
       // Never to a place out on the water: round it, by land
       const turn = LEG_TURNS.find((t) => {
         const end = { x: pos.x + Math.cos(angle + t) * step, z: pos.z + Math.sin(angle + t) * step };
-        if (options.bridgeRavines && upTop) {
+        if (guardRim && upTop) {
           const x = Math.round(end.x), z = Math.round(end.z);
           const y = surfaceTop(x, z);
           if (y !== null && y + 1 <= pos.y - PIT_DEEP && inAPit({ x, y: y + 1, z }, groundTop, 24)) return false;

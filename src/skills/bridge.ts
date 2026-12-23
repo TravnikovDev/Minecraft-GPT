@@ -305,7 +305,7 @@ export async function pillarToBank(to: P2): Promise<boolean | null> {
 }
 
 /** Null if the ordinary walk should continue, false if an attempted crossing was interrupted. */
-export async function crossRavine(to: P2, leg: number, ledgeOnly = false): Promise<boolean | null> {
+export async function crossRavine(to: P2, leg: number, mode: "build" | "ledge" | "saved" = "build"): Promise<boolean | null> {
   const connection = bot;
   const takeovers = reflexTakeovers();
   const stop = () => bot !== connection || !bot.entity || bot.health <= 0 || !!bot.vehicle || isCommandCancelled()
@@ -316,7 +316,7 @@ export async function crossRavine(to: P2, leg: number, ledgeOnly = false): Promi
   let plan: BridgePlan | null = null;
   let standingRow = -1;
   for (const p of saved) {
-    if (ledgeOnly && !p.raised) continue;
+    if (mode === "ledge" && !p.raised) continue;
     const [a, b] = banksOf(p);
     const forward = apart(a, to) > apart(b, to);
     if (p.raised && (!forward || !deckOf(p).some((q) => q.equals(from.offset(0, -1, 0))))) continue;
@@ -327,13 +327,15 @@ export async function crossRavine(to: P2, leg: number, ledgeOnly = false): Promi
     if (row < 0 && (apart(from, far) < apart(from, near) || apart(far, to) >= apart(from, to) - 2 ||
         apart(from, near) + p.span + apart(far, to) > apart(from, to) + 36)) continue;
     if (!fitsRavine(p, true)) continue;
+    if (mode === "saved" && deckOf(p).some((q) => air(q))) continue;
     plan = oriented;
     standingRow = row;
     break;
   }
   const existing = !!plan;
+  if (!plan && mode === "saved") return null;
   if (!plan) plan = await raisedCrossing(from, to, stop);
-  if (!plan && ledgeOnly) return null;
+  if (!plan && mode === "ledge") return null;
   if (!plan) {
     const cache = new Map<string, number | null>();
     const height = (x: number, z: number) => {
@@ -382,6 +384,7 @@ export async function crossRavine(to: P2, leg: number, ledgeOnly = false): Promi
           const q = at(row, c);
           if (stop() || !clearAbove(q) || knownBlock(q.plus(against))?.boundingBox !== "block") return false;
           if (air(q)) {
+            if (mode === "saved") return false;
             const item = stock()[0];
             if (!item) return false;
             setControl("sneak", true);
