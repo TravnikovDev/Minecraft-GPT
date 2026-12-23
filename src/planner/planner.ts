@@ -20,7 +20,7 @@ import { honest, onMe } from "../core/claims";
 import { getLastDeath } from "../actions/recovery";
 import { mobCanReachMe } from "../actions/airReach";
 import { report } from "../core/narrator";
-import { OPENAI_API_KEY, OWNER_USERNAME } from "../config/env";
+import { env, OPENAI_API_KEY, OWNER_USERNAME } from "../config/env";
 import { recentConversation } from "../core/session";
 import { libraryUnlocked, projectHistory } from "../building/library";
 import { MILESTONES, tier1Reached } from "../skills/milestones";
@@ -89,6 +89,7 @@ Rules:
 - Think like a player: survive first (food, tools, a safe home), then progress, and fix what went wrong.
 - Your main way forward: iron, diamonds, diamond armour, then obsidian and your Nether portal, then a Nether fortress and blaze rods. Everything else is on the side: never put it ahead of the next of these that's possible now.
 - Use your lessons and your memory of earlier days: don't repeat what they say doesn't work, and go where they say things are.
+- Current milestone checks take precedence over old diary entries in your plan, summary and messages. An earlier partial attempt does not mean work is still running.
 - An explore step marked done means you saw the animals you sought. Keep that sighting separate from earlier misses. Prefer using what you found over scouting again, and only count drops you actually collected.
 - A collect or mineFor step can finish entirely from your bag or chests. Coal includes charcoal and raw iron targets count ingots. A completed coal target alone is no evidence of a trip. Check the bag and chest counts in the diary. Only describe shearing, hunting or mining when you have evidence of that action. Avoid fetching the same supplies again after tidying unless you have a use for them.
 - When something just failed, decide what to do about it like a player would: fix the cause first (a tool, food, torches, a trip home, mending your mine), get the same thing another way, leave it for later in the day after other steps, or drop it for today. Put the same step in again only if an earlier step of this plan changes what made it fail.
@@ -180,6 +181,12 @@ export async function planningContext(trigger: Trigger, ownerRequest: string | n
     earlierRaw.length ? earlierRaw.join("\n\n") : "",
     todaySummary ? `Your summary of today so far (write it again with what's new): ${todaySummary.text}` : "",
     `Today's diary in full:\n${todayEntry ? renderDay(todayEntry) || "nothing yet" : "nothing yet"}`,
+    // A return visit can finish clearing lava after the first portal announcement.
+    // In that case the last diary line about the room can still be a partial attempt.
+    done.includes("open_end_portal")
+      ? "The End portal is open and its room passed both lava checks. Cleanup is complete." +
+        (env.END_EXPEDITION === "prepare" && !done.includes("the_end") ? " End entry and dragon combat are paused." : "")
+      : "",
     `Goal menu (what's possible now):\n${goalMenu()}`,
   ]
     .filter(Boolean)

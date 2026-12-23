@@ -782,3 +782,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Revisit an open portal with lava under the ring and at the stairs. Confirm a dry room, intact frames and no crossing in preparation mode. Try an interrupted trip, a rejected bed and a worn kit.
 - [ ] Check a first landing and a return across the regenerated platform. Verify the shelter, stair, exposed shots, opening a cage and descending before shooting. Watch breath avoidance, healing and damage to the perched dragon.
 - [ ] Check the recovery chest, gear pickup and armour after a death. Check a void loss and a second death. Reconnect during the fight, credits and shortcut. Confirm the fountain opens and the bot reaches its village bed before recording the return.
+- [ ] After a partial lava trip and a successful retry, check that the next plans describe the room as finished and respect the current End entry setting.
