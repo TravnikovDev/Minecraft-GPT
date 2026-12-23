@@ -18,7 +18,7 @@ import { isChestAt, loadChests } from "../../core/session";
 import { wearBestArmor, wornArmor } from "../../actions/armor";
 import { whilePacking } from "../../actions/overflow";
 import { canSee, type SightWorld } from "../../actions/sight";
-import { spareGear, tally } from "../../actions/storage";
+import { spareGear, storedOwn, tally } from "../../actions/storage";
 import { MEALS, packMeals, putInMine } from "../tripGear";
 import { need } from "./dragonPrep";
 import type { P3 } from "./geometry";
@@ -28,6 +28,7 @@ import { count, dimensionNow, endgame, noteEndgame, type Endgame } from "./state
 type Survey = NonNullable<Endgame["scavenging"]>;
 const v = (p: P3) => new Vec3(p.x, p.y, p.z);
 const kit = STOP_COLLECTING.dragon;
+const needBooks = () => storedOwn("book") + count("book") < STOP_COLLECTING.strongholdBooks;
 const PASSAGE_WALK_MS = 90_000;
 const masonry = ["stone_bricks", "cracked_stone_bricks", "mossy_stone_bricks"];
 const bookDrop = (at: Vec3) => Object.values(bot.entities).find(e => e.name === "item" && e.position.distanceTo(at) < 9 &&
@@ -73,10 +74,11 @@ async function survey(goOn: () => boolean): Promise<Vec3[] | null> {
     return false;
   }
   const shelves = targets.filter(p => knownBlock(p)?.name === "bookshelf" && nearBricks(p));
+  const gather = needBooks();
   const loot = targets.filter(p => {
     if (!clearOfBase(p) || !nearBricks(p)) return false;
     const b = knownBlock(p);
-    if (b?.name === "bookshelf") return true;
+    if (b?.name === "bookshelf") return gather;
     if (b?.name !== "chest" || checked.has(p.toString()) || b.getProperties()["type"] !== "single") return false;
     if ((b.entity as { CustomName?: unknown } | undefined)?.CustomName) return false;
     if (loadChests().some(c => c.own && isChestAt(c, { x: p.x, y: p.y, z: p.z, dimension: "overworld" }))) return false;
@@ -241,6 +243,10 @@ async function search(): Promise<boolean> {
     const retry: Vec3[] = [];
     let progress = false;
     while (pending.length && goOn()) {
+      if (!needBooks()) {
+        pending = pending.filter(p => chests.has(p));
+        if (!pending.length) break;
+      }
       // Start a row at the floor so drops above it fall into the aisle.
       const distance = (p: Vec3) => here().distanceTo(p) + (p.y - here().y) * .45 - (chests.has(p) ? 12 : 0);
       let next = 0;
@@ -269,8 +275,8 @@ async function search(): Promise<boolean> {
         }
       }
     }
-    if (!progress && retry.length) return false;
-    pending = retry;
+    pending = needBooks() ? retry : retry.filter(p => chests.has(p));
+    if (!progress && pending.length) return false;
   }
   return goOn() && !pending.length;
 }

@@ -104,6 +104,8 @@ export const KEEP = {
 
 /** How much is enough: with this much, it collects no more of it for itself. */
 export const STOP_COLLECTING = {
+  strongholdBooks: 6 * 64,
+  libraryShelves: 24,
   /** Start another mine once more than this many distinct rooms reach the bottom. */
   mineBottomRooms: 10,
   /** Time for extra trips for the decorations of one building, across all shifts. */

@@ -1,5 +1,6 @@
 // Adjust new drawings once, before saving them. Repairs read the saved cells unchanged.
 import { cellOf, charsOf, readDesign, readFurnishing, stairsKeptClear, walkable, type Design, type Furnishing, type House } from "./design";
+import { readingRoom } from "./readingRoom";
 import { at, DIRS, key, kindOf, opposite, type Dir, type P3, type Piece } from "./pieces";
 
 type Drawing = Pick<Furnishing, "key" | "layers">;
@@ -88,10 +89,11 @@ function area(start: string, open: Set<string>): Set<string> {
   return room;
 }
 
-function arrange(house: House, things: Map<string, Piece>, home: boolean, whole: boolean): Changes {
+function arrange(house: House, things: Map<string, Piece>, home: boolean, whole: boolean, reserved?: Set<string>): Changes {
   const changes: Changes = new Map();
   const cells = new Map([...house.cells, ...things]);
   const clear = whole ? new Set<string>() : stairsKeptClear(house);
+  if (reserved) for (const k of reserved) clear.add(k);
   const storage = [...things].filter(([k, p]) => {
     if (p.block !== "chest" && p.block !== "barrel") return false;
     const above = cells.get(key(at(cellOf(k), "up")));
@@ -243,8 +245,40 @@ function lightRoom(room: Set<string>, cells: Map<string, Piece>, changes: Change
   }
 }
 
-export function furnish(design: Design, plan: Furnishing & { whole?: boolean }, home: boolean, known: (block: string) => boolean): Furnishing {
+export function furnish(design: Design, plan: Furnishing & { whole?: boolean }, home: boolean, known: (block: string) => boolean, library = false): Furnishing {
   const { house } = readDesign(design, known);
   const { cells } = readFurnishing(plan, house, known, plan.whole);
-  return edited(plan, house.width, arrange(house, cells, home, !!plan.whole));
+  const room = library && readingRoom(house);
+  if (!room) return edited(plan, house.width, arrange(house, cells, home, !!plan.whole));
+  const changes: Changes = new Map();
+  const displaced: Piece[] = [];
+  for (const p of room.shelves) room.clear.add(key(p));
+  for (const [k, piece] of cells) {
+    if (room.clear.has(k) || piece.block === "bookshelf" || piece.block === "enchanting_table") {
+      if (["chest", "barrel", "lectern", "crafting_table"].includes(piece.block)) displaced.push(piece);
+      cells.delete(k);
+      changes.set(k, null);
+    }
+  }
+  for (const p of room.shelves) {
+    const shelf = { block: "bookshelf" };
+    cells.set(key(p), shelf);
+    changes.set(key(p), shelf);
+  }
+  if (displaced.length) {
+    const { inside } = walkable(house);
+    for (const k of inside) {
+      if (!displaced.length) break;
+      const p = cellOf(k);
+      const above = key(at(p, "up"));
+      if (p.y !== 1 || room.clear.has(k) || cells.has(k) || cells.has(above) || house.cells.has(k) || house.cells.has(above)) continue;
+      const facing = DIRS.find(d => room.clear.has(key(at(p, d))) && !cells.has(key(at(p, d))));
+      if (!facing) continue;
+      const piece = { ...displaced.shift()!, facing };
+      cells.set(k, piece);
+      changes.set(k, piece);
+    }
+  }
+  for (const [k, piece] of arrange(house, cells, home, !!plan.whole, room.clear)) changes.set(k, piece);
+  return edited(plan, house.width, changes);
 }

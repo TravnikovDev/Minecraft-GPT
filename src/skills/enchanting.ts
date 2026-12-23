@@ -1,9 +1,7 @@
 // Path: src/skills/enchanting.ts
 // Enchanting, as players do it: in its library (building/library), the
-// enchanting table in the middle of a 5 by 5 square of the floor with SHELVES
-// (15) bookshelves on its edge, a block of air between them and the table,
-// open at the middle of one side to walk in (a shelf with no room there goes
-// a block up, which counts as well). Then its best gear (diamond and
+// enchanting table sits between two rows of shelves with an aisle on
+// either side of the table. Then its best gear (diamond and
 // netherite armour, sword and tools, its bow) enchanted there, one piece a
 // time, with the strongest offer once it's at level LEVEL (30, what 15
 // shelves offer). The table takes a book (sugar cane and leather), two
@@ -19,10 +17,12 @@ import { enchantAt } from "../core/containers";
 import { report } from "../core/narrator";
 import { goTo, knownBlock, unequipSlot } from "../core/primitives";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
-import { addPlace, forgetPlaces, getPlaces, type Place } from "../managers/persistenceManager";
+import { addPlace, forgetPlaces, getMemory, getPlaces, type Place } from "../managers/persistenceManager";
 import { inLibrary, libraryUnlocked, myLibrary } from "../building/library";
-
-type P3 = { x: number; y: number; z: number };
+import { DesignSchema, readDesign } from "../building/design";
+import { readingRoom, shelfRows } from "../building/readingRoom";
+import { knownToGame } from "../building/whole";
+import { type P3 } from "../building/pieces";
 
 export const SHELVES = 15;
 export const LEVEL = 30;
@@ -74,37 +74,20 @@ const shelfSpots = (t: P3, way: readonly [number, number]): P3[] => {
 };
 const takesShelf = (c: P3): boolean => isOpen(c) || knownBlock(v(c))?.name === "bookshelf";
 
-const WAYS_IN: ReadonlyArray<readonly [number, number]> = [[0, 2], [0, -2], [2, 0], [-2, 0]];
-
-/**
- * Where its table goes in its library: the middle of the floor with the most
- * room for shelves round it, and the side of them to leave open (the one with
- * room to walk up to it). Null with no such room.
- */
+/** Use the same door and centre as the builder. Check the floor again in the world. */
 function spotInLibrary(lib: Place): { t: P3; way: readonly [number, number] } | null {
-  const [w, d, h] = ["width", "depth", "height"].map((k) => Number(lib.details?.[k] ?? 0)) as [number, number, number];
-  const solid = (p: P3): boolean => knownBlock(v(p))?.boundingBox === "block";
-  const free = (p: P3): boolean => isOpen(p) || knownBlock(v(p))?.name === "enchanting_table";
-  let best: { t: P3; way: readonly [number, number]; score: number } | null = null;
-  for (let y = lib.y; y <= lib.y + h - 2; y++) {
-    for (let x = lib.x + 2; x < lib.x + w - 2; x++) {
-      for (let z = lib.z + 2; z < lib.z + d - 2; z++) {
-        const t = { x, y, z };
-        const cells = nookCells(t);
-        if (!cells.floor.every(solid) || !free(t) || !cells.inside.every(free)) continue;
-        // (under its roof, not on it)
-        let roofed = false;
-        for (let up = 2; up <= h && !roofed; up++) roofed = solid({ x, y: y + up, z });
-        if (!roofed) continue;
-        const way = WAYS_IN.find(([dx, dz]) => isOpen({ x: x + dx, y, z: z + dz }) && isOpen({ x: x + (dx * 3) / 2, y, z: z + (dz * 3) / 2 })) ?? WAYS_IN[0]!;
-        const room = shelfSpots(t, way).filter(takesShelf).length;
-        // (most of them on the floor)
-        const score = nookCells(t, way).shelves.filter(takesShelf).length * 100 - Math.abs(x - (lib.x + w / 2)) - Math.abs(z - (lib.z + d / 2)) - (y - lib.y);
-        if (room >= SHELVES && (!best || score > best.score)) best = { t, way, score };
-      }
-    }
-  }
-  return best && { t: best.t, way: best.way };
+  const design = DesignSchema.safeParse(lib.details?.["design"]);
+  if (!design.success) return null;
+  const { house } = readDesign(design.data, knownToGame);
+  const room = readingRoom(house);
+  if (!room) return null;
+  const { way } = room;
+  const t = { x: lib.x + room.t.x, y: lib.y + room.t.y, z: lib.z + room.t.z };
+  const cells = nookCells(t, way);
+  if (!cells.floor.every(p => knownBlock(v(p))?.boundingBox === "block") ||
+    !isOpen(t) || !cells.inside.every(isOpen) || !isOpen(cells.door) ||
+    !shelfRows(t, way).every(takesShelf)) return null;
+  return { t, way };
 }
 
 /** Its nook, as kept: its table in its library (one out in the open from before isn't it). */
@@ -116,7 +99,7 @@ export const myNook = (): { x: number; y: number; z: number; shelves: number; wa
 /** How many shelves stand round it, from the world where it's loaded, else as kept. */
 function shelvesNow(nook: P3 & { shelves: number; way: readonly [number, number] }): number {
   const known = shelfSpots(nook, nook.way).map((c) => knownBlock(v(c)));
-  return known.every((b) => b === null) ? nook.shelves : Math.min(SHELVES, known.filter((b) => b?.name === "bookshelf").length);
+  return known.some(b => !b) ? nook.shelves : known.filter(b => b?.name === "bookshelf").length;
 }
 
 async function keepNook(t: P3, shelves: number, way: readonly [number, number]): Promise<void> {
@@ -174,8 +157,9 @@ export async function setUpNook(): Promise<ActionResult> {
   const { placeBlockResult } = await import("../actions/blockPlacing");
   const put = await placeBlockResult("enchanting_table", spot.t.x, spot.t.y, spot.t.z);
   if (!put.ok) return put;
-  await keepNook(spot.t, 0, spot.way);
-  report(`My enchanting table is up in my library; next the bookshelves round it.`);
+  const shelves = shelvesNow({ ...spot.t, way: spot.way, shelves: 0 });
+  await keepNook(spot.t, shelves, spot.way);
+  report(`My enchanting table is up in my library with ${shelves} bookshelves.`);
   return ok();
 }
 
@@ -185,9 +169,16 @@ const toMove = (): boolean => myLibrary() !== null && myNook() === null && getPl
 /** How many more shelves its nook takes (all of them with its table still to move in); null without one. */
 export function shelvesLeft(): number | null {
   if (!libraryUnlocked()) return null;
+  const work = getMemory().building;
+  if (work?.renewing && inLibrary(work.site)) return null;
   if (toMove()) return SHELVES;
   const nook = myNook();
-  return nook ? Math.max(0, SHELVES - shelvesNow(nook)) : null;
+  if (!nook) return null;
+  const rows = shelfRows(nook, nook.way);
+  const total = shelvesNow(nook);
+  // Keep working older arrangements intact. A new row gets its last cap even at full power.
+  if (total >= SHELVES && total > rows.filter(c => knownBlock(v(c))?.name === "bookshelf").length) return 0;
+  return Math.max(0, rows.length - total);
 }
 
 /** Up to `batch` more bookshelves round its table (made from its books and planks, the planner gets what's short). How many it put up. */
@@ -199,7 +190,7 @@ export async function addShelves(batch: number): Promise<ActionResult<{ did: num
   }
   const nook = myNook();
   if (!nook) return fail("not_found", "I have no enchanting table yet");
-  const want = Math.min(batch, SHELVES - shelvesNow(nook));
+  const want = Math.min(batch, shelvesLeft() ?? 0);
   if (want <= 0) return ok({ did: 0 });
   const have = (): number => bot.inventory.items().filter((i) => i.name === "bookshelf").reduce((n, i) => n + i.count, 0);
   if (have() < want) {
@@ -213,8 +204,8 @@ export async function addShelves(batch: number): Promise<ActionResult<{ did: num
   await near(nook);
   const { placeBlockResult } = await import("../actions/blockPlacing");
   let did = 0;
-  for (const c of shelfSpots(nook, nook.way)) {
-    if (have() === 0 || did >= want || shelvesNow(nook) >= SHELVES || isCommandCancelled()) break;
+  for (const c of shelfRows(nook, nook.way)) {
+    if (have() === 0 || did >= want || isCommandCancelled()) break;
     if (knownBlock(v(c))?.name === "bookshelf") continue;
     if (!isOpen(c)) continue; // something else is there: left as it is
     await near(c);
@@ -222,7 +213,7 @@ export async function addShelves(batch: number): Promise<ActionResult<{ did: num
   }
   const now = shelvesNow(nook);
   await keepNook(nook, now, nook.way);
-  if (did > 0) report(now >= SHELVES ? "All 15 bookshelves stand round my enchanting table: I can enchant at level 30." : `${now} of ${SHELVES} bookshelves round my enchanting table.`);
+  if (did > 0) report(now >= SHELVES ? "My shelves give me level 30 enchantments." : `${now} of ${SHELVES} bookshelves round my enchanting table.`);
   return ok({ did });
 }
 

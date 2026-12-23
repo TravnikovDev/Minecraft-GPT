@@ -765,3 +765,5 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Plant trees near a bank with sugar cane on grass blocks. Check that both grove planting and planting on request leave the cane roots intact and can still replace short grass nearby.
 - [ ] Furnish a village square with one try left and enough clay to make the missing bricks. Check that the bot does other work while the bricks cook, keeps its last try and returns to finish the layer. Try this with a batch larger than 16 bricks too.
 - [ ] Take 64 iron ingots from a furnace with one already in the bag. Check that the bot counts 64 with a free slot and 63 with only room in the existing stack. With no room left it should leave the rest in the furnace.
+- [ ] Build a library facing a different road. Walk from its door to the table, around both ends of the two high rows and to storage. Check the level 30 offer and that repairs keep the aisles open.
+- [ ] Approach six stacks of ordinary books during a stronghold trip. Check that the bot leaves the remaining shelves intact, finishes the chests and brings back enchanted books.

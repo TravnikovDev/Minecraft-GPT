@@ -17,6 +17,7 @@ const RAW =
 
 /** Made with any wood there is: counted in planks of any kind, like a player would. */
 const ANY_WOOD: Record<string, Recipe> = {
+  bookshelf: { makes: 1, takes: { planks: 6, book: 3 } },
   chest: { makes: 1, takes: { planks: 8 } },
   crafting_table: { makes: 1, takes: { planks: 4 } },
   stick: { makes: 4, takes: { planks: 2 } },

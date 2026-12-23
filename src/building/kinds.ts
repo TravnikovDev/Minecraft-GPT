@@ -158,11 +158,11 @@ export const KINDS: Kind[] = [
     inside: "Chests and barrels along its side walls for ore, stone and coal, a crafting table and a furnace, torches on the walls. The middle of its floor, the way from its door to it, and the strip from there to its back wall stay empty: the stairs go down there.",
   },
   {
-    id: "library", name: "library", group: "work", side: [9, 9], floors: [1, 1], height: [7, 10], near: "home", special: true,
-    rooms: ["the study: one open room with the enchanting table's place in the middle of its floor, and room for bookshelves all round it two blocks away"],
-    job: "Where it enchants: its enchanting table in the middle, later ringed by bookshelves.",
-    look: "A library: tall and quiet, with high narrow windows, a fine doorway and a roof that shows it's more than a shed.",
-    inside: "The middle of the floor is left empty, five blocks by five, floor to two blocks up: no furniture, rug or light there, as the table and its bookshelves go there later. Against the walls beyond: a lectern, a desk and chair, chests and barrels, lanterns on the walls, a few plants. Draw no enchanting table and no bookshelves: the bot puts those in itself.",
+    id: "library", name: "library", group: "work", side: [11, 11], floors: [1, 1], height: [10, 14], near: "home", special: true,
+    rooms: ["one tall reading hall with a level nine by nine interior, a centred door and a straight central aisle"],
+    job: "A public library for reading and enchanting. Keep the ground floor open for parallel rows of books.",
+    look: "A grand public reading hall with a raised central arch over the door, contrasting stone piers, tall glazed bays, a stepped parapet and an open book motif above the entry. Avoid cottage roofs, porches and chimneys. Keep all columns in the walls.",
+    inside: "Keep a three block wide central aisle from the door to the far wall. Leave the middle seven by seven clear for two rows of two high bookshelves and the enchanting table. Leave space for bookcases beside the entrance. The builder adds all shelves and the table. Put a lectern and reading desk at a side window, a chair beside it, a crafting table and paired storage against the back wall. Hang lamps at layer three or higher. Keep the floor free of plants and clutter.",
   },
   {
     id: "smelting_house", name: "smelting house", group: "work", side: [8, 11], floors: [1, 2], height: [6, 10], near: "shelter",

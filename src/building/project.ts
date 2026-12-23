@@ -128,9 +128,10 @@ const FULL = new Set<string | null>(["cube", "pillar"]);
  * cobblestone or any wood; null to leave it out. Pure over `exists`.
  */
 export function insteadOf(piece: Piece, wood: string, others: string[] = [], land: string | null = null, exists: (block: string) => boolean = () => true): string | null {
+  if (piece.block === "bookshelf") return null;
   const kind = kindOf(piece.block);
   if (GLASS.test(piece.block)) return others.find((o) => o !== piece.block && GLASS.test(o) && kindOf(o) === kind) ?? `${wood}_fence`;
-  const solid = [...others, ...(land ? [land] : [])].filter((o) => o !== piece.block && !GLASS.test(o) && o !== "dirt");
+  const solid = [...others, ...(land ? [land] : [])].filter((o) => o !== piece.block && o !== "bookshelf" && !GLASS.test(o) && o !== "dirt");
   if (FULL.has(kind)) {
     const full = solid.find((o) => FULL.has(kindOf(o)));
     if (full) return full;
@@ -791,7 +792,7 @@ async function furnishTheOneThatStands(j: Job): Promise<void> {
 
 function newFurniture(design: Design, answer: Furnishing, kind?: string): Record<string, unknown> {
   const plan = kind && !hasBeds(kind) ? withoutBeds(answer) as Furnishing : answer;
-  return furnish(design, plan, kindById(kind)?.group === "home", knownToGame);
+  return furnish(design, plan, kindById(kind)?.group === "home", knownToGame, kind === "library");
 }
 
 /** A furnishing kept (it's paid for), with the building it's for. */

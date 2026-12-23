@@ -5,11 +5,11 @@
 import { endgame } from "../skills/endgame/state";
 import { bot } from "../core/body";
 import { getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
+import { STOP_COLLECTING } from "../core/limits";
 
-// The paper its library's books take before it's begun: a book for its
-// enchanting table and three for each of its 15 bookshelves, three paper a
-// book (sugar cane, a chore of its own: `paperLeft`)
-export const PAPER_FOR_LIBRARY = (1 + 15 * 3) * 3;
+// One book for the table and three for each case and the lectern.
+export const LEATHER_FOR_LIBRARY = 1 + (STOP_COLLECTING.libraryShelves + 1) * 3;
+export const PAPER_FOR_LIBRARY = LEATHER_FOR_LIBRARY * 3;
 
 /** What it owns, its bag and its chests, of these. */
 function owned(name: string): number {
@@ -19,7 +19,6 @@ function owned(name: string): number {
 
 // And the leather they take, a piece a book (from its pen of cows, or 4
 // rabbit hides a piece: `LEATHER_ANIMALS`, skills/pens)
-export const LEATHER_FOR_LIBRARY = 1 + 15 * 3;
 export const LEATHER_ANIMALS = ["cow", "rabbit"];
 
 /** Its leather for the library, what's made of it counted (leather, rabbit hide, books, bookshelves). */
