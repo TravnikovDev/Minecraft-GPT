@@ -11,7 +11,7 @@ import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
 import { GROWS_BACK } from "../core/growth";
 import { carried, syncInventory } from "../core/primitives";
-import { describeFailure } from "../core/result";
+import { describeFailure, type Failed } from "../core/result";
 import { gameDay } from "../planner/diary";
 import { isChestAt, loadChests, type KnownChest } from "../core/session";
 import { craftNow } from "../actions/craftPlanner";
@@ -513,14 +513,14 @@ async function craftMore(item: string, n: number): Promise<boolean> {
 }
 
 /** What a load came short of: `short`, with why (`uncrafted`: those it had everything for); `waiting`, for something still in the furnace. */
-export type Load = { short: Map<string, string>; uncrafted: Set<string>; waiting: Set<string> };
+export type Load = { short: Map<string, string>; uncrafted: Set<string>; waiting: Set<string>; smelting?: Failed };
 
 /**
  * Gets what the next pieces take (`wanted`, with what it carries counted):
  * from its chests at home, gathered, smelted and crafted. One thing it can't
  * get never stops the others.
  */
-export async function bring(wanted: Map<string, number>, wood: string, mode: "normal" | "decor" | "stock" = "normal", remaining?: () => Map<string, number>): Promise<Load> {
+export async function bring(wanted: Map<string, number>, wood: string, mode: "normal" | "decor" | "stock" | "square" = "normal", remaining?: () => Map<string, number>): Promise<Load> {
   const load: Load = { short: new Map(), uncrafted: new Set(), waiting: new Set() };
   const recipeOf = recipes(wood);
   const todo = new Map(wanted);
@@ -592,8 +592,10 @@ export async function bring(wanted: Map<string, number>, wood: string, mode: "no
           const coal = Math.ceil(step.count / 8);
           if (carried("coal") < coal) await fromChests("coal", coal - carried("coal"), HOME_CHESTS);
           const got = await acquire(item, carried(item) + step.count, liveWorld);
-          if (!got.ok && got.reason === "smelting") load.waiting.add(step.item);
-          else if (!got.ok) missed.set(step.item, describeFailure(got));
+          if (!got.ok && got.reason === "smelting") {
+            load.waiting.add(step.item);
+            if (!load.smelting || (got.until ?? 0) > (load.smelting.until ?? 0)) load.smelting = got;
+          } else if (!got.ok) missed.set(step.item, describeFailure(got));
         }
       } else if (load.waiting.size > 0 && billFor(new Map([[step.item, step.count]]), recipeOf).steps.some((s) => s.item !== step.item && load.waiting.has(s.item))) {
         // What it's made of is still in the furnace: it waits too, nothing went wrong

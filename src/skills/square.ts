@@ -214,7 +214,9 @@ async function putDecor(s: Place): Promise<ActionResult> {
     if (isCommandCancelled()) return fail("aborted", "stopped");
     const these = order.filter((k) => cellOf(k).y === y && !isInPlace(site, house, k));
     if (these.length === 0) continue;
-    const load = await bring(countPieces(these.map((k) => cells.get(k)!)), wood);
+    // The workshop plans large batches for houses. The square needs its own batch and finish time.
+    const load = await bring(countPieces(these.map((k) => cells.get(k)!)), wood, "square");
+    if (load.smelting) return load.smelting;
     if (load.short.size > 0) console.log(`Square: short for its layer ${y}: ${[...load.short].map(([i, why]) => `${i} (${why})`).join(", ")}.`);
     for (const k of these) {
       if (isCommandCancelled()) return fail("aborted", "stopped");
