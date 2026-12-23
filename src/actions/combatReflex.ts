@@ -352,7 +352,7 @@ function unreachableArcher(e: Entity): boolean {
 }
 
 /** Stops fighting and runs from `threat` (the task stays paused). */
-function retreat(threat: Entity): void {
+function retreat(threat: Entity, clouds?: Entity[]): void {
   if (target) {
     target = null;
     fighting.stop();
@@ -363,9 +363,15 @@ function retreat(threat: Entity): void {
   }
   if (!fleeing) keepOutside("running", true); // not into a cave: there are more of them in there
   const followed = ranFrom !== null && !pathing.isMoving() && Date.now() - ranFrom.when >= RUN_ON_MS && threat.position.distanceTo(ranFrom.at) >= 1;
-  if (fleeing?.id !== threat.id || followed) {
+  const stalled = clouds && ranFrom && !pathing.isMoving() && Date.now() - ranFrom.when >= RUN_ON_MS;
+  if (fleeing?.id !== threat.id || followed || stalled) {
     ranFrom = { at: threat.position.clone(), when: Date.now() };
-    pathing.setReflexGoal(new pf.goals.GoalInvert(new pf.goals.GoalFollow(threat, FLEE_DISTANCE)), true);
+    if (clouds) {
+      // Breath spreads along the ground. Climbing a step doesn't get us out.
+      pathing.setReflexGoal(new pf.goals.GoalCompositeAll(clouds.map(({ position: p }) =>
+        new pf.goals.GoalInvert(new pf.goals.GoalNearXZ(p.x, p.z, 10)))));
+      console.log("Combat reflex: escaping dragon breath.");
+    } else pathing.setReflexGoal(new pf.goals.GoalInvert(new pf.goals.GoalFollow(threat, FLEE_DISTANCE)), true);
   }
   if (!fleeing) {
     fleeStartedAt = Date.now();
@@ -443,6 +449,24 @@ function witheredNow(): boolean {
   return id !== undefined && (bot.entity?.effects as unknown as Record<number, unknown> | undefined)?.[id] !== undefined;
 }
 
+// A shield can't block breath. Leave the cloud even when a fast mob
+// would normally make us stand and fight. Stay off the approach and pillars.
+function escapeBreath(): boolean {
+  const running = fleeing?.name === "area_effect_cloud";
+  const p = bot.entity.position;
+  if (!areReflexesMuted() && /the_end$/.test(String(bot.game?.dimension)) && Math.hypot(p.x, p.z) <= 60) {
+    const clouds = Object.values(bot.entities).filter((e) => e.name === "area_effect_cloud" &&
+      Math.abs(e.position.y - p.y) <= 3 && distanceTo(e) < 20);
+    const close = clouds.find((e) => distanceTo(e) < (running ? 9 : 8));
+    if (close && (running || ["bedrock", "end_stone"].includes(bot.blockAt(p.offset(0, -1, 0))?.name ?? ""))) {
+      retreat(close, clouds);
+      return true;
+    }
+  }
+  if (running) stopRetreat("clear of dragon breath");
+  return false;
+}
+
 function tick(): void {
   if (!bot.entity || !(bot.health > 0)) return;
   if (bot.vehicle) return; // no melee from a boat (and rowing owns movement)
@@ -459,6 +483,7 @@ function tick(): void {
     return;
   }
 
+  if (escapeBreath()) return;
   // Badly hurt in a fight: a golden apple now, from here, before fighting
   // on or backing off (eating otherwise waits for its hands, which the
   // fight keeps: it died with six in its bag)
@@ -681,7 +706,8 @@ export function registerCombatReflex(): void {
   unsubscribe?.();
   unsubscribe = on("bot:damaged", () =>
     asReflex("combat", () => {
-      if (target || fleeing || bot.vehicle || isCreeperReflexActive() || isDrowningReflexActive() || isLavaReflexActive()) return;
+      if (!bot.entity || !(bot.health > 0) || bot.vehicle || isCreeperReflexActive() || isDrowningReflexActive() || isLavaReflexActive()) return;
+      if (escapeBreath() || target || fleeing) return;
       const near = bot.health > RETREAT_HEALTH ? pickTarget(HIT_BACK_RANGE) : null;
       if (near) return engage(near);
       // Shot from further off: at the archer if it can, out of its way if it's

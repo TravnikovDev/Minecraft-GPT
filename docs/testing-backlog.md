@@ -787,3 +787,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Check a craft goal for a tool already in storage. Verify the bag and chest counts and that the next plan reports the withdrawal without claiming a new craft.
 - [ ] Sleep under a low ceiling in the recovery room. Check that the roof stays intact and a retry with the rescue kit already in hand accepts a sealed recess over the pillow while refusing any opening to a cave.
 - [ ] Reconnect on the stronghold stairs during an End rescue. Check that the bot takes the rescue kit back to the portal without starting home chores.
+- [ ] During an Enderman fight on the main island, check that dragon breath interrupts melee, the bot runs clear of overlapping clouds and then defends itself again. Check that it stays on its column while opening a cage.
