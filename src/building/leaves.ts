@@ -89,7 +89,7 @@ export async function takeShears(stores: Stores): Promise<boolean> {
  * it's short of them: up to the nearest low one, then every one in reach from
  * there. Why not, when it's still short.
  */
-export async function cutLeaves(name: string, short: () => number, centre: P3, stores: Stores): Promise<string | null> {
+export async function cutLeaves(name: string, short: () => number, centre: P3, stores: Stores, home?: P3 | null): Promise<string | null> {
   if (short() <= 0) return null;
   if (!(await takeShears(stores))) return "I have no shears, and no 2 iron ingots to make a pair";
   const { pickupNearbyItems } = await import("../actions/pickup");
@@ -97,6 +97,12 @@ export async function cutLeaves(name: string, short: () => number, centre: P3, s
   let wornOut = false;
   while (short() > 0 && left.length < MOST_MISSED && !wornOut && !isCommandCancelled()) {
     const [next] = lowLeaves(name, centre, left);
+    // A cleared plot can be far from the trees round the shelter.
+    if (!next && home) {
+      centre = home;
+      home = null;
+      continue;
+    }
     if (!next) break;
     const before = short();
     const there = await overGround(async (): Promise<ActionResult> => {

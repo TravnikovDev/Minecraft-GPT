@@ -243,7 +243,7 @@ async function search(item: string, short: () => number, local: boolean): Promis
     await gatherWood(short(), SIGHT, item);
   } else if (isLeaves(item)) {
     await (await import("../skills/mine")).upFromTheMine();
-    const why = await cutLeaves(item, short, place ?? bot.entity.position.floored(), homeStores);
+    const why = await cutLeaves(item, short, place ?? bot.entity.position.floored(), homeStores, shelter());
     if (why !== null && short() > 0) return why;
   } else if (GROUND.test(item) || GROWS_BACK.test(item)) {
     await (await import("../skills/mine")).upFromTheMine();
