@@ -449,6 +449,8 @@ When the bot takes items from a furnace, `takeFromFurnace` in `core/containers.t
 
 `pickFuel` in `actions/fuel.ts` looks for one fuel that covers the whole batch. If none does, it picks the one that cooks the most. It saves logs for when it has no other fuel. When there is fuel in the slot, `fuelFor` in `actions/furnaces.ts` tops it up with the same kind.
 
+When it needs one more charcoal, the smelting source in `skills/world.ts` keeps one log for the furnace and makes planks from a spare log if it has none to burn. For a single log, `pickFuel` tries a plank first. Burning one coal or charcoal to make one charcoal would leave its fuel supply unchanged.
+
 After a death, `startRecovery` in `index.ts` still sends the bot for its things first. In autonomous play `restockAfterRecovery` in `skills/curriculum.ts` checks which milestone is ready once that trip ends. If it can continue the quest, it puts away the haul and takes food. It only cleans chests then if the bag still needs room. Asking for home chores still runs the whole routine.
 
 `putSpareGearAway` in `skills/homeChores.ts` reports only the gear that went into a chest. If there was no chest or some gear did not fit, the home chores say what went wrong.

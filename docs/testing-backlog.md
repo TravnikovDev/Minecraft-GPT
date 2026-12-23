@@ -771,3 +771,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Mine iron with Fortune, Silk Touch and a plain pick in the bag. Check the held pick and the drops on a planned dig and when clearing a step. Try Efficiency and Unbreaking on rock too.
 - [ ] Check the three workshop blast furnaces and their aisle. Smelt raw metal and intact ore, collect the results, try busy blast furnaces and check that ordinary furnaces still smelt stone and glass.
 - [ ] Resume a build while smooth stone is still cooking. Check that the first pass through stone only runs for the missing amount and any separate stone the build needs.
+- [ ] Ask for one more coal in the woods with charcoal and two kinds of logs but no planks. Check that a plank fuels the log, the combined coal and charcoal count rises by one and the bot stays out of the mine. Repeat with a plank already in the bag.

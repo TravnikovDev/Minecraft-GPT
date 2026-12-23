@@ -107,7 +107,9 @@ export function pickFuel(items: number, input: string | null = null, existing?: 
   const carried = tally(bot.inventory.items());
   let best: { name: string; amount: number } | null = null;
   let most = 0;
-  for (const kind of fuelOrder(woodPlenty(woodNow()))) {
+  // Spending one coal or charcoal on one log leaves the fuel stock unchanged.
+  const singleLog = items === 1 && input !== null && catalog().makesCharcoal(input);
+  for (const kind of fuelOrder(singleLog || woodPlenty(woodNow()))) {
     if (kind === "logs" && best) break;
     for (const [name, count] of carried) {
       if (name === input || (existing && name !== existing) || !isFuelKind(name, kind)) continue;

@@ -18,6 +18,7 @@ import { inventoryFull, storedInReach, storedNear } from "../actions/storage";
 import { pickaxeFor, smeltedFrom, STANDS_IN_FOR } from "./techTree";
 import { mobsOut, workingTime } from "../core/daylight";
 import { ovensFor } from "../actions/furnaces";
+import { isFuelKind } from "../actions/fuel";
 import { isBlastInput } from "../core/ore";
 
 import { dimensionNow, noLavaLately } from "./endgame/state";
@@ -276,6 +277,7 @@ export const SOURCES: Source[] = [
       const input = smeltedFrom(out)!;
       const needs = furnaceNear(input) ? [] : [{ item: "furnace", count: 1 }];
       // Fuel when it has none: a log makes planks for 6 smelts; logs burn 1.5 each
+      if (input === "logs" && count === 1) return [...needs, { item: "logs", count: hasFuelPlank() ? 1 : 2 }];
       const fuelLogs = hasFuel(input) ? 0 : input === "logs" ? Math.ceil(count / 6) : Math.ceil(count / 1.5);
       if (input === "logs") return [...needs, { item: "logs", count: count + fuelLogs }];
       return [...needs, { item: input, count }, ...(fuelLogs ? [{ item: "logs", count: fuelLogs }] : [])];
@@ -290,9 +292,18 @@ export const SOURCES: Source[] = [
         const logs = bot.inventory.items().filter((i) => catalog().makesCharcoal(i.name)).sort((a, b) => b.count - a.count);
         if (!logs[0]) return fail("missing_items", "no logs to make charcoal");
         input = logs[0].name;
-        const planks = catalog().planksFor(input);
-        // Fuel for the whole batch, not just some (a plank smelts 1.5): planks made from a log
-        if (planks && fuelSmelts(input) < count) await craftNow(planks, 4 * Math.ceil((count - fuelSmelts(input)) / 6));
+        if (count === 1 && !hasFuelPlank()) {
+          // Keep the input even when the two logs are different kinds.
+          const spare = logs[1] ?? (logs[0].count > 1 ? logs[0] : null);
+          const planks = spare && catalog().planksFor(spare.name);
+          if (!planks) return fail("missing_items", "no spare log for furnace fuel");
+          await craftNow(planks, 4);
+          if (!hasFuelPlank()) return fail("missing_items", "no plank for furnace fuel");
+        } else {
+          const planks = catalog().planksFor(input);
+          const short = count - fuelSmelts(input);
+          if (planks && short > 0) await craftNow(planks, 4 * Math.ceil(short / 6));
+        }
       }
       const { smelt } = await import("../actions/cooking");
       const made = await smelt(input, count);
@@ -329,6 +340,8 @@ function furnaceNear(input: string): boolean {
   // its mine isn't near, or it went on without one and smelted nothing)
   return carried("furnace") > 0 || (isBlastInput(input) && carried("blast_furnace") > 0) || ovensFor(input).length > 0;
 }
+
+const hasFuelPlank = (): boolean => bot.inventory.items().some(i => isFuelKind(i.name, "planks"));
 
 /** How many smelts the fuel it carries (other than `input`) is good for. */
 function fuelSmelts(input: string): number {
