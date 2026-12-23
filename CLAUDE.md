@@ -39,6 +39,8 @@ When it rows, `cellState` in `actions/boat.ts` looks for two blocks of air over 
 
 The boat is wider than a block. `launchSpots` and `planWaterRoute` in `actions/boat.ts` check all eight neighbours with `roomForBoat`, including at the last stop by the bank. That leaves room for the sides and corners of the boat while it turns or lands.
 
+`planWaterRoute` also leaves space around other boats at the same height. If another boat comes into view on the way and the server pushes the rider back from it, `rowAlong` lets `crossWaterByBoat` find a new route from there.
+
 In `actions/boat.ts`, `approachBoat` walks within reach without building a bridge over the boat. `launchAt` checks the space again after the walk. `board` tries to get in from the bank when close enough and checks that the rider has headroom. `rowAlong` counts each point it passes on the route as progress, even where a bend takes it farther from the landing.
 
 Before getting out, `landNear` in `actions/boat.ts` looks for solid ground at the waterline. A bridge overhead alone gives it nowhere to land. If it dips under the surface, `nearestLand` in `core/water.ts` still looks for a bank at the surface first. On trips for sand and clay, `look` in `skills/sandTrip.ts` skips scouting points in open water and checks the time left to get home before retrying a crossing.

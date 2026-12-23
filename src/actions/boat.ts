@@ -217,6 +217,12 @@ function roomForBoat(x: number, z: number, state: (x: number, z: number) => Cell
   return true;
 }
 
+/** Other hulls that overlap this boat vertically, including boats with chests. */
+function otherBoats(boat: Entity): Entity[] {
+  return Object.values(bot.entities).filter((e) => e.id !== boat.id && /boat|raft/.test(e.name ?? "") &&
+    e.position.y < boat.position.y + boat.height && boat.position.y < e.position.y + e.height);
+}
+
 /**
  * A* over open water cells at height y, toward the target. Cells next to land
  * cost more, so the boat keeps off the shore where it can. Returns the route
@@ -233,6 +239,14 @@ async function planWaterRoute(boat: Entity, target: XZ, y: number, reach = 2, st
     return { x: x!, z: z! };
   };
   const states = new Map<string, CellState>();
+  // A moored boat can cover parts of several water cells. Leave the same
+  // clearance round them as round a bank, including at the last stop.
+  for (const other of otherBoats(boat)) {
+    const p = other.position;
+    const r = other.width / 2;
+    for (let x = Math.floor(p.x - r); x < p.x + r; x++)
+      for (let z = Math.floor(p.z - r); z < p.z + r; z++) states.set(key({ x, z }), "land");
+  }
   let sawUnknown = false;
   const state = (x: number, z: number): CellState => {
     const k = `${x},${z}`;
@@ -458,7 +472,7 @@ function landNear(at: Vec3, y: number): boolean {
 }
 const LANDING = 5;
 
-type RowResult = "done" | "stuck" | "cancelled" | "lost" | "monument";
+type RowResult = "done" | "stuck" | "cancelled" | "lost" | "monument" | "boat";
 
 /** Rows the boat through the route's cells, one small move per tick. */
 async function rowAlong(boat: Entity, cells: Cell[], boatY: number, stop?: () => boolean): Promise<RowResult> {
@@ -506,6 +520,16 @@ async function rowAlong(boat: Entity, cells: Cell[], boatY: number, stop?: () =>
       const step = Math.min(SPEED, d);
       const nx = pos.x + (dx / d) * step;
       const nz = pos.z + (dz / d) * step;
+      // A boat at the far bank may only come into view during the crossing.
+      // If the server puts us back beside it, plan again from that position.
+      if (pos === corrected && otherBoats(boat).some((other) => {
+        const clearance = (boat.width + other.width) / 2;
+        return Math.abs(nx - other.position.x) < clearance && Math.abs(nz - other.position.z) < clearance;
+      })) {
+        boat.position.set(pos.x, pos.y, pos.z);
+        bot.entity.position.set(pos.x, pos.y, pos.z);
+        return "boat";
+      }
       const yaw = (-Math.atan2(dx, dz) * 180) / Math.PI;
       bot._client.write("vehicle_move", { x: nx, y: boatY, z: nz, yaw, pitch: 0 });
       bot._client.write("steer_boat", { leftPaddle: true, rightPaddle: true });
@@ -611,6 +635,10 @@ export async function crossWaterByBoat(target: XZ, atSea?: () => Promise<void>):
       if (!route || route.cells.length <= 1) break; // nowhere closer by water
       if (distXZ(start, boat.position.floored()) > 1) continue;
       const result = await rowAlong(boat, route.cells, boatY);
+      if (result === "boat") {
+        console.log("Boat: another boat in the way, planning round it.");
+        continue;
+      }
       if (result === "monument") {
         console.log("Boat: an ocean monument on the way; going another way.");
         continue;
@@ -637,7 +665,8 @@ export async function crossWaterByBoat(target: XZ, atSea?: () => Promise<void>):
         const route = await planWaterRoute(boat, from, surfaceY);
         if (!route || route.cells.length <= 1) break;
         if (distXZ(route.cells[0]!, boat.position.floored()) > 1) continue;
-        if ((await rowAlong(boat, route.cells, boatY)) !== "done") break;
+        const result = await rowAlong(boat, route.cells, boatY);
+        if (result !== "done" && result !== "boat") break;
       }
     }
   } finally {
