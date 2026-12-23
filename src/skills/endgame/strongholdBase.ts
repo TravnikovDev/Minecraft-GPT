@@ -36,7 +36,12 @@ function sound(s: Site, fresh: boolean): boolean {
       for (let y = -1; y <= 2; y++) {
         const p = at(s, d, side, y);
         const shell = d === 4 || Math.abs(side) === 2 || y < 0 || y > 1 || (d === 0 && side !== 0);
-        if ((shell || fresh) && !rock(p)) return false;
+        if ((shell || fresh) && !rock(p)) {
+          // A raised ceiling over the pillow is safe only if the recess is sealed.
+          if (fresh || d !== 3 || side !== -1 || y !== 2 || !air(p) ||
+            ![p.offset(0, 1, 0), p.offset(1, 0, 0), p.offset(-1, 0, 0),
+              p.offset(0, 0, 1), p.offset(0, 0, -1)].every(rock)) return false;
+        }
         if (!shell && isProtected(p)) return false;
       }
     }
@@ -312,6 +317,7 @@ async function takeReserve(list: typeof chestStock): Promise<boolean> {
 }
 
 export async function takeRescueKit(): Promise<boolean> {
+  if (rescueReady()) return true;
   if (!(await takeReserve(chestStock))) return false;
   await wearBestArmor();
   return rescueReady();

@@ -29,7 +29,8 @@ export function buriedHead(b: HeadBlock): boolean {
 }
 
 async function tick(): Promise<void> {
-  if (busy || !bot.entity || !(bot.health > 0)) return;
+  // The sleeping position is on the pillow. Standing eye height hits the ceiling.
+  if (busy || !bot.entity || bot.isSleeping || !(bot.health > 0)) return;
   const head = bot.entity.position.offset(0, EYE_HEIGHT, 0).floored();
   const b = bot.blockAt(head);
   if (!buriedHead(b)) return;
@@ -39,6 +40,7 @@ async function tick(): Promise<void> {
     console.log(`Suffocation reflex: ${b!.name} in my head at ${head}; digging it out.`);
     const { breakBlock } = await import("../core/primitives");
     // Water behind it is better than suffocating: dug anyway
+    if (bot.isSleeping || !bot.entity?.position.offset(0, EYE_HEIGHT, 0).floored().equals(head)) return;
     const broken = await breakBlock(head, { allowWithoutHarvest: true, intoLiquid: true });
     if (!broken.ok) console.log(`Suffocation reflex: couldn't dig the ${b!.name} out of my head (${broken.detail}).`);
   } finally {
