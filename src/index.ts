@@ -334,6 +334,10 @@ async function startRecovery(currentBot: mineflayer.Bot): Promise<void> {
   // (but never for cheap things where it's dangerous, nor again and again
   // for what it keeps dying for)
   let death = getLastDeath();
+  if (death && /the_end$/.test(death.dimension) && autonomyOn() && getMemory().endgame?.endVisited) {
+    report("I died in the End. I'll check my recovery supplies before going back.");
+    return;
+  }
   let goes = death !== null && worthGoingBack(death);
   // (the newest death's things not worth it, an earlier death's valuable things still lying there: those)
   if (!goes && promoteOlder()) {

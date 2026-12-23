@@ -108,7 +108,7 @@ export async function crossingStone(wanted: number): Promise<ActionResult> {
   }));
 }
 
-export async function prepareDragonKit(): Promise<ActionResult> {
+export async function prepareDragonKit(withReserve = false): Promise<ActionResult> {
   if (dimensionNow() !== "overworld" || !endgame().shortcut?.verified) return fail("not_ready", "I need my checked route to the stronghold");
   const { comeHome } = await import("../choreTurns");
   const home = await comeHome();
@@ -125,8 +125,9 @@ export async function prepareDragonKit(): Promise<ActionResult> {
       if (!bread.ok) return bread;
     }
     // The mine puts spare gear away and wears out tools. Pack and check them afterwards.
-    if (count(...CLIMB) < kit.blocks) {
-      const blocks = await crossingStone(kit.blocks);
+    const amount = kit.blocks + (withReserve ? kit.spareBlocks : 0);
+    if (count(...CLIMB) < amount) {
+      const blocks = await crossingStone(amount);
       if (!blocks.ok) return blocks;
       const up = await comeHome();
       if (!up.ok) return up;
@@ -169,6 +170,10 @@ export async function prepareDragonKit(): Promise<ActionResult> {
     if (!bread.ok) return bread;
     const gold = await need("golden_carrot", KEEP.trip.goldenFood - count("golden_apple"));
     if (!gold.ok) return gold;
+    if (withReserve) {
+      const reserve = await (await import("./strongholdBase")).packReserve();
+      if (!reserve.ok) return reserve;
+    }
     const back = await comeHome();
     if (!back.ok) return back;
     if (!dragonKitReady() || !count("golden_helmet") || !count("flint_and_steel") || count("ender_eye") < eyesWanted())

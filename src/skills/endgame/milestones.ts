@@ -10,6 +10,7 @@ import { bot } from "../../core/body";
 import { daylightFor } from "../../core/daylight";
 import { isCommandCancelled } from "../../core/commandContext";
 import { storedNear, takeItems } from "../../actions/storage";
+import { departureEnabled } from "./expedition";
 import { eyesNeeded } from "./geometry";
 import { poolToGoTo } from "./lavaPools";
 import { portalWaits, somewhereToGo } from "./obsidianTrip";
@@ -264,11 +265,11 @@ export const ENDGAME_MILESTONES: Milestone[] = [
   },
   {
     id: "open_end_portal",
-    title: "opening the End portal",
+    title: "removing portal room lava and opening the End portal",
     tier: 5,
     dimension: "any",
     requires: ["stronghold_shortcut", "ender_eyes"],
-    done: () => endPortalDone() && !endgame().lightingTrip,
+    done: () => endPortalDone() && Boolean(endgame().portalDry) && !endgame().lightingTrip,
     achieve: async () => (await import("./stronghold")).openPortalAndReturn(),
   },
   {
@@ -301,33 +302,49 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     achieve: async () => (await import("./scavenge")).scavengeStronghold(),
   },
   {
+    id: "the_end",
+    title: "the expedition to the End",
+    tier: 5,
+    requires: ["open_end_portal", "dragon_kit", "stronghold_base", "stronghold_scavenge"],
+    waits: () => departureEnabled() ? null : "End entry is paused",
+    done: () => Boolean(endgame().endVisited && (dimensionNow() === "the_end" || endgame().dragonDefeated)),
+    achieve: async () => (await import("./stronghold")).departForEnd(),
+  },
+  {
     id: "end_shelter",
     title: "a crossing and shelter on the main End island",
     tier: 5,
     dimension: "any",
-    requires: ["stronghold_base"],
+    requires: ["the_end"],
     waits: () => dimensionNow() === "the_end" && endgame().endVisited ? null : "I need to land in the End first",
-    done: () => Boolean(endgame().endShelter),
+    done: () => Boolean(endgame().endShelter && !endgame().landingPending),
     achieve: async () => (await import("./endLanding")).prepareLanding(),
   },
+  {
+    id: "dragon",
+    title: "defeating the Ender Dragon",
+    tier: 5,
+    dimension: "any",
+    requires: ["end_shelter"],
+    waits: () => departureEnabled() && dimensionNow() === "the_end" ? null : "waiting for the expedition",
+    done: () => Boolean(endgame().dragonDefeated),
+    achieve: async () => (await import("./dragon")).fightDragon(),
+  },
+  {
+    id: "home_again",
+    title: "returning to my village from the End",
+    tier: 5,
+    dimension: "any",
+    requires: ["dragon"],
+    done: () => Boolean(endgame().cameHome),
+    achieve: async () => (await import("./expedition")).finishExpedition(),
+  },
 ];
-
-// Opening the portal ends with a trip home. Keep the one-way
-// departure out of both planners until the expedition can continue beyond shelter.
-export const END_DEPARTURE: Milestone = {
-  id: "the_end",
-  title: "a trip to the End",
-  tier: 5,
-  dimension: "overworld",
-  requires: ["stronghold_base", "ender_eyes"],
-  done: () => Boolean(endgame().endVisited),
-  achieve: async () => (await import("./stronghold")).departForEnd(),
-};
 
 /** Late-game milestones it may work on at night (in the Nether and the End there's no night; pearls and the bow's string are night hunts). */
 // Trips into the Nether: their own clock turns them back (15 minutes there,
 // netherTrip.ts), so the task they run in has room for that and the way
-export const NETHER_TRIPS = new Set(["open_end_portal", "warped_forest", "dragon_kit", "stronghold_base", "stronghold_scavenge", "the_end", "end_shelter", "nether", "fortress", "blaze_rods", "stronghold_shortcut"]);
+export const NETHER_TRIPS = new Set(["open_end_portal", "warped_forest", "dragon_kit", "stronghold_base", "stronghold_scavenge", "the_end", "end_shelter", "dragon", "home_again", "nether", "fortress", "blaze_rods", "stronghold_shortcut"]);
 export const NETHER_TRIP_MAX_MS = 30 * 60_000;
 
 export const ENDGAME_NIGHT_OK = ["ender_eyes", "open_end_portal", "warped_forest", "stronghold_scavenge", "stronghold_base", "end_shelter", "stronghold_shortcut", "nether", "fortress", "blaze_rods", "ender_pearls", "bow_and_arrows", "the_end", "dragon", "home_again"];

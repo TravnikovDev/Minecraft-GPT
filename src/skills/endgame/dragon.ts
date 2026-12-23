@@ -1,168 +1,208 @@
-// Path: src/skills/endgame/dragon.ts
-// The dragon fight (Phase 9). Onto the main island (bridging from the spawn
-// platform if it must), the end crystals shot down when it has a bow and
-// arrows (they heal the dragon), then by the exit portal in the middle:
-// when the dragon perches there it's hit through its head (the dragon is
-// many parts; its head is its id + 1). Never off safe ground near the
-// centre (the void kills), away from dragon breath, back off to eat when
-// hurt. Done when the dragon is gone for good.
-
+// Fight from the main island. Only the fountain opening proves victory,
+// including after a disconnect during the death animation.
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
-import type { Entity } from "prismarine-entity";
 import { bot } from "../../core/body";
 import { isCommandCancelled } from "../../core/commandContext";
-import { equipItem, goTo, hitEntityId, lookAt, stopUsingItem, useHeldItemToward } from "../../core/primitives";
+import { diggingOnly, placingOnly, setStepRule, throughPortals } from "../../core/movements";
+import { equipItem, goTo, hitEntityId, knownBlock, lookAt, setControl } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { report } from "../../core/narrator";
-import { safeOnIsland } from "./geometry";
-import { count, dimensionNow, endgame, noteEndgame } from "./state";
+import { wearBestArmor } from "../../actions/armor";
+import { clearLastDeath, getLastDeath, gotBack } from "../../actions/recovery";
+import { allOf, itemsNow } from "../../core/ownItems";
+import { departureEnabled, recoverable } from "./expedition";
+import { clearCrystals, descend, fireBow, surface } from "./crystals";
+import { count, dimensionNow, endgame, noteEndgame, waitForDimension } from "./state";
 
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-const FIGHT_MS = 14 * 60_000; // inside a milestone's 15 minutes; the next try goes on
-const HIT_COOLDOWN_MS = 650; // a sword's swing comes back in about this
-const HIT_RANGE = 5;
-const LOW_HEALTH = 8;
+const here = () => bot.entity.position;
+const stopped = () => isCommandCancelled() || !bot.entity || bot.health <= 0 || dimensionNow() !== "the_end";
+const breath = () => bot.nearestEntity((e) => e.name === "area_effect_cloud" && e.position.distanceTo(here()) < 8);
+const dragon = () => bot.nearestEntity((e) => e.name === "ender_dragon");
+const FIGHT_MS = 14 * 60_000;
 
-const dragon = (): Entity | null => bot.nearestEntity((e) => e.name === "ender_dragon");
-
-/** Ground under a spot (for the void check). */
-const below = (x: number, z: number, y: number): string | null => bot.blockAt(new Vec3(x, y - 1, z))?.name ?? null;
-
-/** Walks to a spot only if it's safe ground on the island. */
-async function safeGoTo(x: number, y: number, z: number): Promise<boolean> {
-  if (!safeOnIsland({ x, z }, below(x, z, y))) return false;
-  return (await goTo(new pf.goals.GoalNear(x, y, z, 1))).ok;
-}
-
-/** A safe spot near the middle (by the exit portal), a few blocks out. */
-function spotNearMiddle(radius = 5): Vec3 | null {
-  for (let tries = 0; tries < 24; tries++) {
-    const a = Math.random() * Math.PI * 2;
-    const x = Math.round(Math.cos(a) * radius);
-    const z = Math.round(Math.sin(a) * radius);
-    for (let y = 75; y > 55; y--) {
-      const ground = bot.blockAt(new Vec3(x, y - 1, z));
-      const feet = bot.blockAt(new Vec3(x, y, z));
-      if (ground && ground.boundingBox === "block" && feet?.boundingBox === "empty" && safeOnIsland({ x, z }, ground.name)) return new Vec3(x, y, z);
+export function exitFountain(name: (p: Vec3) => string | undefined): Vec3 | null {
+  for (let y = 50; y <= 85; y++) {
+    if (name(new Vec3(0, y, 0)) !== "bedrock") continue;
+    for (const [x, z] of [
+      [2, 0],
+      [-2, 0],
+      [0, 2],
+      [0, -2],
+    ] as const) {
+      const p = new Vec3(x, y, z);
+      if (name(p) === "end_portal" && name(p.offset(-x / 2, 0, -z / 2)) === "end_portal") return p;
     }
   }
   return null;
 }
 
-/** Shoots at an end crystal with a fully drawn bow, aiming above it for the arrow's drop. */
-async function shootCrystal(crystal: Entity): Promise<void> {
-  if (!(await equipItem("bow")).ok) return;
-  const d = crystal.position.distanceTo(bot.entity.position);
-  // A full-power arrow falls about d^2/360 blocks over d blocks; the bow is
-  // drawn once the head has turned there (useHeldItemToward)
-  await useHeldItemToward(crystal.position.offset(0, 0.5 + (d * d) / 360, 0));
-  await sleep(1_100);
-  stopUsingItem();
-  await sleep(400);
-}
+const exit = () => exitFountain((p) => knownBlock(p)?.name);
 
-/** The crystals on the pillars, shot down while it has arrows. */
-async function shootCrystals(): Promise<void> {
-  if (count("bow") === 0 || count("arrow") === 0) return;
-  for (let shots = 0; shots < 64 && count("arrow") > 0 && !isCommandCancelled(); shots++) {
-    const crystal = bot.nearestEntity((e) => e.name === "end_crystal" && e.position.distanceTo(bot.entity.position) < 64);
-    if (!crystal) return;
-    await shootCrystal(crystal);
+async function islandWalks(fn: () => Promise<ActionResult>): Promise<ActionResult> {
+  setStepRule("island", ({ position: p }) => {
+    const r = Math.hypot(p.x, p.z);
+    return p.y > 0 && (r <= 60 || (p.x <= 102 && p.x >= 0 && Math.abs(p.z) <= 3));
+  });
+  try {
+    return await diggingOnly(
+      () => false,
+      () => placingOnly(() => false, fn),
+    );
+  } finally {
+    setStepRule("island", null);
   }
 }
 
-/**
- * True when the exit portal in the middle is open: it opens when the dragon
- * dies (out of sight for a while is not dead: it flies far between passes).
- */
-function exitPortalOpen(): boolean {
-  const id = bot.registry.blocksByName["end_portal"]?.id;
-  if (id === undefined) return false;
-  const p = bot.findBlock({ matching: id, maxDistance: 32, point: new Vec3(0, 62, 0) });
-  return p !== null && Math.hypot(p.position.x, p.position.z) < 6;
-}
-
-/** The fight: by the exit portal, hitting the dragon's head when it's close. */
-export async function fightDragon(): Promise<ActionResult> {
-  if (endgame().dragonDefeated) return ok();
-  if (dimensionNow() !== "the_end") return fail("refused", "I'm not in the End");
-  // Onto the island (the pathfinder bridges from the spawn platform with the blocks it carries)
-  const middle = await goTo(new pf.goals.GoalNearXZ(0, 0, 8));
-  if (!middle.ok) return fail(middle.reason, "I couldn't get onto the main island");
-  await shootCrystals();
-  const { bestMeleeWeapon } = await import("../../actions/combat");
-  const { eatWhenHungry } = await import("../../actions/upkeep");
-  const weapon = bestMeleeWeapon(bot.inventory.items(), true);
-  let lastHit = 0;
-  let lastSeen = Date.now();
-  // Victory only after it saw the dragon in this fight (an End whose dragon
-  // was killed before has an open exit portal and no dragon from the start)
-  let sawDragon = false;
-  const { holdPosition } = await import("../../managers/stuckWatch");
-  const until = Date.now() + FIGHT_MS;
-  const post = spotNearMiddle();
-  if (post) await safeGoTo(post.x, post.y, post.z);
-  while (Date.now() < until && !isCommandCancelled()) {
-    holdPosition(5_000); // waiting for the dragon to land is standing still on purpose
-    const d = dragon();
-    if (d) {
-      lastSeen = Date.now();
-      sawDragon = true;
-    } else if (Date.now() - lastSeen > 15_000 && (sawDragon || !endgame().endVisited) && exitPortalOpen()) {
-      await noteEndgame({ dragonDefeated: Date.now() });
-      report("The dragon is dead! I freed the End!");
-      return ok();
-    }
-    // Dragon breath (a lingering cloud, radius 5 growing to about 7) near: move to another spot
-    const breath = bot.nearestEntity((e) => e.name === "area_effect_cloud" && e.position.distanceTo(bot.entity.position) < 7.5);
-    if (breath) {
-      const away = spotNearMiddle(7);
-      if (away) await safeGoTo(away.x, away.y, away.z);
-      continue;
-    }
-    if (bot.health < LOW_HEALTH) {
-      await eatWhenHungry();
-      await sleep(1_000);
-      continue;
-    }
-    if (d && d.position.distanceTo(bot.entity.position) < HIT_RANGE + 4 && Date.now() - lastHit > HIT_COOLDOWN_MS) {
-      if (weapon && bot.heldItem?.name !== weapon.name) await equipItem(weapon.name);
-      // Its head (the dragon is many parts; the head is its id + 1). One hit
-      // per swing: a second right after lands at a fifth of the strength
-      await lookAt(d.position.offset(0, 1, 0));
-      hitEntityId(d.id + 1);
-      lastHit = Date.now();
-    }
-    await sleep(150);
-  }
-  return fail("refused", "the dragon fight took too long; I'll try again");
-}
-
-/**
- * Home from the End once the dragon is dead: into the exit portal in the
- * middle; the credits that follow are skipped (core/primitives
- * registerCreditsSkip) and it comes out at its spawn point.
- */
-export async function leaveEnd(): Promise<ActionResult> {
-  if (dimensionNow() !== "the_end") {
-    await noteEndgame({ cameHome: endgame().cameHome ?? Date.now() });
+export async function recoverEndDrops(): Promise<ActionResult> {
+  const death = getLastDeath();
+  if (!death || !/the_end$/.test(death.dimension)) return ok();
+  if (stopped() || !endgame().endShelter || endgame().landingPending) return fail("not_ready", "I need to reach the island first");
+  if (!recoverable(death)) {
+    clearLastDeath();
+    report("I can't safely recover those End drops.");
     return ok();
   }
-  if (!endgame().dragonDefeated) return fail("refused", "the way out opens when the dragon is dead");
-  const id = bot.registry.blocksByName["end_portal"]?.id;
-  const portal = id === undefined ? null : bot.findBlock({ matching: id, maxDistance: 48, point: new Vec3(0, 62, 0) });
-  if (!portal) return fail("not_found", "I can't find the exit portal");
-  await goTo(new pf.goals.GoalNear(portal.position.x, portal.position.y, portal.position.z, 2));
-  // The last step by hand: walk into it
-  const { setControl } = await import("../../core/primitives");
-  await lookAt(portal.position.offset(0.5, 0, 0.5));
-  setControl("forward", true);
-  await sleep(1_500);
-  setControl("forward", false);
-  const { waitForDimension } = await import("./state");
-  if (!(await waitForDimension("overworld", 30_000))) return fail("refused", "the exit portal didn't take me home");
-  await noteEndgame({ cameHome: Date.now() });
-  report("I'm home from the End!");
+  const { collectValuables, valuablesLeft } = await import("../../actions/pickup");
+  const p = death.position.floored();
+  const wanted = (name: string) => !death.items || name in death.items;
+  const before = allOf(itemsNow());
+  const reached = await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 4), { timeoutMs: 35000, stopWhen: () => !!breath() });
+  if (stopped() || breath() || !reached.ok || here().distanceTo(p) > 8)
+    return fail("partial", "I couldn't reach the dropped gear safely");
+  await bot.waitForTicks(10);
+  await collectValuables(p, 12, wanted);
+  if (stopped() || getLastDeath()?.at !== death.at) return fail("interrupted", "stopped recovering End gear");
+  await wearBestArmor();
+  const recovered = gotBack(death.items ?? {}, before, allOf(itemsNow()));
+  const n = Object.values(recovered).reduce((sum, k) => sum + k, 0);
+  if (n) report("Recovered " + n + " items in the End.");
+  if (Object.keys(valuablesLeft(p, 12, wanted)).length) return fail("partial", "some End drops are still on the ground");
+  if (!n) report("I reached the drop site but found no more of my gear there.");
+  clearLastDeath();
+  return ok();
+}
+
+async function dodge(): Promise<void> {
+  const cloud = breath();
+  if (!cloud) return;
+  const spots: Vec3[] = [];
+  for (let i = 0; i < 12; i++) {
+    const angle = (i * Math.PI) / 6;
+    const p = surface(Math.round(here().x + 10 * Math.cos(angle)), Math.round(here().z + 10 * Math.sin(angle)));
+    if (p) spots.push(p);
+  }
+  const distance = (p: Vec3) => p.distanceTo(cloud.position);
+  for (const p of spots.sort((a, b) => distance(b) - distance(a)).slice(0, 3)) {
+    if (stopped() || !breath()) return;
+    if ((await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), { timeoutMs: 3500 })).ok) break;
+  }
+  if (!stopped()) await bot.waitForTicks(3);
+}
+
+async function battle(): Promise<ActionResult> {
+  const { eatWhenHungry, eatGoldenApple } = await import("../../actions/upkeep");
+  const { holdPosition } = await import("../../managers/stuckWatch");
+  const until = Date.now() + FIGHT_MS;
+  let nextVolley = 0;
+  let lastHit = 0;
+  let lastApproach = 0;
+  while (!stopped() && Date.now() < until) {
+    holdPosition(5000);
+    if (exit()) {
+      await noteEndgame({ dragonDefeated: Date.now(), expedition: "return" });
+      report("The End fountain is open. The dragon is dead!");
+      return ok();
+    }
+    if (breath()) {
+      await dodge();
+      continue;
+    }
+    if (bot.health < 10 && count("golden_apple")) await eatGoldenApple();
+    if (bot.food < 18 || bot.health < 16) await eatWhenHungry();
+    if (stopped()) break;
+    if (bot.health < 10 && bot.food >= 18) {
+      await bot.waitForTicks(10);
+      continue;
+    }
+    if (Math.hypot(here().x, here().z) > 9 && Date.now() - lastApproach > 5000) {
+      lastApproach = Date.now();
+      const middle = await goTo(new pf.goals.GoalNearXZ(0, 0, 6), { timeoutMs: 45000, stopWhen: () => !!breath() });
+      if (!middle.ok && !breath()) return fail("unreachable", "I couldn't reach the central fountain");
+      continue;
+    }
+    if (
+      Date.now() >= nextVolley &&
+      count("arrow") &&
+      count("bow") &&
+      bot.health >= 16 &&
+      bot.nearestEntity((e) => e.name === "end_crystal")
+    ) {
+      await clearCrystals(Math.min(until, Date.now() + 150000));
+      if (!(await descend())) return fail("partial", "I need to descend my cage column");
+      nextVolley = Date.now() + 15000;
+      continue;
+    }
+    const d = dragon();
+    if (d && d.position.distanceTo(here()) < 12) {
+      // The head leads the body along the dragon's facing direction when perched.
+      const head = d.position.offset(Math.sin(d.yaw) * 6.5, 1, Math.cos(d.yaw) * 6.5);
+      const range = here().offset(0, 1.62, 0).distanceTo(head);
+      if (range < 5 && Date.now() - lastHit > 650) {
+        const sword = ["netherite_sword", "diamond_sword", "iron_sword", "diamond_axe", "iron_axe"].find((n) => count(n));
+        if (sword && (await equipItem(sword)).ok && (await lookAt(head)).ok && d.isValid && !stopped() && !breath()) {
+          hitEntityId(d.id + 1);
+          lastHit = Date.now();
+        }
+      } else if (range >= 5 && Math.hypot(head.x, head.z) < 10 && Math.abs(head.y - here().y) < 7) {
+        await goTo(new pf.goals.GoalNearXZ(Math.round(head.x), Math.round(head.z), 2), {
+          timeoutMs: 1600,
+          stopWhen: () => !!breath(),
+        });
+      }
+    } else if (d && d.position.distanceTo(here()) < 60 && !bot.nearestEntity((e) => e.name === "end_crystal")) {
+      const lead = Math.min(16, d.position.distanceTo(here()) / 3);
+      await fireBow(d, d.position.plus(d.velocity.scaled(lead)).offset(0, 2, 0));
+    }
+    if (!stopped()) await bot.waitForTicks(3);
+  }
+  return fail("partial", "the exit is still closed, I'll continue the fight");
+}
+
+export async function fightDragon(): Promise<ActionResult> {
+  if (endgame().dragonDefeated) return ok();
+  if (!departureEnabled() || stopped()) return fail("refused", "the End expedition isn't active");
+  if (endgame().landingPending || !endgame().endShelter) return fail("not_ready", "I need a crossing and shelter first");
+  if (!(await descend())) return fail("partial", "I need to get off my cage column");
+  const climb = await (await import("./endLanding")).reachSurface();
+  if (!climb.ok) return climb;
+  return islandWalks(async () => {
+    const drops = await recoverEndDrops();
+    if (!drops.ok) return drops;
+    return battle();
+  });
+}
+
+export async function leaveEnd(): Promise<ActionResult> {
+  if (stopped() || !endgame().dragonDefeated) return fail("not_ready", "no confirmed exit from the End");
+  if (Math.hypot(here().x, here().z) > 10) {
+    const middle = await goTo(new pf.goals.GoalNearXZ(0, 0, 6));
+    if (!middle.ok || stopped()) return fail("partial", "I can't reach the fountain");
+  }
+  const portal = exit();
+  if (!portal) return fail("not_found", "the exit portal is not open");
+  const step = await throughPortals(() =>
+    goTo(new pf.goals.GoalBlock(portal.x, portal.y, portal.z), { timeoutMs: 12000, stopWhen: () => dimensionNow() !== "the_end" }),
+  );
+  if (!stopped() && here().distanceTo(portal) < 4 && (await lookAt(portal.offset(0.5, 0, 0.5))).ok && !stopped()) {
+    setControl("forward", true);
+    try {
+      for (let i = 0; i < 18 && !stopped(); i++) await new Promise((r) => setTimeout(r, 50));
+    } finally {
+      setControl("forward", false);
+    }
+  }
+  if (!step.ok && dimensionNow() === "the_end" && here().distanceTo(portal) > 4) return step;
+  if (!(await waitForDimension("overworld", 30000))) return fail("partial", "waiting to leave the End");
   return ok();
 }

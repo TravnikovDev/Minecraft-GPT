@@ -35,7 +35,12 @@ async function clear(p: Vec3): Promise<boolean> {
 }
 
 const safe = (p: Vec3) => footing(p.offset(0, -1, 0)) && open(p) && open(p.offset(0, 1, 0));
-const finished = (p: Vec3) => safe(p) && (p.x >= 98 || sides.every((z) => footing(p.offset(0, -1, z)) && footing(p.offset(0, 0, z))));
+const insideRoom = (p: Vec3) => {
+  const c = endgame().endShelter;
+  return c && Math.abs(p.x - c.x) <= 1 && p.z === c.z && p.y === c.y;
+};
+const finished = (p: Vec3) =>
+  safe(p) && (p.x >= 98 || insideRoom(p) || sides.every((z) => footing(p.offset(0, -1, z)) && footing(p.offset(0, 0, z))));
 
 // No path search over the void. Stay crouched and aim down at the next centre.
 async function step(p: Vec3): Promise<boolean> {
@@ -48,7 +53,8 @@ async function step(p: Vec3): Promise<boolean> {
     await wait();
     for (let tick = 0; tick < 34 && !stop() && !close(); tick++) {
       const here = bot.entity.position.floored();
-      if (!finished(p) || !safe(here) || here.y !== p.y || !bot.entity.onGround || bot.entity.position.distanceTo(goal) > 1.8) return false;
+      if (!finished(p) || !safe(here) || here.y !== p.y || !bot.entity.onGround || bot.entity.position.distanceTo(goal) > 1.8)
+        return false;
       setControl("forward", true);
       await wait();
     }
@@ -68,17 +74,19 @@ function shell(c: Vec3): boolean {
     if (name(p.offset(0, -1, 0)) !== "end_stone" || name(p.offset(0, 2, 0)) !== "end_stone") return false;
     const edge = Math.max(Math.abs(p.x - c.x), Math.abs(p.z - c.z)) === 2;
     if (p.x === c.x + 2 && p.z === c.z) return safe(p);
+    if (endgame().endShelter?.x === c.x && p.x === c.x - 2 && p.z === c.z && safe(p)) return true;
     return !edge || (name(p) === "end_stone" && name(p.offset(0, 1, 0)) === "end_stone");
   });
 }
 
 async function shelter(c: Vec3): Promise<ActionResult> {
   for (const p of square(c, 1).sort((a, b) => a.distanceTo(c) - b.distanceTo(c))) {
-    if (stop() || !shell(c) || !(await clear(p.offset(0, 1, 0))) || !(await clear(p))) return fail("partial", "I stopped opening the shelter");
+    if (stop() || !shell(c) || !(await clear(p.offset(0, 1, 0))) || !(await clear(p)))
+      return fail("partial", "I stopped opening the shelter");
   }
   if (stop() || !shell(c) || !square(c, 1).every(safe) || !bot.entity.position.floored().equals(c))
     return fail("partial", "I couldn't confirm the shelter and its exit");
-  await noteEndgame({ endShelter: { x: c.x, y: c.y, z: c.z } });
+  await noteEndgame({ landingPending: false, endShelter: { x: c.x, y: c.y, z: c.z } });
   return ok();
 }
 
@@ -92,7 +100,7 @@ export async function prepareLanding(): Promise<ActionResult> {
   if (onPad) {
     if (!square(platform, 2).every((p) => name(p.offset(0, -1, 0)) === "obsidian"))
       return fail("not_ready", "I can't confirm the obsidian platform");
-    await noteEndgame({ endPlatform: platform, endShelter: undefined });
+    await noteEndgame({ endPlatform: platform, landingPending: true });
     for (let i = 0; i < 2 && !stop() && bot.entity.position.floored().z !== 0; i++) {
       const p = bot.entity.position.floored();
       if (!(await step(p.offset(0, 0, -Math.sign(p.z))))) return fail("partial", "I couldn't line up on the platform");
@@ -105,7 +113,7 @@ export async function prepareLanding(): Promise<ActionResult> {
     const row = new Vec3(x, here.y, 0);
     if (stop()) return fail("interrupted", "stopped on the crossing");
     if (x <= 95 && bot.entity.position.floored().equals(row) && shell(row)) return shelter(row);
-    if (x < 98) {
+    if (x < 98 && !insideRoom(row)) {
       if (!(await fill(row.offset(0, -1, 0))) || !(await clear(row.offset(0, 1, 0))) || !(await clear(row)))
         return fail("partial", "the next row has no clear path with solid footing");
       for (const side of sides) {
@@ -117,4 +125,51 @@ export async function prepareLanding(): Promise<ActionResult> {
     if (x <= 95 && shell(row)) return shelter(row);
   }
   return fail("not_found", "no solid roof for a shelter under the island");
+}
+
+// The shelter is under the island. Open a stair from its west wall, one
+// supported step at a time, until the sky is clear. Resume at the last tread.
+export async function reachSurface(): Promise<ActionResult> {
+  const { endShelter: s, endSurface } = endgame();
+  if (!s || dimensionNow() !== "the_end") return fail("not_ready", "no End shelter");
+  if (endSurface) return ok();
+  const { goTo } = await import("../../core/primitives");
+  const { default: pf } = await import("mineflayer-pathfinder");
+  const { diggingOnly, placingOnly } = await import("../../core/movements");
+  return diggingOnly(
+    () => false,
+    () =>
+      placingOnly(
+        () => false,
+        async () => {
+          for (let i = 0; i < 64 && !stop(); i++) {
+            const p = bot.entity.position.floored();
+            if (!safe(p) || Math.abs(p.z - s.z) > 1 || p.x > s.x + 1 || p.x < 8 || !bot.entity.onGround)
+              return fail("partial", "I need solid ground at the shelter stair");
+            if (
+              p.x < s.x - 2 &&
+              safe(p.offset(-1, 0, 0)) &&
+              Array.from({ length: 10 }, (_, j) => open(p.offset(0, j, 0))).every(Boolean)
+            ) {
+              await noteEndgame({ endSurface: { x: p.x, y: p.y, z: p.z } });
+              return ok();
+            }
+            const q = p.offset(-1, 0, 0);
+            const up = p.x <= s.x - 3 && name(q) === "end_stone";
+            const next = up ? q.offset(0, 1, 0) : q;
+            if (
+              !footing(next.offset(0, -1, 0)) ||
+              (up && !(await clear(p.offset(0, 2, 0)))) ||
+              !(await clear(next.offset(0, 1, 0))) ||
+              !(await clear(next)) ||
+              !safe(next)
+            )
+              return fail("partial", "I can't cut a safe step up from my End shelter");
+            const walk = await goTo(new pf.goals.GoalBlock(next.x, next.y, next.z), { timeoutMs: 4500 });
+            if (!walk.ok || !bot.entity.position.floored().equals(next)) return fail("partial", "I stopped on my shelter stair");
+          }
+          return fail("partial", "still on the way up to the island");
+        },
+      ),
+  );
 }

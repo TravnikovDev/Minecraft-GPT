@@ -22,6 +22,7 @@ const EnvSchema = z.object({
   LLM_MONTHLY_CAP_USD: z.coerce.number().min(0).default(10),
   // The server's rules for bots (Phase 8 server courtesy): may it work on its
   // own (its own life, jobs), and how often may it chat (ms between lines)
+  END_EXPEDITION: z.enum(["prepare", "on"]).default("on"),
   SERVER_AUTOMATION: z.enum(["allowed", "forbidden"]).default("allowed"),
   SERVER_CHAT_SPACING_MS: z.coerce.number().int().min(500).max(10_000).default(1200),
 });

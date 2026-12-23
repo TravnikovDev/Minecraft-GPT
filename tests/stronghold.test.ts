@@ -30,3 +30,78 @@ test("two throws that cross put it where they cross", () => {
 test("with no throws yet it throws where it stands", () => {
   expect(nextThrowSpot([])).toBeNull();
 });
+
+const { Vec3 } = await import("vec3");
+const { expeditionStage, recoverable } = await import("../src/skills/endgame/expedition");
+const { exitFountain } = await import("../src/skills/endgame/dragon");
+const { bowArc, cageBars } = await import("../src/skills/endgame/crystals");
+const { roomLava } = await import("../src/skills/endgame/portalLava");
+const { ENDGAME_MILESTONES } = await import("../src/skills/endgame/milestones");
+
+test("the portal survey follows the stairs in every orientation and ignores adjoining caves", () => {
+  const center = new Vec3(4, 20, 4);
+  for (const axis of [new Vec3(1, 0, 0), new Vec3(0, 0, 1), new Vec3(-1, 0, 0), new Vec3(0, 0, -1)]) {
+    const cells = [center.offset(0, -2, 0), ...[-4, 4].map((i) => center.plus(axis.scaled(9)).offset(-axis.z * i, -2, axis.x * i))];
+    const map = new Map(cells.map((p) => [p.toString(), "lava"]));
+    map.set(center.plus(axis.scaled(10)).toString(), "lava");
+    map.set(center.plus(axis.scaled(5)).offset(0, -1, 0).toString(), "stone_brick_stairs");
+    const scan = (p: InstanceType<typeof Vec3>) => map.get(p.toString()) ?? "air";
+    expect(roomLava(center, scan)?.map(String).sort()).toEqual(cells.map(String).sort());
+    expect(roomLava(center, (p) => (p.equals(center) ? undefined : scan(p)))).toBeNull();
+    cells.forEach((p) => map.delete(p.toString()));
+    expect(roomLava(center, scan)).toEqual([]);
+  }
+  expect(roomLava(center, () => "air")).toBeNull();
+});
+
+test("the expedition resumes across death, another crossing, the credits and the Nether shortcut", () => {
+  const visited = { endVisited: 1, expedition: "out" as const };
+  const sheltered = { ...visited, endShelter: { x: 80, y: 49, z: 0 } };
+  const won = { ...sheltered, dragonDefeated: 2 };
+  const stages = ["the_end", "end_shelter", "dragon", "home_again"];
+  expect(ENDGAME_MILESTONES.map((m) => m.id).filter((id) => stages.includes(id))).toEqual(stages);
+  expect(expeditionStage({}, "overworld")).toBeNull();
+  expect(expeditionStage(visited, "the_end")).toBe("end_shelter");
+  expect(expeditionStage(sheltered, "the_end")).toBe("dragon");
+  expect(expeditionStage(sheltered, "overworld")).toBe("the_end");
+  expect(expeditionStage({ ...sheltered, landingPending: true }, "the_end")).toBe("end_shelter");
+  for (const dim of ["the_end", "overworld", "the_nether"] as const) expect(expeditionStage(won, dim)).toBe("home_again");
+  expect(expeditionStage({ ...won, cameHome: 3 }, "overworld")).toBeNull();
+});
+
+test("the dragon leaving sight cannot open an exit or mark the village reached", () => {
+  const fountain = (x: number, y: number, z: number) => (y === 63 && z === 0 && x === 0 ? "bedrock" : "air");
+  expect(exitFountain((p) => fountain(p.x, p.y, p.z))).toBeNull();
+  expect(exitFountain((p) => (p.y === 63 && !p.z && (p.x === 1 || p.x === 2) ? "end_portal" : fountain(p.x, p.y, p.z)))).toEqual(
+    new Vec3(2, 63, 0),
+  );
+  expect(exitFountain(() => "end_portal")).toBeNull();
+});
+
+test("a rescue needs recoverable End drops and stops for void, stale and repeated deaths", () => {
+  const d = { position: new Vec3(0, 64, 0), dimension: "minecraft:the_end", at: 1, itemCount: 10 };
+  expect(recoverable(d)).toBe(true);
+  for (const patch of [
+    { dimension: "overworld" },
+    { burned: true },
+    { tries: 20 },
+    { ticked: 300000 },
+    { itemCount: 0 },
+    { position: new Vec3(99, -65, 1) },
+  ])
+    expect(recoverable({ ...d, ...patch })).toBe(false);
+});
+
+test("the crystal shot passes through the opened wall, above the pillar and below the cage roof", () => {
+  const base = new Vec3(40, 79, 0);
+  const bars = cageBars(base, new Vec3(-1, 0, 0));
+  const target = base.offset(0.5, 2.3, 0.5);
+  const arc = bowArc(new Vec3(2.5, 64.52, 0.5), target)!;
+  expect(arc.at(-1)!.distanceTo(target)).toBeLessThan(0.01);
+  const i = arc.findIndex((p) => p.x >= 38.5);
+  const a = arc[i - 1]!,
+    b = arc[i]!;
+  const y = a.y + ((b.y - a.y) * (38.5 - a.x)) / (b.x - a.x);
+  expect(bars.some((p) => p.x === 38 && p.y === Math.floor(y))).toBe(true);
+  expect(bowArc(base, base.offset(120, 100, 0))).toBeNull();
+});

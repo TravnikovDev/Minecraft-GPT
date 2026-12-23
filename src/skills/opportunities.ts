@@ -151,6 +151,7 @@ const alreadyOnIt = (kind: string): boolean => {
 export async function considerOpportunities(): Promise<void> {
   if (!bot.entity || areChoresMuted()) return;
   const running = currentTask();
+  if (endgame().expedition || (endgame().endVisited && !endgame().cameHome)) return;
   // Its things still lying where it died: back for them before anything of its own
   if (!running || running.bucket > Bucket.Owner) {
     if (await recoveryAgain()) return;

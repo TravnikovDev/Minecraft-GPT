@@ -30,6 +30,10 @@ export type Shortcut = {
 };
 export type Endgame = {
   shortcut?: Shortcut;
+  portalDry?: boolean;
+  expedition?: "out" | "return" | "repack";
+  endPillar?: P3;
+  endSurface?: P3;
   dragonKitChecked?: number;
   strongholdBase?: { door: P3; inward: P3; ready?: boolean };
   baseTrip?: boolean;
@@ -44,6 +48,7 @@ export type Endgame = {
     cleared?: boolean;
     done?: boolean;
   };
+  landingPending?: boolean;
   endPlatform?: P3;
   endShelter?: P3;
   /** The game day it last found no lava it could get to safely from its mine. */

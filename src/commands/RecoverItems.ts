@@ -70,6 +70,14 @@ export async function execute(): Promise<void> {
   }
   const p = death.position;
   const where = `${Math.floor(p.x)}, ${Math.floor(p.y)}, ${Math.floor(p.z)}`;
+  if (/the_end$/.test(death.dimension)) {
+    const { dimensionNow } = await import("../skills/endgame/state");
+    if (dimensionNow() === "the_end") {
+      const result = await (await import("../skills/endgame/dragon")).recoverEndDrops();
+      if (!result.ok) tellOwner(result.detail ?? "I couldn't reach the drops.");
+    } else tellOwner("I'll check the End drops on my next expedition.");
+    return;
+  }
   if (death.burned) {
     tellOwner(`I died in lava at ${where}: everything I had there burned, so there's nothing to go back for.`);
     clearLastDeath();
@@ -90,16 +98,10 @@ export async function execute(): Promise<void> {
   await gearForTheWayBack(death);
   if (isCommandCancelled()) return;
   // Died in another dimension (Phase 9): the Nether is back through its
-  // portal; the End's things are out of reach (the way back is long, and
-  // they may have fallen into the void)
+  // portal. End drops use the expedition route above.
   const { dimensionNow } = await import("../skills/endgame/state");
   const diedIn = death.dimension.replace(/^minecraft:/, "");
   if (diedIn !== dimensionNow()) {
-    if (diedIn === "the_end") {
-      tellOwner(`I died in the End at ${where}; my things there are out of reach.`);
-      clearLastDeath();
-      return;
-    }
     if (diedIn === "the_nether") {
       // Never a walk back without its packing for there (gold, golden
       // apples): its next trip there picks up what lies where it works

@@ -57,7 +57,9 @@ The bot makes obsidian from lava under its mine, then builds a portal near home.
 
 The goal is a companion you play with that can also do everything by itself. The work has two stages.
 
-The first stage is the basics, where the project is today. The bot learns to play through the whole game on its own. Each stretch of the game it gets through adds things it can do, tried in a real world. So far it has reached the Nether fortress, where it takes blaze rods. Eyes of ender and the way to the stronghold were added later, so they are less tried. It has reached the portal room and checked the covered Nether shortcut both ways. Packing for the End, setting up a recovery room in the stronghold and digging a shelter on the island still need a real game check. Automatic End entry and the dragon fight are off.
+The first stage is the basics, where the project is today. The bot learns to play through the whole game on its own. Each stretch of the game it gets through adds things it can do, tried in a real world. So far it has reached the Nether fortress, where it takes blaze rods. Eyes of ender and the way to the stronghold were added later, so they are less tried. It has opened the portal, stocked a recovery room and checked the covered Nether shortcut both ways. It clears the room of lava before crossing. The expedition sets a respawn point, digs an island shelter, targets the crystals and dragon and returns through the fountain and the shortcut. The full fight and return still need a real game check.
+
+Automatic entry is on by default. Set `END_EXPEDITION=prepare` before starting the bot to stop it before the one-way crossing and keep combat paused. While the dragon lives the usual way home is closed and the bot can lose its gear.
 
 The second stage is the companion. With those actions in place, the work turns to playing well alongside you.
 

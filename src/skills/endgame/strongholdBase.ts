@@ -3,7 +3,7 @@ import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
 import { isCommandCancelled } from "../../core/commandContext";
-import { closeStorage, depositInto, openStorage } from "../../core/containers";
+import { closeStorage, depositInto, openStorage, withdrawFrom } from "../../core/containers";
 import { KEEP, STOP_COLLECTING } from "../../core/limits";
 import { diggingOnly, isProtected, placingOnly } from "../../core/movements";
 import { breakBlock, goTo, knownBlock, placeBlockAt, useBlock, wakeUp } from "../../core/primitives";
@@ -75,24 +75,24 @@ const chestStock: [string[], number][] = [
   ...Object.entries(reserve).map(([item, n]): [string[], number] => [[item], n]),
 ];
 
-async function supplies(s: Site, stock: boolean): Promise<boolean> {
+async function supplies(s: Site, departure = false): Promise<boolean> {
   const chest = knownBlock(at(s, 3, 1));
   if (stopped() || chest?.name !== "chest") return false;
   const result = await openStorage(chest);
   if (!result.ok) return false;
   const window = result.value;
   try {
-    for (const [items, n] of chestStock) {
+    const stockList: typeof chestStock = departure ? [...chestStock, [["golden_helmet"], 1]] : chestStock;
+    for (const [items, n] of stockList) {
       const stored = () =>
         window
           .containerItems()
           .filter((i) => items.includes(i.name))
           .reduce((a, i) => a + i.count, 0);
-      if (stock)
-        for (const stack of window.items?.() ?? []) {
-          if (stored() >= n || stopped()) break;
-          if (items.includes(stack.name) && !(await depositInto(window, stack, Math.min(stack.count, n - stored()))).ok) return false;
-        }
+      for (const stack of window.items?.() ?? []) {
+        if (stored() >= n || stopped()) break;
+        if (items.includes(stack.name) && !(await depositInto(window, stack, Math.min(stack.count, n - stored()))).ok) return false;
+      }
       if (stored() < n) return false;
     }
     return !stopped();
@@ -162,7 +162,7 @@ async function finishRoom(s: Site): Promise<ActionResult> {
     if (!item || !(await placeBlockAt(item, p, { against: down, exactly: true, look: v(s.inward) })).ok)
       return fail("partial", "the recovery room still needs its furnishings");
   }
-  if (!intact(s) || !(await walk(at(s, 2))).ok || !(await supplies(s, true)))
+  if (!intact(s) || !(await walk(at(s, 2))).ok || !(await supplies(s)))
     return fail("partial", "I couldn't confirm the bed, clear exit and recovery chest");
   if (!(await walk(at(s, -1))).ok) return fail("unreachable", "I couldn't leave the recovery room");
   const block = knownBlock(door);
@@ -263,10 +263,11 @@ export async function establishBase(): Promise<ActionResult> {
 }
 
 /** A remote respawn point must never replace the coordinates of the home bed. */
-export async function setDepartureSpawn(): Promise<ActionResult> {
+export async function setDepartureSpawn(rescue = false): Promise<ActionResult> {
   const s = endgame().strongholdBase;
   if (!s?.ready || !nearBase() || !intact(s) || stopped()) return fail("not_ready", "the stronghold base isn't secure");
-  if (!(await walk(at(s, 2))).ok || !(await supplies(s, false))) return fail("missing_items", "I need my recovery supplies");
+  if (!(await walk(at(s, 2))).ok || (!rescue && !(await supplies(s, true))))
+    return fail("missing_items", "I need my recovery supplies");
   const bed = knownBlock(at(s, 2, -1));
   if (!bed?.name.endsWith("_bed") || stopped()) return fail("refused", "no safe Overworld bed");
   const { useBedByDay } = await import("../../commands/Sleep");
@@ -274,4 +275,66 @@ export async function setDepartureSpawn(): Promise<ActionResult> {
   const slept = bot.isSleeping;
   if (slept) await wakeUp();
   return (reply.spawnSet || slept) && !stopped() && !bot.isSleeping ? ok() : fail("refused", "the server didn't confirm my spawn");
+}
+
+// Leave gold behind even on a rescue. With no drops left, the tunnel still
+// leads to the village where the expedition can be equipped again.
+export async function takeReturnHelmet(): Promise<boolean> {
+  if (count("golden_helmet") || bot.inventory.slots[5]?.name === "golden_helmet") return true;
+  return takeReserve([[["golden_helmet"], 1]]);
+}
+
+async function takeReserve(list: typeof chestStock): Promise<boolean> {
+  const s = endgame().strongholdBase;
+  if (!s?.ready || !nearBase() || stopped() || !(await walk(at(s, 2))).ok) return false;
+  const chest = knownBlock(at(s, 3, 1));
+  if (chest?.name !== "chest") return false;
+  const opened = await openStorage(chest);
+  if (!opened.ok) return false;
+  const window = opened.value;
+  try {
+    for (const [names, n] of list) {
+      const short = () =>
+        n -
+        (window.items?.() ?? []).filter((item) => names.includes(item.name)).reduce((sum, item) => sum + item.count, 0) -
+        Number(names.includes("shield") && bot.inventory.slots[45]?.name === "shield");
+      for (const item of window.containerItems()) {
+        if (short() <= 0) break;
+        if (stopped()) return false;
+        if (names.includes(item.name) && !(await withdrawFrom(window, item, Math.min(short(), item.count))).ok) return false;
+      }
+      if (short() > 0) return false;
+    }
+    return true;
+  } finally {
+    await closeStorage(window);
+  }
+}
+
+export async function takeRescueKit(): Promise<boolean> {
+  if (!(await takeReserve(chestStock))) return false;
+  await wearBestArmor();
+  return rescueReady();
+}
+
+export function rescueReady(): boolean {
+  return (
+    count("iron_pickaxe") > 0 &&
+    count("iron_sword") > 0 &&
+    count(...CLIMB) >= kit.spareBlocks &&
+    count("bread") > 0 &&
+    bot.inventory.slots[45]?.name === "shield"
+  );
+}
+
+export async function packReserve(): Promise<ActionResult> {
+  for (const [item, n] of Object.entries({
+    ...reserve,
+    golden_helmet: kit.travelHelmets,
+    bread: KEEP.carried.food + kit.travelMeals + kit.spareBread,
+  })) {
+    const got = await need(item, n);
+    if (!got.ok) return got;
+  }
+  return ok();
 }

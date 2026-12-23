@@ -1,0 +1,200 @@
+import pf from "mineflayer-pathfinder";
+import { Vec3 } from "vec3";
+import type { Entity } from "prismarine-entity";
+import { bot } from "../../core/body";
+import { isCommandCancelled } from "../../core/commandContext";
+import { isAnyReflexActive } from "../../core/reflexes";
+import {
+  breakBlock,
+  equipItem,
+  goTo,
+  knownBlock,
+  pillarUp,
+  stopUsingItem,
+  useHeldItemToward,
+  withinReach,
+} from "../../core/primitives";
+import { canSeePoint, type SightWorld } from "../../actions/sight";
+import { CLIMB } from "../tripGear";
+import { safeOnIsland } from "./geometry";
+import { count, dimensionNow, endgame, noteEndgame } from "./state";
+
+const at = (p: Vec3) => knownBlock(p)?.name;
+const here = () => bot.entity.position;
+const stopped = () => isCommandCancelled() || !bot.entity || bot.health <= 10 || dimensionNow() !== "the_end" || isAnyReflexActive();
+const cloud = (p: Vec3) => Object.values(bot.entities).some((e) => e.name === "area_effect_cloud" && e.position.distanceTo(p) < 8);
+const axes = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
+const nearBreath = () => cloud(here());
+
+export function surface(x: number, z: number): Vec3 | null {
+  for (let y = 85; y >= 48; y--) {
+    const p = new Vec3(x, y, z);
+    if (at(p) !== "air") continue;
+    if (at(p.offset(0, -1, 0)) === "end_stone" && safeOnIsland(p, "end_stone") && at(p.offset(0, 1, 0)) === "air" && !cloud(p))
+      return p;
+  }
+  return null;
+}
+
+// Integrate a fully drawn arrow in game ticks, with drag and gravity.
+// Choose the low arc and check the whole flight, including the cage opening.
+export function bowArc(from: Vec3, to: Vec3): Vec3[] | null {
+  const delta = to.minus(from);
+  const range = Math.hypot(delta.x, delta.z);
+  if (range < 1 || range > 90) return null;
+  const path = (angle: number) => {
+    let speed = 3 * Math.cos(angle),
+      rise = 3 * Math.sin(angle),
+      x = 0,
+      y = 0;
+    const points = [from];
+    for (let tick = 0; tick < 90 && x < range; tick++) {
+      const t = Math.min(1, (range - x) / speed);
+      y += rise * t;
+      x += speed * t;
+      points.push(from.offset((delta.x * x) / range, y, (delta.z * x) / range));
+      rise = rise * 0.99 - 0.05;
+      speed *= 0.99;
+    }
+    return { points, x, y };
+  };
+  let lo = -Math.PI / 3,
+    hi = Math.PI / 3;
+  for (let i = 0; i < 16; i++) {
+    const angle = (lo + hi) / 2;
+    if (path(angle).y < delta.y) lo = angle;
+    else hi = angle;
+  }
+  const flight = path(hi);
+  return flight.x >= range - 0.01 && Math.abs(flight.y - delta.y) < 0.1 ? flight.points : null;
+}
+
+export async function fireBow(target: Entity, point: Vec3, crystal = false): Promise<boolean> {
+  if (stopped() || !target.isValid || !count("arrow") || !count("bow") || nearBreath()) return false;
+  if (crystal && here().distanceTo(point) < 14) return false;
+  const from = here().offset(0, 1.52, 0);
+  const arc = bowArc(from, point);
+  if (
+    !arc ||
+    arc.some((p, i) => i > 0 && (!knownBlock(p.floored()) || !canSeePoint(bot.world as unknown as SightWorld, arc[i - 1]!, p, 4)))
+  )
+    return false;
+  if (!(await equipItem("bow")).ok || stopped() || !target.isValid) return false;
+  const aim = here().offset(0, 1.62, 0).plus(arc[1]!.minus(from).scaled(10));
+  if (!(await useHeldItemToward(aim)).ok) return false;
+  try {
+    for (let i = 0; i < 21; i++) {
+      if (stopped() || nearBreath() || !target.isValid || bot.heldItem?.name !== "bow") return false;
+      await bot.waitForTicks(1);
+    }
+  } finally {
+    stopUsingItem();
+  }
+  await bot.waitForTicks(crystal ? arc.length + 5 : 3);
+  return true;
+}
+
+export function cageBars(base: Vec3, axis: Vec3): Vec3[] {
+  return [0, 1, 2].map((y) => base.plus(axis.scaled(2)).offset(0, y, 0));
+}
+
+async function settled(): Promise<boolean> {
+  for (let i = 0; i < 24 && !isCommandCancelled(); i++) {
+    await bot.waitForTicks(1);
+    if (bot.entity?.onGround) return true;
+  }
+  return false;
+}
+
+// Always come back down before shooting. Only remove the column recorded
+// under our feet, with a solid landing one block below each dig.
+export async function descend(): Promise<boolean> {
+  const foot = endgame().endPillar;
+  if (!foot) return true;
+  for (let i = 0; i < 64 && !isCommandCancelled() && dimensionNow() === "the_end" && bot.health > 0; i++) {
+    const p = here().floored();
+    if (p.y <= foot.y || p.x !== foot.x || p.z !== foot.z) {
+      if (!bot.entity.onGround || !safeOnIsland(p, at(p.offset(0, -1, 0)) ?? null)) return false;
+      await noteEndgame({ endPillar: undefined });
+      return true;
+    }
+    const below = p.offset(0, -1, 0);
+    if (
+      !bot.entity.onGround ||
+      !CLIMB.includes(at(below) ?? "") ||
+      ![...CLIMB, "end_stone"].includes(at(below.offset(0, -1, 0)) ?? "")
+    )
+      return false;
+    if (!(await breakBlock(below)).ok || !(await settled()) || here().floored().y !== p.y - 1) return false;
+  }
+  return false;
+}
+
+async function openCage(crystal: Entity, base: Vec3, axis: Vec3): Promise<boolean> {
+  const side = base.plus(axis.scaled(5));
+  const foot = surface(side.x, side.z);
+  if (
+    !foot ||
+    stopped() ||
+    nearBreath() ||
+    bot.health < 18 ||
+    !count("diamond_pickaxe", "iron_pickaxe") ||
+    count(...CLIMB) < base.y - foot.y ||
+    base.y - foot.y > 48
+  )
+    return false;
+  if (
+    !(await goTo(new pf.goals.GoalBlock(foot.x, foot.y, foot.z), { timeoutMs: 18000, stopWhen: nearBreath })).ok ||
+    !here().floored().equals(foot) ||
+    !bot.entity.onGround ||
+    stopped()
+  )
+    return false;
+  await noteEndgame({ endPillar: foot });
+  let opened = false;
+  try {
+    while (here().floored().y < base.y && crystal.isValid && !stopped() && !nearBreath()) {
+      const p = here().floored();
+      const stone = CLIMB.find((n) => count(n));
+      if (!stone || p.x !== foot.x || p.z !== foot.z || !bot.entity.onGround || at(p.offset(0, 2, 0)) !== "air") break;
+      if (!(await pillarUp(stone)).ok || !(await settled()) || here().floored().y !== p.y + 1) break;
+    }
+    const bars = cageBars(base, axis);
+    for (const bar of bars) {
+      if (stopped() || nearBreath() || !crystal.isValid || !withinReach(bar)) break;
+      if (at(bar) === "iron_bars" && !(await breakBlock(bar)).ok) break;
+    }
+    opened = bars.every((p) => at(p) === "air");
+  } finally {
+    await descend();
+  }
+  return opened && !endgame().endPillar;
+}
+
+// If a crystal is behind bars, cut a window on the side facing the island
+// centre. Shoot through it from the ground well outside the blast radius.
+export async function clearCrystals(deadline: number): Promise<void> {
+  const targets = Object.values(bot.entities).filter(
+    (e) => e.name === "end_crystal" && e.isValid && Math.hypot(e.position.x, e.position.z) < 55,
+  );
+  const caged = (e: Entity) => axes.some((d) => cageBars(e.position.floored().offset(0, -1, 0), d).some((p) => at(p) === "iron_bars"));
+  targets.sort((a, b) => Number(caged(a)) - Number(caged(b)));
+  for (const target of targets) {
+    if (stopped() || nearBreath() || Date.now() >= deadline || endgame().endPillar || !count("arrow") || !count("bow")) return;
+    if (!target.isValid) continue;
+    const base = target.position.floored().offset(0, -1, 0);
+    const inward = [...axes].sort((a, b) => a.dot(base) - b.dot(base))[0]!;
+    const cage = caged(target);
+    if (cage && cageBars(base, inward).some((p) => at(p) === "iron_bars") && !(await openCage(target, base, inward))) continue;
+    for (const range of [0, 38, 46, 32]) {
+      if (!target.isValid || stopped() || nearBreath() || Date.now() >= deadline || endgame().endPillar) break;
+      if (range) {
+        const spot = base.plus(inward.scaled(range));
+        const p = surface(spot.x, spot.z);
+        if (!p || !(await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), { timeoutMs: 14000, stopWhen: nearBreath })).ok) continue;
+      }
+      if (await fireBow(target, target.position.offset(0, 1.3, 0), true))
+        console.log("End crystal", target.id, target.isValid ? "still present" : "no longer visible");
+    }
+  }
+}

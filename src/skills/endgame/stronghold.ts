@@ -544,7 +544,7 @@ export async function secureFrame(): Promise<ActionResult> {
   await breakSilverfishSpawner(c);
   if (isCommandCancelled() || rareNear(c, 8, statesOf(["spawner"])).length)
     return fail("refused", "I can't confirm the portal room is clear of spawners");
-  return ok();
+  return (await import("./portalLava")).removeRoomLava(c);
 }
 
 /** Only approach from outside the ring. Inspect each socket again after using an eye. */
@@ -649,18 +649,20 @@ export async function openPortalAndReturn(): Promise<ActionResult> {
   const c = new Vec3(endPortal.x, endPortal.y, endPortal.z);
   if (!nearBase() && dimensionNow() === "overworld") {
     if (lightingTrip) await noteEndgame({ lightingTrip: undefined });
-    if (endgame().endPortalOpened) return ok();
+    if (endgame().endPortalOpened && endgame().portalDry) return ok();
     const home = await (await import("../choreTurns")).comeHome();
     if (!home.ok) return home;
-    const { need } = await import("./dragonPrep");
+    const { need, crossingStone } = await import("./dragonPrep");
     const { eyesWanted, packEyes } = await import("./milestones");
     const { whilePacking } = await import("../../actions/overflow");
-    const packed = await whilePacking(/^(ender_eye|golden_helmet|flint_and_steel|shield|diamond_.*)$/, async () => {
+    const packed = await whilePacking(/^(cobblestone|cobbled_deepslate|ender_eye|golden_helmet|flint_and_steel|shield|diamond_.*)$/, async () => {
       await (await import("../tripGear")).packMeals();
       for (const name of ["golden_helmet", "flint_and_steel", "diamond_sword"]) {
         const got = await need(name);
         if (!got.ok) return got;
       }
+      const stone = await crossingStone(STOP_COLLECTING.dragon.portalStone);
+      if (!stone.ok) return stone;
       await packEyes(eyesWanted());
       if (count("ender_eye") < eyesWanted()) return fail("missing_items", "I need the remaining eyes for the frame", "ender_eye");
       return recoverForPortal();
@@ -671,7 +673,7 @@ export async function openPortalAndReturn(): Promise<ActionResult> {
     const trip = await toStrongholdByTunnel();
     if (!trip.ok) return trip;
   }
-  let result = endgame().endPortalOpened ? ok() : fail("partial", "I need another trip to the frame");
+  let result = endgame().endPortalOpened && endgame().portalDry ? ok() : fail("partial", "I need another trip to the frame");
   setStepRule("outsideFrame", ({ position: p }) => dimensionNow() !== "overworld" ||
     Math.abs(p.y - c.y) > 4 || Math.max(Math.abs(p.x - c.x), Math.abs(p.z - c.z)) > 2);
   try {
@@ -692,30 +694,54 @@ export async function openPortalAndReturn(): Promise<ActionResult> {
 
 /** Repack at home. Neither opening nor stepping in follows from a saved gear check alone. */
 export async function departForEnd(): Promise<ActionResult> {
+  const { departureEnabled, recoverable } = await import("./expedition");
   const { dragonKitReady, prepareDragonKit } = await import("./dragonPrep");
-  const { nearBase, setDepartureSpawn } = await import("./strongholdBase");
+  const { nearBase, setDepartureSpawn, takeRescueKit, rescueReady, takeReturnHelmet } = await import("./strongholdBase");
+  const { homeByShortcut, toStrongholdByTunnel } = await import("./shortcut");
+  const { getLastDeath } = await import("../../actions/recovery");
   const p = endgame().endPortal;
-  if (!p || !endgame().shortcut?.verified || !endgame().strongholdBase?.ready || dimensionNow() !== "overworld")
-    return fail("not_ready", "I need a checked route and recovery room");
+  if (!departureEnabled() || !p || !endgame().shortcut?.verified || !endgame().strongholdBase?.ready ||
+      !endgame().endPortalOpened || endgame().dragonDefeated || dimensionNow() === "the_end")
+    return fail("not_ready", "I need an enabled expedition, checked route and recovery room");
+  const repack = async (): Promise<ActionResult> => {
+    if (isCommandCancelled()) return fail("aborted","stopped before returning");
+    await noteEndgame({ expedition: "repack" });
+    if (nearBase() && !(await takeReturnHelmet())) return fail("missing_items", "I need my spare gold helmet");
+    const back = await homeByShortcut();
+    if (!back.ok) return back;
+    await noteEndgame({ expedition: undefined });
+    return fail("partial", "back at the village to repack for the End");
+  };
+  if (dimensionNow() === "the_nether" || (nearBase() && endgame().expedition === "repack")) return repack();
+  let rescue = false;
   if (!nearBase()) {
-    const got = await prepareDragonKit();
+    if (endgame().expedition) await noteEndgame({ expedition: undefined });
+    const got = await prepareDragonKit(true);
     if (!got.ok) return got;
-    const trip = await (await import("./shortcut")).toStrongholdByTunnel();
+    if (isCommandCancelled()) return fail("aborted","stopped packing");
+    await noteEndgame({ expedition: "out" });
+    const trip = await toStrongholdByTunnel();
     if (!trip.ok) return trip;
   }
   const c = new Vec3(p.x, p.y, p.z);
   await (await import("../../actions/armor")).wearBestArmor();
   const kit = STOP_COLLECTING.dragon;
-  const ready = () => !isCommandCancelled() && nearBase() && dragonKitReady() && bot.health >= kit.minHealth && bot.food >= kit.minFood;
-  if (!ready()) return fail("not_ready", "I need my full End kit and health");
+  if (!dragonKitReady() && endgame().endShelter && recoverable(getLastDeath())) rescue = await takeRescueKit();
+  const ready = () => !isCommandCancelled() && nearBase() && (rescue ? rescueReady() : dragonKitReady()) &&
+    bot.health >= kit.minHealth && bot.food >= kit.minFood;
+  const rested = await recoverForPortal();
+  if (!rested.ok) return rested.reason === "missing_items" ? repack() : rested;
+  if (!ready()) return repack();
   const room = await secureFrame();
-  if (!room.ok) return room;
-  const spawn = await setDepartureSpawn();
-  if (!spawn.ok || !ready()) return spawn.ok ? fail("not_ready", "I need to recover before entry") : spawn;
+  if (!room.ok) return room.reason === "missing_items" ? repack() : room;
+  const spawn = await setDepartureSpawn(rescue);
+  if (!spawn.ok) return spawn.reason === "missing_items" && !isCommandCancelled() ? repack() : spawn;
+  if (!ready()) return repack();
   const lit = await lightEndPortal(c);
   if (!lit.ok) return lit;
   const frame = ring(c).sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))[0];
   if (!frame || !ready()) return fail("not_ready", "not ready at the frame");
+  await noteEndgame({ expedition: "out", landingPending: true, endSurface: undefined, endPillar: undefined });
   const step = await goTo(new pf.goals.GoalBlock(frame.position.x, frame.position.y + 1, frame.position.z));
   if (dimensionNow() !== "the_end") {
     if (!step.ok || !ready() || knownBlock(c)?.name !== "end_portal") return fail("unreachable", "I couldn't step onto the open frame");
@@ -729,7 +755,7 @@ export async function departForEnd(): Promise<ActionResult> {
     }
   }
   if (!(await waitForDimension("the_end", 15000))) return fail("refused", "the portal didn't take me");
-  await noteEndgame({ endVisited: endgame().endVisited ?? Date.now(), endShelter: undefined });
+  await noteEndgame({ endVisited: endgame().endVisited ?? Date.now(), landingPending: true });
   report("I'm in the End!");
-  return (await import("./endLanding")).prepareLanding();
+  return ok();
 }

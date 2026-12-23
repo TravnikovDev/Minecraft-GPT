@@ -129,7 +129,7 @@ export const STOP_COLLECTING = {
   /** Supplies for the stronghold link and the first crossing in the End. */
   dragon: {
     // Five blocks for each of at most 78 rows, with a stack to spare.
-    arrows: 64, blocks: 512, travelMeals: 4, spareBread: 8, spareBlocks: 32,
+    arrows: 64, blocks: 512, portalStone: 64, travelHelmets: 2, travelMeals: 4, spareBread: 8, spareBlocks: 32,
     armourUses: 100, swordUses: 200, pickUses: 256, shieldUses: 100, bowUses: 64,
     torches: 16, minHealth: 18, minFood: 18,
   },

@@ -15,6 +15,7 @@ import { huntDue as huntDueNow, huntingForPearls, readyToPatrol } from "./nightH
 import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planner/diaryHooks";
 import { failureKey, goesOn, heldForFurnace, heldForMine, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
+import { expeditionStage, departureEnabled } from "./endgame/expedition";
 import { dimensionNow, endgame, forestLocated, shortcutDue } from "./endgame/state";
 import { endPortalDone, missingPearls, ENDGAME_NIGHT_OK, NETHER_TRIPS, NETHER_TRIP_MAX_MS } from "./endgame/milestones";
 import { isTripTask, obsidianTripTask, portalTripFirst } from "./endgame/obsidianTrip";
@@ -339,7 +340,7 @@ function milestoneTask(m: Milestone): TaskSpec {
       // Work up top (fields, lighting, the shelter, food) from down in its
       // mine: up its own stairs first (game test: from 50 blocks down, the
       // walk to a new field dug its own tunnel up through the rock)
-      const expedition = (m.id === "warped_forest" && dimensionNow() === "the_nether") || ["open_end_portal", "dragon_kit", "stronghold_base", "stronghold_scavenge", "the_end", "end_shelter"].includes(m.id);
+      const expedition = (m.id === "warped_forest" && dimensionNow() === "the_nether") || ["open_end_portal", "dragon_kit", "stronghold_base", "stronghold_scavenge", "the_end", "end_shelter", "dragon", "home_again"].includes(m.id);
       const resuming = m.id === "stronghold" &&
         (await import("./endgame/stronghold")).inStrongholdApproach();
       if (!expedition && !UNDERGROUND.has(m.id) && !resuming) await (await import("./mine")).upFromTheMine();
@@ -748,13 +749,14 @@ export async function considerNextStep(): Promise<void> {
   if (!bot.entity || !isOnline() || !autonomyOn() || areChoresMuted()) return;
   // A reconnect may leave the bot on the platform or partway home from the room.
   // Neither place is a starting point for an Overworld errand.
-  const landed = dimensionNow() === "the_end" && Boolean(endgame().strongholdBase?.ready);
+  const expedition = endgame().strongholdBase?.ready ? expeditionStage(endgame(), dimensionNow()) : null;
   const hauling = endgame().scavenging?.trip;
-  if (landed || endgame().lightingTrip || endgame().baseTrip || (hauling && hauling !== "unload")) {
-    const id = landed ? "end_shelter" : endgame().lightingTrip ? "open_end_portal" : hauling ? "stronghold_scavenge" : "stronghold_base";
+  if (expedition || endgame().lightingTrip || endgame().baseTrip || (hauling && hauling !== "unload")) {
+    const id = expedition ?? (endgame().lightingTrip ? "open_end_portal" : hauling ? "stronghold_scavenge" : "stronghold_base");
+    if ((id === "the_end" || id === "dragon") && !departureEnabled()) return;
     const stage = MILESTONES.find(m => m.id === id);
     if (!busyWith(Bucket.Self) && stage && !stage.done() && !isBlocked(id)) {
-      if (landed && !endgame().endVisited) {
+      if (id === "end_shelter" && !endgame().endVisited) {
         const { noteEndgame } = await import("./endgame/state");
         await noteEndgame({endVisited:Date.now()});
       }

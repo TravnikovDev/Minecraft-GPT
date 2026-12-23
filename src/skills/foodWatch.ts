@@ -116,6 +116,7 @@ export async function considerFood(): Promise<void> {
   // Its fields, chests and furnaces are at home: in the Nether or the End a
   // trip of its own sees to its food (it turns back when it runs out)
   if (!/overworld$/.test(String(bot.game?.dimension ?? ""))) return;
+  if ((await import("./endgame/state")).endgame().expedition) return;
   const { autonomyOn } = await import("./curriculum");
   // Food it left cooking in a furnace counts for a restock (not when starving)
   const { cookingFoodPoints } = await import("../actions/furnaces");
