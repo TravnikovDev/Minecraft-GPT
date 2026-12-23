@@ -6,7 +6,7 @@
 
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
-import { CARRIED_LOGS, storedInReach } from "./storage";
+import { CARRIED_LOGS, storedInReach, tally } from "./storage";
 
 // Planks' worth of spare wood (beyond its 20-log stock) that counts as "a lot"
 export const WOOD_PLENTY = 64;
@@ -100,14 +100,24 @@ export function woodNow(): WoodCounts {
 }
 
 /**
- * The fuel to put in for `items` smelts from what it carries, in the order
- * above (never `input` itself: logs being made into charcoal), or null.
+ * A furnace holds one fuel at a time. Prefer a full batch, using the usual
+ * order to break ties. Only burn logs when there is no other fuel.
  */
-export function pickFuel(items: number, input: string | null = null): { name: string; amount: number } | null {
-  const count = (name: string): number => bot.inventory.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
+export function pickFuel(items: number, input: string | null = null, existing?: string): { name: string; amount: number } | null {
+  const carried = tally(bot.inventory.items());
+  let best: { name: string; amount: number } | null = null;
+  let most = 0;
   for (const kind of fuelOrder(woodPlenty(woodNow()))) {
-    const fuel = bot.inventory.items().find((i) => isFuelKind(i.name, kind) && i.name !== input);
-    if (fuel) return { name: fuel.name, amount: Math.min(count(fuel.name), Math.ceil(items / SMELTS_PER[kind])) };
+    if (kind === "logs" && best) break;
+    for (const [name, count] of carried) {
+      if (name === input || (existing && name !== existing) || !isFuelKind(name, kind)) continue;
+      const smelts = count * SMELTS_PER[kind];
+      if (smelts >= items) return { name, amount: Math.ceil(items / SMELTS_PER[kind]) };
+      if (smelts > most) {
+        best = { name, amount: count };
+        most = smelts;
+      }
+    }
   }
-  return null;
+  return best;
 }

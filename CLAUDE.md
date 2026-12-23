@@ -417,6 +417,8 @@ In `actions/furnaces.ts`, `burning` checks whether the furnace block is still li
 
 `withdrawFromNow` in `core/containers.ts` needs a free slot even to add to a stack. With a full bag, `planksForFurnace` and `tendOne` in `skills/workshop.ts` use what the bot carries. When it adds planks or coal to an empty fuel slot, it loads only as much as that fuel can smelt.
 
+`pickFuel` in `actions/fuel.ts` looks for one fuel that covers the whole batch. If none does, it picks the one that cooks the most. It saves logs for when it has no other fuel. When there is fuel in the slot, `fuelFor` in `actions/furnaces.ts` tops it up with the same kind.
+
 After a death, `startRecovery` in `index.ts` still sends the bot for its things first. In autonomous play `restockAfterRecovery` in `skills/curriculum.ts` checks which milestone is ready once that trip ends. If it can continue the quest, it puts away the haul and takes food. It only cleans chests then if the bag still needs room. Asking for home chores still runs the whole routine.
 
 `putSpareGearAway` in `skills/homeChores.ts` reports only the gear that went into a chest. If there was no chest or some gear did not fit, the home chores say what went wrong.

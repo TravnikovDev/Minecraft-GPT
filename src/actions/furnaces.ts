@@ -188,8 +188,8 @@ function smeltsEach(fuel: string): number {
 async function fuelFor(window: Furnace, total: number, input: string): Promise<number> {
   const inIt = window.fuelItem();
   let does = inIt ? inIt.count * smeltsEach(inIt.name) : 0;
-  const fuel = does < total ? pickFuel(Math.ceil(total - does), input) : null;
-  if (fuel && (!inIt || inIt.name === fuel.name)) {
+  const fuel = does < total ? pickFuel(total - does, input, inIt?.name) : null;
+  if (fuel) {
     const n = Math.min(fuel.amount, SLOT - (inIt?.count ?? 0));
     const id = bot.registry.itemsByName[fuel.name]!.id;
     if (n > 0 && (await windowStep("fuelling", () => window.putFuel(id, null, n))).ok) does += n * smeltsEach(fuel.name);
