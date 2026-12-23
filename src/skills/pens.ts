@@ -621,8 +621,27 @@ async function breed(pen: Place, kept: Kept): Promise<ActionResult> {
   return left;
 }
 
+/** Look in every loaded pen, including mixed herds. Count only feathers picked up. */
+export async function takePenFeathers(amount: number): Promise<ActionResult> {
+  if (!shelter()) return fail("missing_items", "no home pens");
+  const before = count("feather");
+  const chicken = PEN_ANIMALS.find((k) => k.animal === "chicken")!;
+  protectPens();
+  for (const pen of myPens().filter(built).filter(loaded)) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    const left = before + amount - count("feather");
+    if (left <= 0) break;
+    const grown = inside(pen, chicken.animal).filter(adult);
+    if (grown.length <= PEN_ADULTS || !grown.some((e) => !e.metadata?.[CUSTOM_NAME])) continue;
+    gateHeld = false;
+    const got = await holdingOn(() => cull(pen, chicken, left));
+    if (!got.ok) return got;
+  }
+  return count("feather") > before ? ok() : fail("missing_items", "no feathers from surplus chickens");
+}
+
 /** The adults over PEN_ADULTS taken, and what they drop picked up. */
-async function cull(pen: Place, kept: Kept): Promise<ActionResult> {
+async function cull(pen: Place, kept: Kept, limit = Infinity): Promise<ActionResult> {
   // A sword sweep can kill the young and the adults it meant to keep.
   const tool = bot.inventory.items().find((i) => /_axe$/.test(i.name)) ?? bot.inventory.items().find((i) => !i.name.endsWith("_sword"));
   if (!tool || !(await equipItem(tool.name, "hand")).ok) return fail("missing_items", "no safe tool to take the surplus");
@@ -631,7 +650,7 @@ async function cull(pen: Place, kept: Kept): Promise<ActionResult> {
   let taken = 0;
   const grown = () => inside(pen, kept.animal).filter(adult);
   const adults = grown();
-  for (const e of adults.filter((e) => !e.metadata?.[CUSTOM_NAME]).slice(0, Math.max(0, adults.length - PEN_ADULTS))) {
+  for (const e of adults.filter((e) => !e.metadata?.[CUSTOM_NAME]).slice(0, Math.min(limit, Math.max(0, adults.length - PEN_ADULTS)))) {
     for (const until = Date.now() + 10_000; e.isValid && Date.now() < until && !isCommandCancelled(); ) {
       if (e.position.distanceTo(bot.entity.position) > 2.5) await stepTo(e.position.floored());
       await lookAt(e.position.offset(0, 0.5, 0));

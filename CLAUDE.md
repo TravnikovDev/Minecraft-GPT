@@ -135,6 +135,10 @@ In `skills/milestones.ts`, `foodFromChests` and `storeFoodReserve` use `mealStoc
 
 When a walk would put a block above open water, `throughLittleWater` in `core/movements.ts` checks for a bank at the water surface, even with air between the block and the water. The bot can still walk on an existing bridge.
 
+With a bow at home, `homeChores` calls `restockArrows` in `skills/arrows.ts`. It takes arrows from its own nearby chests up to 64 in the bag. It makes arrows in fours from spare feathers, flint and sticks toward 256 in the bag and its chests together. It puts the extra arrows away.
+
+When packing for a trip or short of a stack before a hunt, `restockArrows` uses the same stores and recipes first. For missing ingredients it tries `takePenFeathers` in `skills/pens.ts` on surplus grown chickens, including in mixed pens, and the gravel search in `skills/world.ts`. In `skills/nightHunt.ts`, `huntTonight` seeks skeletons only if supplies still fall short of the carried stack. `nextQuarry` follows only mobs whose drops it needs. A hunt ends once those needs are met. It still defends itself and keeps pearl patrols separate.
+
 While its eyes of ender need pearls, `patrolTask` in `skills/curriculum.ts` sends it out on foot day and night when `readyToPatrol` in `skills/nightHunt.ts` finds a diamond sword and chestplate or better, iron leggings or better, a shield and food. It keeps to the post if it rejoins there or lacks supplies for a patrol. `armForPatrol` goes home for a fresh sword below 24 uses and `equipItemNow` in `core/primitives.ts` chooses the less worn sword of the same kind. On the third evening since its last rest, if its bed is near, `restBeforeHunt` in `commands/Sleep.ts` lies down and gets up as soon as the server confirms sleep. If the bed is unavailable, the hunt goes ahead. An order to sleep or the owner going to bed still takes priority.
 
 When a pearl patrol starts in the shelter with room in the bag, `armForPatrol` in `skills/nightHunt.ts` tries to pack a spare shield from nearby supplies even if the sword is still good. It can leave with one shield if it cannot get a spare.

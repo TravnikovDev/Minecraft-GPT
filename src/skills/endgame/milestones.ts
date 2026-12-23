@@ -5,7 +5,7 @@
 // is checked live and gets itself to the right dimension.
 
 import type { Milestone } from "../milestones";
-import { fail, ok, type ActionResult } from "../../core/result";
+import type { ActionResult } from "../../core/result";
 import { bot } from "../../core/body";
 import { daylightFor } from "../../core/daylight";
 import { isCommandCancelled } from "../../core/commandContext";
@@ -62,9 +62,6 @@ export const EYES_TO_LOOK = 6;
 // Arrows for the end crystals on the pillars (they heal the dragon): eight
 // of the ten can be shot from the ground, and not every arrow lands
 export const ARROWS_WANTED = STOP_COLLECTING.dragon.arrows;
-// Made a couple of crafts at a time (4 arrows a craft), so flint or feathers
-// found so far become arrows and a try cut short keeps what it made
-const ARROWS_A_BATCH = 8;
 
 /**
  * A bow and arrows for the dragon's crystals: nothing to make in the End
@@ -72,9 +69,6 @@ const ARROWS_A_BATCH = 8;
  */
 export const archeryDone = (bows: number, arrows: number, dimension: string, dragonDefeated: boolean): boolean =>
   dragonDefeated || dimension === "the_end" || (bows > 0 && arrows >= ARROWS_WANTED);
-
-/** The next arrow count to make up to. Pure. */
-export const nextArrowBatch = (have: number): number => Math.min(ARROWS_WANTED, have + ARROWS_A_BATCH);
 
 /** The bow (string from spiders, sticks) and its arrows (flint, sticks, feathers from chickens), made in the overworld. */
 export async function makeBowAndArrows(): Promise<ActionResult> {
@@ -86,12 +80,7 @@ export async function makeBowAndArrows(): Promise<ActionResult> {
     const bow = await acquire("bow", 1, liveWorld);
     if (!bow.ok) return bow;
   }
-  for (let have = count("arrow"); have < ARROWS_WANTED; have = count("arrow")) {
-    const made = await acquire("arrow", nextArrowBatch(have), liveWorld);
-    if (!made.ok) return made;
-    if (count("arrow") <= have) return fail("missing_items", `only ${have} of ${ARROWS_WANTED} arrows`);
-  }
-  return ok();
+  return (await import("../arrows")).restockArrows(ARROWS_WANTED, "trip");
 }
 
 /** Blaze rods still wanted, counting powder and eyes already made (a rod is two powder, an eye one powder). Pure over counts. */

@@ -617,7 +617,7 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
     if (count("bow") === 0) await fromMyChests("bow", 1);
     if (count("bow") === 0 && !isCommandCancelled()) await acquire("bow", 1, liveWorld);
     if (count("arrow") < ARROWS_FOR_BLAZES) await fromMyChests("arrow", ARROWS_FOR_BLAZES - count("arrow"));
-    if (count("arrow") < ARROWS && !isCommandCancelled()) await acquire("arrow", ARROWS, liveWorld);
+    if (count("arrow") < ARROWS && !isCommandCancelled()) await (await import("../arrows")).restockArrows(ARROWS, "trip");
     // (not for a trip that only picks up its things where it died there,
     // its arrows among them: no blaze is fought on that one)
     const { getLastDeath } = await import("../../actions/recovery");
@@ -675,8 +675,8 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
     if (!count("bow") && !isCommandCancelled()) await acquire("bow", 1, liveWorld);
   }
   if (count("arrow") < ARROWS) await fromMyChests("arrow", ARROWS - count("arrow"));
-  if (trip.forest && forestLocated() && count("bow") && !count("arrow") && !isCommandCancelled())
-    await acquire("arrow", ARROWS, liveWorld);
+  if (trip.forest && forestLocated() && count("bow") && count("arrow") < ARROWS && !isCommandCancelled())
+    await (await import("../arrows")).restockArrows(ARROWS, "trip");
   // A double chest's two chests, for its base there (another one when those are half full)
   if (count("chest") < CHESTS) await fromMyChests("chest", CHESTS - count("chest"));
   if (count("chest") < CHESTS) await acquire("chest", CHESTS, liveWorld);

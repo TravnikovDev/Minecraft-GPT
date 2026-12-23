@@ -133,7 +133,7 @@ export const STOP_COLLECTING = {
     armourUses: 100, swordUses: 200, pickUses: 256, shieldUses: 100, bowUses: 64,
     torches: 16, minHealth: 18, minFood: 18,
   },
-  /** Night hunts (skills/nightHunt) go on till it has this many arrows, and with diamond gear this many ender pearls, on it and in its chests; spiders while it has under this much string (a fishing rod takes 2, a bow 3). */
+  /** Arrows in the bag and storage together, made from stock at home. Night hunts cover only a shortfall in KEEP.carried.arrows, pearls with diamond gear and string for a rod or bow. */
   nightHunt: { arrows: 256, enderPearls: 16, string: 3 },
   /** Blaze rods from the fortress's spawner (skills/endgame/blazes), on it and in its chests: 6 for 12 eyes of ender, 1 for a brewing stand, 1 spare. */
   blazeRods: 8,

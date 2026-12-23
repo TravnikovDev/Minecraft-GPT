@@ -7,6 +7,7 @@
 // success).
 
 import { bot } from "../core/body";
+import { KEEP } from "../core/limits";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { report } from "../core/narrator";
 import { isCommandCancelled } from "../core/commandContext";
@@ -294,6 +295,9 @@ export async function homeChores(): Promise<ActionResult> {
     if (toolTier(kind) >= TIER.stone) continue;
     const made = await acquire(item, 1, world);
     if (!made.ok) problems.push(`no ${item.replace(/_/g, " ")} (${describeFailure(made)})`);
+  }
+  if (!isCommandCancelled() && liveWorld.have("bow")) {
+    await (await import("./arrows")).restockArrows(KEEP.carried.arrows, "home");
   }
   return problems.length === 0 ? ok() : fail("missing_items", problems.join("; "));
 }

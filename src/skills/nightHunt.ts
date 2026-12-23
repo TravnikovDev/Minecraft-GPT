@@ -1,15 +1,11 @@
 // Path: src/skills/nightHunt.ts
-// Night hunts round its home, once its iron armour is done, every night
-// (what mobs drop is a source of nearly everything: arrows, bows, string,
-// iron, carrots, potatoes, and the pearls of endermen with diamond gear:
-// one it sees is looked at in the head, that angers it, and it comes). It
-// normally goes for every hostile mob it can reach and picks up all they
-// drop. On a pearl patrol it seeks only endermen. It stays near its torches up
+// At home it hunts only for supplies it still needs after restocking.
+// On a pearl patrol it seeks only endermen. It stays near its torches up
 // on the ground round its home (`lightsRound`; its buildings and shelter
 // count too), a stop at a time, dark stops first (where mobs come: never
 // round its lit village), waiting a little at each for what comes.
-// Only on open ground (no dark caves, no pits: keepOutside). It hunts the
-// whole night, home only at dawn or badly hurt (LEAVE_HEALTH).
+// Only on open ground (no dark caves, no pits: keepOutside). It hunts
+// until supplied, dawn or badly hurt (LEAVE_HEALTH).
 // While its eyes of ender wait for pearls (blaze rods in), an
 // enderman in sight comes first. A hit doesn't end a hunt (that's
 // what it's out for); what else comes at it the fight reflexes deal with
@@ -125,10 +121,8 @@ const EVENING_TO = 22_000;
 const WAIT_FOR_DARK_MS = 2 * 60_000;
 
 const SKELETONS = new Set(["skeleton", "stray"]);
-// Whatever else comes out at night it fights as well (never creepers, witches or a patrol: the reflexes deal with those)
+// Nearby threats can interrupt a fight even when their drops are not wanted.
 const HUNTABLE = new Set(["zombie", "zombie_villager", "husk", "drowned", "skeleton", "stray", "spider"]);
-// Out for everything (false: spiders only, before its iron armour)
-let huntAll = true;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const count = (name: string): number => bot.inventory.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
 
@@ -147,7 +141,7 @@ function diamondGear(): boolean {
 /** What it hunts for tonight: skeletons while short of arrows, endermen with diamond gear while short of pearls, spiders while short of string. */
 function quarry(): { skeletons: boolean; endermen: boolean; spiders: boolean } {
   return {
-    skeletons: owned("arrow") < STOP_COLLECTING.nightHunt.arrows,
+    skeletons: count("arrow") < KEEP.carried.arrows,
     // (spiders come out at night only: its string for a fishing rod or a bow)
     spiders: owned("string") + 2 * owned("fishing_rod") < STOP_COLLECTING.nightHunt.string,
     // (an eye of ender is a pearl made into one: it counts)
@@ -190,7 +184,9 @@ export function noHuntBecause(): string | null {
   // (its night routine starts at dusk, before mobs are out: the evening counts)
   const t = bot.time?.timeOfDay ?? 0;
   if (t < EVENING_FROM || t > EVENING_TO) return "not the evening";
-  const every = pearlsWanted(quarry()) ? PEARL_EVERY_DAYS : EVERY_DAYS;
+  const q = quarry();
+  if (!q.skeletons && !q.spiders && !q.endermen) return "no supplies needed";
+  const every = pearlsWanted(q) ? PEARL_EVERY_DAYS : EVERY_DAYS;
   if (gameDay() - (getMemory().nightHunt?.day ?? -Infinity) < every) return `hunted ${gameDay() - (getMemory().nightHunt?.day ?? 0)} days ago`;
   // (a little hungry or hurt is fine: it eats and heals before it sets off)
   if (bot.health < LEAVE_HEALTH + 2) return `hurt (health ${Math.round(bot.health)})`;
@@ -257,9 +253,6 @@ function nextQuarry(home: Vec3, q: { skeletons: boolean; endermen: boolean; spid
   if (first || patrol) return first;
   const skeleton = q.skeletons ? near.filter((e) => SKELETONS.has(e.name ?? "") && e.position.distanceTo(me) <= SIGHT && inSight(e, 1)).sort(byDistance)[0] : undefined;
   if (skeleton) return skeleton;
-  // Any other mob it can fight that it sees, the nearest first (everything they drop is something)
-  const any = huntAll ? near.filter((e) => HUNTABLE.has(e.name ?? "") && e.position.distanceTo(me) <= SIGHT && inSight(e, 1)).sort(byDistance)[0] : undefined;
-  if (any) return any;
   const spider = q.spiders ? near.filter((e) => e.name === "spider" && e.position.distanceTo(me) <= SIGHT && inSight(e, 0.5)).sort(byDistance)[0] : undefined;
   if (spider) return spider;
   return enderman(ENDER_SIGHT);
@@ -569,7 +562,6 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
   // after, near home, and home sooner
   const onlyString = !patrol && stringOnly();
   farOut = patrol ? PEARL_FAR_OUT : onlyString ? STRING_FAR_OUT : FAR_OUT;
-  huntAll = !onlyString;
   leaveHealth = onlyString ? STRING_LEAVE_HEALTH : LEAVE_HEALTH;
   if (onlyString) {
     q.skeletons = false;
@@ -596,6 +588,22 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
     if (isCommandCancelled()) return;
     console.log(`Night hunt: ${bot.inventory.emptySlotCount()} slots free to set out with.`);
   }
+  const { downInMyMine, downInTheMine, upFromTheMine } = await import("./mine");
+  // A patrol can start under rock far from any of the mine's passages.
+  const needsStairs = () => patrol ? downInMyMine(bot.entity.position) : downInTheMine();
+  if (q.skeletons) {
+    q.skeletons = false;
+    if (!patrol && !forPearls) {
+      if (needsStairs()) {
+        await upFromTheMine();
+        if (isCommandCancelled() || !bot.entity || needsStairs()) return;
+      }
+      const supply = await (await import("./arrows")).restockArrows(KEEP.carried.arrows, "hunt");
+      if (isCommandCancelled() || !bot.entity || bot.health < START_HEALTH || bot.food < START_FOOD) return;
+      q.skeletons = !supply.ok && supply.reason === "missing_items" && count("arrow") < KEEP.carried.arrows;
+    }
+  }
+  if (!q.skeletons && !q.spiders && !q.endermen) return;
   // A spare shield in its bag (a shield wears out in a couple of hunts, and
   // with none it can't stop the arrows): from its chests, or made from their
   // planks and an iron ingot. Short of it, it goes with the one it holds
@@ -609,12 +617,6 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
     console.log("Night hunt: not tonight (no shield to be had).");
     return;
   }
-  // Down in its mine at dusk, or gone down there just now for its shield's
-  // iron: up its stairs first. The hunt walks out from home over the ground,
-  // and from down there no stop up top is in reach
-  const { downInMyMine, downInTheMine, upFromTheMine } = await import("./mine");
-  // A patrol can start under rock far from any of the mine's passages.
-  const needsStairs = () => patrol ? downInMyMine(bot.entity.position) : downInTheMine();
   if (needsStairs()) {
     await upFromTheMine();
     if (isCommandCancelled() || !bot.entity) return;
@@ -623,15 +625,17 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
       return;
     }
   }
+  // Gathering or packing a shield can take the rest of the night.
+  if (!patrol && (bot.time.timeOfDay < EVENING_FROM || bot.time.timeOfDay > EVENING_TO)) return;
   const lastHunt = getMemory().nightHunt?.day ?? gameDay() - EVERY_DAYS;
   if (shiftEnded() || (patrol && !huntingForPearls())) return;
   const byDay = patrol && daylight();
   if (!byDay) await updateMemory({ nightHunt: { day: gameDay() } });
-  const what = patrol ? "endermen on foot, across open ground" : onlyString
-    ? "spiders for their string"
-    : forPearls
-      ? "endermen first, for the pearls my eyes of ender take, and every other mob I meet"
-      : ["every mob I meet", q.skeletons ? "skeletons for their arrows" : null, q.endermen ? "endermen for their pearls" : null].filter(Boolean).join(", ");
+  const what = patrol ? "endermen on foot, across open ground" : [
+    q.endermen ? "endermen for their pearls" : null,
+    q.skeletons ? "skeletons for their arrows" : null,
+    q.spiders ? "spiders for their string" : null,
+  ].filter(Boolean).join(", ");
   report(patrol ? `I'm hunting ${what}.` : `I'm out hunting tonight: ${what}.`);
   const at = shelter();
   const home = at ? new Vec3(at.x, at.y, at.z) : bot.entity.position.clone();
@@ -679,8 +683,13 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
   try {
     while (!isCommandCancelled() && (patrol ? !shiftEnded() : mobsOut()) && Date.now() < until && bot.health > leaveHealth) {
       holdPosition(5_000); // waiting for what comes is standing still on purpose
-      // (out for string only: home once it has enough)
-      if (onlyString && !quarry().spiders) break;
+      if (!patrol) {
+        const needed = quarry();
+        q.skeletons &&= needed.skeletons;
+        q.spiders &&= needed.spiders;
+        q.endermen &&= needed.endermen;
+        if (!q.skeletons && !q.spiders && !q.endermen) break;
+      }
       if (patrol) {
         if (isAnyReflexActive()) {
           await sleep(250);
@@ -854,6 +863,6 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
     report(summary);
     return summary;
   }
-  report(`Done hunting${bot.health <= leaveHealth ? " (hurt)" : ""}, ${furthest} blocks from my torches at most: ${got.arrows} arrows, ${got.bows} bows${q.spiders ? `, ${got.string} string` : ""}${q.endermen ? `, ${got.pearls} ender pearls` : ""}.`);
+  report(`Done hunting${bot.health <= leaveHealth ? " (hurt)" : ""}, ${furthest} blocks from my torches at most: ${got.arrows} arrows, ${got.bows} bows${got.string > 0 ? `, ${got.string} string` : ""}${got.pearls > 0 ? `, ${got.pearls} ender pearls` : ""}.`);
   return "Hunted near home.";
 }
