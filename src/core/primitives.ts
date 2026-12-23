@@ -65,8 +65,9 @@ const CONFIRM_MS = 1_000; // how long the server gets to show the change
 // A walk that gets nowhere for this long is stuck (owner: 8 s at most; a
 // player notices in a few seconds). Digging or building a step counts as going
 export const WALK_NO_PROGRESS_MS = 8_000;
-// Repeated server corrections at the same step in one watchdog tick.
+// A rejected jump can take several physics ticks before the next attempt.
 const PUSHBACK_BURST = 8;
+const REJECTED_STEP = "server keeps rejecting the step";
 // Digging or building its way along counts as progress, but not for ever in
 // one spot: it placed the same scaffold block by a tree for over a minute
 // (fresh-world test) and the 8 s limit never came: 8 s of it at most
@@ -148,7 +149,7 @@ export function pacingWatch(now: number, ms = WALK_PACING_MS): (cell: Pos, busy:
  * Watches a walk: gives up when the bot gets no closer for a while (not
  * counting time a reflex holds it: running from a creeper, a fight).
  */
-function walkWatchdog(checkRoute: () => void, explain: () => string): { signal: AbortSignal; stop: () => void } {
+function walkWatchdog(checkRoute: () => string | undefined, explain: () => string): { signal: AbortSignal; stop: () => void } {
   const controller = new AbortController();
   let last = bot.entity.position.clone();
   let lastProgress = Date.now();
@@ -164,7 +165,11 @@ function walkWatchdog(checkRoute: () => void, explain: () => string): { signal: 
   const pacing = pacingWatch(Date.now());
   const timer = setInterval(() => {
     if (!bot.entity || controller.signal.aborted) return;
-    checkRoute();
+    const stop = checkRoute();
+    if (stop) {
+      controller.abort(stop);
+      return;
+    }
     const here = bot.entity.position;
     const digging = Boolean(bot.pathfinder?.isMining?.() || bot.pathfinder?.isBuilding?.());
     if (swamTooFar()) {
@@ -737,7 +742,7 @@ async function walkTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult
   let route: Route | undefined;
   let replanned = false;
   let detoured = false;
-  let pushback: { step: Pos; at: Vec3; count: number } | undefined;
+  let pushback: { step: Vec3; at: Vec3; since: number; count: number } | undefined;
   // Searches reported and goals set, for a walk that stands still with no way
   // worked out: still searching, or begun again and again
   let searches = 0;
@@ -754,21 +759,28 @@ async function walkTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult
     // The pathfinder shifts each step off this very array as it walks.
     route = r;
   };
-  const checkRoute = (): void => {
-    const burst = pushback;
-    pushback = undefined;
+  const checkRoute = (): string | undefined => {
+    const next = route?.path[0];
+    // The pathfinder can replace a route while the bot is still jumping
+    // against the same block. Compare cells and allow for the jump height.
+    if (pushback && (
+      Date.now() - pushback.since > WALK_NO_PROGRESS_MS || !next || !pushback.step.equals(floor(next)) ||
+      bot.entity.position.xzDistanceTo(pushback.at) > 0.5 || Math.abs(bot.entity.position.y - pushback.at.y) > 1.5 ||
+      isAnyReflexActive() || bot.pathfinder?.isMining?.() || bot.pathfinder?.isBuilding?.()
+    )) pushback = undefined;
     if (options.stopWhen && pathing.currentGoal() === goal && !isAnyReflexActive() && !currentSignal()?.aborted && options.stopWhen()) {
       pathing.stopIf(goal);
       return;
     }
     // The pathfinder keeps walking into a rejected step after a position
     // correction. Try another route once while the original goal still owns it.
-    if (burst && burst.count >= PUSHBACK_BURST && burst.step === route?.path[0] && bot.entity.position.distanceTo(burst.at) <= 0.5 &&
-        pathing.currentGoal() === goal && pathing.isMoving() && !isAnyReflexActive() && !currentSignal()?.aborted &&
-        !bot.pathfinder?.isMining?.() && !bot.pathfinder?.isBuilding?.() && !atGoal(goal)) {
+    if (pushback && pushback.count >= PUSHBACK_BURST &&
+        pathing.currentGoal() === goal && pathing.isMoving() && !currentSignal()?.aborted && !atGoal(goal)) {
+      if (detoured) return REJECTED_STEP;
       detoured = true;
-      avoidStep(burst.step);
-      console.log(`Server pushed me back ${burst.count} times. Trying a way around ${floor(burst.step)}.`);
+      avoidStep(pushback.step);
+      console.log(`Server pushed me back ${pushback.count} times. Trying a way around ${pushback.step}.`);
+      pushback = undefined;
       pathing.replan();
       return;
     }
@@ -797,9 +809,10 @@ async function walkTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult
   const onForced = (): void => {
     movedBack++;
     const step = route?.path[0];
-    if (detoured || !step || !bot.entity || pathing.currentGoal() !== goal || isAnyReflexActive()) return;
-    if (pushback?.step === step && bot.entity.position.distanceTo(pushback.at) <= 0.5) pushback.count++;
-    else pushback = { step, at: bot.entity.position.clone(), count: 1 };
+    if (!step || !bot.entity || pathing.currentGoal() !== goal || isAnyReflexActive()) return;
+    const cell = floor(step);
+    if (pushback?.step.equals(cell) && bot.entity.position.distanceTo(pushback.at) <= 0.5) pushback.count++;
+    else pushback = { step: cell, at: bot.entity.position.clone(), since: Date.now(), count: 1 };
   };
   bot.on?.("forcedMove" as never, onForced as never);
   // The first few server teleports of a walk, raw, with where the bot was
@@ -848,8 +861,10 @@ async function walkTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult
       if (walked.reason === "timeout" && stoppedOn) {
         const next = floor(stoppedOn);
         await resyncStep(next);
-        await headroomForStep(next);
-        await fillGapBefore(next);
+        if (!walked.detail.includes(REJECTED_STEP)) {
+          await headroomForStep(next);
+          await fillGapBefore(next);
+        }
         avoidStep(stoppedOn);
       }
       return walked;

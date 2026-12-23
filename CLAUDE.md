@@ -33,7 +33,7 @@ When swimming to safety, `nearestLand` in `core/water.ts` first follows the wate
 
 When the foot of a ladder is one block higher than the ground beside it, `intoLadders` in `core/ladders.ts` aims the jump into the lowest rung. Aiming at the top of that rung would put the target two blocks up.
 
-If the bot takes the last step of a path and still falls short, `walkTo` in `core/primitives.ts` asks for a fresh path once from where it stopped. If the server keeps pushing it back at the same step, `walkTo` tries a way around that step once before the walk stalls. If a walk stalls, it checks only the next step it still has to take. It leaves ground it already crossed alone.
+If the bot takes the last step of a path and still falls short, `walkTo` in `core/primitives.ts` asks for a fresh path once from where it stopped. It counts server corrections at the same step across repeated jumps. After eight corrections within eight seconds it tries a way around once. If the server rejects another eight attempts, `resyncStep` checks the next step with the server and leaves the ceiling, floor and ground already crossed alone.
 
 After a stalled jump, `getMoveParkourForward` in `core/movements.ts` checks the landing at foot level. For a minute it prefers another way if one is available.
 
