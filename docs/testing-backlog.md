@@ -741,3 +741,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Repair a hedge on a cleared plot with trees of the right kind only near the shelter. Check that the bot shears natural leaves near home and restores the missing blocks without cutting any hedge.
 - [ ] Store shears far from the shelter and the damaged hedge. With matching trees only near that chest, check that the bot brings back the leaves and completes the repair.
 - [ ] Dig across another mine room at the same height. Check that the bot continues down the same tunnel between stretches and still takes the stairs between separate floors.
+- [ ] Keep a wall material in a mine chest and leave too little room to gather it before building. Check that one trip brings enough for several layers when they fit in a stack. If the chest only holds enough for the current layer, check that the bot returns to build it.

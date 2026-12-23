@@ -1822,7 +1822,9 @@ async function buildOn(): Promise<number> {
       }
       const had = new Map(missing.map((item) => [item, has(item)]));
       // (all of it together: what one is made of may be wanted for itself)
-      const got = optional ? await bringDecor(now, house, load) : await bring(load, now.wood);
+      const got = optional
+        ? await bringDecor(now, house, load)
+        : await bring(load, now.wood, "normal", () => countPieces(all.filter((k) => !decor.has(k)).map((k) => house.cells.get(k)!)));
       if (optional && !isCommandCancelled() && job()) {
         const spent = job()?.decorationMs === 0;
         const missingItems = new Set(missing.filter((item) => !has(item) && (spent || !got.waiting.has(item))));

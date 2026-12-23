@@ -172,10 +172,12 @@ export function useDepot(chests: P3[]): void {
 const elsewhere = (c: KnownChest): boolean => !depot.some((p) => isChestAt(c, { ...p, dimension: c.dimension })) && !isDeep(c);
 
 /** Takes up to `n` more of an item out of its chests, from one after another; `within`: how far off they may be. `toDepot`: not out of its store. */
-// (never the deep chests in its mine, for anything a house takes: the way
-// down to them led through the caves beside it, or nowhere at all)
-export async function fromChests(item: string, n: number, within: number, toDepot = false, notDeep = true): Promise<number> {
+export async function fromChests(item: string, n: number, within: number, toDepot = false, notDeep = true, topUpTo = 0): Promise<number> {
   const had = carried(item);
+  // Fill the same stack for later layers if the chest has enough. Only
+  // the current layer can send it on to another chest.
+  const stack = bot.registry.itemsByName[item]?.stackSize ?? 64;
+  const target = Math.max(had + n, Math.min(topUpTo, Math.ceil((had + n) / stack) * stack));
   const which = (c: KnownChest): boolean => closeBy(c, bot.entity.position, within) && (!toDepot || elsewhere(c)) && (!notDeep || !isDeep(c));
   for (let tries = 0; tries < 8 && carried(item) < had + n && !isCommandCancelled(); tries++) {
     // (home's chests may be further than `within` from where it stands)
@@ -183,7 +185,7 @@ export async function fromChests(item: string, n: number, within: number, toDepo
     const reach = within + (home ? bot.entity.position.distanceTo(new Vec3(home.x, home.y, home.z)) : 0);
     if (storedNear(item, reach, which) <= 0) break;
     const before = carried(item);
-    const took = await takeItems([{ name: item, count: had + n - before }], true, undefined, reach, false, loadChests().filter((c) => !which(c)).map((c) => new Vec3(c.x, c.y, c.z)));
+    const took = await takeItems([{ name: item, count: target - before }], true, undefined, reach, false, loadChests().filter((c) => !which(c)).map((c) => new Vec3(c.x, c.y, c.z)));
     if (!took || took.full || (carried(item) <= before && took.taken.size === 0)) break;
   }
   return carried(item) - had;
@@ -215,7 +217,7 @@ export function useLandOf(site: P3 | null): void {
 const foundNone = new Map<string, number>();
 
 /** Finds up to `n` more of something raw. Why not, when it couldn't. */
-async function gather(item: string, n: number, local = false): Promise<string | null> {
+async function gather(item: string, n: number, local = false, topUpTo = 0): Promise<string | null> {
   const had = carried(item);
   const short = (): number => n - (carried(item) - had);
   // Its chests near home first, never the deep ones in its mine: the walk
@@ -224,13 +226,13 @@ async function gather(item: string, n: number, local = false): Promise<string | 
   if (short() <= 0 || isCommandCancelled()) return null;
   if (foundNone.get(item) === gameDay()) return `I found none of it today`;
   const before = carried(item);
-  const why = await search(item, short, local);
+  const why = await search(item, short, local, topUpTo);
   if (!local && why !== null && carried(item) === before && !isCommandCancelled()) foundNone.set(item, gameDay());
   return why;
 }
 
 /** Looks for what's `short` of `item` out there: gathered, dug, cut or got. Why not, when it couldn't. */
-async function search(item: string, short: () => number, local: boolean): Promise<string | null> {
+async function search(item: string, short: () => number, local: boolean, topUpTo: number): Promise<string | null> {
   const had = carried(item);
   const n = short();
   // A block of a colour (or a dye): dyed from its plain kind, with what it has and its chests near home
@@ -268,7 +270,7 @@ async function search(item: string, short: () => number, local: boolean): Promis
     const round = place ?? bot.entity.position.floored();
     const land = isCommandCancelled() ? null : await lookRound(round);
     if (land && (land.found.get(item) ?? 0) > 0) await takeGround(item, short, round, undefined, land);
-    if (!local && short() > 0 && !isCommandCancelled() && storedNear(item, ALL_CHESTS) > 0) await fromChests(item, short(), ALL_CHESTS, false, false);
+    if (!local && short() > 0 && !isCommandCancelled() && storedNear(item, ALL_CHESTS) > 0) await fromChests(item, short(), ALL_CHESTS, false, false, topUpTo);
     if (!local && short() > 0 && !isCommandCancelled()) {
       const got = await acquire(item, carried(item) + short(), liveWorld);
       if (!got.ok) return short() <= 0 ? null : describeFailure(got);
@@ -518,7 +520,7 @@ export type Load = { short: Map<string, string>; uncrafted: Set<string>; waiting
  * from its chests at home, gathered, smelted and crafted. One thing it can't
  * get never stops the others.
  */
-export async function bring(wanted: Map<string, number>, wood: string, mode: "normal" | "decor" | "stock" = "normal"): Promise<Load> {
+export async function bring(wanted: Map<string, number>, wood: string, mode: "normal" | "decor" | "stock" = "normal", remaining?: () => Map<string, number>): Promise<Load> {
   const load: Load = { short: new Map(), uncrafted: new Set(), waiting: new Set() };
   const recipeOf = recipes(wood);
   const todo = new Map(wanted);
@@ -559,7 +561,10 @@ export async function bring(wanted: Map<string, number>, wood: string, mode: "no
       for (const i of bot.inventory.items()) tally(bag, i.name, i.count);
       const n = Math.min(step.count, billFor(todo, recipeOf, bag).raw.get(step.item) ?? 0);
       if (n <= 0) continue;
-      const why = await gather(item, n, mode === "decor");
+      // A full bag can defer a whole building's supply to individual layers.
+      // Count what is still missing after the site and home stores are used.
+      const missing = remaining ? billFor(remaining(), recipeOf, atHand()).raw.get(step.item) ?? 0 : 0;
+      const why = await gather(item, n, mode === "decor", carried(item) + missing);
       await settle();
       if (why) missed.set(step.item, why);
     } else if (step.how === "smelt") {
