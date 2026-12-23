@@ -433,6 +433,8 @@ When its bag is nearly full, `cookAtHome` in `skills/kitchen.ts` puts away its h
 
 One furnace can cook only one kind of food at a time. `cookAtHome` prefers the shelter chest with the largest batch of one kind it still needs. When it leaves the furnaces to cook, `cookFood` in `actions/cooking.ts` loads the kind it carries most of first.
 
+`oreProducts` in `core/ore.ts` lists the intact ore blocks a furnace can smelt. `fromOre` in `core/lootWorth.ts` gives their drops the same pickup attempts as loose minerals. `smeltOnFloor` in `skills/mineBag.ts` loads them when unloading the bag. `seeToFloorChests` also checks for them in the bot's own mine rooms on the way down. A room with busy furnaces keeps the next batch in its chests. At home `pickSmeltJob` in `skills/workshop.ts` includes intact ore. `madeOf` in `actions/furnaces.ts` counts one finished item per block, including lapis and redstone. The choice of pickaxe stays the same.
+
 In `actions/furnaces.ts`, `burning` checks whether the furnace block is still lit when the fuel slot is empty. The furnace and workshop routines leave the batch cooking even if the window has yet to show the burn time.
 
 When the bot takes items from a furnace, `takeFromFurnace` in `core/containers.ts` counts how many reached its bag, including items added to a stack it already had. It leaves anything that does not fit in the furnace.

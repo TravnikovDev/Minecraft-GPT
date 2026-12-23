@@ -7,6 +7,7 @@
 // on the way down.
 
 import { Vec3 } from "vec3";
+import { oreProducts } from "../core/ore";
 import { gathering } from "../core/stockLimits";
 import { bot } from "../core/body";
 import { slotsInUse } from "../core/bag";
@@ -72,25 +73,31 @@ async function throwFrom(floor: MineFloor, what: Array<{ name: string; count: nu
 // Raw ore goes in the floor's furnace before anything goes in its chests,
 // the most precious first; a furnace with room left gets more from the
 // floor's chests (raw ore stood in them and was never smelted)
-const RAW_ORE = ["raw_gold", "raw_iron", "raw_copper"];
+const ORE_INPUTS = ["raw_gold", "raw_iron", "raw_copper", ...oreProducts.keys()];
 const FURNACE_HOLDS = 64;
 const FLOOR_CHESTS_NEAR = 8;
 
 /** The raw ore it carries into the furnace on this floor (with fuel), and more from the floor's chests while it has room. */
-async function smeltOnFloor(keep: string[]): Promise<void> {
-  const { ovensNear, smeltHere } = await import("../actions/furnaces");
-  if (ovensNear(["furnace"]).length === 0) return;
+async function smeltOnFloor(keep: string[], inputs = ORE_INPUTS): Promise<void> {
+  const { ovensNear, smeltHere, roomForInput } = await import("../actions/furnaces");
+  const ovens = ovensNear(["furnace"]);
+  if (!ovens.length) return;
   // The job that sent it for ore counts what is still in the bag on return.
-  const spare = RAW_ORE.filter((raw) => !keep.includes(raw));
+  const spare = inputs.filter(input => !keep.includes(input));
   let put = await smeltHere(spare);
   const { storedNear, takeItems } = await import("../actions/storage");
-  for (const raw of spare) {
-    if (put >= FURNACE_HOLDS || isCommandCancelled()) break;
-    if (storedNear(raw, FLOOR_CHESTS_NEAR) <= 0) continue;
-    await takeItems([{ name: raw, count: FURNACE_HOLDS - put }], true, undefined, FLOOR_CHESTS_NEAR);
-    put += await smeltHere([raw]);
+  for (const input of spare) {
+    if (put >= FURNACE_HOLDS || isCommandCancelled() || !bot.inventory.emptySlotCount()) break;
+    if (storedNear(input, FLOOR_CHESTS_NEAR) <= 0) continue;
+    // A single input slot cannot accept another ore while the first is cooking.
+    const room = ovens.reduce((n, oven) => n + roomForInput(oven, input), 0);
+    if (!room) continue;
+    await takeItems([{ name: input, count: Math.min(room, FURNACE_HOLDS - put) }], true, undefined, FLOOR_CHESTS_NEAR);
+    const loaded = await smeltHere([input]);
+    if (!loaded) break;
+    put += loaded;
   }
-  if (put > 0) console.log(`Mine: ${put} raw ore smelting in the furnace on this floor.`);
+  if (put > 0) console.log(`Mine: ${put} ore smelting in the furnace on this floor.`);
 }
 
 /** One floor: what it has too much of thrown away, its raw ore in the floor's furnace, its bag into the chests there, another one if there's a place for it. How many things it put in chests. */
@@ -225,6 +232,9 @@ export async function seeToFloorChests(): Promise<void> {
     const chests = (): KnownChest[] => chestsByRoom(mineRecord() ?? rec, hub, WHOLE_FLOOR);
     const missing = chestsMissing(path, level) > 0;
     const care = bot.inventory.emptySlotCount() > 1 && (await needCare(chests()));
+    // A tidy room may still have intact ore from an earlier trip.
+    const storedOre = bot.inventory.emptySlotCount() > 1 && chestsByRoom(rec, hub).some(c =>
+      Object.entries(c.contents ?? {}).some(([name, n]) => n > 0 && oreProducts.has(name) && !gathering.has(name)));
     const sign = needsSign(floor);
     const bare = !leftBare.has(hub.toString()) && needsFurniture(floor);
     // (a room its stairs only passed through: dug out now, see mendFloor)
@@ -235,7 +245,7 @@ export async function seeToFloorChests(): Promise<void> {
       savedAt = rec.savedAt;
     }
     const inTheWay = furnitureInStairs(floor, stairs);
-    if ((!missing && !care && !sign && !bare && !undug && !inTheWay) || Date.now() < (nextLook.get(hub.toString()) ?? 0)) continue;
+    if ((!missing && !care && !storedOre && !sign && !bare && !undug && !inTheWay) || Date.now() < (nextLook.get(hub.toString()) ?? 0)) continue;
     nextLook.set(hub.toString(), Date.now() + AGAIN_MS);
     if (!(await goToRoom(level, undefined, path)).ok) continue;
     if (undug || inTheWay) await mendFloor(hub);
@@ -248,6 +258,7 @@ export async function seeToFloorChests(): Promise<void> {
       if (put > 0) report(`Put ${put === 1 ? "a chest" : `${put} chests`} on the ${floorName(level, path)} of my mine.`);
       if (sign && !isCommandCancelled()) await putFloorSign(hub);
     }
+    if (storedOre && !isCommandCancelled()) await smeltOnFloor([...gathering], [...oreProducts.keys()]);
     if (care && !isCommandCancelled()) await pathing.withRules({ digCost: 100 }, () => careForMineChests(chests, (what) => throwFrom(floor, what)));
   }
 }

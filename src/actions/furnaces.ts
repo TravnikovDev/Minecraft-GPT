@@ -19,6 +19,7 @@ import { isCommandCancelled } from "../core/commandContext";
 import { fail, ok, type ActionResult, type Failed } from "../core/result";
 import { getMemory, getPlaces, updateMemory } from "../managers/persistenceManager";
 import type { MemoryType } from "../schemas/types";
+import { oreProducts } from "../core/ore";
 import { SMELTING } from "../skills/techTree";
 import { catalog } from "../core/catalog";
 import { isFuelKind, pickFuel, SMELTS_PER } from "./fuel";
@@ -45,6 +46,8 @@ const neverSmelts = (input: string): boolean => catalog().isLog(input) && !catal
 
 /** What a furnace makes of `input`, or null. */
 export function madeOf(input: string): string | null {
+  const product = oreProducts.get(input);
+  if (product) return product;
   if (RAW_FOODS[input]) return RAW_FOODS[input]!;
   if (catalog().makesCharcoal(input)) return "charcoal";
   return Object.entries(SMELTING).find(([, from]) => from === input)?.[0] ?? null;
@@ -122,6 +125,13 @@ export const ovensLeft = (): LeftOven[] => all().map((o) => ({ ...o }));
 
 /** True for one it left that's still at it. */
 export const busyNow = (oven: Block): boolean => (noted(oven.position)?.readyAt ?? 0) > Date.now();
+
+/** Leave other inputs in storage until a furnace is free for them. */
+export function roomForInput(oven: Block, input: string): number {
+  const batch = noted(oven.position);
+  if (!batch || batch.readyAt <= Date.now()) return SLOT;
+  return batch.input === input ? Math.max(0, SLOT - batch.count) : 0;
+}
 
 /** How many of `output` its furnaces are still making. */
 export const beingMade = (output: string): number => all().filter((o) => madeOf(o.input) === output).reduce((n, o) => n + o.count, 0);

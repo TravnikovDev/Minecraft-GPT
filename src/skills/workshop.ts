@@ -18,6 +18,7 @@ import { goTo, knownBlock } from "../core/primitives";
 import { fail, ok, type ActionResult } from "../core/result";
 import { isCommandCancelled } from "../core/commandContext";
 import { chatter } from "../core/narrator";
+import { oreProducts } from "../core/ore";
 import { catalog } from "../core/catalog";
 import { CARRIED_LOGS, inventoryFull } from "../actions/storage";
 
@@ -26,6 +27,7 @@ export const SMELT_JOBS: Array<{ input: string; output: string; above: number }>
   { input: "raw_iron", output: "iron_ingot", above: 0 },
   { input: "raw_gold", output: "gold_ingot", above: 0 },
   { input: "raw_copper", output: "copper_ingot", above: 0 },
+  ...Array.from(oreProducts, ([input, output]) => ({ input, output, above: 0 })),
   // Smooth stone for its shelter's walls (stone smelted again; only while it's wanted, see tendFurnace)
   { input: "stone", output: "smooth_stone", above: 0 },
   { input: "sand", output: "glass", above: 32 },
@@ -301,7 +303,7 @@ async function tendOne(furnace: Block, wanted: boolean, open: number): Promise<A
   const pileOf = (j: (typeof SMELT_JOBS)[number]): number => (j.input === "cobblestone" && stoneShort ? 0 : wanted && j.above > 0 ? Infinity : j.above);
   let job = forHouse ?? pickSmeltJob(have, pileOf, stoneTurn);
   // Raw ores first; then charcoal from spare logs while its light is short
-  if (!job || !(forHouse || job.input.startsWith("raw_") || (stoneTurn && isStoneJob(job)))) job = (await charcoalJob()) ?? job;
+  if (!job || !(forHouse || job.input.startsWith("raw_") || oreProducts.has(job.input) || (stoneTurn && isStoneJob(job)))) job = (await charcoalJob()) ?? job;
   if (!job) return ok(done.concat(wanted ? "nothing more is wanted" : "nothing to smelt").join("; "));
   // Its even share of what's wanted (what there's only a pile of goes in one)
   const listed = SMELT_JOBS.find((j) => j.input === job!.input && j.output === job!.output);

@@ -767,3 +767,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Take 64 iron ingots from a furnace with one already in the bag. Check that the bot counts 64 with a free slot and 63 with only room in the existing stack. With no room left it should leave the rest in the furnace.
 - [ ] Build a library facing a different road. Walk from its door to the table, around both ends of the two high rows and to storage. Check the level 30 offer and that repairs keep the aisles open.
 - [ ] Approach six stacks of ordinary books during a stronghold trip. Check that the bot leaves the remaining shelves intact, finishes the chests and brings back enchanted books.
+- [ ] Mine with Silk Touch and collect the intact drops below the tunnel. Visit a mine room with different ores in its chests. Check that the bot loads a free furnace, leaves other kinds in storage and takes the result later. Check stone and deepslate ore at home too.

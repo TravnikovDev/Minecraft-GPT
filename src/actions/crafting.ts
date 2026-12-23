@@ -18,6 +18,7 @@ import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
 import { collectBlock } from "./collectBlock";
 import { craftNow, planCraft } from "./craftPlanner";
+import { oreProducts } from "../core/ore";
 import { KEEP } from "../core/limits";
 import { travelBoat } from "../core/commonTools";
 import { getItemCount } from "./inventory";
@@ -353,6 +354,11 @@ export async function craftRecipe(
 }
 
 export async function smeltItem(itemName: string, num = 1): Promise<boolean> {
+  if (oreProducts.has(itemName)) {
+    const { smelt } = await import("./cooking");
+    const result = await smelt(itemName, num);
+    return result.ok && result.value >= num;
+  }
   const foods = [
     "beef",
     "chicken",
