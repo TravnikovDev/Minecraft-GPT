@@ -772,3 +772,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Check the three workshop blast furnaces and their aisle. Smelt raw metal and intact ore, collect the results, try busy blast furnaces and check that ordinary furnaces still smelt stone and glass.
 - [ ] Resume a build while smooth stone is still cooking. Check that the first pass through stone only runs for the missing amount and any separate stone the build needs.
 - [ ] Ask for one more coal in the woods with charcoal and two kinds of logs but no planks. Check that a plank fuels the log, the combined coal and charcoal count rises by one and the bot stays out of the mine. Repeat with a plank already in the bag.
+- [ ] Watch a cleanup trip to scaffolding on opposite sides of a hill. Check that steps built on the crossing stay on record if left standing, and that the bot does not head back for them on the same trip. Check this even where it builds a step it just took down.

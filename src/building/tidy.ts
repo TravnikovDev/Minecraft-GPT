@@ -160,13 +160,14 @@ export const scaffoldsLeft = (): number | null => {
 /** Goes to the places further off where its scaffolding still stands (those `which` allows), the nearest first, and takes it down there. How many blocks. */
 async function tidyFarScaffolds(goOn: () => boolean, which: (s: P3) => boolean): Promise<number> {
   const { goToKnown } = await import("../actions/goToKnown");
-  // The walk from shore can put down blocks of its own. Taking those
-  // back up does not make progress on the scaffolding it set out for.
-  const original = new Set(ownScaffolds().map(key));
+  // A walk can put back the very steps the previous stop took down.
+  // Keep those on record without sending the bot back across the hill.
+  const pending = new Set(ownScaffolds().filter(which).map(key));
+  const targets = async () => (await scaffoldsFar()).filter((p) => pending.has(key(p)));
   let gone = 0;
   for (let place = 0; place < FAR_PLACES && goOn(); place++) {
     const me = bot.entity.position;
-    const left = (await scaffoldsFar()).filter(which);
+    const left = await targets();
     if (left.length === 0) break;
     const s = left.reduce((a, b) => (Math.hypot(b.x - me.x, b.z - me.z) < Math.hypot(a.x - me.x, a.z - me.z) ? b : a));
     const here = (p: P3): boolean => Math.hypot(p.x - s.x, p.z - s.z) <= PLACE;
@@ -189,12 +190,17 @@ async function tidyFarScaffolds(goOn: () => boolean, which: (s: P3) => boolean):
       if (wasStopped(closer)) break;
     }
     // (counted from what stands there: land that has just loaded drops some from the list that never came down)
-    const before = ownScaffolds().filter((p) => here(p) && original.has(key(p)));
+    const before = ownScaffolds().filter((p) => here(p) && pending.has(key(p)));
     const from = bot.entity.position.clone();
     const reached = Math.hypot(foot.x - from.x, foot.z - from.z) <= PLACE;
     if (reached) await overGround(() => takeDownScaffolding(true, goOn, true));
     await overGround(() => pickupNearbyItems(bot, 12));
-    const down = before.filter((p) => !isOwnScaffold(p)).length;
+    let down = 0;
+    for (const p of before) {
+      if (isOwnScaffold(p)) continue;
+      pending.delete(key(p));
+      down++;
+    }
     gone += down;
     const why = reached ? "" : `, couldn't get there (${there.ok ? "still too far off" : describeFailure(there)})`;
     console.log(`Scaffolding at (${s.x}, ${s.y}, ${s.z}): ${down} of ${before.length} blocks down${why}.`);
@@ -205,10 +211,10 @@ async function tidyFarScaffolds(goOn: () => boolean, which: (s: P3) => boolean):
     if (goOn()) {
       const remaining = ownScaffolds().filter(here);
       const safe = new Set((await surfaceScaffolds(remaining, reached)).map(key));
-      for (const p of remaining) if (tried(p) || !safe.has(key(p))) notNow.add(key(p));
+      for (const p of remaining) if (pending.has(key(p)) && (tried(p) || !safe.has(key(p)))) notNow.add(key(p));
     }
   }
-  if (gone > 0) console.log(`Tidying up: ${gone} more blocks of my scaffolding are down, place by place; ${(await scaffoldsFar()).length} still eligible this turn.`);
+  if (gone > 0) console.log(`Tidying up: ${gone} more blocks of my scaffolding are down, place by place; ${(await targets()).length} still eligible this turn.`);
   return gone;
 }
 
