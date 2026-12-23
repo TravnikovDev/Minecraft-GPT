@@ -309,6 +309,33 @@ function landingOnLine(x: number, y: number, z: number): Vec3 | null {
   return null;
 }
 
+// A return with no tools can end at a gap where the descent was a drop.
+// Use the blocks in the bag on this climb only, including clay packed by hand.
+async function climbWithoutPick(center: Vec3, goal: Vec3, stop: () => boolean): Promise<boolean> {
+  const start = bot.entity.position.floored();
+  if (stop() || goal.y <= start.y || goal.y > descentLevels[0]! || start.distanceTo(goal) > 48) return false;
+  const clay = bot.registry.itemsByName["clay"]?.id;
+  const blocks = Math.floor(count("clay_ball") / 4);
+  if (clay !== undefined && blocks > 0) {
+    const { acquire } = await import("../acquire");
+    const { liveWorld } = await import("../world");
+    await acquire("clay", count("clay") + blocks, { ...liveWorld, sources: [] });
+    if (stop()) return false;
+  }
+  const scafoldingBlocks = [...walkingRules(bot).scafoldingBlocks];
+  if (clay !== undefined && count("clay") && !scafoldingBlocks.includes(clay)) scafoldingBlocks.push(clay);
+  const { diggingOnly } = await import("../../core/movements");
+  // Only clear natural obstructions beside the stair. Leave the floor,
+  // the stronghold walls and the roof over the long passage intact.
+  const alongStair = ({ x, y, z }: { x: number; y: number; z: number }) =>
+    y >= start.y && y <= goal.y + 1 && Math.abs(x - goal.x) <= 4 && Math.abs(z - goal.z) <= 16 &&
+    /^(stone|deepslate|andesite|granite|diorite|tuff|dirt|clay)$/.test(knownBlock(new Vec3(x, y, z))?.name ?? "");
+  if (stop()) return false;
+  const result = await pathing.withRules({ scafoldingBlocks }, () =>
+    diggingOnly(alongStair, () => walkByRoom(center, goal, true)));
+  return !stop() && result.ok && bot.entity.position.floored().equals(goal);
+}
+
 /** Leave the stronghold by the landings of the search and the passage to shore. */
 export async function backToShore(): Promise<boolean> {
   const { stronghold: target, strongholdShore: shore, endPortal } = endgame();
@@ -334,7 +361,9 @@ export async function backToShore(): Promise<boolean> {
         if (stop()) return false;
         if (along.ok) return true;
         const { tunnelPick } = await import("../curriculum");
-        if (!(await tunnelPick()).ok || stop() || missingPick()) return false;
+        const made = await tunnelPick();
+        if (stop()) return false;
+        if (!made.ok || missingPick()) return climbWithoutPick(center, goal, stop);
       }
       const result = await walkByRoom(center, goal, true, open ? undefined : missingPick);
       if (stop()) return false;

@@ -792,3 +792,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] After starting a second mine, fetch gear from an owned chest in the first mine. Check the outward and return walks, a branch near the bottom, a blocked stair and the next walk in the active mine.
 - [ ] Return to the island with a full bag and the fighting gear already on. Check that the bot leaves spare tools on the ground and resumes the fight. With the rescue kit alone it should still fetch and wear the missing gear.
 - [ ] After losing the last gold helmet on a return trip, check that the bot leaves the recovery room empty-handed, climbs the original passage, resumes after a stop and reaches the village. With gold it should still take the shortcut.
+- [ ] Return empty-handed from the stronghold with a broken step between landings. Check that the bot packs clay balls it carries into blocks, climbs the gap and uses the ordinary walking rules again on the long passage.
