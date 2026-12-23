@@ -4,6 +4,16 @@ Each version of the bot: what it does that it didn't before, and what was fixed.
 
 The middle number goes up with new things the bot does. The last number goes up with fixes.
 
+## 0.4.0
+
+Smarter tool selection and automated blast furnace smelting.
+
+- For ore, the bot chooses the highest Fortune level among the pickaxes that can harvest the block. If none has Fortune, it prefers a pickaxe without Silk Touch. For glass, ice and ender chests it prefers Silk Touch. When the drops are the same, it compares digging speed including Efficiency, then Unbreaking and Mending.
+- The bot collects intact ore blocks and smelts them in mine rooms and at home. It fits up to three blast furnaces in the workshop and tries them first for ore and raw metals. Ordinary furnaces take the overflow and still make stone, glass and charcoal.
+- The bot counts smooth stone already cooking before starting another batch. When its bag fills up, it leaves the extra output in the furnace.
+- Libraries have two-block-high bookshelves and clear aisles. The bot gathers six stacks of ordinary books and keeps the enchanted books it finds.
+- After digging more than ten separate rooms on the bottom floor, the bot gives a new mine priority.
+
 ## 0.3.0
 
 - The bot enchants. It sets up an enchanting table in a nook near home with 15 bookshelves round it. The books come from sugar cane and leather. Its best gear is enchanted there at level 30.
