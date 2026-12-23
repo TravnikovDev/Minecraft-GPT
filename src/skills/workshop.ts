@@ -182,13 +182,13 @@ export async function takeFromHomeFurnace(names: string[]): Promise<number> {
   if (!furnace) return 0;
   const window = await openHome(furnace);
   if (!window) return 0;
-  const { closeWindow, windowStep } = await import("../core/containers");
+  const { closeWindow, takeFromFurnace } = await import("../core/containers");
   let took = 0;
   try {
     const out = window.outputItem();
-    if (out && names.includes(out.name) && (await windowStep("taking out what's done", () => window.takeOutput())).ok) took += out.count;
+    if (out && names.includes(out.name)) took += (await takeFromFurnace(window, "output", "taking out what's done"))?.count ?? 0;
     const input = window.inputItem();
-    if (input && names.includes(input.name) && (await windowStep("taking out what's waiting", () => window.takeInput())).ok) took += input.count;
+    if (input && names.includes(input.name)) took += (await takeFromFurnace(window, "input", "taking out what's waiting"))?.count ?? 0;
     const left = window.inputItem();
     if (!window.outputItem()) (await import("../actions/furnaces")).noteOvenLeft(furnace, left?.name ?? "", left?.count ?? 0);
   } finally {
@@ -253,7 +253,7 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
  */
 async function tendOne(furnace: Block, wanted: boolean, open: number): Promise<ActionResult<string>> {
   const { beingMade, burning, noteOvenLeft, shareOf } = await import("../actions/furnaces");
-  const { closeWindow, windowStep } = await import("../core/containers");
+  const { closeWindow, takeFromFurnace, windowStep } = await import("../core/containers");
   const done: string[] = [];
   // First a look: what's done comes out; a furnace still busy is left to it
   // (nothing fetched from the chests for it, review)
@@ -262,21 +262,20 @@ async function tendOne(furnace: Block, wanted: boolean, open: number): Promise<A
   let busy = false;
   let fueled = false;
   try {
-    const out = window.outputItem();
-    if (out && (await windowStep("taking out what's done", () => window!.takeOutput())).ok) done.push(`took out ${out.count} ${out.name.replace(/_/g, " ")}`);
-    const left = window.inputItem();
+    const out = await takeFromFurnace(window, "output", "taking out what's done");
+    if (out) done.push(`took out ${out.count} ${out.name.replace(/_/g, " ")}`);
+    let left = window.inputItem();
     fueled = window.fuelItem() !== null;
-    busy = left !== null;
     // Its fuel ran out with some still in it: that never gets done, and taken
     // for a busy furnace it was never loaded again. Out, and a new batch in
     if (left && !fueled && !(await burning(window, furnace))) {
-      if ((await windowStep("taking out what its fuel didn't do", () => window!.takeInput())).ok) {
-        done.push(`took back ${left.count} ${left.name.replace(/_/g, " ")} its fuel didn't do`);
-        busy = false;
-      }
+      const took = await takeFromFurnace(window, "input", "taking out what its fuel didn't do");
+      if (took) done.push(`took back ${took.count} ${took.name.replace(/_/g, " ")} its fuel didn't do`);
+      left = window.inputItem();
     }
     // As it is now (one it hadn't written down, too)
-    if (!window.outputItem()) noteOvenLeft(furnace, left?.name ?? "", busy && left ? left.count : 0);
+    busy = !!left || !!window.outputItem();
+    if (!window.outputItem()) noteOvenLeft(furnace, left?.name ?? "", left?.count ?? 0);
   } finally {
     closeWindow(window);
   }

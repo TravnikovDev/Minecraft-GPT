@@ -36,7 +36,7 @@ export type OpenContainer = {
  * bot.inventory on close: counting bot.inventory said every deposit "didn't
  * go in" when it had.
  */
-function carriedWhileOpen(open: OpenContainer, name: string): number {
+function carriedWhileOpen(open: Pick<OpenContainer, "items">, name: string): number {
   const items = typeof open.items === "function" ? open.items() : bot.inventory.items();
   return items.filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
 }
@@ -245,6 +245,31 @@ export async function enchantAt(block: Block, item: Item, least: number): Promis
 export async function windowStep<T>(label: string, step: () => Promise<T>): Promise<ActionResult<T>> {
   await paceClicks();
   return guarded(label, step, { timeoutMs: TRANSFER_TIMEOUT_MS });
+}
+
+/** Shift clicking can change the source stack's count as it fills other stacks.
+ * Count what reached the bag in the open window, even when only part fit. */
+export async function takeFromFurnace(window: Furnace, slot: "input" | "fuel" | "output", label: string) {
+  const read = () => window[`${slot}Item` as const]();
+  const expected = read()?.type;
+  if (expected === undefined) return null;
+  const result = await windowStep(label, async () => {
+    if (!Object.is(bot.currentWindow, window)) return null;
+    const stack = read();
+    if (stack?.type !== expected) return null;
+    const { name, type, count, metadata, nbt } = stack;
+    const { inventoryStart: start, inventoryEnd: end } = window;
+    // With no room at all, putAway would drop the stack on the ground.
+    if (window.firstEmptySlotRange(start, end) === null && !window.findItemRange(start, end, type, metadata, true, nbt)) return null;
+    const before = carriedWhileOpen(window, name);
+    if (slot === "output") await window.takeOutput();
+    else if (slot === "input") await window.takeInput();
+    else await window.takeFuel();
+    if (!Object.is(bot.currentWindow, window)) return null;
+    const moved = Math.min(count, carriedWhileOpen(window, name) - before);
+    return moved > 0 ? { name, type, count: moved } : null;
+  });
+  return result.ok ? result.value : null;
 }
 
 /** Closes any open window (never throws). By its own `close`, when it has one: that also takes down what a furnace's window listens with. */

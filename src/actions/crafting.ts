@@ -5,11 +5,10 @@
 import { markTableUnreachable, tableUnreachable } from "../skills/capabilities";
 import * as gameData from "../utils/minecraftData";
 import { Vec3 } from "vec3";
-import { Item } from "prismarine-item";
 import { Block } from "prismarine-block";
 import { Recipe } from "prismarine-recipe";
 import { craftWith, goTo, withinReach } from "../core/primitives";
-import { closeWindow, openFurnaceAt, windowStep } from "../core/containers";
+import { closeWindow, openFurnaceAt, takeFromFurnace, windowStep } from "../core/containers";
 import { describeFailure } from "../core/result";
 import { placeBlock } from "./blockPlacing";
 import pf from "mineflayer-pathfinder";
@@ -410,7 +409,7 @@ export async function smeltItem(itemName: string, num = 1): Promise<boolean> {
   }
   const furnace = opened.value;
   let total = 0;
-  let smeltedItem: Item | null = null;
+  let smeltedType = 0;
   try {
     // Check if the furnace is already smelting something
     const inputItem = furnace.inputItem();
@@ -460,17 +459,13 @@ export async function smeltItem(itemName: string, num = 1): Promise<boolean> {
       await new Promise((resolve) => setTimeout(resolve, 10000));
       if (isCommandCancelled()) break; // stopped: take what's done and close the furnace
       console.log("checking...");
-      let collected = false;
-      if (furnace.outputItem()) {
-        const taken = await windowStep("taking the output", () => furnace.takeOutput());
-        if (taken.ok && taken.value) {
-          smeltedItem = taken.value;
-          total += taken.value.count;
-          collected = true;
-        }
+      const taken = await takeFromFurnace(furnace, "output", "taking the output");
+      if (taken) {
+        smeltedType = taken.type;
+        total += taken.count;
       }
-      if (!collected && !collectedLast) break; // nothing this time or last time
-      collectedLast = collected;
+      if (!taken && !collectedLast) break; // nothing this time or last time
+      collectedLast = !!taken;
     }
   } finally {
     closeWindow(furnace);
@@ -482,10 +477,10 @@ export async function smeltItem(itemName: string, num = 1): Promise<boolean> {
     return false;
   }
   if (total < num) {
-    console.log(`Only smelted ${total} ${gameData.getItemName(smeltedItem?.type || 0)}.`);
+    console.log(`Only smelted ${total} ${gameData.getItemName(smeltedType)}.`);
     return false;
   }
-  console.log(`Successfully smelted ${itemName}, got ${total} ${gameData.getItemName(smeltedItem?.type || 0)}.`);
+  console.log(`Successfully smelted ${itemName}, got ${total} ${gameData.getItemName(smeltedType)}.`);
   return true;
 }
 
@@ -514,17 +509,13 @@ export async function clearNearestFurnace(): Promise<boolean> {
   const got: string[] = [];
   try {
     // Take the items out of the furnace
-    for (const [label, has, take] of [
-      ["smelted items", () => furnace.outputItem(), () => furnace.takeOutput()],
-      ["input items", () => furnace.inputItem(), () => furnace.takeInput()],
-      ["fuel items", () => furnace.fuelItem(), () => furnace.takeFuel()],
+    for (const [label, slot] of [
+      ["smelted items", "output"],
+      ["input items", "input"],
+      ["fuel items", "fuel"],
     ] as const) {
-      if (!has()) {
-        got.push(`0 ${label}`);
-        continue;
-      }
-      const taken = await windowStep(`taking the ${label}`, take);
-      got.push(taken.ok && taken.value ? `${taken.value.count} ${taken.value.name}` : `0 ${label}`);
+      const taken = await takeFromFurnace(furnace, slot, `taking the ${label}`);
+      got.push(taken ? `${taken.count} ${taken.name}` : `0 ${label}`);
     }
   } finally {
     closeWindow(furnace);

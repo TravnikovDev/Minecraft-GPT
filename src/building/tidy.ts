@@ -7,7 +7,7 @@ import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
-import { closeWindow, openFurnaceAt, windowStep } from "../core/containers";
+import { closeWindow, openFurnaceAt, takeFromFurnace } from "../core/containers";
 import { isTheirs } from "../core/changes";
 import { forbiddenAt } from "../core/forbidden";
 import { inOwnPassage, isProtected } from "../core/movements";
@@ -38,9 +38,9 @@ async function emptied(at: Vec3): Promise<boolean> {
   if (!block || !opened?.ok) return false;
   const window = opened.value;
   try {
-    if (window.outputItem()) await windowStep("taking out what's done", () => window.takeOutput());
-    if (window.inputItem()) await windowStep("taking out what's waiting", () => window.takeInput());
-    if (window.fuelItem()) await windowStep("taking out its fuel", () => window.takeFuel());
+    await takeFromFurnace(window, "output", "taking out what's done");
+    await takeFromFurnace(window, "input", "taking out what's waiting");
+    await takeFromFurnace(window, "fuel", "taking out its fuel");
     if (window.outputItem() || window.inputItem() || window.fuelItem()) return false;
   } finally {
     closeWindow(window);

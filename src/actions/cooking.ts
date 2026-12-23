@@ -10,7 +10,7 @@ import { cookIn, RAW_FOODS, smeltIn, walkToOven as walkTo } from "./furnaces";
 import type { Block } from "prismarine-block";
 import { bot } from "../core/body";
 import { equipItem, useBlock } from "../core/primitives";
-import { closeWindow, openFurnaceAt, windowStep } from "../core/containers";
+import { closeWindow, openFurnaceAt, takeFromFurnace, windowStep } from "../core/containers";
 import { describeFailure, type ActionResult } from "../core/result";
 import { isCommandCancelled } from "../core/commandContext";
 import { goToPosition } from "./movement";
@@ -156,12 +156,16 @@ async function cookInOven(oven: Block, foods: string[], limit: number): Promise<
     // comes out first. Game test: its home furnace held something, so the
     // raw iron "had no room", and it walked off at night to make a furnace
     // in the mine
-    if (window.outputItem()) await windowStep("taking out what was done", () => window.takeOutput());
+    await takeFromFurnace(window, "output", "taking out what was done");
+    if (window.outputItem()) return 0;
     // (the workshop's batch, raw iron or sand, goes back in once the food is
     // cooked: taken out for good, load-and-leave never finished, review)
     const stale = window.inputItem();
-    const putBack = stale && !foods.includes(stale.name) ? { name: stale.name, count: stale.count } : null;
-    if (putBack) await windowStep(`taking out the ${putBack.name.replace(/_/g, " ")} left in it`, () => window.takeInput());
+    const putBack = stale && !foods.includes(stale.name)
+      ? await takeFromFurnace(window, "input", `taking out the ${stale.name.replace(/_/g, " ")} left in it`)
+      : null;
+    const remaining = window.inputItem();
+    if (remaining && !foods.includes(remaining.name)) return 0;
     for (const food of foods) {
       if (cooked >= limit || isCommandCancelled()) break;
       const n = Math.min(count(food), limit - cooked, 64);
@@ -204,8 +208,8 @@ async function cookInOven(oven: Block, foods: string[], limit: number): Promise<
           if (!(await windowStep("more fuel", () => window.putFuel(bot.registry.itemsByName[more.name]!.id, null, more.amount))).ok) break;
         }
         await sleep(oven.name === "smoker" ? 5000 : 10_000);
-        const output = window.outputItem();
-        if (output && (await windowStep("taking the food out", () => window.takeOutput())).ok) {
+        const output = await takeFromFurnace(window, "output", "taking the food out");
+        if (output) {
           done += output.count;
           idle = 0;
         } else {
@@ -214,7 +218,7 @@ async function cookInOven(oven: Block, foods: string[], limit: number): Promise<
       }
       // Leftovers back; but a batch of the same that was in it before stays
       // (one stone for a job took a whole batch out of its furnace)
-      if (window.inputItem() && stale?.name !== food) await windowStep("taking leftovers back", () => window.takeInput());
+      if (window.inputItem() && stale?.name !== food) await takeFromFurnace(window, "input", "taking leftovers back");
       cooked += done;
     }
     // The batch it found in the furnace goes back to smelting

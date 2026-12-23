@@ -14,7 +14,7 @@ import type { Furnace } from "mineflayer";
 import { Vec3 } from "vec3";
 import { Bucket, currentTask } from "../core/arbiter";
 import { bot } from "../core/body";
-import { closeWindow, openFurnaceAt, windowStep } from "../core/containers";
+import { closeWindow, openFurnaceAt, takeFromFurnace, windowStep } from "../core/containers";
 import { isCommandCancelled } from "../core/commandContext";
 import { fail, ok, type ActionResult, type Failed } from "../core/result";
 import { getMemory, getPlaces, updateMemory } from "../managers/persistenceManager";
@@ -211,14 +211,12 @@ async function emptyOven(o: LeftOven): Promise<number | null> {
   }
   const took = block
     ? await withOven(block, async (window) => {
-        const out = window.outputItem();
-        let n = 0;
-        if (out && (await windowStep("taking out what's done", () => window.takeOutput())).ok) n = out.count - (window.outputItem()?.count ?? 0);
+        const n = (await takeFromFurnace(window, "output", "taking out what's done"))?.count ?? 0;
         const input = window.inputItem();
         // What smelts into nothing comes out at once; with nothing to burn, the rest too
-        if (input && neverSmelts(input.name)) await windowStep(`taking out the ${input.name.replace(/_/g, " ")} that never smelts`, () => window.takeInput());
+        if (input && neverSmelts(input.name)) await takeFromFurnace(window, "input", `taking out the ${input.name.replace(/_/g, " ")} that never smelts`);
         else if (input && (await fuelFor(window, input.count, input.name)) === 0 && !(await burning(window, block))) {
-          await windowStep("taking out what its fuel didn't do", () => window.takeInput());
+          await takeFromFurnace(window, "input", "taking out what its fuel didn't do");
         }
         const left = window.inputItem();
         noteOvenLeft(block, left?.name ?? o.input, left?.count ?? 0);
@@ -300,12 +298,15 @@ async function loadOne(block: Block, input: string, want: number): Promise<{ put
     const inIt = window.inputItem();
     if (!own && (out || inIt)) return { put: null, took };
     if (out) {
-      if (!(await windowStep("taking out what's done", () => window.takeOutput())).ok || window.outputItem()) return { put: null, took };
-      if (out.name === madeOf(input)) took = out.count;
+      const moved = await takeFromFurnace(window, "output", "taking out what's done");
+      if (moved && moved.name === madeOf(input)) took = moved.count;
+      if (!moved || window.outputItem()) return { put: null, took };
     }
     if (inIt && inIt.name !== input) {
       // Out of fuel, it never gets done: that comes out (and what smelts into nothing, at once)
-      if ((!neverSmelts(inIt.name) && (await burning(window, block))) || !(await windowStep(`taking out the ${inIt.name.replace(/_/g, " ")} left in it`, () => window.takeInput())).ok) return { put: null, took };
+      if (!neverSmelts(inIt.name) && (await burning(window, block))) return { put: null, took };
+      const moved = await takeFromFurnace(window, "input", `taking out the ${inIt.name.replace(/_/g, " ")} left in it`);
+      if (!moved || window.inputItem()) return { put: null, took };
     }
     const already = inIt?.name === input ? inIt.count : 0;
     const asked = Math.min(want, SLOT - already, count(input));
@@ -346,7 +347,9 @@ export async function loadFurnaces(input: string, n: number, kinds = ["furnace"]
   // What was meant for one that couldn't be used goes in the others
   for (const block of used) {
     if (loaded >= n || count(input) === 0 || isCommandCancelled()) break;
-    loaded += (await loadOne(block, input, n - loaded)).put ?? 0;
+    const one = await loadOne(block, input, n - loaded);
+    loaded += one.put ?? 0;
+    took += one.took;
   }
   const words = input.replace(/_/g, " ");
   if (loaded > 0) console.log(`Furnaces: ${loaded} ${words} in ${used.length} furnace${used.length === 1 ? "" : "s"} (${used.map((b) => `${noted(b.position)?.count ?? 0} at ${b.position}`).join(", ")}).`);
