@@ -502,6 +502,10 @@ export async function clearDoorways(near: Vec3, radius = CLEANUP_RADIUS, keepGoi
 export async function cleanUpScaffoldingWhenIdle(): Promise<void> {
   if (!isIdle()) return;
   if (!nearbyScaffolds(bot.entity.position).nearby.some((p) => mayWanderTo(p) && !holdsBackLiquid(p) && !onACliff(p))) return;
+  // A pause between walks up the shore passage can leave the bot standing
+  // on the very steps it needs to reach the next landing.
+  const { inStrongholdApproach } = await import("../skills/endgame/stronghold");
+  if (!isIdle() || inStrongholdApproach(true)) return;
   await asBackgroundJob("taking down scaffolding", async () => {
     try {
       await takeDownScaffolding(true, () => {
