@@ -627,9 +627,13 @@ export async function storeItems(mode: StoreMode, wanted: Wanted[] = [], keep: s
     if (isCommandCancelled()) return put;
     todo = depositsNow(mode, wanted, keep);
   }
-  let leftOver = new Map<string, number>();
   // (the owner's own order tries every chest)
   const full = BY_ITSELF.has(mode) && !into ? fullChests(todo) : [];
+  return storeDeposits(todo, into, full, stored);
+}
+
+/** Put away specific stacks when two tools with the same name differ in wear or enchantments. */
+export async function storeDeposits(todo: Deposit[], into?: Vec3[], full: Vec3[] = [], stored = new Map<string, number>()): Promise<StoreResult> {
   const used: Vec3[] = [...full];
   let first: Block | null = null;
   let problem: string | undefined;
@@ -642,33 +646,35 @@ export async function storeItems(mode: StoreMode, wanted: Wanted[] = [], keep: s
     if (todo.length === 0) break;
     used.push(chest.position);
     const next: Deposit[] = [];
+    let processed = 0;
     try {
       await withChest(chest, async (open) => {
         for (const { stack, count } of todo) {
-          if (stopped) {
-            next.push({ stack, count });
-            continue;
-          }
-          const item = bot.inventory.items().find((i) => i.type === stack.type && i.count >= 1 && (stack.nbt === undefined || i.nbt === stack.nbt));
+          if (stopped) break;
+          // A window sync can replace the tags with fresh copies.
+          const item = bot.inventory.items().find((i) => i.type === stack.type && i.count >= 1 &&
+            (stack.nbt === undefined || i.nbt === stack.nbt || JSON.stringify(i.nbt) === JSON.stringify(stack.nbt)));
           const moved = item ? await depositInto(open, item, count) : null;
           if (moved?.ok) stored.set(stack.name, (stored.get(stack.name) ?? 0) + moved.value);
           const missed = count - (moved?.ok ? moved.value : 0);
           // Not in this one (full): the next chest
           if (missed > 0 && item) next.push({ stack, count: missed });
           if (moved && !moved.ok && wasStopped(moved)) stopped = true;
+          processed++;
         }
       });
     } catch (error) {
       stopped ||= error instanceof ActionError && wasStopped(error.result);
       problem = explain(error);
       console.log(`Storage: couldn't use the ${chest.name} at ${chest.position}: ${problem}.`);
-      next.push(...todo.filter((d) => !next.includes(d)));
     }
+    // A failure closing the chest must not send another copy of a tool already stored.
+    next.push(...todo.slice(processed));
     todo = next;
     if (stopped) break;
   }
   if (!first && full.length === 0) return null;
-  leftOver = tally(todo.map((d) => ({ name: d.stack.name, count: d.count })));
+  const leftOver = tally(todo.map((d) => ({ name: d.stack.name, count: d.count })));
   if (leftOver.size > 0 && !stopped && !isCommandCancelled()) console.log(`No room in my chests for ${[...leftOver].map(([name, k]) => `${k} ${pretty(name)}`).join(", ")}.`);
   return { stored, leftOver, chestAt: at(first?.position ?? full[0]!), ...(problem && stored.size === 0 ? { problem } : {}) };
 }

@@ -357,7 +357,7 @@ In `skills/milestones.ts`, `takeFromAll` makes room before taking iron or diamon
 
 When an iron job resumes down in the mine, `makeFromIron` still checks its chests and known furnace batches. If it can mine for the rest, it skips the extra walk home to inspect the workshop furnace.
 
-Before taking worn tools out of its chests, `mergeToolsInChests` in `skills/mergeTools.ts` makes room for a pair. It stops when there is too little room for the next pair. Only kinds it could take out and put back count as checked.
+Before taking worn tools out of its chests, `mergeToolsInChests` in `skills/mergeTools.ts` makes room for a pair. It stops when there is too little room for the next pair. After mending, `toolsToReturn` keeps the named and enchanted tools it carried and as many plain ones of each kind as it brought, choosing the least worn first. Only the rest go back through `storeDeposits` in `actions/storage.ts`. Only kinds it could take out and put back count as checked.
 
 Before fetching saplings, `plantNearHome` in `skills/grove.ts` makes room in a full bag. If a pickup fills the last slot on the walk, it tries once more. It plants what it already carries if the bag fills up. Only trees it actually plants go in the diary.
 

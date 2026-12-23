@@ -91,6 +91,29 @@ export function kindsToLookAt(): string[] {
   return [...counts].filter(([name, n]) => n >= 2 && today - (looked[name] ?? -Infinity) >= LOOK_AGAIN_DAYS).map(([name]) => name);
 }
 
+// A plain tool can be replaced by a mended one. A named or enchanted tool
+// must stay with its own tags even if another of its kind turns up.
+const toolKey = (i: Item): string => isPlain(i) ? i.name : `${i.name}:${JSON.stringify(i.nbt)}`;
+
+/** Keep as many working tools as before, choosing the least worn plain ones first. */
+export function toolsToReturn(before: Item[], after: Item[], kinds: string[]): Item[] {
+  const keep = new Map<string, number>();
+  for (const tool of before) {
+    if (!kinds.includes(tool.name)) continue;
+    const key = toolKey(tool);
+    keep.set(key, (keep.get(key) ?? 0) + 1);
+  }
+  const tools = after.filter((i) => kinds.includes(i.name));
+  tools.sort((a, b) => (a.durabilityUsed ?? 0) - (b.durabilityUsed ?? 0));
+  return tools.filter((tool) => {
+    const key = toolKey(tool);
+    const left = keep.get(key) ?? 0;
+    if (!left) return true;
+    keep.set(key, left - 1);
+    return false;
+  });
+}
+
 /**
  * The chore: the kinds it has two or more of in its chests near home taken
  * out, put together where that wastes nothing, and put back.
@@ -101,10 +124,11 @@ export async function mergeToolsInChests(): Promise<ActionResult> {
   const { comeHome } = await import("./choreTurns");
   const home = await comeHome();
   if (!home.ok) return home;
-  const { takeItems, storeItems } = await import("../actions/storage");
+  const { takeItems, storeItems, storeDeposits } = await import("../actions/storage");
   const { myChestsHere } = await import("./tripGear");
   // Tools do not stack. Leave room for a pair before opening their chest.
   if (bot.inventory.emptySlotCount() < 2) await storeItems("room", [], kinds, myChestsHere());
+  const before = bot.inventory.items();
   const checked: string[] = [];
   const broughtOut: string[] = [];
   const deep = loadChests().filter((c) => !homeChests().some((h) => h.x === c.x && h.y === c.y && h.z === c.z)).map((c) => new Vec3(c.x, c.y, c.z));
@@ -121,11 +145,17 @@ export async function mergeToolsInChests(): Promise<ActionResult> {
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (!broughtOut.length) return bot.inventory.emptySlotCount() < 2 ? fail("full", "no room for a pair of tools") : fail("missing_items", "couldn't take out my worn tools");
   const mended = await mergeWornTools();
-  const put = await storeItems("items", broughtOut.map((name) => ({ name, count: null })), [], myChestsHere());
+  const spare = toolsToReturn(before, bot.inventory.items(), broughtOut);
+  if (spare.length) {
+    const put = await storeDeposits(spare.map((stack) => ({ stack, count: 1 })), myChestsHere());
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    if (!put || put.problem || [...put.stored.values()].reduce((a, b) => a + b, 0) !== spare.length) {
+      return fail("full", put?.problem ?? "couldn't put all my tools back");
+    }
+  }
   if (mended > 0) console.log(`Tools: put ${mended} pairs of worn tools from my chests together.`);
   // Looked at only once they're back in its chests (cut off before, it starts over)
   if (isCommandCancelled()) return fail("aborted", "stopped");
-  if (!put || put.problem || put.leftOver.size > 0) return fail("full", put?.problem ?? "couldn't put all my tools back");
   if (!checked.length) return fail("full", "couldn't take out all the tools of one kind");
   const today = gameDay();
   await updateMemory({ toolsChecked: { ...(getMemory().toolsChecked ?? {}), ...Object.fromEntries(checked.map((k) => [k, today])) } });
