@@ -218,10 +218,14 @@ export function setStepRule(name: string, rule: StepRule | null): void {
   if (rule) stepRules.set(name, rule);
   else stepRules.delete(name);
 }
+/** Whether the current walk's rules allow this cell. */
+export function stepAllowed(block: Parameters<StepRule>[0]): boolean {
+  for (const rule of stepRules.values()) if (!rule(block)) return false;
+  return true;
+}
 function outOfBounds(block: { position?: { x: number; y: number; z: number }; skyLight?: number }): number {
   if (stepRules.size === 0 || !block.position) return 0;
-  for (const rule of stepRules.values()) if (!rule(block as Parameters<StepRule>[0])) return 10_000;
-  return 0;
+  return stepAllowed(block as Parameters<StepRule>[0]) ? 0 : 10_000;
 }
 
 // No walk steps into a portal unless it's going through on purpose

@@ -756,3 +756,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Pave a road three blocks wide from one side of a bend. Check that the bot walks closer when it can reach the middle but cannot yet dig or use its shovel on the far edge. Check the paving there after it moves on.
 - [ ] While clearing a blocking patrol away from villagers, watch a pillager move out of sight near water. If the combat reflex stops attacking, check that the bot resumes its approach without waiting out the attack timer. Check that it leaves a retreat alone.
 - [ ] Let a pokehole reach a stair wall halfway through a column. Check that floor repairs leave that wall and the rock beyond it in place, and still clear a leftover block inside a dug column nearby.
+- [ ] On an outdoor ore trip, check that the bot passes over a sunlit vein reachable only through a dark cave and still collects ore on an open hillside.

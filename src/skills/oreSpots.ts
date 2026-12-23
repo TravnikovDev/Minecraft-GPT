@@ -19,7 +19,7 @@ import { catalog } from "../core/catalog";
 import { breathe, columnAt, findStates, statesOf } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
-import { isProtected, liquidBehind, placingOnly } from "../core/movements";
+import { isProtected, liquidBehind, placingOnly, stepAllowed } from "../core/movements";
 import { fromOre } from "../core/lootWorth";
 import { inACaveNow, keepOutside } from "../core/overGround";
 import { goTo } from "../core/primitives";
@@ -423,7 +423,8 @@ export async function searchForOre(s: OreSearch): Promise<number> {
   const look = (x: number, y: number, z: number): ReturnType<typeof bot.blockAt> => bot.blockAt(new Vec3(x, y, z));
   const open = (x: number, y: number, z: number): boolean | null => {
     const b = look(x, y, z);
-    return b && b.boundingBox === "empty" && !/water|lava|fire/.test(b.name);
+    // A sunlit vein may have its only approach through a dark cave.
+    return b && b.boundingBox === "empty" && !/water|lava|fire/.test(b.name) && stepAllowed(b);
   };
   // (a tree's leaves are no way to anywhere)
   const floor = (x: number, y: number, z: number): boolean | null => {
