@@ -170,6 +170,8 @@ For trips away from home, `unsafeToTake` in `building/tidy.ts` uses `scaffoldOve
 
 After a visit, `surfaceScaffolds` remembers which pieces are unsafe to remove or still support others. `tidyFarScaffolds` records them even when a drop at the foot of the column stops work before the first dig. A walkway whose only free end is by a cliff no longer draws another trip after rejoining. It checks those pieces again when the ground is in sight.
 
+After taking down the pillar underfoot, `takeDownScaffolding` in `actions/scaffolding.ts` checks how far below it each nearby column starts. It leaves a column that starts ten or more blocks down for a visit on lower ground. `reachHanging` uses the same limit for the ground below a hanging piece during cleanup.
+
 To take down a tall pillar, `takeDownTallPillar` in `actions/scaffolding.ts` starts its own pillar beside it where a block can go underfoot. It skips flowers even though it can walk through them.
 
 For surface cleanup, `unsafeToTake` in `building/tidy.ts` and `takeDownScaffolding` in `actions/scaffolding.ts` use `buriedScaffold` to skip walks to blocks directly under three layers of ground. Dirt the bot put up as scaffolding does not count as ground.

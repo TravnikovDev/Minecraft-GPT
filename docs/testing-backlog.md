@@ -745,3 +745,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Start a planting turn after a harvest with a full bag and saplings in a chest. Check that the bot makes room, takes saplings and records only the trees it planted. Try a pickup that fills the last slot on the way to the chest.
 - [ ] Follow a long cleanup trip across a broad ravine and back. Check that the bot uses a complete saved deck and stays off the low ground. From the bottom it should climb to a bank first. With a missing row it should go around and leave the deck alone.
 - [ ] Start a search for wood from a ravine with a tree on the bank directly above. Check that the bot climbs to the rim before walking to the tree.
+- [ ] Fell two trees on a ravine bank near an old pillar that rises from the bottom. Check that both tree pillars come down and neither cleanup nor idle work walks down to the old foot. Check again from lower ground.
