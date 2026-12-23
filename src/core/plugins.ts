@@ -136,7 +136,7 @@ export const pathing = {
    * one task (e.g. mining digs cheaply; plain walking prefers to go around).
    */
   async withRules<T>(
-    patch: Partial<Pick<Movements, "digCost" | "placeCost" | "allowSprinting" | "allow1by1towers" | "scafoldingBlocks" | "maxDropDown" | "blocksCantBreak" | "exclusionAreasBreak" | "exclusionAreasStep">>,
+    patch: Partial<Pick<Movements, "canDig" | "digCost" | "placeCost" | "allowSprinting" | "allow1by1towers" | "scafoldingBlocks" | "maxDropDown" | "blocksCantBreak" | "exclusionAreasBreak" | "exclusionAreasStep">>,
     fn: () => Promise<T>
   ): Promise<T> {
     const rules = bot.pathfinder?.movements as unknown as Record<string, unknown> | undefined;

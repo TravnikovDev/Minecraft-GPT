@@ -794,3 +794,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] After losing the last gold helmet on a return trip, check that the bot leaves the recovery room empty-handed, climbs the original passage, resumes after a stop and reaches the village. With gold it should still take the shortcut.
 - [ ] Return empty-handed from the stronghold with a broken step between landings. Check that the bot packs clay balls it carries into blocks, climbs the gap and uses the ordinary walking rules again on the long passage.
 - [ ] Pause on a step placed in the stronghold passage. Check that idle cleanup leaves the steps alone until the bot has climbed out and still runs near home.
+- [ ] Climb the shore stair a second time without tools. Check that the open walk keeps earlier scaffolding and fills a new gap before trying to dig. Check that normal digging returns after the climb.

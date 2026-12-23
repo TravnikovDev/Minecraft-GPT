@@ -324,6 +324,14 @@ async function climbWithoutPick(center: Vec3, goal: Vec3, stop: () => boolean): 
   }
   const scafoldingBlocks = [...walkingRules(bot).scafoldingBlocks];
   if (clay !== undefined && count("clay") && !scafoldingBlocks.includes(clay)) scafoldingBlocks.push(clay);
+  // Try filling the gap first. A break exclusion alone permits mining
+  // our own scaffolding, including the step just placed underfoot.
+  if (bot.inventory.items().some((item) => scafoldingBlocks.includes(item.type))) {
+    const step = await pathing.withRules({ canDig: false, scafoldingBlocks }, () =>
+      walkByRoom(center, goal, true, stop));
+    if (stop()) return false;
+    if (step.ok && bot.entity.position.floored().equals(goal)) return true;
+  }
   const { diggingOnly } = await import("../../core/movements");
   // Only clear natural obstructions beside the stair. Leave the floor,
   // the stronghold walls and the roof over the long passage intact.
@@ -346,18 +354,20 @@ export async function backToShore(): Promise<boolean> {
   const stop = () => isCommandCancelled() || bot !== connection || !bot.entity || bot.health <= 0;
   const { openPassageToLevel } = await import("../../actions/digging");
   const { breathe } = await import("../../core/chunks");
-  const { diggingOnly, placingOnly } = await import("../../core/movements");
+  const { placingOnly } = await import("../../core/movements");
   const { toolTier, TIER } = await import("../capabilities");
   const missingPick = () => toolTier("pickaxe") < TIER.wooden;
+  const walkOpen = (goal: Vec3) => pathing.withRules({ canDig: false, scafoldingBlocks: [] }, () =>
+    placingOnly(() => false, () => walkByRoom(center, goal, true, stop)));
   const walk = async (goal: Vec3, open = false) => {
     console.log(`Stronghold: returning from ${bot.entity.position.floored()} to ${goal} on the way to shore.`);
+    if (open) return !stop() && (await walkOpen(goal)).ok;
     // A pick can wear out between two steps. Stop the walk before
     // making a replacement, then resume from the last step reached.
     for (let attempt = 0; attempt < 2 && !stop(); attempt++) {
-      if (!open && missingPick()) {
+      if (missingPick()) {
         // An empty-handed respawn can still use the stairs already dug.
-        const along = await diggingOnly(() => false, () =>
-          placingOnly(() => false, () => walkByRoom(center, goal, true)));
+        const along = await walkOpen(goal);
         if (stop()) return false;
         if (along.ok) return true;
         const { tunnelPick } = await import("../curriculum");
@@ -365,9 +375,9 @@ export async function backToShore(): Promise<boolean> {
         if (stop()) return false;
         if (!made.ok || missingPick()) return climbWithoutPick(center, goal, stop);
       }
-      const result = await walkByRoom(center, goal, true, open ? undefined : missingPick);
+      const result = await walkByRoom(center, goal, true, missingPick);
       if (stop()) return false;
-      if (result.ok || open || !missingPick()) return result.ok;
+      if (result.ok || !missingPick()) return result.ok;
     }
     return false;
   };
@@ -400,11 +410,10 @@ export async function backToShore(): Promise<boolean> {
     const path = await openPassageToLevel(p, new Vec3(coast.x, Math.min(p.y, upper), coast.z), stop);
     if (stop()) return false;
     if (path.length) {
-      const walkOpen = (goal: Vec3) => diggingOnly(() => false, () => placingOnly(() => false, () => walk(goal, true)));
       let reached = true;
       for (let i = 0; i < Math.min(48, path.length); i += 8) {
         if (stop()) return false;
-        if (!(await walkOpen(path[Math.min(i + 7, path.length - 1)]!))) {
+        if (!(await walk(path[Math.min(i + 7, path.length - 1)]!, true))) {
           reached = false;
           break;
         }
