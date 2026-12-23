@@ -123,6 +123,9 @@ function hasRoomFor(e: Entity): boolean {
 /** The open cell on solid ground at or under `p` (down at most 4), or `p` itself. */
 function groundUnder(p: { x: number; y: number; z: number }): Vec3 {
   let c = new Vec3(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z));
+  // Farmland is a sixteenth short of a full block. A drop rests inside
+  // its cell, but the pathfinder puts the walker's feet one cell higher.
+  if (bot.blockAt?.(c)?.name === "farmland") return c.offset(0, 1, 0);
   for (let k = 0; k < 4; k++) {
     const below = bot.blockAt?.(c.offset(0, -1, 0));
     // (never down through water: a drop floats on it, and the walk went for the lake's bed)

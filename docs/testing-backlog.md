@@ -735,3 +735,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Interrupt a book pickup in a library more than 20 seconds from the stronghold gate. Check the bot reaches the saved spot on its next trip, collects any remaining books and resumes the survey.
 - [ ] Break a shelf where the books fall onto another floor more than five seconds away by foot. Check the bot follows the passage to the drop, collects the books and continues to a chest more than 15 seconds away without turning home.
 - [ ] Let the books from a bottom shelf slide through the gap and out of reach from the aisle. Check the bot takes the shelf above the gap, steps in and collects all six books. Repeat with a saved drop after returning from home.
+- [ ] Harvest wheat with seeds lying on the far side of a neighbouring square of farmland. Check the bot steps onto that square if the seeds stay out of reach and picks them up without breaking the replanted crop.
