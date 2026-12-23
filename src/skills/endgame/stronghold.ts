@@ -274,7 +274,7 @@ async function portalRing(target: Vec3): Promise<Vec3 | null> {
 
 const masonry = ["stone_bricks", "cracked_stone_bricks", "mossy_stone_bricks"];
 
-async function walkByRoom(center: Vec3, goal: Vec3, climbing = false, stopWhen?: () => boolean): Promise<ActionResult> {
+async function walkByRoom(center: Vec3, goal: Vec3, climbing = false, stopWhen?: () => boolean, allowHandDig = false): Promise<ActionResult> {
   const offRing = (p: Vec3) => Math.max(Math.abs(p.x - center.x), Math.abs(p.z - center.z)) > 2;
   // Ordinary walks cannot cross even one brick. For this walk only, let
   // the pathfinder open plain walls below ground near the ring. Keep the
@@ -291,7 +291,7 @@ async function walkByRoom(center: Vec3, goal: Vec3, climbing = false, stopWhen?:
   const exclusionAreasStep: typeof rules.exclusionAreasStep = [...rules.exclusionAreasStep];
   exclusionAreasStep.push((b) => b.name === "end_portal" || (b.position && !offRing(b.position) && Math.abs(b.position.y - center.y) < 4) ? 10000 : 0);
   return pathing.withRules({ blocksCantBreak, exclusionAreasBreak, exclusionAreasStep, digCost: climbing ? 1 : 0.15, allow1by1towers: climbing || rules.allow1by1towers }, () =>
-    goTo(new pf.goals.GoalBlock(goal.x, goal.y, goal.z), { timeoutMs: 90_000, stopWhen }));
+    goTo(new pf.goals.GoalBlock(goal.x, goal.y, goal.z), { timeoutMs: 90_000, stopWhen, allowHandDig }));
 }
 
 const descentLevels = [40, 25, 10, -5, -20];
@@ -361,7 +361,7 @@ async function climbWithoutPick(center: Vec3, goal: Vec3, stop: () => boolean): 
     /^(stone|deepslate|andesite|granite|diorite|tuff|dirt|clay)$/.test(knownBlock(new Vec3(x, y, z))?.name ?? "");
   if (stop()) return false;
   const result = await pathing.withRules({ scafoldingBlocks }, () =>
-    diggingOnly(alongStair, () => walkByRoom(center, goal, true)));
+    diggingOnly(alongStair, () => walkByRoom(center, goal, true, stop, true)));
   return !stop() && result.ok && bot.entity.position.floored().equals(goal);
 }
 

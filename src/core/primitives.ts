@@ -149,7 +149,7 @@ export function pacingWatch(now: number, ms = WALK_PACING_MS): (cell: Pos, busy:
  * Watches a walk: gives up when the bot gets no closer for a while (not
  * counting time a reflex holds it: running from a creeper, a fight).
  */
-function walkWatchdog(checkRoute: () => string | undefined, explain: () => string): { signal: AbortSignal; stop: () => void } {
+function walkWatchdog(checkRoute: () => string | undefined, explain: () => string, allowHandDig = false): { signal: AbortSignal; stop: () => void } {
   const controller = new AbortController();
   let last = bot.entity.position.clone();
   let lastProgress = Date.now();
@@ -163,6 +163,9 @@ function walkWatchdog(checkRoute: () => string | undefined, explain: () => strin
   let lastGotSomewhere = Date.now();
   let workedAt = 0;
   const pacing = pacingWatch(Date.now());
+  // A bare hand takes 15 seconds for deepslate. Only the actual dig
+  // gets that time, once per cell even if the server puts it back.
+  const handDigs = new Map<string, number>();
   const timer = setInterval(() => {
     if (!bot.entity || controller.signal.aborted) return;
     const stop = checkRoute();
@@ -195,7 +198,14 @@ function walkWatchdog(checkRoute: () => string | undefined, explain: () => strin
       return;
     }
     const working = Boolean(bot.pathfinder?.isMining?.() || bot.pathfinder?.isBuilding?.()) && Date.now() - lastMoved < WORK_IN_PLACE_MS;
-    if (here.distanceTo(last) > 0.5 || isAnyReflexActive() || working) {
+    const target = allowHandDig && bot.pathfinder?.isMining?.() && bot.targetDigBlock;
+    let breakingByHand = false;
+    if (target) {
+      const key = target.position.toString();
+      if (!handDigs.has(key)) handDigs.set(key, Date.now() + Math.min(15_000, bot.digTime(target)));
+      breakingByHand = Date.now() < handDigs.get(key)!;
+    }
+    if (here.distanceTo(last) > 0.5 || isAnyReflexActive() || working || breakingByHand) {
       last = here.clone();
       lastProgress = Date.now();
       if (isAnyReflexActive()) lastMoved = Date.now();
@@ -513,7 +523,7 @@ export async function toLand(why = "too far out", range = 1): Promise<boolean> {
 // How far over its feet in the water land may be for it to climb out onto it
 const CLIMBS_OUT = 1;
 
-type GoOptions = { timeoutMs?: number; stopWhen?: () => boolean; climbedDown?: boolean; thoughtLonger?: boolean; offLedge?: boolean; ashore?: boolean };
+type GoOptions = { allowHandDig?: boolean; timeoutMs?: number; stopWhen?: () => boolean; climbedDown?: boolean; thoughtLonger?: boolean; offLedge?: boolean; ashore?: boolean };
 export async function goTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult> {
   // From out in the water, to land first; a way on through it would go on and on
   const may = (): boolean => !options.ashore && !isAnyReflexActive() && !currentSignal()?.aborted;
@@ -838,7 +848,7 @@ async function walkTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult
       (next ? `; next step: floor ${at(-1)}, feet ${at(0)}, head ${at(1)}, over head ${at(2)}` : "") +
       `; ${controlsNow(next ?? null)}, server moved me back ${movedBack} times`
     );
-  });
+  }, options.allowHandDig);
   try {
     let stoppedOn: Pos | undefined;
     const walked = await guarded("walking", (signal) => pathing.goto(goal, signal), {
