@@ -328,6 +328,11 @@ export async function backToShore(): Promise<boolean> {
     // making a replacement, then resume from the last step reached.
     for (let attempt = 0; attempt < 2 && !stop(); attempt++) {
       if (!open && missingPick()) {
+        // An empty-handed respawn can still use the stairs already dug.
+        const along = await diggingOnly(() => false, () =>
+          placingOnly(() => false, () => walkByRoom(center, goal, true)));
+        if (stop()) return false;
+        if (along.ok) return true;
         const { tunnelPick } = await import("../curriculum");
         if (!(await tunnelPick()).ok || stop() || missingPick()) return false;
       }
@@ -696,8 +701,8 @@ export async function openPortalAndReturn(): Promise<ActionResult> {
 export async function departForEnd(): Promise<ActionResult> {
   const { departureEnabled, recoverable } = await import("./expedition");
   const { dragonKitReady, prepareDragonKit } = await import("./dragonPrep");
-  const { nearBase, setDepartureSpawn, takeRescueKit, rescueReady, takeReturnHelmet } = await import("./strongholdBase");
-  const { homeByShortcut, toStrongholdByTunnel } = await import("./shortcut");
+  const { nearBase, setDepartureSpawn, takeRescueKit, rescueReady } = await import("./strongholdBase");
+  const { homeFromExpedition, toStrongholdByTunnel } = await import("./shortcut");
   const { getLastDeath } = await import("../../actions/recovery");
   const p = endgame().endPortal;
   if (!departureEnabled() || !p || !endgame().shortcut?.verified || !endgame().strongholdBase?.ready ||
@@ -706,13 +711,12 @@ export async function departForEnd(): Promise<ActionResult> {
   const repack = async (): Promise<ActionResult> => {
     if (isCommandCancelled()) return fail("aborted","stopped before returning");
     await noteEndgame({ expedition: "repack" });
-    if (nearBase() && !(await takeReturnHelmet())) return fail("missing_items", "I need my spare gold helmet");
-    const back = await homeByShortcut();
+    const back = await homeFromExpedition();
     if (!back.ok) return back;
     await noteEndgame({ expedition: undefined });
     return fail("partial", "back at the village to repack for the End");
   };
-  if (dimensionNow() === "the_nether" || (nearBase() && endgame().expedition === "repack")) return repack();
+  if (dimensionNow() === "the_nether" || endgame().expedition === "repack") return repack();
   const c = new Vec3(p.x, p.y, p.z);
   const base = endgame().strongholdBase!;
   // A reconnect on the original stair can put the bot outside

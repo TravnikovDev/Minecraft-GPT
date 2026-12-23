@@ -29,12 +29,8 @@ export async function finishExpedition(): Promise<ActionResult> {
     if (!exit.ok) return exit;
   }
   if (isCommandCancelled()) return fail("aborted", "stopped on the way back");
-  const { nearBase, takeReturnHelmet } = await import("./strongholdBase");
-  if (nearBase() && !(await takeReturnHelmet())) return fail("missing_items", "I need gold for the return tunnel");
-  if (nearBase() || dimensionNow() === "the_nether") {
-    const back = await (await import("./shortcut")).homeByShortcut();
-    if (!back.ok) return back;
-  }
+  const back = await (await import("./shortcut")).homeFromExpedition();
+  if (!back.ok) return back;
   const bed = loadBed();
   if (dimensionNow() !== "overworld" || !bed || bed.dimension.replace(/^minecraft:/, "") !== "overworld" || isCommandCancelled())
     return fail("not_ready", "I need my village bed");

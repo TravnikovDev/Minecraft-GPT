@@ -288,6 +288,21 @@ export async function toStrongholdByTunnel(): Promise<ActionResult> {
   });
 }
 
+// The spare helmet can be lost on the return trip. Resume the old shore
+// route even when a previous walk ended beyond the recovery room.
+export async function homeFromExpedition(): Promise<ActionResult> {
+  if (dimensionNow() === "the_nether") return homeByShortcut();
+  if (dimensionNow() !== "overworld" || isCommandCancelled()) return fail("aborted", "stopped on the way home");
+  const { nearBase, takeReturnHelmet } = await import("./strongholdBase");
+  if (nearBase()) {
+    const gold = await takeReturnHelmet();
+    if (isCommandCancelled() || bot.health <= 0) return fail("aborted", "stopped at the recovery chest");
+    if (gold) return homeByShortcut();
+    report("No spare gold helmet. I'll take the old passage back to shore.");
+  }
+  return homeForSupplies();
+}
+
 /** Supply runs leave by the room gate and retrace the ladder and covered tunnel. */
 export async function homeByShortcut(): Promise<ActionResult> {
   const { shortcut, overworldPortal, netherPortal } = endgame();
