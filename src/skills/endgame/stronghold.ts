@@ -713,6 +713,19 @@ export async function departForEnd(): Promise<ActionResult> {
     return fail("partial", "back at the village to repack for the End");
   };
   if (dimensionNow() === "the_nether" || (nearBase() && endgame().expedition === "repack")) return repack();
+  const c = new Vec3(p.x, p.y, p.z);
+  const base = endgame().strongholdBase!;
+  // A reconnect on the original stair can put the bot outside
+  // the frame scan. Return to the doorway without crossing the ring.
+  if (endgame().expedition === "out" && endgame().endVisited && dimensionNow() === "overworld" &&
+      bot.entity.position.distanceTo(c) > 14 && inStrongholdApproach(true)) {
+    const { door, inward } = base;
+    const outside = new Vec3(door.x - inward.x, door.y, door.z - inward.z);
+    const back = await walkByRoom(c, outside, true);
+    if (!back.ok) return back;
+    if (isCommandCancelled()) return fail("aborted", "stopped before reaching the recovery room");
+    if (!nearBase()) return fail("partial", "still returning to the recovery room");
+  }
   let rescue = false;
   if (!nearBase()) {
     if (endgame().expedition) await noteEndgame({ expedition: undefined });
@@ -723,7 +736,6 @@ export async function departForEnd(): Promise<ActionResult> {
     const trip = await toStrongholdByTunnel();
     if (!trip.ok) return trip;
   }
-  const c = new Vec3(p.x, p.y, p.z);
   await (await import("../../actions/armor")).wearBestArmor();
   const kit = STOP_COLLECTING.dragon;
   if (!dragonKitReady() && endgame().endShelter && recoverable(getLastDeath())) rescue = await takeRescueKit();

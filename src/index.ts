@@ -334,7 +334,10 @@ async function startRecovery(currentBot: mineflayer.Bot): Promise<void> {
   // (but never for cheap things where it's dangerous, nor again and again
   // for what it keeps dying for)
   let death = getLastDeath();
-  if (death && /the_end$/.test(death.dimension) && autonomyOn() && getMemory().endgame?.endVisited) {
+  // The join grace period delays autonomy. A saved expedition still owns
+  // recovery then, so a home chore cannot take its rescue kit to shore.
+  const trip = getMemory().endgame;
+  if (death && /the_end$/.test(death.dimension) && trip?.endVisited && (trip["expedition"] || autonomyOn())) {
     report("I died in the End. I'll check my recovery supplies before going back.");
     return;
   }
