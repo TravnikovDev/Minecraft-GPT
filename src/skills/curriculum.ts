@@ -211,6 +211,14 @@ async function pearlNightDue(): Promise<boolean> {
 // A top-up can wait after the first supply. Hunger still needs attention.
 function mainQuest(): Milestone | null {
   if (shortcutDue()) return MILESTONES.find((m) => m.id === "stronghold_shortcut") ?? null;
+  // Once the rescue chest is spent, the expedition packs its own replacement
+  // kit. Replaying the early milestones spends its iron on a second suit.
+  const e = endgame();
+  if (e.endVisited && !e.dragonDefeated && e.strongholdBase?.ready && e.shortcut?.verified &&
+      e.endPortalOpened && departureEnabled() && dimensionNow() === "overworld" && bedNear() &&
+      foodPoints() >= STARVING_FOOD && !isBlocked("the_end")) {
+    return MILESTONES.find((m) => m.id === "the_end") ?? null;
+  }
   const reached = reachedAt();
   return nextMilestone(MILESTONES, (id) => {
     if (isBlocked(id)) return true;

@@ -788,3 +788,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Sleep under a low ceiling in the recovery room. Check that the roof stays intact and a retry with the rescue kit already in hand accepts a sealed recess over the pillow while refusing any opening to a cave.
 - [ ] Reconnect on the stronghold stairs during an End rescue. Check that the bot takes the rescue kit back to the portal without starting home chores.
 - [ ] During an Enderman fight on the main island, check that dragon breath interrupts melee, the bot runs clear of overlapping clouds and then defends itself again. Check that it stays on its column while opening a cage.
+- [ ] After using the last rescue kit and coming home alive, check that the bot packs for another End attempt before making everyday tools or a suit of iron armour. Check the food and gear again at the portal.
