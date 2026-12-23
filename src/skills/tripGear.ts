@@ -14,6 +14,7 @@ import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
+import { bestBowQuality } from "../core/commonTools";
 import { KEEP } from "../core/limits";
 import { report } from "../core/narrator";
 import { allOf, itemsNow } from "../core/ownItems";
@@ -243,10 +244,27 @@ export function worthFinding(left: Record<string, number>, has: Record<string, n
   return Object.fromEntries(Object.entries(left).filter(([name, n]) => !asGood(name, n)));
 }
 
+// A spare picked up on the way home can be worse than the bow left behind.
+function tripBows(): Map<string, number> {
+  const { chests = [], looked = [] } = kept();
+  const pending = new Set(chests.map(keyOf).filter((key) => !looked.includes(key)));
+  const scores = new Map<string, number>();
+  for (const chest of ownChestsWith((has) => !!has["bow"])) {
+    if (!chest.bestBow) continue;
+    for (const cell of chest.half ? [chest, chest.half] : [chest]) {
+      if (pending.has(keyOf(cell))) scores.set(keyOf(cell), chest.bestBow);
+    }
+  }
+  return scores;
+}
+
 /** Gear it has something as good as isn't looked for any more: it stays in its chests, like anything there. */
 async function leaveOutWhatItHas(): Promise<void> {
   const left = leftGear();
   const still = worthFinding(left, allOf(itemsNow()));
+  if (left["bow"] && !still["bow"] && bestBowQuality(bot.inventory.items()) < Math.max(0, ...tripBows().values())) {
+    still["bow"] = left["bow"];
+  }
   const out = Object.keys(left).filter((name) => !(name in still));
   if (out.length === 0) return;
   console.log(`Trip: not looking for ${out.join(", ")} any more: I have something as good.`);
@@ -275,8 +293,12 @@ export async function takeGearBack(): Promise<boolean> {
   if (names && names !== saidFor) report(`I'm looking in my chests for the gear I left for my trip: ${names}.`);
   saidFor = names || saidFor;
   // (those it remembers having it first)
-  const likely = ownChestsWith((has) => Object.keys(started).some((name) => (has[name] ?? 0) > 0)).map((c) => `${c.x},${c.y},${c.z}`);
-  const rank = (c: Vec3): number => (likely.includes(`${c.x},${c.y},${c.z}`) ? 0 : 1);
+  const likely = new Set(ownChestsWith((has) => Object.keys(started).some((name) => (has[name] ?? 0) > 0)).map(keyOf));
+  const bows = started["bow"] ? tripBows() : new Map<string, number>();
+  const rank = (c: Vec3): number => {
+    const key = keyOf(c);
+    return bows.has(key) ? -bows.get(key)! : likely.has(key) ? 0 : 1;
+  };
   const chests = (kept().chests ?? []).map((c) => new Vec3(c.x, c.y, c.z)).sort((a, b) => rank(a) - rank(b));
   // Room for it
   if (Object.keys(started).length > 0 && bot.inventory.emptySlotCount() < Object.keys(started).length + 1) {

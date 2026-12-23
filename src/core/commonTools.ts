@@ -5,6 +5,22 @@
 
 import type { Item } from "prismarine-item";
 
+// A barely working enchanted bow may only last a few shots.
+export function bowQuality(i: Item): number {
+  const uses = (i.maxDurability ?? 0) - (i.durabilityUsed ?? 0);
+  try {
+    const score = uses * (1 + i.enchants.reduce((n, e) => n + e.lvl, 0));
+    return Number.isFinite(score) ? score : uses;
+  } catch {
+    // Unknown enchantments must not prevent closing a chest.
+    return uses;
+  }
+}
+
+export function bestBowQuality(items: Item[]): number {
+  return Math.max(0, ...items.filter((i) => i.name === "bow").map(bowQuality));
+}
+
 /** Plain boats and rafts for travel. A boat with a chest is storage. */
 export function travelBoat(name: string): boolean {
   return /^[a-z_]+_(boat|raft)$/.test(name) && !name.includes("_chest_");

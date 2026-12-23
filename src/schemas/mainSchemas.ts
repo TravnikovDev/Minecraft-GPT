@@ -122,6 +122,7 @@ const WorldMemory = z.object({
         contents: z.record(z.string(), z.number()).nullable(),
         // How many of its wooden and stone tools are enchanted or named (never thrown away)
         special: z.record(z.string(), z.number()).optional(),
+        bestBow: z.number().optional(),
         seenAt: z.number(),
         // A chest it placed itself (its own, for the planner to take from)
         own: z.boolean().optional(),

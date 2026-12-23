@@ -7,7 +7,7 @@ import { Bucket, currentTask } from "../core/arbiter";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
-import { isPlain } from "../core/commonTools";
+import { bowQuality, isPlain } from "../core/commonTools";
 import { depositInto, STORAGE_BLOCKS } from "../core/containers";
 import { KEEP } from "../core/limits";
 import { isProtected } from "../core/movements";
@@ -124,12 +124,6 @@ export async function trimBag(next?: Vec3, force = false, tunnel = false): Promi
     dropped.push(`${result.value} ${item.name}`);
   }
   if (dropped.length) console.log(`Bag: discarded ${dropped.join(", ")}. ${bot.inventory.emptySlotCount()} free slots.`);
-}
-
-// A barely working enchanted bow may only last a few shots.
-function bowQuality(i: Item): number {
-  const uses = (i.maxDurability ?? 0) - i.durabilityUsed;
-  return uses * (1 + i.enchants.reduce((n, e) => n + e.lvl, 0));
 }
 
 function toStore(items: Item[]): Item[] {

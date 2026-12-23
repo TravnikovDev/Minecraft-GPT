@@ -14,7 +14,7 @@ import type { Item } from "prismarine-item";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
-import { specialTools, travelBoat } from "../core/commonTools";
+import { bestBowQuality, bowQuality, specialTools, travelBoat } from "../core/commonTools";
 import { closeStorage, depositInto, openStorage, roomInContainer, STORAGE_BLOCKS, withdrawFrom, type OpenContainer } from "../core/containers";
 import { goTo, REACH } from "../core/primitives";
 import { ago } from "./perception";
@@ -386,7 +386,7 @@ export function otherHalf(block: { name: string; position: { x: number; y: numbe
  * block was seen. A half it was taken to have and hasn't is a chest of its
  * own, and what's in either isn't known.
  */
-export async function noteChest(block: Block, seen: Record<string, number> | "placed" | null, special: Record<string, number> = {}): Promise<void> {
+export async function noteChest(block: Block, seen: Record<string, number> | "placed" | null, special: Record<string, number> = {}, bestBow = 0): Promise<void> {
   const dim = dimension();
   const here = { x: block.position.x, y: block.position.y, z: block.position.z };
   const half = otherHalf(block);
@@ -402,9 +402,9 @@ export async function noteChest(block: Block, seen: Record<string, number> | "pl
   const last = (full.length > 0 ? full : known).sort((a, b) => b.seenAt - a.seenAt)[0];
   const opened = seen !== null && seen !== "placed";
   const inside = opened
-    ? { contents: seen, seenAt: Date.now(), ...(Object.keys(special).length > 0 ? { special } : {}) }
+    ? { contents: seen, seenAt: Date.now(), ...(Object.keys(special).length > 0 ? { special } : {}), ...(bestBow ? { bestBow } : {}) }
     : last
-      ? { contents: last.contents, seenAt: last.seenAt, ...(last.special ? { special: last.special } : {}) }
+      ? { contents: last.contents, seenAt: last.seenAt, ...(last.special ? { special: last.special } : {}), ...(last.bestBow ? { bestBow: last.bestBow } : {}) }
       : // Put down now: empty, unless it joined one it doesn't know
         { contents: seen === "placed" && !half && apart.length === 0 ? {} : null, seenAt: seen === "placed" ? Date.now() : Math.max(0, ...before.map((c) => c.seenAt)) };
   const own = seen === "placed" || before.some((c) => c.own);
@@ -568,10 +568,12 @@ export async function withChest<T>(block: Block, use: (open: OpenContainer) => P
   try {
     return await use(open);
   } finally {
-    const contents = Object.fromEntries(tally(open.containerItems()));
-    const special = specialTools(open.containerItems());
+    const items = open.containerItems();
+    const contents = Object.fromEntries(tally(items));
+    const special = specialTools(items);
+    const bestBow = bestBowQuality(items);
     await closeStorage(open);
-    await noteChest(bot.blockAt(p) ?? block, contents, special);
+    await noteChest(bot.blockAt(p) ?? block, contents, special, bestBow);
   }
 }
 
@@ -794,6 +796,7 @@ export async function takeItems(wanted: Wanted[] | null, ownOnly = false, from?:
         const matches = itemMatcher(w.name);
         let left = w.count ?? Infinity;
         const there = open.containerItems().filter((i) => matches(i.name));
+        if (w.name === "bow") there.sort((a, b) => bowQuality(b) - bowQuality(a));
         if (there.length === 0) missing.push(pretty(w.name));
         for (const item of there) {
           if (left <= 0 || full) break;
@@ -924,7 +927,7 @@ function downBelow(c: { y: number }): boolean {
 }
 
 /** Where its own chests that hold something are, however far off (this dimension). */
-export function ownChestsWith(holding: (contents: Record<string, number>) => boolean): { x: number; y: number; z: number }[] {
+export function ownChestsWith(holding: (contents: Record<string, number>) => boolean): KnownChest[] {
   return loadChests().filter((c) => ownChest(c) && c.dimension === dimension() && c.contents !== null && holding(c.contents));
 }
 
