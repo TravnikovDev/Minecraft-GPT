@@ -113,6 +113,9 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
       // The exact reason, for the diary and for the model: the typed reason
       // with its detail, or where it got stuck
       const why = threw ? "something went wrong (an error in my code, see the log)" : cancelled ? (reason === "stuck" ? await stuckReason() : reason) : result && !result.ok ? describeFailure(result) : "";
+      // A successful search can end before the first step. Record where
+      // the bot saw the animals from while it is still there.
+      const lookout = step.goal === "explore" && status === "done" ? bot.entity?.position.floored() : null;
       await markStep(planId, index, status, status === "failed" ? why : undefined, remaining);
       // A new plan came while it worked (its own plans let the running step
       // finish): the work is real, so it goes in the diary and a failure is
@@ -137,7 +140,8 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
       if (status === "done") {
         noteDone(key);
         noteProgress();
-        await note(`Done from my ${replaced ? "earlier " : ""}plan: ${what}.`);
+        const sighting = lookout ? ` I saw ${step.args["lookFor"] === "sheep" ? "sheep" : "animals"} from ${lookout}.` : "";
+        await note(`Done from my ${replaced ? "earlier " : ""}plan: ${what}.${sighting}`);
         // The newer plan was made while this ran, so it may start with this
         // very step: done already, not run a second time
         if (replaced) await markDoneIfNext(step.goal, step.args);

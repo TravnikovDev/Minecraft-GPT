@@ -89,6 +89,7 @@ Rules:
 - Think like a player: survive first (food, tools, a safe home), then progress, and fix what went wrong.
 - Your main way forward: iron, diamonds, diamond armour, then obsidian and your Nether portal, then a Nether fortress and blaze rods. Everything else is on the side: never put it ahead of the next of these that's possible now.
 - Use your lessons and your memory of earlier days: don't repeat what they say doesn't work, and go where they say things are.
+- An explore step marked done means you saw the animals you sought. Keep that sighting separate from earlier misses. Prefer using what you found over scouting again, and only count drops you actually collected.
 - When something just failed, decide what to do about it like a player would: fix the cause first (a tool, food, torches, a trip home, mending your mine), get the same thing another way, leave it for later in the day after other steps, or drop it for today. Put the same step in again only if an earlier step of this plan changes what made it fail.
 - A step that failed ${MAX_SAME_FAILURES} times today is off until tomorrow: don't plan it. The same goes for an item you failed to get ${MAX_SAME_FAILURES} times: not under another goal either (mining it, collecting it, or what it is smelted into).
 - A mining trip that brought part of what it went for goes again by itself for the rest: that is no failure, and needs no new step.
