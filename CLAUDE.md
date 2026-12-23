@@ -208,7 +208,7 @@ Just outside a recorded tunnel, `minePlace` in `skills/mine.ts` measures from th
 
 Where two mine floors meet, `toFloor` in `skills/mine.ts` gives `floorHolding` the room it wants. If the block underfoot is in that room or one of its recorded tunnels, the bot continues there without climbing back to the fork in the stairs.
 
-When taking supplies from its own chest in the first mine, `takeAtChest` in `actions/storage.ts` follows the old stairs down and back without digging or placing blocks. `formerStairs` in `skills/mine.ts` checks that the recorded steps and turns lead to the saved room before the bot sets out.
+When taking supplies from its own chest in the first mine, `takeAtChest` in `actions/storage.ts` follows the old stairs down and back. `formerStairs` in `skills/mine.ts` checks that the recorded steps and turns lead to the saved room before the bot sets out. At the shelter door it can clear visible dirt in the recorded stair opening where it repairs the ground. The walk itself allows no digging or placing. `mendShelterGround` in `actions/building.ts` keeps this opening clear after the bot starts a new mine.
 
 In `skills/mine.ts`, `needsNewMine` counts each room dug on the last floor once across all stairways. The bot starts another mine when that count exceeds ten or the old mine runs out of ways to dig. After the current building is finished, `buildingTask` in `building/project.ts` gives the entrance house priority without waiting for the usual building interval. Once the house stands, `startNewMine` in `building/mineEntrance.ts` keeps the old mine on record and starts the new stairs inside the house.
 

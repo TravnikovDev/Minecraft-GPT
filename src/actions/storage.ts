@@ -16,7 +16,7 @@ import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { bestBowQuality, bowQuality, specialTools, travelBoat } from "../core/commonTools";
 import { closeStorage, depositInto, openStorage, roomInContainer, STORAGE_BLOCKS, withdrawFrom, type OpenContainer } from "../core/containers";
-import { goTo, REACH } from "../core/primitives";
+import { breakBlock, goTo, knownBlock, REACH } from "../core/primitives";
 import { diggingOnly, placingOnly, setStepRule } from "../core/movements";
 import { ago } from "./perception";
 import { canSee, type SightWorld } from "./sight";
@@ -565,7 +565,7 @@ async function takeAtChest<T>(block: Block, use: (open: OpenContainer) => Promis
   const old = getPlaces("mine").find((m) => m.dimension === dim && m.name === "first mine");
   if (!old?.details || p.y >= old.y - 3 || !loadChests().some((c) => c.own && isChestAt(c, { ...p, dimension: dim })))
     return withChest(block, use, byOwner);
-  const { formerStairs } = await import("../skills/mine");
+  const { formerStairs, mineGroundBand } = await import("../skills/mine");
   const steps = formerStairs(old, old.details, p);
   if (!steps) return withChest(block, use, byOwner);
   const top = steps[0]!;
@@ -574,6 +574,22 @@ async function takeAtChest<T>(block: Block, use: (open: OpenContainer) => Promis
   const walk = (q: Vec3) => goTo(new pf.goals.GoalNear(q.x, q.y, q.z, 1), { timeoutMs: 12000 });
   return diggingOnly(() => false, () => placingOnly(() => false, async () => {
     expectOk(await walk(top));
+    const { myShelterPlan, shelterMineOpening } = await import("./building");
+    const home = myShelterPlan();
+    if (home && top.equals(home.plan.exit)) {
+      const band = mineGroundBand(home.plan.cells, home.plan.stairs[0]!.y - 1);
+      const dirt = shelterMineOpening(home.plan, steps, band).filter(q => knownBlock(q)?.name === "dirt");
+      // Walk into the doorway so the normal door opener gives us a clear view.
+      if (dirt.length) expectOk(await goTo(new pf.goals.GoalBlock(top.x, top.y, top.z), { timeoutMs: 5000 }));
+      for (const q of dirt) {
+        const b = knownBlock(q);
+        if (isCommandCancelled() || bot.health <= 0 || dimension() !== dim || b?.name !== "dirt" ||
+            !canSee(bot.world as unknown as SightWorld, bot.entity.position.offset(0, 1.62, 0), b, REACH))
+          throw new Error("I can't safely clear the old mine entrance");
+        expectOk(await breakBlock(q));
+        console.log(`Storage: cleared dirt from the old stairs at ${q}.`);
+      }
+    }
     console.log(`Storage: following the old stairs to ${p}.`);
     setStepRule("old stairs", ({ position: b }) =>
       (Math.abs(b.y - room.y) <= 3 && Math.hypot(b.x - room.x, b.z - room.z) <= 5) ||

@@ -989,6 +989,16 @@ export function protectShelter(): void {
     .catch((error: unknown) => console.error("Couldn't keep the ground round my shelter:", error));
 }
 
+// A retired mine no longer owns the active mine's passage mask. Its steps
+// past the back door still need space for the climb out with stored gear.
+export function shelterMineOpening(plan: ReturnType<typeof shelterPlan>, steps: Vec3[], band: Vec3[]): Vec3[] {
+  if (!steps[0]?.equals(plan.exit)) return [];
+  const ground = new Set(band.map(cellKey));
+  for (const p of plan.shell) ground.delete(cellKey(p));
+  return steps.slice(1).flatMap(p => [p, p.offset(0, 1, 0), p.offset(0, 2, 0)])
+    .filter(p => ground.has(cellKey(p)));
+}
+
 /**
  * The holes in the ground beside its shelter (the no-dig band, up to the
  * surface it was dug from, `top`): open cells, lowest first, to fill so no
@@ -1013,10 +1023,15 @@ export async function mendShelterGround(): Promise<number> {
   const dir = room?.details?.["direction"] as DirectionType | undefined;
   if (!room || !start || !dir || !bot.entity) return 0;
   const plan = shelterPlan(start, dir, (room.details?.["room"] as RoomSize | undefined) ?? DEFAULT_ROOM, (room.details?.["depth"] as number | undefined) ?? DEFAULT_DEPTH);
-  const { mineGroundBand } = await import("../skills/mine");
+  const { mineGroundBand, formerStairs } = await import("../skills/mine");
   // Never its own passages (its mine's first steps run beside the room)
   const band = mineGroundBand(plan.cells, start.y - 1).filter((p) => !inOwnPassage(p));
-  const holes = shelterGroundHoles(band, start.y - 1, (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null).slice(0, GROUND_MENDS);
+  const old = getPlaces("mine").find(m => m.dimension === room.dimension && m.name === "first mine");
+  const first = (old?.details?.["floors"] as { room: Pos }[] | undefined)?.[0]?.room;
+  const steps = old?.details && first ? formerStairs(old, old.details, new Vec3(first.x, first.y, first.z)) : null;
+  const keep = new Set(shelterMineOpening(plan, steps ?? [], band).map(cellKey));
+  const holes = shelterGroundHoles(band.filter(p => !keep.has(cellKey(p))), start.y - 1,
+    (p) => bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? null).slice(0, GROUND_MENDS);
   if (holes.length === 0) return 0;
   const { ensureBlock } = await import("./digging");
   const { gameDay } = await import("../planner/diary");
