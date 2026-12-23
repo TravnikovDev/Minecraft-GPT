@@ -799,3 +799,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] On the return from the stronghold without tools, check that the bot can finish two slow digs in a row and still gives up when stuck on the same block.
 - [ ] Start directly over a lower landing with rock blocking the step down. Check that the bot clears the short way to the landing first and resumes the climb.
 - [ ] With a water bucket on the central island, check that an attacking Enderman makes the bot pour and hold water, collect it after the threat leaves and resume work. Check that dragon breath interrupts the hold and a failed pour allows normal combat.
+- [ ] After another death outside the End, return with replacement gear and room in the bag. Check that the bot picks up spare tools, armour and ordinary blocks by a distant pillar, avoids dragon breath and resumes fighting when full.

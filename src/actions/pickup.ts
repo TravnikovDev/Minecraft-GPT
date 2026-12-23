@@ -120,6 +120,13 @@ function hasRoomFor(e: Entity): boolean {
   return bot.inventory.items().some((i) => i.name === dropped.name && i.count < i.stackSize);
 }
 
+/** Loose stacks that fit without discarding anything, including ordinary blocks. */
+export function pickupCandidates(): Entity[] {
+  return Object.values(bot.entities).filter((e) =>
+    isDroppedItem(e) && e.isValid && !tossedByMe.has(e) && dropped(e) && hasRoomFor(e) && !byLava(e) && !underCover(e)
+  );
+}
+
 /** The open cell on solid ground at or under `p` (down at most 4), or `p` itself. */
 function groundUnder(p: { x: number; y: number; z: number }): Vec3 {
   let c = new Vec3(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z));

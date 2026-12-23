@@ -4,16 +4,17 @@ import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
 import { isCommandCancelled } from "../../core/commandContext";
+import { isAnyReflexActive } from "../../core/reflexes";
 import { STOP_COLLECTING } from "../../core/limits";
 import { diggingOnly, placingOnly, setStepRule, throughPortals } from "../../core/movements";
 import { equipItem, goTo, hitEntityId, knownBlock, lookAt, setControl } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { report } from "../../core/narrator";
 import { wearBestArmor } from "../../actions/armor";
-import { clearLastDeath, getLastDeath, gotBack } from "../../actions/recovery";
+import { clearLastDeath, getLastDeath } from "../../actions/recovery";
 import { allOf, itemsNow } from "../../core/ownItems";
 import { departureEnabled, recoverable } from "./expedition";
-import { clearCrystals, descend, fireBow, surface } from "./crystals";
+import { cloud, clearCrystals, descend, fireBow, surface } from "./crystals";
 import { count, dimensionNow, endgame, noteEndgame, waitForDimension } from "./state";
 
 const here = () => bot.entity.position;
@@ -41,10 +42,7 @@ export function exitFountain(name: (p: Vec3) => string | undefined): Vec3 | null
 const exit = () => exitFountain((p) => knownBlock(p)?.name);
 
 async function islandWalks(fn: () => Promise<ActionResult>): Promise<ActionResult> {
-  setStepRule("island", ({ position: p }) => {
-    const r = Math.hypot(p.x, p.z);
-    return p.y > 0 && (r <= 60 || (p.x <= 102 && p.x >= 0 && Math.abs(p.z) <= 3));
-  });
+  setStepRule("island", ({ position }) => onIsland(position));
   try {
     return await diggingOnly(
       () => false,
@@ -55,7 +53,7 @@ async function islandWalks(fn: () => Promise<ActionResult>): Promise<ActionResul
   }
 }
 
-// Every extra trip through the pile exposes the bot to the dragon.
+// Collect these first, while the bag still has room.
 export function needsEndDrop(name: string, carried: Record<string, number>): boolean {
   if (name === "arrow") return (carried["arrow"] ?? 0) < STOP_COLLECTING.dragon.arrows;
   if (name === "bow" || name === "shield" || name === "water_bucket") return !carried[name];
@@ -64,41 +62,72 @@ export function needsEndDrop(name: string, carried: Record<string, number>): boo
   return !!piece && !carried["diamond_" + piece[2]] && !carried["netherite_" + piece[2]];
 }
 
-export async function recoverEndDrops(): Promise<ActionResult> {
-  const death = getLastDeath();
-  if (!death || !/the_end$/.test(death.dimension)) return ok();
-  if (stopped() || !endgame().endShelter || endgame().landingPending) return fail("not_ready", "I need to reach the island first");
-  if (!recoverable(death)) {
-    clearLastDeath();
-    report("I can't safely recover those End drops.");
-    return ok();
-  }
-  const before = allOf(itemsNow());
-  if (death.items && !Object.keys(death.items).some((name) => needsEndDrop(name, before))) {
+// The server sends distant piles only as we approach. A later death on
+// the supply run can also leave us without the original coordinates.
+function onIsland(p: { x: number; y: number; z: number }): boolean {
+  return p.y > 0 && (Math.hypot(p.x, p.z) <= 60 || (p.x <= 102 && p.x >= 0 && Math.abs(p.z) <= 3));
+}
+
+async function sweepArena(tried: Set<number>, before = allOf(itemsNow())): Promise<void> {
+  const { pickupCandidates } = await import("../../actions/pickup");
+  const danger = () => stopped() || bot.health < 10 || !!breath() || isAnyReflexActive();
+  if (danger()) return;
+  const until = Date.now() + 45000;
+  while (!danger() && Date.now() < until) {
+    const carried = allOf(itemsNow());
+    const next = pickupCandidates()
+      .filter((e) => !tried.has(e.id) && onIsland(e.position.floored()) && !cloud(e.position))
+      .sort((a, b) =>
+        Number(needsEndDrop(b.getDroppedItem()!.name, carried)) - Number(needsEndDrop(a.getDroppedItem()!.name, carried)) ||
+        a.position.distanceTo(here()) - b.position.distanceTo(here())
+      )[0];
+    if (!next) break;
+    const p = next.position.floored();
+    const avoid = () => danger() || cloud(p);
+    await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), {
+      timeoutMs: Math.max(1, Math.min(until - Date.now(), 4000 + 400 * here().distanceTo(p))),
+      stopWhen: () => avoid() || !next.isValid,
+    });
+    if (stopped()) return;
+    if (avoid()) break;
+    // A walk can pick up several stacks. Let the server update the bag
+    // and free armour slots before selecting another stack.
+    await bot.waitForTicks(5);
+    if (danger()) break;
     await wearBestArmor();
-    if (stopped() || getLastDeath()?.at !== death.at) return fail("interrupted", "stopped recovering End gear");
-    clearLastDeath();
-    report("I don't need the remaining drops for the fight.");
-    return ok();
+    if (!danger()) tried.add(next.id);
   }
-  const { collectValuables, valuablesLeft } = await import("../../actions/pickup");
-  const p = death.position.floored();
-  const wanted = (name: string) => (!death.items || name in death.items) && needsEndDrop(name, allOf(itemsNow()));
-  const reached = await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 4), { timeoutMs: 35000, stopWhen: () => !!breath() });
-  if (stopped() || breath() || !reached.ok || here().distanceTo(p) > 8)
-    return fail("partial", "I couldn't reach the dropped gear safely");
-  await bot.waitForTicks(10);
-  await collectValuables(p, 12, wanted);
-  if (stopped() || getLastDeath()?.at !== death.at) return fail("interrupted", "stopped recovering End gear");
-  await wearBestArmor();
-  if (stopped() || getLastDeath()?.at !== death.at) return fail("interrupted", "stopped recovering End gear");
-  const recovered = gotBack(death.items ?? {}, before, allOf(itemsNow()));
-  const n = Object.values(recovered).reduce((sum, k) => sum + k, 0);
+  if (stopped()) return;
+  const now = allOf(itemsNow());
+  const n = Object.entries(now).reduce((sum, [name, count]) => sum + Math.max(0, count - (before[name] ?? 0)), 0);
   if (n) report("Recovered " + n + " items in the End.");
-  if (Object.keys(valuablesLeft(p, 12, wanted)).length) return fail("partial", "some End drops are still on the ground");
-  if (!n) report("I reached the drop site but found no more of my gear there.");
-  clearLastDeath();
+}
+
+async function recoverOnIsland(tried: Set<number>): Promise<ActionResult> {
+  if (stopped() || !endgame().endShelter || endgame().landingPending) return fail("not_ready", "I need to reach the island first");
+  const death = getLastDeath();
+  const before = allOf(itemsNow());
+  const site = death && /the_end$/.test(death.dimension) ? death : null;
+  let visited = false;
+  if (site && recoverable(site) && onIsland(site.position.floored()) && !breath() && !cloud(site.position)) {
+    const p = site.position.floored();
+    const reached = await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 4), {
+      timeoutMs: 35000, stopWhen: () => !!breath() || cloud(p),
+    });
+    if (stopped()) return fail("interrupted", "stopped recovering End gear");
+    visited = reached.ok && here().distanceTo(p) <= 8;
+    if (visited) await bot.waitForTicks(10);
+  }
+  if (!stopped() && !breath()) await wearBestArmor();
+  if (!stopped()) await sweepArena(tried, before);
+  if (stopped()) return fail("interrupted", "stopped recovering End gear");
+  if (site && getLastDeath()?.at === site.at && !breath() &&
+      (!recoverable(site) || visited || here().distanceTo(site.position) <= 12)) clearLastDeath();
   return ok();
+}
+
+export async function recoverEndDrops(): Promise<ActionResult> {
+  return islandWalks(() => recoverOnIsland(new Set()));
 }
 
 async function dodge(): Promise<void> {
@@ -118,7 +147,8 @@ async function dodge(): Promise<void> {
   if (!stopped()) await bot.waitForTicks(3);
 }
 
-async function battle(): Promise<ActionResult> {
+async function battle(tried: Set<number>): Promise<ActionResult> {
+  let nextSweep = 0;
   const { eatWhenHungry, eatGoldenApple } = await import("../../actions/upkeep");
   const { holdPosition } = await import("../../managers/stuckWatch");
   const until = Date.now() + FIGHT_MS;
@@ -143,9 +173,15 @@ async function battle(): Promise<ActionResult> {
       await bot.waitForTicks(10);
       continue;
     }
+    if (Date.now() >= nextSweep) {
+      await sweepArena(tried);
+      nextSweep = Date.now() + 5000;
+      if (stopped() || breath() || bot.health < 10) continue;
+    }
     if (Math.hypot(here().x, here().z) > 9 && Date.now() - lastApproach > 5000) {
       lastApproach = Date.now();
       const middle = await goTo(new pf.goals.GoalNearXZ(0, 0, 6), { timeoutMs: 45000, stopWhen: () => !!breath() });
+      if (middle.ok) nextSweep = 0;
       if (!middle.ok && !breath()) return fail("unreachable", "I couldn't reach the central fountain");
       continue;
     }
@@ -195,9 +231,10 @@ export async function fightDragon(): Promise<ActionResult> {
   const climb = await (await import("./endLanding")).reachSurface();
   if (!climb.ok) return climb;
   return islandWalks(async () => {
-    const drops = await recoverEndDrops();
+    const tried = new Set<number>();
+    const drops = await recoverOnIsland(tried);
     if (!drops.ok) return drops;
-    return battle();
+    return battle(tried);
   });
 }
 

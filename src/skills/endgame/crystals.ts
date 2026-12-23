@@ -22,7 +22,7 @@ import { count, dimensionNow, endgame, noteEndgame } from "./state";
 const at = (p: Vec3) => knownBlock(p)?.name;
 const here = () => bot.entity.position;
 const stopped = () => isCommandCancelled() || !bot.entity || bot.health <= 10 || dimensionNow() !== "the_end" || isAnyReflexActive();
-const cloud = (p: Vec3) => Object.values(bot.entities).some((e) => e.name === "area_effect_cloud" && e.position.distanceTo(p) < 8);
+export const cloud = (p: Vec3) => Object.values(bot.entities).some((e) => e.name === "area_effect_cloud" && e.position.distanceTo(p) < 8);
 const axes = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
 const nearBreath = () => cloud(here());
 
