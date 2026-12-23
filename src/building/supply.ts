@@ -537,7 +537,28 @@ export async function bring(wanted: Map<string, number>, wood: string, mode: "no
 
   // With all of it in its store (and on it), nothing is fetched from further
   const here = fromDepotAlone(todo, recipeOf);
-  const bill = here ?? billFor(todo, recipeOf, mode === "stock" ? onSite() : atHand());
+  let bill = here ?? billFor(todo, recipeOf, mode === "stock" ? onSite() : atHand());
+  // Smooth stone already in a furnace also covers its first pass through stone.
+  // Check it before gathering cobblestone or starting another first pass.
+  const smooth = bill.smelts.get("smooth_stone");
+  if (smooth && bill.smelts.has("stone") && mode !== "stock") {
+    const { fromFurnaces, beingMade } = await import("../actions/furnaces");
+    const got = await fromFurnaces("smooth_stone", smooth);
+    if (isCommandCancelled()) return load;
+    if (got?.ok) {
+      await settle();
+      bill = billFor(todo, recipeOf, atHand());
+    } else if (got?.reason === "smelting") {
+      const pending = Math.min(smooth, beingMade("smooth_stone"));
+      const stock = atHand();
+      tally(stock, "smooth_stone", pending);
+      bill = billFor(todo, recipeOf, stock);
+      // Only fetch real stock. Crafts that need the rest wait for the batch.
+      bill.uses.set("smooth_stone", Math.max(0, (bill.uses.get("smooth_stone") ?? 0) - pending));
+      load.waiting.add("smooth_stone");
+      load.smelting = got;
+    }
+  }
   // The bill counts each ingredient once, even if an earlier craft needs room.
   const itemName = (item: string): string => item === "planks" ? `${wood}_planks` : item;
   const kept = new Set([...wanted.keys(), ...bill.uses.keys()]);

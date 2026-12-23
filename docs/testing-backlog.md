@@ -770,3 +770,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Mine with Silk Touch and collect the intact drops below the tunnel. Visit a mine room with different ores in its chests. Check that the bot loads a free furnace, leaves other kinds in storage and takes the result later. Check stone and deepslate ore at home too.
 - [ ] Mine iron with Fortune, Silk Touch and a plain pick in the bag. Check the held pick and the drops on a planned dig and when clearing a step. Try Efficiency and Unbreaking on rock too.
 - [ ] Check the three workshop blast furnaces and their aisle. Smelt raw metal and intact ore, collect the results, try busy blast furnaces and check that ordinary furnaces still smelt stone and glass.
+- [ ] Resume a build while smooth stone is still cooking. Check that the first pass through stone only runs for the missing amount and any separate stone the build needs.

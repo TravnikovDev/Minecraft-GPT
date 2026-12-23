@@ -377,9 +377,12 @@ function smeltsLeft(): Map<string, number> {
  * `total`: all of it.
  */
 export function smeltForHouse(have: (item: string) => number, making: (item: string) => number = () => 0): { input: string; output: string; count: number; total: number } | null {
-  for (const [output, count] of [...smeltsLeft()].reverse()) {
+  const left = smeltsLeft();
+  for (const [output, count] of [...left].reverse()) {
     const input = SMELTING[output];
-    const n = count - making(output);
+    // Each smooth stone in progress has already used one stone from the bill.
+    const used = output === "stone" ? Math.min(left.get("smooth_stone") ?? 0, making("smooth_stone")) : 0;
+    const n = count - making(output) - used;
     if (input && n > 0 && have(input) > 0) return { input, output, count: Math.min(64, n, have(input)), total: Math.min(n, have(input)) };
   }
   return null;
