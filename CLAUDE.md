@@ -371,7 +371,7 @@ A torch drawn just above a fence stands on it (`postLights` and `furnish`). `put
 
 `decorationTrip` in `building/project.ts` shares five minutes of real time (`STOP_COLLECTING.decorationMs`) between local samples, leaves and extra trips for decorations. It saves the time left across shifts. If the process stops during a trip the reserved time stays spent. After that `bring` in `building/supply.ts` uses only the bag and the store on site for decorations. `decorations` in `building/whole.ts` keeps storage, workstations, lights and their supports on the regular supply list.
 
-When there are no reachable leaves of the right kind near a building, `cutLeaves` in `building/leaves.ts` also checks around the shelter. Both searches share the same time and attempt limits. It leaves planted hedges alone.
+When there are no reachable leaves of the right kind near a building, `cutLeaves` in `building/leaves.ts` also checks around the shelter. If both places are bare, `treeNearShears` checks loaded chunks within 64 blocks of where the bot got its shears. All three searches share the same time and attempt limits. It leaves planted hedges alone.
 
 `spaceWork` in `building/space.ts` fills shallow holes and eases a drop beyond the level ground into two steps. `fillWith` keeps stone under the surface. `takeLeftOvers` and `tidyScaffolds` in `building/tidy.ts` look for recorded equipment and scaffolding by the house. Once the ground is ready, `pathsToDoors` in `skills/roads.ts` wears exposed soil from ground floor entrances to the road ends. Paving, gardens and blocks people placed stay.
 

@@ -739,3 +739,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Harvest both sides of a field with a water hole in the middle. Walk through the field again on the way home. Check the bot goes around the hole and the crops on both banks stay planted.
 - [ ] Fill the bag with books, logs and spare items near a chest. Ask for bookshelves when the bot needs to craft planks first. Check that it puts away spare items and keeps the books until the shelves are made.
 - [ ] Repair a hedge on a cleared plot with trees of the right kind only near the shelter. Check that the bot shears natural leaves near home and restores the missing blocks without cutting any hedge.
+- [ ] Store shears far from the shelter and the damaged hedge. With matching trees only near that chest, check that the bot brings back the leaves and completes the repair.

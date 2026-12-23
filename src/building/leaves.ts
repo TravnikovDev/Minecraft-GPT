@@ -9,6 +9,7 @@ import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
+import { breathe, columnAt, statesIn, statesOf } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
 import { isProtected } from "../core/movements";
@@ -52,6 +53,13 @@ function heightOver(p: Vec3): number {
   return 99;
 }
 
+function canCut(name: string, p: Vec3, left: Vec3[]): boolean {
+  const b = knownBlock(p);
+  if (b?.name !== name || b.getProperties()["persistent"] === true) return false;
+  if (isProtected(p) || forbiddenAt(p) !== null || left.some((l) => l.distanceTo(p) <= ROUND)) return false;
+  return heightOver(p) <= UP;
+}
+
 /** A tree's own leaves of that kind round `centre` that can be cut from the ground, the nearest to it first. */
 function lowLeaves(name: string, centre: P3, left: Vec3[]): Vec3[] {
   const id = bot.registry.blocksByName[name]?.id;
@@ -59,14 +67,30 @@ function lowLeaves(name: string, centre: P3, left: Vec3[]): Vec3[] {
   const feet = bot.entity.position;
   return bot
     .findBlocks({ matching: id, point: new Vec3(centre.x, centre.y, centre.z), maxDistance: RANGE, count: MOST_SEEN })
-    .filter((p) => {
-      const b = knownBlock(p);
-      // (put there by someone, or by itself: never a tree's)
-      if (!b || b.getProperties()["persistent"] === true) return false;
-      if (isProtected(p) || forbiddenAt(p) !== null || left.some((l) => l.distanceTo(p) <= ROUND)) return false;
-      return heightOver(p) <= UP;
-    })
+    .filter((p) => canCut(name, p, left))
     .sort((a, b) => a.distanceTo(feet) - b.distanceTo(feet));
+}
+
+/** The chest with the shears can be well away from both the shelter and the plot. */
+async function treeNearShears(name: string, feet: Vec3, left: Vec3[]): Promise<Vec3 | null> {
+  const states = statesOf([name]);
+  let best: Vec3 | null = null;
+  let range = TREES_WITHIN;
+  for (let x = (feet.x - TREES_WITHIN) >> 4; x <= (feet.x + TREES_WITHIN) >> 4; x++) {
+    for (let z = (feet.z - TREES_WITHIN) >> 4; z <= (feet.z + TREES_WITHIN) >> 4; z++) {
+      if (isCommandCancelled()) return null;
+      const column = columnAt(x, z);
+      if (!column) continue;
+      for (const { at } of statesIn(column, x, z, states, feet.y - TREES_WITHIN, feet.y + TREES_WITHIN)) {
+        const distance = at.distanceTo(feet);
+        if (distance > range || !canCut(name, at, left)) continue;
+        best = at;
+        range = distance;
+      }
+      await breathe();
+    }
+  }
+  return best;
 }
 
 /** Shears in its bag: its own from its chests, else a pair made of the iron it has. False with neither. */
@@ -92,6 +116,7 @@ export async function takeShears(stores: Stores): Promise<boolean> {
 export async function cutLeaves(name: string, short: () => number, centre: P3, stores: Stores, home?: P3 | null): Promise<string | null> {
   if (short() <= 0) return null;
   if (!(await takeShears(stores))) return "I have no shears, and no 2 iron ingots to make a pair";
+  let whereEquipped = home ? bot.entity.position.floored() : null;
   const { pickupNearbyItems } = await import("../actions/pickup");
   const left: Vec3[] = [];
   let wornOut = false;
@@ -101,6 +126,13 @@ export async function cutLeaves(name: string, short: () => number, centre: P3, s
     if (!next && home) {
       centre = home;
       home = null;
+      continue;
+    }
+    if (!next && whereEquipped) {
+      const tree = await treeNearShears(name, whereEquipped, left);
+      whereEquipped = null;
+      if (!tree) break;
+      centre = tree;
       continue;
     }
     if (!next) break;
