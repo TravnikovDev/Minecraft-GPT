@@ -84,16 +84,24 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
           await note(`Skipped ${what} from my plan: ${ready.why}.`);
           return;
         }
-        // A collect target counts what is in the bag. Moving existing
-        // supplies out of a chest can finish it without any new drops.
-        const item = step.goal === "collect" ? String(step.args["item"]) : null;
-        const before = item ? { bag: carried(item), stored: storedOwn(item) } : null;
+        // Both goals can finish without leaving home. Count the same
+        // substitutes as the mine when comparing the bag and the chests.
+        const mining = step.goal === "mineFor";
+        const item = mining || step.goal === "collect" ? String(step.args["item"]) : null;
+        const mine = mining ? await import("../skills/mine") : null;
+        const names = mine && item === "coal" ? mine.COAL.counts : mine && item === "raw_iron" ? mine.IRON.counts : item ? [item] : [];
+        const supplies = () => ({
+          bag: names.reduce((n, name) => n + carried(name), 0),
+          stored: names.reduce((n, name) => n + storedOwn(name), 0),
+        });
+        const before = item ? supplies() : null;
         result = await goal.run(step.args);
-        if (result.ok && item && before) {
-          const bag = carried(item);
-          const stored = storedOwn(item);
-          stock = ` In my bag from ${before.bag} to ${bag}, in my known chests from ${before.stored} to ${stored}.`;
-          if (bag > before.bag && bag - before.bag === before.stored - stored) stock += " My total stayed the same.";
+        if (result.ok && before) {
+          const { bag, stored } = supplies();
+          if (names.length > 1) stock = ` Counting ${names.map((name) => name.replace(/_/g, " ")).join(" and ")} together.`;
+          stock += ` In my bag from ${before.bag} to ${bag}, in my known chests from ${before.stored} to ${stored}.`;
+          if (mining && before.bag >= Number(step.args["count"])) stock += " I already carried enough. No mining trip.";
+          else if (bag > before.bag && bag - before.bag === before.stored - stored) stock += " My total stayed the same.";
         }
       } catch (error) {
         threw = true;
