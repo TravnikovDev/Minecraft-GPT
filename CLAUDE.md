@@ -311,7 +311,7 @@ When a throw would take it out to sea, `travelToResult` in `actions/movement.ts`
 
 `goalMenu` in `planner/goals.ts` tells the planner that crafting a chest or barrel leaves it in the bag. Tidying can free space by combining part stacks in existing chests.
 
-When it climbs beside a tree, `pillarSpot` in `actions/gatherWood.ts` looks for air all the way from the ground to above its head. This keeps it from trying to start a pillar underwater. Among clear spots at the same radius it prefers the shortest crossing to the trunk. In `climbBesideCrown` the bot can walk around on leaves and place blocks only between the pillar and the trunk.
+When it climbs beside a tree, `pillarSpot` in `actions/gatherWood.ts` looks for air all the way from the ground to above its head. It skips underwater spots and ground more than three blocks below the base of the tree so it can stay on the bank. If no clear spot remains, it cuts from the ground. Among clear spots at the same radius it prefers the shortest crossing to the trunk. In `climbBesideCrown` the bot can walk around on leaves and place blocks only between the pillar and the trunk.
 
 For a wood step in its plan, `gatherWood` in `actions/gatherWood.ts` counts the logs it adds to its bag and its chests together. When another task cuts in, `planStepTask` in `planner/runner.ts` marks the step done if it has enough. Otherwise `markStep` in `planner/plan.ts` saves how many are left. A fresh trip still takes whole trees and at least the usual minimum.
 

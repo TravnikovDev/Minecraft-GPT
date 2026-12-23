@@ -315,12 +315,16 @@ export function crownTop(top: { x: number; y: number; z: number }, blockAt: (p: 
   return y;
 }
 
+// A short walk down a steep bank can turn into a single fall.
+const SAFE_DROP = 3;
+
 /**
  * Where its pillar goes (owner: beside the crown, not against the trunk):
  * a spot on the ground 2 to 4 blocks out from the trunk with nothing but air
  * from its feet up over `standY`, nearest the trunk first. Pure over `blockAt`.
  */
-export function pillarSpot(top: { x: number; y: number; z: number }, standY: number, blockAt: (p: Vec3) => { boundingBox: string; name: string } | null): Vec3 | null {
+export function pillarSpot(top: { x: number; y: number; z: number }, standY: number, blockAt: (p: Vec3) => { boundingBox: string; name: string } | null, baseY: number): Vec3 | null {
+  const lowest = Math.max(top.y - MOST_UNDER, baseY - SAFE_DROP);
   for (const r of [2, 3, 4]) {
     // A corner can leave the pillar too far from the leaves to step across.
     let closest: Vec3 | null = null;
@@ -333,7 +337,7 @@ export function pillarSpot(top: { x: number; y: number; z: number }, standY: num
         const z = top.z + dz;
         // The ground under this column: the first solid block going down
         let feet: number | null = null;
-        for (let y = top.y; y >= top.y - 16; y--) {
+        for (let y = top.y; y >= lowest; y--) {
           const below = blockAt(new Vec3(x, y - 1, z));
           if (below && below.boundingBox === "block" && !below.name.endsWith("_leaves")) {
             feet = y;
@@ -361,9 +365,9 @@ export function pillarSpot(top: { x: number; y: number; z: number }, standY: num
  * leaves to stand over the trunk. The pillar is its scaffolding (taken down
  * after). True when it stands over the trunk.
  */
-async function climbBesideCrown(top: Vec3, crown: number): Promise<boolean> {
+async function climbBesideCrown(top: Vec3, crown: number, baseY: number): Promise<boolean> {
   const standY = crown + 1;
-  const spot = pillarSpot(top, standY, (p) => bot.blockAt(p));
+  const spot = pillarSpot(top, standY, (p) => bot.blockAt(p), baseY);
   if (!spot) return false;
   if (!(await goTo(new pf.goals.GoalBlock(spot.x, spot.y, spot.z), { timeoutMs: 20_000 })).ok) return false;
   const name = pillarBlockName();
@@ -462,7 +466,7 @@ export async function fellTree(trunk: Block[]): Promise<boolean> {
   // Only with blocks to pillar up on (game test: its first tree, empty bag,
   // it worked out a way up for 8 s, stalled, then cut it from the bottom)
   if (fellFromTop(trunk) && pillarBlocks() >= needs) {
-    if (await climbBesideCrown(top, crown)) {
+    if (await climbBesideCrown(top, crown, groundUnder(trunk[0]!.position, at).y)) {
       // Down the column: the leaves over the trunk, then log after log
       for (let y = crown; y >= trunk[0]!.position.y; y--) {
         if (isCommandCancelled()) return false;
