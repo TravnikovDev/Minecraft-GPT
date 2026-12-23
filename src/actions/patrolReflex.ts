@@ -246,9 +246,12 @@ function clearTheWay(): void {
             await attackEntity(next, false);
           }
           await new Promise((r) => setTimeout(r, 250));
+          // Losing sight of a pillager can stop both the attack and its follow goal.
+          // Once the reflex has let go, resume the approach without waiting out the fight.
+          if (!fighting.target() && !otherReflex()) break;
         }
         fighting.stop();
-        if (bot.health <= RETREAT_AT) break;
+        if (bot.health <= RETREAT_AT || !fightingPatrols() || isCommandCancelled()) break;
         // (out of reach for its swings, or gone: a walk toward the next)
         if (bot.entities[next.id]) await goTo(new pf.goals.GoalFollow(next, 2), { timeoutMs: 8_000 });
       }
