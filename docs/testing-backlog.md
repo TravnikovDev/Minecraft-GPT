@@ -768,3 +768,5 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Build a library facing a different road. Walk from its door to the table, around both ends of the two high rows and to storage. Check the level 30 offer and that repairs keep the aisles open.
 - [ ] Approach six stacks of ordinary books during a stronghold trip. Check that the bot leaves the remaining shelves intact, finishes the chests and brings back enchanted books.
 - [ ] Mine with Silk Touch and collect the intact drops below the tunnel. Visit a mine room with different ores in its chests. Check that the bot loads a free furnace, leaves other kinds in storage and takes the result later. Check stone and deepslate ore at home too.
+- [ ] Mine iron with Fortune, Silk Touch and a plain pick in the bag. Check the held pick and the drops on a planned dig and when clearing a step. Try Efficiency and Unbreaking on rock too.
+- [ ] Check the three workshop blast furnaces and their aisle. Smelt raw metal and intact ore, collect the results, try busy blast furnaces and check that ordinary furnaces still smelt stone and glass.

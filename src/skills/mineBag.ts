@@ -80,7 +80,7 @@ const FLOOR_CHESTS_NEAR = 8;
 /** The raw ore it carries into the furnace on this floor (with fuel), and more from the floor's chests while it has room. */
 async function smeltOnFloor(keep: string[], inputs = ORE_INPUTS): Promise<void> {
   const { ovensNear, smeltHere, roomForInput } = await import("../actions/furnaces");
-  const ovens = ovensNear(["furnace"]);
+  const ovens = ovensNear(["blast_furnace", "furnace"]);
   if (!ovens.length) return;
   // The job that sent it for ore counts what is still in the bag on return.
   const spare = inputs.filter(input => !keep.includes(input));

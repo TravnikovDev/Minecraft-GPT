@@ -433,7 +433,18 @@ function kindsBuilt(): string[] {
 
 /** What its settlement needs now, from its memory. */
 function needsNow(): Needs {
-  return { full: chestsFull(), fields: getPlaces("farm").length, furnaces: (getMemory().ovens ?? []).length };
+  // The batch list forgets a furnace as soon as it is emptied.
+  const installed = new Set(getPlaces("furnace").map(p => `${p.dimension}:${p.x},${p.y},${p.z}`));
+  for (const home of getPlaces("house")) {
+    const plan = wholeAt(home);
+    if (!plan) continue;
+    for (const [k, piece] of plan.house.cells) {
+      if (piece.block !== "furnace" && piece.block !== "blast_furnace") continue;
+      const { x, y, z } = worldOf(home, cellOf(k));
+      installed.add(`${home.dimension}:${x},${y},${z}`);
+    }
+  }
+  return { full: chestsFull(), fields: getPlaces("farm").length, furnaces: installed.size };
 }
 
 /** Where a kind of building goes: by its fields, by its shelter, or by the house it lives in. */
@@ -792,7 +803,7 @@ async function furnishTheOneThatStands(j: Job): Promise<void> {
 
 function newFurniture(design: Design, answer: Furnishing, kind?: string): Record<string, unknown> {
   const plan = kind && !hasBeds(kind) ? withoutBeds(answer) as Furnishing : answer;
-  return furnish(design, plan, kindById(kind)?.group === "home", knownToGame, kind === "library");
+  return furnish(design, plan, kindById(kind)?.group === "home", knownToGame, kind === "library", kind === "workshop");
 }
 
 /** A furnishing kept (it's paid for), with the building it's for. */
@@ -1421,7 +1432,7 @@ async function waitForFurnace(): Promise<boolean> {
   const { ovensLeft, OVEN_VISIT_RANGE } = await import("../actions/furnaces");
   const here = bot.entity.position;
   const ready = ovensLeft()
-    .filter((o) => o.oven === "furnace" && o.readyAt > Date.now() && here.distanceTo(new Vec3(o.x, o.y, o.z)) <= OVEN_VISIT_RANGE)
+    .filter((o) => (o.oven === "furnace" || o.oven === "blast_furnace") && o.readyAt > Date.now() && here.distanceTo(new Vec3(o.x, o.y, o.z)) <= OVEN_VISIT_RANGE)
     .map((o) => o.readyAt);
   smeltingUntil = ready.length > 0 || elsewhere > Date.now() ? Math.max(elsewhere, ...ready) : Date.now() + left * SMELT_MS;
   return true;

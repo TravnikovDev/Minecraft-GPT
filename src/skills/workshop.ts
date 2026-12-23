@@ -18,7 +18,7 @@ import { goTo, knownBlock } from "../core/primitives";
 import { fail, ok, type ActionResult } from "../core/result";
 import { isCommandCancelled } from "../core/commandContext";
 import { chatter } from "../core/narrator";
-import { oreProducts } from "../core/ore";
+import { isBlastInput, oreProducts } from "../core/ore";
 import { catalog } from "../core/catalog";
 import { CARRIED_LOGS, inventoryFull } from "../actions/storage";
 
@@ -225,18 +225,25 @@ const DULL = ["nothing to smelt", "the furnace is still busy", "nothing more is 
  * what's wanted now. What it did, or why not.
  */
 export async function tendFurnace(): Promise<ActionResult<string>> {
-  const { busyNow, MOST_FURNACES, ownOvensNear } = await import("../actions/furnaces");
+  const { busyNow, MOST_FURNACES, ownOvensNear, OVEN_VISIT_RANGE } = await import("../actions/furnaces");
   const home = await homeFurnace();
   const near = ownOvensNear(TEND_RANGE).slice(0, MOST_FURNACES);
-  const furnaces = near.length > 0 ? near : home ? [home] : [];
+  const { storedInReach } = await import("../actions/storage");
+  const hasOre = () => SMELT_JOBS.some(j => isBlastInput(j.input) && (spare(j.input) > 0 || storedInReach(j.input) > 0));
+  const blast = hasOre() ? ownOvensNear(OVEN_VISIT_RANGE, "blast_furnace").filter(b => !busyNow(b)) : [];
+  const furnaces = [...blast, ...(near.length > 0 ? near : home ? [home] : [])];
   if (furnaces.length === 0) return fail("not_found", "no furnace at home");
   const said: string[] = [];
   let failed: ActionResult<string> | null = null;
+  let visits = 0;
   for (const [i, furnace] of furnaces.entries()) {
+    if (visits >= MOST_FURNACES) break;
+    if (furnace.name === "blast_furnace" && !hasOre()) continue;
     if (isCommandCancelled()) return fail("aborted", "stopped");
     // (the free ones still to come share what there is with it)
-    const open = 1 + furnaces.slice(i + 1).filter((f) => !busyNow(f)).length;
-    const did = await tendOne(furnace, i > 0, open);
+    const open = 1 + furnaces.slice(i + 1).filter(f => f.name === furnace.name && !busyNow(f)).length;
+    const did = await tendOne(furnace, i > blast.length, Math.min(open, MOST_FURNACES - visits));
+    if (did.ok && (furnace.name !== "blast_furnace" || !DULL.includes(did.value))) visits++;
     if (did.ok) said.push(did.value);
     else failed ??= did;
   }
@@ -289,21 +296,24 @@ async function tendOne(furnace: Block, wanted: boolean, open: number): Promise<A
   // smelted into it, and cobblestone into stone past no pile instead of 256
   const smooth = Math.max(0, (await smoothStoneWanted()) - beingMade("smooth_stone"));
   const stoneTurn = smooth > 0 && stoneNext;
+  const blast = furnace.name === "blast_furnace";
+  const stock = (name: string) => blast && !isBlastInput(name) ? 0 : spare(name) + storedInReach(name);
   const have = (name: string): number => {
     if (name === "raw_iron" && ironOpen) return 0;
     // (what its next house makes of its sand is for its plan to say)
     if (name === "sand" && (getMemory().housePlace || getMemory().building)) return 0;
-    const n = spare(name) + storedInReach(name);
+    const n = stock(name);
     return name === "stone" ? Math.min(n, smooth) : n;
   };
   // What the house it's building takes comes first: it waits for it
-  const forHouse = (await import("../building/project")).smeltForHouse((name) => spare(name) + storedInReach(name), beingMade);
+  const forHouse = (await import("../building/project")).smeltForHouse(stock, beingMade);
   // (stone for its walls, past no pile, only as long as too little is on its way)
   const stoneShort = smooth > beingMade("stone") + have("stone");
   const pileOf = (j: (typeof SMELT_JOBS)[number]): number => (j.input === "cobblestone" && stoneShort ? 0 : wanted && j.above > 0 ? Infinity : j.above);
   let job = forHouse ?? pickSmeltJob(have, pileOf, stoneTurn);
   // Raw ores first; then charcoal from spare logs while its light is short
-  if (!job || !(forHouse || job.input.startsWith("raw_") || oreProducts.has(job.input) || (stoneTurn && isStoneJob(job)))) job = (await charcoalJob()) ?? job;
+  const priority = forHouse || (job && (isBlastInput(job.input) || (stoneTurn && isStoneJob(job))));
+  if (!blast && !priority) job = (await charcoalJob()) ?? job;
   if (!job) return ok(done.concat(wanted ? "nothing more is wanted" : "nothing to smelt").join("; "));
   // Its even share of what's wanted (what there's only a pile of goes in one)
   const listed = SMELT_JOBS.find((j) => j.input === job!.input && j.output === job!.output);

@@ -19,7 +19,7 @@ import { isCommandCancelled } from "../core/commandContext";
 import { fail, ok, type ActionResult, type Failed } from "../core/result";
 import { getMemory, getPlaces, updateMemory } from "../managers/persistenceManager";
 import type { MemoryType } from "../schemas/types";
-import { oreProducts } from "../core/ore";
+import { isBlastInput, oreProducts } from "../core/ore";
 import { SMELTING } from "../skills/techTree";
 import { catalog } from "../core/catalog";
 import { isFuelKind, pickFuel, SMELTS_PER } from "./fuel";
@@ -63,7 +63,7 @@ const SLOT = 64;
 /** What's done this soon is worth standing there for (three items in one furnace). */
 export const WORTH_WAITING_MS = 30_000;
 // How long a furnace and a smoker take for an item
-const ITEM_MS: Record<string, number> = { furnace: 10_000, smoker: 5_000 };
+const ITEM_MS: Record<string, number> = { furnace: 10_000, blast_furnace: 5_000, smoker: 5_000 };
 const itemMs = (oven: string): number => ITEM_MS[oven] ?? 10_000;
 
 /** How much of `n` goes in the next of `open` furnaces: an even share, in whole lots. Pure. */
@@ -285,13 +285,22 @@ export function ovensNear(kinds: string[], range = RANGE): Block[] {
     .sort((a, b) => a.position.distanceTo(me) - b.position.distanceTo(me));
 }
 
+/** A nearby blast furnace first for ore. A workshop can be across the village from the shelter. */
+export function ovensFor(input: string): Block[] {
+  const ordinary = ovensNear(["furnace"]);
+  if (!isBlastInput(input)) return ordinary;
+  const blast = ovensNear(["blast_furnace"], OVEN_VISIT_RANGE)
+    .filter(b => b.position.distanceTo(bot.entity.position) <= RANGE || ownOven(b.position));
+  return [...blast, ...ordinary];
+}
+
 /** Its own ones near it. */
-export const ownOvensNear = (range = RANGE): Block[] => ovensNear(["furnace"], range).filter((b) => ownOven(b.position));
+export const ownOvensNear = (range = RANGE, kind = "furnace"): Block[] => ovensNear([kind], range).filter((b) => ownOven(b.position));
 
 /** Puts a furnace (or smoker) it carries down out of the way, with none near. */
 async function placeOven(kinds: string[]): Promise<Block | null> {
-  const item = bot.inventory.items().find((i) => kinds.includes(i.name));
-  return item ? placeOutOfTheWay(item.name) : null;
+  const item = kinds.find(kind => count(kind) > 0);
+  return item ? placeOutOfTheWay(item) : null;
 }
 
 /**
@@ -337,10 +346,10 @@ async function loadOne(block: Block, input: string, want: number): Promise<{ put
  * was done in them already, of what `input` makes; `used`: the ones working
  * on it now.
  */
-export async function loadFurnaces(input: string, n: number, kinds = ["furnace"]): Promise<{ took: number; used: Block[]; loaded: number }> {
+export async function loadFurnaces(input: string, n: number, kinds?: string[]): Promise<{ took: number; used: Block[]; loaded: number }> {
   const now = Date.now();
   // (one busy with something else for a while isn't even opened)
-  const open = ovensNear(kinds).filter((b) => {
+  const open = (kinds ? ovensNear(kinds) : ovensFor(input)).filter((b) => {
     const o = noted(b.position);
     return !o || o.input === input || o.readyAt <= now;
   });
@@ -348,7 +357,9 @@ export async function loadFurnaces(input: string, n: number, kinds = ["furnace"]
   let [took, loaded] = [0, 0];
   for (const [i, block] of open.entries()) {
     if (used.length >= MOST_FURNACES || loaded >= n || count(input) === 0 || isCommandCancelled()) break;
-    const one = await loadOne(block, input, shareOf(n - loaded, Math.min(MOST_FURNACES - used.length, open.length - i)));
+    // Share ore between the blast furnaces first. The ordinary ones take any left over.
+    const left = open.slice(i).filter(b => block.name !== "blast_furnace" || b.name === block.name).length;
+    const one = await loadOne(block, input, shareOf(n - loaded, Math.min(MOST_FURNACES - used.length, left)));
     took += one.took;
     if (one.put === null) continue;
     used.push(block);
@@ -481,7 +492,7 @@ export async function smeltHere(inputs: string[]): Promise<number> {
  */
 export async function smeltIn(input: string, n: number, need: number, fallback: (oven: Block) => Promise<number>): Promise<ActionResult<number>> {
   if (neverSmelts(input)) return fail("missing_items", `${input.replace(/_/g, " ")} never smelts`);
-  const oven = ovensNear(["furnace"])[0] ?? (await placeOven(["furnace"]));
+  const oven = ovensFor(input)[0] ?? (await placeOven(isBlastInput(input) ? ["blast_furnace", "furnace"] : ["furnace"]));
   if (!oven || !pickFuel(1, input)) return fail("missing_items", "no furnace or no fuel");
   await coalFor(n);
   const { took, used } = await loadFurnaces(input, n);
@@ -492,7 +503,7 @@ export async function smeltIn(input: string, n: number, need: number, fallback: 
     if (!leavesThem()) return ok(took + (await fallback(oven)));
     if (took > 0) return ok(took);
     // All of them are busy: again once the first is done
-    const free = ovensNear(["furnace"]).flatMap((b) => noted(b.position)?.readyAt ?? []);
+    const free = ovensFor(input).flatMap((b) => noted(b.position)?.readyAt ?? []);
     return stillSmelting(`my furnaces are busy; ${output}`, Math.max(Date.now() + 60_000, Math.min(...free, Date.now() + 5 * 60_000)));
   }
   const batches = used.flatMap((b) => noted(b.position) ?? []).map(batch);

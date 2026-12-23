@@ -181,9 +181,9 @@ export const KINDS: Kind[] = [
   {
     id: "workshop", name: "workshop", group: "work", side: [8, 11], floors: [1, 2], height: [6, 10], near: "shelter",
     rooms: ["workshop with crafting tables, a stonecutter, a loom and a cartography table", "a store for wood, stone and wool", "a room above"],
-    job: "Where it crafts: crafting tables, a stonecutter, a loom, a cartography table.",
+    job: "Where it crafts and smelts ore. Three blast furnaces, crafting tables, a stonecutter, a loom and a cartography table.",
     look: "A workshop: wide doors on its ground floor, a workbench under an awning outside, and stacks of wood and stone by its walls.",
-    inside: "Crafting tables, a stonecutter, a loom, a cartography table and a fletching table, each with room round it, and chests and barrels of wood, stone and wool.",
+    inside: "Place three blast_furnace blocks side by side against a ground floor wall, with a clear aisle in front. Crafting tables, a stonecutter, a loom, a cartography table and a fletching table, each with room round it, and chests and barrels of wood, stone and wool.",
   },
   {
     id: "farm_building", name: "field shed", group: "work", side: [6, 9], floors: [1, 2], height: [5, 7], near: "fields", suits: /plains|meadow|sunflower|savanna|desert|forest/,

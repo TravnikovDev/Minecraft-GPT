@@ -17,7 +17,8 @@ import { longTripsWait, NEAR_TRIP } from "../actions/goToKnown";
 import { inventoryFull, storedInReach, storedNear } from "../actions/storage";
 import { pickaxeFor, smeltedFrom, STANDS_IN_FOR } from "./techTree";
 import { mobsOut, workingTime } from "../core/daylight";
-import { ovensNear } from "../actions/furnaces";
+import { ovensFor } from "../actions/furnaces";
+import { isBlastInput } from "../core/ore";
 
 import { dimensionNow, noLavaLately } from "./endgame/state";
 
@@ -273,7 +274,7 @@ export const SOURCES: Source[] = [
     needs: (m, count) => {
       const out = smeltedFrom(m) ? m : "charcoal";
       const input = smeltedFrom(out)!;
-      const needs = furnaceNear() ? [] : [{ item: "furnace", count: 1 }];
+      const needs = furnaceNear(input) ? [] : [{ item: "furnace", count: 1 }];
       // Fuel when it has none: a log makes planks for 6 smelts; logs burn 1.5 each
       const fuelLogs = hasFuel(input) ? 0 : input === "logs" ? Math.ceil(count / 6) : Math.ceil(count / 1.5);
       if (input === "logs") return [...needs, { item: "logs", count: count + fuelLogs }];
@@ -322,11 +323,11 @@ export const SOURCES: Source[] = [
   },
 ];
 
-/** A furnace carried or within 24 blocks. */
-function furnaceNear(): boolean {
+/** A suitable furnace carried or nearby. */
+function furnaceNear(input: string): boolean {
   // (the furnaces smelting uses, by the same rule: one on another floor of
   // its mine isn't near, or it went on without one and smelted nothing)
-  return carried("furnace") > 0 || ovensNear(["furnace"]).length > 0;
+  return carried("furnace") > 0 || (isBlastInput(input) && carried("blast_furnace") > 0) || ovensFor(input).length > 0;
 }
 
 /** How many smelts the fuel it carries (other than `input`) is good for. */

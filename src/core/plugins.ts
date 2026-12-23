@@ -8,6 +8,7 @@ import type { Block } from "prismarine-block";
 import type { Entity } from "prismarine-entity";
 import type { Movements, goals } from "mineflayer-pathfinder";
 import { bot } from "./body";
+import { pickForBlock } from "./pickaxes";
 import { isAnyReflexActive, reflexTakeovers, waitForReflexes } from "./reflexes";
 import { isTakenUrgently } from "./leases";
 import { isCommandCancelled } from "./commandContext";
@@ -300,9 +301,6 @@ export const fighting = {
   },
 };
 
-// What a stone pickaxe digs, and nothing is lost with
-const PLAIN_ROCK = /^(stone|cobblestone|deepslate|cobbled_deepslate|andesite|diorite|granite|tuff)$/;
-
 // While it eats (consumeItem in core/primitives): no shield, no swing
 let mealOn = false;
 /** Says it has started (true) or stopped (false) eating. */
@@ -448,15 +446,8 @@ let unsubscribeHitLast: (() => void) | null = null;
 /** Picking the right tool (mineflayer-tool). */
 export const tools = {
   equipForBlock(block: Block): Promise<void> {
-    // Plain rock with a stone pickaxe, which costs next to nothing: its iron
-    // and diamond ones wore out on it, and are kept for the ore that needs them
-    if (PLAIN_ROCK.test(block.name)) {
-      // (the one in its hand, if it's one: with several on it, each block took another out of its bag)
-      const plain = (i: { name: string; enchants?: unknown[] } | null): boolean => i?.name === "stone_pickaxe" && !(i.enchants ?? []).length;
-      if (plain(bot.heldItem as { name: string; enchants?: unknown[] } | null)) return Promise.resolve();
-      const stone = bot.inventory.items().find((i) => i.name === "stone_pickaxe" && !(i.enchants ?? []).length);
-      if (stone) return bot.equip(stone, "hand");
-    }
+    const pick = pickForBlock(bot, block);
+    if (pick) return bot.heldItem?.slot === pick.slot ? Promise.resolve() : bot.equip(pick, "hand");
     return bot.tool ? bot.tool.equipForBlock(block) : Promise.resolve();
   },
 };

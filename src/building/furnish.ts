@@ -89,7 +89,7 @@ function area(start: string, open: Set<string>): Set<string> {
   return room;
 }
 
-function arrange(house: House, things: Map<string, Piece>, home: boolean, whole: boolean, reserved?: Set<string>): Changes {
+function arrange(house: House, things: Map<string, Piece>, home: boolean, whole: boolean, reserved?: Set<string>, workshop = false): Changes {
   const changes: Changes = new Map();
   const cells = new Map([...house.cells, ...things]);
   const clear = whole ? new Set<string>() : stairsKeptClear(house);
@@ -206,6 +206,28 @@ function arrange(house: House, things: Map<string, Piece>, home: boolean, whole:
         break;
       }
     }
+    if (workshop) {
+      // Fill gaps in the workshop plan only along a wall, keeping access to the whole room.
+      let missing = 3 - [...cells.values()].filter(piece => piece.block === "blast_furnace").length;
+      for (const k of [...room]) {
+        if (missing <= 0) break;
+        const p = cellOf(k);
+        if (p.y !== 1 || clear.has(k) || aisles.has(k) || cells.has(k) || cells.has(key(at(p, "up")))) continue;
+        const facing = DIRS.find(d => solid(house.cells.get(key(at(p, opposite(d))))) && room.has(key(at(p, d))));
+        if (!facing) continue;
+        const front = key(at(p, facing));
+        room.delete(k);
+        if (area(front, room).size !== room.size) {
+          room.add(k);
+          continue;
+        }
+        const oven = { block: "blast_furnace", facing };
+        cells.set(k, oven);
+        changes.set(k, oven);
+        aisles.add(front);
+        missing--;
+      }
+    }
     if (home) lightRoom(room, cells, changes);
   }
   return changes;
@@ -245,11 +267,11 @@ function lightRoom(room: Set<string>, cells: Map<string, Piece>, changes: Change
   }
 }
 
-export function furnish(design: Design, plan: Furnishing & { whole?: boolean }, home: boolean, known: (block: string) => boolean, library = false): Furnishing {
+export function furnish(design: Design, plan: Furnishing & { whole?: boolean }, home: boolean, known: (block: string) => boolean, library = false, workshop = false): Furnishing {
   const { house } = readDesign(design, known);
   const { cells } = readFurnishing(plan, house, known, plan.whole);
   const room = library && readingRoom(house);
-  if (!room) return edited(plan, house.width, arrange(house, cells, home, !!plan.whole));
+  if (!room) return edited(plan, house.width, arrange(house, cells, home, !!plan.whole, undefined, workshop));
   const changes: Changes = new Map();
   const displaced: Piece[] = [];
   for (const p of room.shelves) room.clear.add(key(p));

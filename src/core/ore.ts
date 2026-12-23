@@ -12,3 +12,8 @@ for (const [ore, product] of Object.entries(overworld)) {
 }
 oreProducts.set("nether_gold_ore", "gold_ingot");
 oreProducts.set("nether_quartz_ore", "quartz");
+
+/** The ore batches a blast furnace accepts. */
+export function isBlastInput(input: string): boolean {
+  return oreProducts.has(input) || input === "raw_iron" || input === "raw_gold" || input === "raw_copper" || input === "ancient_debris";
+}
