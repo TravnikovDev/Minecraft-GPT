@@ -146,30 +146,51 @@ class BesideBooks extends pf.goals.GoalNear {
   }
 }
 
-async function collectBooks(at: Vec3, goOn: () => boolean, collected: () => boolean): Promise<void> {
+async function collectBooks(at: Vec3, goOn: () => boolean, expected?: number): Promise<boolean> {
+  const collected = () => expected === undefined ? !bookDrop(at) : books() >= expected;
   const tried = new Set<string>();
   for (let i = 0; i < 3 && !collected() && goOn(); i++) {
     const drop = bookDrop(at);
     if (!drop) { await bot.waitForTicks(5); continue; }
     const p = drop.position.floored();
+    // Books can slide through the gap left by a bottom shelf. If the aisle
+    // didn't reach them, take the visible shelf above to make room to step in.
+    const head = at.offset(0, 1, 0);
+    if (i > 0 && p.y === at.y && p.distanceTo(at) <= 1 && here().floored().y === at.y &&
+        knownBlock(at)?.boundingBox === "empty" && knownBlock(at.offset(0, -1, 0))?.boundingBox === "block" &&
+        knownBlock(head)?.name === "bookshelf" && clearOfBase(head) && inSight(here().offset(0, 1.62, 0), head)) {
+      const opened = await breakBlock(head);
+      if (opened.ok && !opened.value.alreadyGone) {
+        if (expected !== undefined) expected += 3;
+        await bot.waitForTicks(8);
+        if (goOn() && !collected()) {
+          await downToAisle(() => goTo(new pf.goals.GoalBlock(at.x, at.y, at.z), {
+            timeoutMs: PASSAGE_WALK_MS, offLedge: true, stopWhen: () => !goOn() || collected(),
+          }));
+          await bot.waitForTicks(4);
+        }
+        tried.clear();
+        continue;
+      }
+    }
     const stand = knownBlock(p)?.boundingBox === "empty" && knownBlock(p.offset(0, 1, 0))?.boundingBox === "empty" &&
       knownBlock(p.offset(0, -1, 0))?.boundingBox === "block";
     const goal = i === 1 && stand ? new pf.goals.GoalBlock(p.x, p.y, p.z) : new BesideBooks(p, tried);
     // A drop a few blocks away can be a whole gallery walk on another floor.
     await downToAisle(() => goTo(goal, { timeoutMs: PASSAGE_WALK_MS, offLedge: true, stopWhen: () => !goOn() || collected() || !bot.entities[drop.id] }));
     await bot.waitForTicks(4);
-    if (!goOn()) return;
+    if (!goOn()) break;
     const feet = here().floored();
     if (feet.y === p.y && feet.distanceTo(p) <= 1) tried.add(`${feet.x},${feet.z}`);
   }
+  return collected();
 }
 
 async function takeShelf(at: Vec3, goOn: () => boolean): Promise<boolean> {
   const before = books();
   if (!(await breakBlock(at)).ok || knownBlock(at)?.name === "bookshelf") return false;
   await bot.waitForTicks(8);
-  await collectBooks(at, goOn, () => books() >= before + 3);
-  return books() >= before + 3;
+  return collectBooks(at, goOn, before + 3);
 }
 
 // Let the pathfinder open a passage past a closed iron door or clear a web.
@@ -204,8 +225,7 @@ async function search(): Promise<boolean> {
     // The saved drop can be a full trip through the passages from the gate.
     await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 5), { timeoutMs: PASSAGE_WALK_MS, offLedge: true, stopWhen: () => !goOn() });
     if (!goOn() || here().distanceTo(at) > 7) return false;
-    await collectBooks(at, goOn, () => !bookDrop(at));
-    if (!goOn() || bookDrop(at)) return false;
+    if (!(await collectBooks(at, goOn)) || !goOn()) return false;
     await save({ loose: undefined });
     const p = gate();
     if (here().distanceTo(p) > 4 && !(await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 3), { offLedge: true })).ok) return false;
@@ -226,6 +246,8 @@ async function search(): Promise<boolean> {
       let next = 0;
       for (let i = 1; i < pending.length; i++) if (distance(pending[i]!) < distance(pending[next]!)) next = i;
       const at = pending.splice(next, 1)[0]!;
+      // A pickup may already have cleared the shelf above the last gap.
+      if (knownBlock(at)?.name === "air") continue;
       const canReach = () => withinReach(at) && !here().floored().equals(at.offset(0, 1, 0)) && inSight(here().offset(0, 1.62, 0), at);
       if (!canReach()) await goTo(new ReachLoot(at), { timeoutMs: PASSAGE_WALK_MS, offLedge: true, stopWhen: () => !goOn() });
       if (!goOn()) return false;
