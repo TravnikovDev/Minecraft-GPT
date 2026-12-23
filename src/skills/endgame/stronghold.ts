@@ -335,15 +335,24 @@ async function climbWithoutPick(center: Vec3, goal: Vec3, stop: () => boolean): 
   }
   start = bot.entity.position.floored();
   let lowest = start.y;
-  // A short pillar beside the tunnel can leave the bot under a low
+  const { diggingOnly } = await import("../../core/movements");
+  // Only clear natural obstructions beside the stair. Leave the floor,
+  // the stronghold walls and the roof over the long passage intact.
+  const alongStair = ({ x, y, z }: { x: number; y: number; z: number }) =>
+    y >= lowest && y <= goal.y + 1 && Math.abs(x - goal.x) <= 4 && Math.abs(z - goal.z) <= 16 &&
+    /^(stone|deepslate|andesite|granite|diorite|tuff|dirt|clay)$/.test(knownBlock(new Vec3(x, y, z))?.name ?? "");
+  const clearTo = (to: Vec3) => pathing.withRules({ scafoldingBlocks }, () =>
+    diggingOnly(alongStair, () => walkByRoom(center, to, true, stop, true)));
+  // A short pillar above or beside the tunnel can leave the bot under a low
   // ceiling. Regain the lower landing before planning the full climb.
   const lower = descentLevels.find((y) => y < goal.y);
-  if (lower !== undefined && start.x !== goal.x && start.y > lower && start.y <= lower + 4) {
+  if (lower !== undefined && start.y > lower && start.y <= lower + 4) {
     const foot = landingOnLine(goal.x, lower, goal.z);
     if (foot && foot.distanceTo(start) <= 16) {
       console.log(`Stronghold: rejoining the stair from ${start} at ${foot}.`);
       lowest = lower;
-      const back = await withoutDigging(foot);
+      let back = await withoutDigging(foot);
+      if (!back.ok && !stop()) back = await clearTo(foot);
       if (stop()) return false;
       start = bot.entity.position.floored();
       if (back.ok && start.equals(foot)) {
@@ -353,15 +362,8 @@ async function climbWithoutPick(center: Vec3, goal: Vec3, stop: () => boolean): 
       }
     }
   }
-  const { diggingOnly } = await import("../../core/movements");
-  // Only clear natural obstructions beside the stair. Leave the floor,
-  // the stronghold walls and the roof over the long passage intact.
-  const alongStair = ({ x, y, z }: { x: number; y: number; z: number }) =>
-    y >= lowest && y <= goal.y + 1 && Math.abs(x - goal.x) <= 4 && Math.abs(z - goal.z) <= 16 &&
-    /^(stone|deepslate|andesite|granite|diorite|tuff|dirt|clay)$/.test(knownBlock(new Vec3(x, y, z))?.name ?? "");
   if (stop()) return false;
-  const result = await pathing.withRules({ scafoldingBlocks }, () =>
-    diggingOnly(alongStair, () => walkByRoom(center, goal, true, stop, true)));
+  const result = await clearTo(goal);
   return !stop() && result.ok && bot.entity.position.floored().equals(goal);
 }
 
