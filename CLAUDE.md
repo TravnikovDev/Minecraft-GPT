@@ -208,6 +208,8 @@ Just outside a recorded tunnel, `minePlace` in `skills/mine.ts` measures from th
 
 Where two mine floors meet, `toFloor` in `skills/mine.ts` gives `floorHolding` the room it wants. If the block underfoot is in that room or one of its recorded tunnels, the bot continues there without climbing back to the fork in the stairs.
 
+When taking supplies from its own chest in the first mine, `takeAtChest` in `actions/storage.ts` follows the old stairs down and back without digging or placing blocks. `formerStairs` in `skills/mine.ts` checks that the recorded steps and turns lead to the saved room before the bot sets out.
+
 In `skills/mine.ts`, `needsNewMine` counts each room dug on the last floor once across all stairways. The bot starts another mine when that count exceeds ten or the old mine runs out of ways to dig. After the current building is finished, `buildingTask` in `building/project.ts` gives the entrance house priority without waiting for the usual building interval. Once the house stands, `startNewMine` in `building/mineEntrance.ts` keeps the old mine on record and starts the new stairs inside the house.
 
 Where a pokehole runs under a step, the block at its top can be the floor of the stairs. In `skills/mine.ts`, `mendFloor` leaves that block in place on every way down (`underStep`). If it is missing, `shellHoles` includes it in the stair repairs and leaves the passage below open. When clearing leftover rock, `mendFloor` checks only the recorded length of each pokehole. It stops at protected rock even when the length is unknown.

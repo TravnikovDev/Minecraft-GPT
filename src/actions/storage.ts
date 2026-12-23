@@ -17,6 +17,7 @@ import { catalog } from "../core/catalog";
 import { bestBowQuality, bowQuality, specialTools, travelBoat } from "../core/commonTools";
 import { closeStorage, depositInto, openStorage, roomInContainer, STORAGE_BLOCKS, withdrawFrom, type OpenContainer } from "../core/containers";
 import { goTo, REACH } from "../core/primitives";
+import { diggingOnly, placingOnly, setStepRule } from "../core/movements";
 import { ago } from "./perception";
 import { canSee, type SightWorld } from "./sight";
 import { ActionError, describeFailure, expectOk, explain, wasStopped } from "../core/result";
@@ -552,9 +553,58 @@ class InSightOf extends pf.goals.Goal {
 
 /** Goes to a chest (see goToKnown), opens it, runs `use`, remembers what's inside, closes it. */
 export async function withChest<T>(block: Block, use: (open: OpenContainer) => Promise<T>, byOwner = false): Promise<T> {
+  expectOk(await goToKnown(block.position, byOwner));
+  return useNearbyChest(block, use);
+}
+
+/** A chest beside the retired stairs is still reachable from their top.
+ * Use only the recorded passage and come back before resuming other work. */
+async function takeAtChest<T>(block: Block, use: (open: OpenContainer) => Promise<T>, byOwner: boolean): Promise<T> {
+  const p = block.position;
+  const dim = dimension();
+  const old = getPlaces("mine").find((m) => m.dimension === dim && m.name === "first mine");
+  if (!old?.details || p.y >= old.y - 3 || !loadChests().some((c) => c.own && isChestAt(c, { ...p, dimension: dim })))
+    return withChest(block, use, byOwner);
+  const { formerStairs } = await import("../skills/mine");
+  const steps = formerStairs(old, old.details, p);
+  if (!steps) return withChest(block, use, byOwner);
+  const top = steps[0]!;
+  const room = steps[steps.length - 1]!;
+  expectOk(await goToKnown(top, byOwner));
+  const walk = (q: Vec3) => goTo(new pf.goals.GoalNear(q.x, q.y, q.z, 1), { timeoutMs: 12000 });
+  return diggingOnly(() => false, () => placingOnly(() => false, async () => {
+    expectOk(await walk(top));
+    console.log(`Storage: following the old stairs to ${p}.`);
+    setStepRule("old stairs", ({ position: b }) =>
+      (Math.abs(b.y - room.y) <= 3 && Math.hypot(b.x - room.x, b.z - room.z) <= 5) ||
+      steps.some((s) => Math.abs(b.y - s.y) <= 3 && Math.abs(b.x - s.x) <= 1 && Math.abs(b.z - s.z) <= 1));
+    const back = [top];
+    const active = () => !isCommandCancelled() && bot.health > 0 && dimension() === dim;
+    try {
+      for (let i = 0; i < steps.length - 1;) {
+        i = Math.min(steps.length - 1, i + 8);
+        expectOk(await walk(steps[i]!));
+        back.push(steps[i]!);
+      }
+      const here = bot.blockAt(p);
+      if (!active() || !here || here.name !== block.name) throw new Error("I couldn't verify the old chest");
+      return await useNearbyChest(here, use);
+    } finally {
+      try {
+        for (const q of back.reverse()) {
+          if (!active()) break;
+          expectOk(await walk(q));
+        }
+      } finally {
+        setStepRule("old stairs", null);
+      }
+    }
+  }));
+}
+
+async function useNearbyChest<T>(block: Block, use: (open: OpenContainer) => Promise<T>): Promise<T> {
   const p = block.position;
   const away = bot.entity.position.distanceTo(p);
-  expectOk(await goToKnown(p, byOwner));
   // With no cell right beside it to stand in (a barrel in a corner behind a table), a walk up to it only stalled
   // until it gave up: anywhere it can be seen from in reach will do
   const there = await goTo(roomBeside(p) ? new pf.goals.GoalGetToBlock(p.x, p.y, p.z) : new InSightOf(block));
@@ -790,7 +840,7 @@ export async function takeItems(wanted: Wanted[] | null, ownOnly = false, from?:
   let failed = false;
 
   try {
-    await withChest(chest, async (open) => {
+    await takeAtChest(chest, async (open) => {
       const asks: Wanted[] = wanted ?? [...tally(open.containerItems()).keys()].map((name) => ({ name, count: null }));
       for (const w of asks) {
         const matches = itemMatcher(w.name);

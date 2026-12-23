@@ -4418,6 +4418,41 @@ export type FloorNote = { floor: number; name: string; room: Pos; table?: Pos; f
 // What stands within this of a floor's room belongs to it
 const IN_ROOM = 5;
 
+/** The original flight to an old store room. Check the actual hub against
+ * the recorded turns so a room on a different branch can't redirect a walk. */
+export function formerStairs(start: Pos, details: Record<string, unknown>, chest: Vec3): Vec3[] | null {
+  const d = details as Partial<Pick<MineRecord, "direction" | "turns" | "shortFlights" | "level" | "stairs" | "past">> &
+    { depth?: number; floors?: FloorNote[] };
+  if (!d.direction || !d.depth || !d.stairs || !d.floors?.length) return null;
+  const rooms = d.floors.filter(({ room }) => Math.abs(room.y - chest.y) <= 2 &&
+    Math.hypot(room.x - chest.x, room.z - chest.z) <= IN_ROOM);
+  if (!rooms.length) return null;
+  // The current mine can have a different first flight. Restore its geometry
+  // synchronously before any walk or other task can read it.
+  const oldDepth = firstFloorAt, oldTop = topY;
+  try {
+    firstFloorAt = d.depth;
+    topY = start.y - d.depth;
+    const direction = d.direction;
+    for (const way of [d, ...(d.past ?? [])]) {
+      const path = withShortFlights(way.shortFlights ?? way.level ?? 0, () => {
+        const step = (i: number) => stepAt(start, direction, i, way.turns);
+        for (const { floor, room } of rooms) {
+          const last = hubStep(floor - 1);
+          if (last >= (way.stairs ?? 0) || !step(last).equals(new Vec3(room.x, room.y, room.z))) continue;
+          return Array.from({ length: last + 1 }, (_, i) => step(i));
+        }
+        return null;
+      });
+      if (path) return path;
+    }
+    return null;
+  } finally {
+    firstFloorAt = oldDepth;
+    topY = oldTop;
+  }
+}
+
 /** Its mine's floors with where everything on them is, from its record and the places it knows. */
 export function floorNotesOf(rec: MineRecord): FloorNote[] {
   const dim = currentDimension();
