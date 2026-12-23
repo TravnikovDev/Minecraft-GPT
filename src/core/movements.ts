@@ -533,7 +533,11 @@ export function safeMovements(bot: Bot): pf.Movements {
         const far = Math.abs(to.x - node.x) + Math.abs(to.z - node.z);
         let deep = false;
         for (let d = 1; d < far && !deep; d++) deep = deepUnder(node.x + dir.x * d, node.y, node.z + dir.z * d, this.maxDropDown);
-        if (!deep) neighbors.push(to);
+        if (deep) continue;
+        // Pathfinder checks jump exclusions at head height. A stalled
+        // landing is remembered at the feet, just like an ordinary step.
+        to.cost += stuckStep({ position: to });
+        neighbors.push(to);
       }
     }
 

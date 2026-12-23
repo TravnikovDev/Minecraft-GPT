@@ -35,6 +35,8 @@ When the foot of a ladder is one block higher than the ground beside it, `intoLa
 
 If the bot takes the last step of a path and still falls short, `walkTo` in `core/primitives.ts` asks for a fresh path once from where it stopped. If the server keeps pushing it back at the same step, `walkTo` tries a way around that step once before the walk stalls. If a walk stalls, it checks only the next step it still has to take. It leaves ground it already crossed alone.
 
+After a stalled jump, `getMoveParkourForward` in `core/movements.ts` checks the landing at foot level. For a minute it prefers another way if one is available.
+
 When it rows, `cellState` in `actions/boat.ts` looks for two blocks of air over the water so the rider clears low walkways. A low ceiling alone gives it nowhere to land. `rowAlong` aims ahead only along a straight stretch and goes to the bend before turning. If making a table used up planks for the boat or another item, `findAndUseCraftingTable` in `actions/crafting.ts` checks the recipe again and makes the missing planks from the wood it carries.
 
 The boat is wider than a block. `launchSpots` and `planWaterRoute` in `actions/boat.ts` check all eight neighbours with `roomForBoat`, including at the last stop by the bank. That leaves room for the sides and corners of the boat while it turns or lands.
