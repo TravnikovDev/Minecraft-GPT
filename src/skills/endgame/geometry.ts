@@ -65,6 +65,11 @@ export function secondThrowSpot(p1: { x: number; z: number }, d1: { x: number; z
 // past this from the centre, or off its ground, is the void
 const ISLAND_RADIUS = 60;
 
+// The central fighting area and the narrow crossing from the arrival pad.
+export function onIsland(p: P3): boolean {
+  return p.y > 0 && (Math.hypot(p.x, p.z) <= ISLAND_RADIUS || (p.x <= 102 && p.x >= 0 && Math.abs(p.z) <= 3));
+}
+
 /**
  * True when a spot on the End island is safe to stand on: near the centre
  * and with end stone, obsidian or bedrock right under it (never the edge,

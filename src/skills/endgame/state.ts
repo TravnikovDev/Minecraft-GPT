@@ -34,6 +34,7 @@ export type Endgame = {
   expedition?: "out" | "return" | "repack";
   endPillar?: P3;
   endSurface?: P3;
+  endStairPending?: boolean;
   dragonKitChecked?: number;
   strongholdBase?: { door: P3; inward: P3; ready?: boolean };
   baseTrip?: boolean;

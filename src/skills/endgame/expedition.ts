@@ -1,6 +1,6 @@
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
-import { despawned, MOST_TRIES, type DeathRecord } from "../../actions/recovery";
+import { droppedEndArmor, type DeathRecord } from "../../actions/recovery";
 import { bot } from "../../core/body";
 import { env } from "../../config/env";
 import { isCommandCancelled } from "../../core/commandContext";
@@ -60,15 +60,8 @@ export async function finishExpedition(): Promise<ActionResult> {
   return ok();
 }
 
-export function recoverable(d: DeathRecord | null): d is DeathRecord {
-  return (
-    !!d &&
-    d.dimension.replace(/^minecraft:/, "") === "the_end" &&
-    !d.burned &&
-    !despawned(d) &&
-    d.itemCount > 0 &&
-    (d.tries ?? 0) < MOST_TRIES &&
-    d.position.y > 0 &&
-    Math.hypot(d.position.x, d.position.z) <= 104
-  );
+// The route is already built. A full bag of replacements would leave less
+// room for the gear on the ground.
+export function directRetry(e: Endgame, d: DeathRecord | null): boolean {
+  return e.expedition === "out" && !!e.endVisited && !!e.endShelter && !!e.endSurface && droppedEndArmor(d);
 }

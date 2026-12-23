@@ -11,10 +11,11 @@ import { equipItem, goTo, hitEntityId, knownBlock, lookAt, setControl } from "..
 import { fail, ok, type ActionResult } from "../../core/result";
 import { report } from "../../core/narrator";
 import { wearBestArmor } from "../../actions/armor";
-import { clearLastDeath, getLastDeath } from "../../actions/recovery";
+import { clearLastDeath, getLastDeath, recoverableEndDrop as recoverable } from "../../actions/recovery";
 import { allOf, itemsNow } from "../../core/ownItems";
-import { departureEnabled, recoverable } from "./expedition";
-import { cloud, clearCrystals, descend, fireBow, surface } from "./crystals";
+import { departureEnabled } from "./expedition";
+import { armored, cloud, clearCrystals, descend, fireBow, liveCrystals, surface } from "./crystals";
+import { onIsland } from "./geometry";
 import { count, dimensionNow, endgame, noteEndgame, waitForDimension } from "./state";
 
 const here = () => bot.entity.position;
@@ -64,10 +65,6 @@ export function needsEndDrop(name: string, carried: Record<string, number>): boo
 
 // The server sends distant piles only as we approach. A later death on
 // the supply run can also leave us without the original coordinates.
-function onIsland(p: { x: number; y: number; z: number }): boolean {
-  return p.y > 0 && (Math.hypot(p.x, p.z) <= 60 || (p.x <= 102 && p.x >= 0 && Math.abs(p.z) <= 3));
-}
-
 async function sweepArena(tried: Set<number>, before = allOf(itemsNow())): Promise<void> {
   const { pickupCandidates } = await import("../../actions/pickup");
   const danger = () => stopped() || bot.health < 10 || !!breath() || isAnyReflexActive();
@@ -109,7 +106,7 @@ async function recoverOnIsland(tried: Set<number>): Promise<ActionResult> {
   const before = allOf(itemsNow());
   const site = death && /the_end$/.test(death.dimension) ? death : null;
   let visited = false;
-  if (site && recoverable(site) && onIsland(site.position.floored()) && !breath() && !cloud(site.position)) {
+  if (recoverable(site) && !breath() && !cloud(site.position)) {
     const p = site.position.floored();
     const reached = await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 4), {
       timeoutMs: 35000, stopWhen: () => !!breath() || cloud(p),
@@ -122,7 +119,7 @@ async function recoverOnIsland(tried: Set<number>): Promise<ActionResult> {
   if (!stopped()) await sweepArena(tried, before);
   if (stopped()) return fail("interrupted", "stopped recovering End gear");
   if (site && getLastDeath()?.at === site.at && !breath() &&
-      (!recoverable(site) || visited || here().distanceTo(site.position) <= 12)) clearLastDeath();
+      (!recoverable(site) || (armored() && (visited || here().distanceTo(site.position) <= 12)))) clearLastDeath();
   return ok();
 }
 
@@ -162,6 +159,10 @@ async function battle(tried: Set<number>): Promise<ActionResult> {
       report("The End fountain is open. The dragon is dead!");
       return ok();
     }
+    if (isAnyReflexActive()) {
+      await bot.waitForTicks(3);
+      continue;
+    }
     if (breath()) {
       await dodge();
       continue;
@@ -176,22 +177,29 @@ async function battle(tried: Set<number>): Promise<ActionResult> {
     if (Date.now() >= nextSweep) {
       await sweepArena(tried);
       nextSweep = Date.now() + 5000;
-      if (stopped() || breath() || bot.health < 10) continue;
+      if (stopped() || breath() || isAnyReflexActive() || bot.health < 10) continue;
     }
-    if (Math.hypot(here().x, here().z) > 9 && Date.now() - lastApproach > 5000) {
+    if (Math.hypot(here().x, here().z) > 9) {
+      if (Date.now() - lastApproach < 5000) {
+        await bot.waitForTicks(5);
+        continue;
+      }
       lastApproach = Date.now();
       const middle = await goTo(new pf.goals.GoalNearXZ(0, 0, 6), { timeoutMs: 45000, stopWhen: () => !!breath() });
       if (middle.ok) nextSweep = 0;
-      if (!middle.ok && !breath()) return fail("unreachable", "I couldn't reach the central fountain");
+      if (!middle.ok && !breath() && !isAnyReflexActive()) return fail("unreachable", "I couldn't reach the central fountain");
       continue;
     }
-    if (
-      Date.now() >= nextVolley &&
-      count("arrow") &&
-      count("bow") &&
-      bot.health >= 16 &&
-      bot.nearestEntity((e) => e.name === "end_crystal")
-    ) {
+    if (!armored()) {
+      if (recoverable(getLastDeath())) return fail("partial", "I still need to recover my armour");
+      return fail("missing_items", "I have no armour left for the fight");
+    }
+    if (liveCrystals().length) {
+      if (!count("arrow") || !count("bow")) return fail("partial", "I need to look for my bow and arrows again");
+      if (Date.now() < nextVolley || bot.health < 16) {
+        await bot.waitForTicks(5);
+        continue;
+      }
       await clearCrystals(Math.min(until, Date.now() + 150000));
       if (!(await descend())) return fail("partial", "I need to descend my cage column");
       nextVolley = Date.now() + 15000;
@@ -204,7 +212,8 @@ async function battle(tried: Set<number>): Promise<ActionResult> {
       const range = here().offset(0, 1.62, 0).distanceTo(head);
       if (range < 5 && Date.now() - lastHit > 650) {
         const sword = ["netherite_sword", "diamond_sword", "iron_sword", "diamond_axe", "iron_axe"].find((n) => count(n));
-        if (sword && (await equipItem(sword)).ok && (await lookAt(head)).ok && d.isValid && !stopped() && !breath()) {
+        if (sword && (await equipItem(sword)).ok && (await lookAt(head)).ok && d.isValid && !stopped() &&
+            !breath() && !isAnyReflexActive() && armored() && !liveCrystals().length) {
           hitEntityId(d.id + 1);
           lastHit = Date.now();
         }
@@ -214,7 +223,7 @@ async function battle(tried: Set<number>): Promise<ActionResult> {
           stopWhen: () => !!breath(),
         });
       }
-    } else if (d && d.position.distanceTo(here()) < 60 && !bot.nearestEntity((e) => e.name === "end_crystal")) {
+    } else if (d && d.position.distanceTo(here()) < 60) {
       const lead = Math.min(16, d.position.distanceTo(here()) / 3);
       await fireBow(d, d.position.plus(d.velocity.scaled(lead)).offset(0, 2, 0));
     }

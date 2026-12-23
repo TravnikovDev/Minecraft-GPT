@@ -32,7 +32,8 @@ test("with no throws yet it throws where it stands", () => {
 });
 
 const { Vec3 } = await import("vec3");
-const { expeditionStage, recoverable } = await import("../src/skills/endgame/expedition");
+const { expeditionStage, directRetry } = await import("../src/skills/endgame/expedition");
+const { endRecoveryTarget, recoverableEndDrop } = await import("../src/actions/recovery");
 const { exitFountain, needsEndDrop } = await import("../src/skills/endgame/dragon");
 const { bowArc, cageBars } = await import("../src/skills/endgame/crystals");
 const { roomLava } = await import("../src/skills/endgame/portalLava");
@@ -82,9 +83,20 @@ test("the dragon leaving sight cannot open an exit or mark the village reached",
   expect(exitFountain(() => "end_portal")).toBeNull();
 });
 
-test("a rescue needs recoverable End drops and stops for void, stale and repeated deaths", () => {
+test("an End retry keeps the armour pile through repeated deaths until it expires", () => {
   const d = { position: new Vec3(0, 64, 0), dimension: "minecraft:the_end", at: 1, itemCount: 10 };
-  expect(recoverable(d)).toBe(true);
+  const route = { expedition: "out" as const, endVisited: 1, endShelter: d.position, endSurface: d.position };
+  const pile = { ...d, tries: 20, ticked: 290000, items: { diamond_boots: 1 } };
+  const empty = { ...d, at: 2, itemCount: 0 };
+  expect(directRetry(route, pile)).toBe(true);
+  expect(directRetry({ ...route, landingPending: true }, pile)).toBe(true);
+  expect(directRetry({ ...route, endSurface: undefined }, pile)).toBe(false);
+  expect(directRetry({ ...route, expedition: "repack" }, pile)).toBe(false);
+  expect(directRetry(route, { ...pile, items: { bow: 1 } })).toBe(false);
+  expect(endRecoveryTarget(pile, empty)).toBe(pile);
+  expect(endRecoveryTarget({ ...pile, ticked: 300000 }, empty)).toBe(empty);
+  expect(endRecoveryTarget(pile, { ...empty, dimension: "the_nether" }).at).toBe(2);
+  expect(endRecoveryTarget(pile, { ...pile, at: 3 }).at).toBe(3);
   const carried = { diamond_boots: 1, netherite_sword: 1, arrow: 121 };
   for (const name of ["diamond_hoe", "diamond_boots", "diamond_sword", "arrow", "cobblestone"])
     expect(needsEndDrop(name, carried)).toBe(false);
@@ -94,12 +106,14 @@ test("a rescue needs recoverable End drops and stops for void, stale and repeate
   for (const patch of [
     { dimension: "overworld" },
     { burned: true },
-    { tries: 20 },
+    { position: new Vec3(-95, 64, 0) },
     { ticked: 300000 },
     { itemCount: 0 },
     { position: new Vec3(99, -65, 1) },
-  ])
-    expect(recoverable({ ...d, ...patch })).toBe(false);
+  ]) {
+    expect(recoverableEndDrop({ ...pile, ...patch })).toBe(false);
+    expect(directRetry(route, { ...pile, ...patch })).toBe(false);
+  }
 });
 
 test("the crystal shot passes through the opened wall, above the pillar and below the cage roof", () => {

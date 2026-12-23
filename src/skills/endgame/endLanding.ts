@@ -132,7 +132,7 @@ export async function prepareLanding(): Promise<ActionResult> {
 export async function reachSurface(): Promise<ActionResult> {
   const { endShelter: s, endSurface } = endgame();
   if (!s || dimensionNow() !== "the_end") return fail("not_ready", "no End shelter");
-  if (endSurface) return ok();
+  if (endSurface && !endgame().endStairPending) return ok();
   const { goTo } = await import("../../core/primitives");
   const { default: pf } = await import("mineflayer-pathfinder");
   const { diggingOnly, placingOnly } = await import("../../core/movements");
@@ -151,7 +151,7 @@ export async function reachSurface(): Promise<ActionResult> {
               safe(p.offset(-1, 0, 0)) &&
               Array.from({ length: 10 }, (_, j) => open(p.offset(0, j, 0))).every(Boolean)
             ) {
-              await noteEndgame({ endSurface: { x: p.x, y: p.y, z: p.z } });
+              await noteEndgame({ endSurface: { x: p.x, y: p.y, z: p.z }, endStairPending: false });
               return ok();
             }
             const q = p.offset(-1, 0, 0);
@@ -166,7 +166,10 @@ export async function reachSurface(): Promise<ActionResult> {
             )
               return fail("partial", "I can't cut a safe step up from my End shelter");
             const walk = await goTo(new pf.goals.GoalBlock(next.x, next.y, next.z), { timeoutMs: 4500 });
-            if (!walk.ok || !bot.entity.position.floored().equals(next)) return fail("partial", "I stopped on my shelter stair");
+            // GoalBlock can finish in mid-jump. Check the actual tread after landing.
+            for (let tick = 0; walk.ok && tick < 20 && !stop() && !bot.entity.onGround; tick++) await wait();
+            if (!walk.ok || stop() || !bot.entity.onGround || !bot.entity.position.floored().equals(next) || !safe(next))
+              return fail("partial", "I stopped on my shelter stair");
           }
           return fail("partial", "still on the way up to the island");
         },

@@ -338,7 +338,7 @@ async function startRecovery(currentBot: mineflayer.Bot): Promise<void> {
   // recovery then, so a home chore cannot take its rescue kit to shore.
   const trip = getMemory().endgame;
   if (death && /the_end$/.test(death.dimension) && trip?.endVisited && (trip["expedition"] || autonomyOn())) {
-    report("I died in the End. I'll check my recovery supplies before going back.");
+    report("I died in the End. I'll check whether I can go straight back for my gear.");
     return;
   }
   let goes = death !== null && worthGoingBack(death);

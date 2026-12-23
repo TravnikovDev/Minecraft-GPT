@@ -13,6 +13,8 @@ import { shelter } from "../skills/capabilities";
 import { fixDeathItems, loadDeath, loadDeaths, saveDeath, logDeath } from "../core/session";
 import { allOf, itemsAtDeath, itemsNow, noteItemsDropped } from "../core/ownItems";
 import { shutUnderground, underRock } from "../core/underRock";
+import { isArmorPiece } from "./armor";
+import { onIsland } from "../skills/endgame/geometry";
 
 /** Dropped items despawn after 5 minutes in loaded land (the clock stops where no one is near). */
 export const ITEM_DESPAWN_MS = 5 * 60 * 1000;
@@ -88,13 +90,13 @@ export function recordDeath(): void {
   // Dead again by where it just died, going back: a try, for that death and
   // this one, so it stops after MOST_TRIES (with a witch camped there it
   // died five times in four minutes, unarmed)
-  const before = lastDeath;
+  const before = getLastDeath();
   if (before && before.dimension === newest.dimension && newest.at - before.at < ITEM_DESPAWN_MS && before.position.distanceTo(newest.position) <= SAME_FIGHT) {
     newest.tries = (before.tries ?? 0) + 1;
     before.tries = newest.tries;
     if (older && older.position.distanceTo(newest.position) <= SAME_FIGHT) older.tries = newest.tries;
   }
-  // Always the newest death's things: an earlier death's, worth more, kept it
+  // Usually the newest death's things: an earlier death's, worth more, kept it
   // walking back there while the newest lay by the cliff it had just fallen
   // from (and what's left of the earlier one may be gone, or picked up)
   // (what earlier ones dropped, if it's worth going back for and still lies
@@ -103,7 +105,10 @@ export function recordDeath(): void {
   // forgot the diamond gear)
   const still = [lastDeath, older].filter((d): d is DeathRecord => d !== null && !d.burned && d.dimension === newest!.dimension && !stale(d) && (d.tries ?? 0) < MOST_TRIES && lootWorth(d.items) >= VALUABLE);
   older = still.sort((a, b) => lootWorth(b.items) - lootWorth(a.items))[0] ?? null;
-  lastDeath = newest;
+  // Dying empty-handed on the crossing leaves the original pile and its
+  // loaded time unchanged. The diary still records the new death.
+  lastDeath = endRecoveryTarget(before, newest);
+  if (lastDeath === before) older = null;
   recoveryPending = true;
   loadedFromSession = true;
   void saveDeath(savedOf(lastDeath));
@@ -121,6 +126,20 @@ const savedOf = (d: DeathRecord): NonNullable<ReturnType<typeof loadDeath>> => (
 
 /** True once what a death dropped has lain 5 minutes in loaded land: it has vanished. Pure. */
 export const despawned = (d: Pick<DeathRecord, "ticked">): boolean => (d.ticked ?? 0) >= ITEM_DESPAWN_MS;
+
+export function recoverableEndDrop(d: DeathRecord | null): d is DeathRecord {
+  return !!d && d.dimension.replace(/^minecraft:/, "") === "the_end" && !d.burned && !despawned(d) &&
+    d.itemCount > 0 && onIsland(d.position.floored());
+}
+
+export function droppedEndArmor(d: DeathRecord | null): boolean {
+  return recoverableEndDrop(d) && Object.entries(d.items ?? {}).some(([name, n]) => n > 0 && isArmorPiece(name));
+}
+
+export function endRecoveryTarget(before: DeathRecord | null, latest: DeathRecord): DeathRecord {
+  return before && latest.dimension.replace(/^minecraft:/, "") === "the_end" && !droppedEndArmor(latest) && droppedEndArmor(before)
+    ? before : latest;
+}
 
 /** True while what a death dropped is ageing: its spot is in loaded land of the dimension it's in. */
 export function aging(d: DeathRecord): boolean {

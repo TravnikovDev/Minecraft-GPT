@@ -15,6 +15,7 @@ import {
   withinReach,
 } from "../../core/primitives";
 import { canSeePoint, type SightWorld } from "../../actions/sight";
+import { isArmorPiece, wornArmor } from "../../actions/armor";
 import { CLIMB } from "../tripGear";
 import { safeOnIsland } from "./geometry";
 import { count, dimensionNow, endgame, noteEndgame } from "./state";
@@ -25,6 +26,11 @@ const stopped = () => isCommandCancelled() || !bot.entity || bot.health <= 10 ||
 export const cloud = (p: Vec3) => Object.values(bot.entities).some((e) => e.name === "area_effect_cloud" && e.position.distanceTo(p) < 8);
 const axes = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
 const nearBreath = () => cloud(here());
+
+export const armored = () => wornArmor().some(isArmorPiece);
+export const liveCrystals = () => Object.values(bot.entities).filter(
+  (e) => e.name === "end_crystal" && e.isValid && Math.hypot(e.position.x, e.position.z) < 55,
+);
 
 export function surface(x: number, z: number): Vec3 | null {
   for (let y = 85; y >= 48; y--) {
@@ -81,7 +87,8 @@ export async function fireBow(target: Entity, point: Vec3, crystal = false): Pro
     return false;
   if (!(await equipItem("bow")).ok || stopped() || !target.isValid) return false;
   const aim = here().offset(0, 1.62, 0).plus(arc[1]!.minus(from).scaled(10));
-  if (!(await useHeldItemToward(aim)).ok) return false;
+  const ready = () => !stopped() && !nearBreath() && target.isValid && armored() && (crystal || !liveCrystals().length);
+  if (!(await useHeldItemToward(aim, ready)).ok) return false;
   try {
     for (let i = 0; i < 21; i++) {
       if (stopped() || nearBreath() || !target.isValid || bot.heldItem?.name !== "bow") return false;
@@ -132,15 +139,17 @@ export async function descend(): Promise<boolean> {
 
 async function openCage(crystal: Entity, base: Vec3, axis: Vec3): Promise<boolean> {
   const side = base.plus(axis.scaled(5));
-  const foot = surface(side.x, side.z);
+  // A fall can leave part of the last column in place. Both adjacent
+  // columns still put the same window within reach.
+  const foot = [0, 1, -1].map(n => surface(side.x - n * axis.z, side.z + n * axis.x))
+    .find(p => p && p.y <= base.y && base.y - p.y <= 48 && count(...CLIMB) >= base.y - p.y &&
+      Array.from({ length: base.y - p.y }, (_, i) => at(p.offset(0, i + 2, 0))).every(name => name === "air"));
   if (
     !foot ||
     stopped() ||
     nearBreath() ||
     bot.health < 18 ||
-    !count("diamond_pickaxe", "iron_pickaxe") ||
-    count(...CLIMB) < base.y - foot.y ||
-    base.y - foot.y > 48
+    !count("diamond_pickaxe", "iron_pickaxe")
   )
     return false;
   if (
@@ -153,7 +162,7 @@ async function openCage(crystal: Entity, base: Vec3, axis: Vec3): Promise<boolea
   await noteEndgame({ endPillar: foot });
   let opened = false;
   try {
-    while (here().floored().y < base.y && crystal.isValid && !stopped() && !nearBreath()) {
+    while (here().floored().y < base.y && crystal.isValid && !stopped() && armored() && !nearBreath()) {
       const p = here().floored();
       const stone = CLIMB.find((n) => count(n));
       if (!stone || p.x !== foot.x || p.z !== foot.z || !bot.entity.onGround || at(p.offset(0, 2, 0)) !== "air") break;
@@ -161,7 +170,7 @@ async function openCage(crystal: Entity, base: Vec3, axis: Vec3): Promise<boolea
     }
     const bars = cageBars(base, axis);
     for (const bar of bars) {
-      if (stopped() || nearBreath() || !crystal.isValid || !withinReach(bar)) break;
+      if (stopped() || !armored() || nearBreath() || !crystal.isValid || !withinReach(bar)) break;
       if (at(bar) === "iron_bars" && !(await breakBlock(bar)).ok) break;
     }
     opened = bars.every((p) => at(p) === "air");
@@ -174,20 +183,18 @@ async function openCage(crystal: Entity, base: Vec3, axis: Vec3): Promise<boolea
 // If a crystal is behind bars, cut a window on the side facing the island
 // centre. Shoot through it from the ground well outside the blast radius.
 export async function clearCrystals(deadline: number): Promise<void> {
-  const targets = Object.values(bot.entities).filter(
-    (e) => e.name === "end_crystal" && e.isValid && Math.hypot(e.position.x, e.position.z) < 55,
-  );
+  const targets = liveCrystals();
   const caged = (e: Entity) => axes.some((d) => cageBars(e.position.floored().offset(0, -1, 0), d).some((p) => at(p) === "iron_bars"));
   targets.sort((a, b) => Number(caged(a)) - Number(caged(b)));
   for (const target of targets) {
-    if (stopped() || nearBreath() || Date.now() >= deadline || endgame().endPillar || !count("arrow") || !count("bow")) return;
+    if (stopped() || !armored() || nearBreath() || Date.now() >= deadline || endgame().endPillar || !count("arrow") || !count("bow")) return;
     if (!target.isValid) continue;
     const base = target.position.floored().offset(0, -1, 0);
     const inward = [...axes].sort((a, b) => a.dot(base) - b.dot(base))[0]!;
     const cage = caged(target);
     if (cage && cageBars(base, inward).some((p) => at(p) === "iron_bars") && !(await openCage(target, base, inward))) continue;
     for (const range of [0, 38, 46, 32]) {
-      if (!target.isValid || stopped() || nearBreath() || Date.now() >= deadline || endgame().endPillar) break;
+      if (!target.isValid || stopped() || !armored() || nearBreath() || Date.now() >= deadline || endgame().endPillar) break;
       if (range) {
         const spot = base.plus(inward.scaled(range));
         const p = surface(spot.x, spot.z);

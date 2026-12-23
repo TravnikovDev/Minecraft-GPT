@@ -760,11 +760,11 @@ export async function openPortalAndReturn(): Promise<ActionResult> {
 
 /** Repack at home. Neither opening nor stepping in follows from a saved gear check alone. */
 export async function departForEnd(): Promise<ActionResult> {
-  const { departureEnabled, recoverable } = await import("./expedition");
+  const { departureEnabled, directRetry } = await import("./expedition");
   const { dragonKitReady, prepareDragonKit } = await import("./dragonPrep");
   const { nearBase, setDepartureSpawn, takeRescueKit, rescueReady } = await import("./strongholdBase");
   const { homeFromExpedition, toStrongholdByTunnel } = await import("./shortcut");
-  const { getLastDeath } = await import("../../actions/recovery");
+  const { droppedEndArmor, getLastDeath } = await import("../../actions/recovery");
   const p = endgame().endPortal;
   if (!departureEnabled() || !p || !endgame().shortcut?.verified || !endgame().strongholdBase?.ready ||
       !endgame().endPortalOpened || endgame().dragonDefeated || dimensionNow() === "the_end")
@@ -791,7 +791,6 @@ export async function departForEnd(): Promise<ActionResult> {
     if (isCommandCancelled()) return fail("aborted", "stopped before reaching the recovery room");
     if (!nearBase()) return fail("partial", "still returning to the recovery room");
   }
-  let rescue = false;
   if (!nearBase()) {
     if (endgame().expedition) await noteEndgame({ expedition: undefined });
     const got = await prepareDragonKit(true);
@@ -803,8 +802,17 @@ export async function departForEnd(): Promise<ActionResult> {
   }
   await (await import("../../actions/armor")).wearBestArmor();
   const kit = STOP_COLLECTING.dragon;
-  if (!dragonKitReady() && endgame().endShelter && recoverable(getLastDeath())) rescue = await takeRescueKit();
-  const ready = () => !isCommandCancelled() && nearBase() && (rescue ? rescueReady() : dragonKitReady()) &&
+  const death = getLastDeath();
+  const rescue = !dragonKitReady() && !!endgame().endShelter && droppedEndArmor(death);
+  const direct = rescue && directRetry(endgame(), death);
+  if (rescue && !direct && !(await takeRescueKit())) return repack();
+  const equipped = () => {
+    if (!rescue) return dragonKitReady();
+    const current = getLastDeath();
+    if (!current || current.at !== death?.at) return false;
+    return direct ? directRetry(endgame(), current) : droppedEndArmor(current) && rescueReady();
+  };
+  const ready = () => !isCommandCancelled() && nearBase() && equipped() &&
     bot.health >= kit.minHealth && bot.food >= kit.minFood;
   const rested = await recoverForPortal();
   if (!rested.ok) return rested.reason === "missing_items" ? repack() : rested;
@@ -818,7 +826,7 @@ export async function departForEnd(): Promise<ActionResult> {
   if (!lit.ok) return lit;
   const frame = ring(c).sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))[0];
   if (!frame || !ready()) return fail("not_ready", "not ready at the frame");
-  await noteEndgame({ expedition: "out", landingPending: true, endSurface: undefined, endPillar: undefined });
+  await noteEndgame({ expedition: "out", landingPending: true, endStairPending: true, endPillar: undefined });
   const step = await goTo(new pf.goals.GoalBlock(frame.position.x, frame.position.y + 1, frame.position.z));
   if (dimensionNow() !== "the_end") {
     if (!step.ok || !ready() || knownBlock(c)?.name !== "end_portal") return fail("unreachable", "I couldn't step onto the open frame");
