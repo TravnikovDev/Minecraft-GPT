@@ -896,6 +896,13 @@ async function besideFill(base: Vec3, surface: Vec3): Promise<boolean> {
 
 /** paveGraded's work: null once the road's block is there, else why not. */
 async function paveGradedWhy(x: number, z: number, h: number, block: string): Promise<string | null> {
+  // The middle of a row can be in reach while its far edge is still too far for the shovel.
+  const surface = new Vec3(x, h, z);
+  if (!withinReach(surface)) {
+    await goTo(new pf.goals.GoalNear(x, h + 1, z, 2));
+    if (isCommandCancelled()) return "stopped";
+    if (!withinReach(surface)) return "couldn't reach the paving";
+  }
   // (its lamp posts' arms and lanterns over the road stay: the land's top is under them)
   let top = groundTop(x, z);
   if (top === null) return "no land known";

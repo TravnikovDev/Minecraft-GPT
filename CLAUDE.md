@@ -186,7 +186,7 @@ In `actions/scaffolding.ts`, `takeDownScaffolding` skips walks to blocks that st
 
 For a low hanging block, `groundUnderneath` in `actions/scaffolding.ts` skips a spot where the block would be in the way of the bot's head or feet. `reachHanging` then tries the sides.
 
-When a road or the square needs filling underneath, `besideFill` in `skills/roads.ts` looks for a place beside the gap where the bot can reach both the bottom and the paving. It checks its position again after the walk.
+`paveGradedWhy` in `skills/roads.ts` checks that the shovel can reach each block of a road or square. If the far edge is out of reach, the bot walks closer and checks again. When a road or the square needs filling underneath, `besideFill` looks for a place beside the gap where the bot can reach both the bottom and the paving. It checks its position again after the walk.
 
 When a vein goes through the tunnel floor, `mineOreAround` in `skills/mine.ts` tells `pickupInTunnel` which blocks it just mined. In `actions/pickup.ts`, `firstDrop` takes the lowest ore drop in those holes first. Otherwise, collecting a shallow drop can fill the steps it needs for the deeper ones.
 
