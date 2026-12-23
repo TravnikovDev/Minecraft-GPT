@@ -5487,10 +5487,12 @@ export async function mendFloor(hub: Vec3): Promise<void> {
   // server kept as it was dug): finished, from its mouth
   const halves: { mouth: Vec3; rock: Vec3[] }[] = [];
   withShortFlights(path.shortFlights, () =>
-    eachPoke(path, (l, _arm, _k, _sd, cell, across) => {
+    eachPoke(path, (l, arm, k, sd, cell, across) => {
       if (l !== level || cell.distanceTo(here) > MEND_RANGE) return;
       const rock: Vec3[] = [];
-      for (let q = 1; q <= POKE_LENGTH; q++) {
+      // A partial column beyond the last one dug can be the wall that stopped the tunnel.
+      const length = pokeDug(path, l, arm, k, sd) ?? POKE_LENGTH;
+      for (let q = 1; q <= length; q++) {
         const column = Array.from({ length: POKE_HEIGHT }, (_, dy) => cell.plus(across.scaled(q)).offset(0, dy, 0));
         const solid = column.filter((c) => {
           const b = bot.blockAt(c);
@@ -5500,7 +5502,7 @@ export async function mendFloor(hub: Vec3): Promise<void> {
         const open = column.filter((c) => /^(cave_)?air$/.test(bot.blockAt(c)?.name ?? ""));
         // (all rock: its end; anything else in it: left as it is)
         if (solid.length === 0) continue;
-        if (open.length === 0 || open.length + solid.length < column.length) break;
+        if (open.length === 0 || open.length + solid.length < column.length || solid.some(isProtected)) break;
         rock.push(...solid.filter((c) => !underStep(stairs, c)));
       }
       if (rock.length > 0) halves.push({ mouth: cell, rock });
