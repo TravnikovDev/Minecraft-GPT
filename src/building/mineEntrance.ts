@@ -1,5 +1,5 @@
 // Path: src/building/mineEntrance.ts
-// Its next mine, once the one it has is dug out (every way down blocked): a
+// Its next mine, once the old one runs out of routes or has enough bottom rooms: a
 // house the architect designs over its mouth (the "mine_entrance" kind),
 // 20 to 50 blocks off the old one's mouth (90 where there's no level ground
 // that near), where the walk from home costs
@@ -15,6 +15,7 @@ import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
+import { mineRecord, needsNewMine } from "../skills/mine";
 import type { DirectionType } from "../actions/digging";
 import type { Design } from "./design";
 import type { P3 } from "./pieces";
@@ -40,28 +41,21 @@ export const noSiteFound = (): void => void (lookedInVain = Date.now());
 const OFFSET: Record<DirectionType, { x: number; z: number }> = { north: { x: 0, z: -1 }, south: { x: 0, z: 1 }, east: { x: 1, z: 0 }, west: { x: -1, z: 0 } };
 const OPPOSITE: Record<DirectionType, DirectionType> = { north: "south", south: "north", east: "west", west: "east" };
 
-/**
- * The same, from its memory alone (for what can't wait on a load): its mine
- * dug out (whichever it is: the new one is in its record once it's begun).
- */
+/** Wait between unsuccessful searches for a site. */
 export function mineEntranceWantedNow(): boolean {
-  const dim = currentDimension();
-  const mine = (getMemory().places ?? []).find((p) => p.kind === "mine" && p.name === "shelter mine" && p.dimension === dim);
-  return !!mine && mine.details?.["exhausted"] === true && Date.now() - lookedInVain >= LOOK_AGAIN_MS;
+  return Date.now() - lookedInVain >= LOOK_AGAIN_MS && mineEntranceWanted();
 }
 
-/** True when its mine is dug out and its next one isn't begun: a mine entrance house comes before any other building. */
-export async function mineEntranceWanted(): Promise<boolean> {
-  const { mineRecord } = await import("../skills/mine");
+/** Check the active mine even when the last trip ended on a higher floor. */
+export function mineEntranceWanted(): boolean {
   const rec = mineRecord();
-  return rec !== null && rec.exhausted;
+  return rec !== null && needsNewMine(rec);
 }
 
 /** The way its new mine's stairs go: as picked with its place, else the other way from its old one's. */
 export async function newMineDirection(): Promise<DirectionType | null> {
   const picked = getMemory().nextMine?.direction;
   if (picked) return picked;
-  const { mineRecord } = await import("../skills/mine");
   const rec = mineRecord();
   return rec ? OPPOSITE[rec.direction] : null;
 }
@@ -105,7 +99,7 @@ export function withStairsOpen<T extends Pick<Design, "width" | "depth" | "layer
  * `nextMine`. Null when there's none in sight.
  */
 export async function entranceSite(side: number): Promise<{ x: number; y: number; z: number } | null> {
-  const { mineRecord, mineSpace } = await import("../skills/mine");
+  const { mineSpace } = await import("../skills/mine");
   const { bestSite, homeCentre, liveGround } = await import("./site");
   const rec = mineRecord();
   if (!rec) return null;

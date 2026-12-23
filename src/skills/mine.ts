@@ -9,6 +9,7 @@
 // mine, so the next trip carries on where the last one stopped.
 
 import { catalog } from "../core/catalog";
+import { STOP_COLLECTING } from "../core/limits";
 import { oreCapped, oreKindOf } from "./oreCaps";
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
@@ -773,6 +774,11 @@ export function mineFloors(rec: MineRecord): MineFloor[] {
     });
   }
   return [...out.values()].sort((a, b) => a.hub.y - b.hub.y);
+}
+
+/** Count dug rooms across all stairways, including those left behind on a higher fork. */
+export function needsNewMine(rec: MineRecord): boolean {
+  return rec.exhausted || mineFloors(rec).filter(({ hub }) => hub.y <= MIN_HUB_Y + NEAR_BOTTOM).length > STOP_COLLECTING.mineBottomRooms;
 }
 
 /** The floor whose room is at `hub`, as its record has it now. */

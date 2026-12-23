@@ -758,3 +758,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Let a pokehole reach a stair wall halfway through a column. Check that floor repairs leave that wall and the rock beyond it in place, and still clear a leftover block inside a dug column nearby.
 - [ ] On an outdoor ore trip, check that the bot passes over a sunlit vein reachable only through a dark cave and still collects ore on an open hillside.
 - [ ] Start scaffold cleanup on a hill at least ten blocks above the next group across a broad ravine. Check that the bot uses the nearby saved bridge, stays out of the ravine and checks the original blocks on the far side.
+- [ ] With ten distinct bottom rooms and more ways down, check that the bot keeps its mine. After the eleventh, let it return to a higher branch and rejoin. Check that it finishes any current building, picks a mine entrance next and switches only when the house stands. Check that the first mine stays on record.
