@@ -84,10 +84,10 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
           await note(`Skipped ${what} from my plan: ${ready.why}.`);
           return;
         }
-        // Both goals can finish without leaving home. Count the same
-        // substitutes as the mine when comparing the bag and the chests.
+        // Even craft can finish from stock. Count the mine's substitutes
+        // only for mining targets.
         const mining = step.goal === "mineFor";
-        const item = mining || step.goal === "collect" ? String(step.args["item"]) : null;
+        const item = mining || step.goal === "collect" || step.goal === "craft" ? String(step.args["item"]) : null;
         const mine = mining ? await import("../skills/mine") : null;
         const names = mine && item === "coal" ? mine.COAL.counts : mine && item === "raw_iron" ? mine.IRON.counts : item ? [item] : [];
         const supplies = () => ({
@@ -101,7 +101,9 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
           if (names.length > 1) stock = ` Counting ${names.map((name) => name.replace(/_/g, " ")).join(" and ")} together.`;
           stock += ` In my bag from ${before.bag} to ${bag}, in my known chests from ${before.stored} to ${stored}.`;
           if (mining && before.bag >= Number(step.args["count"])) stock += " I already carried enough. No mining trip.";
-          else if (bag > before.bag && bag - before.bag === before.stored - stored) stock += " My total stayed the same.";
+          else if (step.goal === "craft" && before.bag >= Number(step.args["count"])) stock += " I already carried enough.";
+          else if (bag > before.bag && bag - before.bag === before.stored - stored)
+            stock += " The increase in my bag matches the withdrawal from storage. My total stayed the same.";
         }
       } catch (error) {
         threw = true;

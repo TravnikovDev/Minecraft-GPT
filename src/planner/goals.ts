@@ -309,7 +309,7 @@ export const GOALS: Goal[] = [
   },
   {
     name: "craft",
-    about: "make an item, getting the materials, a table and tools first (exact Minecraft id, e.g. torch, bread, iron_sword). A crafted chest or barrel stays in the bag. Neither crafting nor restAndRepair places it to make room",
+    about: "carry `count` of a craftable item (exact Minecraft id, e.g. torch, bread, iron_sword). Items already carried count and storage can supply the rest without crafting. A crafted chest or barrel stays in the bag. Neither crafting nor restAndRepair places it to make room",
     args: z.object({ item: z.string(), count: z.number().int().min(1).max(64) }),
     defaults: { count: 1 },
     feasible: (a) => {
@@ -329,7 +329,7 @@ export const GOALS: Goal[] = [
       return acquire(String(a["item"]), Number(a["count"]), liveWorld);
     },
     gets: (a) => String(a["item"]),
-    describe: (a) => `making ${String(a["count"])} ${words(String(a["item"]))}`,
+    describe: (a) => `getting ${String(a["count"])} ${words(String(a["item"]))}`,
   },
   {
     name: "explore",
