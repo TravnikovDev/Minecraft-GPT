@@ -265,17 +265,29 @@ function swatFlyer(): void {
 
 let equipping: Promise<void> | null = null;
 
-/** Takes out the best sword or axe (a pickaxe or shovel if that's all there is). */
-function equipWeapon(recovering = false): Promise<void> {
+// The armour timer waits for combat to release the hands. A broken shield
+// leaves the off hand empty, so a totem or another held item stays in place.
+function spareShieldReady(): boolean {
+  if (bot.currentWindow || eatingInFight || isEating() || bot.pathfinder?.isBuilding() || bot.pathfinder?.isMining()) return false;
+  return bot.inventory.items().some((i) => i.name === "shield") && !bot.inventory.slots[bot.getEquipmentDestSlot("off-hand")];
+}
+
+/** Change one hand at a time. Both swaps use the same inventory cursor. */
+function equipForCombat(recovering = false): Promise<void> {
   if (equipping) return equipping;
   const best = bestMeleeWeapon(bot.inventory.items(), true);
   const held = bot.heldItem?.name;
-  if (!best || held === best.name) return Promise.resolve();
-  const pending = equipItem(best.name, "hand")
+  const weapon = best && held !== best.name ? best.name : null;
+  if (!weapon && !spareShieldReady()) return Promise.resolve();
+  const pending = (weapon ? equipItem(weapon, "hand") : equipItem("shield", "off-hand"))
     .then((result) => {
-      if (recovering && result.ok) console.log(`Combat reflex: switched from ${held ?? "empty hand"} back to ${best.name}.`);
+      if (!result.ok) return;
+      if (!weapon) {
+        console.log("Combat reflex: took up the spare shield.");
+        if (target && !isEating()) fighting.guard();
+      } else if (recovering) console.log(`Combat reflex: switched from ${held ?? "empty hand"} back to ${weapon}.`);
     })
-    .catch((error) => console.error("Combat reflex: equipping a weapon failed:", error))
+    .catch((error) => console.error("Combat reflex: equipping combat gear failed:", error))
     .finally(() => {
       if (equipping === pending) equipping = null;
     });
@@ -296,7 +308,7 @@ function engage(mob: Entity): void {
     takeOverBody(); // pause the task's walking; it resumes when we're done
     console.log(`Combat reflex: fighting ${mob.name}${throwsTridents(mob) ? " with a trident" : ""} ${distanceTo(mob).toFixed(1)} blocks away.`);
   }
-  void equipWeapon().then(() => {
+  void equipForCombat().then(() => {
     if (target !== mob) return;
     if (isShooter(mob) && distanceTo(mob) > MELEE_RANGE) fighting.guard();
     void fighting.attack(mob, isArcher(mob));
@@ -575,8 +587,8 @@ function tick(): void {
       }
       noteStanding(target);
       // Pathfinder equips blocks and tools during a chase. PvP swings whatever it left in hand.
-      if (distanceTo(target) <= MELEE_RANGE && !bot.pathfinder?.isBuilding() && !bot.pathfinder?.isMining()) {
-        void equipWeapon(true);
+      if ((distanceTo(target) <= MELEE_RANGE || spareShieldReady()) && !bot.pathfinder?.isBuilding() && !bot.pathfinder?.isMining()) {
+        void equipForCombat(true);
       }
       // Re-assert every tick: if something else cleared pvp's target, attack
       // again instead of standing "in combat" doing nothing
