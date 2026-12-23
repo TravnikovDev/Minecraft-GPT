@@ -21,7 +21,7 @@ import { fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { describePlanted, isPlantable, plantAt, SOIL } from "../actions/forestry";
 import { travelToResult } from "../actions/movement";
 import { currentDimension } from "../actions/perception";
-import { storedInReach, takeItems } from "../actions/storage";
+import { inventoryFull, storedInReach, takeItems } from "../actions/storage";
 import { SPACE } from "../building/space";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { note } from "../planner/diary";
@@ -167,11 +167,25 @@ export async function plantNearHome(most = A_GO, kind: (name: string) => boolean
   if (count <= 0) return done(fail("full", "enough of my trees are growing"));
   const mine = kinds().filter(kind);
   const onMe = (): number => mine.reduce((n, k) => n + carried(k), 0);
+  const { makeRoom } = await import("../actions/overflow");
+  let full = false;
   for (const name of mine) {
-    if (onMe() >= count || isCommandCancelled()) break;
-    if (storedInReach(name) > 0) await takeItems([{ name, count: count - onMe() }], true);
+    if (full || onMe() >= count || isCommandCancelled()) break;
+    if (storedInReach(name) <= 0) continue;
+    // A pickup on the way to the chest can take the last slot.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (inventoryFull() && (onMe() > 0 || !(await makeRoom("take saplings", mine)))) {
+        full = true;
+        break;
+      }
+      if (isCommandCancelled() || onMe() >= count) break;
+      const took = await takeItems([{ name, count: count - onMe() }], true);
+      full = took?.full ?? false;
+      if (!full || onMe() > 0 || isCommandCancelled()) break;
+    }
   }
   if (isCommandCancelled()) return done(fail("aborted", "stopped"));
+  if (full && onMe() === 0) return done(fail("full", "no room for saplings", "saplings"));
   if (onMe() === 0) return done(fail("missing_items", "no saplings"));
   const spots = await pickPatch(Math.min(count, onMe()));
   if (spots.length === 0) return done(fail("not_found", "no good place for trees near my home"));
@@ -227,7 +241,7 @@ function planting(goOn: () => boolean): TaskSpec {
     run: async () => {
       nextAt = Date.now() + AGAIN_MS;
       const { result, planted } = await plantNearHome();
-      if (planted.size > 0 || (!result.ok && !wasStopped(result))) nextAt = Date.now() + EVERY_MS;
+      if (planted.size > 0 || (!result.ok && !wasStopped(result) && result.reason !== "full")) nextAt = Date.now() + EVERY_MS;
       if (!result.ok) console.log(`Grove: ${result.detail ?? result.reason}.`);
     },
   };
