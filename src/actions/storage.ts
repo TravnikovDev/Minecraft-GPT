@@ -911,6 +911,13 @@ export function homeChests(): KnownChest[] {
   return home === null ? [] : loadChests().filter((c) => c.dimension === dimension() && new Vec3(home.x, home.y, home.z).distanceTo(new Vec3(c.x, c.y, c.z)) <= SHELTER_CHEST_RANGE);
 }
 
+/** Its own stores a short walk away, without a trip down the mine. */
+export function nearbyStores(): KnownChest[] {
+  const me = bot.entity.position;
+  const range = Math.min(NEAR_TRIP, reachNow());
+  return ownChestsWith(() => true).filter((c) => me.distanceTo(new Vec3(c.x, c.y, c.z)) <= range && !downBelow(c));
+}
+
 /** How many of an item its own chests near enough to be worth going to for it hold (only the near ones while long trips have to wait). */
 export function storedInReach(itemName: string): number {
   const worth = worthTrip(itemName);

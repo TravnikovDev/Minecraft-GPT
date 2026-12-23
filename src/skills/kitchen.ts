@@ -49,7 +49,7 @@ export function kitchenLeft(): number {
  * with how much it did.
  */
 export async function cookAtHome(): Promise<ActionResult<{ did: number }>> {
-  const { chooseChest, homeChests, storeItems, takeItems, worthTrip } = await import("../actions/storage");
+  const { chooseChest, nearbyStores, storeItems, takeItems, worthTrip } = await import("../actions/storage");
   let did = 0;
   // Raw food: what it carries, and from its chests near home
   const wanted = [...rawToCook()].map(([name, n]) => ({ name, count: Math.min(n, RAW_A_GO) })).filter((w) => carried(w.name) < w.count);
@@ -60,9 +60,9 @@ export async function cookAtHome(): Promise<ActionResult<{ did: number }>> {
     if (isCommandCancelled()) return fail("aborted", "stopped");
   }
   const spare = breadToBake() > 0 || soupsToMake() > 0 ? 1 : 0;
-  // A single furnace can only take one kind. Prefer the shelter chest that
-  // can fill it best, even if another chest has a little food closer by.
-  const chests = homeChests();
+  // One furnace can only take one kind. The biggest batch may be in
+  // another building, even when the nearest chest has some food.
+  const chests = nearbyStores();
   const requests = wanted.map(({ name, count }) => {
     const need = count - carried(name);
     const here = Math.max(0, ...chests.map((c) => c.contents?.[name] ?? 0));

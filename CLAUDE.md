@@ -435,7 +435,7 @@ Houses are in `src/building/` (one try a game day; it waits 7 game days for its 
 
 When its bag is nearly full, `cookAtHome` in `skills/kitchen.ts` puts away its haul before taking raw food from the chests. It keeps its ingredients and leaves room to craft. Before a mine trip, `lightForTheMine` in `skills/homeChores.ts` keeps the meals it still needs, unloads, then takes the rest of its meals.
 
-One furnace can cook only one kind of food at a time. `cookAtHome` prefers the shelter chest with the largest batch of one kind it still needs. When it leaves the furnaces to cook, `cookFood` in `actions/cooking.ts` loads the kind it carries most of first.
+One furnace can cook only one kind of food at a time. `cookAtHome` compares the batches in its own nearby chests across buildings (`nearbyStores` in `actions/storage.ts`). It prefers the largest batch of one kind it still needs and leaves chests down the mine alone. When it leaves the furnaces to cook, `cookFood` in `actions/cooking.ts` loads the kind it carries most of first.
 
 For both planned digs and steps cleared while walking, `pickForBlock` in `core/pickaxes.ts` compares the pickaxes it carries that can harvest the block. For ore it prefers the highest Fortune, then a pick without Silk Touch. Silk Touch comes first for glass, ice and ender chests. For equal drops it compares digging time including Efficiency, then Unbreaking and Mending. It keeps the pick in hand on a tie.
 
