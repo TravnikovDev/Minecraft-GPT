@@ -737,3 +737,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Let the books from a bottom shelf slide through the gap and out of reach from the aisle. Check the bot takes the shelf above the gap, steps in and collects all six books. Repeat with a saved drop after returning from home.
 - [ ] Harvest wheat with seeds lying on the far side of a neighbouring square of farmland. Check the bot steps onto that square if the seeds stay out of reach and picks them up without breaking the replanted crop.
 - [ ] Harvest both sides of a field with a water hole in the middle. Walk through the field again on the way home. Check the bot goes around the hole and the crops on both banks stay planted.
+- [ ] Fill the bag with books, logs and spare items near a chest. Ask for bookshelves when the bot needs to craft planks first. Check that it puts away spare items and keeps the books until the shelves are made.

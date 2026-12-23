@@ -123,7 +123,8 @@ function homeTableSpot(): Vec3 | null {
 export async function craftRecipe(
   incomingItemName: string,
   num = 1,
-  pick?: (recipe: Recipe) => boolean
+  pick?: (recipe: Recipe) => boolean,
+  later: string[] = []
 ): Promise<boolean> {
   // Stopped (its task was cut off): nothing more is crafted. Without this a
   // cut-off craft of planks tried a table, whose own planks tried a table,
@@ -149,7 +150,7 @@ export async function craftRecipe(
     // a slot for bread and leave it with nothing to bake.
     const ready = bot.recipesFor(foundItemId, null, 1, true).filter((r) => !pick || pick(r));
     const inputs = ready.flatMap((r) => r.delta.filter((d) => d.count < 0).map((d) => bot.registry.items[d.id]!.name));
-    if (!(await makeRoom(`craft ${itemName.replace(/_/g, " ")}`, [itemName, ...inputs]))) {
+    if (!(await makeRoom(`craft ${itemName.replace(/_/g, " ")}`, [itemName, ...inputs, ...later]))) {
       console.log(`No room in my inventory to craft ${itemName}.`);
       return false;
     }
@@ -316,8 +317,9 @@ export async function craftRecipe(
       if (makeTable && !pick) {
         const plan = planCraft(itemName, getItemCount(itemName) + num);
         if (plan.missing.length === 0) {
+          const keep = [...later, ...plan.steps.flatMap(s => s.ingredients)];
           for (const step of plan.steps) {
-            if (step.name.endsWith("_planks") && !(await craftRecipe(step.name, step.count))) return false;
+            if (step.name.endsWith("_planks") && !(await craftRecipe(step.name, step.count, undefined, keep))) return false;
           }
         }
       }
