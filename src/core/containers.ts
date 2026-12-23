@@ -13,7 +13,7 @@ import { paceClicks } from "./pace";
 import { beginUse, waitTurn } from "./leases";
 import { currentSignal } from "./commandContext";
 import { syncInventory, withinReach } from "./primitives";
-import { fail, ok, type ActionResult } from "./result";
+import { fail, ok, wasStopped, type ActionResult } from "./result";
 
 /** An open chest or barrel. */
 export type OpenContainer = {
@@ -94,6 +94,8 @@ async function openStorageNow(block: Block): Promise<ActionResult<OpenContainer>
 
 /** Closes an open container (never throws). */
 export async function closeStorage(open: OpenContainer): Promise<void> {
+  // Closing twice copies the old window's bag over any changes since the fight.
+  if (!Object.is(bot.currentWindow, open)) return;
   try {
     await open.close();
   } catch (error) {
@@ -115,17 +117,25 @@ export function roomInContainer(open: OpenContainer, item: { type: number; stack
   return freeContainerSlots(open) * item.stackSize + inStacks;
 }
 
+/** Mineflayer sends clicks to the current window, or to the bag if a reflex closed the chest. */
+async function transferStack(open: OpenContainer, label: string, move: () => Promise<void>): Promise<ActionResult> {
+  await paceClicks();
+  if (!Object.is(bot.currentWindow, open)) return fail("interrupted", "the container closed before the transfer");
+  const done = await guarded(label, move, { timeoutMs: TRANSFER_TIMEOUT_MS });
+  if (wasStopped(done)) return done;
+  if (!Object.is(bot.currentWindow, open)) return fail("interrupted", "the container closed during the transfer");
+  if (!done.ok) return done;
+  await syncInventory(open);
+  return Object.is(bot.currentWindow, open) ? ok() : fail("interrupted", "the container closed before the recount");
+}
+
 /** Puts `count` of the exact stack `item` (from the bot's inventory) in the container, and recounts. */
 async function depositIntoNow(open: OpenContainer, item: Item, count: number): Promise<ActionResult<number>> {
   const n = Math.min(count, item.count);
   if (roomInContainer(open, item) < n) return fail("full", "the chest is full");
   const before = carriedWhileOpen(open, item.name);
-  await paceClicks();
-  const done = await guarded(`storing ${item.name}`, () => open.deposit(item.type, null, n, item.nbt ?? undefined), {
-    timeoutMs: TRANSFER_TIMEOUT_MS,
-  });
+  const done = await transferStack(open, `storing ${item.name}`, () => open.deposit(item.type, null, n, item.nbt ?? undefined));
   if (!done.ok) return done;
-  await syncInventory(open); // the server's view, not mineflayer's optimistic one
   if (!(await until(() => carriedWhileOpen(open, item.name) <= before - n, CONFIRM_MS))) {
     const moved = before - carriedWhileOpen(open, item.name);
     return moved > 0 ? ok(moved) : fail("refused", `the ${item.name} didn't go in`);
@@ -144,12 +154,8 @@ async function withdrawFromNow(open: OpenContainer, item: Item, count: number): 
     bot.inventory.items().filter((i) => i.type === item.type).reduce((r, i) => r + Math.max(0, i.stackSize - i.count), 0);
   const take = Math.min(n, room);
   const before = carriedWhileOpen(open, item.name);
-  await paceClicks();
-  const done = await guarded(`taking ${item.name}`, () => open.withdraw(item.type, null, take, item.nbt ?? undefined), {
-    timeoutMs: TRANSFER_TIMEOUT_MS,
-  });
+  const done = await transferStack(open, `taking ${item.name}`, () => open.withdraw(item.type, null, take, item.nbt ?? undefined));
   if (!done.ok) return done;
-  await syncInventory(open); // the server's view, not mineflayer's optimistic one
   if (!(await until(() => carriedWhileOpen(open, item.name) >= before + take, CONFIRM_MS))) {
     const moved = carriedWhileOpen(open, item.name) - before;
     return moved > 0 ? ok(moved) : fail("refused", `the ${item.name} didn't come out`);

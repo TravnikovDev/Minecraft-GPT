@@ -659,7 +659,7 @@ export async function storeDeposits(todo: Deposit[], into?: Vec3[], full: Vec3[]
           const missed = count - (moved?.ok ? moved.value : 0);
           // Not in this one (full): the next chest
           if (missed > 0 && item) next.push({ stack, count: missed });
-          if (moved && !moved.ok && wasStopped(moved)) stopped = true;
+          if (moved && !moved.ok && (wasStopped(moved) || moved.reason === "interrupted")) stopped = true;
           processed++;
         }
       });
@@ -735,7 +735,7 @@ export async function depositAt(
           if (count === 0) break;
           const moved = await depositInto(open, item, count);
           if (!moved.ok) {
-            if (wasStopped(moved)) return;
+            if (wasStopped(moved) || moved.reason === "interrupted") return;
             console.log(`Couldn't put ${name} in the chest: ${describeFailure(moved)}`);
             break;
           }
@@ -806,7 +806,7 @@ export async function takeItems(wanted: Wanted[] | null, ownOnly = false, from?:
           } else {
             console.log(`Couldn't take ${item.name}: ${describeFailure(moved)}`);
             full = moved.reason === "full";
-            if (wasStopped(moved)) return;
+            if (wasStopped(moved) || moved.reason === "interrupted") return;
           }
         }
       }

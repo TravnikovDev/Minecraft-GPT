@@ -759,3 +759,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] On an outdoor ore trip, check that the bot passes over a sunlit vein reachable only through a dark cave and still collects ore on an open hillside.
 - [ ] Start scaffold cleanup on a hill at least ten blocks above the next group across a broad ravine. Check that the bot uses the nearby saved bridge, stays out of the ravine and checks the original blocks on the far side.
 - [ ] With ten distinct bottom rooms and more ways down, check that the bot keeps its mine. After the eleventh, let it return to a higher branch and rejoin. Check that it finishes any current building, picks a mine entrance next and switches only when the house stands. Check that the first mine stays on record.
+- [ ] Let combat close a chest between stacks. Check that no more clicks go to the bag or a different chest, the weapon stays in its new slot and the bot can finish the transfer on its next visit.

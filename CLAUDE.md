@@ -425,6 +425,8 @@ One furnace can cook only one kind of food at a time. `cookAtHome` prefers the s
 
 In `actions/furnaces.ts`, `burning` checks whether the furnace block is still lit when the fuel slot is empty. The furnace and workshop routines leave the batch cooking even if the window has yet to show the burn time.
 
+`transferStack` in `core/containers.ts` checks that the same chest or barrel is still open after the bot waits its turn. If a fight closed it, the bot stops moving stacks. `closeStorage` leaves the bag and any new window alone.
+
 `withdrawFromNow` in `core/containers.ts` needs a free slot even to add to a stack. With a full bag, `planksForFurnace` and `tendOne` in `skills/workshop.ts` use what the bot carries. When it adds planks or coal to an empty fuel slot, it loads only as much as that fuel can smelt.
 
 `pickFuel` in `actions/fuel.ts` looks for one fuel that covers the whole batch. If none does, it picks the one that cooks the most. It saves logs for when it has no other fuel. When there is fuel in the slot, `fuelFor` in `actions/furnaces.ts` tops it up with the same kind.
