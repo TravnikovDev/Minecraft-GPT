@@ -18,7 +18,7 @@ import { report } from "../core/narrator";
 import { overGround } from "../core/overGround";
 import { goTo, knownBlock } from "../core/primitives";
 import { fail, ok, wasStopped, type ActionResult } from "../core/result";
-import { describePlanted, isPlantable, plantAt, SOIL } from "../actions/forestry";
+import { describePlanted, isPlantable, plantAt, saplingSpace, SOIL } from "../actions/forestry";
 import { travelToResult } from "../actions/movement";
 import { currentDimension } from "../actions/perception";
 import { inventoryFull, storedInReach, takeItems } from "../actions/storage";
@@ -89,7 +89,8 @@ function spotAt(x: number, z: number, from: number): Vec3 | null {
   const spot = new Vec3(x, top + 1, z);
   if (isProtected(spot) || isProtected(spot.offset(0, -1, 0)) || forbiddenAt(spot)) return null;
   const empty = (dx: number, dy: number, dz: number): boolean => knownBlock(spot.offset(dx, dy, dz))?.boundingBox === "empty";
-  for (let dy = 0; dy < HEADROOM; dy++) if (!empty(0, dy, 0)) return null;
+  if (!saplingSpace(knownBlock(spot))) return null;
+  for (let dy = 1; dy < HEADROOM; dy++) if (!empty(0, dy, 0)) return null;
   for (let dy = 2; dy < HEADROOM; dy++) for (let dx = -CROWN; dx <= CROWN; dx++) for (let dz = -CROWN; dz <= CROWN; dz++) if (!empty(dx, dy, dz)) return null;
   for (let dx = -CLEAR_OF_MADE; dx <= CLEAR_OF_MADE; dx++)
     for (let dz = -CLEAR_OF_MADE; dz <= CLEAR_OF_MADE; dz++)

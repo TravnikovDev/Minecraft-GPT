@@ -762,3 +762,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Let combat close a chest between stacks. Check that no more clicks go to the bag or a different chest, the weapon stays in its new slot and the bot can finish the transfer on its next visit.
 - [ ] Start a square layer with a full bag, loose bricks, clay and cobbled deepslate. Leave polished deepslate in a chest. Check that the bot puts away unrelated items, takes the stone and finishes both the brick blocks and the tile slabs.
 - [ ] Fight with a nearly broken shield and a spare in the bag. Check that the bot takes up the spare before combat ends, raises it and keeps its sword. With a totem in the off hand it should leave the totem in place.
+- [ ] Plant trees near a bank with sugar cane on grass blocks. Check that both grove planting and planting on request leave the cane roots intact and can still replace short grass nearby.

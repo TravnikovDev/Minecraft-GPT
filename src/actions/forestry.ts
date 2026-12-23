@@ -79,13 +79,16 @@ export function isNaturalTree(trunk: Block[], blockAt: BlockAt): boolean {
   return false;
 }
 
+/** Sugar cane has no collision box, but removing its bottom block kills the whole plant. */
+export const saplingSpace = (block: Block | null): boolean => block?.boundingBox === "empty" && block.name !== "sugar_cane";
+
 /** Plants a sapling: the spot must be free (grass goes) and there must be soil under it. */
 export async function plantAt(spot: Vec3, sapling: string): Promise<boolean> {
   const here = bot.blockAt(spot);
   const soil = bot.blockAt(spot.offset(0, -1, 0));
   if (!soil || !SOIL.has(soil.name)) return false;
-  if (here && here.boundingBox !== "empty") return false; // something grew or was built there
-  if (here && !/air$/.test(here.name) && !(await breakBlock(spot, { allowWithoutHarvest: true })).ok) return false;
+  if (!here || !saplingSpace(here)) return false;
+  if (!/air$/.test(here.name) && !(await breakBlock(spot, { allowWithoutHarvest: true })).ok) return false;
   return placeBlock(sapling, spot.x, spot.y, spot.z, "bottom");
 }
 
@@ -158,7 +161,7 @@ function plantingGround(center: Vec3, max: number): Vec3[] {
           const p = center.offset(dx, dy, dz);
           const ok =
             SOIL.has(bot.blockAt(p.offset(0, -1, 0))?.name ?? "") &&
-            bot.blockAt(p)?.boundingBox === "empty" &&
+            saplingSpace(bot.blockAt(p)) &&
             bot.blockAt(p.offset(0, 1, 0))?.boundingBox === "empty";
           if (ok && spots.every((s) => Math.max(Math.abs(s.x - p.x), Math.abs(s.z - p.z)) >= 2)) {
             spots.push(p);
