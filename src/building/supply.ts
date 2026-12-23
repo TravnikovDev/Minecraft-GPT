@@ -538,75 +538,85 @@ export async function bring(wanted: Map<string, number>, wood: string, mode: "no
   // With all of it in its store (and on it), nothing is fetched from further
   const here = fromDepotAlone(todo, recipeOf);
   const bill = here ?? billFor(todo, recipeOf, mode === "stock" ? onSite() : atHand());
-  for (const [item, n] of bill.uses) {
-    if (isCommandCancelled()) return load;
-    const short = n - carried(item);
-    // (never from the deep chests in its mine: the way down to them led through caves, or nowhere)
-    if (short > 0) await (here || mode === "stock" ? fromDepot(depot, item, short + spare(item)) : fromChests(item, short + spare(item), HOME_CHESTS, false, true));
-  }
+  // The bill counts each ingredient once, even if an earlier craft needs room.
+  const itemName = (item: string): string => item === "planks" ? `${wood}_planks` : item;
+  const kept = new Set([...wanted.keys(), ...bill.uses.keys()]);
+  for (const step of bill.steps) kept.add(itemName(step.item));
+  const { makeRoom, whilePacking } = await import("../actions/overflow");
+  return whilePacking(kept, async () => {
+    for (const [item, n] of bill.uses) {
+      if (isCommandCancelled()) return load;
+      const short = n - carried(item);
+      if (short <= 0) continue;
+      if (bot.inventory.emptySlotCount() === 0 && !(await makeRoom("take building materials"))) continue;
+      // The deep chests in the mine can be a long way off through caves.
+      if (here || mode === "stock") await fromDepot(depot, item, short + spare(item));
+      else await fromChests(item, short + spare(item), HOME_CHESTS, false, true);
+    }
 
-  await settle();
+    await settle();
 
-  const missed = new Map<string, string>(); // steps that didn't come off
-  const uncrafted = new Set<string>();
-  for (const step of bill.steps) {
-    if (isCommandCancelled()) return load;
-    const item = step.item === "planks" ? `${wood}_planks` : step.item;
-    if (mode === "stock" && step.how !== "craft") {
-      missed.set(step.item, "the decorative trip budget is spent");
-    } else if (step.how === "get") {
-      // What came in since the bill was made counts (wood for a boat on the
-      // way to the wool): no trip for what it has by now
-      const bag = new Map<string, number>();
-      for (const i of bot.inventory.items()) tally(bag, i.name, i.count);
-      const n = Math.min(step.count, billFor(todo, recipeOf, bag).raw.get(step.item) ?? 0);
-      if (n <= 0) continue;
-      // A full bag can defer a whole building's supply to individual layers.
-      // Count what is still missing after the site and home stores are used.
-      const missing = remaining ? billFor(remaining(), recipeOf, atHand()).raw.get(step.item) ?? 0 : 0;
-      const why = await gather(item, n, mode === "decor", carried(item) + missing);
-      await settle();
-      if (why) missed.set(step.item, why);
-    } else if (step.how === "smelt") {
-      // (a batch that does for the layers after it too, not a few for each)
-      const { smeltForHouse } = await import("./project");
-      if (mode === "decor" && missed.size) {
-        missed.set(step.item, "missing ingredients");
-      } else if (mode === "normal" && Math.max(step.count, smeltForHouse(() => Infinity)?.count ?? 0) > SMELT_HERE) {
-        const had = carried(step.item);
-        await (await import("../skills/workshop")).tendFurnace();
+    const missed = new Map<string, string>(); // steps that didn't come off
+    const uncrafted = new Set<string>();
+    for (const step of bill.steps) {
+      if (isCommandCancelled()) return load;
+      const item = itemName(step.item);
+      if (mode === "stock" && step.how !== "craft") {
+        missed.set(step.item, "the decorative trip budget is spent");
+      } else if (step.how === "get") {
+        // What came in since the bill was made counts (wood for a boat on the
+        // way to the wool): no trip for what it has by now
+        const bag = new Map<string, number>();
+        for (const i of bot.inventory.items()) tally(bag, i.name, i.count);
+        const n = Math.min(step.count, billFor(todo, recipeOf, bag).raw.get(step.item) ?? 0);
+        if (n <= 0) continue;
+        // A full bag can defer a whole building's supply to individual layers.
+        // Count what is still missing after the site and home stores are used.
+        const missing = remaining ? billFor(remaining(), recipeOf, atHand()).raw.get(step.item) ?? 0 : 0;
+        const why = await gather(item, n, mode === "decor", carried(item) + missing);
         await settle();
-        // (what came out of it may do)
-        if (carried(step.item) - had < step.count) load.waiting.add(step.item);
-      } else {
-        // Coal for it, or the house's own wood would burn
-        const coal = Math.ceil(step.count / 8);
-        if (carried("coal") < coal) await fromChests("coal", coal - carried("coal"), HOME_CHESTS);
-        const got = await acquire(item, carried(item) + step.count, liveWorld);
-        if (!got.ok && got.reason === "smelting") load.waiting.add(step.item);
-        else if (!got.ok) missed.set(step.item, describeFailure(got));
+        if (why) missed.set(step.item, why);
+      } else if (step.how === "smelt") {
+        // (a batch that does for the layers after it too, not a few for each)
+        const { smeltForHouse } = await import("./project");
+        if (mode === "decor" && missed.size) {
+          missed.set(step.item, "missing ingredients");
+        } else if (mode === "normal" && Math.max(step.count, smeltForHouse(() => Infinity)?.count ?? 0) > SMELT_HERE) {
+          const had = carried(step.item);
+          await (await import("../skills/workshop")).tendFurnace();
+          await settle();
+          // (what came out of it may do)
+          if (carried(step.item) - had < step.count) load.waiting.add(step.item);
+        } else {
+          // Coal for it, or the house's own wood would burn
+          const coal = Math.ceil(step.count / 8);
+          if (carried("coal") < coal) await fromChests("coal", coal - carried("coal"), HOME_CHESTS);
+          const got = await acquire(item, carried(item) + step.count, liveWorld);
+          if (!got.ok && got.reason === "smelting") load.waiting.add(step.item);
+          else if (!got.ok) missed.set(step.item, describeFailure(got));
+        }
+      } else if (load.waiting.size > 0 && billFor(new Map([[step.item, step.count]]), recipeOf).steps.some((s) => s.item !== step.item && load.waiting.has(s.item))) {
+        // What it's made of is still in the furnace: it waits too, nothing went wrong
+        load.waiting.add(step.item);
+      } else if (!(await craftMore(item, step.count))) {
+        missed.set(step.item, "I couldn't craft it");
+        uncrafted.add(step.item);
       }
-    } else if (load.waiting.size > 0 && billFor(new Map([[step.item, step.count]]), recipeOf).steps.some((s) => s.item !== step.item && load.waiting.has(s.item))) {
-      // What it's made of is still in the furnace: it waits too, nothing went wrong
-      load.waiting.add(step.item);
-    } else if (!(await craftMore(item, step.count))) {
-      missed.set(step.item, "I couldn't craft it");
-      uncrafted.add(step.item);
     }
-  }
-  // What's short, and for want of what
-  for (const [item, n] of todo) {
-    if (carried(item) >= n) continue;
-    const parts = new Set(billFor(new Map([[item, n]]), recipeOf).steps.map((s) => s.item));
-    const waits = [...parts].find((p) => load.waiting.has(p));
-    const why = [...parts].find((p) => missed.has(p));
-    if (waits !== undefined && why === undefined) load.waiting.add(item);
-    else {
-      if ([...parts].every((p) => !missed.has(p) || uncrafted.has(p))) load.uncrafted.add(item);
-      load.short.set(item, why !== undefined ? `${why.replace(/_/g, " ")}: ${missed.get(why)}` : "there isn't enough of it");
+    // What's short, and for want of what
+    for (const [item, n] of todo) {
+      if (carried(item) >= n) continue;
+      const parts = new Set(billFor(new Map([[item, n]]), recipeOf).steps.map((s) => s.item));
+      const waits = [...parts].find((p) => load.waiting.has(p));
+      const why = [...parts].find((p) => missed.has(p));
+      if (waits !== undefined && why === undefined) load.waiting.add(item);
+      else {
+        if ([...parts].every((p) => !missed.has(p) || uncrafted.has(p))) load.uncrafted.add(item);
+        load.short.set(item, why !== undefined ? `${why.replace(/_/g, " ")}: ${missed.get(why)}` : "there isn't enough of it");
+      }
     }
-  }
-  return load;
+    return load;
+  });
 }
 
 export function isDeep(c: { y: number }): boolean {

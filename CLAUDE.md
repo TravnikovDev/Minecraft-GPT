@@ -391,6 +391,8 @@ A torch drawn just above a fence stands on it (`postLights` and `furnish`). `put
 
 If the bag was too full to gather everything before building, `buildOn` in `building/project.ts` counts the pieces still to place. When a layer needs a trip to a distant chest, `bring` and `fromChests` in `building/supply.ts` fill the same stack with what later layers still need. The bot leaves as soon as it has enough for the current layer.
 
+When the bag fills up, `bring` in `building/supply.ts` makes room before taking more from a chest. It uses `whilePacking` in `actions/overflow.ts` to keep the pieces for this layer and the ingredients for later recipes in the bag while it works.
+
 `decorationTrip` in `building/project.ts` shares five minutes of real time (`STOP_COLLECTING.decorationMs`) between local samples, leaves and extra trips for decorations. It saves the time left across shifts. If the process stops during a trip the reserved time stays spent. After that `bring` in `building/supply.ts` uses only the bag and the store on site for decorations. `decorations` in `building/whole.ts` keeps storage, workstations, lights and their supports on the regular supply list.
 
 When there are no reachable leaves of the right kind near a building, `cutLeaves` in `building/leaves.ts` also checks around the shelter. If both places are bare, `treeNearShears` checks loaded chunks within 64 blocks of where the bot got its shears. All three searches share the same time and attempt limits. It leaves planted hedges alone.

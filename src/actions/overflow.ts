@@ -89,12 +89,12 @@ export const isMakingRoom = (): boolean => busy;
 // What a trip is packing: kept through any making room meanwhile (a full bag
 // as it packed for the Nether had its flint and steel put back in a chest
 // down its mine, and the trip was off)
-let packing: RegExp | null = null;
+let packing: ((name: string) => boolean) | null = null;
 
 /** Runs `fn`, a trip's packing: what matches `kept` stays in its bag whatever room is made meanwhile. */
-export async function whilePacking<T>(kept: RegExp, fn: () => Promise<T>): Promise<T> {
+export async function whilePacking<T>(kept: RegExp | ReadonlySet<string>, fn: () => Promise<T>): Promise<T> {
   const before = packing;
-  packing = kept;
+  packing = (name) => before?.(name) || (kept instanceof RegExp ? kept.test(name) : kept.has(name));
   try {
     return await fn();
   } finally {
@@ -103,7 +103,7 @@ export async function whilePacking<T>(kept: RegExp, fn: () => Promise<T>): Promi
 }
 
 export async function makeRoom(why: string, keep: string[] = [], early = false): Promise<boolean> {
-  if (packing) keep = [...keep, ...bot.inventory.items().map((i) => i.name).filter((n) => packing!.test(n))];
+  if (packing) keep = [...keep, ...bot.inventory.items().map((i) => i.name).filter(packing)];
   const isFull = (): boolean => (early ? bagNearlyFull() : inventoryFull());
   if (busy || !isFull()) return !isFull();
   if (Date.now() - lastFailedAt < RETRY_AFTER_FAIL_MS) return false;
