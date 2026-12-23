@@ -69,6 +69,8 @@ On the way to the stronghold, `travelToResult` in `actions/movement.ts` checks f
 
 A long surface errand or walk home also uses the wider ravine check in `travelToResult`. If it starts down in the cut, the bot tries to climb to a bank first. It also tries the bank for a surface goal or a high target directly overhead, such as a tree on the rim. On long walks it uses complete crossings it remembers. Only a stronghold trip builds or repairs a deck.
 
+For outdoor scaffold cleanup, `tidyFarScaffolds` in `building/tidy.ts` asks `goToKnown` to follow the surface. A long trip from a hill to lower ground still checks for broad ravines and uses saved bridges. Once there, the bot checks the scaffold at its recorded height.
+
 A rock spur in a ravine can be too small to walk off. `continuesInland` checks that a landing leads to more ground. From a stranded ledge, `raisedCrossing` looks for a bank ahead and `crossRavine` can build up to its height before laying the deck.
 
 When a creeper starts hissing close by during a fight, `tick` in `actions/creeperReflex.ts` asks `fighting.stop` in `core/plugins.ts` to keep the shield up as it turns to face the blast.

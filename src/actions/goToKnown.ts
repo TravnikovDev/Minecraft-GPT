@@ -141,8 +141,10 @@ const underway = new Set<AbortSignal | undefined>();
 /**
  * Goes to within sight of `at`, close enough to just walk the rest. Ok when
  * it's there, else why not. `home`: it's the way home (see tripHeldBack).
+ * A surface approach keeps the recorded height for identifying the place
+ * but lets the walk follow the land even when it starts high on a hill.
  */
-export async function goToKnown(at: Vec3, byOwner = false, home = false): Promise<ActionResult> {
+export async function goToKnown(at: Vec3, byOwner = false, home = false, approach: "block" | "surface" = "block"): Promise<ActionResult> {
   const seen = (): boolean => bot.blockAt(at) !== null;
   const me = bot.entity.position;
   const [from, to] = [await areaOf(me), await areaOf(at)];
@@ -169,7 +171,7 @@ export async function goToKnown(at: Vec3, byOwner = false, home = false): Promis
       const up = await upOutOfTheGround();
       if (!up.ok) return up;
     }
-    const went = await route(at, from, to);
+    const went = await route(at, from, to, approach === "surface");
     if (isCommandCancelled()) return fail("aborted", "stopped");
     if (went.ok && seen()) return ok();
     const why = went.ok ? "I couldn't get there" : went.detail;
@@ -199,7 +201,7 @@ async function upOutOfTheGround(): Promise<ActionResult> {
   return fail("unreachable", NOT_UP);
 }
 
-async function route(at: Vec3, from: Area, to: Area): Promise<ActionResult> {
+async function route(at: Vec3, from: Area, to: Area, surface: boolean): Promise<ActionResult> {
   const { downIntoTheMine } = await import("../skills/mine");
   if (to === "mine") {
     if (from !== "mine" && !(await downIntoTheMine(at, true))) return fail("unreachable", "I can't get into my mine");
@@ -212,5 +214,6 @@ async function route(at: Vec3, from: Area, to: Area): Promise<ActionResult> {
   if (to === "shelter") return (await import("./building")).walkIntoShelter();
   const { travelToResult } = await import("./movement");
   const near = (): boolean => bot.blockAt(at) !== null && bot.entity.position.distanceTo(at) <= 16;
-  return travelToResult(() => (near() ? { x: bot.entity.position.x, y: null, z: bot.entity.position.z } : { x: at.x, y: at.y, z: at.z }), { range: 3 });
+  const target = { x: at.x, y: surface ? null : at.y, z: at.z };
+  return travelToResult(() => (near() ? { x: bot.entity.position.x, y: null, z: bot.entity.position.z } : target), { range: 3 });
 }

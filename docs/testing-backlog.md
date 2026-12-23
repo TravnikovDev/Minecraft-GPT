@@ -757,3 +757,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] While clearing a blocking patrol away from villagers, watch a pillager move out of sight near water. If the combat reflex stops attacking, check that the bot resumes its approach without waiting out the attack timer. Check that it leaves a retreat alone.
 - [ ] Let a pokehole reach a stair wall halfway through a column. Check that floor repairs leave that wall and the rock beyond it in place, and still clear a leftover block inside a dug column nearby.
 - [ ] On an outdoor ore trip, check that the bot passes over a sunlit vein reachable only through a dark cave and still collects ore on an open hillside.
+- [ ] Start scaffold cleanup on a hill at least ten blocks above the next group across a broad ravine. Check that the bot uses the nearby saved bridge, stays out of the ravine and checks the original blocks on the far side.

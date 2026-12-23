@@ -172,7 +172,7 @@ async function tidyFarScaffolds(goOn: () => boolean, which: (s: P3) => boolean):
     const here = (p: P3): boolean => Math.hypot(p.x - s.x, p.z - s.z) <= PLACE;
     // (to the foot of its column: the ground there)
     const foot = left.filter((p) => p.x === s.x && p.z === s.z).reduce((a, b) => (b.y < a.y ? b : a));
-    const there = await goToKnown(new Vec3(foot.x, foot.y, foot.z));
+    const there = await goToKnown(new Vec3(foot.x, foot.y, foot.z), false, false, "surface");
     if (wasStopped(there)) break;
     // (held back for now, by night or hurt: another day)
     if (!there.ok && there.reason === "refused") break;
