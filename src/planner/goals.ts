@@ -7,7 +7,7 @@
 // the diary.
 
 import { z } from "zod";
-import { STOP_COLLECTING } from "../core/limits";
+import { KEEP, STOP_COLLECTING } from "../core/limits";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
@@ -418,7 +418,7 @@ export const GOALS: Goal[] = [
     args: z.object({ item: z.string(), count: z.number().int().min(1).max(64) }),
     defaults: { count: 4 },
     feasible: (a) => collectable(String(a["item"]), Number(a["count"] ?? 1)),
-    menu: () => "any item with a source it knows (things with a recipe: use craft)",
+    menu: () => `any item with a known source (use craft for recipes). Count includes what you carry. Skip targets already met. Home upkeep refills arrows to ${KEEP.carried.arrows} in your bag`,
     run: async (a) => {
       const { acquire } = await import("../skills/acquire");
       const { liveWorld } = await import("../skills/world");
@@ -472,5 +472,9 @@ export const goalNamed = (name: string): Goal | undefined => GOALS.find((g) => g
 
 /** The feasible-goal menu for the model: each goal, what it does, and what's possible now. */
 export function goalMenu(): string {
-  return GOALS.map((g) => `- ${g.name}: ${g.about}. Now: ${g.menu()}.`).join("\n");
+  return GOALS.map((g) => {
+    const count = g.args.shape["count"];
+    const range = count instanceof z.ZodNumber ? ` Count must be ${count.minValue} to ${count.maxValue}.` : "";
+    return `- ${g.name}: ${g.about}.${range} Now: ${g.menu()}.`;
+  }).join("\n");
 }
