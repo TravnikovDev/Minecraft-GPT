@@ -13,12 +13,12 @@ import pf from "mineflayer-pathfinder";
 import type { Vec3 } from "vec3";
 import { bot, onConnectionEnd } from "../core/body";
 import { report } from "../core/narrator";
-import { equipItem, hitEntity, lookAt } from "../core/primitives";
+import { equipItem, hitEntity, lookAt, useHeldItemToward } from "../core/primitives";
 import { on } from "../core/events";
 import { keepOutside } from "../core/overGround";
 import { fighting, pathing, takeOverBody, watchBlocking } from "../core/plugins";
 import { areReflexesMuted, asReflex, registerReflexStopper, setReflexActive } from "../core/reflexes";
-import { bestMeleeWeapon, fightingPatrols, getPriorityTargets, isCaptain, isPatrol } from "./combat";
+import { bestMeleeWeapon, fightingPatrols, getPriorityTargets, isAngry, isCaptain, isPatrol } from "./combat";
 import { hitTheOwner, ownerAttackers, ownerEntity, watchOwnerAttackers } from "./ownerAttackers";
 import { downOrWet } from "./edges";
 import { canSeePoint, type SightWorld } from "./sight";
@@ -309,7 +309,7 @@ function engage(mob: Entity): void {
     console.log(`Combat reflex: fighting ${mob.name}${throwsTridents(mob) ? " with a trident" : ""} ${distanceTo(mob).toFixed(1)} blocks away.`);
   }
   void equipForCombat().then(() => {
-    if (target !== mob) return;
+    if (target !== mob || refuge) return;
     if (isShooter(mob) && distanceTo(mob) > MELEE_RANGE) fighting.guard();
     void fighting.attack(mob, isArcher(mob));
   });
@@ -337,6 +337,8 @@ function noteStanding(mob: Entity): void {
 }
 
 function finish(reason: string): void {
+  if (refuge) fighting.lower();
+  refuge = null;
   if (!target) return;
   target = null;
   lostAt = null;
@@ -353,6 +355,8 @@ function unreachableArcher(e: Entity): boolean {
 
 /** Stops fighting and runs from `threat` (the task stays paused). */
 function retreat(threat: Entity, clouds?: Entity[]): void {
+  if (refuge) fighting.lower();
+  refuge = null;
   if (target) {
     target = null;
     fighting.stop();
@@ -467,6 +471,96 @@ function escapeBreath(): boolean {
   return false;
 }
 
+// PvP follows a teleporting target out of the water. Hold the source
+// ourselves until the attackers have stayed away for a few seconds.
+type Refuge = { at: Vec3; since: number; lastThreat: number; busy: boolean; poured: boolean };
+let refuge: Refuge | null = null;
+let retryWaterAt = 0;
+
+function waterSource(p: Vec3): boolean {
+  const block = bot.blockAt(p);
+  return block?.name === "water" && Number(block.getProperties()["level"]) === 0;
+}
+
+async function useWater(r: Refuge, collect: boolean): Promise<void> {
+  r.busy = true;
+  const current = () => refuge === r && bot.health > 0 && !areReflexesMuted() &&
+    bot.entity.position.floored().equals(r.at) && /the_end$/.test(String(bot.game.dimension));
+  try {
+    if (equipping) await equipping;
+    if (!current()) return;
+    fighting.lower();
+    const item = collect ? "bucket" : "water_bucket";
+    if (!(await equipItem(item)).ok || !current() || bot.heldItem?.name !== item) return;
+    if (collect ? !waterSource(r.at) : bot.blockAt(r.at)?.name !== "air") return;
+    if (!(await useHeldItemToward(r.at.offset(0.5, collect ? 0.8 : 0, 0.5), current)).ok) return;
+    for (let i = 0; i < 10 && current(); i++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      if (!current()) return;
+      if (collect) {
+        if (!waterSource(r.at) && bot.inventory.items().some(i => i.name === "water_bucket")) {
+          console.log("Combat reflex: recovered the water bucket.");
+          return;
+        }
+      } else if (waterSource(r.at)) {
+        r.poured = true;
+        console.log(`Combat reflex: holding water at ${r.at} against Endermen.`);
+        await equipForCombat();
+        return;
+      }
+    }
+  } catch (error) {
+    console.log("Combat reflex: water bucket failed", error);
+  } finally {
+    r.busy = false;
+    if (refuge === r && (collect || !r.poured)) {
+      refuge = null;
+      retryWaterAt = Date.now() + LOST_MS;
+      finish(collect ? "leaving the water" : "no water at my feet");
+    }
+  }
+}
+
+function holdWater(): boolean {
+  if (!/the_end$/.test(String(bot.game?.dimension)) || areReflexesMuted() || fleeing) return false;
+  const now = Date.now();
+  const p = bot.entity.position.floored();
+  if (!refuge) {
+    if (now < retryWaterAt || !bot.entity.onGround || bot.blockAt(p)?.name !== "air" ||
+        !bot.inventory.items().some(i => i.name === "water_bucket")) return false;
+    const attacker = threatsWithin(NIGHT_RANGE).find((e) => e.name === "enderman");
+    if (!attacker) return false;
+    // Stay off the bridge, the shelter stair and the tops of pillars.
+    if (Math.hypot(p.x, p.z) > 60 || bot.blockAt(p.offset(0, 2, 0))?.name !== "air" ||
+        ![p, p.offset(1, 0, 0), p.offset(-1, 0, 0), p.offset(0, 0, 1), p.offset(0, 0, -1)]
+          .every((q) => bot.blockAt(q.offset(0, -1, 0))?.name === "end_stone")) return false;
+    if (!target) {
+      setReflexActive("combat", true);
+      takeOverBody();
+    }
+    target = attacker;
+    fighting.stop();
+    pathing.setReflexGoal(null);
+    refuge = { at: p, since: now, lastThreat: now, busy: true, poured: false };
+    void useWater(refuge, false);
+    return true;
+  }
+  const r = refuge;
+  if (r.busy && now - r.since < MAX_FIGHT_MS) return true;
+  if (!p.equals(r.at) || !waterSource(p) || now - r.since >= MAX_FIGHT_MS) {
+    finish("left the Enderman refuge");
+    return false;
+  }
+  const foe = bot.nearestEntity(e => e.name === "enderman" && isAlive(e) &&
+    (isAngry(e) || (hitBy.get(e.id) ?? 0) > now) && distanceTo(e) <= GIVE_UP_RANGE);
+  if (foe) {
+    r.lastThreat = now;
+    void lookAt(foe.position.offset(0, 0.5, 0));
+    fighting.guard();
+  } else if (now - r.lastThreat >= LOST_MS) void useWater(r, true);
+  return true;
+}
+
 function tick(): void {
   if (!bot.entity || !(bot.health > 0)) return;
   if (bot.vehicle) return; // no melee from a boat (and rowing owns movement)
@@ -490,6 +584,7 @@ function tick(): void {
   // (nor while it eats any other way: a swing, a sword taken out or the
   // shield raised stops the eating, and cornered at 5 hearts it never ate)
   if (eatingInFight || isEating()) return;
+  if (holdWater()) return;
   // Stopping PvP lowers the shield. Keep fighting until the meal slot is free.
   if ((target || fleeing) && !aboutToEat() && goldenAppleDue()) {
     eatingInFight = true;
@@ -672,6 +767,8 @@ function watchFlyers(): void {
 
 /** Starts the reflex for the current bot instance. */
 export function registerCombatReflex(): void {
+  refuge = null;
+  retryWaterAt = 0;
   target = null; // fresh state for this connection
   equipping = null;
   eatingInFight = false;

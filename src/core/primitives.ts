@@ -1464,12 +1464,13 @@ export async function dismountVehicle(): Promise<ActionResult> {
  * server knows of the turn: it goes out on the next physics tick, and until
  * then the server aims the bucket with the old look.
  */
-export async function useHeldItemToward(point: Pos): Promise<ActionResult> {
+export async function useHeldItemToward(point: Pos, stillReady?: () => boolean): Promise<ActionResult> {
   // (turned all at once: a turn in steps counts as done as soon as it faces the
   // right way, still tipping down, and its water landed on its crops)
   const looked = await guarded("looking", () => bot.lookAt(new Vec3(point.x, point.y, point.z), true), { timeoutMs: 2_000 });
   if (!looked.ok) return looked;
   await bot.waitForTicks(2); // the turn is on its way to the server
+  if (stillReady && !stillReady()) return fail("aborted", "no longer ready to use the item");
   bot.activateItem();
   return ok();
 }
