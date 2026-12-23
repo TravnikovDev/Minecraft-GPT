@@ -33,7 +33,7 @@ test("with no throws yet it throws where it stands", () => {
 
 const { Vec3 } = await import("vec3");
 const { expeditionStage, recoverable } = await import("../src/skills/endgame/expedition");
-const { exitFountain } = await import("../src/skills/endgame/dragon");
+const { exitFountain, needsEndDrop } = await import("../src/skills/endgame/dragon");
 const { bowArc, cageBars } = await import("../src/skills/endgame/crystals");
 const { roomLava } = await import("../src/skills/endgame/portalLava");
 const { ENDGAME_MILESTONES } = await import("../src/skills/endgame/milestones");
@@ -85,6 +85,12 @@ test("the dragon leaving sight cannot open an exit or mark the village reached",
 test("a rescue needs recoverable End drops and stops for void, stale and repeated deaths", () => {
   const d = { position: new Vec3(0, 64, 0), dimension: "minecraft:the_end", at: 1, itemCount: 10 };
   expect(recoverable(d)).toBe(true);
+  const carried = { diamond_boots: 1, netherite_sword: 1, arrow: 121 };
+  for (const name of ["diamond_hoe", "diamond_boots", "diamond_sword", "arrow", "cobblestone"])
+    expect(needsEndDrop(name, carried)).toBe(false);
+  for (const name of ["diamond_helmet", "bow", "shield", "diamond_pickaxe"])
+    expect(needsEndDrop(name, carried)).toBe(true);
+  expect(needsEndDrop("arrow", {})).toBe(true);
   for (const patch of [
     { dimension: "overworld" },
     { burned: true },

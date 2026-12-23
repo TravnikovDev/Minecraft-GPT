@@ -4,6 +4,7 @@ import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
 import { isCommandCancelled } from "../../core/commandContext";
+import { STOP_COLLECTING } from "../../core/limits";
 import { diggingOnly, placingOnly, setStepRule, throughPortals } from "../../core/movements";
 import { equipItem, goTo, hitEntityId, knownBlock, lookAt, setControl } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
@@ -54,6 +55,15 @@ async function islandWalks(fn: () => Promise<ActionResult>): Promise<ActionResul
   }
 }
 
+// Every extra trip through the pile exposes the bot to the dragon.
+export function needsEndDrop(name: string, carried: Record<string, number>): boolean {
+  if (name === "arrow") return (carried["arrow"] ?? 0) < STOP_COLLECTING.dragon.arrows;
+  if (name === "bow" || name === "shield" || name === "water_bucket") return !carried[name];
+  if (name === "bread" || name === "golden_carrot") return !carried["bread"] && !carried["golden_carrot"];
+  const piece = /^(diamond|netherite)_(helmet|chestplate|leggings|boots|sword|pickaxe)$/.exec(name);
+  return !!piece && !carried["diamond_" + piece[2]] && !carried["netherite_" + piece[2]];
+}
+
 export async function recoverEndDrops(): Promise<ActionResult> {
   const death = getLastDeath();
   if (!death || !/the_end$/.test(death.dimension)) return ok();
@@ -63,10 +73,17 @@ export async function recoverEndDrops(): Promise<ActionResult> {
     report("I can't safely recover those End drops.");
     return ok();
   }
+  const before = allOf(itemsNow());
+  if (death.items && !Object.keys(death.items).some((name) => needsEndDrop(name, before))) {
+    await wearBestArmor();
+    if (stopped() || getLastDeath()?.at !== death.at) return fail("interrupted", "stopped recovering End gear");
+    clearLastDeath();
+    report("I don't need the remaining drops for the fight.");
+    return ok();
+  }
   const { collectValuables, valuablesLeft } = await import("../../actions/pickup");
   const p = death.position.floored();
-  const wanted = (name: string) => !death.items || name in death.items;
-  const before = allOf(itemsNow());
+  const wanted = (name: string) => (!death.items || name in death.items) && needsEndDrop(name, allOf(itemsNow()));
   const reached = await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 4), { timeoutMs: 35000, stopWhen: () => !!breath() });
   if (stopped() || breath() || !reached.ok || here().distanceTo(p) > 8)
     return fail("partial", "I couldn't reach the dropped gear safely");
@@ -74,6 +91,7 @@ export async function recoverEndDrops(): Promise<ActionResult> {
   await collectValuables(p, 12, wanted);
   if (stopped() || getLastDeath()?.at !== death.at) return fail("interrupted", "stopped recovering End gear");
   await wearBestArmor();
+  if (stopped() || getLastDeath()?.at !== death.at) return fail("interrupted", "stopped recovering End gear");
   const recovered = gotBack(death.items ?? {}, before, allOf(itemsNow()));
   const n = Object.values(recovered).reduce((sum, k) => sum + k, 0);
   if (n) report("Recovered " + n + " items in the End.");

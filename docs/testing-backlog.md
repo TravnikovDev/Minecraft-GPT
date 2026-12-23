@@ -790,3 +790,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] During an Enderman fight on the main island, check that dragon breath interrupts melee, the bot runs clear of overlapping clouds and then defends itself again. Check that it stays on its column while opening a cage.
 - [ ] After using the last rescue kit and coming home alive, check that the bot packs for another End attempt before making everyday tools or a suit of iron armour. Check the food and gear again at the portal.
 - [ ] After starting a second mine, fetch gear from an owned chest in the first mine. Check the outward and return walks, a branch near the bottom, a blocked stair and the next walk in the active mine.
+- [ ] Return to the island with a full bag and the fighting gear already on. Check that the bot leaves spare tools on the ground and resumes the fight. With the rescue kit alone it should still fetch and wear the missing gear.
