@@ -414,7 +414,7 @@ export const GOALS: Goal[] = [
   },
   {
     name: "collect",
-    about: "get a raw material from where it comes from, its chests first: flint (gravel), wool (sheep), another ore's item from its mine (raw_copper, raw_gold, redstone, lapis_lazuli), or something smelted (iron_ingot, stone, smooth_stone, glass, charcoal), until it carries `count`",
+    about: "carry `count` of an exact item, taking it from existing stock first. Examples include flint, white_wool, raw_copper, raw_gold, redstone, lapis_lazuli, iron_ingot, stone, smooth_stone, glass and charcoal",
     args: z.object({ item: z.string(), count: z.number().int().min(1).max(64) }),
     defaults: { count: 4 },
     feasible: (a) => collectable(String(a["item"]), Number(a["count"] ?? 1)),

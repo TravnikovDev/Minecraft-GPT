@@ -13,6 +13,8 @@ import { Bucket, LOST, type TaskSpec } from "../core/arbiter";
 import { currentSignal, isCommandCancelled, progressOf } from "../core/commandContext";
 import { on } from "../core/events";
 import { describeFailure, isMineTrouble, type ActionResult } from "../core/result";
+import { storedOwn } from "../actions/storage";
+import { carried } from "../skills/capabilities";
 import { note } from "./diary";
 import { failureKey, goesOn, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace, waitsForMine } from "./failures";
 import { goalNamed, policy, worksInTheMine } from "./goals";
@@ -69,6 +71,7 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
       await markStep(planId, index, "running");
       let result: ActionResult | null = null;
       let threw = false;
+      let stock = "";
       try {
         // Anything but mine work starts out of its mine by its own stairs
         const mineWork = worksInTheMine(step.goal) || (step.goal === "reachMilestone" && (await import("../skills/curriculum")).worksAtNight(String(step.args["milestone"])));
@@ -81,7 +84,17 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
           await note(`Skipped ${what} from my plan: ${ready.why}.`);
           return;
         }
+        // A collect target counts what is in the bag. Moving existing
+        // supplies out of a chest can finish it without any new drops.
+        const item = step.goal === "collect" ? String(step.args["item"]) : null;
+        const before = item ? { bag: carried(item), stored: storedOwn(item) } : null;
         result = await goal.run(step.args);
+        if (result.ok && item && before) {
+          const bag = carried(item);
+          const stored = storedOwn(item);
+          stock = ` In my bag from ${before.bag} to ${bag}, in my known chests from ${before.stored} to ${stored}.`;
+          if (bag > before.bag && bag - before.bag === before.stored - stored) stock += " My total stayed the same.";
+        }
       } catch (error) {
         threw = true;
         console.error(`Plan step "${what}" went wrong:`, error);
@@ -141,7 +154,7 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
         noteDone(key);
         noteProgress();
         const sighting = lookout ? ` I saw ${step.args["lookFor"] === "sheep" ? "sheep" : "animals"} from ${lookout}.` : "";
-        await note(`Done from my ${replaced ? "earlier " : ""}plan: ${what}.${sighting}`);
+        await note(`Done from my ${replaced ? "earlier " : ""}plan: ${what}.${sighting}${stock}`);
         // The newer plan was made while this ran, so it may start with this
         // very step: done already, not run a second time
         if (replaced) await markDoneIfNext(step.goal, step.args);
