@@ -528,6 +528,8 @@ export function safeMovements(bot: Bot): pf.Movements {
       const jumps: typeof neighbors = [];
       super.getMoveParkourForward(node, dir, jumps);
       for (const to of jumps) {
+        // Jumping across an irrigation hole can turn the landing row back into dirt.
+        if (bot.blockAt(new Vec3(to.x, to.y - 1, to.z), false)?.name === "farmland") continue;
         const far = Math.abs(to.x - node.x) + Math.abs(to.z - node.z);
         let deep = false;
         for (let d = 1; d < far && !deep; d++) deep = deepUnder(node.x + dir.x * d, node.y, node.z + dir.z * d, this.maxDropDown);
