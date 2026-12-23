@@ -226,7 +226,8 @@ export async function travelToResult(
     (first.y === null || first.y > bot.entity.position.y - PIT_DEEP));
   let upTop = false;
   try {
-    if (guardRim && overworld && bot.entity && !bot.vehicle) {
+    // The surface can be directly overhead even when the map distance is zero.
+    if (overworld && bot.entity && !bot.vehicle && (guardRim || first.y === null || first.y >= bot.entity.position.y + PIT_DEEP)) {
       const feet = bot.entity.position.floored();
       if (!inOwnPassage(feet) && !inMinePassage(feet) && (inAPit(feet) || inAPit(feet, groundTop, 24))) {
         const { crossRavine, pillarToBank } = await import("../skills/bridge");
