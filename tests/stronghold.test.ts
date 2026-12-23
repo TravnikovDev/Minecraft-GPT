@@ -41,7 +41,11 @@ const { ENDGAME_MILESTONES } = await import("../src/skills/endgame/milestones");
 test("the portal survey follows the stairs in every orientation and ignores adjoining caves", () => {
   const center = new Vec3(4, 20, 4);
   for (const axis of [new Vec3(1, 0, 0), new Vec3(0, 0, 1), new Vec3(-1, 0, 0), new Vec3(0, 0, -1)]) {
-    const cells = [center.offset(0, -2, 0), ...[-4, 4].map((i) => center.plus(axis.scaled(9)).offset(-axis.z * i, -2, axis.x * i))];
+    const cells = [
+      center.offset(0, -2, 0),
+      center.offset(0, -3, 0),
+      ...[-4, 4].map((i) => center.plus(axis.scaled(9)).offset(-axis.z * i, -2, axis.x * i)),
+    ];
     const map = new Map(cells.map((p) => [p.toString(), "lava"]));
     map.set(center.plus(axis.scaled(10)).toString(), "lava");
     map.set(center.plus(axis.scaled(5)).offset(0, -1, 0).toString(), "stone_brick_stairs");

@@ -23,7 +23,7 @@ export function roomLava(c: Vec3, name: (p: Vec3) => string | undefined): Vec3[]
   const lava: Vec3[] = [];
   for (let depth = -4; depth <= 9; depth++)
     for (let side = -5; side <= 5; side++)
-      for (let y = -2; y <= 2; y++) {
+      for (let y = -3; y <= 2; y++) {
         const p = c.plus(front.scaled(depth)).offset(-front.z * side, y, front.x * side);
         const block = name(p);
         if (!block) return null;
@@ -44,11 +44,13 @@ async function fillFromRim(c: Vec3, p: Vec3): Promise<boolean> {
   if (!choices.length) return false;
   const stand: Vec3[] = [];
   for (let dx = -3; dx <= 3; dx++)
-    for (let dz = -3; dz <= 3; dz++) {
-      const q = new Vec3(p.x + dx, c.y - 1, p.z + dz);
-      if (Math.max(Math.abs(q.x - c.x), Math.abs(q.z - c.z)) <= 2 || !dry(q)) continue;
-      if (choices.some((d) => q.offset(0, 1.62, 0).distanceTo(p.plus(d)) < 4.3)) stand.push(q);
-    }
+    for (let dz = -3; dz <= 3; dz++)
+      // The walkway is one block lower than the raised edge of the troughs.
+      for (const height of [-2, -1]) {
+        const q = new Vec3(p.x + dx, c.y + height, p.z + dz);
+        if (Math.max(Math.abs(q.x - c.x), Math.abs(q.z - c.z)) <= 2 || !dry(q)) continue;
+        if (choices.some((d) => q.offset(0, 1.62, 0).distanceTo(p.plus(d)) < 4.3)) stand.push(q);
+      }
   const dist = (q: Vec3) => bot.entity.position.distanceTo(q.offset(0.5, 0, 0.5));
   stand.sort((a, b) => dist(a) - dist(b));
   for (const q of stand.slice(0, 6)) {
