@@ -740,3 +740,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Fill the bag with books, logs and spare items near a chest. Ask for bookshelves when the bot needs to craft planks first. Check that it puts away spare items and keeps the books until the shelves are made.
 - [ ] Repair a hedge on a cleared plot with trees of the right kind only near the shelter. Check that the bot shears natural leaves near home and restores the missing blocks without cutting any hedge.
 - [ ] Store shears far from the shelter and the damaged hedge. With matching trees only near that chest, check that the bot brings back the leaves and completes the repair.
+- [ ] Dig across another mine room at the same height. Check that the bot continues down the same tunnel between stretches and still takes the stairs between separate floors.

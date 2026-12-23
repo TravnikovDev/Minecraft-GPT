@@ -789,9 +789,21 @@ export const allStairs = (rec: MineRecord): Set<string> =>
   new Set(overPaths(rec, (p) => stairWalk(p.start, p.direction, p.stairs, p.turns)).map((c) => c.toString()));
 
 /** The floor of its mine whose tunnels `pos` is in (by height, then the nearest at that height), or null between floors. */
-export function floorHolding(rec: MineRecord, pos: Pos): MineFloor | null {
+export function floorHolding(rec: MineRecord, pos: Pos, destination?: Vec3): MineFloor | null {
   const at = mineFloors(rec).filter((f) => Math.abs(f.hub.y - Math.floor(pos.y)) <= 2);
   if (at.length < 2) return at[0] ?? null;
+  // At a crossing the same step belongs to both floors. Going up to the
+  // fork in the stairs and down again would lead back to this very step.
+  if (destination && destination.y === Math.floor(pos.y)) {
+    const target = at.find((f) => f.hub.equals(destination));
+    if (target) {
+      const { path, level, hub } = target;
+      const feet = new Vec3(pos.x, pos.y, pos.z).floored();
+      const cells = floorCells(hub, arriveAt(target), level, true, sleevesKnown(path, level) ?? NO_SLEEVES,
+        (arm, k, sd) => pokeDug(path, level, arm, k, sd) ?? 0);
+      if (cells.some((c) => c.equals(feet))) return target;
+    }
+  }
   // (in a floor's room it's that floor, though another's sleeve may reach there)
   const room = at.find((f) => Math.hypot(f.hub.x - pos.x, f.hub.z - pos.z) <= IN_ROOM);
   if (room) return room;
@@ -6514,8 +6526,9 @@ async function toFloor(level: number, way: MineRecord): Promise<ActionResult> {
   if (upTop(rec)) return ok();
   const to = withShortFlights(way.shortFlights, () => hubStep(level));
   const pos = bot.entity.position;
-  const standing = floorHolding(rec, pos);
-  if (standing && standing.hub.equals(stepAt(way.start, way.direction, to, way.turns))) return ok();
+  const destination = withShortFlights(way.shortFlights, () => stepAt(way.start, way.direction, to, way.turns));
+  const standing = floorHolding(rec, pos, destination);
+  if (standing?.hub.equals(destination)) return ok();
   // Not in its mine at all (by its house, which is lower than its own
   // entrance's ground): in by its entrance, from the top of its stairs, never
   // to the stair nearest its height (it tunnelled through the hill to it)
