@@ -186,21 +186,27 @@ export async function enchantAt(block: Block, item: Item, least: number): Promis
     const lapis = bot.inventory.items().find((i) => i.name === "lapis_lazuli" && i.count >= 3);
     if (!lapis) return fail("missing_items", "not 3 lapis lazuli in one stack", "lapis_lazuli");
     await paceClicks();
-    const opened = await openedOrClosed("opening the enchanting table", async () => (await bot.openEnchantmentTable(block)) as unknown as { id?: number });
+    const opened = await openedOrClosed("opening the enchanting table", () => bot.openEnchantmentTable(block));
     if (!opened.ok) return opened;
-    const table = opened.value as unknown as {
-      enchantments: { level: number }[];
-      putTargetItem: (i: Item) => Promise<void>;
-      putLapis: (i: Item) => Promise<void>;
-      enchant: (choice: number) => Promise<Item>;
-      takeTargetItem: () => Promise<Item>;
-      once: (event: string, fn: () => void) => void;
-    };
+    const table = opened.value;
     try {
-      const put = await windowStep("putting it on the table", () => table.putTargetItem(item));
+      // Mineflayer clicks the supplied slot in the open window. The bag
+      // starts after the table's two inputs there, including for hotbar items.
+      const offset = table.inventoryStart - bot.inventory.inventoryStart;
+      const target = table.slots[item.slot + offset];
+      const stack = table.slots[lapis.slot + offset];
+      if (target?.type !== item.type || target.enchants.length || stack?.type !== lapis.type || stack.count < 3) {
+        return fail("refused", "my gear or lapis moved before I could put it on the table");
+      }
+      const put = await windowStep("putting it on the table", () => table.putTargetItem(target));
       if (!put.ok) return put;
-      const lapisIn = await windowStep("putting the lapis in", () => table.putLapis(lapis));
+      const lapisIn = await windowStep("putting the lapis in", () => table.putLapis(stack));
       if (!lapisIn.ok) return lapisIn;
+      await syncInventory(table);
+      const tableLapis = table.slots[1];
+      if (table.slots[0]?.type !== item.type || tableLapis?.type !== lapis.type || tableLapis.count < 3) {
+        return fail("refused", "the table didn't take the gear and lapis");
+      }
       // The offers come a moment after: all three known (or none at all for an item that can't be)
       const known = (): boolean => table.enchantments.length === 3 && table.enchantments.every((e) => e.level >= 0);
       const ready = known() ? ok(undefined) : await guarded("waiting for the table's offers", () => new Promise<void>((resolve) => table.once("ready", resolve)), { timeoutMs: TRANSFER_TIMEOUT_MS });
@@ -212,8 +218,11 @@ export async function enchantAt(block: Block, item: Item, least: number): Promis
         return fail("refused", ready.ok ? `the table offers ${table.enchantments.map((e) => e.level).join(", ")} and I'm at level ${level}` : "the table made no offers");
       }
       const done = await windowStep("enchanting it", () => table.enchant(best.i));
-      await windowStep("taking it back", () => table.takeTargetItem());
-      return done.ok ? ok({ level: best.level }) : done;
+      const taken = await windowStep("taking it back", () => table.takeTargetItem());
+      if (!done.ok) return done;
+      if (!taken.ok) return taken;
+      if (taken.value.type !== item.type || !taken.value.enchants.length) return fail("refused", "the piece came back without its enchantment");
+      return ok({ level: best.level });
     } finally {
       closeWindow(opened.value);
       await syncInventory();
