@@ -155,7 +155,8 @@ async function collectBooks(at: Vec3, goOn: () => boolean, collected: () => bool
     const stand = knownBlock(p)?.boundingBox === "empty" && knownBlock(p.offset(0, 1, 0))?.boundingBox === "empty" &&
       knownBlock(p.offset(0, -1, 0))?.boundingBox === "block";
     const goal = i === 1 && stand ? new pf.goals.GoalBlock(p.x, p.y, p.z) : new BesideBooks(p, tried);
-    await downToAisle(() => goTo(goal, { timeoutMs: 5000, offLedge: true, stopWhen: () => !goOn() || collected() || !bot.entities[drop.id] }));
+    // A drop a few blocks away can be a whole gallery walk on another floor.
+    await downToAisle(() => goTo(goal, { timeoutMs: PASSAGE_WALK_MS, offLedge: true, stopWhen: () => !goOn() || collected() || !bot.entities[drop.id] }));
     await bot.waitForTicks(4);
     if (!goOn()) return;
     const feet = here().floored();
@@ -226,7 +227,7 @@ async function search(): Promise<boolean> {
       for (let i = 1; i < pending.length; i++) if (distance(pending[i]!) < distance(pending[next]!)) next = i;
       const at = pending.splice(next, 1)[0]!;
       const canReach = () => withinReach(at) && !here().floored().equals(at.offset(0, 1, 0)) && inSight(here().offset(0, 1.62, 0), at);
-      if (!canReach()) await goTo(new ReachLoot(at), { timeoutMs: 15000, offLedge: true, stopWhen: () => !goOn() });
+      if (!canReach()) await goTo(new ReachLoot(at), { timeoutMs: PASSAGE_WALK_MS, offLedge: true, stopWhen: () => !goOn() });
       if (!goOn()) return false;
       const block = knownBlock(at);
       if (!block || !clearOfBase(at) || !canReach()) {
