@@ -82,9 +82,9 @@ export function tunnelColumns(): number {
  * added there, for one look at all of them together if any came back.
  */
 async function digTunnelBlock(p: Vec3, broken?: Broken[], stand?: Vec3): Promise<boolean> {
-  // A torch already lighting the tunnel (one it put up on an earlier trip): left up
+  // A tunnel can pass through a torch or a floor's wall sign without breaking it.
   const was = bot.blockAt(p);
-  if (/torch$/.test(was?.name ?? "")) return true;
+  if (/(torch|_wall_sign)$/.test(was?.name ?? "")) return true;
   const options = { checkLater: broken !== undefined };
   let dug = await breakBlockAtResult(p.x, p.y, p.z, options);
   // Something else cut in (a reflex, the end of a walk): nothing is in the
@@ -235,6 +235,10 @@ export function tunnelBlocked(pos: Vec3): string | null {
     const next = bot.blockAt(pos.plus(side));
     if (next?.name === "lava" || next?.name === "water") return `${next.name} next to ${pos}`;
     if (hasWaterIn(next)) return `water in the ${next!.name.replace(/_/g, " ")} next to ${pos}`;
+    // A wall sign faces away from the block that holds it up.
+    if (side.y === 0 && next?.name.endsWith("_wall_sign") && next.getProperties()["facing"] === directionToward(side.x, side.z)) {
+      return `a wall sign attached to the block at ${pos}`;
+    }
   }
   // (a sensor hears digging 8 blocks off, and sets off a shrieker by it)
   const hears = sculkListenerNear(pos);

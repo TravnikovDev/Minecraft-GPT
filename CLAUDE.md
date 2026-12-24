@@ -327,6 +327,8 @@ Before a stronghold search, `milestoneTask` in `skills/curriculum.ts` checks `in
 
 For tunnel lighting, `torchReady` counts charcoal once and crafts separate batches with coal and charcoal. With one plank left and no sticks, it makes more planks from a log first.
 
+When a tunnel crosses an older room, `digTunnelBlock` in `actions/digging.ts` leaves wall signs in place. `tunnelBlocked` stops the dig at the block that holds up a sign.
+
 If a fight pulls the bot out of reach while it digs a straight tunnel or pokehole, `digTunnelBlock` in `actions/digging.ts` walks back to the previous column without digging or placing blocks. It checks the block again and retries once.
 
 When it runs out of torches on a stronghold dig, `strongholdTorches` in `actions/digging.ts` checks for coal in its bag and on the floor of the dry passage behind it. It can drop spare stone to pick up coal and make torches, keeps its reserve for crossing gaps and returns to the dig.

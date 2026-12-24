@@ -823,3 +823,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a mine unload with a small stack of cobbled deepslate ahead of several full stacks. Check that the first empty chest gets the whole planned amount and the bot keeps its reserve without reporting that the chests are full.
 - [ ] Watch a fight pull the bot away in the middle of a pokehole. Check that it walks back through the tunnel, finishes the interrupted column and continues the pokehole if the way is clear.
 - [ ] Watch a creeper blow out a step under the bot on the way home. Check that it fills the hole underfoot, climbs the repaired stairs without digging a shaft beside them and takes the same steps on its next trip down.
+- [ ] Watch a new tunnel cross an older mine room. Check that the bot walks past the wall sign, leaves its text intact and stops if it reaches the block holding it up.
