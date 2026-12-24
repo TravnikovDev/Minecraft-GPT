@@ -23,7 +23,7 @@ import { onForestWalk } from "./forestPlatform";
 import { setNetherDig, setStepRule } from "../../core/movements";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { shieldInHand } from "../../core/plugins";
-import { FENCE_WINDOW, forestRemaining, nearestStep, netherPassageCells, onForestRoute, spawnerWayLeft, upFromShortcut, upFromTheFortress, WINDOW } from "./netherTunnels";
+import { backAlongFortressTunnel, FENCE_WINDOW, forestRemaining, nearestStep, netherPassageCells, onForestRoute, spawnerWayLeft, upFromShortcut, upFromTheFortress, WINDOW } from "./netherTunnels";
 import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory, withinReach } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
@@ -353,26 +353,31 @@ export function keepSafeInTheNether(on: boolean): void {
 const trail: Vec3[] = [];
 
 /** The walk home follows the same passages as the way out, including retries. */
-async function backThroughThePortal(): Promise<ActionResult> {
+async function backThroughThePortal(fromBlazes = false): Promise<ActionResult> {
   keepSafeInTheNether(true);
   try {
-    return await followRouteHome();
+    return await followRouteHome(fromBlazes);
   } finally {
     keepSafeInTheNether(false);
   }
 }
 
 /** Back through its portal: straight to it, else by its trail back. */
-async function followRouteHome(): Promise<ActionResult> {
+async function followRouteHome(fromBlazes: boolean): Promise<ActionResult> {
   report("Heading back to my portal.");
   // (down by the fortress: up its ladder first, as it came down)
   if (!(await upFromShortcut())) return fail("unreachable", "I couldn't climb the stronghold portal ladder");
-  await upFromTheFortress();
+  const up = await upFromTheFortress();
+  if (up && fromBlazes && !isCommandCancelled() && dimensionNow() === "the_nether") await backAlongFortressTunnel();
+  if (isCommandCancelled()) return fail("aborted", "stopped");
   const went = await goToDimension("overworld");
   if (went.ok || wasStopped(went) || dimensionNow() !== "the_nether") return went;
   console.log(`Nether: no way straight to my portal (${describeFailure(went)}); back by my trail.`);
-  for (const p of [...trail].reverse()) {
+  // The stairs and covered way may already be behind it.
+  const start = fromBlazes ? nearestStep(trail, bot.entity.position) : trail.length - 1;
+  for (let i = start; i >= 0; i--) {
     if (isCommandCancelled()) return fail("aborted", "stopped");
+    const p = trail[i]!;
     await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 2));
   }
   return goToDimension("overworld");
@@ -988,6 +993,9 @@ export async function asNetherTrip<T>(fn: () => Promise<T>): Promise<T> {
 
 async function tripThere(job: (turnBack: () => string | null) => Promise<boolean>, trip: TripFor, protectLoad: () => void): Promise<ActionResult> {
   const building = Boolean(trip.building);
+  // A shift can end on the way home with the first load of drops.
+  // Keep the trail and unload before trying for the rest.
+  if (trip.blazes && dimensionNow() === "the_nether" && bagNearlyFull()) return homeFromTheNether(true);
   if (dimensionNow() === "overworld") {
     // (a pillager patrol by its portal: later, with nothing packed for it now)
     const portal = endgame().overworldPortal;
@@ -1063,7 +1071,7 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (why) report(`Back from the Nether: ${why}.`);
   if (dimensionNow() !== "the_nether") return fail("interrupted", "the trip ended outside the Nether");
-  const back = await backThroughThePortal();
+  const back = await backThroughThePortal(trip.blazes);
   if (!back.ok) return back;
   if (trip.shortcut || trip.forest) {
     const home = endgame();
@@ -1083,8 +1091,8 @@ export async function storeBuildingLoad(): Promise<void> {
 }
 
 /** Home from the Nether with nothing to do there: through its portal (its way there kept to), then its gear back. */
-export async function homeFromTheNether(): Promise<ActionResult> {
-  const back = await backThroughThePortal();
+export async function homeFromTheNether(fromBlazes = false): Promise<ActionResult> {
+  const back = await backThroughThePortal(fromBlazes);
   if (!back.ok) return back;
   await storeBuildingLoad();
   if (await takeGearBack()) await (await import("../../actions/armor")).wearBestArmor();

@@ -1549,6 +1549,14 @@ export async function upFromTheFortress(): Promise<boolean> {
   return climbWay(plan);
 }
 
+/** The portal can be outside loaded land even after leaving the fortress stairs. */
+export async function backAlongFortressTunnel(): Promise<void> {
+  const e = endgame();
+  if (!e.netherTunnel?.whole || !e.netherPortal || !e.netherAxis || !e.fortress) return;
+  if (bot.entity.position.distanceTo(v(e.netherPortal)) <= LEG) return;
+  await alongTunnel(tunnelTo(e.netherPortal, e.netherAxis, e.fortress), 0, true);
+}
+
 async function climbWay(plan: WayPlan): Promise<boolean> {
   const { exit, shaft } = plan;
   const me = (): Vec3 => bot.entity.position;
