@@ -842,3 +842,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] When the bot loses its connection while lighting a cave, check that it drops any wait for its hands and any wall retries. After it rejoins it should check for light at its current position first.
 - [ ] Watch the first house become due after seven full game days. Check that the bot resumes a saved plot after a restart, finishes the home before its next Nether trip and leaves later houses on their usual schedule.
 - [ ] With charcoal in the bag and no mined coal, watch the bot gather supplies for a house and light it. Check that it uses the charcoal for torches without reporting missing coal.
+- [ ] With no ingots or raw iron, watch the bot replace a shield using nine iron nuggets from its bag and chests. Check that it skips the mine when it can make the ingot and can still mine with too few nuggets.

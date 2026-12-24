@@ -1581,6 +1581,22 @@ export async function makeFromIron(things: Array<[string, number]>, mine = true)
     const { takeFromHomeFurnace } = await import("./workshop");
     await takeFromHomeFurnace(["iron_ingot", "raw_iron"]);
   }
+  // A replacement shield can take a whole mining trip for one ingot.
+  // Only fetch nuggets when they can cover the remaining cost.
+  if (have() < ingots && !isCommandCancelled()) {
+    const short = ingots - have();
+    const needed = short * 9;
+    const fetch = Math.max(0, needed - carriedOf(["iron_nugget"]));
+    if (fetch <= storedInReach("iron_nugget")) {
+      const fetched = await takeFromAll("iron_nugget", fetch);
+      if (!fetched.ok) return fetched;
+      if (carriedOf(["iron_nugget"]) >= needed) {
+        const made = await acquire("iron_ingot", carriedOf(["iron_ingot"]) + short, fromItsChests());
+        if (!made.ok && (made.reason === "aborted" || made.reason === "full")) return made;
+      }
+    }
+  }
+  if (isCommandCancelled()) return fail("aborted", "stopped");
   if (have() < ingots && !mine) return fail("missing_items", `${ingots - have()} iron short`);
   if (have() < ingots) {
     const mined = await branchMine([{ item: "raw_iron", enough: ingots - carriedOf(["iron_ingot"]), counts: ["raw_iron"] }], 20);
