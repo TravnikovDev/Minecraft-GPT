@@ -476,11 +476,14 @@ export async function placeWallTorch(spot: Vec3, sides: string[] = Object.keys(S
     if (!here || here.boundingBox === "block") break; // the roof: no higher
     if (here.name !== "air" && here.name !== "cave_air") continue;
     for (const side of sides) {
+      if (isCommandCancelled()) return false;
       const support = cell.plus(SIDE_DIRS[side]!);
       if (tunnelSpace?.(support)) continue;
       const wall = bot.blockAt(support);
       if (wall?.boundingBox !== "block" || wall.name.endsWith("_leaves")) continue;
-      if (await placeBlock("torch", cell.x, cell.y, cell.z, side)) {
+      const placed = await placeBlock("torch", cell.x, cell.y, cell.z, side);
+      if (isCommandCancelled()) return false;
+      if (placed) {
         console.log(`Placed a torch at ${cell} on the ${side} wall.`);
         return true;
       }

@@ -44,6 +44,7 @@ import { resetReflexes } from "./core/reflexes";
 import { pathing, shieldState } from "./core/plugins";
 import { eatWhenHungry } from "./actions/upkeep";
 import { lightTheWay } from "./actions/caveLighting";
+import { runWithSignal } from "./core/commandContext";
 import { checkPlacesNearby, resetPlaceChecks } from "./actions/placeCheck";
 import { resetPerception } from "./actions/perception";
 import { registerOwnerUpdates } from "./actions/ownerUpdates";
@@ -144,7 +145,10 @@ onConnectionReady((currentBot) => {
     noteCollected(collected);
     void eatWhenHungry();
   });
-  everyWhileConnected(currentBot, 2_500, lightTheWay); // a torch down in a dark cave as it goes (actions/caveLighting)
+  // Clearing the timer alone leaves a torch waiting for the hands or a wall reply.
+  const lighting = new AbortController();
+  onConnectionEnd(currentBot, () => lighting.abort());
+  everyWhileConnected(currentBot, 2_500, () => runWithSignal(lighting.signal, lightTheWay));
   resetPlaceChecks(); // check remembered places again as it comes near
   everyWhileConnected(currentBot, 10_000, checkPlacesNearby); // forget tables, chests, beds that are gone
   resetPerception(); // sightings from before may be out of date

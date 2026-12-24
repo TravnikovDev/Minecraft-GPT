@@ -839,3 +839,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] After finishing a fortress tunnel, check that mixed rock from the stairs fits alongside the building stone. On the next trip count just the remaining steps and check that spare stone stays at the Nether base.
 - [ ] Watch the bot cut several fortress steps in quick succession. Check that it walks onto the next step without waiting for the passage map to expire and can walk back down.
 - [ ] With one apple, enough gold for one and plenty of bread, watch the bot make one golden apple and leave for blazes. With no fruit left, check that it packs filling food without first mining gold.
+- [ ] When the bot loses its connection while lighting a cave, check that it drops any wait for its hands and any wall retries. After it rejoins it should check for light at its current position first.

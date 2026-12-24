@@ -9,6 +9,7 @@
 import { Vec3 } from "vec3";
 import type { Block } from "prismarine-block";
 import { bot } from "../core/body";
+import { isCommandCancelled } from "../core/commandContext";
 import { borrow, type Holder } from "../core/leases";
 import { underRock } from "../core/underRock";
 import { bodyAtRest } from "../core/plugins";
@@ -51,11 +52,11 @@ export async function lightTheWay(): Promise<void> {
   const feet = bot.entity.position.floored();
   // Not in its own room (lit already, and open enough to look like a cave)
   const { inShelterRoom } = await import("./building");
-  if (inShelterRoom(bot.entity.position)) return;
+  if (isCommandCancelled() || inShelterRoom(bot.entity.position)) return;
   // Nor in a house of its own: half built it's dark and open, and its lights
   // are in its design
   const { byMyHouse } = await import("../building/project");
-  if (byMyHouse(feet)) return;
+  if (isCommandCancelled() || byMyHouse(feet)) return;
   const blockAt = (p: Vec3): Block | null => bot.blockAt(p);
   // (rock: cutting a tree from inside, with a log over it, is no cave)
   if (!underRock(feet, blockAt)) return;
@@ -82,13 +83,14 @@ export async function lightTheWay(): Promise<void> {
       // On a wall, up off the ground (never at its feet): here, or a column beside
       const { placeWallTorch } = await import("./digging");
       for (const c of [feet, ...[[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => feet.offset(dx!, 0, dz!))]) {
+        if (isCommandCancelled()) return;
         if (!open(c.x, c.y, c.z)) continue;
         if (await placeWallTorch(c)) {
           console.log(`Lit the cave at ${feet}.`);
           return;
         }
       }
-    }, 5_000, bodyAtRest);
+    }, 5_000, bodyAtRest, isCommandCancelled);
   } finally {
     busy = false;
   }
