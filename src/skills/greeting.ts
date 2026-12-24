@@ -11,7 +11,10 @@ import { isCommandCancelled } from "../core/commandContext";
 import { reply } from "../core/narrator";
 import { pathing } from "../core/plugins";
 import { TIER, toolTier } from "./capabilities";
-import { MILESTONES, nextMilestone, reachedAt } from "./milestones";
+import { EYES_TO_LOOK, missingPearls } from "./endgame/milestones";
+import { endgame } from "./endgame/state";
+import { MILESTONES, nextMilestone, owned, reachedAt } from "./milestones";
+import { huntingForPearls } from "./nightHunt";
 
 // How near it keeps while it follows them
 const FOLLOW_AT = 3;
@@ -24,6 +27,13 @@ const SEE_THEM_S = 5;
  * again, its stone tools lost in lava, said "still settling in" in its iron age).
  */
 export function journeyLine(): string {
+  // The pearl hunt runs while the next milestone waits for eyes. The
+  // ordinary milestone list can only see a supply job during that wait.
+  if (huntingForPearls()) {
+    const room = endgame().endPortal;
+    const left = room ? missingPearls() : EYES_TO_LOOK - owned(["ender_pearl", "ender_eye"]);
+    return `I need ${left} more ender pearl${left === 1 ? "" : "s"} to ${room ? "open the End portal" : "start looking for the stronghold"}.`;
+  }
   const reached = reachedAt();
   const top = Math.max(0, ...MILESTONES.filter((m) => reached[m.id]).map((m) => m.tier));
   const stage = ((): string => {

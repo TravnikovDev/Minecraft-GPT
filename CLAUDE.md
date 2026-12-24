@@ -170,6 +170,8 @@ Before a pearl patrol, `huntTonight` uses `downInMyMine` in `skills/mine.ts` to 
 
 On the way home from a distant errand, `nextQuarry` in `skills/nightHunt.ts` checks for endermen within sight of the bot even outside its usual hunting ground. If the direct way back is blocked, `nextStop` can follow a dry bank that takes it closer to home.
 
+While the bot hunts for pearls in the Overworld, `journeyLine` in `skills/greeting.ts` tells the owner how many more pearls it needs to start the stronghold search or open the portal. It counts the eyes it already has.
+
 On a pearl patrol, `huntTonight` gives nearby fights four seconds to settle before another lure. In `skills/nightHunt.ts`, `provoke` skips the look if it sees another threat within 16 blocks. Once the enderman is angry, `fight` looks down at its feet with the shield raised and lets it come within four blocks before following it.
 
 If the bot retreats during a pearl hunt, `huntTonight` in `skills/nightHunt.ts` gives the defensive fight up to 25 seconds to finish before it counts deaths and pearls. It also tracks endermen it swings at in defence through `fighting.onSwing` in `core/plugins.ts`, even when another mob interrupted the first look. In `skills/curriculum.ts`, `considerNextStep` waits for the reflex to finish before starting another patrol so the bot can eat and heal.
