@@ -335,6 +335,8 @@ When a search succeeds, `planStepTask` in `planner/runner.ts` records what the b
 
 For a completed `collect`, `craft` or `mineFor` step, `planStepTask` in `planner/runner.ts` records how much of the item the bot carried and how much it knew of in its chests before and after the step. The planner checks these counts before reporting new supplies. Taking tools or wool out of storage can finish a step without crafting or visiting sheep. For mining targets it counts charcoal with coal and ingots with raw iron. The diary says when it already carried enough and made no mining trip.
 
+When cutting from below without blocks to climb on, `fellTree` in `actions/gatherWood.ts` leaves branches above its reach until it has cut the lower logs. It looks for dirt on nearby edges and calls `reachHanging` in `actions/scaffolding.ts` to climb to the remaining branches and take the pillar down.
+
 When it climbs beside a tree, `pillarSpot` in `actions/gatherWood.ts` looks for air all the way from the ground to above its head. It skips underwater spots and ground more than three blocks below the base of the tree so it can stay on the bank. If no clear spot remains, it cuts from the ground. Among clear spots at the same radius it prefers the shortest crossing to the trunk. In `climbBesideCrown` the bot can walk around on leaves and place blocks only between the pillar and the trunk.
 
 For a wood step in its plan, `gatherWood` in `actions/gatherWood.ts` counts the logs it adds to its bag and its chests together. When another task cuts in, `planStepTask` in `planner/runner.ts` marks the step done if it has enough. Otherwise `markStep` in `planner/plan.ts` saves how many are left. A fresh trip still takes whole trees and at least the usual minimum.

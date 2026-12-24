@@ -6,7 +6,7 @@ import { overGround } from "../core/overGround";
 import { placingOnly } from "../core/movements";
 import { breakBlockAt } from "./blockBreaking";
 import { pickupNearbyItems } from "./pickup";
-import { climbDownTree } from "../core/primitives";
+import { climbDownTree, REACH } from "../core/primitives";
 import { goToPosition, moveAway } from "../actions/movement";
 import { isCommandCancelled, reportProgress } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
@@ -496,12 +496,20 @@ export async function fellTree(trunk: Block[]): Promise<boolean> {
   // One it found no way to is tried again only once another has come down:
   // with nothing changed there's still no way, and each try costs a search
   let down = 0;
+  let needsPillar = false;
   const noWay = new Map<string, number>();
   for (let round = 0; round < ROUNDS && left().length > 0; round++)
     for (const aLog of left()) {
       if (isCommandCancelled()) return false;
       const key = aLog.position.toString();
       if (noWay.get(key) === down) continue;
+      // From the empty space left by the trunk there is no step up.
+      // Cut the reachable branches before gathering dirt for the rest.
+      const eyeY = bot.entity.position.y + (bot.entity.height ?? 1.62);
+      if (!wide && aLog.position.y + 0.5 - eyeY > REACH && !pillarBlocks()) {
+        needsPillar = true;
+        continue;
+      }
       // Log after log, like a player (each break already waits for the server)
       if (await breakBlockAt(aLog.position.x, aLog.position.y, aLog.position.z)) down++;
       else noWay.set(key, down);
@@ -509,6 +517,12 @@ export async function fellTree(trunk: Block[]): Promise<boolean> {
   // What's left of it hangs in the air (a branch out of reach, the top over
   // logs cut from below): up to it from the ground under it, like a player
   if (!wide && left().length > 0 && !isCommandCancelled()) {
+    if (needsPillar && !pillarBlocks()) {
+      const base = groundUnder(trunk[0]!.position, at);
+      const height = Math.max(...left().map(l => l.position.y)) - base.y - REACH_UP;
+      if (height > 0) await dirtToClimb(base, height);
+      if (isCommandCancelled()) return false;
+    }
     await reachHanging(left().map((l) => l.position));
     if (isCommandCancelled()) return false;
   }
