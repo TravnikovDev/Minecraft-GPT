@@ -746,7 +746,12 @@ export async function digTunnel(turnBack: () => string | null): Promise<boolean>
     await noteEndgame({ netherSleeve: { stretches: [], dug: 0, whole: true, open: true } });
     return true;
   }
-  return wayDown(stretches, turnBack);
+  const reached = await wayDown(stretches, turnBack);
+  if (endgame().netherWay?.stairs && !isCommandCancelled() && dimensionNow() === "the_nether") {
+    const { routineReturn } = await import("./netherTrip");
+    if (routineReturn(turnBack())) await alongTunnel(stretches, 0, true);
+  }
+  return reached;
 }
 
 // Past a tunnel's end as it's dug, these columns count as its own too (it steps into each one it digs)
@@ -2617,8 +2622,18 @@ export async function tunnelTrip(): Promise<ActionResult> {
   const e = endgame();
   if (!e.netherPortal || !e.netherAxis || !e.fortress) return fail("not_found", "I don't know the way to the fortress yet");
   const length = total(tunnelTo(e.netherPortal, e.netherAxis, e.fortress));
-  const fortressColumns = Math.max(0, length - (e.netherTunnel?.dug ?? 0));
-  const went = await netherTrip(digTunnel, { building: true, fortressColumns });
+  const way = e.netherWay;
+  const left = Math.max(0, length - (e.netherTunnel?.dug ?? 0));
+  // A finished tunnel can still need a whole flight of stairs beyond it.
+  const approach = !way ? DECK_ROUND * 2 : way.stairs ? way.path.length - way.done : 0;
+  const fortressColumns = left + approach;
+  let stairBlocks: number | undefined;
+  if (way?.stairs) {
+    const route = [way.start, ...way.path, way.exit];
+    // The shell, a floor and a support under each remaining step.
+    stairBlocks = way.path.slice(way.done).reduce((n, _, i) => n + coverOf(route, way.done + i + 1).length + 2, 0);
+  }
+  const went = await netherTrip(digTunnel, { building: true, fortressColumns, stairBlocks });
   return went.ok ? ok() : went.reason === "partial" ? fail("partial", "my tunnel isn't finished yet") : went;
 }
 

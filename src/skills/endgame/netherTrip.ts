@@ -339,6 +339,7 @@ async function backThroughThePortal(): Promise<ActionResult> {
 
 /** The blocks a trip takes to build with (its base finished or not: `forBase`). */
 const tripBlocks = (trip: TripFor, forBase: boolean): number =>
+  trip.stairBlocks !== undefined && !forBase ? RESERVE + trip.stairBlocks :
   trip.roomBlocks && !forBase ? trip.roomBlocks + RESERVE :
   trip.building ? KEEP.trip.buildingStoneSlots * stackSize("cobbled_deepslate") :
   // (its base and its tunnels take a lot of them; a trip for blazes with its
@@ -483,11 +484,11 @@ async function leaveReserve(returning = false, forest = false): Promise<void> {
 
 /** True when it should turn back: hurt with nothing to eat, out of food, or out too long. */
 /** What a trip is for, where packing and turning back differ: `blazes`, a fight by their spawner (its diamond sword, golden food to heal). */
-export type TripFor = { blazes?: boolean; shortcut?: boolean; forest?: boolean; fortressColumns?: number; portalBlocks?: number; building?: boolean; roomBlocks?: number };
+export type TripFor = { blazes?: boolean; shortcut?: boolean; forest?: boolean; fortressColumns?: number; stairBlocks?: number; portalBlocks?: number; building?: boolean; roomBlocks?: number };
 
 function buildingLoad(trip: TripFor): number {
   if (trip.forest) return forestLoad();
-  if (trip.fortressColumns !== undefined) return tunnelCapacity(trip.fortressColumns, CLIMB);
+  if (trip.fortressColumns !== undefined) return Math.min(tripBlocks(trip, false), tunnelCapacity(trip.fortressColumns, CLIMB));
   return tripBlocks(trip, false);
 }
 
