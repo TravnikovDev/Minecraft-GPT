@@ -15,6 +15,7 @@ import pf from "mineflayer-pathfinder";
 import type { Entity } from "prismarine-entity";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
+import { storedNear } from "../actions/storage";
 import { isCommandCancelled } from "../core/commandContext";
 import { daylight, mobsOut } from "../core/daylight";
 import { dimensionNow, endgame, forestLocated } from "./endgame/state";
@@ -138,11 +139,12 @@ function diamondGear(): boolean {
 }
 
 /** An extra hunt only for the arrows it needs to leave for the spawner. */
-function blazeArrowsDue(): boolean {
+export function blazeArrowsDue(): boolean {
   const done = getMemory().milestones ?? {};
   const e = endgame();
   return !!done["fortress"] && !done["blaze_rods"] && !!e.netherWay?.open && !e.netherDropped &&
-    owned("bow") > 0 && owned("arrow") < KEEP.trip.minBlazeArrows;
+    dimensionNow() === "overworld" && count("bow") + storedNear("bow") > 0 &&
+    count("arrow") + storedNear("arrow") < KEEP.trip.minBlazeArrows;
 }
 
 const daysSinceHunt = () => gameDay() - (getMemory().nightHunt?.day ?? -Infinity);
