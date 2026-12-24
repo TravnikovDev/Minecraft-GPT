@@ -14,7 +14,7 @@ import type { Vec3 } from "vec3";
 import { bot, listen, onConnectionEnd } from "../core/body";
 import { breathClearance } from "../core/dragonBreath";
 import { report } from "../core/narrator";
-import { equipItem, hitEntity, lookAt, useHeldItemToward } from "../core/primitives";
+import { cancelBowDraw, equipItem, hitEntity, lookAt, useHeldItemToward } from "../core/primitives";
 import { on } from "../core/events";
 import { keepOutside } from "../core/overGround";
 import { fighting, pathing, takeOverBody, watchBlocking } from "../core/plugins";
@@ -23,6 +23,7 @@ import { bestMeleeWeapon, fightingPatrols, getPriorityTargets, isAngry, isCaptai
 import { hitTheOwner, ownerAttackers, ownerEntity, watchOwnerAttackers } from "./ownerAttackers";
 import { downOrWet } from "./edges";
 import { canSeePoint, type SightWorld } from "./sight";
+import { chargingBlaze, guardFrom, shoot, SHOOT_RANGE } from "./blazeCombat";
 import { isSheltered } from "../core/sheltered";
 import { isCreeperReflexActive } from "./creeperReflex";
 import { isDrowningReflexActive } from "./drowningReflex";
@@ -133,6 +134,7 @@ const outOfItsWay = (e: Entity): boolean => isPatrol(e) && !fightingPatrols() &&
 
 /** True for an archer (or a fast mob) close enough to fight rather than run from (not one it gave up on reaching). */
 function chargeArcher(e: Entity | null): boolean {
+  if (e?.name === "blaze" && distanceTo(e) > MELEE_RANGE) return false;
   if (!e || (ignored.get(e.id) ?? 0) > Date.now() || downOrWet(e) || outOfItsWay(e)) return false;
   if (isFast(e)) return distanceTo(e) <= FAST_CHARGE;
   return isArcher(e) && distanceTo(e) <= ARCHER_CHARGE;
@@ -299,8 +301,50 @@ function equipForCombat(recovering = false): Promise<void> {
   return pending;
 }
 
+// A hovering blaze has no walkable spot at its feet. PvP only turns to
+// swing in melee range, so following it can also leave the shield facing away.
+let volley: { drawing: boolean } | null = null;
+
+function endVolley(): void {
+  if (!volley) return;
+  if (volley.drawing) cancelBowDraw();
+  volley = null;
+  fighting.lower();
+}
+
+function fightBlaze(mob: Entity): boolean {
+  if (mob.name !== "blaze" || distanceTo(mob) <= MELEE_RANGE || distanceTo(mob) > SHOOT_RANGE) return false;
+  if (volley?.drawing) return true;
+  const items = bot.inventory.items();
+  if (!items.some(i => i.name === "bow") || !items.some(i => i.name === "arrow")) {
+    void lookAt(mob.position.offset(0, 0.9, 0)).catch(() => {});
+    return false;
+  }
+  if (fighting.target()) fighting.stop();
+  if (!volley) {
+    console.log("Combat reflex: shooting the blaze from here between fireballs.");
+    volley = { drawing: false };
+  }
+  if (chargingBlaze() || equipping || spareShieldReady()) {
+    guardFrom();
+    if (spareShieldReady()) void equipForCombat();
+    return true;
+  }
+  const current = volley;
+  current.drawing = true;
+  void shoot(mob, () => volley === current)
+    .catch(error => console.error("Combat reflex: bow shot failed", error))
+    .finally(() => {
+      if (volley !== current) return;
+      current.drawing = false;
+      guardFrom();
+    });
+  return true;
+}
+
 function engage(mob: Entity): void {
   if (target?.id === mob.id) return;
+  endVolley();
   const first = target === null;
   target = mob;
   lostAt = null;
@@ -313,7 +357,7 @@ function engage(mob: Entity): void {
     console.log(`Combat reflex: fighting ${mob.name}${throwsTridents(mob) ? " with a trident" : ""} ${distanceTo(mob).toFixed(1)} blocks away.`);
   }
   void equipForCombat().then(() => {
-    if (target !== mob || refuge) return;
+    if (target !== mob || refuge || eatingInFight || isEating() || fightBlaze(mob)) return;
     if (isShooter(mob) && distanceTo(mob) > MELEE_RANGE) fighting.guard();
     void fighting.attack(mob, isArcher(mob));
   });
@@ -341,6 +385,7 @@ function noteStanding(mob: Entity): void {
 }
 
 function finish(reason: string): void {
+  endVolley();
   if (refuge) fighting.lower();
   refuge = null;
   if (!target) return;
@@ -359,6 +404,7 @@ function unreachableArcher(e: Entity): boolean {
 
 /** Stops fighting and runs from `threat` (the task stays paused). */
 function retreat(threat: Entity, clouds?: Entity[]): void {
+  endVolley();
   if (refuge) fighting.lower();
   refuge = null;
   if (target) {
@@ -606,6 +652,7 @@ function tick(): void {
   if (holdWater()) return;
   // Stopping PvP lowers the shield. Keep fighting until the meal slot is free.
   if ((target || fleeing) && !aboutToEat() && goldenAppleDue()) {
+    endVolley();
     eatingInFight = true;
     if (fighting.target()) fighting.stop();
     void eatGoldenApple().finally(() => (eatingInFight = false));
@@ -724,6 +771,8 @@ function tick(): void {
         engage(hitter);
         return;
       }
+      if (fightBlaze(target)) return;
+      endVolley();
       noteStanding(target);
       // Pathfinder equips blocks and tools during a chase. PvP swings whatever it left in hand.
       if ((distanceTo(target) <= MELEE_RANGE || spareShieldReady()) && !bot.pathfinder?.isBuilding() && !bot.pathfinder?.isMining()) {
@@ -744,6 +793,7 @@ function tick(): void {
       }
       return;
     }
+    endVolley();
     if (over === "gone" && counted !== target.id) {
       counted = target.id;
       fought.gone++;
@@ -786,6 +836,7 @@ function watchFlyers(): void {
 
 /** Starts the reflex for the current bot instance. */
 export function registerCombatReflex(): void {
+  volley = null;
   refuge = null;
   retryWaterAt = 0;
   target = null; // fresh state for this connection

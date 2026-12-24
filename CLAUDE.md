@@ -93,6 +93,8 @@ It keeps 90 blocks off ocean monuments (`core/monuments.ts`, less only where its
 
 If the bot digs away its landing while climbing out, `GoalOffLedge` in `core/primitives.ts` also accepts dry ground one block to the side at the same height when it can walk on from there. It then resumes the original walk.
 
+In the Nether, `fightBlaze` in `actions/combatReflex.ts` lets the bot fight a hovering blaze from where it stands, even while building its covered path. Beyond melee reach it uses its bow and arrows between bursts of fire. It shares `shoot` and `guardFrom` in `actions/blazeCombat.ts` with the fight at the spawner. It turns its shield toward a blaze preparing to fire and stops drawing the bow when it needs to eat, retreat or fight up close.
+
 When a chase takes building or digging, `tick` in `actions/combatReflex.ts` takes the best weapon back out once the mob is within reach and the bot has finished placing or digging the block.
 
 In `actions/combatReflex.ts`, `isArcher` and `isShooter` check whether a drowned holds a trident. The bot raises its shield and closes to sword range on land. If it cannot reach the thrower, it backs away when hit.

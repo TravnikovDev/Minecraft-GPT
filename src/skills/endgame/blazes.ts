@@ -19,7 +19,8 @@ import { isCommandCancelled } from "../../core/commandContext";
 import { STOP_COLLECTING } from "../../core/limits";
 import { chatter, report } from "../../core/narrator";
 import { fighting, shieldInHand } from "../../core/plugins";
-import { consumeItem, equipItem, goTo, hitEntity, knownBlock, lookAt, stopUsingItem, useHeldItemToward } from "../../core/primitives";
+import { consumeItem, equipItem, goTo, hitEntity, knownBlock, lookAt, stopUsingItem } from "../../core/primitives";
+import { blazeWithin, blazesWithin, chargingBlaze, guardFrom, REACH, shoot, SHOOT_RANGE } from "../../actions/blazeCombat";
 import { canSeePoint, type SightWorld } from "../../actions/sight";
 import { type ActionResult, describeFailure, fail, ok } from "../../core/result";
 import { getMemory } from "../../managers/persistenceManager";
@@ -31,17 +32,9 @@ import type { P3 } from "./geometry";
 
 // How far round the bottom of its shaft it looks for the spawner (chunks: all it has in view; a fortress spreads that far)
 const SPAWNER_ROUND = 10;
-// It stands this close to the spawner, and hits blazes this close to it
-// (feet to feet: they hover a few blocks up, and the server takes a hit from
-// up to 6 blocks off; at 3.4 they stayed just out of it and it only burned)
 const POST = 2;
-const REACH = 5.8;
 // Swords hit hardest once their swing is back (diamond: 1.6 a second)
 const SWING_MS = 650;
-// Out of its sword's reach, blazes this near (and in sight) are shot
-const SHOOT_RANGE = 16;
-// A bow drawn this long shoots at full power
-const DRAW_MS = 1_100;
 // A golden apple below 8 hearts (eating takes a while, and a burst of
 // fireballs and the burning take 10 in a few seconds: at 4 hearts the apple
 // was eaten too late); golden carrots while it isn't full; other food
@@ -198,60 +191,6 @@ async function heal(): Promise<void> {
   stopUsingItem();
   const ate = await consumeItem(what);
   if (ate.ok) console.log(`Blazes: ate a ${what.replace(/_/g, " ")} (health ${bot.health.toFixed(0)}).`);
-}
-
-/** The blazes within `range` (in sight, past its sword's reach), nearest first. */
-function blazesWithin(range: number): Entity[] {
-  const me = bot.entity.position;
-  const eyes = me.offset(0, 1.62, 0);
-  return Object.values(bot.entities)
-    .filter((e) => e.name === "blaze" && e.isValid && e.position.distanceTo(me) <= range && (e.position.distanceTo(me) <= REACH || canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, 0.9, 0), range + 1)))
-    .sort((a, b) => a.position.distanceTo(me) - b.position.distanceTo(me));
-}
-/** The blaze nearest it within `range` (in sight, past its sword's reach). */
-const blazeWithin = (range: number): Entity | null => blazesWithin(range)[0] ?? null;
-
-// A blaze about to fire glows: the first bit of its flags (entity data 16)
-const FLAGS = 16;
-const charging = (e: Entity): boolean => (Number((e.metadata as unknown as unknown[])[FLAGS] ?? 0) & 1) === 1;
-/** A blaze in sight about to fire at it, if any. */
-const chargingBlaze = (): Entity | null => blazesWithin(SHOOT_RANGE).find(charging) ?? null;
-
-/**
- * Its shield up, turned toward the blaze about to fire (else the nearest
- * one): a shield only stops what comes at its front, and a blocked fireball
- * doesn't set it alight.
- */
-function guardFrom(): void {
-  const toward = chargingBlaze() ?? blazeWithin(SHOOT_RANGE);
-  if (toward) void lookAt(toward.position.offset(0, (toward.height ?? 1.8) / 2, 0)).catch(() => {});
-  fighting.guard();
-}
-
-/** One full-power arrow at a blaze, aimed over it for the drop (a full-power arrow falls about d²/360 blocks over d). */
-async function shoot(blaze: Entity): Promise<void> {
-  const aim = (): Vec3 => {
-    const d = blaze.position.distanceTo(bot.entity.position);
-    return blaze.position.offset(0, 0.9 + (d * d) / 360, 0);
-  };
-  if (bot.heldItem?.name !== "bow" && !(await equipItem("bow", "hand")).ok) return;
-  stopUsingItem(); // (the shield down: the bow is drawn instead)
-  if (!(await useHeldItemToward(aim())).ok) return;
-  // A blaze charging while it draws (a draw takes over a second, time enough
-  // to charge and fire): the bow let go at once and the shield up toward it
-  // (drawing, it took every fireball with its shield down)
-  const until = Date.now() + DRAW_MS;
-  while (Date.now() < until) {
-    if (chargingBlaze()) {
-      stopUsingItem();
-      guardFrom();
-      return;
-    }
-    await sleep(50);
-  }
-  // It has moved: aimed again just before it lets go
-  if (blaze.isValid) await lookAt(aim()).catch(() => {});
-  stopUsingItem();
 }
 
 /** Torches on and round the spawner (see TORCH_RING); how many went up. */
