@@ -1945,7 +1945,8 @@ export async function haulHomeIfHeavy(keep: string[] = []): Promise<void> {
 export async function roomInBag(keep: string[]): Promise<ActionResult | null> {
   if (!bagNearlyFull()) return null;
   const { emptyBag } = await import("./mineBag");
-  await emptyBag(keep);
+  // The trip continues. Stone pickaxes still have plain rock to dig even with an iron one along.
+  await emptyBag([...keep, "stone_pickaxe"]);
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (!bagNearlyFull()) return null;
   await upFromTheMine();
@@ -5150,7 +5151,8 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
     if (cant) return cant;
   }
   // The best tools it can have first, before it goes down (never from under ground)
-  if ((minePlace(bot.entity.position)?.where ?? "out") === "out") {
+  const startedOutside = (minePlace(bot.entity.position)?.where ?? "out") === "out";
+  if (startedOutside) {
     // Too hurt to go down: known here, not after a walk to its shelter for it
     // (food is looked at later: it takes meals along on the way)
     const hurt = fitForTheMine(bot.health, MIN_FOOD_TO_GO_DOWN);
@@ -5215,6 +5217,18 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
   // Enough blocks for the trip before it goes down
   const unloaded = await loadUp();
   if (unloaded) return unloaded;
+  // A trip resumed underground can bring it home for pickaxes or to unload.
+  // Take supplies from the chests at hand while it's there.
+  if (!startedOutside && upTop(mineRecord())) {
+    const { keepNear } = await import("../actions/goToKnown");
+    await onErrand(() => keepNear(SPARES_NEAR, async () => {
+      await logsForTheFloors();
+      if (!isCommandCancelled()) await coalForTheMine();
+    }));
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    const full = await roomInBag(wants.flatMap((w) => w.counts));
+    if (full) return full;
+  }
   // Its stairs whole first, floor, walls and roof (owner: "the stairs must be
   // ensured as hell; the most important thing in this mine"): a second go
   // after getting more to build with, then no mining below open stairs

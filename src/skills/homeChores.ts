@@ -28,7 +28,7 @@ export async function putAwayHaul(alsoKeep: string[] = [], { fromMine = false } 
   const inShelter = fromMine ? await (await import("../actions/building")).enterShelter() : null;
   const home = inShelter?.ok ? inShelter : await goHome();
   if (!home.ok || isCommandCancelled()) return;
-  await putSpareGearAway();
+  await putSpareGearAway(alsoKeep);
   const { bagNearlyFull } = await import("../core/bag");
   const keep = await whatStays(alsoKeep);
   await putAwayIn(keep);
@@ -159,7 +159,7 @@ async function lookAfterChests(leftOver: number, store: () => Promise<StoreResul
  * stone fallback stay, armour no better than what it wears goes (old wooden
  * tools stay for the furnace to burn). Why it couldn't, or null.
  */
-async function putSpareGearAway(): Promise<string | null> {
+async function putSpareGearAway(keep: string[] = []): Promise<string | null> {
   const { describeContents, spareGear, storeItems } = await import("../actions/storage");
   const worn = (): string[] => bot.inventory.slots.slice(5, 9).filter((i): i is NonNullable<typeof i> => i !== null).map((i) => i.name);
   // Its better armour back off its stands first (left there for a trip), then
@@ -170,9 +170,10 @@ async function putSpareGearAway(): Promise<string | null> {
     const { wearBestArmor } = await import("../actions/armor");
     await wearBestArmor();
   }
-  const good = spareGear(bot.inventory.items(), worn()).filter((w) => /^(netherite|diamond|iron|golden)_(helmet|chestplate|leggings|boots)$/.test(w.name));
+  const extras = () => spareGear(bot.inventory.items(), worn()).filter((w) => !keep.includes(w.name));
+  const good = extras().filter((w) => /^(netherite|diamond|iron|golden)_(helmet|chestplate|leggings|boots)$/.test(w.name));
   if (good.length > 0) await displayArmour(good.map((w) => w.name));
-  const spare = spareGear(bot.inventory.items(), worn());
+  const spare = extras();
   if (spare.length === 0) return null;
   const put = await storeItems("items", spare);
   if (!put) return "no chest available";
