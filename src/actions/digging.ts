@@ -14,7 +14,7 @@ import { underRock } from "../core/underRock";
 import { isOwnBlock } from "../core/scaffold";
 import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
-import { cameBack, carried, goTo, type Broken } from "../core/primitives";
+import { cameBack, carried, goTo, withinReach, type Broken } from "../core/primitives";
 import { pathing } from "../core/plugins";
 import { sculkListenerNear } from "../core/sculk";
 import { describeFailure, expectOk, type ActionResult } from "../core/result";
@@ -81,7 +81,7 @@ export function tunnelColumns(): number {
  * pickaxe wore out deep in its mine (fresh-world test). `broken`: it's
  * added there, for one look at all of them together if any came back.
  */
-async function digTunnelBlock(p: Vec3, broken?: Broken[], oreEnds = false): Promise<boolean> {
+async function digTunnelBlock(p: Vec3, broken?: Broken[], stand?: Vec3): Promise<boolean> {
   // A torch already lighting the tunnel (one it put up on an earlier trip): left up
   const was = bot.blockAt(p);
   if (/torch$/.test(was?.name ?? "")) return true;
@@ -93,6 +93,16 @@ async function digTunnelBlock(p: Vec3, broken?: Broken[], oreEnds = false): Prom
     await sleep(INTERRUPTED_WAIT_MS);
     dug = await breakBlockAtResult(p.x, p.y, p.z, options);
   }
+  // A fight can move it away mid-dig. Return through the open tunnel once
+  // before counting a short pokehole as finished.
+  if (!dug.ok && dug.reason === "out_of_reach" && stand && !isCommandCancelled()) {
+    const back = await diggingOnly(() => false, () => placingOnly(() => false,
+      () => goTo(new pf.goals.GoalBlock(stand.x, stand.y, stand.z))));
+    if (back.ok && withinReach(p) && !isCommandCancelled()) {
+      if (await intoWater(p) || stopTunnelAt(p)) return false;
+      if (bot.blockAt(p)?.stateId === was?.stateId) dug = await breakBlockAtResult(p.x, p.y, p.z, options);
+    }
+  }
   if (dug.ok) {
     if (broken && was && !dug.value.alreadyGone) broken.push({ at: p, name: was.name, stateId: was.stateId });
     return true;
@@ -102,7 +112,7 @@ async function digTunnelBlock(p: Vec3, broken?: Broken[], oreEnds = false): Prom
   // waits for a better one (taken for a worn-out pickaxe, the same tunnel was
   // gone back to and stopped at it again and again)
   const pickaxe = bot.inventory.items().some((i) => i.name.endsWith("_pickaxe"));
-  if (oreEnds && dug.reason === "no_tool" && pickaxe && /_ore$/.test(was?.name ?? "")) {
+  if (stand && dug.reason === "no_tool" && pickaxe && /_ore$/.test(was?.name ?? "")) {
     lastStop = "blocked";
     console.log(`Tunnel stopped: ${was!.name} at ${p} that my pickaxes can't mine; this tunnel ends here.`);
     return false;
@@ -811,7 +821,7 @@ async function digColumns(direction: "north" | "south" | "east" | "west", length
         if (await intoWater(blockPos)) return false;
         await plugLiquids(blockPos, (p) => inOwnPassage(p) || (keepClear(p) && (p.x - startPosition.x) * offsetX + (p.z - startPosition.z) * offsetZ < i));
         if (stopTunnelAt(blockPos)) return false;
-        if (!(await digTunnelBlock(blockPos, broken, true))) return false;
+        if (!(await digTunnelBlock(blockPos, broken, stand))) return false;
 
         // Ensure foundation under the floor blocks (bridged over a cave; a
         // drop it can't floor stops the tunnel, never counted as dug)
@@ -824,7 +834,7 @@ async function digColumns(direction: "north" | "south" | "east" | "west", length
     // more before the tunnel ends there
     if (back && !isCommandCancelled()) {
       const again: Broken[] = [];
-      if (await digTunnelBlock(back.at, again, true)) back = await cameBack(again);
+      if (await digTunnelBlock(back.at, again, stand)) back = await cameBack(again);
     }
     if (back) {
       lastStop = "dig_failed";
