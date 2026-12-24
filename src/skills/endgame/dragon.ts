@@ -2,7 +2,9 @@
 // including after a disconnect during the death animation.
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
+import type { Entity } from "prismarine-entity";
 import { bot } from "../../core/body";
+import { inWater } from "../../core/water";
 import { unsafeEndAim } from "../../core/endGaze";
 import { isCommandCancelled } from "../../core/commandContext";
 import { isAnyReflexActive } from "../../core/reflexes";
@@ -102,9 +104,9 @@ function abovePillar(p: Vec3): boolean {
 
 // The server sends distant piles only as we approach. A later death on
 // the supply run can also leave us without the original coordinates.
-async function sweepArena(retryAt: Map<number, number>, before = allOf(itemsNow())): Promise<void> {
+async function sweepArena(retryAt: Map<number, number>, before = allOf(itemsNow()), interrupt = () => false): Promise<void> {
   const { pickupCandidates } = await import("../../actions/pickup");
-  const danger = () => stopped() || bot.health < 10 || !!breath() || isAnyReflexActive();
+  const danger = () => stopped() || bot.health < 10 || !!breath() || isAnyReflexActive() || interrupt();
   if (danger()) return;
   const until = Date.now() + 45000;
   while (!danger() && Date.now() < until) {
@@ -200,6 +202,20 @@ async function dodge(): Promise<void> {
   if (!stopped()) await bot.waitForTicks(3);
 }
 
+function dragonField(d: Entity, field: string) {
+  const key = bot.registry.entitiesByName["ender_dragon"]?.metadataKeys?.indexOf(field) ?? -1;
+  return key < 0 ? undefined : d.metadata?.[key];
+}
+
+// Java sends the phase separately from position. Landing and taking
+// off can put the wings in reach before the head is safe to approach.
+const phase = (d: Entity) => Number(dragonField(d, "phase") ?? 0);
+const perched = (d: Entity) => phase(d) === 6 || phase(d) === 7; // scanning or roaring
+const launched = () => !bot.entity.onGround && Math.abs(bot.entity.velocity.y) > 0.5;
+const healing = () => bot.health < 14 && bot.food >= 18;
+const retreat = (d: Entity) => d.position.distanceTo(here()) < 13 &&
+  (!perched(d) || healing() || d.position.xzDistanceTo(here()) < 4);
+
 async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
   let nextSweep = 0;
   const { eatWhenHungry, eatGoldenApple } = await import("../../actions/upkeep");
@@ -208,6 +224,11 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
   let nextVolley = 0;
   let lastHit = 0;
   let lastApproach = 0;
+  let lastDragon = "";
+  const unsafe = () => {
+    const d = dragon();
+    return stopped() || launched() || !!breath() || !!d && retreat(d);
+  };
   while (!stopped() && Date.now() < until) {
     holdPosition(5000);
     if (exit()) {
@@ -215,7 +236,7 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
       report("The End fountain is open. The dragon is dead!");
       return ok();
     }
-    if (isAnyReflexActive()) {
+    if (isAnyReflexActive() || (!bot.entity.onGround && !inWater())) {
       await bot.waitForTicks(3);
       continue;
     }
@@ -223,20 +244,36 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
       await dodge();
       continue;
     }
+    const boss = dragon();
+    if (boss) {
+      const status = `phase ${phase(boss)}, health ${dragonField(boss, "health") ?? "unknown"}`;
+      if (status !== lastDragon) console.log(`End dragon: ${status} at ${boss.position.floored()}.`);
+      lastDragon = status;
+      if (retreat(boss)) {
+        const p = boss.position.clone();
+        await goTo(new pf.goals.GoalInvert(new pf.goals.GoalNearXZ(p.x, p.z, 16)), {
+          timeoutMs: 3200, stopWhen: () => stopped() || launched() || !!breath() || !boss.isValid || boss.position.distanceTo(here()) > 18,
+        });
+        if (!stopped()) await bot.waitForTicks(2);
+        continue;
+      }
+    }
     if (bot.health < 10 && count("golden_apple")) await eatGoldenApple();
     if (bot.food < 18 || bot.health < 16) await eatWhenHungry();
-    if (stopped()) break;
-    if (bot.health < 10 && bot.food >= 18) {
-      await bot.waitForTicks(10);
+    if (unsafe() || isAnyReflexActive()) continue;
+    if (healing()) {
+      await bot.waitForTicks(4);
       continue;
     }
     if (Date.now() >= nextSweep) {
-      await sweepArena(retryAt);
+      await sweepArena(retryAt, allOf(itemsNow()), unsafe);
       nextSweep = Date.now() + 5000;
-      if (stopped() || breath() || isAnyReflexActive() || bot.health < 10) continue;
+      if (unsafe() || isAnyReflexActive() || healing()) continue;
     }
     if (Math.hypot(here().x, here().z) > 9) {
-      if (Date.now() - lastApproach < 5000) {
+      const lowPass = boss?.isValid && !perched(boss) && Math.hypot(boss.position.x, boss.position.z) < 12 &&
+        Math.abs(boss.position.y - here().y) < 12;
+      if (lowPass || healing() || Date.now() - lastApproach < 5000) {
         await bot.waitForTicks(5);
         continue;
       }
@@ -254,13 +291,13 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
         }
         const spot = spots.sort((a, b) => a.distanceTo(here()) - b.distanceTo(here()))[0];
         if (spot) await goTo(new pf.goals.GoalBlock(spot.x, spot.y, spot.z), {
-          timeoutMs: 12000, stopWhen: () => !!breath() || cloud(spot),
+          timeoutMs: 12000, stopWhen: () => unsafe() || cloud(spot),
         });
         continue;
       }
-      const middle = await goTo(new pf.goals.GoalNearXZ(0, 0, 6), { timeoutMs: 45000, stopWhen: () => !!breath() || nearby().length > 0 });
+      const middle = await goTo(new pf.goals.GoalNearXZ(0, 0, 8), { timeoutMs: 45000, stopWhen: () => unsafe() || nearby().length > 0 });
       if (middle.ok) nextSweep = 0;
-      if (!middle.ok && !breath() && !nearby().length && !isAnyReflexActive()) return fail("unreachable", "I couldn't reach the central fountain");
+      if (!middle.ok && !unsafe() && bot.entity.onGround && !nearby().length && !isAnyReflexActive()) return fail("unreachable", "I couldn't reach the central fountain");
       continue;
     }
     if (!armored()) {
@@ -279,24 +316,31 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
       continue;
     }
     const d = dragon();
-    if (d && d.position.distanceTo(here()) < 12) {
+    if (d && perched(d) && d.position.distanceTo(here()) < 12) {
+      const canStrike = () => d.isValid && perched(d) && !unsafe() && !healing() &&
+        !isAnyReflexActive() && armored() && !liveCrystals().length;
       // The head leads the body along the dragon's facing direction when perched.
       const head = d.position.offset(Math.sin(d.yaw) * 6.5, 1, Math.cos(d.yaw) * 6.5);
       const range = here().offset(0, 1.62, 0).distanceTo(head);
       if (range < 5 && Date.now() - lastHit > 650) {
         const sword = ["netherite_sword", "diamond_sword", "iron_sword", "diamond_axe", "iron_axe"].find((n) => count(n));
         if (sword && (await equipItem(sword)).ok && !unsafeEndAim(bot, head) && (await lookAt(head)).ok && d.isValid && !stopped() &&
-            !breath() && !isAnyReflexActive() && armored() && !liveCrystals().length) {
+            canStrike()) {
           hitEntityId(d.id + 1);
+          console.log("End dragon: swung at the head.");
           lastHit = Date.now();
         }
       } else if (range >= 5 && Math.hypot(head.x, head.z) < 10 && Math.abs(head.y - here().y) < 7) {
-        await goTo(new pf.goals.GoalNearXZ(Math.round(head.x), Math.round(head.z), 2), {
-          timeoutMs: 1600,
-          stopWhen: () => !!breath(),
-        });
+        setStepRule("dragonBody", ({ position: p }) => Math.hypot(p.x + 0.5 - d.position.x, p.z + 0.5 - d.position.z) >= 4);
+        try {
+          await goTo(new pf.goals.GoalNearXZ(Math.floor(head.x), Math.floor(head.z), 2), {
+            timeoutMs: 2400, stopWhen: () => !canStrike(),
+          });
+        } finally {
+          setStepRule("dragonBody", null);
+        }
       }
-    } else if (d && d.position.distanceTo(here()) < 60) {
+    } else if (d && !perched(d) && phase(d) !== 5 && phase(d) !== 9 && d.position.distanceTo(here()) < 60) {
       const lead = Math.min(16, d.position.distanceTo(here()) / 3);
       await fireBow(d, d.position.plus(d.velocity.scaled(lead)).offset(0, 2, 0));
     }
