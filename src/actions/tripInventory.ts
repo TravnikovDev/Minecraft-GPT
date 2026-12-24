@@ -9,6 +9,7 @@ import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
 import { bowQuality, isPlain } from "../core/commonTools";
 import { depositInto, STORAGE_BLOCKS } from "../core/containers";
+import { daylight } from "../core/daylight";
 import { KEEP } from "../core/limits";
 import { isProtected } from "../core/movements";
 import { breakBlock, knownBlock, mergeStacks, turnTo } from "../core/primitives";
@@ -96,7 +97,7 @@ async function faceTunnelOpening(): Promise<boolean> {
 }
 
 /** Run inside the current job, before a craft or between tunnel steps. */
-export async function trimBag(next?: Vec3, force = false, tunnel = false): Promise<void> {
+export async function trimBag(next?: Vec3, force = false, where: "here" | "home" | "tunnel" = "here"): Promise<void> {
   if (busy() || (currentTask()?.bucket ?? Bucket.Idle) <= Bucket.Owner || (!force && Date.now() < retryAt)) return;
   const extra = discardable();
   if (!extra.length) return;
@@ -106,6 +107,18 @@ export async function trimBag(next?: Vec3, force = false, tunnel = false): Promi
   // Mine unloading uses floor chests and a finished sleeve instead.
   const { miningTrip, downInMyMine } = await import("../skills/mine");
   if (busy() || !bot.entity || miningTrip() || downInMyMine(bot.entity.position)) return;
+  // Walking to the bed or chests picks up anything dropped in the room.
+  if (where === "home") {
+    if (!daylight() || !discardable().length) return;
+    const { atTossSpot } = await import("../skills/chestCare");
+    await atTossSpot((entrance) => dropExtra(entrance, false));
+    return;
+  }
+  await dropExtra(next, where === "tunnel");
+}
+
+async function dropExtra(next: Vec3 | undefined, tunnel: boolean): Promise<void> {
+  if (busy()) return;
   const { faceOpenSpace } = await import("./surplus");
   const { tossing } = await import("./pickup");
   if (!tunnel || !(await faceTunnelOpening())) await faceOpenSpace(next);

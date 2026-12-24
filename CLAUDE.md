@@ -347,6 +347,8 @@ In the stronghold, `portalRing` in `skills/endgame/stronghold.ts` looks for all 
 
 `trimBag` and `leaveDrop` in `actions/tripInventory.ts` keep two slots each of cobblestone and cobbled deepslate and one each of granite and diorite. After diamond armour they leave rotten flesh, raw copper, eggs, flint, grass blocks and plain stone swords. They keep gunpowder and spare what the job is collecting. On trips and gathering runs the bot leaves bones and string. On a trip `stashSpares` saves spare bows and wood in its own chest, keeping the best bow and one stack each of logs, planks and sticks. Wood can fill the bag while gathering. Before leaving, `packMeals` in `skills/tripGear.ts` aims for 32 bread and four golden carrots or apples from nearby supplies.
 
+When packing for a milestone or a trip at home, `trimBag` uses `atTossSpot` in `skills/chestCare.ts` to carry extra stacks outside in daylight. It checks the bag again there and throws away from the entrance. At night or without a path it skips that trip.
+
 Inside its mine, `trimBag` merges stacks and leaves unloading to `emptyBag` in `skills/mineBag.ts`. If walking over rubble starts an extra stack, `leaveDrop` skips loose blocks of that kind. With a full bag, `collectDrops` in `actions/pickup.ts` uses `makeRoom` so it keeps the working tunnel clear.
 
 `milestoneTask` checks the bag again after the walk through the stronghold. At a dead end `faceTunnelOpening` in `actions/tripInventory.ts` throws through an opening at head height. If there is none, the bot can dig two blocks into plain dry stone to put the drops beyond reach. `moveToAndCraft` in `actions/crafting.ts` checks for space again before making a pick at a table.

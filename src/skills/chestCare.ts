@@ -335,7 +335,12 @@ const WALK_ONLY = { allow1by1towers: false, scafoldingBlocks: [] as number[], di
 const TOSS_TRIES = 3;
 
 /** Takes these outside, throws them away and comes back in. What really went. */
-async function throwOutside(what: Array<{ name: string; count: number }>): Promise<Array<{ name: string; count: number }>> {
+async function throwOutside(what: Thrown): Promise<Thrown> {
+  return (await atTossSpot((from) => throwAway(what, { from }))) ?? [];
+}
+
+/** Walk off the usual paths and let the caller choose the stacks once there. */
+export async function atTossSpot<T>(toss: (entrance: Vec3) => Promise<T>): Promise<T | null> {
   const { gameDay } = await import("../planner/diary");
   const skip = (p: Vec3): boolean => (noTossAt.get(p.toString()) ?? -Infinity) > gameDay();
   let at: Awaited<ReturnType<typeof tossSpot>> = null;
@@ -353,17 +358,17 @@ async function throwOutside(what: Array<{ name: string; count: number }>): Promi
       at = spot;
       break;
     }
-    if (wasStopped(there)) return [];
+    if (wasStopped(there)) return null;
     console.log(`Chests: no way to ${spot.spot} to throw things away at; another spot.`);
     noTossAt.set(spot.spot.toString(), gameDay() + NO_TOSS_DAYS);
   }
   if (!at) {
     console.log("Chests: no good spot outside to throw things away at.");
-    return [];
+    return null;
   }
   console.log(`Chests: throwing things away at ${at.spot}.`);
   // (it goes back by the entrance)
-  const thrown = await throwAway(what, { from: at.entrance });
+  const thrown = await toss(at.entrance);
   if (isCommandCancelled()) return thrown;
   const { enterShelter } = await import("../actions/building");
   await enterShelter();

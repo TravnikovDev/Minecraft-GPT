@@ -326,7 +326,7 @@ async function announce(): Promise<void> {
 
 async function prepareTrip(tunnel = false): Promise<void> {
   const { trimBag, stashSpares } = await import("../actions/tripInventory");
-  await trimBag(undefined, true, tunnel);
+  await trimBag(undefined, true, tunnel ? "tunnel" : nearHome() ? "home" : "here");
   if (!nearHome() || isCommandCancelled()) return;
   await stashSpares(false);
   if (!isCommandCancelled()) await (await import("./tripGear")).packMeals();
@@ -363,8 +363,8 @@ function milestoneTask(m: Milestone): TaskSpec {
         // The previous load can still be in the bag after a restart at home.
         await (await import("./endgame/netherTrip")).storeBuildingLoad();
       }
-      else if (m.id === "stronghold_shortcut") await (await import("../actions/tripInventory")).trimBag(undefined, true, true);
-      else if (!expedition) await (await import("../actions/tripInventory")).trimBag();
+      else if (m.id === "stronghold_shortcut") await (await import("../actions/tripInventory")).trimBag(undefined, true, "tunnel");
+      else if (!expedition) await (await import("../actions/tripInventory")).trimBag(undefined, false, nearHome() ? "home" : "here");
       if (isCommandCancelled()) return;
       const pick = resuming && toolTier("pickaxe") < TIER.stone ? await tunnelPick() : null;
       if (resuming && (!pick || pick.ok)) await (await import("../actions/tripInventory")).stashSpares(true);
@@ -373,7 +373,7 @@ function milestoneTask(m: Milestone): TaskSpec {
       let result = pick && !pick.ok ? pick : await achieve();
       // Walking back through earlier drops bypasses the pickup filter.
       if (resuming && !isCommandCancelled() && (await import("./endgame/stronghold")).inStrongholdApproach()) {
-        await (await import("../actions/tripInventory")).trimBag(undefined, true, true);
+        await (await import("../actions/tripInventory")).trimBag(undefined, true, "tunnel");
       }
       await announce();
       // "Done" without being done is a failure too (review: it was proposed
