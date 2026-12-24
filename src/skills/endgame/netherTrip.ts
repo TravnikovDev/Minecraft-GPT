@@ -653,11 +653,12 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   // Never in with less gold than that: piglins go for it
   if (gold.length < GOLD_PIECES) return fail("missing_items", `I have only ${gold.length} of the ${GOLD_PIECES} pieces of gold armour I wear in the Nether`);
   // Iron on the rest, made when it has none (it burned with it once)
+  const { IRON_ARMOR, makeFromIron, owned } = await import("../milestones");
   const goldSlots: string[] = gold.map(([, slot]) => slot);
   for (const [piece, slot] of IRON) {
     if (goldSlots.includes(slot) || haveArmour(piece)) continue;
     await fromMyChests(piece, 1);
-    if (!haveArmour(piece) && !isCommandCancelled()) await acquire(piece, 1, liveWorld);
+    if (!haveArmour(piece) && !isCommandCancelled()) await makeFromIron(IRON_ARMOR.filter(([name]) => name === piece));
   }
   // What it's to wear there, slot by slot: never put away while it packs
   const dressFor: [string, "head" | "torso" | "legs" | "feet"][] = [...gold, ...IRON.filter(([piece, slot]) => !goldSlots.includes(slot) && haveArmour(piece)).map(([piece, slot]) => [piece, slot] as [string, "head" | "torso" | "legs" | "feet"])];
@@ -682,7 +683,6 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
     await fromMyChests("iron_pickaxe", 1);
     if (pickaxes() === had) break;
   }
-  const { owned } = await import("../milestones");
   const diamondPick = usesLeft() < PICKAXE_USES && owned(["diamond"]) >= DIAMONDS_FOR_A_PICK;
   if (diamondPick && count("diamond_pickaxe") === 0) await fromMyChests("diamond_pickaxe", 1);
   if (diamondPick && count("diamond_pickaxe") === 0 && !isCommandCancelled()) await acquire("diamond_pickaxe", 1, liveWorld);

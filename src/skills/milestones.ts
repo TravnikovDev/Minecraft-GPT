@@ -1335,7 +1335,7 @@ const LOG_NAMES = (): string[] => Object.keys(bot.registry.itemsByName).filter((
 /** Ready to reinforce: smooth stone made (by the workshop, in the background); putting it in takes no coal. */
 const readyToReinforce = (): boolean => owned(["smooth_stone"]) > 0;
 // Each piece and the ingots it takes
-const IRON_ARMOR: Array<[string, number]> = [
+export const IRON_ARMOR: Array<[string, number]> = [
   ["iron_helmet", 5],
   ["iron_chestplate", 8],
   ["iron_leggings", 7],

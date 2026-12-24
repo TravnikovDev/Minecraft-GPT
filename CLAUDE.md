@@ -443,6 +443,8 @@ When an iron job resumes down in the mine, `makeFromIron` still checks its chest
 
 Before starting a mining trip for gear, `makeFromIron` in `skills/milestones.ts` checks whether the nuggets it carries and can reach in chests cover the missing iron. It crafts each missing ingot from nine nuggets and checks what it has before leaving.
 
+When packing for the Nether, `packForTheNether` in `skills/endgame/netherTrip.ts` uses `makeFromIron` for each missing piece of iron armour after checking for a ready piece in its chests.
+
 Before taking worn tools out of its chests, `mergeToolsInChests` in `skills/mergeTools.ts` makes room for a pair. It stops when there is too little room for the next pair. After mending, `toolsToReturn` keeps the named and enchanted tools it carried and as many plain ones of each kind as it brought, choosing the least worn first. Only the rest go back through `storeDeposits` in `actions/storage.ts`. Only kinds it could take out and put back count as checked.
 
 Before fetching saplings, `plantNearHome` in `skills/grove.ts` makes room in a full bag. If a pickup fills the last slot on the walk, it tries once more. It plants what it already carries if the bag fills up. Only trees it actually plants go in the diary.
