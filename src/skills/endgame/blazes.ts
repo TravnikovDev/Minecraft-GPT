@@ -20,6 +20,7 @@ import { STOP_COLLECTING } from "../../core/limits";
 import { allOf, itemsNow } from "../../core/ownItems";
 import { chatter, report } from "../../core/narrator";
 import { fighting, shieldInHand } from "../../core/plugins";
+import { isAnyReflexActive, reflexTakeovers } from "../../core/reflexes";
 import { equipItem, goTo, hitEntity, knownBlock, lookAt, stopUsingItem } from "../../core/primitives";
 import { blazeWithin, blazesWithin, chargingBlaze, guardFrom, REACH, shoot, SHOOT_RANGE, withBlazeLure } from "../../actions/blazeCombat";
 import { canSeePoint, type SightWorld } from "../../actions/sight";
@@ -475,12 +476,20 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
       await sleep(100);
       continue;
     }
+    if (isAnyReflexActive()) {
+      blazeSeenAt = lastEngaged = Date.now();
+      await sleep(100);
+      continue;
+    }
     guardFrom();
     if (rodsNear(outOfReach)) {
       const here = rodsLying(bot.entity.position, PICK_UP).filter((r) => !outOfReach.has(r.id));
+      const before = reflexTakeovers();
       await pickupNearbyItems(bot, PICK_UP);
-      // (still there after it tried: behind its way's wall, left)
-      for (const r of here) if (r.isValid && bot.entities[r.id]) outOfReach.add(r.id);
+      // A fight can take over before the pickup walk reaches the rod.
+      if (before === reflexTakeovers()) {
+        for (const r of here) if (r.isValid && bot.entities[r.id]) outOfReach.add(r.id);
+      } else blazeSeenAt = Date.now();
       await toTrap();
       chatter(`${count("blaze_rod")} blaze rods so far.`, "blazes");
       continue;
@@ -492,9 +501,19 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     if (end && Date.now() - blazeSeenAt > QUIET_MS && fetchable().length > 0) {
       const had = count("blaze_rod");
       for (const rod of fetchable()) {
-        if (isCommandCancelled() || blazeWithin(SHOOT_RANGE)) break;
+        if (isCommandCancelled() || isAnyReflexActive() || blazeWithin(SHOOT_RANGE)) break;
+        if (!rod.isValid || bot.entities[rod.id] !== rod) continue;
+        const before = reflexTakeovers();
         const went = await goTo(new pf.goals.GoalNear(rod.position.x, rod.position.y, rod.position.z, 1), { timeoutMs: 8_000 });
-        if (!went.ok && rod.isValid) outOfReach.add(rod.id);
+        // The walk's time limit keeps running while combat has the body.
+        if (isCommandCancelled() || !bot.entity || dimensionNow() !== "the_nether") break;
+        if (!went.ok && rod.isValid && bot.entities[rod.id] === rod) {
+          const interrupted = before !== reflexTakeovers() || went.reason === "interrupted";
+          console.log(`Blazes: walk to a rod at ${rod.position.floored()} failed (${describeFailure(went)}). ${interrupted ? "Trying again after the fight." : "Leaving it."}`);
+          if (interrupted) break;
+          outOfReach.add(rod.id);
+        }
+        if (isAnyReflexActive()) break;
         await pickupNearbyItems(bot, PICK_UP);
       }
       await toTrap();

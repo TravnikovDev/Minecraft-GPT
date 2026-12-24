@@ -667,6 +667,8 @@ On a covered Nether route, `downOrWet` in `actions/edges.ts` checks `onCombatRou
 
 On a blaze trip, `healFirst`, `fillUp` and `heal` in `skills/endgame/blazes.ts` use `eatMeal` in `actions/upkeep.ts`. The regular hunger check waits while the bot eats, even when the trip chose the food.
 
+When combat interrupts a walk to a dropped blaze rod, `blazeJob` in `skills/endgame/blazes.ts` keeps the rod on its list. It tries the room again after the fighting dies down. If it finds no path on an uninterrupted walk, it leaves that rod alone.
+
 When drawing blazes toward a covered corner, `blazeJob` in `skills/endgame/blazes.ts` raises the shield and turns back as soon as it sees one through the opening. During that walk, `withBlazeLure` in `actions/blazeCombat.ts` lets it reach the corner before `pickTarget` and `nearestArcher` in `actions/combatReflex.ts` start a fight with a blaze. It still defends itself if cornered, withered or badly hurt, or if another mob attacks.
 
 At the finished blaze post, `byMyWays` in `skills/endgame/netherTrip.ts` keeps a fight inside the covered path. When an attack comes from the spawner end, `backIntoCover` picks a step back toward the entrance for a retreat. While the bot is moving there, `tick` in `actions/combatReflex.ts` lets it keep going even if another blaze comes close. If the walk stalls, it can defend itself again.
