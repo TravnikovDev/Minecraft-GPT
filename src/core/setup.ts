@@ -11,7 +11,7 @@ import { plugin as pvp } from "mineflayer-pvp";
 import { plugin as tool } from "mineflayer-tool";
 import { everyWhileConnected } from "./body";
 import { getCurrentCommandName } from "./commandContext";
-import { avoidStep, isSafeMovements, walkingRules } from "./movements";
+import { avoidStep, isSafeMovements, walkingRules, walledIn } from "./movements";
 import { forgetScaffold, isPlacingOnPurpose, recordScaffold, recordIfItWentIn } from "./scaffold";
 import { forbiddenAt, onForbiddenChange } from "./forbidden";
 import { pathing } from "./plugins";
@@ -45,6 +45,15 @@ export function installPlugins(currentBot: Bot): void {
   pvpPlugin.stop = async () => pvpPlugin.forceStop();
 
   const rules = walkingRules(currentBot);
+  // A bridge block is below the step, so avoiding the step alone can still
+  // let the next path rebuild the very same block.
+  const placements = new Map<string, number[]>();
+  rules.exclusionAreasPlace.push(({ position }) => {
+    if (!position || placements.size === 0) return 0;
+    const times = placements.get(position.toString());
+    if (!times || times.length < CHURN_TIMES || walledIn()) return 0;
+    return Date.now() - times[times.length - 1]! < CHURN_WINDOW_MS ? 10_000 : 0;
+  });
   currentBot.pathfinder.setMovements(rules);
   // After placing a block, the pathfinder walks back to a remembered spot
   // before planning any route, and never forgets that spot (not even for a
@@ -105,11 +114,7 @@ export function installPlugins(currentBot: Bot): void {
       const name = currentBot.blockAt(target)?.name ?? null;
       if (name) recordScaffold(target, name);
       console.log(`Placed scaffolding${name ? ` (${name})` : ""} at ${target} (task ${getCurrentCommandName() ?? "idle"}).`);
-      // The same block put down and broken again and again: the walk is going
-      // round in circles (game test: a cobblestone placed and broken at one
-      // spot every 2 s for minutes, pillaring up a giant jungle tree). The
-      // walk stops, and that spot is avoided for a while
-      if (placedAgainAndAgain(target)) {
+      if (placedAgainAndAgain(placements, target.toString())) {
         console.log(`Walk going round in circles at ${target} (the same block placed again and again); stopping it.`);
         avoidStep(target);
         currentBot.pathfinder?.setGoal(null);
@@ -121,14 +126,12 @@ export function installPlugins(currentBot: Bot): void {
   // the auto-eat and armor-manager plugins grabbed the hands whenever they liked
 }
 
-// Placements per spot, for the "round in circles" check
-const placements = new Map<string, number[]>();
 const CHURN_TIMES = 4;
-const CHURN_WINDOW_MS = 30_000;
+// Digging and climbing back to the same place can take over ten seconds.
+const CHURN_WINDOW_MS = 60_000;
 
-/** True when a block went down at `p` this many times within the window (the walk is looping). */
-function placedAgainAndAgain(p: { x: number; y: number; z: number }): boolean {
-  const k = `${p.x},${p.y},${p.z}`;
+/** True when a walk keeps rebuilding the same scaffold. */
+function placedAgainAndAgain(placements: Map<string, number[]>, k: string): boolean {
   const now = Date.now();
   const times = (placements.get(k) ?? []).filter((t) => now - t < CHURN_WINDOW_MS);
   times.push(now);
