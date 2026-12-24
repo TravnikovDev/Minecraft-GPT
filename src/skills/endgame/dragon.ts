@@ -16,7 +16,7 @@ import { clearLastDeath, getLastDeath, recoverableEndDrop as recoverable } from 
 import { allOf, itemsNow } from "../../core/ownItems";
 import { departureEnabled } from "./expedition";
 import { armored, cloud, clearCrystals, descend, fireBow, liveCrystals, surface } from "./crystals";
-import { onIsland } from "./geometry";
+import { onIsland, type P3 } from "./geometry";
 import { count, dimensionNow, endgame, noteEndgame, waitForDimension } from "./state";
 
 const here = () => bot.entity.position;
@@ -43,8 +43,27 @@ export function exitFountain(name: (p: Vec3) => string | undefined): Vec3 | null
 
 const exit = () => exitFountain((p) => knownBlock(p)?.name);
 
+// A safe destination can be on the other side of a cloud. Keep the walk
+// outside it, but allow a retreat to start inside a newly formed cloud.
+function clearStep(step: P3, from: Vec3, clouds: Vec3[]): boolean {
+  return clouds.every(p => Math.abs(step.y - p.y) > 4 ||
+    (step.x + 0.5 - p.x) ** 2 + (step.z + 0.5 - p.z) ** 2 >= 9 ** 2 ||
+    from.xzDistanceTo(p) < 9 && Math.abs(from.y - p.y) <= 4);
+}
+
 async function islandWalks(fn: () => Promise<ActionResult>): Promise<ActionResult> {
-  setStepRule("island", ({ position }) => onIsland(position));
+  let clouds: Vec3[] = [];
+  let refresh = 0;
+  setStepRule("island", ({ position }) => {
+    if (!onIsland(position)) return false;
+    // The pathfinder checks many steps per tick.
+    const now = Date.now();
+    if (now >= refresh) {
+      clouds = Object.values(bot.entities).filter(e => e.name === "area_effect_cloud").map(e => e.position);
+      refresh = now + 100;
+    }
+    return clearStep(position, here(), clouds);
+  });
   try {
     return await diggingOnly(
       () => false,
@@ -222,9 +241,26 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
         continue;
       }
       lastApproach = Date.now();
-      const middle = await goTo(new pf.goals.GoalNearXZ(0, 0, 6), { timeoutMs: 45000, stopWhen: () => !!breath() });
+      const nearby = () => Object.values(bot.entities).filter(e => e.name === "area_effect_cloud" &&
+        Math.abs(e.position.y - here().y) <= 4 && Math.hypot(e.position.x, e.position.z) < 18);
+      const clouds = nearby();
+      if (clouds.length) {
+        // Aim for a clear part of the ring, or wait out the breath.
+        const spots: Vec3[] = [];
+        for (let i = 0; i < 16; i++) {
+          const a = i * Math.PI / 8;
+          const p = surface(Math.floor(8 * Math.cos(a)), Math.floor(8 * Math.sin(a)));
+          if (p && clouds.every(e => e.position.xzDistanceTo(p.offset(0.5, 0, 0.5)) >= 10)) spots.push(p);
+        }
+        const spot = spots.sort((a, b) => a.distanceTo(here()) - b.distanceTo(here()))[0];
+        if (spot) await goTo(new pf.goals.GoalBlock(spot.x, spot.y, spot.z), {
+          timeoutMs: 12000, stopWhen: () => !!breath() || cloud(spot),
+        });
+        continue;
+      }
+      const middle = await goTo(new pf.goals.GoalNearXZ(0, 0, 6), { timeoutMs: 45000, stopWhen: () => !!breath() || nearby().length > 0 });
       if (middle.ok) nextSweep = 0;
-      if (!middle.ok && !breath() && !isAnyReflexActive()) return fail("unreachable", "I couldn't reach the central fountain");
+      if (!middle.ok && !breath() && !nearby().length && !isAnyReflexActive()) return fail("unreachable", "I couldn't reach the central fountain");
       continue;
     }
     if (!armored()) {

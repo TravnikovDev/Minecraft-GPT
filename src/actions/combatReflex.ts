@@ -11,7 +11,7 @@
 import type { Entity } from "prismarine-entity";
 import pf from "mineflayer-pathfinder";
 import type { Vec3 } from "vec3";
-import { bot, onConnectionEnd } from "../core/body";
+import { bot, listen, onConnectionEnd } from "../core/body";
 import { report } from "../core/narrator";
 import { equipItem, hitEntity, lookAt, useHeldItemToward } from "../core/primitives";
 import { on } from "../core/events";
@@ -464,7 +464,7 @@ function escapeBreath(): boolean {
   if (!areReflexesMuted() && /the_end$/.test(String(bot.game?.dimension)) && Math.hypot(p.x, p.z) <= 60) {
     const clouds = Object.values(bot.entities).filter((e) => e.name === "area_effect_cloud" &&
       Math.abs(e.position.y - p.y) <= 3 && distanceTo(e) < 20);
-    const close = clouds.find((e) => distanceTo(e) < (running ? 9 : 8));
+    const close = clouds.find((e) => distanceTo(e) < (running ? 10 : 8));
     if (close && (running || ["bedrock", "end_stone"].includes(bot.blockAt(p.offset(0, -1, 0))?.name ?? ""))) {
       retreat(close, clouds);
       return true;
@@ -795,6 +795,13 @@ export function registerCombatReflex(): void {
   // Its moves run as the combat reflex: they never wait for the task it paused
   const timer = setInterval(() => asReflex("combat", tick), CHECK_MS);
   onConnectionEnd(bot, () => clearInterval(timer));
+  // A fresh cloud can hit before the next combat check.
+  listen(bot, "entitySpawn", (e: Entity) => {
+    if (e.name === "area_effect_cloud" && bot.entity && bot.health > 0 && !bot.vehicle &&
+        !isCreeperReflexActive() && !isDrowningReflexActive() && !isLavaReflexActive()) {
+      asReflex("combat", escapeBreath);
+    }
+  });
   bot.on("physicsTick", () => asReflex("combat", watchFlyers));
   fleeing = null;
   keepOutside("running", false);
