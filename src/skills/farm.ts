@@ -846,9 +846,11 @@ export async function makeFarm(): Promise<ActionResult> {
   const sown = await sowPlot(middle, seed, half);
   await fenceField(middle, reserve);
   const made = myFarms().find((f) => f.x === middle.x && f.z === middle.z);
-  if (made) await clearRoundField(made, FIRST_CLEAR_MS);
-  report(`Field ${n} is planted: ${sown} blocks of ${seed.replace(/_/g, " ")}${sown < cells ? "; it grows as the harvests give more seeds" : ""}.`);
-  return sown > 0 ? (myFarms().length >= FIELDS_WANTED ? ok() : fail("not_found", `${FIELDS_WANTED - myFarms().length} more field to make`)) : fail("refused", "I couldn't till or sow the field");
+  if (!made) return fail("error", "I couldn't find the new field in my records");
+  await clearRoundField(made, FIRST_CLEAR_MS);
+  if (!sown) return fail("refused", "I couldn't till or sow the field");
+  report(`Field ${n} is planted with ${sown} blocks of ${seed.replace(/_/g, " ")}.`);
+  return ok();
 }
 
 // How long it clears round a field: when it's made, and each time it's tended
@@ -1022,16 +1024,26 @@ async function waterField(middle: P3): Promise<boolean> {
 const POUR_AGAIN_MS = 30 * 60_000;
 const pourFailed = new Map<string, number>();
 
+/** The next cell in a ring can be across the field. Check the plant again after walking over. */
+async function clearFieldPlant(over: Vec3): Promise<boolean> {
+  const { breakBlock, withinReach } = await import("../core/primitives");
+  if (!withinReach(over) && !(await fieldWalk(new pf.goals.GoalNear(over.x, over.y, over.z, 3))).ok) return false;
+  const plant = knownBlock(over);
+  if (!plant || isCommandCancelled()) return false;
+  if (plant.name === "air") return true;
+  if (!CLEARABLE.test(plant.name)) return false;
+  const cleared = await breakBlock(over, { allowWithoutHarvest: true });
+  return cleared.ok && knownBlock(over)?.name === "air";
+}
+
 /** Takes the plants off the free rows between its stems: a melon or a pumpkin only comes where there's nothing. */
 async function clearFreeRows(middle: P3, seed: string, half: number): Promise<void> {
-  const { breakBlock, withinReach } = await import("../core/primitives");
   const sown = new Set(sownCells(middle, seed, half).map((p) => `${p.x},${p.z}`));
   for (const cell of sowOrder(middle, half)) {
     const over = new Vec3(cell.x, cell.y + 1, cell.z);
     if (sown.has(`${cell.x},${cell.z}`) || !CLEARABLE.test(knownBlock(over)?.name ?? "")) continue;
     if (isCommandCancelled()) return;
-    if (!withinReach(over) && !(await fieldWalk(new pf.goals.GoalNear(over.x, over.y, over.z, 3))).ok) continue;
-    await breakBlock(over, { allowWithoutHarvest: true });
+    await clearFieldPlant(over);
   }
 }
 
@@ -1053,14 +1065,8 @@ async function sowPlot(middle: P3, seed: string, half = FARM_HALF): Promise<numb
     if (!ground || (!DIRT.test(ground) && ground !== "dirt_path")) continue;
     if (!hoe && ground !== "farmland") continue;
     const over = knownBlock(g.offset(0, 1, 0));
-    if (over && over.name !== "air") {
-      // Only a plant is cleared; a crop growing, a torch or anything else is left
-      if (!CLEARABLE.test(over.name)) continue;
-      const { breakBlock } = await import("../core/primitives");
-      await breakBlock(over.position, { allowWithoutHarvest: true });
-      // (the server's answer: tilled at once it still saw the grass there, "cannot till")
-      for (let waited = 0; waited < 20 && knownBlock(g.offset(0, 1, 0))?.name !== "air"; waited++) await new Promise((r) => setTimeout(r, 50));
-    }
+    if (!over) continue;
+    if (over.name !== "air" && (!CLEARABLE.test(over.name) || !(await clearFieldPlant(over.position)))) continue;
     if (await tillAndSow(g.x, g.y, g.z, what)) sown++;
   }
   return sown;

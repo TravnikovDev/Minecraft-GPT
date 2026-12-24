@@ -864,7 +864,13 @@ export const MILESTONES: Milestone[] = [
     requires: ["farm"],
     done: () => myFarms().length >= FIELDS_WANTED || nextFieldWaits((n) => owned([n])),
     reached: () => myFarms().length >= FIELDS_WANTED,
-    achieve: makeFarm,
+    achieve: async () => {
+      const made = await makeFarm();
+      if (!made.ok) return made;
+      const fields = myFarms().length;
+      if (fields >= FIELDS_WANTED || nextFieldWaits((n) => owned([n]))) return ok();
+      return { ...fail("partial", `${fields} of ${FIELDS_WANTED} fields planted`), advanced: true };
+    },
   },
   // Bridges over the water round its house, where it's far to walk round, one
   // at a time, and mended when something's gone. Low priority (skills/bridge)
