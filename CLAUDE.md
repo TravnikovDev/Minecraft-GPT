@@ -317,6 +317,8 @@ The day planner (Phase 7) is in `src/planner/`: the diary code writes (`diary.ts
 
 `craftable` in `planner/goals.ts` checks the recipe for a missing part when it has nowhere to get the part itself. It can plan eyes of ender with blaze rods in a chest and no powder on hand.
 
+Once a pair of chickens lives in a pen, `craftable` and `collectable` in `planner/goals.ts` leave arrow and feather targets out of the day plan if they need more feathers than the bot has in its bag and chests. They count finished arrows first. Trip packing and night hunts still check the pens for surplus adults.
+
 `craftEyes` in `skills/endgame/pearls.ts` gets enough blaze powder for the eyes still to make. It asks `acquire` for the full number of eyes so the ones already in the bag count only once.
 
 `packEyes` in `skills/endgame/milestones.ts` checks which eyes, pearls, powder and rods it needs together. It takes what it needs from the nearest of its own chests first, so it can pick up powder near home on the way to eyes stored farther along the route.

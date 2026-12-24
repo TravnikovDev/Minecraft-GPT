@@ -84,10 +84,19 @@ export function openMilestones(): string[] {
  */
 function craftable(item: string, count: number): Feasible {
   try {
+    // A day plan cannot hunt wild chickens once a pair lives in a pen.
+    // Trip packing and night hunts check the pen for surplus adults.
+    const penned = item === "arrow" && breedingPairs().has("chicken");
+    const needed = penned ? count - liveWorld.have(item) - storedNear(item) : count;
+    if (needed <= 0) return yes;
+    const parts = liveWorld.plan(item, needed).missing;
+    if (penned && parts.some((part) => part.name === "feather" && part.count > storedNear("feather"))) {
+      return no("waiting for feathers from the pen or arrows from skeletons");
+    }
     const hasSource = (name: string) => liveWorld.sources.some((src) => src.gets(name));
     // A part with no source of its own can still be made first by acquire,
     // like blaze powder when the rods are in a chest.
-    const missing = liveWorld.plan(item, count).missing.flatMap((part) => {
+    const missing = parts.flatMap((part) => {
       if (part.name === item || hasSource(part.name)) return [part];
       return liveWorld.plan(part.name, part.count).missing;
     });
@@ -151,6 +160,9 @@ function collectable(item: string, count: number): Feasible {
   const isOre = catalog().oresFor(item).length > 0;
   if (isOre && !MINE_ORE_ITEMS.has(item)) return no(`${words(item)} isn't found in its mine`);
   try {
+    if (item === "feather" && breedingPairs().has("chicken") && liveWorld.have(item) + storedNear(item) < count) {
+      return no("waiting for feathers from the pen");
+    }
     const raw = smeltedFrom(item) ?? item;
     // Its fill of an ore: mining leaves the rest in the walls (skills/oreCaps)
     if (oreCapped(raw)) return no(`it has its fill of ${words(raw)}; more is left in the walls`);
@@ -322,7 +334,9 @@ export const GOALS: Goal[] = [
       // it (trees, the mine, sheep, smelting, its chests), as acquire would
       return craftable(item, Number(a["count"] ?? 1));
     },
-    menu: () => "any craftable item",
+    menu: () => breedingPairs().has("chicken")
+      ? "any craftable item. Leave missing arrows to trip packing and skeleton hunts when there are too few feathers. The chickens are breeding"
+      : "any craftable item",
     run: async (a) => {
       const { acquire } = await import("../skills/acquire");
       const { liveWorld } = await import("../skills/world");

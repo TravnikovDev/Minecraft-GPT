@@ -864,3 +864,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] With a bow and too few arrows for the fortress, check that the next plan leaves arrows to packing and night hunts without a rejected collect step.
 - [ ] Watch a night hunt when the combat reflex takes over a skeleton chase. Check that it keeps approaching with its shield up, swings in reach and collects the drops. Check that it still switches to a closer attacker.
 - [ ] Finish a hunt short of the minimum arrows for a blaze trip. On the next suitable evening check that the bot tries its supplies first and only hunts skeletons for the shortfall. Check that it stops at the minimum and can leave for the fortress.
+- [ ] With a breeding pair of chickens and no feathers, check that the day plan skips making arrows from wild chickens. Put enough feathers in storage for the missing arrows and check that the plan can use them.
