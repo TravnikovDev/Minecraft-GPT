@@ -24,8 +24,9 @@ import { smeltedFrom } from "../skills/techTree";
 import { oreCapped } from "../skills/oreCaps";
 import { woodEnough, woodStored } from "../skills/woodStock";
 import { storedNear } from "../actions/storage";
+import { trash } from "../actions/tripInventory";
 import { daylight } from "../core/daylight";
-import { needsDaylight, worksInTheMine } from "./names";
+import { milestoneSetAside, needsDaylight, worksInTheMine } from "./names";
 import { fishingWaterNear } from "../skills/fishing";
 
 /** A goal's check: possible now, or why not. */
@@ -73,7 +74,7 @@ export function openMilestones(): string[] {
   const done = new Set(here.filter((m) => m.done()).map((m) => m.id));
   const doneAnywhere = (id: string): boolean => done.has(id) || (MILESTONES.find((m) => m.id === id)?.dimension === "any" ? false : !here.some((m) => m.id === id));
   // ... and its tier open: the safety order holds for the plan too (review)
-  return here.filter((m) => !done.has(m.id) && (m.requires ?? []).every(doneAnywhere) && heldBy(m).length === 0 && !m.waits?.()).map((m) => m.id);
+  return here.filter((m) => !done.has(m.id) && !milestoneSetAside(m.id) && (m.requires ?? []).every(doneAnywhere) && heldBy(m).length === 0 && !m.waits?.()).map((m) => m.id);
 }
 
 /**
@@ -160,6 +161,7 @@ function collectable(item: string, count: number): Feasible {
   const isOre = catalog().oresFor(item).length > 0;
   if (isOre && !MINE_ORE_ITEMS.has(item)) return no(`${words(item)} isn't found in its mine`);
   try {
+    if (item === "flint" && trash(item)) return no("I discard spare flint and get it when crafting");
     if (item === "feather" && breedingPairs().has("chicken") && liveWorld.have(item) + storedNear(item) < count) {
       return no("waiting for feathers from the pen");
     }
@@ -212,6 +214,7 @@ export const GOALS: Goal[] = [
       const m = MILESTONES.find((x) => x.id === a["milestone"]);
       if (!m) return no(`no milestone "${String(a["milestone"])}"`);
       if (m.done()) return no(`${m.title} is done already`);
+      if (milestoneSetAside(m.id)) return no(`${m.title} is waiting for another try`);
       const missing = (m.requires ?? []).filter((r) => !MILESTONES.find((x) => x.id === r)?.done());
       if (missing.length) return no(`${m.title} needs ${missing.join(", ")} first`);
       // The safety order: an earlier tier's milestones first (a shield, a
@@ -428,11 +431,11 @@ export const GOALS: Goal[] = [
   },
   {
     name: "collect",
-    about: "carry `count` of an exact item, taking it from existing stock first. Examples include flint, white_wool, raw_copper, raw_gold, redstone, lapis_lazuli, iron_ingot, stone, smooth_stone, glass and charcoal",
+    about: "carry `count` of an exact item, taking it from existing stock first. Examples include white_wool, raw_copper, raw_gold, redstone, lapis_lazuli, iron_ingot, stone, smooth_stone, glass and charcoal",
     args: z.object({ item: z.string(), count: z.number().int().min(1).max(64) }),
     defaults: { count: 4 },
     feasible: (a) => collectable(String(a["item"]), Number(a["count"] ?? 1)),
-    menu: () => `any item with a known source (use craft for recipes). Count includes what you carry. Skip targets already met. Skip collect arrow. Home upkeep aims for ${KEEP.carried.arrows} arrows. Trip packing tries storage and crafting. Night hunts can bring arrows from skeletons`,
+    menu: () => `any item with a known source (use craft for recipes). Count includes what you carry. Skip targets already met. Skip collect arrow. ${trash("flint") ? "Leave flint to recipes because spare flint gets discarded. " : ""}Home upkeep aims for ${KEEP.carried.arrows} arrows. Trip packing tries storage and crafting. Night hunts can bring arrows from skeletons`,
     run: async (a) => {
       const { acquire } = await import("../skills/acquire");
       const { liveWorld } = await import("../skills/world");
