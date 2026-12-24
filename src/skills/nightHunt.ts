@@ -74,6 +74,9 @@ const WAIT_AT_STOP_MS = 10_000;
 const PATROL_PAUSE_MS = 1_000;
 const PATROL_LEG_MS = 12_000;
 const LOOK_AGAIN_MS = 15_000;
+// Another mob can close in while the enderman teleports to the hunter.
+const LURE_CLEAR = 16;
+const AFTER_FIGHT_MS = 4_000;
 // What lies this close after a fight is picked up, then looked for again this much later
 const DROPS_ROUND = 16;
 const DROPS_EVERY_MS = 5_000;
@@ -269,15 +272,20 @@ function nextQuarry(home: Vec3, q: { skeletons: boolean; endermen: boolean; spid
   return enderman(ENDER_SIGHT);
 }
 
-/** Looks an enderman in the head till it's angry (it comes then); true once it is. */
-async function provoke(enderman: Entity, patrol: boolean): Promise<boolean> {
-  const { isAngry } = await import("../actions/combat");
+/** A skipped look doesn't count as an attempt. */
+async function provoke(enderman: Entity, patrol: boolean): Promise<boolean | null> {
+  const { isAngry, getPriorityTargets } = await import("../actions/combat");
   const until = Date.now() + STARE_MS;
+  let looked = false;
   while (Date.now() < until && enderman.isValid && !isAngry(enderman) && !isCommandCancelled()) {
-    if (patrol && (isAnyReflexActive() || bot.health < ENDER_HEALTH || !inSight(enderman, ENDER_HEAD))) break;
+    if (patrol && (isAnyReflexActive() || bot.health < ENDER_HEALTH || !inSight(enderman, ENDER_HEAD) ||
+        getPriorityTargets(LURE_CLEAR).some(e => e !== enderman && inSight(e, e.height / 2)) ||
+        bot.nearestEntity(e => e.name === "creeper" && e.position.distanceTo(bot.entity.position) <= LURE_CLEAR && inSight(e, 0.85)))) break;
     await lookAt(enderman.position.offset(0, ENDER_HEAD, 0)).catch(() => {});
+    looked = true;
     await sleep(100);
   }
+  if (!looked && !isAngry(enderman)) return null;
   return enderman.isValid && isAngry(enderman);
 }
 
@@ -285,14 +293,15 @@ async function provoke(enderman: Entity, patrol: boolean): Promise<boolean> {
 async function fight(mob: Entity, patrol = false): Promise<void> {
   const { attackEntity } = await import("../actions/combat");
   const { collectValuables, pickupNearbyItems } = await import("../actions/pickup");
-  if (patrol && (isCommandCancelled() || isAnyReflexActive())) return;
-  await attackEntity(mob, false);
+  const { holdPosition } = await import("../managers/stuckWatch");
+  if (!patrol) await attackEntity(mob, false);
   let until = Date.now() + (mob.name === "enderman" ? ENDER_FIGHT_MS : FIGHT_MS);
   let target = mob;
   let nearest = mob.position.distanceTo(bot.entity.position);
   const { combatHasBody, isShooter } = await import("../actions/combatReflex");
   const { isCreeperReflexActive } = await import("../actions/creeperReflex");
   let interrupted = false;
+  let waiting = false;
   while (Date.now() < until && bot.entities[mob.id] && bot.health > leaveHealth && !isCommandCancelled()) {
     nearest = Math.min(nearest, mob.position.distanceTo(bot.entity.position));
     // While a reflex has the body (a zombie on it, a creeper) this fight has
@@ -304,8 +313,21 @@ async function fight(mob: Entity, patrol = false): Promise<void> {
       await sleep(250);
       continue;
     }
+    // Both the melee tactics and PvP start following as soon as we attack.
+    // Hold the clear spot and look below its eyes while it closes the gap.
+    if (patrol && mob.position.distanceTo(bot.entity.position) > GOT_AT) {
+      if (fighting.target() === mob) fighting.stop({ keepShield: true });
+      if (!waiting) console.log("Pearl patrol: waiting with my shield for the enderman to come closer.");
+      waiting = true;
+      holdPosition(1_000);
+      fighting.guard();
+      await lookAt(mob.position);
+      await sleep(100);
+      continue;
+    }
     if (interrupted || (patrol && fighting.target() !== mob)) {
       interrupted = false;
+      waiting = false;
       await attackEntity(target, false);
     }
     if (patrol) {
@@ -329,6 +351,7 @@ async function fight(mob: Entity, patrol = false): Promise<void> {
   }
   if (!patrol || (!isAnyReflexActive() && fighting.target() === mob)) fighting.stop();
   if (patrol) {
+    if (waiting && !isAnyReflexActive() && !fighting.target()) fighting.lower();
     if (bot.entities[mob.id]) outOfReach.set(mob.id, Date.now() + LOOK_AGAIN_MS);
     return;
   }
@@ -685,8 +708,10 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
   const route = patrol ? await patrolGround() : undefined;
   const engaged = new Set<Entity>();
   const killed = new Set<Entity>();
+  let lureAfter = 0;
   // A defensive fight can interrupt the look before the enderman shows anger.
   const stopWatchingSwings = patrol ? fighting.onSwing((target) => {
+    lureAfter = Date.now() + AFTER_FIGHT_MS;
     if (target.name === "enderman") engaged.add(target);
   }) : undefined;
   const died = (e: Entity): void => {
@@ -709,6 +734,7 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
       }
       if (patrol) {
         if (isAnyReflexActive()) {
+          lureAfter = Date.now() + AFTER_FIGHT_MS;
           await sleep(250);
           continue;
         }
@@ -742,10 +768,15 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
         gatherAt = Date.now() + DROPS_EVERY_MS;
         continue;
       }
-      const mob = nextQuarry(home, q, patrol);
+      const mob = Date.now() < lureAfter ? null : nextQuarry(home, q, patrol);
       if (mob?.name === "enderman") {
         const distance = Math.round(mob.position.distanceTo(bot.entity.position));
         const angry = await provoke(mob, patrol);
+        if (angry === null) {
+          if (patrol) console.log("Pearl patrol: leaving this look for a safer spot.");
+          outOfReach.set(mob.id, Date.now() + LOOK_AGAIN_MS);
+          continue;
+        }
         if (patrol) {
           looks++;
           console.log(`Pearl patrol: looked at an enderman ${distance} blocks away (${angry ? "angry" : "no reaction"}).`);
@@ -816,7 +847,7 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
       }
       // An enderman may teleport away before the end of a long walk.
       let spotted = false;
-      const stopWhen = () => (spotted = !!nextQuarry(home, q, true));
+      const stopWhen = () => (spotted = Date.now() >= lureAfter && !!nextQuarry(home, q, true));
       // Cross gaps at foot level. The pathfinder can otherwise stack two
       // columns beside a cliff even with single-block towers disabled.
       const level = Math.floor(bot.entity.position.y);
