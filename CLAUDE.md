@@ -321,6 +321,8 @@ On the way to the stronghold, `wetStrongholdColumn` in `actions/digging.ts` chec
 
 Before a stronghold search, `milestoneTask` in `skills/curriculum.ts` checks `inStrongholdApproach` in `skills/endgame/stronghold.ts`. In the passage from shore it resumes the trip without trying to climb the home mine first. If the old passage above it is cut off, `tunnelTo` in `actions/digging.ts` continues toward the target at the current depth with the same water checks.
 
+For tunnel lighting, `torchReady` counts charcoal once and crafts separate batches with coal and charcoal. With one plank left and no sticks, it makes more planks from a log first.
+
 When it runs out of torches on a stronghold dig, `strongholdTorches` in `actions/digging.ts` checks for coal in its bag and on the floor of the dry passage behind it. It can drop spare stone to pick up coal and make torches, keeps its reserve for crossing gaps and returns to the dig.
 
 In the tunnel from shore, `considerNextStep` in `skills/curriculum.ts` keeps a fed and equipped bot at the stronghold between searches. It waits there for the next try instead of setting off for supplies. A worn diamond pick can wait for home. If its last pick breaks, `tunnelPick` uses `fromBag` in `skills/mine.ts` to make a stone one from what it carries.

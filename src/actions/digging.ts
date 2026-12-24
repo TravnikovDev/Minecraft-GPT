@@ -14,7 +14,7 @@ import { underRock } from "../core/underRock";
 import { isOwnBlock } from "../core/scaffold";
 import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
-import { cameBack, goTo, type Broken } from "../core/primitives";
+import { cameBack, carried, goTo, type Broken } from "../core/primitives";
 import { pathing } from "../core/plugins";
 import { sculkListenerNear } from "../core/sculk";
 import { describeFailure, expectOk, type ActionResult } from "../core/result";
@@ -394,8 +394,7 @@ export function resetTorchSpacing(): void {
 /** Torches in hand, crafting a few from coal and sticks first if it has none; else why not. */
 export async function torchReady(): Promise<true | string> {
   if (getItemCount("torch") > 0) return true;
-  const fuel = getItemCount("coal") + getItemCount("charcoal");
-  if (fuel === 0) return "I have no torches and no coal to make them";
+  if (!getItemCount("coal")) return "I have no torches and no coal to make them";
   const { inventoryFull } = await import("./storage");
   if (inventoryFull()) {
     // Crafting needs a free slot: put the cheap stuff away first (or make a chest)
@@ -404,17 +403,26 @@ export async function torchReady(): Promise<true | string> {
   }
   const { craftRecipe } = await import("./crafting");
   if (getItemCount("stick") === 0) {
-    if (getItemCount("planks") === 0) {
+    if (getItemCount("planks") < 2) {
       const log = bot.inventory.items().find((i) => catalog().isLog(i.name));
       const planks = log ? catalog().planksFor(log.name) : null;
       if (planks) await craftRecipe(planks, 4);
     }
-    if (getItemCount("planks") > 0) await craftRecipe("stick", 4);
+    if (getItemCount("planks") >= 2) await craftRecipe("stick", 4);
   }
   const sticks = getItemCount("stick");
   if (sticks === 0) return "I have coal but no sticks, planks or logs for torches";
-  const make = Math.min(fuel, sticks, 4) * 4; // 1 coal + 1 stick = 4 torches
-  if (await craftRecipe("torch", make)) console.log(`Crafted ${getItemCount("torch")} torches for the tunnel.`);
+  // The coal group includes charcoal, but each recipe uses just one kind of fuel.
+  let left = Math.min(sticks, 4);
+  for (const fuel of ["coal", "charcoal"]) {
+    if (!left || isCommandCancelled()) break;
+    const runs = Math.min(left, carried(fuel));
+    if (!runs) continue;
+    const made = await craftRecipe("torch", runs * 4, r => r.delta.some(d => d.count < 0 && bot.registry.items[d.id]?.name === fuel));
+    if (!made) break;
+    left -= runs;
+  }
+  if (getItemCount("torch")) console.log(`Crafted ${getItemCount("torch")} torches for the tunnel.`);
   return getItemCount("torch") > 0 ? true : "I couldn't craft torches";
 }
 
@@ -1147,7 +1155,7 @@ function dryColumn(p: Vec3): boolean {
 async function strongholdTorches(back: Vec3, stop: () => boolean): Promise<boolean> {
   if (getItemCount("torch") || stop()) return !stop();
   const start = bot.entity.position.floored();
-  const fuel = () => getItemCount("coal") + getItemCount("charcoal");
+  const fuel = () => getItemCount("coal");
   const drop = fuel() ? undefined : tunnelCoal(start, back, TORCH_EVERY * 2);
   if (!fuel() && !drop) return true;
   const sticks = getItemCount("stick");
