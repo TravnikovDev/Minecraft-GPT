@@ -276,7 +276,13 @@ function forwardEvents(currentBot: Bot): void {
   // An item a player throws (Q, or dragging it out of the inventory) appears
   // at their hands; a mob's drop or a broken block's drop doesn't. That's how
   // a gift is told apart from the bot's own pickups.
-  const thrownBy = new WeakMap<object, string>();
+  const thrownBy = new WeakMap<object, { player: object; username: string; at: number }>();
+  // Death drops also start near the hands. Item spawns and the player's
+  // death can arrive in either order, well before the bot picks anything up.
+  const deaths = new WeakMap<object, number>();
+  listen(currentBot, "entityDead", (player: { type: string }) => {
+    if (player.type === "player") deaths.set(player, Date.now());
+  });
   // Its own death drops start at its own hands too: with the owner beside it
   // at its door they were taken for gifts ("Got 2 stick, thanks!")
   let diedAt = 0;
@@ -292,7 +298,7 @@ function forwardEvents(currentBot: Bot): void {
       const hands = p.position.offset(0, 1.32, 0); // eye height minus 0.3: where thrown items start
       const d = hands.distanceTo(entity.position as typeof hands);
       if (d <= 1 && !(own && own.distanceTo(entity.position as typeof own) <= d)) {
-        thrownBy.set(entity, player.username);
+        thrownBy.set(entity, { player: p, username: player.username, at: Date.now() });
         break;
       }
     }
@@ -300,7 +306,11 @@ function forwardEvents(currentBot: Bot): void {
   listen(currentBot, "playerCollect", (collector: unknown, collected: { getDroppedItem?: () => Item | null }) => {
     if (collector !== currentBot.entity) return;
     const item = collected.getDroppedItem?.();
-    if (item) emit("item:collected", { name: item.name, count: item.count, from: thrownBy.get(collected) ?? null });
+    if (!item) return;
+    const source = thrownBy.get(collected);
+    const died = source && deaths.get(source.player);
+    const from = source && (died === undefined || Math.abs(died - source.at) > 1_000) ? source.username : null;
+    emit("item:collected", { name: item.name, count: item.count, from });
   });
 }
 
