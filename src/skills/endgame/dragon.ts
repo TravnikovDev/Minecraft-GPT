@@ -3,6 +3,7 @@
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
+import { unsafeEndAim } from "../../core/endGaze";
 import { isCommandCancelled } from "../../core/commandContext";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { STOP_COLLECTING } from "../../core/limits";
@@ -248,7 +249,7 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
       const range = here().offset(0, 1.62, 0).distanceTo(head);
       if (range < 5 && Date.now() - lastHit > 650) {
         const sword = ["netherite_sword", "diamond_sword", "iron_sword", "diamond_axe", "iron_axe"].find((n) => count(n));
-        if (sword && (await equipItem(sword)).ok && (await lookAt(head)).ok && d.isValid && !stopped() &&
+        if (sword && (await equipItem(sword)).ok && !unsafeEndAim(bot, head) && (await lookAt(head)).ok && d.isValid && !stopped() &&
             !breath() && !isAnyReflexActive() && armored() && !liveCrystals().length) {
           hitEntityId(d.id + 1);
           lastHit = Date.now();

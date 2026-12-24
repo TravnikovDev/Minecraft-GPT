@@ -2,6 +2,7 @@ import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import type { Entity } from "prismarine-entity";
 import { bot } from "../../core/body";
+import { unsafeEndAim } from "../../core/endGaze";
 import { isCommandCancelled } from "../../core/commandContext";
 import { isAnyReflexActive } from "../../core/reflexes";
 import {
@@ -9,6 +10,7 @@ import {
   equipItem,
   goTo,
   knownBlock,
+  lookToward,
   pillarUp,
   stopUsingItem,
   useHeldItemToward,
@@ -87,15 +89,19 @@ export async function fireBow(target: Entity, point: Vec3, crystal = false): Pro
     return false;
   if (!(await equipItem("bow")).ok || stopped() || !target.isValid) return false;
   const aim = here().offset(0, 1.62, 0).plus(arc[1]!.minus(from).scaled(10));
-  const ready = () => !stopped() && !nearBreath() && target.isValid && armored() && (crystal || !liveCrystals().length);
+  if (unsafeEndAim(bot, aim)) return false;
+  const pitch = Math.atan2(aim.y - here().y - 1.62, here().xzDistanceTo(aim));
+  const onTarget = () => Math.abs(bot.entity.pitch - pitch) < 0.04 && !unsafeEndAim(bot, aim);
+  const ready = () => !stopped() && !nearBreath() && target.isValid && armored() && onTarget() && (crystal || !liveCrystals().length);
   if (!(await useHeldItemToward(aim, ready)).ok) return false;
   try {
     for (let i = 0; i < 21; i++) {
-      if (stopped() || nearBreath() || !target.isValid || bot.heldItem?.name !== "bow") return false;
+      if (stopped() || nearBreath() || !target.isValid || bot.heldItem?.name !== "bow" || !onTarget()) return false;
       await bot.waitForTicks(1);
     }
   } finally {
     stopUsingItem();
+    if (!stopped()) await lookToward(bot.entity.yaw, -Math.PI / 3);
   }
   await bot.waitForTicks(crystal ? arc.length + 5 : 3);
   return true;

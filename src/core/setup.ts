@@ -17,6 +17,7 @@ import { forbiddenAt, onForbiddenChange } from "./forbidden";
 import { pathing } from "./plugins";
 import { pickForBlock } from "./pickaxes";
 import { searchFromLowBlocks } from "./lowBlocks";
+import { watchEndGaze } from "./endGaze";
 
 // An area marked or cleared: plan the current route again with it
 onForbiddenChange(() => pathing.replan());
@@ -24,6 +25,7 @@ onForbiddenChange(() => pathing.replan());
 /** Loads the plugins and installs the walking rules and game-call hooks on a new connection. */
 export function installPlugins(currentBot: Bot): void {
   currentBot.loadPlugin(pathfinder);
+  watchEndGaze(currentBot);
   // The pathfinder equips its own tool before clearing a step.
   const bestTool = currentBot.pathfinder.bestHarvestTool;
   currentBot.pathfinder.bestHarvestTool = block => pickForBlock(currentBot, block) ?? bestTool(block);
