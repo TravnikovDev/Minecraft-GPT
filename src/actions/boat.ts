@@ -23,7 +23,7 @@ import { isCommandCancelled, trackCleanup } from "../core/commandContext";
 import { pathing } from "../core/plugins";
 import { dismountVehicle, equipItem, goTo, hitEntity, mountEntity, REACH, useHeldItemToward } from "../core/primitives";
 import { expectOk } from "../core/result";
-import { isAnyReflexActive } from "../core/reflexes";
+import { isAnyReflexActive, reflexTakeovers, waitForReflexes } from "../core/reflexes";
 
 /** Trips at least this long make the bot get a boat before it sets off. */
 export const BOAT_TRIP_BLOCKS = 150;
@@ -551,18 +551,21 @@ async function rowAlong(boat: Entity, cells: Cell[], boatY: number, stop?: () =>
 }
 
 /** A hull left at the bank can block the first step ashore. */
-async function pickUpBoat(boat: Entity): Promise<void> {
+async function pickUpBoat(boat: Entity, retry = true): Promise<void> {
   // Mineflayer can leave our own rider entry behind after watchRiding
   // confirms the dismount. Any other passenger still rules out a hit.
   const empty = (): boolean => bot.entities[boat.id] === boat && !bot.vehicle && !boat.passengers.some((p) => p.id !== bot.entity.id);
   if (!empty() || boat.name?.includes("chest")) return;
+  const connection = bot;
+  const before = reflexTakeovers();
+  const interrupted = () => isAnyReflexActive() || reflexTakeovers() !== before;
   const { bestMeleeWeapon } = await import("./combat");
   const weapon = bestMeleeWeapon(bot.inventory.items());
   // Repeated weak hits wear off between swings. Give a sword or axe
   // time to charge, including after switching slots.
   const armed = weapon && !isAnyReflexActive() && (await equipItem(weapon.name, "hand")).ok;
   const charge = armed ? (weapon.name.endsWith("_axe") ? 1300 : 700) : 0;
-  for (let hit = 0; hit < (armed ? 3 : 12) && empty(); hit++) {
+  for (let hit = 0; hit < (armed ? 3 : 12) && empty() && !interrupted(); hit++) {
     if (bot.entity.position.distanceTo(boat.position) > 3) {
       try {
         expectOk(await approachBoat(boat.position, 2));
@@ -571,11 +574,21 @@ async function pickUpBoat(boat: Entity): Promise<void> {
       }
     }
     if (charge) await sleep(charge);
-    if (!empty() || isAnyReflexActive() || bot.entity.position.distanceTo(boat.position) > 3) break;
+    if (!empty() || interrupted() || bot.entity.position.distanceTo(boat.position) > 3) break;
     hitEntity(boat);
     await sleep(350);
   }
   if (bot.entities[boat.id]) {
+    // A fight during dismount can leave the rider standing on the hull.
+    // Recheck the passengers and charge the weapon afresh once it ends.
+    if (retry && interrupted()) {
+      const stop = () => bot !== connection || !bot.entity || bot.health <= 0 || isCommandCancelled() || !empty();
+      await waitForReflexes(stop);
+      if (!stop() && !isAnyReflexActive() && bot.entity.position.distanceTo(boat.position) <= 3) {
+        console.log("Boat: taking up the empty boat after a reflex at landing.");
+        return pickUpBoat(boat, false);
+      }
+    }
     console.log(`Boat: hull still at ${boat.position}, landing at ${bot.entity.position}, holding ${bot.heldItem?.name ?? "nothing"}.`);
     return;
   }

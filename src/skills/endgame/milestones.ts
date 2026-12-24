@@ -44,11 +44,27 @@ const hasObsidianFor = (): boolean => ownedAll("obsidian") >= 4 || ownedAll("enc
 const ownedAll = (name: string): number =>
   count(name) + (getMemory().chests ?? []).reduce((n, c) => n + ((c.contents as Record<string, number> | null)?.[name] ?? 0), 0);
 
+// Six eyes start the search. A broken eye on the way does not undo
+// a bearing, and a downward throw needs no further eyes.
+function canResumeSearch(): boolean {
+  const e = endgame();
+  if (e.stronghold || e.throws?.some(t => t.down)) return true;
+  return !!e.throws?.length && count("ender_eye") > 0;
+}
+
+function rodsReady(): boolean {
+  const e = endgame();
+  if (endPortalDone(e)) return true;
+  if (!e.endPortal) return canResumeSearch() || rodsForEyes() >= STOP_COLLECTING.blazeRods;
+  // The way home comes first. Filled sockets already count in rodsForEyes.
+  return !e.shortcut?.verified || rodsForEyes() * 2 >= eyesNeeded(0, 0);
+}
+
 /** Only collect the second load once the portal room has a way home. */
 export function forestPearlsNeeded(): number {
   const e = endgame();
   if (!getMemory().milestones?.["blaze_rods"] || endPortalDone(e)) return 0;
-  if (e.endPortal ? !e.shortcut?.verified : e.stronghold) return 0;
+  if (e.endPortal ? !e.shortcut?.verified : canResumeSearch()) return 0;
   const target = e.endPortal ? eyesWanted(e) : EYES_TO_LOOK;
   return Math.max(0, target - ownedAll("ender_eye") - ownedAll("ender_pearl"));
 }
@@ -167,7 +183,7 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     tier: 4,
     dimension: "any",
     requires: ["fortress"],
-    done: () => endPortalDone() || rodsForEyes() >= STOP_COLLECTING.blazeRods,
+    done: rodsReady,
     // (not its health now: the trip heals at home first, and a plan made
     // while it was hurt left the blazes out for the day)
     waits: () => (!endgame().netherWay?.open ? "my way down to the fortress isn't open yet" : null),
@@ -229,7 +245,7 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     requires: ["blaze_rods", "diamond_armor"],
     done: () => Boolean(endgame().endPortal),
     // (found already: on to its portal room, no eyes needed for that)
-    waits: () => (endgame().stronghold ? null : eyesWait(ownedAll("ender_pearl"), ownedAll("ender_eye"), EYES_TO_LOOK)),
+    waits: () => (canResumeSearch() ? null : eyesWait(ownedAll("ender_pearl"), ownedAll("ender_eye"), EYES_TO_LOOK)),
     achieve: async () => {
       const back = await goToDimension("overworld");
       if (!back.ok) return back;

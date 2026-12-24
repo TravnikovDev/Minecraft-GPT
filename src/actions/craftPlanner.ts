@@ -6,6 +6,7 @@
 
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
+import { travelBoat } from "../core/commonTools";
 
 /** How deep to plan intermediate parts (bed -> planks -> logs is depth 2). */
 const MAX_DEPTH = 3;
@@ -171,6 +172,9 @@ function genericVariants(singular: string): string[] {
   return Object.keys(items).filter(
     (name) =>
       name.endsWith(`_${singular}`) &&
+      // With a chest in the bag a chest boat looks just one boat short.
+      // A trip needs the plain boat itself, made from planks.
+      (singular !== "boat" || travelBoat(name)) &&
       // "armor" is never horse armor unless the owner says horse
       (!name.includes("horse") || singular.includes("horse")) &&
       bot.recipesAll(items[name]!.id, null, true).length > 0
