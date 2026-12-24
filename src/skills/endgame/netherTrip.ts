@@ -93,11 +93,11 @@ const GOLD_PIECES = 2;
 const GOLD: [string, "head" | "feet" | "torso" | "legs"][] = [["golden_helmet", "head"], ["golden_boots", "feet"], ["golden_chestplate", "torso"], ["golden_leggings", "legs"]];
 const GOLD_MADE = ["golden_helmet", "golden_boots"];
 
-const LAVA = /^(lava|magma_block|fire|soul_fire)$/;
+const LAVA = /^(lava|fire|soul_fire)$/;
 const isLavaAt = (x: number, y: number, z: number): boolean => LAVA.test(bot.blockAt(new Vec3(x, y, z))?.name ?? "");
 
 /**
- * True for a cell a walk in the Nether keeps out of: lava (or fire, magma)
+ * True for a cell a walk in the Nether keeps out of: lava or fire
  * in it, beside it, at its feet's level or under it, or under it a few
  * blocks down (over a lava lake). Pure over `lava`.
  */
@@ -119,9 +119,11 @@ export function byLava(p: { x: number; y: number; z: number }, lava: (x: number,
 const BUILT_FLOOR = /^(cobblestone|cobbled_deepslate|polished_blackstone|stone_bricks|nether_bricks)$/;
 const isBuiltFloor = (x: number, y: number, z: number): boolean => BUILT_FLOOR.test(bot.blockAt(new Vec3(x, y, z))?.name ?? "");
 
-/** The same lava and fire check for a proposed forest walk as for a live step. */
-export function unsafeNetherStep(p: Vec3): boolean {
-  return byLava(p, isLavaAt, isBuiltFloor);
+/** The pathfinder checks both feet and head. Magma hurts only underfoot,
+ * so a solid magma block high in the wall leaves the tunnel walkable. */
+export function unsafeNetherStep(p: { x: number; y: number; z: number }): boolean {
+  const floor = new Vec3(Math.floor(p.x), Math.floor(p.y) - 1, Math.floor(p.z));
+  return bot.blockAt(floor)?.name === "magma_block" || byLava(p, isLavaAt, isBuiltFloor);
 }
 
 /** True where its walks wouldn't step for lava under, though with a floor of its own strong blocks right under they would. */
@@ -306,7 +308,7 @@ export function keepSafeInTheNether(on: boolean): void {
     }
     const key = `${p.x},${p.y},${p.z}`;
     let bad = cells.get(key);
-    if (bad === undefined) cells.set(key, (bad = byLava(p, isLavaAt, isBuiltFloor)));
+    if (bad === undefined) cells.set(key, (bad = unsafeNetherStep(p)));
     return !bad;
   };
   setStepRule("nether", on ? rule : null);

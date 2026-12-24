@@ -829,3 +829,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch the bot light a dark crossing while digging a tunnel. Check that the torch stays up as the bot clears the next column and that it can use the end wall once the dig stops.
 - [ ] Watch a Nether portal go up beside a slope with 24 cobblestone and plenty of cobbled deepslate. Check that the bot uses deepslate after dirt runs out, finishes both top corners on the first trip and takes down nearby steps after lighting the portal.
 - [ ] Watch the bot use temporary steps inside the Nether base to finish the roof. Check that it removes those steps on the same trip, leaves the shell and furniture intact and stays clear of the portal during cleanup.
+- [ ] Watch a Nether tunnel pass magma high in a wall. Check that the bot walks through the column, saves its progress and returns through it. Check that it still avoids standing on magma and walking beside lava or fire.
