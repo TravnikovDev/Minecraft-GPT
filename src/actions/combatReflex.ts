@@ -364,7 +364,7 @@ function engage(mob: Entity): void {
   void equipForCombat().then(() => {
     if (target !== mob || refuge || eatingInFight || isEating() || fightBlaze(mob)) return;
     if (isShooter(mob) && distanceTo(mob) > MELEE_RANGE) fighting.guard();
-    void fighting.attack(mob, isArcher(mob));
+    fighting.chase(mob, isArcher(mob));
   });
 }
 
@@ -799,15 +799,14 @@ function tick(): void {
       // Re-assert every tick: if something else cleared pvp's target, attack
       // again instead of standing "in combat" doing nothing
       if (isShooter(target) && distanceTo(target) > MELEE_RANGE) fighting.guard();
-      if (fighting.target()?.id !== target.id) void fighting.attack(target, isArcher(target));
+      if (fighting.target()?.id !== target.id) fighting.chase(target, isArcher(target));
       else if (fighting.unstick()) console.log(`Combat reflex: the attack timer was stuck; hitting the ${target.name} again (${howItWent()}).`);
       // Another reflex cleared the walk after it: the fight still "had" its
       // mob, so it stood 30 seconds being shot without a step or a swing
       else if (distanceTo(target) > IN_REACH && !pathing.hasGoal() && Date.now() - regoalAt > REGOAL_MS) {
         regoalAt = Date.now();
         console.log(`Combat reflex: my walk to the ${target.name} was gone; after it again.`);
-        fighting.stop();
-        void fighting.attack(target, isArcher(target));
+        fighting.chase(target, isArcher(target));
       }
       return;
     }

@@ -6,7 +6,7 @@
 
 import type { Block } from "prismarine-block";
 import type { Entity } from "prismarine-entity";
-import type { Movements, goals } from "mineflayer-pathfinder";
+import pf, { type Movements, type goals } from "mineflayer-pathfinder";
 import { bot } from "./body";
 import { pickForBlock } from "./pickaxes";
 import { isAnyReflexActive, reflexTakeovers, waitForReflexes } from "./reflexes";
@@ -244,6 +244,15 @@ export const fighting = {
     // defaults dig through walls): make it use the bot's current safe ones
     if (bot.pvp && bot.pathfinder?.movements) bot.pvp.movements = bot.pathfinder.movements;
     return Promise.resolve(bot.pvp?.attack(target));
+  },
+  /** Taking over a hunt clears its walk. PvP ignores a new attack on the same mob. */
+  chase(target: Entity, shoots: boolean): void {
+    if (bot.pvp?.target !== target) {
+      void fighting.attack(target, shoots);
+    } else if (!pathing.hasGoal()) {
+      // Keep the shield raised and the swing timer running.
+      pathing.setReflexGoal(new pf.goals.GoalFollow(target, shoots ? NEAR_ARCHER : NEAR), true);
+    }
   },
   /**
    * Stops fighting now. pvp.stop() is never used: it calls the pathfinder's

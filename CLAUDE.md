@@ -97,6 +97,8 @@ In the Nether, `fightBlaze` in `actions/combatReflex.ts` lets the bot fight a ho
 
 When a chase takes building or digging, `tick` in `actions/combatReflex.ts` takes the best weapon back out once the mob is within reach and the bot has finished placing or digging the block.
 
+When `engage` in `actions/combatReflex.ts` takes over a hunt for the same mob, `fighting.chase` in `core/plugins.ts` restores the walk if it was cleared. The bot keeps its shield up against arrows and its next swing stays on time.
+
 In `actions/combatReflex.ts`, `isArcher` and `isShooter` check whether a drowned holds a trident. The bot raises its shield and closes to sword range on land. If it cannot reach the thrower, it backs away when hit.
 
 If a shield breaks during a fight, `equipForCombat` in `actions/combatReflex.ts` takes a spare from the bag and raises it during the fight. It leaves a totem or anything else in the off hand alone.

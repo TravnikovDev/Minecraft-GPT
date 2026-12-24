@@ -862,3 +862,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Let a fight interrupt a walk to a rod near the spawner for longer than eight seconds. Check that the bot tries again after the room goes quiet, that the bag gains the rod and that it leaves a rod behind a closed wall alone.
 - [ ] Watch a retreat during a nearby rod pickup. Check that the old walk stays cancelled after combat and that the bot heals to 12 health before trying again. Check that ordinary walks still resume.
 - [ ] With a bow and too few arrows for the fortress, check that the next plan leaves arrows to packing and night hunts without a rejected collect step.
+- [ ] Watch a night hunt when the combat reflex takes over a skeleton chase. Check that it keeps approaching with its shield up, swings in reach and collects the drops. Check that it still switches to a closer attacker.
