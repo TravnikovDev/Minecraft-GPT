@@ -20,7 +20,7 @@ import { STOP_COLLECTING } from "../../core/limits";
 import { allOf, itemsNow } from "../../core/ownItems";
 import { chatter, report } from "../../core/narrator";
 import { fighting, shieldInHand } from "../../core/plugins";
-import { consumeItem, equipItem, goTo, hitEntity, knownBlock, lookAt, stopUsingItem } from "../../core/primitives";
+import { equipItem, goTo, hitEntity, knownBlock, lookAt, stopUsingItem } from "../../core/primitives";
 import { blazeWithin, blazesWithin, chargingBlaze, guardFrom, REACH, shoot, SHOOT_RANGE, withBlazeLure } from "../../actions/blazeCombat";
 import { canSeePoint, type SightWorld } from "../../actions/sight";
 import { type ActionResult, describeFailure, fail, ok } from "../../core/result";
@@ -28,7 +28,7 @@ import { getMemory } from "../../managers/persistenceManager";
 import { count, dimensionNow, endgame, noteEndgame } from "./state";
 import { carriedHealing, HEAL_SATURATION } from "./healing";
 import { CLIMB, filling, saturation } from "../tripGear";
-import { regenerating } from "../../actions/upkeep";
+import { aboutToEat, eatMeal, regenerating } from "../../actions/upkeep";
 import type { P3 } from "./geometry";
 
 // How far round the bottom of its shaft it looks for the spawner (chunks: all it has in view; a fortress spreads that far)
@@ -118,7 +118,7 @@ async function healFirst(): Promise<boolean> {
   while (Date.now() < until && bot.health < SET_OFF_HEALTH && !isCommandCancelled()) {
     holdPosition(5_000); // healing on purpose
     const meal = bot.inventory.items().find((i) => catalog().isFood(i.name) && !/golden|rotten|spider_eye|poisonous|pufferfish/.test(i.name))?.name;
-    if ((bot.food ?? 20) < 20 && meal) await consumeItem(meal);
+    if ((bot.food ?? 20) < 20 && meal) await eatMeal(meal);
     await sleep(1_000);
   }
   return bot.health >= SET_OFF_HEALTH;
@@ -182,12 +182,11 @@ async function heal(): Promise<void> {
   // (full, it heals by itself: eating with no blaze about keeps it full)
   const quiet = blazeWithin(SHOOT_RANGE) === null;
   const what = bot.health <= APPLE_AT && apple ? apple : food < 20 && meal && (bot.health <= EAT_AT || quiet) ? meal : null;
-  if (!what) return;
+  if (!what || aboutToEat()) return;
   // (the shield down: nothing else is used while it's up)
   fighting.stop();
   stopUsingItem();
-  const ate = await consumeItem(what);
-  if (ate.ok) console.log(`Blazes: ate a ${what.replace(/_/g, " ")} (health ${bot.health.toFixed(0)}).`);
+  if (await eatMeal(what)) console.log(`Blazes: ate a ${what.replace(/_/g, " ")} (health ${bot.health.toFixed(0)}).`);
 }
 
 /** Torches on and round the spawner (see TORCH_RING); how many went up. */
@@ -252,7 +251,7 @@ const itemsNear = (range: number): boolean => Object.values(bot.entities).some((
 async function fillUp(): Promise<void> {
   for (let k = 0; k < 4 && (bot.food ?? 20) < 20 && !isCommandCancelled(); k++) {
     const meal = bestMeal();
-    if (!meal || !(await consumeItem(meal)).ok) break;
+    if (!meal || !(await eatMeal(meal))) break;
   }
 }
 

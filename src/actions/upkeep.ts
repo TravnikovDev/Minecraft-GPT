@@ -102,7 +102,12 @@ function pickFrom(items: { name: string }[], foods: Record<string, { foodPoints?
 export async function eatToHeal(): Promise<boolean> {
   if (eating) return true;
   const food = pickFood(bot.inventory.items(), (bot.registry.foodsByName ?? {}) as never, false, true);
-  if (!food) return false;
+  return food ? eatMeal(food) : false;
+}
+
+/** A task can choose its own food, but only one meal may be in progress. */
+export async function eatMeal(food: string): Promise<boolean> {
+  if (eating) return false;
   eating = chewing = true;
   try {
     return (await consumeItem(food)).ok;
