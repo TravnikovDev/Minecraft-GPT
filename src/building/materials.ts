@@ -70,6 +70,8 @@ export function billFor(wanted: Map<string, number>, recipeOf: RecipeOf, stock: 
       n -= k;
     };
     take(spare);
+    // Torches and campfires can use charcoal. Save mined coal for coal blocks.
+    if (item === "coal" && (parent === "torch" || parent === "campfire")) take(left, bill.uses, "charcoal");
     take(left, bill.uses);
     // (planks of any kind: those there are of the wood they'd be cut from)
     if (item === "planks") for (const log of Object.keys(recipeOf(item)?.takes ?? {})) {

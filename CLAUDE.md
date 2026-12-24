@@ -457,6 +457,8 @@ When a new drawing arrives, `furnish` in `building/furnish.ts` groups chests and
 
 A torch drawn just above a fence stands on it (`postLights` and `furnish`). `putIn` in `building/construct.ts` checks the fence before clicking. For a field, pen or road, `placeBlockResult` in `actions/blockPlacing.ts` clicks the top of the post and checks the light. A missing post leaves the light for later.
 
+`billFor` in `building/materials.ts` counts charcoal in the bag and stores for torches and campfires before asking for coal. Coal blocks still need mined coal. `haul` in `building/supply.ts` keeps the bot's own charcoal with it on the way to the building site.
+
 `fromStock` and `priceRemaining` in `building/project.ts` count the building and furniture together once both drawings are in. `stockFit` in `building/materials.ts` counts shared supplies once, including spare planks and slabs. The bot aims to gather at most five percent of the pieces from outside its stock. It first tries materials it can afford in the same shape and leaves out missing decorations over that share. It keeps materials already in place.
 
 If the bag was too full to gather everything before building, `buildOn` in `building/project.ts` counts the pieces still to place. When a layer needs a trip to a distant chest, `bring` and `fromChests` in `building/supply.ts` fill the same stack with what later layers still need. The bot leaves as soon as it has enough for the current layer.

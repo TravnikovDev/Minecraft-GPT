@@ -397,7 +397,7 @@ const HAUL_TRIPS = 6;
 // Fewer things than this, none of them for the next layer, wait for one that takes them
 const WORTH_A_TRIP = 64;
 // Of these, what it had on it when it set out stays on it
-const ITS_OWN = /^(torch|coal|stick|cobblestone|dirt)$/;
+const ITS_OWN = /^(torch|coal|charcoal|stick|cobblestone|dirt)$/;
 
 /** Planned haul: how many of the next layers fit in its store, and what they take out of its chests (its store's included). Pure over `stock`. */
 function planHaul(layers: Map<string, number>[], extra: Map<string, number>, recipeOf: RecipeOf, stock: Map<string, number>): { layers: number; takes: Map<string, number> } {
