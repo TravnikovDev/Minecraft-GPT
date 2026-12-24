@@ -1376,12 +1376,18 @@ function diamondArmorReplacement(): string | null {
   return carriedOf(["diamond"]) + storedInReach("diamond") >= cost ? piece : null;
 }
 
+// A spare in a chest only counts toward the milestone once it is in the bag.
+function pickaxeInStock(): boolean {
+  return !gearIsLeft() && (storedInReach("diamond_pickaxe") > 0 || storedInReach("iron_pickaxe") > 0 ||
+    carriedOf(["diamond"]) + storedInReach("diamond") >= 3);
+}
+
 /** A low ore reserve alone cannot put a trip ahead of a piece it can make now. */
 export function needsIronTrip(id: string): boolean {
   const iron = () => carriedOf(["iron_ingot", "raw_iron"]) + storedInReach("iron_ingot") + storedInReach("raw_iron");
   switch (id) {
     case "iron": return true; // finding the ore itself is the milestone
-    case "iron_pickaxe": return iron() < 3;
+    case "iron_pickaxe": return iron() < 3 && !pickaxeInStock();
     case "iron_sword": return iron() < 2;
     case "shield": return iron() < 1;
     case "iron_spares": return iron() < (shieldsOwned() < SPARE_SHIELDS ? 1 : 3);
@@ -1715,6 +1721,13 @@ async function toNearestFurnace(): Promise<boolean> {
  * furnace and table when it carries everything, else at home (owner).
  */
 export async function smeltIronAndMakePickaxe(): Promise<ActionResult> {
+  if (toolTier("pickaxe") >= TIER.iron) return ok();
+  if (pickaxeInStock()) {
+    const got = await (await import("./gearUp")).bestTools("pickaxe");
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    if (toolTier("pickaxe") >= TIER.iron) return ok();
+    if (!got.ok && got.reason === "full") return got;
+  }
   return smeltAndCraft([["iron_pickaxe", 3]], "raw_iron", () => acquire("iron_pickaxe", 1, liveWorld));
 }
 

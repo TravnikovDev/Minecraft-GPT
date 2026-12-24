@@ -97,9 +97,10 @@ async function getTool(tool: Tool, material: Material): Promise<ActionResult> {
   return acquire(item, before + 1, liveWorld);
 }
 
-/** Every iron and diamond tool it can have now. The first one it couldn't get, or ok. */
-export async function bestTools(): Promise<ActionResult> {
+/** Upgrade all tools, or just the one needed for a milestone. */
+export async function bestTools(only?: Tool): Promise<ActionResult> {
   for (const { tool, material } of await toolsDueNow()) {
+    if (only && tool !== only) continue;
     if (isCommandCancelled()) return fail("aborted", "stopped");
     console.log(`Tools: the best ${tool} I can have is ${material}; getting it.`);
     const got = await getTool(tool, material);
