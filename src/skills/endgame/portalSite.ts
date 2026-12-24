@@ -20,8 +20,10 @@ import { forbiddenAt } from "../../core/forbidden";
 import { nearMonument } from "../../core/monuments";
 import { isProtected, protectCells } from "../../core/movements";
 import { isUpTop } from "../../core/overGround";
+import { pathing } from "../../core/plugins";
 import { goTo, knownBlock } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
+import { isOwnScaffold } from "../../core/scaffold";
 import { nearMyHouses } from "../../building/myHouse";
 import { getPlaces } from "../../managers/persistenceManager";
 import { onARoad } from "../roads";
@@ -485,6 +487,14 @@ export async function secureNetherSide(): Promise<ActionResult> {
   await putInDoors();
   if (knownBlock(v(base.table))?.name !== "crafting_table" && count("crafting_table") > 0) await place(base.table, "crafting_table");
   for (const t of base.torches) if (!gone() && !/torch/.test(knownBlock(v(t))?.name ?? "") && count("torch") > 0) await place(t, "torch");
+  // Reaching the roof can put steps back in the cleared room. Take them
+  // down from the top without building more or walking through the portal.
+  await pathing.withRules({ canDig: false, scafoldingBlocks: [] }, async () => {
+    for (const p of toDig.sort((a, b) => b.y - a.y)) {
+      if (gone()) break;
+      if (solidAt(p) && isOwnScaffold(p)) await dug(p);
+    }
+  });
   } finally {
     setStepRule("portal", null);
   }
