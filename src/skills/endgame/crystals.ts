@@ -2,14 +2,17 @@ import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import type { Entity } from "prismarine-entity";
 import { bot } from "../../core/body";
+import { breathClearance } from "../../core/dragonBreath";
 import { unsafeEndAim } from "../../core/endGaze";
 import { isCommandCancelled } from "../../core/commandContext";
 import { isAnyReflexActive } from "../../core/reflexes";
 import {
   breakBlock,
+  cancelBowDraw,
   equipItem,
   goTo,
   knownBlock,
+  lookAt,
   lookToward,
   pillarUp,
   stopUsingItem,
@@ -25,7 +28,7 @@ import { count, dimensionNow, endgame, noteEndgame } from "./state";
 const at = (p: Vec3) => knownBlock(p)?.name;
 const here = () => bot.entity.position;
 const stopped = () => isCommandCancelled() || !bot.entity || bot.health <= 10 || dimensionNow() !== "the_end" || isAnyReflexActive();
-export const cloud = (p: Vec3) => Object.values(bot.entities).some((e) => e.name === "area_effect_cloud" && e.position.distanceTo(p) < 8);
+export const cloud = (p: Vec3) => Object.values(bot.entities).some((e) => e.name === "area_effect_cloud" && Math.abs(e.position.y - p.y) <= 4 && e.position.xzDistanceTo(p) < breathClearance(e));
 const axes = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
 const nearBreath = () => cloud(here());
 
@@ -77,33 +80,61 @@ export function bowArc(from: Vec3, to: Vec3): Vec3[] | null {
   return flight.x >= range - 0.01 && Math.abs(flight.y - delta.y) < 0.1 ? flight.points : null;
 }
 
-export async function fireBow(target: Entity, point: Vec3, crystal = false): Promise<boolean> {
-  if (stopped() || !target.isValid || !count("arrow") || !count("bow") || nearBreath()) return false;
-  if (crystal && here().distanceTo(point) < 14) return false;
-  const from = here().offset(0, 1.52, 0);
-  const arc = bowArc(from, point);
-  if (
-    !arc ||
-    arc.some((p, i) => i > 0 && (!knownBlock(p.floored()) || !canSeePoint(bot.world as unknown as SightWorld, arc[i - 1]!, p, 4)))
-  )
-    return false;
-  if (!(await equipItem("bow")).ok || stopped() || !target.isValid) return false;
-  const aim = here().offset(0, 1.62, 0).plus(arc[1]!.minus(from).scaled(10));
-  if (unsafeEndAim(bot, aim)) return false;
-  const pitch = Math.atan2(aim.y - here().y - 1.62, here().xzDistanceTo(aim));
-  const onTarget = () => Math.abs(bot.entity.pitch - pitch) < 0.04 && !unsafeEndAim(bot, aim);
-  const ready = () => !stopped() && !nearBreath() && target.isValid && armored() && onTarget() && (crystal || !liveCrystals().length);
-  if (!(await useHeldItemToward(aim, ready)).ok) return false;
-  try {
-    for (let i = 0; i < 21; i++) {
-      if (stopped() || nearBreath() || !target.isValid || bot.heldItem?.name !== "bow" || !onTarget()) return false;
-      await bot.waitForTicks(1);
+// Position packets keep arriving during the draw. The last velocity
+// packet alone can be much older than the dragon's last turn.
+function shot(from: Vec3, point: Vec3, motion?: Vec3): Vec3[] | null {
+  let arc = bowArc(from, point);
+  if (motion) {
+    for (let i = 0; i < 3 && arc; i++) {
+      // Two ticks for the final look, then the arrow's flight.
+      arc = bowArc(from, point.plus(motion.scaled(arc.length + 1)));
     }
-  } finally {
-    stopUsingItem();
-    if (!stopped()) await lookToward(bot.entity.yaw, -Math.PI / 3);
   }
-  await bot.waitForTicks(crystal ? arc.length + 5 : 3);
+  if (!arc || arc.some((p, i, path) => i > 0 && (!knownBlock(p.floored()) ||
+      !canSeePoint(bot.world as unknown as SightWorld, path[i - 1]!, p, 4)))) return null;
+  return arc;
+}
+
+export async function fireBow(target: Entity, point: Vec3, flying?: () => boolean): Promise<boolean> {
+  if (stopped() || !target.isValid || !count("arrow") || !count("bow") || nearBreath()) return false;
+  if (!flying && here().distanceTo(point) < 14) return false;
+  const from = here().offset(0, 1.52, 0);
+  const arc = shot(from, point);
+  if (!arc || !(await equipItem("bow")).ok || stopped() || !target.isValid) return false;
+  const aimAt = (path: Vec3[]) => here().offset(0, 1.62, 0).plus(path[1]!.minus(path[0]!).scaled(10));
+  let aim = aimAt(arc);
+  if (unsafeEndAim(bot, aim)) return false;
+  const ready = () => !stopped() && !nearBreath() && target.isValid && armored() && bot.heldItem?.name === "bow" &&
+    (!flying || (flying() && !liveCrystals().length)) && !unsafeEndAim(bot, aim) &&
+    Math.abs(bot.entity.pitch - Math.atan2(aim.y - here().y - 1.62, here().xzDistanceTo(aim))) < 0.04;
+  if (!(await useHeldItemToward(aim, ready)).ok) return false;
+  const connection = bot;
+  let release = false;
+  try {
+    let sample = target.position.clone();
+    for (let tick = 1; tick <= 21; tick++) {
+      await bot.waitForTicks(1);
+      if (bot !== connection || !ready()) return false;
+      if (!flying) continue;
+      if (tick === 13) sample = target.position.clone();
+      if (tick === 19) {
+        const motion = target.position.minus(sample).scaled(1 / 6);
+        const path = shot(here().offset(0, 1.52, 0), target.position.offset(0, 2, 0), motion);
+        if (!path) return false;
+        aim = aimAt(path);
+        if (unsafeEndAim(bot, aim) || !(await lookAt(aim)).ok) return false;
+      }
+    }
+    release = true;
+  } finally {
+    if (bot === connection) {
+      if (release) stopUsingItem();
+      else cancelBowDraw();
+      if (!stopped()) await lookToward(bot.entity.yaw, -Math.PI / 3);
+    }
+  }
+  if (flying) console.log("End dragon: released an arrow.");
+  await bot.waitForTicks(flying ? 3 : arc.length + 5);
   return true;
 }
 
@@ -206,7 +237,7 @@ export async function clearCrystals(deadline: number): Promise<void> {
         const p = surface(spot.x, spot.z);
         if (!p || !(await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), { timeoutMs: 14000, stopWhen: nearBreath })).ok) continue;
       }
-      if (await fireBow(target, target.position.offset(0, 1.3, 0), true))
+      if (await fireBow(target, target.position.offset(0, 1.3, 0)))
         console.log("End crystal", target.id, target.isValid ? "still present" : "no longer visible");
     }
   }

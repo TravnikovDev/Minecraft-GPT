@@ -12,6 +12,7 @@ import type { Entity } from "prismarine-entity";
 import pf from "mineflayer-pathfinder";
 import type { Vec3 } from "vec3";
 import { bot, listen, onConnectionEnd } from "../core/body";
+import { breathClearance } from "../core/dragonBreath";
 import { report } from "../core/narrator";
 import { equipItem, hitEntity, lookAt, useHeldItemToward } from "../core/primitives";
 import { on } from "../core/events";
@@ -375,8 +376,8 @@ function retreat(threat: Entity, clouds?: Entity[]): void {
     ranFrom = { at: threat.position.clone(), when: Date.now() };
     if (clouds) {
       // Breath spreads along the ground. Climbing a step doesn't get us out.
-      pathing.setReflexGoal(new pf.goals.GoalCompositeAll(clouds.map(({ position: p }) =>
-        new pf.goals.GoalInvert(new pf.goals.GoalNearXZ(p.x, p.z, 10)))));
+      pathing.setReflexGoal(new pf.goals.GoalCompositeAll(clouds.map(e =>
+        new pf.goals.GoalInvert(new pf.goals.GoalNearXZ(e.position.x, e.position.z, breathClearance(e) + 2)))));
       console.log("Combat reflex: escaping dragon breath.");
     } else pathing.setReflexGoal(new pf.goals.GoalInvert(new pf.goals.GoalFollow(threat, FLEE_DISTANCE)), true);
   }
@@ -464,7 +465,7 @@ function escapeBreath(): boolean {
   if (!areReflexesMuted() && /the_end$/.test(String(bot.game?.dimension)) && Math.hypot(p.x, p.z) <= 60) {
     const clouds = Object.values(bot.entities).filter((e) => e.name === "area_effect_cloud" &&
       Math.abs(e.position.y - p.y) <= 3 && distanceTo(e) < 20);
-    const close = clouds.find((e) => distanceTo(e) < (running ? 10 : 8));
+    const close = clouds.find((e) => p.xzDistanceTo(e.position) < breathClearance(e) + (running ? 1 : 0));
     if (close && (running || ["bedrock", "end_stone"].includes(bot.blockAt(p.offset(0, -1, 0))?.name ?? ""))) {
       retreat(close, clouds);
       return true;

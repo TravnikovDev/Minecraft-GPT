@@ -5,11 +5,12 @@ import pf from "mineflayer-pathfinder";
 import type { Entity } from "prismarine-entity";
 import { bot } from "../../core/body";
 import { inWater } from "../../core/water";
+import { breathClearance } from "../../core/dragonBreath";
 import { unsafeEndAim } from "../../core/endGaze";
 import { isCommandCancelled } from "../../core/commandContext";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { STOP_COLLECTING } from "../../core/limits";
-import { diggingOnly, placingOnly, setStepRule, throughPortals } from "../../core/movements";
+import { diggingOnly, placingOnly, setHurry, setStepRule, throughPortals } from "../../core/movements";
 import { equipItem, goTo, hitEntityId, knownBlock, lookAt, setControl } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { report } from "../../core/narrator";
@@ -23,7 +24,7 @@ import { count, dimensionNow, endgame, noteEndgame, waitForDimension } from "./s
 
 const here = () => bot.entity.position;
 const stopped = () => isCommandCancelled() || !bot.entity || bot.health <= 0 || dimensionNow() !== "the_end";
-const breath = () => bot.nearestEntity((e) => e.name === "area_effect_cloud" && e.position.distanceTo(here()) < 8);
+const breath = () => bot.nearestEntity((e) => e.name === "area_effect_cloud" && Math.abs(e.position.y - here().y) <= 4 && e.position.xzDistanceTo(here()) < breathClearance(e));
 const dragon = () => bot.nearestEntity((e) => e.name === "ender_dragon");
 const FIGHT_MS = 14 * 60_000;
 
@@ -47,21 +48,25 @@ const exit = () => exitFountain((p) => knownBlock(p)?.name);
 
 // A safe destination can be on the other side of a cloud. Keep the walk
 // outside it, but allow a retreat to start inside a newly formed cloud.
-function clearStep(step: P3, from: Vec3, clouds: Vec3[]): boolean {
-  return clouds.every(p => Math.abs(step.y - p.y) > 4 ||
-    (step.x + 0.5 - p.x) ** 2 + (step.z + 0.5 - p.z) ** 2 >= 9 ** 2 ||
-    from.xzDistanceTo(p) < 9 && Math.abs(from.y - p.y) <= 4);
+function clearStep(step: P3, from: Vec3, clouds: Entity[]): boolean {
+  return clouds.every(e => {
+    const p = e.position;
+    const radius = breathClearance(e) + 0.5;
+    return Math.abs(step.y - p.y) > 4 ||
+      (step.x + 0.5 - p.x) ** 2 + (step.z + 0.5 - p.z) ** 2 >= radius ** 2 ||
+      from.xzDistanceTo(p) < radius && Math.abs(from.y - p.y) <= 4;
+  });
 }
 
 async function islandWalks(fn: () => Promise<ActionResult>): Promise<ActionResult> {
-  let clouds: Vec3[] = [];
+  let clouds: Entity[] = [];
   let refresh = 0;
   setStepRule("island", ({ position }) => {
     if (!onIsland(position)) return false;
     // The pathfinder checks many steps per tick.
     const now = Date.now();
     if (now >= refresh) {
-      clouds = Object.values(bot.entities).filter(e => e.name === "area_effect_cloud").map(e => e.position);
+      clouds = Object.values(bot.entities).filter(e => e.name === "area_effect_cloud");
       refresh = now + 100;
     }
     return clearStep(position, here(), clouds);
@@ -210,11 +215,24 @@ function dragonField(d: Entity, field: string) {
 // Java sends the phase separately from position. Landing and taking
 // off can put the wings in reach before the head is safe to approach.
 const phase = (d: Entity) => Number(dragonField(d, "phase") ?? 0);
-const perched = (d: Entity) => phase(d) === 6 || phase(d) === 7; // scanning or roaring
+const perched = (d: Entity) => [5, 6, 7].includes(phase(d));
+const dying = (d: Entity) => phase(d) === 9 || Number(dragonField(d, "health")) === 0;
+const headOf = (d: Entity) => d.position.offset(Math.sin(d.yaw) * 6.5, 1, Math.cos(d.yaw) * 6.5);
 const launched = () => !bot.entity.onGround && Math.abs(bot.entity.velocity.y) > 0.5;
 const healing = () => bot.health < 14 && bot.food >= 18;
 const retreat = (d: Entity) => d.position.distanceTo(here()) < 13 &&
   (!perched(d) || healing() || d.position.xzDistanceTo(here()) < 4);
+
+class BesideHead extends pf.goals.GoalNearXZ {
+  constructor(private head: Vec3, private body: Vec3) {
+    super(head.x, head.z, 4);
+  }
+
+  override isEnd(p: P3): boolean {
+    const feet = new Vec3(p.x + 0.5, p.y, p.z + 0.5);
+    return feet.xzDistanceTo(this.body) >= 4.5 && feet.offset(0, 1.62, 0).distanceTo(this.head) < 4.9;
+  }
+}
 
 async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
   let nextSweep = 0;
@@ -223,7 +241,7 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
   const until = Date.now() + FIGHT_MS;
   let nextVolley = 0;
   let lastHit = 0;
-  let lastApproach = 0;
+  let checkedCentre = false;
   let lastDragon = "";
   const unsafe = () => {
     const d = dragon();
@@ -249,35 +267,46 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
       const status = `phase ${phase(boss)}, health ${dragonField(boss, "health") ?? "unknown"}`;
       if (status !== lastDragon) console.log(`End dragon: ${status} at ${boss.position.floored()}.`);
       lastDragon = status;
+      if (dying(boss)) {
+        await bot.waitForTicks(3);
+        continue;
+      }
       if (retreat(boss)) {
         const p = boss.position.clone();
         await goTo(new pf.goals.GoalInvert(new pf.goals.GoalNearXZ(p.x, p.z, 16)), {
-          timeoutMs: 3200, stopWhen: () => stopped() || launched() || !!breath() || !boss.isValid || boss.position.distanceTo(here()) > 18,
+          timeoutMs: 3200, stopWhen: () => stopped() || launched() || !!breath() || !boss.isValid || !retreat(boss),
         });
         if (!stopped()) await bot.waitForTicks(2);
         continue;
       }
     }
     if (bot.health < 10 && count("golden_apple")) await eatGoldenApple();
-    if (bot.food < 18 || bot.health < 16) await eatWhenHungry();
+    if ((bot.food < 18 || bot.health < 16) && (bot.health < 14 || !boss || !perched(boss))) await eatWhenHungry();
     if (unsafe() || isAnyReflexActive()) continue;
     if (healing()) {
       await bot.waitForTicks(4);
       continue;
     }
-    if (Date.now() >= nextSweep) {
-      await sweepArena(retryAt, allOf(itemsNow()), unsafe);
+    const radius = Math.hypot(here().x, here().z);
+    if (radius <= 9) checkedCentre = true;
+    const opening = () => {
+      const d = dragon();
+      return checkedCentre && !!d && (perched(d) || phase(d) === 3) && armored() && !liveCrystals().length;
+    };
+    if (Date.now() >= nextSweep && !opening()) {
+      await sweepArena(retryAt, allOf(itemsNow()), () => unsafe() || opening());
       nextSweep = Date.now() + 5000;
-      if (unsafe() || isAnyReflexActive() || healing()) continue;
+      continue;
     }
-    if (Math.hypot(here().x, here().z) > 9) {
+    // Once all spikes have been checked from the centre, a retreat
+    // leaves us close enough to shoot or go straight to the head.
+    if (radius > 9 && (!checkedCentre || radius > 22 || liveCrystals().length)) {
       const lowPass = boss?.isValid && !perched(boss) && Math.hypot(boss.position.x, boss.position.z) < 12 &&
         Math.abs(boss.position.y - here().y) < 12;
-      if (lowPass || healing() || Date.now() - lastApproach < 5000) {
+      if (lowPass || healing()) {
         await bot.waitForTicks(5);
         continue;
       }
-      lastApproach = Date.now();
       const nearby = () => Object.values(bot.entities).filter(e => e.name === "area_effect_cloud" &&
         Math.abs(e.position.y - here().y) <= 4 && Math.hypot(e.position.x, e.position.z) < 18);
       const clouds = nearby();
@@ -287,12 +316,13 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
         for (let i = 0; i < 16; i++) {
           const a = i * Math.PI / 8;
           const p = surface(Math.floor(8 * Math.cos(a)), Math.floor(8 * Math.sin(a)));
-          if (p && clouds.every(e => e.position.xzDistanceTo(p.offset(0.5, 0, 0.5)) >= 10)) spots.push(p);
+          if (p && clouds.every(e => e.position.xzDistanceTo(p.offset(0.5, 0, 0.5)) >= breathClearance(e) + 1)) spots.push(p);
         }
         const spot = spots.sort((a, b) => a.distanceTo(here()) - b.distanceTo(here()))[0];
         if (spot) await goTo(new pf.goals.GoalBlock(spot.x, spot.y, spot.z), {
           timeoutMs: 12000, stopWhen: () => unsafe() || cloud(spot),
         });
+        if (!stopped()) await bot.waitForTicks(4);
         continue;
       }
       const middle = await goTo(new pf.goals.GoalNearXZ(0, 0, 8), { timeoutMs: 45000, stopWhen: () => unsafe() || nearby().length > 0 });
@@ -316,35 +346,39 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
       continue;
     }
     const d = dragon();
-    if (d && perched(d) && d.position.distanceTo(here()) < 12) {
-      const canStrike = () => d.isValid && perched(d) && !unsafe() && !healing() &&
+    if (d && perched(d) && !dying(d)) {
+      const canStrike = () => d.isValid && !dying(d) && perched(d) && !unsafe() && !healing() &&
         !isAnyReflexActive() && armored() && !liveCrystals().length;
       // The head leads the body along the dragon's facing direction when perched.
-      const head = d.position.offset(Math.sin(d.yaw) * 6.5, 1, Math.cos(d.yaw) * 6.5);
+      const head = headOf(d);
       const range = here().offset(0, 1.62, 0).distanceTo(head);
       if (range < 5 && Date.now() - lastHit > 650) {
         const sword = ["netherite_sword", "diamond_sword", "iron_sword", "diamond_axe", "iron_axe"].find((n) => count(n));
         if (sword && (await equipItem(sword)).ok && !unsafeEndAim(bot, head) && (await lookAt(head)).ok && d.isValid && !stopped() &&
-            canStrike()) {
+            canStrike() && here().offset(0, 1.62, 0).distanceTo(headOf(d)) < 5 && !unsafeEndAim(bot, headOf(d))) {
           hitEntityId(d.id + 1);
           console.log("End dragon: swung at the head.");
           lastHit = Date.now();
         }
       } else if (range >= 5 && Math.hypot(head.x, head.z) < 10 && Math.abs(head.y - here().y) < 7) {
+        setHurry(bot, "dragon", true);
         setStepRule("dragonBody", ({ position: p }) => Math.hypot(p.x + 0.5 - d.position.x, p.z + 0.5 - d.position.z) >= 4);
         try {
-          await goTo(new pf.goals.GoalNearXZ(Math.floor(head.x), Math.floor(head.z), 2), {
-            timeoutMs: 2400, stopWhen: () => !canStrike(),
+          // Stop at the first reachable flank. The head can turn while
+          // we circle the body, and breath can cover the straight route.
+          await goTo(new BesideHead(head, d.position.clone()), {
+            timeoutMs: 2400, stopWhen: () => !canStrike() || headOf(d).distanceTo(head) > 1.5 ||
+              here().offset(0, 1.62, 0).distanceTo(headOf(d)) < 4.9,
           });
         } finally {
           setStepRule("dragonBody", null);
+          setHurry(bot, "dragon", false);
         }
       }
-    } else if (d && !perched(d) && phase(d) !== 5 && phase(d) !== 9 && d.position.distanceTo(here()) < 60) {
-      const lead = Math.min(16, d.position.distanceTo(here()) / 3);
-      await fireBow(d, d.position.plus(d.velocity.scaled(lead)).offset(0, 2, 0));
+    } else if (d && !dying(d) && d.position.distanceTo(here()) < 55) {
+      await fireBow(d, d.position.offset(0, 2, 0), () => !perched(d) && !dying(d) && !unsafe());
     }
-    if (!stopped()) await bot.waitForTicks(3);
+    if (!stopped()) await bot.waitForTicks(d && perched(d) ? 1 : 3);
   }
   return fail("partial", "the exit is still closed, I'll continue the fight");
 }
@@ -364,14 +398,70 @@ export async function fightDragon(): Promise<ActionResult> {
   });
 }
 
+// Orbs arrive in waves and drift toward players. Stand on solid ground
+// beside the fountain even if the nearest orb is over the portal.
+async function collectDragonXp(portal: Vec3): Promise<void> {
+  const { holdPosition } = await import("../../managers/stuckWatch");
+  const start = bot.experience.points;
+  const until = Date.now() + 45000;
+  const unsafe = () => stopped() || bot.health < 10 || !!breath() || isAnyReflexActive();
+  const skipped = new Set<number>();
+  const outside = (p: P3) => Math.hypot(p.x, p.z) >= 4;
+  let quiet = Date.now();
+  let points = start;
+  setStepRule("fountain", ({ position }) => outside(position));
+  try {
+    while (!unsafe() && Date.now() < until) {
+      holdPosition(5000);
+      if (points !== bot.experience.points) {
+        points = bot.experience.points;
+        quiet = Date.now();
+      }
+      const orb = Object.values(bot.entities)
+        .filter(e => e.isValid && e.name === "experience_orb" && !skipped.has(e.id) &&
+          Math.hypot(e.position.x, e.position.z) < 24 && e.position.y >= portal.y - 2)
+        .sort((a, b) => a.position.distanceTo(here()) - b.position.distanceTo(here()))[0];
+      if (!orb) {
+        if (Date.now() - quiet > 2500) break;
+        await bot.waitForTicks(4);
+        continue;
+      }
+      quiet = Date.now();
+      const p = orb.position.floored();
+      if (orb.position.distanceTo(here()) > 2) {
+        await goTo(new pf.goals.GoalNearXZ(p.x, p.z, outside(p) ? 2 : 4), {
+          timeoutMs: Math.max(1, Math.min(4500, until - Date.now())),
+          stopWhen: () => unsafe() || !orb.isValid || orb.position.distanceTo(here()) < 2,
+        });
+      }
+      // The server collects one orb at a time. Give a moving pile time
+      // to reach us, then try another pile if no XP arrives.
+      const arrived = Date.now();
+      while (!unsafe() && orb.isValid && Date.now() < until &&
+          Date.now() - arrived < 2200 && points === bot.experience.points) {
+        await bot.waitForTicks(4);
+      }
+      if (orb.isValid && points === bot.experience.points && orb.position.floored().equals(p)) skipped.add(orb.id);
+    }
+  } finally {
+    setStepRule("fountain", null);
+    console.log(`End fountain: XP ${start} to ${bot.experience.points}, level ${bot.experience.level}.`);
+  }
+}
+
 export async function leaveEnd(): Promise<ActionResult> {
   if (stopped() || !endgame().dragonDefeated) return fail("not_ready", "no confirmed exit from the End");
   if (Math.hypot(here().x, here().z) > 10) {
-    const middle = await goTo(new pf.goals.GoalNearXZ(0, 0, 6));
+    const middle = await islandWalks(() => goTo(new pf.goals.GoalNearXZ(0, 0, 6)));
     if (!middle.ok || stopped()) return fail("partial", "I can't reach the fountain");
   }
   const portal = exit();
   if (!portal) return fail("not_found", "the exit portal is not open");
+  await islandWalks(async () => {
+    await collectDragonXp(portal);
+    return ok();
+  });
+  if (stopped() || !exit()) return fail("interrupted", "stopped at the fountain");
   const step = await throughPortals(() =>
     goTo(new pf.goals.GoalBlock(portal.x, portal.y, portal.z), { timeoutMs: 12000, stopWhen: () => dimensionNow() !== "the_end" }),
   );

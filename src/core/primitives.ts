@@ -13,6 +13,7 @@ import type { Recipe } from "prismarine-recipe";
 import type { goals } from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { bot, isOnline } from "./body";
+import { bowQuality } from "./commonTools";
 import { guarded } from "./guard";
 import { paceClicks } from "./pace";
 import { pathing, setMeal, shieldInHand, tools } from "./plugins";
@@ -1197,11 +1198,14 @@ function equippedIn(slot: EquipSlot): Item | null {
 async function equipItemNow(itemName: string, slot: EquipSlot = "hand", leastWorn = false): Promise<ActionResult> {
   const held = equippedIn(slot);
   const preferFresh = leastWorn || (slot === "hand" && itemName.endsWith("_sword"));
-  if (held?.name === itemName && !preferFresh) return ok();
+  const endBow = slot === "hand" && itemName === "bow" && !leastWorn && /the_end$/.test(String(bot.game?.dimension));
+  if (held?.name === itemName && !preferFresh && !endBow) return ok();
   const matches = bot.inventory.items().filter((i) => i.name === itemName);
   if (preferFresh) matches.sort((a, b) => (a.durabilityUsed ?? 0) - (b.durabilityUsed ?? 0));
+  if (endBow) matches.sort((a, b) => bowQuality(b) - bowQuality(a));
   const item = matches[0];
-  if (held?.name === itemName && (held.durabilityUsed ?? 0) <= (item?.durabilityUsed ?? 0)) return ok();
+  if (held?.name === itemName && (!item || (endBow ? bowQuality(held) >= bowQuality(item) :
+      (held.durabilityUsed ?? 0) <= (item.durabilityUsed ?? 0)))) return ok();
   if (!item) return fail("missing_items", `no ${itemName}`);
   const done = await guarded(`equipping ${itemName}`, () => bot.equip(item, slot), { timeoutMs: EQUIP_TIMEOUT_MS });
   if (!done.ok) return done;
@@ -1309,6 +1313,14 @@ export async function syncInventory(window: unknown = bot.inventory): Promise<vo
 /** Lets go of the item being used (lowers a shield, stops eating, after placing a boat). */
 export function stopUsingItem(): void {
   bot.deactivateItem();
+}
+
+// Releasing a bow shoots. Switching slots cancels the draw instead.
+export function cancelBowDraw(): void {
+  if (bot.heldItem?.name !== "bow" || !bot.usingHeldItem) return;
+  const slot = bot.quickBarSlot;
+  bot.setQuickBarSlot((slot + 1) % 9);
+  bot.setQuickBarSlot(slot);
 }
 
 /** Creative mode only: puts an item straight into a hotbar slot. */
