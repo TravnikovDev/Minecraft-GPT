@@ -84,7 +84,7 @@ const GOLDEN_CARROTS = 16;
 const MIN_APPLES = 3;
 const MIN_CARROTS = 8;
 // No trip for blazes with fewer arrows than this
-const MIN_ARROWS = 16;
+const MIN_ARROWS = KEEP.trip.minBlazeArrows;
 // Gold it wears there, so piglins leave it alone: two pieces, the ones that
 // cost it least against iron first (a gold helmet is as good as iron, boots
 // one point worse, a chestplate and leggings one and two worse), those it

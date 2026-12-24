@@ -36,10 +36,9 @@ import { gameDay } from "../planner/diary";
 import { getMemory, getPlaces, updateMemory } from "../managers/persistenceManager";
 import { foodPoints, shelter } from "./capabilities";
 
-// At most one hunt in this many game days (rare: the main quest comes first),
-// but every night while its eyes of ender wait for pearls
+// Only a shortage blocking the main quest calls for a hunt sooner.
 const EVERY_DAYS = 5;
-const PEARL_EVERY_DAYS = 1;
+const QUEST_EVERY_DAYS = 1;
 // How long one lasts at most: till dawn (a whole night is about 9 minutes); this is only a stop for a night that never ends
 const HUNT_MS = 12 * 60_000;
 // Its torches up on the ground this near its buildings and shelter count for its ground (a village's or a ruin's further off don't)
@@ -138,10 +137,20 @@ function diamondGear(): boolean {
   return /^(diamond|netherite)_chestplate$/.test(chest) && bot.inventory.items().some((i) => /^(diamond|netherite)_sword$/.test(i.name));
 }
 
+/** An extra hunt only for the arrows it needs to leave for the spawner. */
+function blazeArrowsDue(): boolean {
+  const done = getMemory().milestones ?? {};
+  const e = endgame();
+  return !!done["fortress"] && !done["blaze_rods"] && !!e.netherWay?.open && !e.netherDropped &&
+    owned("bow") > 0 && owned("arrow") < KEEP.trip.minBlazeArrows;
+}
+
+const daysSinceHunt = () => gameDay() - (getMemory().nightHunt?.day ?? -Infinity);
+
 /** What it hunts for tonight: skeletons while short of arrows, endermen with diamond gear while short of pearls, spiders while short of string. */
-function quarry(): { skeletons: boolean; endermen: boolean; spiders: boolean } {
+function quarry(arrowTarget: number = KEEP.carried.arrows): { skeletons: boolean; endermen: boolean; spiders: boolean } {
   return {
-    skeletons: count("arrow") < KEEP.carried.arrows,
+    skeletons: count("arrow") < arrowTarget,
     // (spiders come out at night only: its string for a fishing rod or a bow)
     spiders: owned("string") + 2 * owned("fishing_rod") < STOP_COLLECTING.nightHunt.string,
     // (an eye of ender is a pearl made into one: it counts)
@@ -186,8 +195,8 @@ export function noHuntBecause(): string | null {
   if (t < EVENING_FROM || t > EVENING_TO) return "not the evening";
   const q = quarry();
   if (!q.skeletons && !q.spiders && !q.endermen) return "no supplies needed";
-  const every = pearlsWanted(q) ? PEARL_EVERY_DAYS : EVERY_DAYS;
-  if (gameDay() - (getMemory().nightHunt?.day ?? -Infinity) < every) return `hunted ${gameDay() - (getMemory().nightHunt?.day ?? 0)} days ago`;
+  const every = pearlsWanted(q) || blazeArrowsDue() ? QUEST_EVERY_DAYS : EVERY_DAYS;
+  if (daysSinceHunt() < every) return `hunted ${daysSinceHunt()} days ago`;
   // (a little hungry or hurt is fine: it eats and heals before it sets off)
   if (bot.health < LEAVE_HEALTH + 2) return `hurt (health ${Math.round(bot.health)})`;
   const shield = shieldAtHand();
@@ -208,7 +217,7 @@ function spiderNightBecause(): string | null {
   if (!/overworld/.test(String((bot.game as { dimension?: string }).dimension ?? "overworld"))) return "not in the overworld";
   const t = bot.time?.timeOfDay ?? 0;
   if (t < EVENING_FROM || t > EVENING_TO) return "not the evening";
-  if (gameDay() - (getMemory().nightHunt?.day ?? -Infinity) < EVERY_DAYS) return `hunted ${gameDay() - (getMemory().nightHunt?.day ?? 0)} days ago`;
+  if (daysSinceHunt() < EVERY_DAYS) return `hunted ${daysSinceHunt()} days ago`;
   if (bot.health < LEAVE_HEALTH + 2) return `hurt (health ${Math.round(bot.health)})`;
   // (a shield it must have, armour or not: with none, two skeletons' arrows killed it)
   if (!shieldAtHand()) return "no shield";
@@ -561,6 +570,12 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
   // Out for string only (no iron armour or shield yet): nothing else is gone
   // after, near home, and home sooner
   const onlyString = !patrol && stringOnly();
+  const arrowsOnly = !patrol && !onlyString && daysSinceHunt() < EVERY_DAYS && blazeArrowsDue();
+  const arrowTarget = arrowsOnly ? KEEP.trip.minBlazeArrows : KEEP.carried.arrows;
+  if (arrowsOnly) {
+    q.endermen = false;
+    q.spiders = false;
+  }
   farOut = patrol ? PEARL_FAR_OUT : onlyString ? STRING_FAR_OUT : FAR_OUT;
   leaveHealth = onlyString ? STRING_LEAVE_HEALTH : LEAVE_HEALTH;
   if (onlyString) {
@@ -598,9 +613,9 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
         await upFromTheMine();
         if (isCommandCancelled() || !bot.entity || needsStairs()) return;
       }
-      const supply = await (await import("./arrows")).restockArrows(KEEP.carried.arrows, "hunt");
+      const supply = await (await import("./arrows")).restockArrows(arrowTarget, "hunt");
       if (isCommandCancelled() || !bot.entity || bot.health < START_HEALTH || bot.food < START_FOOD) return;
-      q.skeletons = !supply.ok && supply.reason === "missing_items" && count("arrow") < KEEP.carried.arrows;
+      q.skeletons = !supply.ok && supply.reason === "missing_items" && count("arrow") < arrowTarget;
     }
   }
   if (!q.skeletons && !q.spiders && !q.endermen) return;
@@ -684,7 +699,7 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
     while (!isCommandCancelled() && (patrol ? !shiftEnded() : mobsOut()) && Date.now() < until && bot.health > leaveHealth) {
       holdPosition(5_000); // waiting for what comes is standing still on purpose
       if (!patrol) {
-        const needed = quarry();
+        const needed = quarry(arrowTarget);
         q.skeletons &&= needed.skeletons;
         q.spiders &&= needed.spiders;
         q.endermen &&= needed.endermen;
