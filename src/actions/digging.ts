@@ -387,6 +387,10 @@ const SIDE_DIRS: Record<string, Vec3> = {
   east: new Vec3(1, 0, 0),
   west: new Vec3(-1, 0, 0),
 };
+// Cave lighting runs between digs. A torch on the rock ahead falls off
+// as soon as the next column is cleared.
+let tunnelSpace: ((p: Vec3) => boolean) | null = null;
+
 // The walls beside a tunnel (never the block ahead, which the next step digs away)
 const WALLS: Record<DirectionType, string[]> = {
   east: ["north", "south"],
@@ -472,7 +476,9 @@ export async function placeWallTorch(spot: Vec3, sides: string[] = Object.keys(S
     if (!here || here.boundingBox === "block") break; // the roof: no higher
     if (here.name !== "air" && here.name !== "cave_air") continue;
     for (const side of sides) {
-      const wall = bot.blockAt(cell.plus(SIDE_DIRS[side]!));
+      const support = cell.plus(SIDE_DIRS[side]!);
+      if (tunnelSpace?.(support)) continue;
+      const wall = bot.blockAt(support);
       if (wall?.boundingBox !== "block" || wall.name.endsWith("_leaves")) continue;
       if (await placeBlock("torch", cell.x, cell.y, cell.z, side)) {
         console.log(`Placed a torch at ${cell} on the ${side} wall.`);
@@ -754,7 +760,13 @@ export async function digStraightTunnel(
   height = 2,
   hooks: ColumnHooks = {}
 ): Promise<boolean> {
-  const whole = await digColumns(direction, length, startPosition, width, height, hooks);
+  const previous = tunnelSpace;
+  let whole: boolean;
+  try {
+    whole = await digColumns(direction, length, startPosition, width, height, hooks);
+  } finally {
+    tunnelSpace = previous;
+  }
   // Wherever it ended, what its last columns dropped
   if (columnsDug > 0 && !isCommandCancelled()) await pickupInTunnel();
   return whole;
@@ -775,6 +787,7 @@ async function digColumns(direction: "north" | "south" | "east" | "west", length
     const across = (p.x - startPosition.x) * side.x + (p.z - startPosition.z) * side.z;
     return along >= 1 && along <= length && across >= -half && across <= width - 1 - half && p.y >= startPosition.y && p.y <= startPosition.y + height - 1;
   };
+  tunnelSpace = keepClear;
 
   for (let i = 1; i <= length; i++) {
     const position = startPosition.offset(offsetX * i, 0, offsetZ * i);
