@@ -1611,10 +1611,15 @@ function safeStairCell(p: P3): boolean {
 
 async function buildStairs(plan: WayPlan, turnBack: () => string | null): Promise<boolean> {
   const { breakBlockAtResult } = await import("../../actions/blockBreaking");
-  const { forgetLavaCells } = await import("./netherTrip");
+  const { forgetLavaCells, forgetPassages } = await import("./netherTrip");
   const route = [plan.start, ...plan.path, plan.exit];
   const stop = () => isCommandCancelled() || dimensionNow() !== "the_nether" || !!turnBack();
-  const walk = async (p: P3) => (await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z))).ok;
+  const walk = async (p: P3) => {
+    const went = await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
+    if (!went.ok) console.log(`Fortress stairs: walk to ${v(p)} failed (${describeFailure(went)}). Floor ${nameAt(up(p, -1))}, feet ${nameAt(p)}, head ${nameAt(up(p))}.`);
+    return went.ok;
+  };
+  forgetPassages();
   const blocked = (p: P3): false => (console.log(`Fortress stairs: stopped before ${v(p)} from ${bot.entity.position}.`), false);
   for (let k = plan.done + 1; k < route.length - 1; k++) {
     const p = route[k]!, prev = route[k - 1]!, next = route[k + 1]!;
@@ -1632,10 +1637,12 @@ async function buildStairs(plan: WayPlan, turnBack: () => string | null): Promis
     forgetLavaCells();
     if (stop() || !solid(floor) || !(await walk(p))) return blocked(p);
     await noteEndgame({ netherWay: { ...plan, done: k } });
+    forgetPassages();
   }
   if (plan.shaft.top > plan.exit.y && !isOpenCell(up(plan.exit, 2))) return blocked(plan.exit);
   if (stop() || nameAt(up(plan.exit, -1)) !== "nether_bricks" || !isOpenCell(plan.exit) || !isOpenCell(up(plan.exit)) || !(await walk(plan.exit))) return blocked(plan.exit);
   await noteEndgame({ netherWay: { ...plan, done: plan.path.length, open: true } });
+  forgetPassages();
   report("My covered stairs to the fortress are open.");
   return true;
 }

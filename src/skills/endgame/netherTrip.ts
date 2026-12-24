@@ -158,6 +158,11 @@ const BACK_IN = 8;
 
 let passages: { of: string; cells: Set<string>; built?: Set<string> } | null = null;
 let passagesAt = 0;
+/** Several steps can be built between normal checks of the passage map. */
+export function forgetPassages(): void {
+  passages = null;
+}
+
 /** The cells of its passages there (see netherPassageCells), worked out again as they grow. */
 function passageSet(builtOnly = false): Set<string> {
   if (!passages || Date.now() - passagesAt >= CELLS_MS) {
