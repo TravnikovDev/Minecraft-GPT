@@ -189,7 +189,7 @@ export async function burning(window: Furnace, block: Block): Promise<boolean> {
 }
 
 /** How many items one of this fuel smelts. */
-function smeltsEach(fuel: string): number {
+export function smeltsEach(fuel: string): number {
   const kind = (Object.keys(SMELTS_PER) as Array<keyof typeof SMELTS_PER>).find((k) => isFuelKind(fuel, k));
   return kind ? SMELTS_PER[kind] : 1;
 }
@@ -348,10 +348,10 @@ async function loadOne(block: Block, input: string, want: number): Promise<{ put
  */
 export async function loadFurnaces(input: string, n: number, kinds?: string[]): Promise<{ took: number; used: Block[]; loaded: number }> {
   const now = Date.now();
-  // (one busy with something else for a while isn't even opened)
+  // A cold furnace may have run out of fuel before its batch was due.
   const open = (kinds ? ovensNear(kinds) : ovensFor(input)).filter((b) => {
     const o = noted(b.position);
-    return !o || o.input === input || o.readyAt <= now;
+    return !o || o.input === input || o.readyAt <= now || (o.tries === 0 && b.getProperties()["lit"] === false);
   });
   const used: Block[] = [];
   let [took, loaded] = [0, 0];

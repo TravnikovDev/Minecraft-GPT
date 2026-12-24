@@ -791,10 +791,17 @@ export async function considerNextStep(): Promise<void> {
   const retryDue = nightRetryAt > 0 && Date.now() >= nightRetryAt;
   // A blocked milestone may become ready partway through a routine.
   const running = currentTask();
-  if (running?.bucket === Bucket.Self && [PLAN_PREFIX, CHORE_PREFIX].some((prefix) => running.name.startsWith(prefix)) &&
-      (mainQuest() || (huntingForPearls() && readyToPatrol()))) {
-    await cancelRunning("the main quest can continue", false);
-    return;
+  if (running?.bucket === Bucket.Self && [PLAN_PREFIX, CHORE_PREFIX].some((prefix) => running.name.startsWith(prefix))) {
+    const quest = mainQuest();
+    // A mine retry still needs the meals this step is bringing back.
+    const step = running.name.startsWith(PLAN_PREFIX) ? getMemory().plan?.steps.find(s => s.status === "running") : undefined;
+    const gettingMeals = step && (["hunt", "goFishing", "stockFood"].includes(step.goal) ||
+      (step.goal === "reachMilestone" && step.args["milestone"] === "food"));
+    const needsMeals = gettingMeals && (quest?.id === "iron" || quest?.id === "diamonds") && !fitForTheMine(bot.health ?? 20, foodPoints()).ok;
+    if ((quest && !needsMeals) || (huntingForPearls() && readyToPatrol())) {
+      await cancelRunning("the main quest can continue", false);
+      return;
+    }
   }
   // A lost connection can drop the night task before its end hook runs.
   // On the platform the hunt or the climb down still lies ahead.

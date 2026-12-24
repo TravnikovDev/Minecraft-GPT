@@ -261,7 +261,7 @@ export async function tendFurnace(): Promise<ActionResult<string>> {
  * many furnaces, with this one, there are to share what's wanted between.
  */
 async function tendOne(furnace: Block, wanted: boolean, open: number): Promise<ActionResult<string>> {
-  const { beingMade, burning, noteOvenLeft, shareOf } = await import("../actions/furnaces");
+  const { beingMade, burning, noteOvenLeft, shareOf, smeltsEach } = await import("../actions/furnaces");
   const { closeWindow, takeFromFurnace, windowStep } = await import("../core/containers");
   const done: string[] = [];
   // First a look: what's done comes out; a furnace still busy is left to it
@@ -320,6 +320,10 @@ async function tendOne(furnace: Block, wanted: boolean, open: number): Promise<A
   if (job === forHouse) job = { ...job, count: shareOf(forHouse.total, open) };
   else if (job.output === "charcoal") job = { ...job, count: shareOf(job.count, open) };
   else if (listed && pileOf(listed) === 0) job = { ...job, count: shareOf(have(job.input), open) };
+  // A wooden tool fills the fuel slot by itself and burns for just one item.
+  const { oldWoodenTool } = await import("../actions/fuel");
+  const oldTool = fueled ? null : oldWoodenTool(bot.inventory.items());
+  if (oldTool) job = { ...job, count: 1 };
   // The batch from the chests (what it carries beyond its stock counts too)
   if (job.input === "logs") {
     // Logs of any kind from its chests (its own 20 kept), then the kind it has most of
@@ -341,17 +345,16 @@ async function tendOne(furnace: Block, wanted: boolean, open: number): Promise<A
   const { woodPlenty, woodNow } = await import("../actions/fuel");
   const plenty = woodPlenty(woodNow());
   const coal = spare("coal") + spare("charcoal") + storedInReach("coal") > 0;
-  const planksName = plenty && !fueled ? await planksForFurnace(Math.ceil(n / PER_PLANK), coal && !charcoal, charcoal ? { name: job.input, count: n } : null) : null;
+  const needsFuel = !fueled && !oldTool;
+  const planksName = plenty && needsFuel ? await planksForFurnace(Math.ceil(n / PER_PLANK), coal && !charcoal, charcoal ? { name: job.input, count: n } : null) : null;
   // Charcoal burns planks, never the coal it's there to save
-  if (charcoal && (!plenty || (!fueled && !planksName))) return ok(done.concat("not enough wood to burn for charcoal").join("; "));
-  const fuelNeeded = fueled ? 0 : Math.ceil(n / (planksName ? PER_PLANK : PER_FUEL));
+  if (charcoal && (!plenty || (needsFuel && !planksName))) return ok(done.concat("not enough wood to burn for charcoal").join("; "));
+  const fuelNeeded = needsFuel ? Math.ceil(n / (planksName ? PER_PLANK : PER_FUEL)) : 0;
   // (looking for coal in its chests finds charcoal too: what it has in hand decides)
   let fuelName = planksName ?? "coal";
   if (fuelNeeded > 0 && !planksName && storedInReach(fuelName) > 0 && spare(fuelName) < fuelNeeded) await fetchSpare(fuelName, fuelNeeded);
   if (!planksName && spare("coal") === 0 && spare("charcoal") > 0) fuelName = "charcoal";
-  const { oldWoodenTool } = await import("../actions/fuel");
-  const oldTool = oldWoodenTool(bot.inventory.items());
-  if (fuelNeeded > 0 && spare(fuelName) === 0 && !oldTool) return ok(done.concat("no spare fuel").join("; "));
+  if (fuelNeeded > 0 && spare(fuelName) === 0) return ok(done.concat("no spare fuel").join("; "));
   if (isCommandCancelled()) return fail("aborted", "stopped");
   window = await openHome(furnace);
   if (!window) return fail("unreachable", "can't get to my furnace");
@@ -359,12 +362,13 @@ async function tendOne(furnace: Block, wanted: boolean, open: number): Promise<A
     if (window.inputItem()) return ok(done.concat("the furnace is busy now").join("; "));
     let batch = Math.min(n, spare(job.input));
     if (batch <= 0) return ok(done.concat("nothing to smelt").join("; "));
-    if (!window.fuelItem()) {
+    const existing = window.fuelItem();
+    if (existing) {
+      batch = Math.min(batch, Math.floor(existing.count * smeltsEach(existing.name)));
+    } else {
       const per = planksName ? PER_PLANK : PER_FUEL;
       const fuel = Math.min(spare(fuelName), Math.ceil(batch / per));
       if (!oldTool && !fuel) return ok(done.concat("no spare fuel").join("; "));
-      // An old wooden tool it has a better one of burns first (one item's
-      // worth; the rest of the batch gets coal when it comes back for it)
       const put = oldTool
         ? await windowStep(`burning my old ${oldTool.replace(/_/g, " ")}`, () => window!.putFuel(bot.registry.itemsByName[oldTool]!.id, null, 1))
         : await windowStep("fuelling", () => window!.putFuel(bot.registry.itemsByName[fuelName]!.id, null, fuel));
