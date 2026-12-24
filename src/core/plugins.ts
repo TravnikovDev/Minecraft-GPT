@@ -43,7 +43,7 @@ export const pathing = {
    * A survival reflex (creeper, drowning, combat) pauses the walk instead of
    * failing it: this waits for the reflex to finish and walks on.
    */
-  async goto(goal: Goal, signal?: AbortSignal): Promise<void> {
+  async goto(goal: Goal, signal?: AbortSignal, stopWhen?: () => boolean): Promise<void> {
     // Stopped: the command or chore was, or the caller gave up on this walk
     const stopped = (): boolean => isCommandCancelled() || Boolean(signal?.aborted);
     for (let retry = 0; ; retry++) {
@@ -53,6 +53,8 @@ export const pathing = {
       if (stopped()) throw new Error("Cancelled");
       if (!bot.pathfinder) throw new Error("pathfinder is not loaded yet");
       await leaveVehicle();
+      // A retreat can make the old goal unsafe before the walk resumes.
+      if (stopWhen?.()) throw Object.assign(new Error("Walk stopped before setting the goal"), { name: "PathStopped" });
       const before = reflexTakeovers();
       try {
         return await bot.pathfinder.goto(goal);

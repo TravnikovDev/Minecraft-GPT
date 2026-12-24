@@ -383,11 +383,16 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
   }
   report("I'm by the blaze spawner.");
   const { holdPosition } = await import("../../managers/stuckWatch");
-  const { pickupNearbyItems } = await import("../../actions/pickup");
+  const { collectDrops } = await import("../../actions/pickup");
+  const fitToFetch = () => bot.entity && dimensionNow() === "the_nether" && bot.health >= BACK_TO_HEAL && !isAnyReflexActive() && !isCommandCancelled();
+  const pickupStop = () => {
+    const before = reflexTakeovers();
+    return () => before !== reflexTakeovers() || !fitToFetch();
+  };
   const { bestMeleeWeapon } = await import("../../actions/combat");
   // No swarm from it: the spawner lit up first
   if (!endgame().blazeSpawnerLit) {
-    if (itemsNear(PICK_UP_ARRIVING)) await pickupNearbyItems(bot, PICK_UP_ARRIVING);
+    if (itemsNear(PICK_UP_ARRIVING)) await collectDrops(PICK_UP_ARRIVING, { stopWhen: pickupStop() });
     await toPost();
     const lit = await lightUp(spawner);
     if (lit > 0) await noteEndgame({ blazeSpawnerLit: true });
@@ -482,15 +487,15 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
       continue;
     }
     guardFrom();
-    if (rodsNear(outOfReach)) {
+    if (fitToFetch() && rodsNear(outOfReach)) {
       const here = rodsLying(bot.entity.position, PICK_UP).filter((r) => !outOfReach.has(r.id));
-      const before = reflexTakeovers();
-      await pickupNearbyItems(bot, PICK_UP);
+      const stopWhen = pickupStop();
+      await collectDrops(PICK_UP, { stopWhen });
       // A fight can take over before the pickup walk reaches the rod.
-      if (before === reflexTakeovers()) {
+      if (!stopWhen()) {
         for (const r of here) if (r.isValid && bot.entities[r.id]) outOfReach.add(r.id);
-      } else blazeSeenAt = Date.now();
-      await toTrap();
+      } else blazeSeenAt = lastEngaged = Date.now();
+      if (fitToFetch()) await toTrap();
       chatter(`${count("blaze_rod")} blaze rods so far.`, "blazes");
       continue;
     }
@@ -498,25 +503,25 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     const end = wayEnd ? new Vec3(wayEnd.x, wayEnd.y, wayEnd.z) : null;
     // (one it found no way to, on top of the spawner or behind its fence, is left)
     const fetchable = (): Entity[] => (end ? rodsLying(end, RODS_ROUND).filter((r) => !outOfReach.has(r.id)) : []);
-    if (end && Date.now() - blazeSeenAt > QUIET_MS && fetchable().length > 0) {
+    if (end && fitToFetch() && Date.now() - blazeSeenAt > QUIET_MS && fetchable().length > 0) {
       const had = count("blaze_rod");
+      const stopWhen = pickupStop();
       for (const rod of fetchable()) {
-        if (isCommandCancelled() || isAnyReflexActive() || blazeWithin(SHOOT_RANGE)) break;
+        if (stopWhen() || blazeWithin(SHOOT_RANGE)) break;
         if (!rod.isValid || bot.entities[rod.id] !== rod) continue;
-        const before = reflexTakeovers();
-        const went = await goTo(new pf.goals.GoalNear(rod.position.x, rod.position.y, rod.position.z, 1), { timeoutMs: 8_000 });
+        const went = await goTo(new pf.goals.GoalNear(rod.position.x, rod.position.y, rod.position.z, 1), { timeoutMs: 8_000, stopWhen });
         // The walk's time limit keeps running while combat has the body.
         if (isCommandCancelled() || !bot.entity || dimensionNow() !== "the_nether") break;
         if (!went.ok && rod.isValid && bot.entities[rod.id] === rod) {
-          const interrupted = before !== reflexTakeovers() || went.reason === "interrupted";
+          const interrupted = stopWhen() || went.reason === "interrupted";
           console.log(`Blazes: walk to a rod at ${rod.position.floored()} failed (${describeFailure(went)}). ${interrupted ? "Trying again after the fight." : "Leaving it."}`);
           if (interrupted) break;
           outOfReach.add(rod.id);
         }
-        if (isAnyReflexActive()) break;
-        await pickupNearbyItems(bot, PICK_UP);
+        if (stopWhen()) break;
+        await collectDrops(PICK_UP, { stopWhen });
       }
-      await toTrap();
+      if (fitToFetch()) await toTrap();
       if (count("blaze_rod") > had) chatter(`${count("blaze_rod")} blaze rods so far.`, "blazes");
       blazeSeenAt = Date.now();
       continue;
@@ -558,7 +563,7 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     await sleep(250);
   }
   stopUsingItem();
-  if (rodsNear()) await pickupNearbyItems(bot, PICK_UP);
+  if (fitToFetch() && !turnBack() && rodsNear()) await collectDrops(PICK_UP, { stopWhen: pickupStop() });
   const have = rodsOwned();
   if (have >= goal) report(`I have ${have} blaze rods.`);
   return have >= goal;

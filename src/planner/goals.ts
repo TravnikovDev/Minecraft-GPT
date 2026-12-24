@@ -418,7 +418,7 @@ export const GOALS: Goal[] = [
     args: z.object({ item: z.string(), count: z.number().int().min(1).max(64) }),
     defaults: { count: 4 },
     feasible: (a) => collectable(String(a["item"]), Number(a["count"] ?? 1)),
-    menu: () => `any item with a known source (use craft for recipes). Count includes what you carry. Skip targets already met. Home upkeep refills arrows to ${KEEP.carried.arrows} in your bag`,
+    menu: () => `any item with a known source (use craft for recipes). Count includes what you carry. Skip targets already met. Skip collect arrow. Home upkeep aims for ${KEEP.carried.arrows} arrows. Trip packing tries storage and crafting. Night hunts can bring arrows from skeletons`,
     run: async (a) => {
       const { acquire } = await import("../skills/acquire");
       const { liveWorld } = await import("../skills/world");

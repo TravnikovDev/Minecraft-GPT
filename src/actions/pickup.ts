@@ -313,7 +313,7 @@ function firstDrop(nearby: Entity[], vein?: ReadonlySet<string>): Entity | undef
 /**
  * Picks up the items lying within `radius`, nearest first except for the
  * bottom of a freshly mined vein. Counts the stacks the game handed over.
- * `keepGoing` lets a background caller stop as soon as real work starts;
+ * `keepGoing` checks between drops. `stopWhen` also stops a walk in progress.
  * `makeSpace`: with its bag full, it makes room and goes on. `allSaplings`:
  * also those over what it collects (an order).
  */
@@ -321,13 +321,15 @@ export async function collectDrops(
   radius = 8,
   {
     onlyVisible = false,
-    keepGoing = () => true,
+    stopWhen,
+    keepGoing: more = () => true,
     leave = () => false,
     makeSpace = true,
     allSaplings = false,
     vein,
   }: {
     onlyVisible?: boolean;
+    stopWhen?: () => boolean;
     keepGoing?: () => boolean;
     leave?: (e: Entity) => boolean;
     makeSpace?: boolean;
@@ -335,6 +337,8 @@ export async function collectDrops(
     vein?: ReadonlySet<string>;
   } = {}
 ): Promise<number> {
+  const keepGoing = () => more() && !stopWhen?.();
+  if (stopWhen?.()) return 0;
   if (bot.inventory.items().length >= KEEP.fullBag) await trimBag();
   const skip = new Map<number, number>();
   let collected = 0;
@@ -441,7 +445,8 @@ export async function collectDrops(
     // that cost, a drop under the leaves it stood on was searched for in vain
     const { isUpTop, overGround } = await import("../core/overGround");
     const onGround = isUpTop(bot.entity.position.floored());
-    const fetch = (): Promise<ActionResult> => (onGround ? overGround(() => goTo(goal)) : near && !again ? goTo(goal) : pathing.withRules({ digCost: 100 }, () => goTo(goal)));
+    const walk = () => goTo(goal, { stopWhen });
+    const fetch = (): Promise<ActionResult> => (onGround ? overGround(walk) : near && !again ? walk() : pathing.withRules({ digCost: 100 }, walk));
     // By its mine's passages it never tunnels to a drop: at most the blocks
     // right round one close by, and never under it
     const { byOwnPassage, diggingOnly, inOwnPassage } = await import("../core/movements");
@@ -470,12 +475,12 @@ export async function collectDrops(
     // Outside, drop clutter to make room. In the mine makeRoom uses the
     // floor chests so the bot won't walk back over its own drops.
     if (!miningTrip() && !downInMyMine(bot.entity.position) && (await dropClutter())) {
-      collected += await collectDrops(radius, { onlyVisible, keepGoing, leave, allSaplings, vein });
+      collected += await collectDrops(radius, { onlyVisible, keepGoing: more, stopWhen, leave, allSaplings, vein });
       if (leftForLackOfRoom(radius, leave).length === 0) return collected;
     }
     const { makeRoom } = await import("./overflow");
     // A chore leaves it there: making room (a chest, tossing junk) is for real tasks
-    if (!inChore() && (await makeRoom("pick up what's on the ground"))) collected += await collectDrops(radius, { onlyVisible, keepGoing, leave, allSaplings, vein });
+    if (!inChore() && (await makeRoom("pick up what's on the ground"))) collected += await collectDrops(radius, { onlyVisible, keepGoing: more, stopWhen, leave, allSaplings, vein });
   }
   return collected;
 }

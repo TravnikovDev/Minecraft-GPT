@@ -852,7 +852,7 @@ async function walkTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult
   }, options.allowHandDig);
   try {
     let stoppedOn: Pos | undefined;
-    const walked = await guarded("walking", (signal) => pathing.goto(goal, signal), {
+    const walked = await guarded("walking", (signal) => pathing.goto(goal, signal, options.stopWhen), {
       timeoutMs: options.timeoutMs ?? 10 * 60_000, // the watchdog ends stuck walks long before this
       watchdog: watchdog.signal,
       onStop: () => {

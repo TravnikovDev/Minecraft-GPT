@@ -307,7 +307,7 @@ The day planner (Phase 7) is in `src/planner/`: the diary code writes (`diary.ts
 
 `planningContext` in `planner/planner.ts` tells the planner which milestones are finished and which are still ahead. After the diary it confirms when the portal room is dry and the portal is open, even if the last entry describes an unfinished trip. In preparation mode it also tells the planner that entry is paused. `openMilestones` in `planner/goals.ts` lists what it can work on now. When it needs more pearls, the eyes of ender and the stronghold can still be ahead even with nothing open.
 
-`goalMenu` in `planner/goals.ts` shows the allowed count for each goal and explains that upkeep refills arrows. If a step is rejected, `makePlan` in `planner/planner.ts` announces only the steps it kept so it cannot promise work it dropped.
+`goalMenu` in `planner/goals.ts` shows the allowed count for each goal and tells the planner to leave arrows to upkeep, trip packing and night hunts. If a step is rejected, `makePlan` in `planner/planner.ts` announces only the steps it kept so it cannot promise work it dropped.
 
 `nextMilestone` in `skills/milestones.ts` waits until the shelter walls are loaded before it picks the stone shelter job. Only then can it tell which blocks still need replacing.
 
@@ -667,7 +667,7 @@ On a covered Nether route, `downOrWet` in `actions/edges.ts` checks `onCombatRou
 
 On a blaze trip, `healFirst`, `fillUp` and `heal` in `skills/endgame/blazes.ts` use `eatMeal` in `actions/upkeep.ts`. The regular hunger check waits while the bot eats, even when the trip chose the food.
 
-When combat interrupts a walk to a dropped blaze rod, `blazeJob` in `skills/endgame/blazes.ts` keeps the rod on its list. It tries the room again after the fighting dies down. If it finds no path on an uninterrupted walk, it leaves that rod alone.
+When combat interrupts a walk to a dropped blaze rod, `blazeJob` in `skills/endgame/blazes.ts` keeps the rod on its list. It waits for the fighting to die down and its health to reach 12 before another pickup. `collectDrops` in `actions/pickup.ts` passes the stop condition through `goTo` in `core/primitives.ts`. Before starting or resuming a walk, `pathing.goto` in `core/plugins.ts` checks that condition so a paused pickup cannot lead it straight back out of cover. If it finds no path on an uninterrupted walk, it leaves that rod alone.
 
 When drawing blazes toward a covered corner, `blazeJob` in `skills/endgame/blazes.ts` raises the shield and turns back as soon as it sees one through the opening. During that walk, `withBlazeLure` in `actions/blazeCombat.ts` lets it reach the corner before `pickTarget` and `nearestArcher` in `actions/combatReflex.ts` start a fight with a blaze. It still defends itself if cornered, withered or badly hurt, or if another mob attacks.
 

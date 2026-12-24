@@ -860,3 +860,5 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] With several blazes near a finished covered corner, watch the bot leave cover with the shield up, turn at the first visible blaze and reach the corner before shooting. Check that it still defends against a mob blocking the way and can retreat when hurt.
 - [ ] Watch the bot eat after a blaze attack while the hunger check is due. Check that one bite finishes without another attempt for the same food and that the shield works again afterwards.
 - [ ] Let a fight interrupt a walk to a rod near the spawner for longer than eight seconds. Check that the bot tries again after the room goes quiet, that the bag gains the rod and that it leaves a rod behind a closed wall alone.
+- [ ] Watch a retreat during a nearby rod pickup. Check that the old walk stays cancelled after combat and that the bot heals to 12 health before trying again. Check that ordinary walks still resume.
+- [ ] With a bow and too few arrows for the fortress, check that the next plan leaves arrows to packing and night hunts without a rejected collect step.
