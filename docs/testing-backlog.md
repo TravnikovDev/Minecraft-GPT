@@ -835,3 +835,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch the bot extend a fortress tunnel through mixed rock with stone in both bases. Check that it leaves room for drops, can store diamond gear in slots freed by taking stone and walks back to leave spare stone at the Nether base when its bag fills.
 - [ ] Start at the portal with a finished fortress tunnel longer than the view distance. Check that the bot walks to the far end before surveying the fortress, including on a retry.
 - [ ] With the fortress above the tunnel, watch the bot roof the stairs, resume from the last step after a trip home, reach a brick floor, put up the sign and use the stairs both ways on the blaze trip.
+- [ ] Watch the bot reach a higher fortress when a straight flight of stairs will not fit. Check that it can use either tunnel lane, keep the passage clear, step over a low railing and jump back on the return trip.
