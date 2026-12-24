@@ -189,7 +189,6 @@ export async function considerOpportunities(): Promise<void> {
     if (await netherBaseNow()) return;
     if (await netherTunnelNow()) return;
   }
-  if (!onATrip && (!running || running.bucket >= Bucket.Self) && (await pearlPostNow())) return;
   // In the Nether with nothing to do there (back after a restart): home. Not
   // during a trip there, or it was queued and ran once it was home already
   if (!onANetherTrip() && (!running || running.bucket >= Bucket.Self) && homeFromTheNetherNow()) return;
@@ -349,35 +348,6 @@ async function netherTunnelNow(): Promise<boolean> {
         const dug = await tunnelTrip();
         if (progress() !== before) tunnelTriedAt = 0;
         if (!dug.ok && !isCommandCancelled()) console.log(`Nether tunnel: not finished yet (${dug.detail ?? dug.reason}).`);
-      },
-    },
-    { front: true }
-  );
-  return true;
-}
-
-const PEARL_POST = "building my pearl post";
-let postTriedAt = 0;
-// After a try that didn't finish it, the next one this much later
-const POST_AGAIN_MS = 10 * 60_000;
-
-/** Its eyes of ender waiting for pearls and its pearl post not built: built by day, when it's free (skills/pearlHunt). */
-async function pearlPostNow(): Promise<boolean> {
-  const onIt = (name: string): boolean => name === PEARL_POST;
-  if ((currentTask() && onIt(currentTask()!.name)) || pendingTasks().some((t) => onIt(t.name))) return true;
-  if (Date.now() - postTriedAt < POST_AGAIN_MS || dimensionNow() !== "overworld") return false;
-  const { mobsOut } = await import("../core/daylight");
-  const { huntingForPearls, readyToPatrol } = await import("./nightHunt");
-  const { postReady } = await import("./pearlHunt");
-  if (mobsOut() || !huntingForPearls() || readyToPatrol() || postReady() || !fitForTheMine(bot.health, foodPoints()).ok) return false;
-  propose(
-    {
-      name: PEARL_POST,
-      bucket: Bucket.Self,
-      run: async () => {
-        postTriedAt = Date.now();
-        const built = await (await import("./pearlHunt")).buildPost();
-        if (!built.ok && !isCommandCancelled()) console.log(`Pearl post: not finished yet (${built.detail ?? built.reason}).`);
       },
     },
     { front: true }

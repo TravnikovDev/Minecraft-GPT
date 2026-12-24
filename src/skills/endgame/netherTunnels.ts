@@ -2232,6 +2232,19 @@ async function searchBranch(turnBack: () => string | null, returnVia: (way: Stre
   if (forest().sleeve) return follow();
   returnVia(trunk);
   console.log(`Warped forest: from ${v(branch.from)} toward ${v(branch.dir)}, ${start}/${reach} built, ${common} shared.`);
+  // The portal can already be in a forest. Before the first survey
+  // mark, use a shared pair of columns with room for a side entrance.
+  if (!start) {
+    for (let n = 2; n <= Math.min(common, SURVEY_EVERY); n++) {
+      const near = columnAt(trunk, n - 1)!;
+      if (![near.at, add(near.at, near.side)].some(warped)) continue;
+      if (turnBack() || isCommandCancelled()) return false;
+      if (!await farmFrom(trunk, n)) continue;
+      if (!await alongTunnel(trunk, n - 1, true) || turnBack()) return false;
+      await keep("forest", { dug: n });
+      if (await reachedForest(near)) return true;
+    }
+  }
   // On the first visit to an old tunnel, check its tip before walking
   // the intermediate marks. On later trips check where digging resumes.
   if (start > 0) {
@@ -2599,7 +2612,7 @@ export function onForestRoute(): boolean {
 
 export async function findWarpedForest(): Promise<ActionResult> {
   const { netherTrip, homeFromTheNether, keepSafeInTheNether, FOREST_SHIFT } = await import("./netherTrip");
-  const { missingPearls } = await import("./milestones");
+  const { forestPearlsNeeded } = await import("./milestones");
   const before = endgame().warpedSearch;
   if (dimensionNow() === "the_nether" && !onForestRoute()) {
     const back = await homeFromTheNether();
@@ -2614,13 +2627,13 @@ export async function findWarpedForest(): Promise<ActionResult> {
       keepSafeInTheNether(false);
     }
   }
-  const short = missingPearls();
+  const short = forestPearlsNeeded();
   const trip = await netherTrip(async turnBack => {
     let way: Stretch[] = [];
     const returnVia = (tunnel: Stretch[]) => { way = tunnel; };
     if (forest()?.farm) returnVia(forest().farm!.tunnel);
     const there = forest()?.found || await searchBranch(turnBack, returnVia);
-    const done = !!there && (!missingPearls() || await forestPlatform(turnBack, returnVia));
+    const done = !!there && (!forestPearlsNeeded() || await forestPlatform(turnBack, returnVia));
     if (!done && turnBack() === FOREST_SHIFT) return false;
     if (!done && !turnBack()) console.log(`Warped forest: stopped at ${bot.entity.position}, ${forest()?.dug} columns built, ${blocksLeft()} stone.`);
     const bridge = forest()?.farm?.bridge;
@@ -2634,8 +2647,8 @@ export async function findWarpedForest(): Promise<ActionResult> {
     return done;
   }, { building: true, forest: true });
   const now = endgame().warpedSearch;
-  if (!trip.ok && trip.reason === "partial" && now && (short > missingPearls() || now.dug > (before?.dug ?? 0) || before?.door !== now.door || (!before?.sleeve && now.sleeve) || (!before?.farm?.bridge && now.farm?.bridge))) {
-    return { ...trip, advanced: true, detail: `warped forest, ${missingPearls()} pearls left, ${now.dug} blocks along the current branch` };
+  if (!trip.ok && trip.reason === "partial" && now && (short > forestPearlsNeeded() || now.dug > (before?.dug ?? 0) || before?.door !== now.door || (!before?.sleeve && now.sleeve) || (!before?.farm?.bridge && now.farm?.bridge))) {
+    return { ...trip, advanced: true, detail: `warped forest, ${forestPearlsNeeded()} pearls left, ${now.dug} blocks along the current branch` };
   }
   return trip;
 }

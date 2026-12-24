@@ -7,7 +7,6 @@
 import type { Milestone } from "../milestones";
 import type { ActionResult } from "../../core/result";
 import { bot } from "../../core/body";
-import { daylightFor } from "../../core/daylight";
 import { isCommandCancelled } from "../../core/commandContext";
 import { storedNear, takeItems } from "../../actions/storage";
 import { departureEnabled } from "./expedition";
@@ -45,14 +44,17 @@ const hasObsidianFor = (): boolean => ownedAll("obsidian") >= 4 || ownedAll("enc
 const ownedAll = (name: string): number =>
   count(name) + (getMemory().chests ?? []).reduce((n, c) => n + ((c.contents as Record<string, number> | null)?.[name] ?? 0), 0);
 
-export const missingPearls = (): number => Math.max(0, eyesWanted() - ownedAll("ender_eye") - ownedAll("ender_pearl"));
+/** Only collect the second load once the portal room has a way home. */
+export function forestPearlsNeeded(): number {
+  const e = endgame();
+  if (!getMemory().milestones?.["blaze_rods"] || endPortalDone(e)) return 0;
+  if (e.endPortal ? !e.shortcut?.verified : e.stronghold) return 0;
+  const target = e.endPortal ? eyesWanted(e) : EYES_TO_LOOK;
+  return Math.max(0, target - ownedAll("ender_eye") - ownedAll("ender_pearl"));
+}
 
-/**
- * Why the eyes of ender wait, or null: a pearl for each eye it still needs
- * (its patrols get them, skills/nightHunt). Pure over its inputs.
- */
 export const eyesWait = (pearls: number, eyes: number, wanted: number): string | null =>
-  pearls + eyes >= wanted ? null : `I have ${pearls + eyes} of the ${wanted} ender pearls my eyes of ender take; I hunt endermen day and night for the rest`;
+  pearls + eyes >= wanted ? null : `I have ${pearls + eyes} of the ${wanted} ender pearls my eyes of ender take. I hunt for the rest in a warped forest`;
 
 // It sets out to find the stronghold once it has this many eyes (pearls
 // count: it makes them into eyes then), not all it needs: the frame often
@@ -201,8 +203,7 @@ export const ENDGAME_MILESTONES: Milestone[] = [
       return (await import("../enchanting")).setUpNook();
     },
   },
-  // Eyes of ender from the pearls its patrols bring (skills/nightHunt:
-  // endermen day and night while it's short) and its blaze rods' powder
+  // Eyes of ender from warped forest pearls and blaze powder.
   {
     id: "ender_eyes",
     title: "eyes of ender",
@@ -258,9 +259,6 @@ export const ENDGAME_MILESTONES: Milestone[] = [
       const link = endgame().shortcut;
       return Boolean(link?.verified && (!link.way || link.enclosed));
     },
-    // A working shortcut can wait for the start of a day between pearl patrols.
-    waits: () => endgame().shortcut?.verified && !daylightFor(bot.time?.timeOfDay ?? 0, 8_000) &&
-      eyesWait(ownedAll("ender_pearl"), ownedAll("ender_eye"), eyesWanted()) ? "I'll reinforce the landing after the hunt" : null,
     achieve: async () => (await import("./shortcut")).buildShortcut(),
   },
   {
@@ -347,4 +345,4 @@ export const ENDGAME_MILESTONES: Milestone[] = [
 export const NETHER_TRIPS = new Set(["open_end_portal", "warped_forest", "dragon_kit", "stronghold_base", "stronghold_scavenge", "the_end", "end_shelter", "dragon", "home_again", "nether", "fortress", "blaze_rods", "stronghold_shortcut"]);
 export const NETHER_TRIP_MAX_MS = 30 * 60_000;
 
-export const ENDGAME_NIGHT_OK = ["ender_eyes", "open_end_portal", "warped_forest", "stronghold_scavenge", "stronghold_base", "end_shelter", "stronghold_shortcut", "nether", "fortress", "blaze_rods", "ender_pearls", "bow_and_arrows", "the_end", "dragon", "home_again"];
+export const ENDGAME_NIGHT_OK = ["ender_eyes", "open_end_portal", "warped_forest", "stronghold_scavenge", "stronghold_base", "end_shelter", "stronghold_shortcut", "nether", "fortress", "blaze_rods", "bow_and_arrows", "the_end", "dragon", "home_again"];

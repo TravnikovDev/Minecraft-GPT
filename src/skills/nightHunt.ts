@@ -1,15 +1,5 @@
 // Path: src/skills/nightHunt.ts
-// At home it hunts only for supplies it still needs after restocking.
-// On a pearl patrol it seeks only endermen. It stays near its torches up
-// on the ground round its home (`lightsRound`; its buildings and shelter
-// count too), a stop at a time, dark stops first (where mobs come: never
-// round its lit village), waiting a little at each for what comes.
-// Only on open ground (no dark caves, no pits: keepOutside). It hunts
-// until supplied, dawn or badly hurt (LEAVE_HEALTH).
-// While its eyes of ender wait for pearls (blaze rods in), an
-// enderman in sight comes first. A hit doesn't end a hunt (that's
-// what it's out for); what else comes at it the fight reflexes deal with
-// as always. Out for string only (no iron armour yet) it hunts spiders alone.
+// Hunt skeletons for arrows and spiders for string near home.
 
 import pf from "mineflayer-pathfinder";
 import type { Entity } from "prismarine-entity";
@@ -17,25 +7,22 @@ import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { storedNear } from "../actions/storage";
 import { isCommandCancelled } from "../core/commandContext";
-import { daylight, mobsOut } from "../core/daylight";
-import { dimensionNow, endgame, forestLocated } from "./endgame/state";
-import { EYES_TO_LOOK, eyesWanted } from "./endgame/milestones";
+import { mobsOut } from "../core/daylight";
+import { dimensionNow, endgame } from "./endgame/state";
 import { KEEP, STOP_COLLECTING } from "../core/limits";
-import { placingOnly } from "../core/movements";
 import { report } from "../core/narrator";
 import { describeFailure } from "../core/result";
-import { keepOutside, overGround } from "../core/overGround";
-import { isAnyReflexActive } from "../core/reflexes";
-import { groundTop, inAPit } from "../core/pits";
+import { keepOutside } from "../core/overGround";
 import { underRock } from "../core/underRock";
+import { groundTop } from "../core/pits";
 import { breathe, findStates, statesOf } from "../core/chunks";
 import { fighting } from "../core/plugins";
-import { equipItem, goTo, lookAt, toLand } from "../core/primitives";
-import { inWater, isWater } from "../core/water";
+import { equipItem, goTo } from "../core/primitives";
+import { isWater } from "../core/water";
 import { canSeePoint, type SightWorld } from "../actions/sight";
 import { gameDay } from "../planner/diary";
 import { getMemory, getPlaces, updateMemory } from "../managers/persistenceManager";
-import { foodPoints, shelter } from "./capabilities";
+import { shelter } from "./capabilities";
 
 // Only a shortage blocking the main quest calls for a hunt sooner.
 const EVERY_DAYS = 5;
@@ -69,14 +56,6 @@ const SIGHT = 32;
 // It wanders in legs this long, and waits this long at each stop for what comes
 const LEG = 24;
 const WAIT_AT_STOP_MS = 10_000;
-// Check the view often on a patrol. A failed look gets another try from
-// different ground instead of spending the night staring through a tree.
-const PATROL_PAUSE_MS = 1_000;
-const PATROL_LEG_MS = 12_000;
-const LOOK_AGAIN_MS = 15_000;
-// Another mob can close in while the enderman teleports to the hunter.
-const LURE_CLEAR = 16;
-const AFTER_FIGHT_MS = 4_000;
 // What lies this close after a fight is picked up, then looked for again this much later
 const DROPS_ROUND = 16;
 const DROPS_EVERY_MS = 5_000;
@@ -84,8 +63,6 @@ const DROPS_EVERY_MS = 5_000;
 const NOWHERE_TRIES = 3;
 // A stop on land this much higher or lower than where it is isn't one
 const MOST_CLIMB = 16;
-// A lookout is expendable. A steep climb costs most of a patrol leg.
-const PATROL_RISE = 4;
 // One fight at most this long (one it can't get at mustn't take the night)
 const FIGHT_MS = 12_000;
 // Something else this close that's at it comes first: it never stands hitting at a skeleton with a zombie on it
@@ -96,27 +73,11 @@ const CLOSE_ROUND = 3.5;
 const GOT_AT = 4;
 const UNREACHABLE_MS = 60_000;
 const outOfReach = new Map<number, number>();
-// Endermen: with diamond gear only, seen this near, provoked only this well
-const ENDER_SIGHT = 24;
-const ENDER_HEALTH = 16;
-// While its eyes of ender wait for pearls (its blaze rods are in): endermen
-// first, looked for this far off, fought this long (40 health, and they teleport)
-const PEARL_SIGHT = 48;
-// ... and gone for this far from its ground, out in the dark past its lights
-// where they spawn (everything else stays within farOut)
-const PEARL_FAR_OUT = 100;
-const ENDER_FIGHT_MS = 25_000;
-// Tonight's: endermen first
-let forPearls = false;
 // Free slots it sets out with: fewer, and it empties its bag at home first
 const ROOM_TO_HUNT = 9;
 // Tonight's ground: its buildings, its shelter and its torches up top (lightsRound)
 let ground: Vec3[] = [];
-// It looks at one's head this long at most to anger it
-const STARE_MS = 4_000;
-// Its eyes and an enderman's head
 const EYES = 1.62;
-const ENDER_HEAD = 2.55;
 // The evening it may set off in (game ticks of the day: dusk to before dawn),
 // and how long it waits for the mobs to come out
 const EVENING_FROM = 11_500;
@@ -135,12 +96,6 @@ function owned(name: string): number {
   return count(name) + stored;
 }
 
-/** Diamond armour on and a diamond (or better) sword: enough for endermen. */
-function diamondGear(): boolean {
-  const chest = bot.inventory.slots[6]?.name ?? "";
-  return /^(diamond|netherite)_chestplate$/.test(chest) && bot.inventory.items().some((i) => /^(diamond|netherite)_sword$/.test(i.name));
-}
-
 /** An extra hunt only for the arrows it needs to leave for the spawner. */
 export function blazeArrowsDue(): boolean {
   const done = getMemory().milestones ?? {};
@@ -152,36 +107,13 @@ export function blazeArrowsDue(): boolean {
 
 const daysSinceHunt = () => gameDay() - (getMemory().nightHunt?.day ?? -Infinity);
 
-/** What it hunts for tonight: skeletons while short of arrows, endermen with diamond gear while short of pearls, spiders while short of string. */
-function quarry(arrowTarget: number = KEEP.carried.arrows): { skeletons: boolean; endermen: boolean; spiders: boolean } {
+/** Supplies still needed for the night hunt. */
+function quarry(arrowTarget: number = KEEP.carried.arrows): { skeletons: boolean; spiders: boolean } {
   return {
     skeletons: count("arrow") < arrowTarget,
     // (spiders come out at night only: its string for a fishing rod or a bow)
     spiders: owned("string") + 2 * owned("fishing_rod") < STOP_COLLECTING.nightHunt.string,
-    // (an eye of ender is a pearl made into one: it counts)
-    endermen: !forestLocated() && diamondGear() && owned("ender_pearl") + owned("ender_eye") < STOP_COLLECTING.nightHunt.enderPearls,
   };
-}
-
-/** True while its eyes of ender wait only for pearls: its blaze rods are in, the eyes aren't made, and it's geared for endermen. */
-function pearlsWanted(q: { endermen: boolean }): boolean {
-  const done = getMemory().milestones ?? {};
-  if (!q.endermen || !done["blaze_rods"] || dimensionNow() !== "overworld") return false;
-  const e = endgame();
-  // Once the stronghold is located, finding its portal room costs no eyes.
-  const target = e.endPortal ? eyesWanted(e) : e.stronghold ? 0 : Math.min(eyesWanted(e), EYES_TO_LOOK);
-  return owned("ender_pearl") + owned("ender_eye") < target;
-}
-
-/** True while its eyes of ender wait for pearls (its night hunts go for endermen first then, and it hunts more nights). */
-export function huntingForPearls(): boolean {
-  return pearlsWanted(quarry());
-}
-
-/** Keep the post as shelter when it lacks protection or food for an open fight. */
-export function readyToPatrol(): boolean {
-  return diamondGear() && /^(iron|diamond|netherite)_leggings$/.test(bot.inventory.slots[7]?.name ?? "") &&
-    (fighting.hasShield() || count("shield") > 0) && foodPoints() > 0;
 }
 
 /** True when it has a shield, or one in its chests, or the iron ingot one takes (`spareShield` gets it before it sets off). */
@@ -199,8 +131,8 @@ export function noHuntBecause(): string | null {
   const t = bot.time?.timeOfDay ?? 0;
   if (t < EVENING_FROM || t > EVENING_TO) return "not the evening";
   const q = quarry();
-  if (!q.skeletons && !q.spiders && !q.endermen) return "no supplies needed";
-  const every = pearlsWanted(q) || blazeArrowsDue() ? QUEST_EVERY_DAYS : EVERY_DAYS;
+  if (!q.skeletons && !q.spiders) return "no supplies needed";
+  const every = blazeArrowsDue() ? QUEST_EVERY_DAYS : EVERY_DAYS;
   if (daysSinceHunt() < every) return `hunted ${daysSinceHunt()} days ago`;
   // (a little hungry or hurt is fine: it eats and heals before it sets off)
   if (bot.health < LEAVE_HEALTH + 2) return `hurt (health ${Math.round(bot.health)})`;
@@ -246,96 +178,39 @@ function inSight(e: Entity, up: number): boolean {
   return d <= 3 || canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, up, 0), d + 1);
 }
 
-/** The next one to go for: a skeleton first, else (with diamond gear and well) an enderman; null with none. */
-function nextQuarry(home: Vec3, q: { skeletons: boolean; endermen: boolean; spiders: boolean }, patrol: boolean): Entity | null {
+function nextQuarry(home: Vec3, q: ReturnType<typeof quarry>): Entity | null {
   const me = bot.entity.position;
-  const reach = (e: Entity): number => (forPearls && e.name === "enderman" ? Math.max(farOut, PEARL_FAR_OUT) : farOut);
-  // A patrol can start far from home. It draws nearby endermen to the
-  // hunter, so the boundary for walking stops doesn't limit its sight.
   const near = Object.values(bot.entities).filter((e) =>
     e.isValid && (outOfReach.get(e.id) ?? 0) < Date.now() &&
-    (patrol ? e.name === "enderman" : fromHome(e.position, home) <= reach(e)));
+    fromHome(e.position, home) <= farOut);
   const byDistance = (a: Entity, b: Entity): number => a.position.distanceTo(me) - b.position.distanceTo(me);
-  // (not one stood in water or by it: it would only teleport off)
-  const dry = (e: Entity): boolean => !/water/.test(bot.blockAt(e.position.floored())?.name ?? "");
-  const enderman = (sight: number): Entity | null =>
-    q.endermen && bot.health >= ENDER_HEALTH
-      ? (near.filter((e) => e.name === "enderman" && e.position.distanceTo(me) <= sight && dry(e) && inSight(e, ENDER_HEAD)).sort(byDistance)[0] ?? null)
-      : null;
-  // Out for pearls: an enderman in sight comes before everything else
-  const first = forPearls ? enderman(PEARL_SIGHT) : null;
-  if (first || patrol) return first;
   const skeleton = q.skeletons ? near.filter((e) => SKELETONS.has(e.name ?? "") && e.position.distanceTo(me) <= SIGHT && inSight(e, 1)).sort(byDistance)[0] : undefined;
   if (skeleton) return skeleton;
   const spider = q.spiders ? near.filter((e) => e.name === "spider" && e.position.distanceTo(me) <= SIGHT && inSight(e, 0.5)).sort(byDistance)[0] : undefined;
-  if (spider) return spider;
-  return enderman(ENDER_SIGHT);
+  return spider ?? null;
 }
 
-/** A skipped look doesn't count as an attempt. */
-async function provoke(enderman: Entity, patrol: boolean): Promise<boolean | null> {
-  const { isAngry, getPriorityTargets } = await import("../actions/combat");
-  const until = Date.now() + STARE_MS;
-  let looked = false;
-  while (Date.now() < until && enderman.isValid && !isAngry(enderman) && !isCommandCancelled()) {
-    if (patrol && (isAnyReflexActive() || bot.health < ENDER_HEALTH || !inSight(enderman, ENDER_HEAD) ||
-        getPriorityTargets(LURE_CLEAR).some(e => e !== enderman && inSight(e, e.height / 2)) ||
-        bot.nearestEntity(e => e.name === "creeper" && e.position.distanceTo(bot.entity.position) <= LURE_CLEAR && inSight(e, 0.85)))) break;
-    await lookAt(enderman.position.offset(0, ENDER_HEAD, 0)).catch(() => {});
-    looked = true;
-    await sleep(100);
-  }
-  if (!looked && !isAngry(enderman)) return null;
-  return enderman.isValid && isAngry(enderman);
-}
-
-/** Fights `mob` till it's gone, it's too hurt, or FIGHT_MS; then picks up what lies round it. */
-async function fight(mob: Entity, patrol = false): Promise<void> {
+async function fight(mob: Entity): Promise<void> {
   const { attackEntity } = await import("../actions/combat");
   const { collectValuables, pickupNearbyItems } = await import("../actions/pickup");
-  const { holdPosition } = await import("../managers/stuckWatch");
-  if (!patrol) await attackEntity(mob, false);
-  let until = Date.now() + (mob.name === "enderman" ? ENDER_FIGHT_MS : FIGHT_MS);
+  await attackEntity(mob, false);
+  let until = Date.now() + FIGHT_MS;
   let target = mob;
   let nearest = mob.position.distanceTo(bot.entity.position);
   const { combatHasBody, isShooter } = await import("../actions/combatReflex");
   const { isCreeperReflexActive } = await import("../actions/creeperReflex");
   let interrupted = false;
-  let waiting = false;
   while (Date.now() < until && bot.entities[mob.id] && bot.health > leaveHealth && !isCommandCancelled()) {
     nearest = Math.min(nearest, mob.position.distanceTo(bot.entity.position));
-    // While a reflex has the body (a zombie on it, a creeper) this fight has
-    // no go at its mob: that time doesn't count, or skeletons on open ground
-    // were written off as out of reach and shot it as it walked on
-    if (combatHasBody() || isCreeperReflexActive() || (patrol && isAnyReflexActive())) {
+    if (combatHasBody() || isCreeperReflexActive()) {
       interrupted = true;
-      if (!patrol) until += 250;
+      until += 250;
       await sleep(250);
       continue;
     }
-    // Both the melee tactics and PvP start following as soon as we attack.
-    // Hold the clear spot and look below its eyes while it closes the gap.
-    if (patrol && mob.position.distanceTo(bot.entity.position) > GOT_AT) {
-      if (fighting.target() === mob) fighting.stop({ keepShield: true });
-      if (!waiting) console.log("Pearl patrol: waiting with my shield for the enderman to come closer.");
-      waiting = true;
-      holdPosition(1_000);
-      fighting.guard();
-      await lookAt(mob.position);
-      await sleep(100);
-      continue;
-    }
-    if (interrupted || (patrol && fighting.target() !== mob)) {
+    if (interrupted) {
       interrupted = false;
-      waiting = false;
       await attackEntity(target, false);
-    }
-    if (patrol) {
-      // Defensive reflexes handle other mobs. Keep the original target
-      // when a zombie runs past while the enderman teleports.
-      fighting.unstick();
-      await sleep(250);
-      continue;
     }
     // Shield up on the way to what shoots (the hunt walked at skeletons with it down, and took an arrow every few seconds)
     if (isShooter(target) && target.position.distanceTo(bot.entity.position) > GOT_AT) fighting.guard();
@@ -349,12 +224,7 @@ async function fight(mob: Entity, patrol = false): Promise<void> {
     }
     await sleep(250);
   }
-  if (!patrol || (!isAnyReflexActive() && fighting.target() === mob)) fighting.stop();
-  if (patrol) {
-    if (waiting && !isAnyReflexActive() && !fighting.target()) fighting.lower();
-    if (bot.entities[mob.id]) outOfReach.set(mob.id, Date.now() + LOOK_AGAIN_MS);
-    return;
-  }
+  fighting.stop();
   if (bot.entities[mob.id]) {
     if (nearest > GOT_AT && !isCommandCancelled()) {
       outOfReach.set(mob.id, Date.now() + UNREACHABLE_MS);
@@ -363,8 +233,6 @@ async function fight(mob: Entity, patrol = false): Promise<void> {
     return;
   }
   await pickupNearbyItems(bot, 8);
-  // What's worth the most (an enderman's pearl) it makes room for, throwing
-  // out what it can best do without: with its bag full the pearl lay there
   await collectValuables(mob.position, 8, () => true);
 }
 
@@ -422,62 +290,26 @@ const darkAt = (p: Vec3): boolean => ((bot.blockAt(p) as unknown as { light?: nu
 // Turns tried from the way it's going, in order (radians)
 const TURNS = [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.2, -2.2, Math.PI];
 
-type Patrol = { seekShade: boolean; recent: Vec3[]; outsidePlots: (p: { x: number; z: number }) => boolean };
-
-// A ravine floor can have full skylight and room for short walks in both
-// directions. Check the surrounding heights between walks, not at each step.
-const inPatrolPit = (at: Vec3): boolean => inAPit(at) || inAPit(at, groundTop, LEG);
-
-// Close enough to a dry stop can still be several blocks out in the water.
-class PatrolStop extends pf.goals.GoalNear {
-  override isEnd(node: pf.Move): boolean {
-    if (!super.isEnd(node)) return false;
-    const feet = bot.blockAt(new Vec3(node.x, node.y, node.z));
-    return !!feet && !isWater(feet.name) && !isWater(bot.blockAt(feet.position.offset(0, -1, 0))?.name);
-  }
-}
-
-async function patrolGround(): Promise<Patrol> {
-  // A roof can be dark and open to the sky. Read the plots once, since
-  // the pathfinder also checks every proposed scaffold against them.
-  const plots = (await import("../building/project")).houseGrounds();
-  return {
-    seekShade: false,
-    recent: [],
-    outsidePlots: (p) => !plots.some((h) => p.x >= h.x && p.x < h.x + h.width && p.z >= h.z && p.z < h.z + h.depth),
-  };
-}
-
-/**
- * The next stop out from where it is, a leg on (`bearing`: the way it's
- * going, in radians), on dry ground within FAR_OUT of home; the way it
- * went is kept as long as it can be. Null: nowhere.
- */
-function nextStop(home: Vec3, bearing: number, patrol?: Patrol): { at: Vec3; bearing: number } | null {
+function nextStop(home: Vec3, bearing: number): { at: Vec3; bearing: number } | null {
   const me = bot.entity.position;
   const distance = fromHome(me, home);
   const outside = distance > farOut;
-  const seekShade = patrol && daylight() && patrol.seekShade;
-  let fallback: { at: Vec3; bearing: number } | null = null;
-  let alongBank: { at: Vec3; bearing: number } | null = null;
   const why = { far: 0, unknown: 0, climb: 0, wet: 0, lit: 0 };
   // Dark stops first (no light of torches or lamps there): mobs only come
   // where it's dark, and it wandered round its lit village finding none;
   // anywhere only with none dark in reach. A shorter leg where a full one
   // finds nowhere: by water or a slope
   const legs: [number, boolean][] = [[LEG, true], [LEG / 2, true], [LEG, false], [LEG / 2, false]];
-  if (patrol) legs.push([LEG / 4, false]);
   for (const [leg, darkOnly] of legs) {
     for (const turn of TURNS) {
       const a = bearing + turn;
       const x = Math.floor(me.x + leg * Math.cos(a));
       const z = Math.floor(me.z + leg * Math.sin(a));
       const at = new Vec3(x, 0, z);
-      if (patrol && !patrol.outsidePlots(at)) continue;
       // (out past its ground when night came: any stop that brings it nearer, so it hunts its way back)
       const away = fromHome(at, home);
       const sideways = outside && away > distance - leg / 2;
-      if ((!outside && away > farOut) || (sideways && (!patrol || away >= distance))) {
+      if ((!outside && away > farOut) || sideways) {
         why.far++;
         continue;
       }
@@ -486,7 +318,7 @@ function nextStop(home: Vec3, bearing: number, patrol?: Patrol): { at: Vec3; bea
         why.unknown++;
         continue;
       }
-      if (patrol ? Math.abs(top + 1 - me.y) > PATROL_RISE : Math.abs(top - me.y) > MOST_CLIMB) {
+      if (Math.abs(top - me.y) > MOST_CLIMB) {
         why.climb++;
         continue;
       }
@@ -500,66 +332,11 @@ function nextStop(home: Vec3, bearing: number, patrol?: Patrol): { at: Vec3; bea
         continue;
       }
       const stop = { at: new Vec3(x, top + 1, z), bearing: a };
-      if (patrol) {
-        // Look from open ground and from the shade where endermen
-        // can linger in daylight. Never choose a stop under rock.
-        const feet = bot.blockAt(stop.at);
-        if (!feet || feet.boundingBox === "block" || bot.blockAt(stop.at.offset(0, 1, 0))?.boundingBox !== "empty") continue;
-        if ((feet.skyLight < 15 && underRock(stop.at)) || inPatrolPit(stop.at)) continue;
-        const recent = patrol.recent.some((p) => flat(p, stop.at) < LEG / 2);
-        if (sideways) {
-          // A river can rule out every direct leg. Follow new dry ground
-          // along the bank if it still brings the patrol closer to home.
-          if (!recent && feet.skyLight === 15) alongBank ??= stop;
-          continue;
-        }
-        if (recent || (seekShade ? feet.skyLight === 15 : feet.skyLight < 15)) {
-          fallback ??= stop;
-          continue;
-        }
-      }
       return stop;
     }
   }
-  if (fallback) return fallback;
-  if (alongBank) return alongBank;
   console.log(`Night hunt: no stop from ${me.floored()} (${fromHome(me, home).toFixed(0)} from my torches): ${why.far} too far, ${why.unknown} not loaded, ${why.climb} too high or low, ${why.wet} in water, ${why.lit} lit.`);
   return null;
-}
-
-// Use the shelter's nearby supplies without starting another trip for a spare.
-const SHELTER_REACH = 16;
-
-function patrolSword() {
-  return bot.inventory.items().find((i) => /^(diamond|netherite)_sword$/.test(i.name) &&
-    (i.maxDurability ?? 0) - (i.durabilityUsed ?? 0) >= KEEP.patrolSwordUses);
-}
-
-/** Return for a replacement before a worn sword breaks in a fight. */
-async function armForPatrol(): Promise<boolean> {
-  if (!patrolSword()) {
-    console.log("Pearl patrol: going home for a fresh sword.");
-    const back = await (await import("./choreTurns")).comeHome();
-    if (!back.ok || isCommandCancelled()) return false;
-    const { acquire } = await import("./acquire");
-    const { liveWorld, SOURCES } = await import("./world");
-    const made = await acquire("diamond_sword", count("diamond_sword") + 1, {
-      ...liveWorld, sources: SOURCES.filter((s) => s.name === "taking from my chests"),
-    });
-    if (!made.ok) console.log(`Pearl patrol: could not replace my sword (${describeFailure(made)}).`);
-    if (isCommandCancelled() || !patrolSword()) return false;
-    await spareShield();
-  } else if (count("shield") === 0 && bot.inventory.emptySlotCount() > 0 && !isCommandCancelled()) {
-    // The shield can wear out before the sword. Restock while already
-    // at the table, including after replacing a broken shield.
-    const { inShelterRoom } = await import("../actions/building");
-    if (inShelterRoom(bot.entity.position)) {
-      const { keepNear, reachNow } = await import("../actions/goToKnown");
-      await keepNear(Math.min(SHELTER_REACH, reachNow()), spareShield);
-    }
-  }
-  const sword = patrolSword();
-  return !!sword && !isCommandCancelled() && (await equipItem(sword.name)).ok;
 }
 
 /** Takes or makes the shields it's short of for a hunt, from its chests only (never a trip for iron at dusk). */
@@ -588,26 +365,17 @@ export async function packShields(job: string, onRoad = false): Promise<void> {
 }
 
 /** Returns a diary line if it went out hunting. */
-export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shiftEnded: () => boolean = () => false): Promise<string | undefined> {
+export async function huntTonight(): Promise<string | undefined> {
   const q = quarry();
-  const patrol = mode === "pearls";
-  if (patrol && (!pearlsWanted(q) || !readyToPatrol())) return;
   // Out for string only (no iron armour or shield yet): nothing else is gone
   // after, near home, and home sooner
-  const onlyString = !patrol && stringOnly();
-  const arrowsOnly = !patrol && !onlyString && daysSinceHunt() < EVERY_DAYS && blazeArrowsDue();
+  const onlyString = stringOnly();
+  const arrowsOnly = !onlyString && daysSinceHunt() < EVERY_DAYS && blazeArrowsDue();
   const arrowTarget = arrowsOnly ? KEEP.trip.minBlazeArrows : KEEP.carried.arrows;
-  if (arrowsOnly) {
-    q.endermen = false;
-    q.spiders = false;
-  }
-  farOut = patrol ? PEARL_FAR_OUT : onlyString ? STRING_FAR_OUT : FAR_OUT;
+  if (arrowsOnly) q.spiders = false;
+  farOut = onlyString ? STRING_FAR_OUT : FAR_OUT;
   leaveHealth = onlyString ? STRING_LEAVE_HEALTH : LEAVE_HEALTH;
-  if (onlyString) {
-    q.skeletons = false;
-    q.endermen = false;
-  }
-  forPearls = pearlsWanted(q);
+  if (onlyString) q.skeletons = false;
   outOfReach.clear();
   // Full first, then well: it came home from work a little hungry most evenings
   const { eatToHeal } = await import("../actions/upkeep");
@@ -622,74 +390,63 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
   // Its bag emptied into its chests first (what it carries to work with
   // stays): from a day in its mine it set out nearly full, and what the mobs
   // dropped had no room
-  if (bot.inventory.emptySlotCount() < ROOM_TO_HUNT && (!patrol || bot.inventory.emptySlotCount() === 0)) {
+  if (bot.inventory.emptySlotCount() < ROOM_TO_HUNT) {
     const { storeItems } = await import("../actions/storage");
     await storeItems("unload");
     if (isCommandCancelled()) return;
     console.log(`Night hunt: ${bot.inventory.emptySlotCount()} slots free to set out with.`);
   }
-  const { downInMyMine, downInTheMine, upFromTheMine } = await import("./mine");
-  // A patrol can start under rock far from any of the mine's passages.
-  const needsStairs = () => patrol ? downInMyMine(bot.entity.position) : downInTheMine();
+  const { downInTheMine, upFromTheMine } = await import("./mine");
   if (q.skeletons) {
-    q.skeletons = false;
-    if (!patrol && !forPearls) {
-      if (needsStairs()) {
-        await upFromTheMine();
-        if (isCommandCancelled() || !bot.entity || needsStairs()) return;
-      }
-      const supply = await (await import("./arrows")).restockArrows(arrowTarget, "hunt");
-      if (isCommandCancelled() || !bot.entity || bot.health < START_HEALTH || bot.food < START_FOOD) return;
-      q.skeletons = !supply.ok && supply.reason === "missing_items" && count("arrow") < arrowTarget;
+    if (downInTheMine()) {
+      await upFromTheMine();
+      if (isCommandCancelled() || !bot.entity || downInTheMine()) return;
     }
+    const supply = await (await import("./arrows")).restockArrows(arrowTarget, "hunt");
+    if (isCommandCancelled() || !bot.entity || bot.health < START_HEALTH || bot.food < START_FOOD) return;
+    q.skeletons = !supply.ok && supply.reason === "missing_items" && count("arrow") < arrowTarget;
   }
-  if (!q.skeletons && !q.spiders && !q.endermen) return;
+  if (!q.skeletons && !q.spiders) return;
   // A spare shield in its bag (a shield wears out in a couple of hunts, and
   // with none it can't stop the arrows): from its chests, or made from their
   // planks and an iron ingot. Short of it, it goes with the one it holds
   // (a hunt for string too: a shield it needs, armour only helps)
-  if (patrol) {
-    if (!fighting.hasShield()) await (await import("../actions/armor")).wearBestArmor();
-    if (!fighting.hasShield() || !(await armForPatrol())) return;
-  } else await spareShield();
+  await spareShield();
   if (isCommandCancelled()) return;
   if (bot.inventory.slots[45]?.name !== "shield" && count("shield") === 0) {
     console.log("Night hunt: not tonight (no shield to be had).");
     return;
   }
-  if (needsStairs()) {
+  if (downInTheMine()) {
     await upFromTheMine();
     if (isCommandCancelled() || !bot.entity) return;
-    if (needsStairs()) {
+    if (downInTheMine()) {
       console.log("Night hunt: not tonight (no way up out of my mine).");
       return;
     }
   }
   // Gathering or packing a shield can take the rest of the night.
-  if (!patrol && (bot.time.timeOfDay < EVENING_FROM || bot.time.timeOfDay > EVENING_TO)) return;
+  if (bot.time.timeOfDay < EVENING_FROM || bot.time.timeOfDay > EVENING_TO) return;
   const lastHunt = getMemory().nightHunt?.day ?? gameDay() - EVERY_DAYS;
-  if (shiftEnded() || (patrol && !huntingForPearls())) return;
-  const byDay = patrol && daylight();
-  if (!byDay) await updateMemory({ nightHunt: { day: gameDay() } });
-  const what = patrol ? "endermen on foot, across open ground" : [
-    q.endermen ? "endermen for their pearls" : null,
+  await updateMemory({ nightHunt: { day: gameDay() } });
+  const what = [
     q.skeletons ? "skeletons for their arrows" : null,
     q.spiders ? "spiders for their string" : null,
   ].filter(Boolean).join(", ");
-  report(patrol ? `I'm hunting ${what}.` : `I'm out hunting tonight: ${what}.`);
+  report(`I'm out hunting tonight: ${what}.`);
   const at = shelter();
   const home = at ? new Vec3(at.x, at.y, at.z) : bot.entity.position.clone();
   const connection = bot;
-  const goOn = () => bot === connection && !!bot.entity && bot.health > 0 && !isCommandCancelled() && !shiftEnded();
+  const goOn = () => bot === connection && !!bot.entity && bot.health > 0 && !isCommandCancelled();
   const spots = await lightsRound(home, goOn);
   if (!spots || !goOn()) return;
   ground = spots;
   console.log(`Night hunt: my ground is within ${farOut} of ${ground.length} spots (my buildings, my shelter and my torches up top).`);
-  const before = { arrows: count("arrow"), bows: count("bow"), pearls: count("ender_pearl"), string: count("string") };
+  const before = { arrows: count("arrow"), bows: count("bow"), string: count("string") };
   const { holdPosition } = await import("../managers/stuckWatch");
   // Only ordinary hunts wait for mobs to come out at dusk.
   const dark = Date.now() + WAIT_FOR_DARK_MS;
-  while (!patrol && !mobsOut() && Date.now() < dark && !isCommandCancelled()) {
+  while (!mobsOut() && Date.now() < dark && !isCommandCancelled()) {
     holdPosition(5_000);
     await sleep(2_000);
   }
@@ -698,176 +455,48 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
   let waitedHere = Date.now();
   let furthest = 0;
   let nowhere = 0;
-  let failedLegs = 0;
-  let triedBoat = false;
   let gatherAt = 0;
-  let healingSince = 0;
-  const { dropsLyingNear, pickupNearbyItems, collectValuables, valuablesLeft } = await import("../actions/pickup");
+  const { dropsLyingNear, pickupNearbyItems } = await import("../actions/pickup");
   const { combatHasBody } = await import("../actions/combatReflex");
   const { isCreeperReflexActive } = await import("../actions/creeperReflex");
-  const route = patrol ? await patrolGround() : undefined;
-  const engaged = new Set<Entity>();
-  const killed = new Set<Entity>();
-  let lureAfter = 0;
-  // A defensive fight can interrupt the look before the enderman shows anger.
-  const stopWatchingSwings = patrol ? fighting.onSwing((target) => {
-    lureAfter = Date.now() + AFTER_FIGHT_MS;
-    if (target.name === "enderman") engaged.add(target);
-  }) : undefined;
-  const died = (e: Entity): void => {
-    if (engaged.has(e)) killed.add(e);
-  };
-  const pearl = (name: string): boolean => name === "ender_pearl";
-  let looks = 0;
-  let stops = 0;
   keepOutside("nightHunt", true);
-  if (patrol) connection.on("entityDead", died);
   try {
-    while (!isCommandCancelled() && (patrol ? !shiftEnded() : mobsOut()) && Date.now() < until && bot.health > leaveHealth) {
+    while (goOn() && mobsOut() && Date.now() < until && bot.health > leaveHealth) {
       holdPosition(5_000); // waiting for what comes is standing still on purpose
-      if (!patrol) {
-        const needed = quarry(arrowTarget);
-        q.skeletons &&= needed.skeletons;
-        q.spiders &&= needed.spiders;
-        q.endermen &&= needed.endermen;
-        if (!q.skeletons && !q.spiders && !q.endermen) break;
-      }
-      if (patrol) {
-        if (isAnyReflexActive()) {
-          lureAfter = Date.now() + AFTER_FIGHT_MS;
-          await sleep(250);
-          continue;
-        }
-        if (Date.now() >= gatherAt && valuablesLeft(bot.entity.position, DROPS_ROUND, pearl)["ender_pearl"]) {
-          await collectValuables(bot.entity.position.clone(), DROPS_ROUND, pearl);
-          gatherAt = Date.now() + DROPS_EVERY_MS;
-          continue;
-        }
-        if (!huntingForPearls() || !readyToPatrol() || !patrolSword()) break;
-        if (!fighting.hasShield()) {
-          await (await import("../actions/armor")).wearBestArmor();
-          if (!fighting.hasShield()) break;
-        }
-        if (bot.food < START_FOOD) {
-          if (!(await eatToHeal())) break;
-          await sleep(250);
-          continue;
-        }
-        if (bot.health < ENDER_HEALTH) {
-          healingSince ||= Date.now();
-          if (Date.now() - healingSince > HEAL_MS) break;
-          await sleep(1_000);
-          continue;
-        }
-        healingSince = 0;
-      }
+      const needed = quarry(arrowTarget);
+      q.skeletons &&= needed.skeletons;
+      q.spiders &&= needed.spiders;
+      if (!q.skeletons && !q.spiders) break;
       // What a fight left: its reflexes kill most of what comes at it and
       // pick nothing up, and the arrows lay there
-      if (!patrol && !combatHasBody() && !isCreeperReflexActive() && Date.now() >= gatherAt && dropsLyingNear(DROPS_ROUND) > 0) {
+      if (!combatHasBody() && !isCreeperReflexActive() && Date.now() >= gatherAt && dropsLyingNear(DROPS_ROUND) > 0) {
         await pickupNearbyItems(bot, DROPS_ROUND);
         gatherAt = Date.now() + DROPS_EVERY_MS;
         continue;
       }
-      const mob = Date.now() < lureAfter ? null : nextQuarry(home, q, patrol);
-      if (mob?.name === "enderman") {
-        const distance = Math.round(mob.position.distanceTo(bot.entity.position));
-        const angry = await provoke(mob, patrol);
-        if (angry === null) {
-          if (patrol) console.log("Pearl patrol: leaving this look for a safer spot.");
-          outOfReach.set(mob.id, Date.now() + LOOK_AGAIN_MS);
-          continue;
-        }
-        if (patrol) {
-          looks++;
-          console.log(`Pearl patrol: looked at an enderman ${distance} blocks away (${angry ? "angry" : "no reaction"}).`);
-          if (angry) engaged.add(mob);
-          else outOfReach.set(mob.id, Date.now() + LOOK_AGAIN_MS);
-        }
-        if (angry) await fight(mob, patrol);
-        waitedHere = Date.now();
-        continue;
-      }
+      const mob = nextQuarry(home, q);
       if (mob) {
         await fight(mob);
         waitedHere = Date.now();
         continue;
       }
       // Nothing here: a while at this stop for what comes, then on
-      if (Date.now() - waitedHere < (patrol ? PATROL_PAUSE_MS : WAIT_AT_STOP_MS)) {
+      if (Date.now() - waitedHere < WAIT_AT_STOP_MS) {
         await sleep(1_000);
         continue;
       }
-      const inPit = route && !inWater() && inPatrolPit(bot.entity.position);
-      const stop = inPit || failedLegs >= NOWHERE_TRIES ? null : nextStop(home, bearing, route);
-      // Outside the patrol area every stop must bring it closer. On the
-      // far bank the only such stops can be across a river too wide to swim.
-      if (route && !inPit && !triedBoat && (!stop || failedLegs > 0) && fromHome(bot.entity.position, home) > farOut) {
-        const { hasBoat, waterAhead, crossWaterByBoat } = await import("../actions/boat");
-        if (isCommandCancelled() || isAnyReflexActive() || shiftEnded()) continue;
-        if (hasBoat() && waterAhead(home)) {
-          triedBoat = true;
-          const crossed = await placingOnly(route.outsidePlots, () => crossWaterByBoat(home));
-          if (isCommandCancelled() || bot !== connection || !bot.entity) break;
-          if (crossed) failedLegs = nowhere = 0;
-          // Even a failed launch can leave it on a different bank.
-          continue;
-        }
-      }
+      const stop = nextStop(home, bearing);
       if (!stop) {
-        if (inPit || ++nowhere >= NOWHERE_TRIES || failedLegs >= NOWHERE_TRIES) {
-          if (!route) break;
-          if (inWater()) {
-            const ashore = await placingOnly(route.outsidePlots, () => toLand("no patrol stop", 0));
-            if (!ashore || isCommandCancelled() || bot !== connection || !bot.entity || inWater()) break;
-            failedLegs = nowhere = 0;
-            continue;
-          }
-          // A patrol leg stays level. Getting back to the surface can take
-          // a staircase through rock before there's anywhere to patrol.
-          const { climbToRim } = await import("../actions/movement");
-          const interrupt = () => shiftEnded() || !!nextQuarry(home, q, true);
-          const out = await placingOnly(route.outsidePlots, () => climbToRim(home, route.outsidePlots, interrupt));
-          if (isCommandCancelled() || bot !== connection || !bot.entity) break;
-          if (!out && !isAnyReflexActive() && !interrupt()) break;
-          failedLegs = nowhere = 0;
-          continue;
-        }
+        if (++nowhere >= NOWHERE_TRIES) break;
         bearing += Math.PI;
         await sleep(1_000);
         continue;
       }
       nowhere = 0;
       bearing = stop.bearing;
-      const Goal = route ? PatrolStop : pf.goals.GoalNear;
-      const goal = new Goal(stop.at.x, stop.at.y, stop.at.z, 3);
-      if (route) {
-        route.seekShade = !route.seekShade;
-        route.recent.push(bot.entity.position.clone());
-        if (route.recent.length > 8) route.recent.shift();
-      }
-      // An enderman may teleport away before the end of a long walk.
-      let spotted = false;
-      const stopWhen = () => (spotted = Date.now() >= lureAfter && !!nextQuarry(home, q, true));
-      // Cross gaps at foot level. The pathfinder can otherwise stack two
-      // columns beside a cliff even with single-block towers disabled.
-      const level = Math.floor(bot.entity.position.y);
-      const went = route
-        ? await placingOnly((p) => p.y < level && route.outsidePlots(p),
-            () => overGround(() => goTo(goal, { timeoutMs: PATROL_LEG_MS, stopWhen })))
-        : await goTo(goal);
-      if (spotted) continue;
+      const goal = new pf.goals.GoalNear(stop.at.x, stop.at.y, stop.at.z, 3);
+      const went = await goTo(goal);
       if (isCommandCancelled() || bot !== connection || !bot.entity) break;
-      if (route && went.ok && (inWater() || inPatrolPit(bot.entity.position))) {
-        failedLegs++;
-        continue;
-      }
-      if (route && !isAnyReflexActive()) failedLegs = went.ok ? 0 : failedLegs + 1;
-      if (patrol && went.ok) {
-        triedBoat = false;
-        stops++;
-      }
-      if (patrol && (!went.ok || stops % 5 === 1))
-        console.log(`Pearl patrol: ${stops} stops, at ${bot.entity.position.floored()} (${went.ok ? "there" : went.reason}), ${looks} looks, ${killed.size} deaths, ${count("ender_pearl") - before.pearls} pearls.`);
       if (!went.ok) bearing += Math.PI / 2;
       const out = Math.round(fromHome(bot.entity.position, home));
       // (past its ground: where, and how it got there, so a hunt that strays can be told from one a fight took out)
@@ -875,42 +504,16 @@ export async function huntTonight(mode: "ordinary" | "pearls" = "ordinary", shif
       furthest = Math.max(furthest, out);
       waitedHere = Date.now();
     }
-    // A retreat ends the patrol before the defensive fight is over. Keep
-    // listening for the target's death while the reflex still has the body.
-    if (patrol && engaged.size > killed.size && combatHasBody()) {
-      const end = Date.now() + ENDER_FIGHT_MS;
-      let clearSince = 0;
-      while (!isCommandCancelled() && bot === connection && bot.health > 0 && Date.now() < end) {
-        // The reflex can release the body briefly when the mob teleports.
-        if (combatHasBody()) clearSince = 0;
-        else if (!clearSince) clearSince = Date.now();
-        else if (Date.now() - clearSince >= 500) break;
-        await sleep(100);
-      }
-    }
   } finally {
-    stopWatchingSwings?.();
-    if (patrol) connection.off("entityDead", died);
     keepOutside("nightHunt", false);
-    if (!patrol || !isAnyReflexActive()) fighting.stop();
+    fighting.stop();
   }
-  // Cut off by other work (new gear made, a job of the owner's) with the
-  // night still on: not counted, so the night routine hunts on once it's
-  // back (it took the night for hunted, and spent it on other work)
-  if (isCommandCancelled() && byDay) return;
   if (isCommandCancelled() && mobsOut() && bot.health > leaveHealth) {
     await updateMemory({ nightHunt: { day: lastHunt } });
     console.log("Night hunt: cut off; it goes on once I'm back.");
     return;
   }
-  const got = { arrows: count("arrow") - before.arrows, bows: count("bow") - before.bows, pearls: count("ender_pearl") - before.pearls, string: count("string") - before.string };
-  if (patrol) {
-    // No hunt took place. Let patrolTask back off before it tries again.
-    if (!stops && !looks && !killed.size && got.pearls <= 0) return;
-    const summary = `Hunted endermen on foot. I made ${stops} stops, tried ${looks} ${looks === 1 ? "time" : "times"} to draw them in, saw ${killed.size} die and picked up ${got.pearls} ${got.pearls === 1 ? "pearl" : "pearls"}.`;
-    report(summary);
-    return summary;
-  }
-  report(`Done hunting${bot.health <= leaveHealth ? " (hurt)" : ""}, ${furthest} blocks from my torches at most: ${got.arrows} arrows, ${got.bows} bows${got.string > 0 ? `, ${got.string} string` : ""}${got.pearls > 0 ? `, ${got.pearls} ender pearls` : ""}.`);
+  const got = { arrows: count("arrow") - before.arrows, bows: count("bow") - before.bows, string: count("string") - before.string };
+  report(`Done hunting${bot.health <= leaveHealth ? " (hurt)" : ""}, ${furthest} blocks from my torches at most: ${got.arrows} arrows, ${got.bows} bows${got.string > 0 ? `, ${got.string} string` : ""}.`);
   return "Hunted near home.";
 }

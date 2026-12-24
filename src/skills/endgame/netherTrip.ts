@@ -11,7 +11,6 @@ import type { Block } from "prismarine-block";
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
-import { daylightFor } from "../../core/daylight";
 import { bagNearlyFull, slotsInUse } from "../../core/bag";
 import { gathering } from "../../core/stockLimits";
 import { findStates, statesOf } from "../../core/chunks";
@@ -549,15 +548,8 @@ function buildingLoad(trip: TripFor): number {
 const BLAZE_BACK_HEALTH = 6;
 const GOLDEN = ["golden_apple", "enchanted_golden_apple", "golden_carrot"];
 
-// daylight() is always true in the Nether. Use the server clock to
-// leave time for the trip home and the change back into hunting gear.
-const HUNT_RETURN_TICKS = 2_400;
-const surveyTime = (extra = 0): boolean =>
-  bot.time?.timeOfDay != null && daylightFor(bot.time.timeOfDay, HUNT_RETURN_TICKS + extra);
-
-const DUSK = "time to hunt endermen in the Overworld";
 const FULL_BAG = "my bag is full";
-export const routineReturn = (reason: string | null): boolean => !reason || reason === DUSK || reason === FULL_BAG;
+export const routineReturn = (reason: string | null): boolean => !reason || reason === FULL_BAG;
 
 function timeToGoBack(since: number, trip: TripFor = {}): string | null {
   const food = bot.inventory.items().filter((i) => catalog().isFood(i.name)).reduce((n, i) => n + i.count, 0);
@@ -570,8 +562,7 @@ function timeToGoBack(since: number, trip: TripFor = {}): string | null {
   if (trip.blazes && (count(...GOLDEN) > 0 || carriedHealing() >= HEAL_SATURATION / 3)) {
     if (bot.health <= BLAZE_BACK_HEALTH && count("golden_apple", "enchanted_golden_apple") === 0) return "I'm hurt and out of golden apples";
   } else if (bot.health < BACK_HEALTH && bot.food >= 18) return "I'm hurt";
-  if (trip.forest && forestLocated() && !count("iron_sword", "diamond_sword", "netherite_sword")) return "I need a sword";
-  if (trip.forest && !forestLocated() && !surveyTime()) return DUSK;
+  if (trip.forest && !count("iron_sword", "diamond_sword", "netherite_sword")) return "I need a sword";
   if (bagNearlyFull()) return FULL_BAG;
   if (Date.now() - since > NETHER_MS) return trip.forest && endgame().warpedSearch?.farm?.ready ? FOREST_SHIFT : "it's time to go home";
   return null;
@@ -749,12 +740,12 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
     if (pickaxes() === had) await acquire("iron_pickaxe", count("iron_pickaxe") + 1, liveWorld);
     if (pickaxes() === had) break;
   }
-  if (trip.forest && forestLocated() && !count("bow")) {
+  if (trip.forest && !count("bow")) {
     await fromMyChests("bow", 1);
     if (!count("bow") && !isCommandCancelled()) await acquire("bow", 1, liveWorld);
   }
   if (count("arrow") < ARROWS) await fromMyChests("arrow", ARROWS - count("arrow"));
-  if (trip.forest && forestLocated() && count("bow") && count("arrow") < ARROWS && !isCommandCancelled())
+  if (trip.forest && count("bow") && count("arrow") < ARROWS && !isCommandCancelled())
     await (await import("../arrows")).restockArrows(ARROWS, "trip");
   // A double chest's two chests, for its base there (another one when those are half full)
   if (count("chest") < CHESTS) await fromMyChests("chest", CHESTS - count("chest"));
@@ -1029,11 +1020,6 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
     const { whilePacking } = await import("../../actions/overflow");
     const packed = await whilePacking(TRIP_GEAR, () => packForTheNether(trip, protectLoad));
     if (!packed.ok) return packed;
-    if (trip.forest && !forestLocated() && !surveyTime(1_200)) {
-      await storeBuildingLoad();
-      if (await takeGearBack()) await (await import("../../actions/armor")).wearBestArmor();
-      return fail("partial", "the next forest search can wait for daylight");
-    }
     const went = await goToDimension("the_nether", building ? baseStone() : 0);
     if (!went.ok) return went;
   } else protectLoad();

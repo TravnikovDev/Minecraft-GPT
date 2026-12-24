@@ -17,8 +17,6 @@ export const KEEP = {
   others: { wheat_seeds: 128, dirt: 512, smooth_basalt: 256, snow_block: 64, snowball: 16 } as Record<string, number>,
   /** Adults to keep in each animal pen. */
   penAdults: 8,
-  /** Sword durability to start another fight on a pearl patrol. */
-  patrolSwordUses: 24,
   /** Travel boats and rafts across the bag and all its chests. */
   boats: 4,
   /** Saplings, all kinds together. */
@@ -97,6 +95,7 @@ export const KEEP = {
     shieldUsesForReturn: 40,
     woodSlots: 1,
     bows: 1,
+    bowUses: 24,
     goldenFood: 4,
     shields: 2,
     recoveryShields: 1,
@@ -137,8 +136,8 @@ export const STOP_COLLECTING = {
     armourUses: 100, swordUses: 200, pickUses: 256, shieldUses: 100, bowUses: 64,
     torches: 16, minHealth: 18, minFood: 18,
   },
-  /** Arrows in the bag and storage together, made from stock at home. Night hunts cover only a shortfall in KEEP.carried.arrows, pearls with diamond gear and string for a rod or bow. */
-  nightHunt: { arrows: 256, enderPearls: 16, string: 3 },
+  /** Arrows in the bag and storage together, made from stock at home. Night hunts cover only a shortfall in KEEP.carried.arrows and string for a rod or bow. */
+  nightHunt: { arrows: 256, string: 3 },
   /** Blaze rods from the fortress's spawner (skills/endgame/blazes), on it and in its chests: 6 for 12 eyes of ender, 1 for a brewing stand, 1 spare. */
   blazeRods: 8,
   /** In its chests, all kinds of wood together. */

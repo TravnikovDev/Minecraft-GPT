@@ -9,7 +9,7 @@ import type { Stretch } from "./netherTunnels";
 
 const directions = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
 const column = (p: Vec3) => p.x + "," + p.z;
-const warped = (p: Vec3) => biomeAt(p)?.replace(/^minecraft:/, "") === "warped_forest";
+export const warped = (p: Vec3) => biomeAt(p)?.replace(/^minecraft:/, "") === "warped_forest";
 const soil = /^(warped_nylium|netherrack|soul_soil|blackstone|basalt|gravel)$/;
 
 function natural(p: Vec3) {

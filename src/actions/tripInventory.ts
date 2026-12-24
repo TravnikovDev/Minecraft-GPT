@@ -50,7 +50,7 @@ export function leaveDrop(name: string): boolean {
   // Walking over rubble can start an extra stack. Leave loose drops alone
   // even while that extra stack still has room.
   if (slots && stacks.length > slots) return true;
-  if (name === "bow") return stacks.length >= limits.bows && stacks.some((i) => (i.maxDurability ?? 0) - i.durabilityUsed >= KEEP.patrolSwordUses);
+  if (name === "bow") return stacks.length >= limits.bows && stacks.some((i) => (i.maxDurability ?? 0) - i.durabilityUsed >= limits.bowUses);
   return stacks.length >= (slots ?? limits.woodSlots) && !stacks.some((i) => i.name === name && i.count < i.stackSize);
 }
 

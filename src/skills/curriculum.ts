@@ -11,19 +11,18 @@
 // The owner's "stop" pauses all of it (the same quiet minute as the chores).
 
 import { gameDay, note } from "../planner/diary";
-import { blazeArrowsDue, huntDue as huntDueNow, huntingForPearls, readyToPatrol } from "./nightHunt";
+import { blazeArrowsDue, huntDue as huntDueNow } from "./nightHunt";
 import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planner/diaryHooks";
 import { failureKey, goesOn, heldForFurnace, heldForMine, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
 import { expeditionStage, departureEnabled, returningForArmor } from "./endgame/expedition";
 import { dimensionNow, endgame, forestLocated, shortcutDue } from "./endgame/state";
-import { endPortalDone, missingPearls, ENDGAME_NIGHT_OK, NETHER_TRIPS, NETHER_TRIP_MAX_MS } from "./endgame/milestones";
+import { endPortalDone, forestPearlsNeeded, ENDGAME_NIGHT_OK, NETHER_TRIPS, NETHER_TRIP_MAX_MS } from "./endgame/milestones";
 import { isTripTask, obsidianTripTask, portalTripFirst } from "./endgame/obsidianTrip";
 import { isOreTrip, newOreTrip, oreTripOn } from "./oreTrip";
 import { isSandTrip, newSandTrip, sandTripOn } from "./sandTrip";
 import { needsDaylight, PLAN_PREFIX, setMilestoneAside, setStepGate, stepAllowedNow, worksInTheMine } from "../planner/names";
 import { bot, isOnline } from "../core/body";
-import { setStepRule } from "../core/movements";
 import { Bucket, cancelRunning, type TaskSpec, currentTask, dropPending, isGivenUp, onTaskEnd, onTaskStart, pendingTasks, propose } from "../core/arbiter";
 import { areChoresMuted } from "../core/chores";
 import { isCommandCancelled } from "../core/commandContext";
@@ -47,7 +46,7 @@ import { BUILD_PREFIX, buildingFirst, buildingTask, houseBegun, houseNeedsNoTurn
 import { basicsFine, CHORE_PREFIX, choreTurn, lookAtChores, resetChoreLooks } from "./choreTurns";
 import { milkTask } from "./badOmen";
 import { plantingTask, resetGrove } from "./grove";
-import { daylight, daylightFor, workingTime } from "../core/daylight";
+import { daylight, workingTime } from "../core/daylight";
 import { rememberPairs } from "./penned";
 import { loadBed } from "../core/session";
 
@@ -206,15 +205,6 @@ const REST_EVERY = 2;
 const BED_FROM = 12_542;
 const BED_TO = 23_459;
 
-// Its pearl hunt sets out with at least this much health
-const PEARL_HEALTH = 16;
-
-/** A pearl hunt can start on foot even before the post stands. */
-async function pearlNightDue(): Promise<boolean> {
-  const { postReady } = await import("./pearlHunt");
-  return !daylight() && huntingForPearls() && (postReady() || readyToPatrol());
-}
-
 // A top-up can wait after the first supply. Hunger still needs attention.
 function mainQuest(): Milestone | null {
   if (shortcutDue() && firstHouseBuilt()) return MILESTONES.find((m) => m.id === "stronghold_shortcut") ?? null;
@@ -243,7 +233,7 @@ export function restockAfterRecovery(): void {
     maxMs: MILESTONE_MAX_MS,
     run: async () => {
       if (!autonomyOn() || isCommandCancelled()) return;
-      if (!mainQuest() && !(huntingForPearls() && readyToPatrol())) {
+      if (!mainQuest() && !forestPearlsNeeded()) {
         await (await import("../commands/HomeChores")).execute();
         return;
       }
@@ -253,42 +243,11 @@ export function restockAfterRecovery(): void {
   });
 }
 
-let patrolRetryAt = 0;
-function patrolTask(): TaskSpec {
-  return {
-    name: MILESTONE_PREFIX + "hunting endermen for pearls",
-    bucket: Bucket.Self,
-    watchProgress: false,
-    maxMs: MILESTONE_MAX_MS,
-    run: async () => {
-      const { huntTonight } = await import("./nightHunt");
-      const night = () => !daylight() && stillDark();
-      const startedAtNight = night();
-      if (startedAtNight && bedNear() && bot.health >= PEARL_HEALTH &&
-          gameDay() - (getMemory().restedDay ?? -Infinity) >= REST_EVERY_FOR_PEARLS) {
-        await (await import("../commands/Sleep")).restBeforeHunt();
-      }
-      if (isCommandCancelled() || bot.isSleeping) return;
-      await prepareTrip();
-      if (isCommandCancelled()) return;
-      const summary = await huntTonight("pearls", () => night() !== startedAtNight);
-      if (isCommandCancelled()) return;
-      if (summary) await note(summary);
-      else if (night() === startedAtNight) patrolRetryAt = Date.now() + NIGHT_RETRY_MS;
-    },
-  };
-}
-
 /** True when no one else is on the server. */
 const alone = (): boolean => Object.keys(bot.players ?? {}).every((name) => name === bot.username);
 
-// A short rest on the third evening leaves the night for hunting.
-const REST_EVERY_FOR_PEARLS = REST_EVERY + 1;
-/** Game days it may go between two nights in bed. */
-const restEveryDays = (): number => (huntingForPearls() ? REST_EVERY_FOR_PEARLS : REST_EVERY);
-
-/** True when it hasn't slept for `restEvery` game days; alone on the server, every night (its sleep then skips the night). */
-const restDue = (): boolean => alone() || gameDay() - (getMemory().restedDay ?? -Infinity) >= restEveryDays();
+/** True when it hasn't slept for `REST_EVERY` game days; alone on the server, every night (its sleep then skips the night). */
+const restDue = (): boolean => alone() || gameDay() - (getMemory().restedDay ?? -Infinity) >= REST_EVERY;
 
 /** True on a night it goes to bed for: dark enough for a bed, and its rest is due. */
 function restNight(): boolean {
@@ -299,9 +258,7 @@ function restNight(): boolean {
   return restDue() && bedNear() && !buildingFirst();
 }
 
-/** A pearl patrol can hunt its way home from a distant errand. */
 function huntNight(): boolean {
-  if (huntingForPearls()) return !daylight() && stillDark() && (readyToPatrol() || (bedNear() && huntDueNow()));
   return !restDue() && bedNear() && huntDueNow();
 }
 
@@ -473,7 +430,6 @@ async function smeltAtNight(): Promise<void> {
 const NIGHT_RETRY_MS = 60_000;
 // A night routine that failed: proposed again from this time (0: no retry due)
 let nightRetryAt = 0;
-let ladderRetryAt = 0;
 let lastNightReport = "";
 
 /** Says a night failure once, not every retry. */
@@ -524,7 +480,7 @@ function nightTask(): TaskSpec {
     watchProgress: false,
     maxMs: NIGHT_MAX_MS,
     // Recheck the quest after an owner order.
-    resume: () => (stillDark() && autonomyOn() && !mainQuest() && !(huntingForPearls() && readyToPatrol()) ? nightTask() : null),
+    resume: () => (stillDark() && autonomyOn() && !mainQuest() && !forestPearlsNeeded() ? nightTask() : null),
     run: async () => {
       // In the Nether (the night came while it was there; the clock there is
       // the overworld's): home through its portal first. A shelter dug there
@@ -541,36 +497,18 @@ function nightTask(): TaskSpec {
       }
       // Once every few nights, a hunt round home first (skills/nightHunt)
       const { noHuntBecause, huntTonight, stringHuntTonight } = await import("./nightHunt");
-      const restEvery = restEveryDays();
       // (spiders only come out at night: short of string, it goes out for them
       // first on a night after one it slept, then to bed)
-      const forString = stringHuntTonight() && gameDay() - (getMemory().restedDay ?? -Infinity) < restEvery;
+      const forString = stringHuntTonight() && gameDay() - (getMemory().restedDay ?? -Infinity) < REST_EVERY;
       // (alone on the server it sleeps every night, so a hunt that's due goes first, the evening before bed: it slept last night, and
       // a hunt that came only on a night with no bed due never came at all, so no skeleton's arrows ever)
-      const sleptLately = gameDay() - (getMemory().restedDay ?? -Infinity) < restEvery;
+      const sleptLately = gameDay() - (getMemory().restedDay ?? -Infinity) < REST_EVERY;
       const toBed = restDue() && !forString && !(alone() && sleptLately);
-      // A post only overlooks one patch of land. With fighting gear it can
-      // search much further on foot. A reconnect on the platform stays up there.
-      const { pearlNight, postReady, onPearlPost } = await import("./pearlHunt");
       let hunt: string | undefined;
-      const pearls = huntingForPearls();
-      if (pearls && postReady()) {
-        if (!sleptLately && bedNear() && !onPearlPost() && bot.health >= PEARL_HEALTH && !daylight()) {
-          await (await import("../commands/Sleep")).restBeforeHunt();
-          if (isCommandCancelled() || bot.isSleeping || daylight()) return;
-        }
-        if (bot.health < PEARL_HEALTH) console.log(`Pearl hunt: not tonight (hurt, health ${Math.round(bot.health)}).`);
-        else hunt = await pearlNight(() => !stillDark());
-      } else {
-        const noHunt = toBed ? (alone() ? "to bed: alone on the server, I sleep every night" : "to bed first: no sleep for two days") : noHuntBecause();
-        if (noHunt === null) hunt = await huntTonight();
-        else console.log(`Night hunt: not tonight (${noHunt}).`);
-      }
+      const noHunt = toBed ? (alone() ? "to bed: alone on the server, I sleep every night" : "to bed first: no sleep for two days") : noHuntBecause();
+      if (noHunt === null) hunt = await huntTonight();
+      else console.log(`Night hunt: not tonight (${noHunt}).`);
       if (isCommandCancelled()) return;
-      if (pearls && (mainQuest() || readyToPatrol())) {
-        if (hunt) await note(hunt);
-        return;
-      }
       // It can be morning already when it comes home from the hunt.
       const nightAt = (place: "house" | "shelter") =>
         hunt ? `${hunt} Came back to my ${place}.` : `Spent the night in my ${place}.`;
@@ -807,22 +745,10 @@ export async function considerNextStep(): Promise<void> {
     const needsMeals = gettingMeals && (quest?.id === "iron" || quest?.id === "diamonds") && !fitForTheMine(bot.health ?? 20, foodPoints()).ok;
     // An expired retry timer alone cannot supply the arrows for a blaze trip.
     const needsArrows = quest?.id === "blaze_rods" && failuresInRow.has(quest.id) && blazeArrowsDue();
-    if ((quest && quest.id !== "first_house" && !needsMeals && !needsArrows) || (huntingForPearls() && readyToPatrol())) {
+    if ((quest && quest.id !== "first_house" && !needsMeals && !needsArrows) || (forestPearlsNeeded() && !isBlocked("warped_forest"))) {
       await cancelRunning("the main quest can continue", false);
       return;
     }
-  }
-  // A lost connection can drop the night task before its end hook runs.
-  // On the platform the hunt or the climb down still lies ahead.
-  const onPost = !bot.isSleeping && !busyWith(Bucket.Self) && (await import("./pearlHunt")).onPearlPost();
-  const resumeHunt = onPost && stillDark() && bot.health >= PEARL_HEALTH && (await pearlNightDue());
-  if (onPost && !resumeHunt) {
-    if (Date.now() >= ladderRetryAt && isOnline() && !busyWith(Bucket.Self)) {
-      const { leavePearlPost } = await import("./pearlHunt");
-      if (propose({ name: "down the pearl post ladder", bucket: Bucket.Upkeep, run: leavePearlPost }))
-        ladderRetryAt = Date.now() + NIGHT_RETRY_MS;
-    }
-    return;
   }
   // A retry wait on the link is too short to start a different expedition.
   if (shortcutDue() && firstHouseBuilt()) {
@@ -845,12 +771,10 @@ export async function considerNextStep(): Promise<void> {
   if (busyWith(Bucket.Self)) return;
   await syncLibrary();
   if (!isOnline() || busyWith(Bucket.Self)) return;
-  // The same order applies at dusk and at dawn. A patrol is work toward
-  // the stronghold while there are too few eyes to start the search.
   let main = mainQuest();
   // A search on cooldown leaves a gap for supplies. A trip to a distant
   // chest can take much longer than the wait and undo the approach.
-  if (!resumeHunt && (!main || ["diamonds", "diamond_pickaxe", "diamond_tools", "iron_pickaxe", "iron_tools"].includes(main.id)) &&
+  if ((!main || ["diamonds", "diamond_pickaxe", "diamond_tools", "iron_pickaxe", "iron_tools"].includes(main.id)) &&
       getMemory().endgame?.stronghold && foodPoints() >= STARVING_FOOD &&
       (await import("./endgame/stronghold")).inStrongholdApproach()) {
     const search = MILESTONES.find((m) => m.id === "stronghold");
@@ -864,15 +788,18 @@ export async function considerNextStep(): Promise<void> {
       main = search;
     }
   }
-  // A saved sighting commits the pearl hunt, including the work to get
-  // there. A failed trip waits for its retry even if it is dark outside.
-  const focused = forestLocated() && endgame().endPortal && !endPortalDone();
-  if (focused && !resumeHunt && (dimensionNow() === "the_nether" || (firstHouseBuilt() && (!main || main.tier >= 5)))) {
+  // Get enough pearls for the first throws, then wait for the portal
+  // room and its shortcut before supplying the remaining frames.
+  const inNether = dimensionNow() === "the_nether";
+  const finishing = forestLocated() && endgame().endPortal && endgame().shortcut?.verified && !endPortalDone();
+  const needPearls = forestPearlsNeeded() > 0;
+  if ((needPearls || finishing || (inNether && forestLocated() && !endPortalDone() && !endgame().endPortal)) &&
+      (inNether || (firstHouseBuilt() && (!main || main.tier >= 5)))) {
     if (isAnyReflexActive()) return;
-    if (missingPearls() || dimensionNow() === "the_nether") {
+    if (needPearls || inNether) {
       if (!isBlocked("warped_forest")) propose(milestoneTask({
         id: "warped_forest", title: "hunting endermen in the warped forest", tier: 5,
-        done: () => !missingPearls() && dimensionNow() === "overworld",
+        done: () => !forestPearlsNeeded() && dimensionNow() === "overworld",
         achieve: async () => (await import("./endgame/netherTunnels")).findWarpedForest(),
       }));
     } else {
@@ -882,29 +809,12 @@ export async function considerNextStep(): Promise<void> {
     }
     return;
   }
-  if (main && !resumeHunt) {
+  if (main) {
     const trip = needsIronTrip(main.id) ? newOreTrip(autonomyOn) : null;
     propose(trip ?? milestoneTask(main));
     return;
   }
-  if (!resumeHunt && huntingForPearls() && readyToPatrol()) {
-    // A covered search is a way to get pearls, never a prerequisite for
-    // opening the End. A sighting still needs a covered way to it.
-    const surveyed = () => forestLocated();
-    // Allow time to change gear twice and walk the branch in both directions.
-    const time = bot.time?.timeOfDay;
-    if (time != null && daylightFor(time, 7_000) && endgame().shortcut?.verified && firstHouseBuilt() && !surveyed() && !isBlocked("warped_forest")) {
-      if (!isAnyReflexActive()) propose(milestoneTask({
-        id: "warped_forest", title: "looking for a warped forest", tier: 5, done: surveyed,
-        achieve: async () => (await import("./endgame/netherTunnels")).findWarpedForest(),
-      }));
-      return;
-    }
-    // Starting mid-fight can fail the meal before healing and cost a minute of hunting.
-    if (!isAnyReflexActive() && Date.now() >= patrolRetryAt) propose(patrolTask());
-    return;
-  }
-  if ((isNight() || retryDue || resumeHunt) && !bot.isSleeping && !busyWith(Bucket.Self)) {
+  if ((isNight() || retryDue) && !bot.isSleeping && !busyWith(Bucket.Self)) {
     if (propose(nightTask())) {
       nightOf = day;
       nightRetryAt = 0;
@@ -1284,9 +1194,6 @@ export function progressReport(): string {
 
 /** A new connection: blocked milestones get another chance. */
 export function resetCurriculum(): void {
-  setStepRule("pearl", null);
-  ladderRetryAt = 0;
-  patrolRetryAt = 0;
   nextBoatCleanupAt = 0;
   resetChoreLooks();
   resetGrove();
