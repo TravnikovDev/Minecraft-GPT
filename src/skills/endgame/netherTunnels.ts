@@ -732,7 +732,15 @@ export async function digTunnel(turnBack: () => string | null): Promise<boolean>
   if (dimensionNow() !== "the_nether" || !e.netherPortal || !e.netherAxis || !e.fortress) return false;
   const stretches = tunnelTo(e.netherPortal, e.netherAxis, e.fortress);
   const toFortress = await digAlong("fortress", stretches, turnBack);
-  if (toFortress === null) return false;
+  if (toFortress === null) {
+    // The base chests can be outside the loaded chunks at the work face.
+    const { routineReturn } = await import("./netherTrip");
+    if (!isCommandCancelled() && dimensionNow() === "the_nether" && (endgame().netherTunnel?.dug ?? 0) > 0 &&
+        bot.entity.position.distanceTo(v(e.netherPortal)) > 8 && routineReturn(turnBack())) {
+      await alongTunnel(stretches, 0, true);
+    }
+    return false;
+  }
   if (toFortress !== "done") {
     report("My tunnel has come to the fortress.");
     await noteEndgame({ netherSleeve: { stretches: [], dug: 0, whole: true, open: true } });
@@ -2465,7 +2473,11 @@ export function tunnelDue(): boolean {
 /** A trip of its own to dig on at its tunnel. */
 export async function tunnelTrip(): Promise<ActionResult> {
   const { netherTrip } = await import("./netherTrip");
-  const went = await netherTrip((turnBack) => digTunnel(turnBack), { building: true });
+  const e = endgame();
+  if (!e.netherPortal || !e.netherAxis || !e.fortress) return fail("not_found", "I don't know the way to the fortress yet");
+  const length = total(tunnelTo(e.netherPortal, e.netherAxis, e.fortress));
+  const fortressColumns = Math.max(0, length - (e.netherTunnel?.dug ?? 0));
+  const went = await netherTrip(digTunnel, { building: true, fortressColumns });
   return went.ok ? ok() : went.reason === "partial" ? fail("partial", "my tunnel isn't finished yet") : went;
 }
 

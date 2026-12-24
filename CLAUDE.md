@@ -688,3 +688,5 @@ For Nether walks and forest routes, `unsafeNetherStep` in `skills/endgame/nether
 When the owner is online and quiet, `sharePlanIfQuiet` in `planner/planner.ts` skips an old day's plan and any plan that still lists a finished milestone as pending. The owner can still ask to hear the saved plan.
 
 On long walks in the Nether, `travelToResult` in `actions/movement.ts` skips packing a boat and a breathing door because there is no water to cross.
+
+For the fortress tunnel, `tunnelTrip` in `skills/endgame/netherTunnels.ts` counts the columns left to dig. At home and at the Nether base, `tunnelCapacity` in `skills/endgame/netherTrip.ts` leaves room for the rock and ores those columns can yield. If the bot needs another try to store its diamond gear, `packForTheNether` keeps the stone it just loaded. When a full bag ends the dig, `digTunnel` walks back along the tunnel so `tripThere` can leave spare stone at the base.
