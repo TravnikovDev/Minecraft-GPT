@@ -17,7 +17,7 @@ import { failureKey, goesOn, heldForFurnace, heldForMine, isWait, noteDone, note
 import { automationAllowed } from "../config/serverProfile";
 import { expeditionStage, departureEnabled, returningForArmor } from "./endgame/expedition";
 import { dimensionNow, endgame, forestLocated, shortcutDue } from "./endgame/state";
-import { endPortalDone, forestPearlsNeeded, ENDGAME_NIGHT_OK, NETHER_TRIPS, NETHER_TRIP_MAX_MS } from "./endgame/milestones";
+import { canResumeSearch, endPortalDone, forestPearlsNeeded, ENDGAME_NIGHT_OK, NETHER_TRIPS, NETHER_TRIP_MAX_MS } from "./endgame/milestones";
 import { isTripTask, obsidianTripTask, portalTripFirst } from "./endgame/obsidianTrip";
 import { isOreTrip, newOreTrip, oreTripOn } from "./oreTrip";
 import { isSandTrip, newSandTrip, sandTripOn } from "./sandTrip";
@@ -812,6 +812,13 @@ export async function considerNextStep(): Promise<void> {
   if (main) {
     const trip = needsIronTrip(main.id) ? newOreTrip(autonomyOn) : null;
     propose(trip ?? milestoneTask(main));
+    return;
+  }
+  // A stock run can carry it far off the bearing during a short wait.
+  // The walk itself gets wood for a crossing when it needs a boat.
+  if (isBlocked("stronghold") && dimensionNow() === "overworld" &&
+      !e.stronghold && !e.endPortal && canResumeSearch() && !bedNear() && foodPoints() >= STARVING_FOOD) {
+    (await import("../managers/stuckWatch")).holdPosition();
     return;
   }
   if ((isNight() || retryDue) && !bot.isSleeping && !busyWith(Bucket.Self)) {

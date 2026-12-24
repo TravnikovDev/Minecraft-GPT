@@ -46,7 +46,7 @@ const ownedAll = (name: string): number =>
 
 // Six eyes start the search. A broken eye on the way does not undo
 // a bearing, and a downward throw needs no further eyes.
-function canResumeSearch(): boolean {
+export function canResumeSearch(): boolean {
   const e = endgame();
   if (e.stronghold || e.throws?.some(t => t.down)) return true;
   return !!e.throws?.length && count("ender_eye") > 0;
