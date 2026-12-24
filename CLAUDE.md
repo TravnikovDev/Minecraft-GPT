@@ -212,6 +212,8 @@ When ore forms a stair floor, `mineStepOre` in `skills/mine.ts` works from the s
 
 On the way down, `alongStairs` in `skills/mine.ts` checks the floor under each step ahead, including on earlier branches. If a support is missing it stops one step above and replaces the block before going on. It leaves other passages clear.
 
+On the way home after a blast, `restoreStairsUp` in `skills/mine.ts` jumps out of a hole in the stairs on blocks it puts underfoot. It replaces the first missing support and stands on each step before mending its walls. If it ends up beside the stairs, `climbMineStairs` tries to get back into its tunnels before climbing farther.
+
 Just outside a recorded tunnel, `minePlace` in `skills/mine.ts` measures from the block its feet are in. Two blocks past the last recorded step still counts as close to the mine, whichever way the tunnel goes. It can take its stairs home from there.
 
 On the way down, `digDiagonalTunnel` in `actions/digging.ts` calls `clearFallen` before picking up drops or starting the next step. It waits for falling sand or gravel to settle and clears the step from the top down. It leaves protected blocks and piles holding back water or lava alone.

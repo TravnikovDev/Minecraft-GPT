@@ -1367,6 +1367,13 @@ export async function climbMineStairs(): Promise<boolean> {
         if (await restoreStairsUp()) return true;
         continue;
       }
+      // A fight or a failed repair can leave it beside the stairs. A pillar
+      // there only takes it farther from the way back in.
+      if (!onMyStairs() && !inAStepsFloor(rec, bot.entity.position.floored())) {
+        if (regained || !(await backToMyTunnels(rec, walk))) return false;
+        regained = true;
+        continue;
+      }
       if (unsticks >= MAX_UNSTICKS || !(await unstickOnStairs())) return false;
       unsticks++;
       continue;
@@ -1391,7 +1398,7 @@ export async function climbMineStairs(): Promise<boolean> {
 export async function restoreStairsUp(): Promise<boolean> {
   const rec = mineRecord();
   if (!rec || !bot.entity) return false;
-  const here = bot.entity.position;
+  const here = bot.entity.position.floored();
   const floorHere = floorAtHeight(rec, here.y);
   const i0 = floorHere !== null ? hubStep(floorHere) : nearestStairStep(here, rec.start, rec.direction, rec.stairs, rec.turns);
   if (i0 === null || i0 < 1) return false;
@@ -1419,10 +1426,16 @@ export async function restoreStairsUp(): Promise<boolean> {
     }
     return n;
   };
+  // One block below the step satisfies a near goal. Placing the floor
+  // there would make it walk away into the crater to get out of the way.
+  await outOfStepFloor(rec);
+  if (isCommandCancelled() || inAStepsFloor(rec, bot.entity.position.floored())) return false;
+  const fillFloor = (i: number) => fillFromSolid(shellHoles(rec, i, walkSet, tunnels).filter((h) => h.y < step(i).y), keepClear);
+  let filled = await fillFloor(i0);
   let cleared = await clearStep(i0);
-  let filled = 0;
   const start = standAt(step(i0));
-  if (!(await goTo(new pf.goals.GoalNear(start.x, start.y, start.z, 1))).ok) {
+  const onto = (s: Vec3) => walkInMine(s, 0);
+  if (!(await onto(start)).ok) {
     console.log(`Mine: can't get onto step ${i0} of my stairs to put them back.`);
     return false;
   }
@@ -1431,11 +1444,11 @@ export async function restoreStairsUp(): Promise<boolean> {
     filled += await fillFromSolid(shellHoles(rec, i, walkSet, tunnels), keepClear);
     // The next step up: its floor first (it can't be stood on without one),
     // then its walking space emptied, then up onto it
-    if (i - 1 >= 1) filled += await fillFromSolid(shellHoles(rec, i - 1, walkSet, tunnels).filter((h) => h.y < step(i - 1).y), keepClear);
+    if (i - 1 >= 1) filled += await fillFloor(i - 1);
     cleared += await clearStep(i - 1);
     const up = standAt(step(i - 1));
-    let moved = await pathing.withRules({ digCost: 100 }, () => goTo(new pf.goals.GoalBlock(up.x, up.y, up.z)));
-    if (!moved.ok) moved = await goTo(new pf.goals.GoalNear(up.x, up.y, up.z, 1));
+    let moved = await onto(up);
+    if (!moved.ok && i === 1 && !isCommandCancelled()) moved = await walkInMine(up, 1);
     if (!moved.ok) {
       const at = (dy: number): string => bot.blockAt(up.offset(0, dy, 0))?.name ?? "?";
       console.log(`Mine: putting my stairs back, can't get onto step ${i - 1} at ${up} (${moved.detail ?? moved.reason}; floor ${at(-1)}, feet ${at(0)}, head ${at(1)}; I'm at ${bot.entity.position.floored()}).`);
@@ -3894,9 +3907,7 @@ export async function lookAfterStairs(): Promise<number> {
   // Enough to build with for every hole first (it came down with 7
   // cobblestone and left a cavern's worth of steps open)
   await stockStairsFillers(allShellHoles(rec, walkSet, tunnels).length);
-  // Fallen into a hole in a step's floor: up out of it on blocks, which
-  // fill it (nothing can be put where it stands)
-  for (let k = 0; k < 3 && inAStepsFloor(rec, bot.entity.position.floored()) && !isCommandCancelled(); k++) if (!(await unstickOnStairs())) break;
+  await outOfStepFloor(rec);
   const inWalk = (p: Vec3): boolean => walkSet.has(p.toString());
   const torchIds = ["torch", "wall_torch"].map((n) => bot.registry.blocksByName[n]?.id).filter((id): id is number => id !== undefined);
   const darkAt = (s: Vec3): boolean => bot.findBlocks({ matching: torchIds, point: s, maxDistance: 5, count: 1 }).length === 0;
@@ -4059,6 +4070,11 @@ async function mineStepOre(rec: MineRecord, i: number, s: Vec3): Promise<number>
 export function inAStepsFloor(rec: StairsRec, feet: Vec3): boolean {
   const floors = stairFloorCells(rec.start, rec.direction, rec.stairs, rec.turns);
   return floors.has(feet.toString()) || floors.has(feet.offset(0, 1, 0).toString());
+}
+
+/** Jump and fill a missing stair underfoot before putting its walls back. */
+async function outOfStepFloor(rec: StairsRec): Promise<void> {
+  for (let k = 0; k < 3 && inAStepsFloor(rec, bot.entity.position.floored()) && !isCommandCancelled(); k++) if (!(await unstickOnStairs())) break;
 }
 
 /** A step just dug: its open floor, walls and roof filled (fillers stocked first). */
