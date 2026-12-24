@@ -15,7 +15,9 @@ import { bot } from "../../core/body";
 import { rareNear, statesOf } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
 import { equipItem, goTo, useBlock, useHeldItemToward } from "../../core/primitives";
-import { isProtected } from "../../core/movements";
+import { KEEP } from "../../core/limits";
+import { isProtected, walkingRules } from "../../core/movements";
+import { pathing } from "../../core/plugins";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
 import { report } from "../../core/narrator";
 import { portalFrame, type P3 } from "./geometry";
@@ -179,7 +181,12 @@ export const buildingPortal = (): boolean => atIt > 0;
 export async function buildNetherPortal(): Promise<ActionResult> {
   atIt++;
   try {
-    return await buildIt();
+    // Pathfinder spends the first available material on steps. Keep the
+    // stone for the floor and corners while dirt or deepslate will do.
+    const stone = bot.registry.itemsByName["cobblestone"]?.id;
+    const scafoldingBlocks = [...walkingRules(bot).scafoldingBlocks]
+      .sort((a, b) => Number(a === stone) - Number(b === stone));
+    return await pathing.withRules({ scafoldingBlocks }, buildIt);
   } finally {
     atIt--;
   }
@@ -201,6 +208,12 @@ async function buildIt(): Promise<ActionResult> {
       const got = await acquire(item, n, liveWorld); // the total wanted, not the number missing
       if (!got.ok) return fail(got.reason, `no ${item.replace(/_/g, " ")} for the portal (${describeFailure(got)})`);
     }
+  }
+  // Leave room for steps even when the floor and corners need all the stone.
+  const extra = KEEP.blocksToWalkWith - count("dirt", "cobblestone", "cobbled_deepslate");
+  if (extra > 0 && !begun) {
+    const taken = await fromMyChests("cobblestone", extra);
+    if (taken < extra) await fromMyChests("cobbled_deepslate", extra - taken);
   }
   if (begun) {
     const missing = portalFrame(begun.inner, begun.axis).frame.filter((c) => bot.blockAt(v(c))?.name !== "obsidian").length;
@@ -285,6 +298,9 @@ async function buildIt(): Promise<ActionResult> {
     await goTo(new pf.goals.GoalNear(s.x, s.y, s.z, 3));
     await breakBlock(s);
   }
+  // Work within reach so cleanup doesn't send it through the lit portal.
+  const { takeDownScaffolding } = await import("../../actions/scaffolding");
+  if (!isCommandCancelled()) await takeDownScaffolding();
   const { pickupNearbyItems } = await import("../../actions/pickup");
   await pickupNearbyItems(bot, 6);
   report(`My Nether portal is lit at ${inner.x}, ${inner.y}, ${inner.z}!`);

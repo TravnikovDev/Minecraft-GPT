@@ -827,3 +827,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a blast leave a gap in the stairs above crossing pokeholes. Check that the bot places a support under the higher step, replaces the missing floor and walks both ways. Check that the passage below stays two blocks high.
 - [ ] Watch a milestone start at home with extra rubble. Check that the bot takes it outside in daylight, keeps its fullest stacks and walks back past the bed and chests without picking the rubble up again.
 - [ ] Watch the bot light a dark crossing while digging a tunnel. Check that the torch stays up as the bot clears the next column and that it can use the end wall once the dig stops.
+- [ ] Watch a Nether portal go up beside a slope with 24 cobblestone and plenty of cobbled deepslate. Check that the bot uses deepslate after dirt runs out, finishes both top corners on the first trip and takes down nearby steps after lighting the portal.
