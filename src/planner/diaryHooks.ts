@@ -25,7 +25,7 @@ export function taskLine(task: { name: string; bucket: number }, outcome: "done"
   if (outcome === "done") {
     // These tasks record their own results. A planting turn can end without a single tree.
     if (task.name.startsWith("night") || task.name === "tending my animal pens" || task.name === "planting trees near home" ||
-        task.name === "drinking milk against Bad Omen") return null;
+        task.name === "drinking milk against Bad Omen" || task.name === "going home from the Nether") return null;
     // A milestone's success is written when it's reached (curriculum), its
     // failure there too; a plan step's by the plan runner, a chore's turn and
     // a shift on its house by themselves

@@ -399,7 +399,9 @@ function homeFromTheNetherNow(): boolean {
       run: async () => {
         const { homeFromTheNether } = await import("./endgame/netherTrip");
         const back = await homeFromTheNether();
-        if (!back.ok && !isCommandCancelled()) console.log(`Nether: couldn't get home (${back.detail ?? back.reason}).`);
+        if (isCommandCancelled()) return;
+        if (!back.ok) console.log(`Nether: couldn't get home (${back.detail ?? back.reason}).`);
+        else if (dimensionNow() === "overworld") await (await import("../planner/diary")).note("I made it back from the Nether.");
       },
     },
     { front: true }
