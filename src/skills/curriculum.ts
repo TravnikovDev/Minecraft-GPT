@@ -42,6 +42,7 @@ import { keepNear } from "../actions/goToKnown";
 import { buildShelter, enterShelter, leaveShelter, shelterIntact } from "../actions/building";
 import { clearDemotions } from "./acquire";
 import { syncLibrary } from "../building/library";
+import { firstHouseBuilt, firstHouseStep } from "../building/myHouse";
 import { BUILD_PREFIX, buildingFirst, buildingTask, houseBegun, houseNeedsNoTurn, resetBuilding } from "../building/project";
 import { basicsFine, CHORE_PREFIX, choreTurn, lookAtChores, resetChoreLooks } from "./choreTurns";
 import { milkTask } from "./badOmen";
@@ -216,7 +217,7 @@ async function pearlNightDue(): Promise<boolean> {
 
 // A top-up can wait after the first supply. Hunger still needs attention.
 function mainQuest(): Milestone | null {
-  if (shortcutDue()) return MILESTONES.find((m) => m.id === "stronghold_shortcut") ?? null;
+  if (shortcutDue() && firstHouseBuilt()) return MILESTONES.find((m) => m.id === "stronghold_shortcut") ?? null;
   // Once the rescue chest is spent, the expedition packs its own replacement
   // kit. Replaying the early milestones spends its iron on a second suit.
   const e = endgame();
@@ -346,6 +347,11 @@ export async function tunnelPick() {
 
 /** The task that goes for a milestone (resumed from where things stand if something cuts in). */
 function milestoneTask(m: Milestone): TaskSpec {
+  // Keep the building task's name, time limit and resume rules across shifts.
+  if (m.id === "first_house") {
+    const step = firstHouseStep(autonomyOn);
+    if (step) return step;
+  }
   const spec: TaskSpec = {
     name: `${MILESTONE_PREFIX}${m.title}`,
     bucket: Bucket.Self,
@@ -798,7 +804,7 @@ export async function considerNextStep(): Promise<void> {
     const gettingMeals = step && (["hunt", "goFishing", "stockFood"].includes(step.goal) ||
       (step.goal === "reachMilestone" && step.args["milestone"] === "food"));
     const needsMeals = gettingMeals && (quest?.id === "iron" || quest?.id === "diamonds") && !fitForTheMine(bot.health ?? 20, foodPoints()).ok;
-    if ((quest && !needsMeals) || (huntingForPearls() && readyToPatrol())) {
+    if ((quest && quest.id !== "first_house" && !needsMeals) || (huntingForPearls() && readyToPatrol())) {
       await cancelRunning("the main quest can continue", false);
       return;
     }
@@ -816,7 +822,7 @@ export async function considerNextStep(): Promise<void> {
     return;
   }
   // A retry wait on the link is too short to start a different expedition.
-  if (shortcutDue()) {
+  if (shortcutDue() && firstHouseBuilt()) {
     if (!busyWith(Bucket.Self) && !isBlocked("stronghold_shortcut")) {
       const link = mainQuest();
       if (link) propose(milestoneTask(link));
@@ -858,7 +864,7 @@ export async function considerNextStep(): Promise<void> {
   // A saved sighting commits the pearl hunt, including the work to get
   // there. A failed trip waits for its retry even if it is dark outside.
   const focused = forestLocated() && endgame().endPortal && !endPortalDone();
-  if (focused && !resumeHunt && (dimensionNow() === "the_nether" || !main || main.tier >= 5)) {
+  if (focused && !resumeHunt && (dimensionNow() === "the_nether" || (firstHouseBuilt() && (!main || main.tier >= 5)))) {
     if (isAnyReflexActive()) return;
     if (missingPearls() || dimensionNow() === "the_nether") {
       if (!isBlocked("warped_forest")) propose(milestoneTask({
@@ -884,7 +890,7 @@ export async function considerNextStep(): Promise<void> {
     const surveyed = () => forestLocated();
     // Allow time to change gear twice and walk the branch in both directions.
     const time = bot.time?.timeOfDay;
-    if (time != null && daylightFor(time, 7_000) && endgame().shortcut?.verified && !surveyed() && !isBlocked("warped_forest")) {
+    if (time != null && daylightFor(time, 7_000) && endgame().shortcut?.verified && firstHouseBuilt() && !surveyed() && !isBlocked("warped_forest")) {
       if (!isAnyReflexActive()) propose(milestoneTask({
         id: "warped_forest", title: "looking for a warped forest", tier: 5, done: surveyed,
         achieve: async () => (await import("./endgame/netherTunnels")).findWarpedForest(),

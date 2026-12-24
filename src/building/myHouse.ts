@@ -4,6 +4,8 @@
 // Its shelter stays its way down to its mine, with its workshop and its
 // stores. From its memory only.
 
+import type { TaskSpec } from "../core/arbiter";
+import { hasBeds, kindOfOld } from "./kinds";
 import { currentDimension } from "../actions/perception";
 import { getPlaces, type Place } from "../managers/persistenceManager";
 
@@ -13,6 +15,21 @@ type Pos = { x: number; y: number; z: number };
 export function myHouse(): Place | null {
   return getPlaces("house").filter((p) => p.dimension === currentDimension() && p.details?.["home"] === true).at(-1) ?? null;
 }
+
+// Only finish() records a house. A reserved plot, a mine entrance or a library doesn't count.
+export function firstHouseBuilt(): boolean {
+  return getPlaces("house").some(p => {
+    if (p.dimension !== "overworld") return false;
+    const kind = p.details?.["kind"] ?? kindOfOld(String(p.details?.["description"] ?? ""));
+    return p.details?.["home"] === true || hasBeds(String(kind));
+  });
+}
+
+// The project supplies the same shifts to the main quest and the building routine.
+type HouseStep = (goOn: () => boolean) => TaskSpec | null;
+let firstStep: HouseStep = () => null;
+export const setFirstHouseStep = (step: HouseStep): void => void (firstStep = step);
+export const firstHouseStep = (goOn = () => true): TaskSpec | null => firstStep(goOn);
 
 // Set by building/project, which reads its houses' plans
 let bedStands: () => boolean = () => false;

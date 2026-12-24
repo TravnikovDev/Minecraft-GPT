@@ -39,7 +39,7 @@ import { Vec3 } from "vec3";
 import { catalog } from "../core/catalog";
 import { breakBlockAtResult } from "../actions/blockBreaking";
 import { placeBlockResult } from "../actions/blockPlacing";
-import { bedToMoveTo } from "../building/myHouse";
+import { bedToMoveTo, firstHouseBuilt, firstHouseStep } from "../building/myHouse";
 import { pickupNearbyItems } from "../actions/pickup";
 import { daylight, workingTime } from "../core/daylight";
 import { KEEP, STOP_COLLECTING } from "../core/limits";
@@ -1058,6 +1058,19 @@ export const MILESTONES: Milestone[] = [
     done: () => shelter() === null || homeLit(2),
     achieve: () => lightUpHome(workingTime(), 2),
     reached: () => shelter() !== null && homeLitSeen(2),
+  },
+  {
+    id: "first_house",
+    title: "my first house",
+    tier: 3,
+    // Diamonds can go ahead during the wait. The next tier needs a finished home.
+    done: () => firstHouseBuilt(),
+    waits: () => firstHouseStep() ? null : "waiting for the next shift on my first house",
+    achieve: async () => {
+      const step = firstHouseStep();
+      if (step) await step.run();
+      return firstHouseBuilt() ? ok() : fail("partial", "my first house is still unfinished");
+    },
   },
   {
     id: "diamonds",

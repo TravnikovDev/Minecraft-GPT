@@ -7,6 +7,7 @@
 // milestone (bucket 5, front), coal and copper wait for a quiet moment
 // (bucket 6). The arbiter decides when each runs, as for every other task.
 
+import { firstHouseBuilt } from "../building/myHouse";
 import { oreCapped } from "./oreCaps";
 import type { Block } from "prismarine-block";
 import { Vec3 } from "vec3";
@@ -175,16 +176,19 @@ export async function considerOpportunities(): Promise<void> {
   const { onANetherTrip } = await import("./endgame/netherTrip");
   const inTheNether = onANetherTrip() || running?.name === NETHER_TEST || dimensionNow() !== "overworld";
   const onATrip = packing || onALavaTrip() || inTheNether || endgame().obsidianTrip?.out !== undefined || getMemory().oreTrip?.out !== undefined || getMemory().sandTrip?.out !== undefined;
+  const canLeaveHome = !onATrip && firstHouseBuilt();
   if (!onATrip && !(await import("../building/project")).inAShift()) {
     if (await mergeNow()) return;
     if (await toolsNow()) return;
     if (diamondGearNow()) return;
-    if (await portalNow()) return;
+    if (canLeaveHome && await portalNow()) return;
   }
   // Its first time through its portal, once, when it's free (skills/endgame/netherTest)
-  if (!onATrip && (!running || running.bucket >= Bucket.Self) && (await netherTestNow())) return;
-  if (!onATrip && (!running || running.bucket >= Bucket.Self) && (await netherBaseNow())) return;
-  if (!onATrip && (!running || running.bucket >= Bucket.Self) && (await netherTunnelNow())) return;
+  if (canLeaveHome && (!running || running.bucket >= Bucket.Self)) {
+    if (await netherTestNow()) return;
+    if (await netherBaseNow()) return;
+    if (await netherTunnelNow()) return;
+  }
   if (!onATrip && (!running || running.bucket >= Bucket.Self) && (await pearlPostNow())) return;
   // In the Nether with nothing to do there (back after a restart): home. Not
   // during a trip there, or it was queued and ran once it was home already

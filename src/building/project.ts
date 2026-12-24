@@ -51,7 +51,7 @@ import { COVER_BLOCKS, coverDepot, depotStands, putUpDepot, takeCoverDown, takeD
 import { fillHoles, holesToFill } from "./holes";
 import { darkRound, lightRound, torchesRound } from "./lights";
 import { goHome, moveInto, resetHome, toMoveInto } from "./home";
-import { myHouse, nearMyHouses, setBedCheck, setNearCheck } from "./myHouse";
+import { firstHouseBuilt, myHouse, nearMyHouses, setBedCheck, setFirstHouseStep, setNearCheck } from "./myHouse";
 import { litBy, renewed } from "./renew";
 import { fellTreesOn, makeSpace, SPACE } from "./space";
 import { byHouse, resetTidy, takeLeftOvers, tidyScaffolds } from "./tidy";
@@ -545,8 +545,9 @@ async function pickPlace(): Promise<void> {
   const top = await homeCentre();
   if (top) await goTo(new pf.goals.GoalNear(top.x, top.y, top.z, 2));
   if (isCommandCancelled()) return;
+  const first = !firstHouseBuilt();
   // The next mine's entrance goes near the old mine.
-  if (mineEntranceWantedNow()) {
+  if (!first && mineEntranceWantedNow()) {
     const { entranceSite, noSiteFound } = await import("./mineEntrance");
     const kind = kindById("mine_entrance")!;
     const side = Math.min(MAX_SIDE, plotFor(kind.side[1]));
@@ -560,10 +561,10 @@ async function pickPlace(): Promise<void> {
     return;
   }
   // The library has its own turn after scavenging the stronghold and gathering any missing materials.
-  const library = libraryWanted() ? kindById("library")! : null;
+  const library = !first && libraryWanted() ? kindById("library")! : null;
   // What it builds next, its size by its kind, and near what it serves
   const home0 = await homeCentre();
-  const built = kindsBuilt();
+  const built = first ? [] : kindsBuilt();
   const biomes = home0 ? biomesRound(home0) : "";
   const ranked = nextKinds(built, biomes, needsNow());
   // Which kind, after its first: asked for once for each building, with how things stand with it and all
@@ -588,7 +589,6 @@ async function pickPlace(): Promise<void> {
   const most = plot(Math.max(...offered.map((k) => k.side[1])));
   const high = Math.max(...offered.map((k) => k.height[1]));
   // Its first house right by its shelter (it lives between the two), then wherever its kind goes
-  const first = getPlaces("house").filter((p) => p.dimension === currentDimension()).length === 0;
   const near = first ? (n: number): number => n + FIRST_HOUSE_REACH : SITE_RANGE;
   let side = centre && ground ? biggestPlot(least, most, centre, near, ground) : 0;
   let site = centre && ground && side > 0 ? bestSite(side, side, centre, typeof near === "number" ? near : near(side), ground, first ? FIRST_AWAY_COST : undefined) : null;
@@ -706,6 +706,8 @@ const KIT_SHIFTS = 4;
 
 /** Stocks up on wood (till it has LOGS_FIRST logs, in its chests and on it) and on leaves cut with shears, then marks its place ready to ask for. */
 async function kitFor(place: HousePlace): Promise<void> {
+  const home = await comeHome();
+  if (!home.ok || isCommandCancelled()) return;
   const { woodStored } = await import("../skills/woodStock");
   const shifts = place.kitTries ?? 0;
   // What it carries counts (cut off and gone on with, it cut it all again), and it cuts
@@ -1340,6 +1342,21 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
   lap("renewing");
   if (old?.details?.["renewal"]) return task(`renewing ${old.name ?? "my house"}`, () => startRenewing(old), goOn);
   if (old) return task(`planning new furniture for ${old.name ?? "my house"}`, () => planRenewal(old), goOn);
+  return planBuilding(goOn);
+}
+
+function firstHouseDue(): boolean {
+  return mayDesign() && timeToBuild(gameDay(), { asked: getMemory().houseDays?.asked }, 0, firstDay());
+}
+
+setFirstHouseStep((goOn) => {
+  if (firstHouseBuilt() || !basicsFine() || asking) return null;
+  const j = job();
+  if (j) return buildingFirst() ? buildTask(j, goOn) : null;
+  return planBuilding(goOn);
+});
+
+function planBuilding(goOn: () => boolean): TaskSpec | null {
   if (getMemory().houseDesign)
     return task("picking the place for my house", async () => {
       const home = await comeHome();
@@ -1351,13 +1368,14 @@ export function buildingTask(goOn: () => boolean): TaskSpec | null {
   const place = getMemory().housePlace;
   // (only for its first: a later one is built from what its chests hold, so
   // there's nothing to collect for it before it's drawn)
-  const first = getPlaces("house").length === 0;
+  const first = !firstHouseBuilt();
   if (place && first && !place.gathered) return task("collecting materials for my house", () => collectFor(place), goOn);
   if (place && first && !place.kit) return task("getting wood and leaves for my house", () => kitFor(place), goOn);
   if (place) return mayDesign() && getMemory().houseDays?.designed !== gameDay() ? task("looking at the place for my house", () => askForOne(place), goOn) : null;
+  if (first) return firstHouseDue() ? task("looking for a place for a house", pickPlace, goOn) : null;
   // Look for a library site once a game day.
   const atOnce = libraryWanted() && getMemory().houseDays?.asked !== gameDay();
-  if ((!atOnce && (!timeToBuild(gameDay(), getMemory().houseDays ?? {}, getPlaces("house").length, firstDay()) || (!first && chestsFull() <= CHESTS_FOR_NEXT))) || !mayDesign()) return null;
+  if ((!atOnce && (!timeToBuild(gameDay(), getMemory().houseDays ?? {}, getPlaces("house").length, firstDay()) || chestsFull() <= CHESTS_FOR_NEXT)) || !mayDesign()) return null;
   return task("looking for a place for a house", pickPlace, goOn);
 }
 
@@ -1456,13 +1474,13 @@ export function houseNeedsNoTurn(): boolean {
   // (but its library's: it takes a side quest's turn, behind its main quest)
   const library = (m.housePlace?.kind ?? m.houseDesign?.kind) === "library";
   if ((m.housePlace || m.houseDesign) && !library) return true;
-  return mineSiteDue() || (getPlaces("house").length === 0 && mayDesign() && timeToBuild(gameDay(), m.houseDays ?? {}, 0, firstDay()));
+  return mineSiteDue() || (!firstHouseBuilt() && firstHouseDue());
 }
 
 /** Finish an existing project, including a reserved plot or design, before picking a mine site. */
 function mineSiteDue(): boolean {
   const m = getMemory();
-  return !m.housePlace && !m.houseDesign && mineEntranceWantedNow() && mayDesign();
+  return !m.housePlace && !m.houseDesign && firstHouseBuilt() && mineEntranceWantedNow() && mayDesign();
 }
 
 /**

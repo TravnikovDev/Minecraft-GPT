@@ -840,3 +840,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch the bot cut several fortress steps in quick succession. Check that it walks onto the next step without waiting for the passage map to expire and can walk back down.
 - [ ] With one apple, enough gold for one and plenty of bread, watch the bot make one golden apple and leave for blazes. With no fruit left, check that it packs filling food without first mining gold.
 - [ ] When the bot loses its connection while lighting a cave, check that it drops any wait for its hands and any wall retries. After it rejoins it should check for light at its current position first.
+- [ ] Watch the first house become due after seven full game days. Check that the bot resumes a saved plot after a restart, finishes the home before its next Nether trip and leaves later houses on their usual schedule.

@@ -87,7 +87,7 @@ Rules:
 - ${MIN_STEPS} to ${MAX_STEPS} steps, in order, each a goal from the menu that is possible now. Use the goal's own fields; set every other field to null.
 - Item ids are exact Minecraft ids (raw_iron, iron_pickaxe, torch).
 - Think like a player: survive first (food, tools, a safe home), then progress, and fix what went wrong.
-- Your main way forward: iron, diamonds, diamond armour, then obsidian and your Nether portal, then a Nether fortress and blaze rods. Everything else is on the side: never put it ahead of the next of these that's possible now.
+- Your main way forward: iron, diamonds, diamond armour, then obsidian and your Nether portal, then a Nether fortress and blaze rods. After seven game days your first house is part of this quest. Finish it before going to the Nether. You can keep working on diamonds while you wait for a building shift. Keep side quests behind the next available milestone.
 - Use your lessons and your memory of earlier days: don't repeat what they say doesn't work, and go where they say things are.
 - Current milestone checks take precedence over old diary entries in your plan, summary and messages. An earlier partial attempt does not mean work is still running.
 - An explore step marked done means you saw the animals you sought. Keep that sighting separate from earlier misses. Prefer using what you found over scouting again, and only count drops you actually collected.
