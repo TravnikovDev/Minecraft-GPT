@@ -15,7 +15,7 @@ import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import type { Block } from "prismarine-block";
 import { bot } from "../core/body";
-import { byOwnPassage, diggingOnly, inOwnPassage, isNatural, isProtected, protectCells, setNoDig, setOwnPassages, setStepRule, whileGathering } from "../core/movements";
+import { byOwnPassage, diggingOnly, inOwnPassage, isNatural, isProtected, placingOnly, protectCells, setNoDig, setOwnPassages, setStepRule, whileGathering } from "../core/movements";
 import { isAnyReflexActive } from "../core/reflexes";
 import { holdingOn } from "../core/arbiter";
 import { goTo, placeBlockAt, withinReach } from "../core/primitives";
@@ -3999,8 +3999,8 @@ export async function lookAfterStairs(): Promise<number> {
 
 /**
  * The ore in a step's floor, walls and roof (and the vein behind, as far as
- * it reaches), mined standing on the step, or on the one above for ore in
- * its floor. Copper past its cap and ore its pickaxe can't break stay.
+ * it reaches), mined standing on the step or beside it for floor ore.
+ * Copper past its cap and ore its pickaxe can't break stay.
  * Nothing mines the stairs' shell otherwise: the floors' ore pass looks only
  * along the floors' tunnels. How many blocks.
  */
@@ -4015,11 +4015,23 @@ async function mineStepOre(rec: MineRecord, i: number, s: Vec3): Promise<number>
   const seen = exposedOres(cells, nameAt).filter(wanted);
   if (seen.length === 0 || isCommandCancelled() || hurtInTheMine()) return 0;
   const floor = s.offset(0, -1, 0);
-  const stand = i > 1 && seen.some((o) => o.equals(floor)) ? stepAt(rec.start, rec.direction, i - 1, rec.turns) : s;
+  const inFloor = seen.some((o) => o.equals(floor));
+  const lower = inFloor && i + 1 < rec.stairs ? stepAt(rec.start, rec.direction, i + 1, rec.turns) : null;
+  // From the lower step the ore is at foot level. Keep solid ground under
+  // both cells so it can step in for the drops and straight back out.
+  const firm = (p: Vec3): boolean => {
+    const b = bot.blockAt(p.offset(0, -1, 0));
+    return b?.boundingBox === "block" && b.name !== "magma_block" && b.getProperties()["waterlogged"] !== true;
+  };
+  const clear = (p: Vec3): boolean => ["air", "cave_air"].includes(nameAt(p) ?? "");
+  const level = lower && lower.y === floor.y && firm(lower) && firm(floor) && clear(s) && clear(lower) && clear(lower.offset(0, 1, 0));
+  const stand = level ? lower : inFloor && i > 1 ? stepAt(rec.start, rec.direction, i - 1, rec.turns) : s;
   if (!(await goToStep(stand)).ok) return 0;
   const { breakBlock } = await import("../core/primitives");
   let got = 0;
-  for (const o of veinFrom(cells, nameAt, (p) => withinReach(p), VEIN_MAX).filter(wanted)) {
+  const support = stand.offset(0, -1, 0);
+  const reachable = (p: Vec3): boolean => (!level || p.y >= floor.y) && !p.equals(support) && withinReach(p);
+  for (const o of veinFrom(cells, nameAt, reachable, VEIN_MAX).filter(wanted)) {
     if (isCommandCancelled() || hurtInTheMine() || bot.inventory.emptySlotCount() === 0) break;
     if ((await breakBlock(o)).ok) {
       got++;
@@ -4027,8 +4039,13 @@ async function mineStepOre(rec: MineRecord, i: number, s: Vec3): Promise<number>
     }
   }
   if (got > 0) {
-    // The step's floor back first: going after the drops, it fell in, and
-    // couldn't fill the hole it stood in
+    // Replacing the floor first can trap drops under the next stair.
+    // Only make the level round trip here. Longer pickup walks need the floor back.
+    if (level && !isCommandCancelled() && !hurtInTheMine() && clear(floor) && clear(s) && firm(floor) && firm(stand) && bot.entity.position.floored().equals(stand)) {
+      const walk = (p: Vec3) => placingOnly(() => false, () => diggingOnly(() => false, () => goTo(new pf.goals.GoalBlock(p.x, p.y, p.z))));
+      if ((await walk(floor)).ok) await bot.waitForTicks(12);
+      if (!(await walk(stand)).ok || !bot.entity.position.floored().equals(stand)) return got;
+    }
     if (isOpenForStairs(bot.blockAt(floor))) await fillFromSolid([floor], () => false);
     const { pickupNearbyItems } = await import("../actions/pickup");
     await pickupNearbyItems(bot, 4);
