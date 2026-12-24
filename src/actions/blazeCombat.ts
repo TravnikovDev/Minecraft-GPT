@@ -15,12 +15,26 @@ export const SHOOT_RANGE = 16;
 // A bow drawn this long shoots at full power
 const DRAW_MS = 1_100;
 
+// A fight at the mouth of the tunnel would stop the walk back to the corner.
+let lure: { body: Entity; until: number } | null = null;
+export const luringBlazes = (): boolean => !!lure && lure.body === bot.entity && Date.now() < lure.until;
+
+export async function withBlazeLure(ms: number, walk: () => Promise<void>): Promise<void> {
+  const trip = { body: bot.entity, until: Date.now() + ms };
+  lure = trip;
+  try {
+    await walk();
+  } finally {
+    if (lure === trip) lure = null;
+  }
+}
+
 /** The blazes within `range` (in sight, past its sword's reach), nearest first. */
-export function blazesWithin(range: number): Entity[] {
+export function blazesWithin(range: number, requireSight = false): Entity[] {
   const me = bot.entity.position;
   const eyes = me.offset(0, 1.62, 0);
   return Object.values(bot.entities)
-    .filter((e) => e.name === "blaze" && e.isValid && e.position.distanceTo(me) <= range && (e.position.distanceTo(me) <= REACH || canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, 0.9, 0), range + 1)))
+    .filter((e) => e.name === "blaze" && e.isValid && e.position.distanceTo(me) <= range && ((!requireSight && e.position.distanceTo(me) <= REACH) || canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, 0.9, 0), range + 1)))
     .sort((a, b) => a.position.distanceTo(me) - b.position.distanceTo(me));
 }
 /** The blaze nearest it within `range` (in sight, past its sword's reach). */

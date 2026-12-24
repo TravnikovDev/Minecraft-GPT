@@ -21,7 +21,7 @@ import { allOf, itemsNow } from "../../core/ownItems";
 import { chatter, report } from "../../core/narrator";
 import { fighting, shieldInHand } from "../../core/plugins";
 import { consumeItem, equipItem, goTo, hitEntity, knownBlock, lookAt, stopUsingItem } from "../../core/primitives";
-import { blazeWithin, blazesWithin, chargingBlaze, guardFrom, REACH, shoot, SHOOT_RANGE } from "../../actions/blazeCombat";
+import { blazeWithin, blazesWithin, chargingBlaze, guardFrom, REACH, shoot, SHOOT_RANGE, withBlazeLure } from "../../actions/blazeCombat";
 import { canSeePoint, type SightWorld } from "../../actions/sight";
 import { type ActionResult, describeFailure, fail, ok } from "../../core/result";
 import { getMemory } from "../../managers/persistenceManager";
@@ -369,9 +369,10 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
   // (its walled-in spot once there is one, else the end of its covered way,
   // walled already: it goes nowhere off that)
   const wayEnd = (endgame().spawnerWay?.path ?? []).at(-1);
-  const toPost = (): Promise<ActionResult> => {
+  const toPost = (stopWhen?: () => boolean): Promise<ActionResult> => {
     const post = endgame().blazePost ?? wayEnd;
-    return post ? goTo(new pf.goals.GoalBlock(post.x, post.y, post.z)) : goTo(new pf.goals.GoalNear(spawner.x, spawner.y, spawner.z, POST));
+    return goTo(post ? new pf.goals.GoalBlock(post.x, post.y, post.z) : new pf.goals.GoalNear(spawner.x, spawner.y, spawner.z, POST),
+      stopWhen ? { stopWhen, timeoutMs: LURE_MS } : {});
   };
   await alongCoveredWay(endgame().spawnerWay?.path ?? []);
   const atPost = await toPost();
@@ -402,9 +403,6 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
   // has to come into line with its way to see it again, one at a time, and it fights from there
   const nook = endgame().spawnerNook;
   const corner = nook ? ((endgame().spawnerWay?.path ?? []) as P3[]).find((p) => p.y === nook.y && Math.abs(p.x - nook.x) + Math.abs(p.z - nook.z) === 1) ?? null : null;
-  const toCorner = async (): Promise<void> => {
-    if (corner) await goTo(new pf.goals.GoalBlock(corner.x, corner.y, corner.z));
-  };
   const toTrap = async (): Promise<void> => {
     if (trap) await goTo(new pf.goals.GoalBlock(trap.x, trap.y, trap.z));
     else await toPost();
@@ -508,24 +506,35 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     // Blazes only go for what they can see, and its spot round the turn is out of sight of their room: with some
     // about and none come, out to its walled spot a few seconds with its shield up, back round the turn once one sees it
     const about = Object.values(bot.entities).filter((e) => e.name === "blaze" && e.isValid && e.position.distanceTo(bot.entity.position) <= 32).length;
-    if (about > 0 && Date.now() - lastEngaged > LURE_AFTER_MS && Date.now() - lastLure > LURE_EVERY_MS) {
+    if (about > 0 && bot.health >= BACK_TO_HEAL && Date.now() - lastEngaged > LURE_AFTER_MS && Date.now() - lastLure > LURE_EVERY_MS) {
       lastLure = Date.now();
-      await toPost();
-      const until = Date.now() + LURE_MS;
-      while (Date.now() < until && !isCommandCancelled() && !blazeWithin(SHOOT_RANGE)) {
-        guardFrom();
-        await sleep(100);
-      }
-      const seen = blazeWithin(SHOOT_RANGE) !== null;
-      console.log(`Blazes: out to my spot to be seen (${about} about): ${seen ? (corner ? "one saw me; back to the corner of my way to fight" : "one saw me; I fight from there") : "none came in sight"}.`);
-      // (one in sight: back to the corner of its L, where only one in line with its way sees it, and it fights from there;
-      // with no L, from its walled spot)
-      if (seen) {
+      const lure = async (): Promise<void> => {
+        // A nearby blaze behind the wall cannot see the bot yet.
+        let seen = false;
+        const inSight = (): boolean => {
+          if (!seen) seen = blazesWithin(SHOOT_RANGE, true).length > 0;
+          return seen;
+        };
+        fighting.guard();
+        await toPost(corner ? () => bot.health < BACK_TO_HEAL || inSight() : undefined);
+        const until = Date.now() + LURE_MS;
+        while (Date.now() < until && !isCommandCancelled() && !inSight() && bot.health >= BACK_TO_HEAL) {
+          guardFrom();
+          await sleep(100);
+        }
+        if (isCommandCancelled() || !bot.entity || bot.health <= 0 || dimensionNow() !== "the_nether") return;
+        if (!seen || bot.health < BACK_TO_HEAL) {
+          console.log(`Blazes: back to cover (${seen ? "hurt" : "none came in sight"}).`);
+          return toTrap();
+        }
         blazeSeenAt = Date.now();
-        await toCorner();
-        continue;
-      }
-      await toTrap();
+        if (!corner) return;
+        fighting.guard();
+        const back = await goTo(new pf.goals.GoalBlock(corner.x, corner.y, corner.z), { timeoutMs: LURE_MS });
+        console.log(`Blazes: drew one into sight. Back at the corner: ${back.ok ? "yes" : describeFailure(back)}.`);
+      };
+      if (corner) await withBlazeLure(3 * LURE_MS, lure);
+      else await lure();
       continue;
     }
     await sleep(250);

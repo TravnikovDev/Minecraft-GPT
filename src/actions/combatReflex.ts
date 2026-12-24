@@ -23,7 +23,7 @@ import { bestMeleeWeapon, fightingPatrols, getPriorityTargets, isAngry, isCaptai
 import { hitTheOwner, ownerAttackers, ownerEntity, watchOwnerAttackers } from "./ownerAttackers";
 import { downOrWet, netherCover } from "./edges";
 import { canSeePoint, type SightWorld } from "./sight";
-import { chargingBlaze, guardFrom, shoot, SHOOT_RANGE } from "./blazeCombat";
+import { chargingBlaze, guardFrom, luringBlazes, shoot, SHOOT_RANGE } from "./blazeCombat";
 import { isSheltered } from "../core/sheltered";
 import { isCreeperReflexActive } from "./creeperReflex";
 import { isDrowningReflexActive } from "./drowningReflex";
@@ -249,12 +249,16 @@ function canGetAt(e: Entity): boolean {
   return parts.some((up) => canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, up, 0), d + 2));
 }
 
+// Still defend against a blaze blocking the way and allow emergency retreats.
+const beingLured = (e: Entity): boolean => e.name === "blaze" && luringBlazes() &&
+  bot.health > RETREAT_HEALTH && !witheredNow() && distanceTo(e) > CORNERED_RANGE;
+
 /** The mob to fight within range, or null (never a flying one: those get swatted). */
 function pickTarget(range: number): Entity | null {
   const now = Date.now();
   return getPriorityTargets(range).find((e) => {
     if (letApproach.has(e) && distanceTo(e) > MELEE_RANGE && !throwsTridents(e) && (hitBy.get(e.id) ?? 0) <= now) return false;
-    return isAlive(e) && !flies(e) && canFight(e) && !outOfItsWay(e) && (ignored.get(e.id) ?? 0) < now;
+    return isAlive(e) && !flies(e) && !beingLured(e) && canFight(e) && !outOfItsWay(e) && (ignored.get(e.id) ?? 0) < now;
   }) ?? null;
 }
 
@@ -459,7 +463,7 @@ function stopRetreat(reason: string): void {
 
 /** An archer within ARCHER_RANGE that can see it (so it's the one shooting), ignored ones too. */
 function nearestArcher(): Entity | null {
-  return getPriorityTargets(ARCHER_RANGE).find((e) => isAlive(e) && isArcher(e) && canGetAt(e)) ?? null;
+  return getPriorityTargets(ARCHER_RANGE).find((e) => isAlive(e) && isArcher(e) && !beingLured(e) && canGetAt(e)) ?? null;
 }
 
 /**
