@@ -719,8 +719,9 @@ export async function storeDeposits(todo: Deposit[], into?: Vec3[], full: Vec3[]
       await withChest(chest, async (open) => {
         for (const { stack, count } of todo) {
           if (stopped) break;
-          // A window sync can replace the tags with fresh copies.
-          const item = bot.inventory.items().find((i) => i.type === stack.type && i.count >= 1 &&
+          // The bag still shows the first stack until close. The window has
+          // the next stack's count and may have fresh copies of its tags.
+          const item = (open.items?.() ?? bot.inventory.items()).find((i) => i.type === stack.type && i.count >= 1 &&
             (stack.nbt === undefined || i.nbt === stack.nbt || JSON.stringify(i.nbt) === JSON.stringify(stack.nbt)));
           const moved = item ? await depositInto(open, item, count) : null;
           if (moved?.ok) stored.set(stack.name, (stored.get(stack.name) ?? 0) + moved.value);
@@ -792,7 +793,7 @@ export async function depositAt(
   try {
     await withChest(chest, async (open) => {
       // The window sees the current inventory, including meals eaten on the walk.
-      const items = () => partial && open.items ? open.items() : bot.inventory.items();
+      const items = () => open.items?.() ?? bot.inventory.items();
       const current = partial ? tally(items()) : totals;
       for (const name of totals.keys()) {
         let left = (current.get(name) ?? 0) - (keep[name] ?? 0);
