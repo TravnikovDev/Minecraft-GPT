@@ -5718,16 +5718,14 @@ async function makeFromBag(item: string, level: number): Promise<boolean> {
 }
 
 /**
- * Where a floor's sign can hang, at eye height in its room, the best first:
- * its usual place on the right wall by the back corner, then straight ahead
- * of the stairs, then anywhere else along its walls. Never in its stairs or
- * on a wall they go through (turned there, they take its usual one away),
- * nor on one a tunnel or a chest goes in. Pure.
+ * The stairs can turn either way after the room is furnished. Prefer the far
+ * left corner, clear of both turns and the straight descent. Keep other walls
+ * as fallbacks if the rock there is missing. Pure.
  */
 export function signPlaces(hub: Vec3, arrive: DirectionType, taken: (p: Vec3) => boolean): { spot: Vec3; wall: DirectionType }[] {
   const tunnels = new Set(floorCells(hub, arrive).map((c) => c.toString()));
   const sides = (a: number, b: number): DirectionType[] => [...(a === 1 ? [RIGHT[arrive]] : a === -1 ? [LEFT[arrive]] : []), ...(b === 2 ? [arrive] : b === 0 ? [RIGHT[RIGHT[arrive]]] : [])];
-  return [[1, 0] as const, [0, 2] as const, ...ROOM_CELLS.filter(([a, b]) => !(a === 1 && b === 0) && !(a === 0 && b === 2))]
+  return [[-1, 2] as const, ...ROOM_CELLS.filter(([a, b]) => a !== -1 || b !== 2)]
     .flatMap(([a, b]) => sides(a, b).map((wall) => ({ spot: roomCell(hub, arrive, [a, b]).offset(0, 1, 0), wall })))
     .filter(({ spot, wall }) => {
       const behind = spot.plus(STEP[wall]);
