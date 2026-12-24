@@ -58,18 +58,20 @@ export async function huntOnPlatform(
   const nearby = () => endermen().filter(e => !killed.has(e) && e.isValid);
   const tried = new WeakMap<Entity, number>();
   const stalled = new WeakMap<Entity, number>();
-  const direct = (e: Entity) => canSeePoint(bot.world as unknown as SightWorld,
-    bot.entity.position.offset(0, 1.62, 0), e.position.offset(0, 1.2, 0), 3.5);
+  const direct = (e: Entity, range = 3.5) => canSeePoint(bot.world as unknown as SightWorld,
+    bot.entity.position.offset(0, 1.62, 0), e.position.offset(0, 1.2, 0), range);
   const inReach = (e: Entity) => e.position.distanceTo(bot.entity.position) <= 3.3 && direct(e);
-  // An enderman can stay angry across a gap. If it teleports within
-  // reach, turn back immediately and follow it through the retreat.
+  // A shield takes five ticks to block. Waiting for sword reach gives
+  // an enderman that teleports back from below the deck the first hit.
+  const closing = (e: Entity) => isAngry(e) && e.position.distanceTo(bot.entity.position) <= 6 && direct(e, 6.5);
+  const exposed = () => running() && !inCells(shelter, bot.entity.position) && nearby().some(closing);
   const threat = (e: Entity) => {
     if (!isAngry(e)) {
       stalled.delete(e);
       return false;
     }
     const retry = stalled.get(e);
-    if (retry !== undefined && !inReach(e) &&
+    if (retry !== undefined && !inReach(e) && (inCells(shelter, bot.entity.position) || !closing(e)) &&
         (Date.now() < retry || Math.abs(e.position.y - center.y) > 3)) return false;
     stalled.delete(e);
     return true;
@@ -78,16 +80,6 @@ export async function huntOnPlatform(
     const mobs = nearby();
     return mobs.find(threat) ?? mobs.find(e => !isAngry(e) && warped(e.position.floored()) && Math.abs(e.position.y - center.y) <= 6 &&
       Date.now() >= (tried.get(e) ?? 0) && seesEyes(e));
-  };
-  const at = async (p: Vec3, stopWhen?: () => boolean) =>
-    (await platformWalk(new pf.goals.GoalBlock(p.x, p.y, p.z), () => defense.pending(false), stopWhen)).ok;
-  const home = async () => {
-    setHurry(connection, "enderman", true);
-    try {
-      return await at(center) || (running() && !defense.pending(false) && await at(center));
-    } finally {
-      setHurry(connection, "enderman", false);
-    }
   };
   const pearls = (cells: Vec3[]) => Object.values(bot.entities).find(e => e.name === "item" && inCells(cells, e.position) &&
     (e as Entity & { getDroppedItem?: () => { name: string } | null }).getDroppedItem?.()?.name === "ender_pearl");
@@ -115,6 +107,39 @@ export async function huntOnPlatform(
     return sword && (await equipItem(sword.name)).ok;
   };
   const defense = watchGhasts(plan, () => running() && !turnBack(), arm);
+  const at = async (p: Vec3, stopWhen?: () => boolean) =>
+    (await platformWalk(new pf.goals.GoalBlock(p.x, p.y, p.z),
+      () => defense.pending(false) || (!!stopWhen && exposed()), stopWhen)).ok;
+  const home = async () => {
+    setHurry(connection, "enderman", true);
+    try {
+      // Watch the sprint too, but stop for at most one swing on the way
+      // back. Keeping the shield up would slow the whole retreat.
+      if (!exposed() && await at(center, exposed)) return true;
+      if (!running() || defense.pending(false)) return false;
+      const mob = nearby().find(closing);
+      if (mob && !inCells(shelter, bot.entity.position)) {
+        stalled.delete(mob);
+        try {
+          const end = Date.now() + 750;
+          while (running() && mob.isValid && !killed.has(mob) && !isAnyReflexActive() &&
+            !atMeal() && fighting.hasShield() && !defense.pending(false) && Date.now() < end && closing(mob)) {
+            guard(mob);
+            await lookAt(mob.position.offset(0, 1.2, 0));
+            if (swungAt) break;
+            await sleep(50);
+          }
+          if (guarding === mob && running()) console.log(`Warped forest: guarded on the way back at ${bot.entity.position.floored()}, shield up ${shieldUp()}, saw its swing ${swungAt > 0}.`);
+        } finally {
+          release();
+        }
+      }
+      if (!running() || defense.pending(false)) return false;
+      return await at(center) || (!!mob && running() && !defense.pending(false) && await at(center));
+    } finally {
+      setHurry(connection, "enderman", false);
+    }
+  };
   let rounds = 0, looks = 0;
   let checkFloor = true;
   let started = false;
@@ -170,7 +195,7 @@ export async function huntOnPlatform(
         if (!reached && !spotted()) console.log(`Warped forest: couldn't reach lookout ${stop} from ${bot.entity.position}.`);
         for (const end = Date.now() + 2500; running() && Date.now() < end && !spotted(); ) {
           holdPosition();
-          await sleep(200);
+          await sleep(50);
         }
       }
       if (!running()) break;
@@ -181,7 +206,7 @@ export async function huntOnPlatform(
         looks++;
         tried.set(target, Date.now() + COME_MS);
         for (const end = Date.now() + STARE_MS; running() && target.isValid && !isAngry(target) &&
-          onGround() && warped(target.position.floored()) && !isAnyReflexActive() && !defense.pending(false) && Date.now() < end && seesEyes(target); ) {
+          onGround() && warped(target.position.floored()) && !isAnyReflexActive() && !defense.pending(false) && !exposed() && Date.now() < end && seesEyes(target); ) {
           await lookAt(target.position.offset(0, EYES_AT, 0));
           await sleep(100);
         }
@@ -189,7 +214,7 @@ export async function huntOnPlatform(
       }
       if (!running()) break;
       if (defense.pending(false)) continue;
-      if (target?.isValid && isAngry(target)) await lookAt(target.position);
+      if (target?.isValid && isAngry(target) && !exposed()) await lookAt(target.position);
       if (!await home()) {
         if (defense.pending(false)) continue;
         return false;
@@ -263,7 +288,7 @@ export async function huntOnPlatform(
       if (drop && !nearby().some(threat)) {
         await at(drop.position.floored(), () => nearby().some(threat));
         if (defense.pending(false)) continue;
-        await sleep(500);
+        for (let i = 0; i < 10 && running() && !defense.pending(false) && !exposed(); i++) await sleep(50);
         if (!running() || !await home()) {
           if (defense.pending(false)) continue;
           return false;
