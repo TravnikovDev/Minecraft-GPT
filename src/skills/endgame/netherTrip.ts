@@ -23,7 +23,7 @@ import { onForestWalk } from "./forestPlatform";
 import { setNetherDig, setStepRule } from "../../core/movements";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { shieldInHand } from "../../core/plugins";
-import { FENCE_WINDOW, forestRemaining, netherPassageCells, onForestRoute, spawnerWayLeft, upFromShortcut, upFromTheFortress, WINDOW } from "./netherTunnels";
+import { FENCE_WINDOW, forestRemaining, nearestStep, netherPassageCells, onForestRoute, spawnerWayLeft, upFromShortcut, upFromTheFortress, WINDOW } from "./netherTunnels";
 import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory, withinReach } from "../../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
@@ -181,6 +181,18 @@ function onCombatRoute(p: { x: number; y: number; z: number }): boolean {
   return inMyWays(passageSet(true), p, true);
 }
 
+/** Running away from a mob in any direction can lead deeper into the spawner room. */
+function backIntoCover(from: Vec3): Vec3 | null {
+  const { spawnerWay: way, blazeSpawner: spawner } = endgame();
+  if (!way?.whole || !spawner || dimensionNow() !== "the_nether") return null;
+  const me = bot.entity.position;
+  if (me.distanceTo(new Vec3(spawner.x, spawner.y, spawner.z)) > SPAWNER_ROUND) return null;
+  const step = nearestStep(way.path, me);
+  if (step < 2 || nearestStep(way.path, from) < step - 1) return null;
+  const p = way.path[Math.max(0, step - 12)]!;
+  return new Vec3(p.x, p.y, p.z);
+}
+
 /**
  * True for a place its walks in the Nether may step: in or right beside the
  * passages it built, in its base, by the fortress end of its way down, or
@@ -192,6 +204,14 @@ function byMyWays(p: { x: number; y: number; z: number }): boolean {
   if (!combat && isAnyReflexActive()) return true;
   const ways = passageSet(combat);
   if (!combat && ways.size === 0) return true;
+  // A chase from the covered post must not use the open brick floor that
+  // the builder and the pickup walk need. A knock off the path still lets it return.
+  if (combat && endgame().spawnerWay?.whole) {
+    const here = bot.entity.position.floored();
+    const post = endgame().blazePost;
+    if (post && Math.hypot(here.x - post.x, here.y - post.y, here.z - post.z) <= SPAWNER_ROUND &&
+        ways.has(`${here.x},${here.y},${here.z}`)) return ways.has(`${p.x},${p.y},${p.z}`);
+  }
   if (inMyWays(ways, p, combat)) return true;
   // Off them: back in from where it found itself off them, a few blocks at
   // most. That spot doesn't move with it: allowed round wherever it stood,
@@ -324,7 +344,7 @@ export function keepSafeInTheNether(on: boolean): void {
     return !bad;
   };
   setStepRule("nether", on ? rule : null);
-  setNetherChase(on ? onCombatRoute : null);
+  setNetherChase(on ? onCombatRoute : null, on ? backIntoCover : null);
   setNetherDig(on ? mayDigThere : null);
   offFrom = null;
   backTo = null;

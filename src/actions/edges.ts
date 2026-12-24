@@ -23,9 +23,13 @@ const isLiquidAt = (p: { x: number; y: number; z: number }): boolean => LIQUID.t
 // An archer outside a covered passage can shoot into it. Treat it like
 // one across a ravine so a hit makes the bot back off instead of charge.
 let netherChase: ((p: Vec3) => boolean) | null = null;
-export function setNetherChase(rule: typeof netherChase): void {
+let cover: ((from: Vec3) => Vec3 | null) | null = null;
+export function setNetherChase(rule: typeof netherChase, retreat: typeof cover = null): void {
   netherChase = rule;
+  cover = retreat;
 }
+
+export const netherCover = (from: Vec3): Vec3 | null => cover?.(from) ?? null;
 
 /** True for a mob it doesn't go after: well below it, in the water while it's on land, or back in a cave while it's outside (one right here is fought all the same). */
 export function downOrWet(e: Entity): boolean {

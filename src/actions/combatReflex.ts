@@ -9,7 +9,7 @@
 // stops swinging and runs from the mobs until they're far or it has healed.
 
 import type { Entity } from "prismarine-entity";
-import pf from "mineflayer-pathfinder";
+import pf, { type goals } from "mineflayer-pathfinder";
 import type { Vec3 } from "vec3";
 import { bot, listen, onConnectionEnd } from "../core/body";
 import { breathClearance } from "../core/dragonBreath";
@@ -21,7 +21,7 @@ import { fighting, pathing, takeOverBody, watchBlocking } from "../core/plugins"
 import { areReflexesMuted, asReflex, registerReflexStopper, setReflexActive } from "../core/reflexes";
 import { bestMeleeWeapon, fightingPatrols, getPriorityTargets, isAngry, isCaptain, isPatrol } from "./combat";
 import { hitTheOwner, ownerAttackers, ownerEntity, watchOwnerAttackers } from "./ownerAttackers";
-import { downOrWet } from "./edges";
+import { downOrWet, netherCover } from "./edges";
 import { canSeePoint, type SightWorld } from "./sight";
 import { chargingBlaze, guardFrom, shoot, SHOOT_RANGE } from "./blazeCombat";
 import { isSheltered } from "../core/sheltered";
@@ -162,6 +162,7 @@ function hittingFromNearer(fought: Entity): Entity | null {
 }
 
 let fleeing: Entity | null = null; // the mob it's running from
+let coverGoal: goals.GoalBlock | null = null;
 let fleeStartedAt = 0;
 let lastRetreatNotice = 0;
 // Where that mob was when its way was set, and when. The way ends far enough
@@ -420,7 +421,12 @@ function retreat(threat: Entity, clouds?: Entity[]): void {
   const stalled = clouds && ranFrom && !pathing.isMoving() && Date.now() - ranFrom.when >= RUN_ON_MS;
   if (fleeing?.id !== threat.id || followed || stalled) {
     ranFrom = { at: threat.position.clone(), when: Date.now() };
-    if (clouds) {
+    const cover = clouds ? null : netherCover(threat.position);
+    coverGoal = cover && new pf.goals.GoalBlock(cover.x, cover.y, cover.z);
+    if (coverGoal) {
+      pathing.setReflexGoal(coverGoal);
+      console.log("Combat reflex: backing into my covered way.");
+    } else if (clouds) {
       // Breath spreads along the ground. Climbing a step doesn't get us out.
       pathing.setReflexGoal(new pf.goals.GoalCompositeAll(clouds.map(e =>
         new pf.goals.GoalInvert(new pf.goals.GoalNearXZ(e.position.x, e.position.z, breathClearance(e) + 2)))));
@@ -442,6 +448,7 @@ function retreat(threat: Entity, clouds?: Entity[]): void {
 function stopRetreat(reason: string): void {
   if (!fleeing) return;
   fleeing = null;
+  coverGoal = null;
   keepOutside("running", false);
   pathing.setReflexGoal(null);
   setReflexActive("combat", false);
@@ -660,7 +667,7 @@ function tick(): void {
   }
   // Withered by a wither skeleton (it can't heal while that lasts): it backs
   // off, never fights it out; its trip there turns back home
-  if (target?.name === "wither_skeleton" && !fleeing && witheredNow()) {
+  if (target && !fleeing && witheredNow() && (target.name === "wither_skeleton" || netherCover(target.position))) {
     report("A wither skeleton withered me: backing off.");
     retreat(target);
     return;
@@ -668,6 +675,13 @@ function tick(): void {
 
   // Running from a fight it was losing
   if (fleeing) {
+    // A nearby blaze or a change of attacker must not cancel a working
+    // retreat. If blocked, fall back to the usual close defence.
+    if (coverGoal) {
+      if (pathing.currentGoal() === coverGoal && Date.now() - fleeStartedAt < MAX_FLEE_MS &&
+          (pathing.isMoving() || Date.now() - fleeStartedAt < RUN_ON_MS)) return;
+      coverGoal = null;
+    }
     const threats = threatsWithin(FLEE_DISTANCE);
     const nearest = threats[0];
     // (once off, it goes on a moment though it can't be seen: an archer behind
@@ -856,6 +870,7 @@ export function registerCombatReflex(): void {
   });
   bot.on("physicsTick", () => asReflex("combat", watchFlyers));
   fleeing = null;
+  coverGoal = null;
   keepOutside("running", false);
   hitBy.clear();
   standUntil = 0;

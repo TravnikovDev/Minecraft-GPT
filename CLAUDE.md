@@ -657,6 +657,8 @@ When an open step in the stronghold tunnel has water beside it, `wetStrongholdCo
 
 On a covered Nether route, `downOrWet` in `actions/edges.ts` checks `onCombatRoute` in `skills/endgame/netherTrip.ts` before chasing a mob. The bot can hit back within reach. If an archer shoots from outside the tunnel, it backs away inside. During a fight `byMyWays` counts only the columns already built, leaving the next few columns to the builder.
 
+At the finished blaze post, `byMyWays` in `skills/endgame/netherTrip.ts` keeps a fight inside the covered path. When an attack comes from the spawner end, `backIntoCover` picks a step back toward the entrance for a retreat. While the bot is moving there, `tick` in `actions/combatReflex.ts` lets it keep going even if another blaze comes close. If the walk stalls, it can defend itself again.
+
 When a trip extends the covered Nether tunnel or seals the last gap, `buildShortcut` in `skills/endgame/shortcut.ts` reports the progress after the bot returns home. `goesOn` and `milestoneTask` start the retry count over. Trips that leave the tunnel unchanged still count toward the usual limit. The bot still checks both crossings before it marks the route ready.
 
 While extending the stronghold tunnel, `tripThere` in `skills/endgame/netherTrip.ts` keeps the stone brought from home and fills the remaining stone slots from the Nether base, even when its chests hold less than a full load. Before walking to the end of the tunnel, `digShortcut` checks that the bot has enough blocks to start another section.

@@ -1007,7 +1007,7 @@ export function spawnerWayLeft(unknown: number): number {
 /** The cells of its covered way: where it walks in it. */
 export function spawnerWayCells(): P3[] {
   const nook = endgame().spawnerNook as P3 | undefined;
-  return [...((endgame().spawnerWay?.path ?? []) as P3[]), ...(nook ? [nook] : [])].flatMap((p) => [p, up(p)]);
+  return [...wayRoom(endgame().spawnerWay?.path ?? []), ...(nook ? [nook, up(nook)] : [])];
 }
 
 /** The nook is this many steps back from the end of its way (past the steps up into the room). */
