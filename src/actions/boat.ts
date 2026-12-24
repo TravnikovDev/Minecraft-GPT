@@ -320,18 +320,32 @@ async function planWaterRoute(boat: Entity, target: XZ, y: number, reach = 2, st
 // --- Placing, boarding, rowing, landing ----------------------------------------
 
 /** Open water close by to launch from, preferring the target's side: a few places, not right beside one another. */
-function launchSpots(target: XZ, maxDistance = 24): Vec3[] {
+function launchSpots(target: XZ, unsafe: (p: Vec3) => boolean, maxDistance = 24): Vec3[] {
   const pos = bot.entity.position;
   const waterId = bot.registry.blocksByName["water"]?.id;
   if (waterId === undefined) return [];
   const candidates = bot
     .findBlocks({ matching: waterId, maxDistance, count: 200 })
     .filter((p) => roomForBoat(p.x, p.z, (x, z) => cellState(x, z, p.y)));
+  // All the nearest water can be in range of the same trident. Sample
+  // farther along this shore without sending the walker out to sea.
+  const bank = candidates.find(unsafe);
+  if (bank) {
+    console.log(`Boat: looking for a launch away from a drowned with a trident near ${bank}.`);
+    const here = pos.floored();
+    for (let dx = -maxDistance; dx <= maxDistance; dx += 2) {
+      for (let dz = -maxDistance; dz <= maxDistance; dz += 2) {
+        const p = new Vec3(here.x + dx, bank.y, here.z + dz);
+        if (p.distanceTo(pos) > maxDistance || unsafe(p)) continue;
+        if (roomForBoat(p.x, p.z, (x, z) => cellState(x, z, p.y)) && landNear(p, p.y)) candidates.push(p);
+      }
+    }
+  }
   const score = (p: Vec3): number => p.distanceTo(pos) + 0.5 * distXZ(p, target);
   const spots: Vec3[] = [];
   for (const p of candidates.sort((a, b) => score(a) - score(b))) {
     if (spots.length >= LAUNCH_TRIES) break;
-    if (spots.every((q) => q.distanceTo(p) >= 2)) spots.push(p);
+    if (!unsafe(p) && spots.every((q) => q.distanceTo(p) >= 2)) spots.push(p);
   }
   return spots;
 }
@@ -374,42 +388,55 @@ function waitFor(event: "mount" | "dismount", timeoutMs: number): Promise<boolea
 
 /** Walks to the water, puts the boat on it and gets in. Returns the boat. */
 async function launchBoat(target: XZ): Promise<{ boat: Entity; surfaceY: number } | null> {
-  for (const water of launchSpots(target)) {
-    if (isCommandCancelled() || bot.vehicle) break;
-    const launched = await launchAt(water);
+  const { throwsTridents } = await import("./combatReflex");
+  let spots: Vec3[] = [];
+  for (let attempt = 0; attempt < LAUNCH_TRIES; attempt++) {
+    await waitForReflexes(isCommandCancelled);
+    if (isCommandCancelled() || !bot.entity || bot.vehicle) break;
+    const drowned = Object.values(bot.entities).filter(throwsTridents);
+    const unsafe = (p: Vec3) => drowned.some(e => e.position.distanceTo(p) < 16);
+    if (!spots.length || unsafe(spots[0]!)) spots = launchSpots(target, unsafe);
+    const water = spots.shift();
+    if (!water) break;
+    const before = reflexTakeovers();
+    const interrupted = () => isAnyReflexActive() || reflexTakeovers() !== before || unsafe(water);
+    const launched = await launchAt(water, interrupted);
     if (launched) return launched;
     if (!boatItem()) break; // it's out there somewhere, or broken
+    if (interrupted()) spots = [];
+    else if (!spots.length) break;
   }
   return null;
 }
 
 /** A bridge built to reach the boat can put a block through the rider's head. */
-function approachBoat(at: Vec3, range: number) {
+function approachBoat(at: Vec3, range: number, stopWhen?: () => boolean) {
   const near = new pf.goals.GoalNear(at.x, at.y, at.z, range);
-  return pathing.withRules({ scafoldingBlocks: [] }, () => goTo(near));
+  return pathing.withRules({ scafoldingBlocks: [] }, () => goTo(near, { stopWhen }));
 }
 
-async function launchAt(water: Vec3): Promise<{ boat: Entity; surfaceY: number } | null> {
+async function launchAt(water: Vec3, interrupted: () => boolean): Promise<{ boat: Entity; surfaceY: number } | null> {
   const item = boatItem();
   if (!item) return null;
 
   if (bot.entity.position.distanceTo(water.offset(0.5, 1, 0.5)) > 3.5) {
     try {
-      expectOk(await approachBoat(water.offset(0, 1, 0), 3));
+      expectOk(await approachBoat(water.offset(0, 1, 0), 3, interrupted));
     } catch (error) {
       console.log(`Boat: couldn't get to the water at ${water} (${(error as Error).message}).`);
       return null;
     }
   }
-  if (isCommandCancelled() || !roomForBoat(water.x, water.z, (x, z) => cellState(x, z, water.y))) return null;
+  if (isCommandCancelled() || interrupted() || !roomForBoat(water.x, water.z, (x, z) => cellState(x, z, water.y))) return null;
 
   const inHand = await equipItem(item.name, "hand");
-  if (!inHand.ok) return null;
+  const ready = () => !isCommandCancelled() && !interrupted() && bot.heldItem?.name === item.name;
+  if (!inHand.ok || !ready()) return null;
   const spawned = waitForBoat(water.offset(0.5, 1, 0.5), 3000);
   // The server places the boat where it thinks the bot looks: only once it
   // has been told of the turn (used at once, it may still go by the old
   // look)
-  await useHeldItemToward(water.offset(0.5, 0.9, 0.5));
+  if (!(await useHeldItemToward(water.offset(0.5, 0.9, 0.5), ready)).ok) return null;
   const boat = await spawned;
   if (!boat) {
     console.log(`Boat: placing it on the water at ${water} failed.`);

@@ -67,7 +67,7 @@ const ARCHER_RANGE = 16;
 export const SHOOTERS = new Set(["skeleton", "stray", "pillager", "blaze"]);
 // A drowned with a trident can stand outside sword reach and keep
 // throwing. An unarmed one closes the gap like any other zombie.
-const throwsTridents = (e: Entity): boolean => e.name === "drowned" && e.heldItem?.name === "trident";
+export const throwsTridents = (e: Entity): boolean => e.name === "drowned" && e.heldItem?.name === "trident";
 const isArcher = (e: Entity): boolean => ARCHERS.has(e.name ?? "") || throwsTridents(e);
 export const isShooter = (e: Entity): boolean => SHOOTERS.has(e.name ?? "") || throwsTridents(e);
 // How far off a shooter still hits it

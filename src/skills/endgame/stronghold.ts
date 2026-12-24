@@ -58,6 +58,7 @@ async function throwEye(): Promise<Throw | null> {
   // still high in the air marks it as unreachable for the next minute.
   const { inBoat, rowToDrop } = await import("../../actions/boat");
   const afloat = inBoat();
+  let sawDrop = false;
   const until = Date.now() + 6_000;
   while (!isCommandCancelled() && Date.now() < until) {
     await sleep(100);
@@ -65,16 +66,22 @@ async function throwEye(): Promise<Throw | null> {
     const drop = bot.nearestEntity((e) => e.name === "item" && !before.has(String(e.id)) &&
       e.getDroppedItem?.()?.name === "ender_eye" && e.position.distanceTo(from) <= 20);
     if (!drop) continue;
+    sawDrop = true;
     const below = bot.blockAt(drop.position.offset(0, -0.25, 0).floored());
     // Item entities start with onGround true even while falling.
     if (below?.boundingBox !== "block" && below?.name !== "water") continue;
-    if (afloat) await rowToDrop(drop);
-    else {
+    if (afloat) {
+      const start = drop.position.clone();
+      await rowToDrop(drop);
+      const remaining = bot.entities[drop.id]?.position;
+      console.log(`Stronghold: floating eye at ${start}, now ${remaining ?? "gone"} with boat at ${bot.vehicle?.position ?? "shore"}.`);
+    } else {
       const { collectDrops } = await import("../../actions/pickup");
       await collectDrops(20, { leave: (e) => e.id !== drop.id });
     }
     break;
   }
+  if (!sawDrop) console.log("Stronghold: no dropped eye seen after the throw.");
   console.log(`Stronghold: eye from ${from.floored()}${afloat ? " by boat" : ""} went ${bearing.down ? "down" : "on"}, ${count("ender_eye")} eyes in the bag.`);
   return bearing;
 }
