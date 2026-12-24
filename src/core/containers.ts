@@ -28,6 +28,7 @@ export type OpenContainer = {
   withdraw(itemType: number, metadata: number | null, count: number | null, nbt?: unknown): Promise<void>;
   /** The bot's own items as this window shows them (mineflayer's bot.inventory catches up only when it closes). */
   items?(): Item[];
+  emptySlotCount?(): number;
 };
 
 /**
@@ -118,9 +119,11 @@ export function roomInContainer(open: OpenContainer, item: { type: number; stack
 }
 
 /** Mineflayer sends clicks to the current window, or to the bag if a reflex closed the chest. */
-async function transferStack(open: OpenContainer, label: string, move: () => Promise<void>): Promise<ActionResult> {
+async function transferStack(open: OpenContainer, label: string, move: () => Promise<void>, withdrawing = false): Promise<ActionResult> {
   await paceClicks();
   if (!Object.is(bot.currentWindow, open)) return fail("interrupted", "the container closed before the transfer");
+  // Mineflayer checks the old bag, then lifts the stack before looking for a slot in the live window.
+  if (withdrawing && (open.emptySlotCount?.() === 0 || bot.inventory.emptySlotCount() === 0)) return fail("full", "my inventory is full");
   const done = await guarded(label, move, { timeoutMs: TRANSFER_TIMEOUT_MS });
   if (wasStopped(done)) return done;
   if (!Object.is(bot.currentWindow, open)) return fail("interrupted", "the container closed during the transfer");
@@ -145,16 +148,9 @@ async function depositIntoNow(open: OpenContainer, item: Item, count: number): P
 
 /** Takes `count` of the exact stack `item` (from the container) into the bot's inventory, and recounts. */
 async function withdrawFromNow(open: OpenContainer, item: Item, count: number): Promise<ActionResult<number>> {
-  const n = Math.min(count, item.count);
-  // Mineflayer requires a free slot even for a stack it could top up.
-  const slots = bot.inventory.emptySlotCount();
-  if (slots === 0) return fail("full", "my inventory is full");
-  const room =
-    slots * item.stackSize +
-    bot.inventory.items().filter((i) => i.type === item.type).reduce((r, i) => r + Math.max(0, i.stackSize - i.count), 0);
-  const take = Math.min(n, room);
+  const take = Math.min(count, item.count);
   const before = carriedWhileOpen(open, item.name);
-  const done = await transferStack(open, `taking ${item.name}`, () => open.withdraw(item.type, null, take, item.nbt ?? undefined));
+  const done = await transferStack(open, `taking ${item.name}`, () => open.withdraw(item.type, null, take, item.nbt ?? undefined), true);
   if (!done.ok) return done;
   if (!(await until(() => carriedWhileOpen(open, item.name) >= before + take, CONFIRM_MS))) {
     const moved = carriedWhileOpen(open, item.name) - before;

@@ -441,6 +441,8 @@ After it has made a full diamond set, `diamondArmorReplacement` in `skills/miles
 
 In `skills/milestones.ts`, `takeFromAll` makes room before taking iron or diamonds from a chest. If a pickup fills the last slot on the way, it tries once more. If the bag stays full, `makeFromIron` stops before sending the bot down the mine for iron it already has.
 
+For the iron tools milestone, `toolInStock` in `skills/milestones.ts` checks for stored tools and diamonds. The bot gets the best tools it can from those supplies before counting the iron it still needs.
+
 When an iron job resumes down in the mine, `makeFromIron` still checks its chests and known furnace batches. If it can mine for the rest, it skips the extra walk home to inspect the workshop furnace.
 
 Before starting a mining trip for gear, `makeFromIron` in `skills/milestones.ts` checks whether the nuggets it carries and can reach in chests cover the missing iron. It crafts each missing ingot from nine nuggets and checks what it has before leaving.
@@ -531,7 +533,7 @@ When the bot takes items from a furnace, `takeFromFurnace` in `core/containers.t
 
 `transferStack` in `core/containers.ts` checks that the same chest or barrel is still open after the bot waits its turn. If a fight closed it, the bot stops moving stacks. `closeStorage` leaves the bag and any new window alone.
 
-`withdrawFromNow` in `core/containers.ts` needs a free slot even to add to a stack. With a full bag, `planksForFurnace` and `tendOne` in `skills/workshop.ts` use what the bot carries. When it adds planks or coal to an empty fuel slot, it loads only as much as that fuel can smelt.
+`withdrawFromNow` in `core/containers.ts` needs a free slot even to add to a stack. Just before taking a stack, `transferStack` checks the bag in the open window as well as the copy Mineflayer checks. With a full bag, `planksForFurnace` and `tendOne` in `skills/workshop.ts` use what the bot carries. When it adds planks or coal to an empty fuel slot, it loads only as much as that fuel can smelt.
 
 `pickFuel` in `actions/fuel.ts` looks for one fuel that covers the whole batch. If none does, it picks the one that cooks the most. It saves logs for when it has no other fuel. When there is fuel in the slot, `fuelFor` in `actions/furnaces.ts` tops it up with the same kind.
 
