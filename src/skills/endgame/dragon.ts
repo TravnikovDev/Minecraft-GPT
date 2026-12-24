@@ -63,9 +63,26 @@ export function needsEndDrop(name: string, carried: Record<string, number>): boo
   return !!piece && !carried["diamond_" + piece[2]] && !carried["netherite_" + piece[2]];
 }
 
+function dropPriority(name: string, carried: Record<string, number>): number {
+  if (needsEndDrop(name, carried)) return 2;
+  return /^(shield|bow|water_bucket|arrow)$|_(helmet|chestplate|leggings|boots|sword|pickaxe|axe|shovel|hoe)$/.test(name) ? 1 : 0;
+}
+
+// Bars and other loose items can rest on the cage or the spike. A walk
+// from ground level can't reach them. Reconsider them if they fall.
+function abovePillar(p: Vec3): boolean {
+  if (p.y <= here().y + 4) return false;
+  for (let dy = 1; dy <= 6; dy++) {
+    const below = bot.blockAt(p.offset(0, -dy, 0))?.name;
+    if (below === "end_stone") return false;
+    if (below === "obsidian" || below === "iron_bars" || below === "bedrock") return true;
+  }
+  return false;
+}
+
 // The server sends distant piles only as we approach. A later death on
 // the supply run can also leave us without the original coordinates.
-async function sweepArena(tried: Set<number>, before = allOf(itemsNow())): Promise<void> {
+async function sweepArena(retryAt: Map<number, number>, before = allOf(itemsNow())): Promise<void> {
   const { pickupCandidates } = await import("../../actions/pickup");
   const danger = () => stopped() || bot.health < 10 || !!breath() || isAnyReflexActive();
   if (danger()) return;
@@ -73,17 +90,29 @@ async function sweepArena(tried: Set<number>, before = allOf(itemsNow())): Promi
   while (!danger() && Date.now() < until) {
     const carried = allOf(itemsNow());
     const next = pickupCandidates()
-      .filter((e) => !tried.has(e.id) && onIsland(e.position.floored()) && !cloud(e.position))
+      .filter((e) => (retryAt.get(e.id) ?? 0) <= Date.now() && onIsland(e.position.floored()) &&
+        !abovePillar(e.position.floored()) && !cloud(e.position))
       .sort((a, b) =>
-        Number(needsEndDrop(b.getDroppedItem()!.name, carried)) - Number(needsEndDrop(a.getDroppedItem()!.name, carried)) ||
+        dropPriority(b.getDroppedItem()!.name, carried) - dropPriority(a.getDroppedItem()!.name, carried) ||
         a.position.distanceTo(here()) - b.position.distanceTo(here())
       )[0];
     if (!next) break;
     const p = next.position.floored();
+    const name = next.getDroppedItem()!.name;
     const avoid = () => danger() || cloud(p);
+    let last = here().clone();
+    let moved = Date.now();
     await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), {
       timeoutMs: Math.max(1, Math.min(until - Date.now(), 4000 + 400 * here().distanceTo(p))),
-      stopWhen: () => avoid() || !next.isValid,
+      thoughtLonger: true,
+      stopWhen: () => {
+        if (avoid() || !next.isValid || !next.position.floored().equals(p)) return true;
+        if (here().distanceTo(last) >= 1) {
+          last = here().clone();
+          moved = Date.now();
+        }
+        return Date.now() - moved > 2000 || Date.now() >= until;
+      },
     });
     if (stopped()) return;
     if (avoid()) break;
@@ -92,21 +121,28 @@ async function sweepArena(tried: Set<number>, before = allOf(itemsNow())): Promi
     await bot.waitForTicks(5);
     if (danger()) break;
     await wearBestArmor();
-    if (!danger()) tried.add(next.id);
+    if (!danger() && next.isValid && next.position.floored().equals(p)) {
+      retryAt.set(next.id, Date.now() + 30000);
+      console.log(`End recovery: still see ${name} at ${p}, trying other drops first.`);
+    }
   }
   if (stopped()) return;
   const now = allOf(itemsNow());
   const n = Object.entries(now).reduce((sum, [name, count]) => sum + Math.max(0, count - (before[name] ?? 0)), 0);
-  if (n) report("Recovered " + n + " items in the End.");
+  if (n) {
+    console.log("End recovery gains:", Object.entries(now).filter(([name, count]) => count > (before[name] ?? 0))
+      .map(([name, count]) => `${count - (before[name] ?? 0)} ${name}`).join(", "));
+    report("Recovered " + n + " items in the End.");
+  }
 }
 
-async function recoverOnIsland(tried: Set<number>): Promise<ActionResult> {
+async function recoverOnIsland(retryAt: Map<number, number>): Promise<ActionResult> {
   if (stopped() || !endgame().endShelter || endgame().landingPending) return fail("not_ready", "I need to reach the island first");
   const death = getLastDeath();
   const before = allOf(itemsNow());
   const site = death && /the_end$/.test(death.dimension) ? death : null;
   let visited = false;
-  if (recoverable(site) && !breath() && !cloud(site.position)) {
+  if (recoverable(site) && !breath() && !cloud(site.position) && !abovePillar(site.position.floored())) {
     const p = site.position.floored();
     const reached = await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 4), {
       timeoutMs: 35000, stopWhen: () => !!breath() || cloud(p),
@@ -116,7 +152,7 @@ async function recoverOnIsland(tried: Set<number>): Promise<ActionResult> {
     if (visited) await bot.waitForTicks(10);
   }
   if (!stopped() && !breath()) await wearBestArmor();
-  if (!stopped()) await sweepArena(tried, before);
+  if (!stopped()) await sweepArena(retryAt, before);
   if (stopped()) return fail("interrupted", "stopped recovering End gear");
   if (site && getLastDeath()?.at === site.at && !breath() &&
       (!recoverable(site) || (armored() && (visited || here().distanceTo(site.position) <= 12)))) clearLastDeath();
@@ -124,7 +160,7 @@ async function recoverOnIsland(tried: Set<number>): Promise<ActionResult> {
 }
 
 export async function recoverEndDrops(): Promise<ActionResult> {
-  return islandWalks(() => recoverOnIsland(new Set()));
+  return islandWalks(() => recoverOnIsland(new Map()));
 }
 
 async function dodge(): Promise<void> {
@@ -144,7 +180,7 @@ async function dodge(): Promise<void> {
   if (!stopped()) await bot.waitForTicks(3);
 }
 
-async function battle(tried: Set<number>): Promise<ActionResult> {
+async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
   let nextSweep = 0;
   const { eatWhenHungry, eatGoldenApple } = await import("../../actions/upkeep");
   const { holdPosition } = await import("../../managers/stuckWatch");
@@ -175,7 +211,7 @@ async function battle(tried: Set<number>): Promise<ActionResult> {
       continue;
     }
     if (Date.now() >= nextSweep) {
-      await sweepArena(tried);
+      await sweepArena(retryAt);
       nextSweep = Date.now() + 5000;
       if (stopped() || breath() || isAnyReflexActive() || bot.health < 10) continue;
     }
@@ -240,10 +276,10 @@ export async function fightDragon(): Promise<ActionResult> {
   const climb = await (await import("./endLanding")).reachSurface();
   if (!climb.ok) return climb;
   return islandWalks(async () => {
-    const tried = new Set<number>();
-    const drops = await recoverOnIsland(tried);
+    const retryAt = new Map<number, number>();
+    const drops = await recoverOnIsland(retryAt);
     if (!drops.ok) return drops;
-    return battle(tried);
+    return battle(retryAt);
   });
 }
 

@@ -227,8 +227,11 @@ const HIT_BY_MS = 3_000;
  * shelter: only what is in the room with it.
  */
 function canFight(e: Entity): boolean {
-  return canGetAt(e) && !downOrWet(e);
+  return !arenaEnderman(e) && canGetAt(e) && !downOrWet(e);
 }
+
+// Following a teleport takes the bot away from its gear and the crystals.
+const arenaEnderman = (e: Entity) => e.name === "enderman" && /the_end$/.test(String(bot.game?.dimension));
 
 /** The same, wherever it stands: an archer down in a ravine still shoots. */
 function canGetAt(e: Entity): boolean {
@@ -440,7 +443,7 @@ function threatsWithin(range: number): Entity[] {
   // Running from a flyer is no use: it follows; going on (inside) is
   // Shut in, there's nowhere better to be: no running out into the night
   return getPriorityTargets(range)
-    .filter((e) => isAlive(e) && !flies(e) && canGetAt(e))
+    .filter((e) => !arenaEnderman(e) && isAlive(e) && !flies(e) && canGetAt(e))
     .sort((a, b) => distanceTo(a) - distanceTo(b));
 }
 
@@ -473,7 +476,7 @@ function escapeBreath(): boolean {
 
 // PvP follows a teleporting target out of the water. Hold the source
 // ourselves until the attackers have stayed away for a few seconds.
-type Refuge = { at: Vec3; since: number; lastThreat: number; busy: boolean; poured: boolean };
+type Refuge = { at: Vec3; since: number; lastThreat: number; busy: boolean; poured: boolean; shieldOnly: boolean };
 let refuge: Refuge | null = null;
 let retryWaterAt = 0;
 
@@ -484,6 +487,7 @@ function waterSource(p: Vec3): boolean {
 
 async function useWater(r: Refuge, collect: boolean): Promise<void> {
   r.busy = true;
+  if (collect) r.since = Date.now();
   const current = () => refuge === r && bot.health > 0 && !areReflexesMuted() &&
     bot.entity.position.floored().equals(r.at) && /the_end$/.test(String(bot.game.dimension));
   try {
@@ -514,7 +518,6 @@ async function useWater(r: Refuge, collect: boolean): Promise<void> {
   } finally {
     r.busy = false;
     if (refuge === r && (collect || !r.poured)) {
-      refuge = null;
       retryWaterAt = Date.now() + LOST_MS;
       finish(collect ? "leaving the water" : "no water at my feet");
     }
@@ -525,35 +528,50 @@ function holdWater(): boolean {
   if (!/the_end$/.test(String(bot.game?.dimension)) || areReflexesMuted() || fleeing) return false;
   const now = Date.now();
   const p = bot.entity.position.floored();
+  const attacker = (range: number) => bot.nearestEntity(e => e.name === "enderman" && isAlive(e) &&
+    (isAngry(e) || (hitBy.get(e.id) ?? 0) > now) && distanceTo(e) <= range);
   if (!refuge) {
-    if (now < retryWaterAt || !bot.entity.onGround || bot.blockAt(p)?.name !== "air" ||
-        !bot.inventory.items().some(i => i.name === "water_bucket")) return false;
-    const attacker = threatsWithin(NIGHT_RANGE).find((e) => e.name === "enderman");
-    if (!attacker) return false;
+    if (now < retryWaterAt || !bot.entity.onGround) return false;
+    const foe = attacker(NIGHT_RANGE);
+    if (!foe || !canGetAt(foe)) return false;
     // Stay off the bridge, the shelter stair and the tops of pillars.
-    if (Math.hypot(p.x, p.z) > 60 || bot.blockAt(p.offset(0, 2, 0))?.name !== "air" ||
-        ![p, p.offset(1, 0, 0), p.offset(-1, 0, 0), p.offset(0, 0, 1), p.offset(0, 0, -1)]
-          .every((q) => bot.blockAt(q.offset(0, -1, 0))?.name === "end_stone")) return false;
+    if (Math.hypot(p.x, p.z) > 60 || bot.blockAt(p.offset(0, -1, 0))?.name !== "end_stone") return false;
+    const pour = bot.inventory.items().some(i => i.name === "water_bucket") &&
+      bot.blockAt(p)?.name === "air" && bot.blockAt(p.offset(0, 2, 0))?.name === "air" &&
+      [p.offset(1, 0, 0), p.offset(-1, 0, 0), p.offset(0, 0, 1), p.offset(0, 0, -1)]
+        .every((q) => bot.blockAt(q.offset(0, -1, 0))?.name === "end_stone");
+    if (!pour && (distanceTo(foe) > MELEE_RANGE || !fighting.hasShield())) return false;
     if (!target) {
+      fought = { since: now, swings: 0, gone: 0 };
       setReflexActive("combat", true);
       takeOverBody();
     }
-    target = attacker;
+    target = foe;
     fighting.stop();
     pathing.setReflexGoal(null);
-    refuge = { at: p, since: now, lastThreat: now, busy: true, poured: false };
-    void useWater(refuge, false);
+    refuge = { at: p, since: now, lastThreat: now, busy: false, poured: false, shieldOnly: !pour };
+    if (pour) void useWater(refuge, false);
+    else {
+      void lookAt(foe.position.offset(0, 0.5, 0));
+      fighting.guard();
+    }
     return true;
   }
   const r = refuge;
+  if (r.shieldOnly) {
+    if (now - r.since < 1000 && fighting.hasShield() && attacker(MELEE_RANGE)) return true;
+    retryWaterAt = now + LOST_MS;
+    finish("leaving the Enderman behind");
+    return false;
+  }
   if (r.busy && now - r.since < MAX_FIGHT_MS) return true;
-  if (!p.equals(r.at) || !waterSource(p) || now - r.since >= MAX_FIGHT_MS) {
+  if (r.busy || !p.equals(r.at) || !waterSource(p)) {
     finish("left the Enderman refuge");
     return false;
   }
-  const foe = bot.nearestEntity(e => e.name === "enderman" && isAlive(e) &&
-    (isAngry(e) || (hitBy.get(e.id) ?? 0) > now) && distanceTo(e) <= GIVE_UP_RANGE);
-  if (foe) {
+  const foe = attacker(GIVE_UP_RANGE);
+  if (now - r.since >= MAX_FIGHT_MS) void useWater(r, true);
+  else if (foe) {
     r.lastThreat = now;
     void lookAt(foe.position.offset(0, 0.5, 0));
     fighting.guard();
