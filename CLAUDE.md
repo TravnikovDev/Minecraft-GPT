@@ -563,6 +563,8 @@ At night with nothing to fight with (no sword or axe: back from a death) it goes
 
 Getting an item goes through one planner, `acquire(item, n, liveWorld)` (`src/skills/acquire.ts`, sources in `src/skills/world.ts`); the `ensure*` helpers are thin wrappers over it and must not call each other. What the bot has right now (tool tiers, food, shelter, bed) is computed in `src/skills/capabilities.ts`, never cached. Command modules load `skills/curriculum` and other commands lazily (`await import(...)`): a static import closes a cycle through `commands/registry.ts`.
 
+When mining comes up short, `acquire` in `skills/acquire.ts` can unpack a block it has or can fetch. If making the missing block would take the same material it needs, it skips that recipe and keeps the reason mining failed.
+
 Only Nether gold ore drops gold nuggets. Outside the Nether, `SOURCES` in `skills/world.ts` leaves nuggets out of mining. When loose nuggets run short for golden carrots, `acquire` gets gold ingots and splits them into nuggets.
 
 ## OpenAI Integration

@@ -157,7 +157,10 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
       const source = world.sources.find((s) => !s.last && s.gets(m.name) && !demoted(s, m.name)) ?? lastResort(m.name);
       // A part nothing gives but a recipe (a bowl for soup, planned as
       // missing with no planks on it): made first, from what that takes
-      if (!source && m.name !== item && depth < MAX_DEPTH && !world.plan(m.name, m.count).missing.some((x) => x.name === m.name)) {
+      // A missing block made from the very material we're after can't
+      // supply it. Keep the reason the original source failed.
+      if (!source && m.name !== item && depth < MAX_DEPTH &&
+          !world.plan(m.name, m.count).missing.some((x) => x.name === m.name || x.name === item)) {
         const made = await acquire(m.name, world.have(m.name) + m.count, world, depth + 1);
         if (!made.ok) return made;
         continue;
