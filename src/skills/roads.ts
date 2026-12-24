@@ -894,6 +894,19 @@ async function besideFill(base: Vec3, surface: Vec3): Promise<boolean> {
   return there.ok && ready();
 }
 
+/** The bottom of the fill under a paving block. */
+function fillFloor(surface: Vec3): number {
+  let floor = surface.y - 1;
+  while (floor > surface.y - MAX_FILL - 2 && knownBlock(new Vec3(surface.x, floor, surface.z))?.boundingBox === "empty") floor--;
+  return floor;
+}
+
+/** Dirt to fill under a path and replace ground the shovel cannot use. */
+export function pathDirt(surface: Vec3): number {
+  const fill = surface.y - 1 - fillFloor(surface);
+  return fill + (SOILS.test(knownBlock(surface)?.name ?? "") ? 0 : 1);
+}
+
 /** paveGraded's work: null once the road's block is there, else why not. */
 async function paveGradedWhy(x: number, z: number, h: number, block: string): Promise<string | null> {
   // The middle of a row can be in reach while its far edge is still too far for the shovel.
@@ -925,8 +938,7 @@ async function paveGradedWhy(x: number, z: number, h: number, block: string): Pr
     if (!cut.ok) return `couldn't cut the ${b.name}: ${cut.detail}`;
   }
   // Fill: from the land up to under the road, with dirt (cobbled deepslate with none)
-  let floor = h - 1;
-  while (floor > h - MAX_FILL - 2 && (knownBlock(at(floor))?.boundingBox ?? "block") === "empty") floor--;
+  const floor = fillFloor(surface);
   for (let y = floor + 1; y < h; y++) {
     const b = knownBlock(at(y));
     if (b && CLEARED.test(b.name)) await breakBlock(at(y));

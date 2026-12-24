@@ -13,6 +13,7 @@
 import pf from "mineflayer-pathfinder";
 import type { Entity } from "prismarine-entity";
 import { Vec3 } from "vec3";
+import { storedInReach } from "../actions/storage";
 import { bot } from "../core/body";
 import { holdingOn } from "../core/arbiter";
 import { isCommandCancelled } from "../core/commandContext";
@@ -31,6 +32,7 @@ import { gameDay, note } from "../planner/diary";
 import { shelter } from "./capabilities";
 import { levelPlot, myFarms, penSpot } from "./farm";
 import { cellOn, herdWays, joinUp, onWay } from "./herdWays";
+import { blazeArrowsDue } from "./nightHunt";
 import { inPen, penned, PEN_HALF as HALF, PEN_RING as RING } from "./penned";
 
 /** The animals it keeps, in the order it gets them, and what each is led and fed with. */
@@ -131,6 +133,14 @@ function herds(pen: Place) {
 const loaded = (pen: Place): boolean => knownBlock(new Vec3(pen.x, pen.y, pen.z)) !== null;
 const foodFor = (k: Kept): string | null => k.food.find((f) => count(f) > 0) ?? null;
 const foodCount = (k: Kept): number => k.food.reduce((n, f) => n + count(f), 0);
+const canFeed = (k: Kept, n: number): boolean => {
+  let have = foodCount(k);
+  for (const f of k.food) {
+    if (have >= n) break;
+    have += storedInReach(f);
+  }
+  return have >= n;
+};
 
 /** What its pens need now: the next one, more animals for one, feeding or culling; null with nothing. */
 function penWork(): { what: "build" | "shut" | "lure" | "breed" | "cull"; kept: Kept; pen: Place | null } | null {
@@ -146,26 +156,29 @@ function penWork(): { what: "build" | "shut" | "lure" | "breed" | "cull"; kept: 
   let atTarget: Herd | undefined;
   let hungry: Herd | undefined;
   let needsPair: Herd | undefined;
+  let chickens: Herd | undefined;
   const present = new Set<string>();
   for (const pen of myPens().filter(built)) {
     if (!loaded(pen)) continue;
     const stock = herds(pen);
     const intended = kindOfPen(pen);
-    if (!stock.length && intended && wild(intended.animal).length) needsPair ??= { kept: intended, pen };
+    if (!stock.length && intended && wild(intended.animal).length && canFeed(intended, 1)) needsPair ??= { kept: intended, pen };
     for (const { kept, here } of stock) {
       present.add(kept.animal);
       const grown = here.filter(adult);
       if (grown.length > PEN_ADULTS && grown.some((e) => !e.metadata?.[CUSTOM_NAME])) return { what: "cull", kept, pen };
       if (grown.length < 2) {
-        if (here.length === 1 && wild(kept.animal).length) needsPair ??= { kept, pen };
+        if (here.length === 1 && wild(kept.animal).length && canFeed(kept, 1)) needsPair ??= { kept, pen };
         continue;
       }
-      if (pen.details?.["fed"] === gameDay()) continue;
+      if (pen.details?.["fed"] === gameDay() || !canFeed(kept, 2)) continue;
+      if (kept.animal === "chicken" && grown.length <= PEN_ADULTS && here.length === grown.length) chickens ??= { kept, pen };
       if (grown.length < PEN_ADULTS) hungry ??= { kept, pen };
       else if (grown.length === PEN_ADULTS && here.length === grown.length &&
         (!atTarget || Number(pen.details?.["fed"] ?? -1) < Number(atTarget.pen.details?.["fed"] ?? -1))) atTarget = { kept, pen };
     }
   }
+  if (chickens && blazeArrowsDue()) return { what: "breed", ...chickens };
   if (hungry) return { what: "breed", ...hungry };
   if (needsPair) return { what: "lure", ...needsPair };
   // (with its library due and no pen of an animal that gives leather, one of
@@ -412,9 +425,14 @@ async function buildPen(kept: Kept, begun: Place | null): Promise<ActionResult> 
 /** Its food for them, out of its chests if it has none on it, and into its hand. */
 async function holdFood(kept: Kept, n: number): Promise<string | null> {
   if (foodCount(kept) < n) {
-    const { storedInReach, takeItems } = await import("../actions/storage");
-    const stored = kept.food.find((f) => storedInReach(f) > 0);
-    if (stored) await takeItems([{ name: stored, count: FOOD_TAKEN }], true);
+    const { takeItems } = await import("../actions/storage");
+    for (const name of kept.food) {
+      while (foodCount(kept) < n && !isCommandCancelled() && storedInReach(name) > 0) {
+        const before = count(name);
+        await takeItems([{ name, count: FOOD_TAKEN }], true);
+        if (count(name) <= before) break;
+      }
+    }
   }
   return equipFood(kept);
 }

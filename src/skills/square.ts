@@ -37,8 +37,6 @@ const RANGES = [30, 45, 60];
 const GAME_DAY_MS = 20 * 60 * 1000;
 // How much more a block further off counts than a block of ground to level: near their middle first
 const NEAR_FIRST = 4;
-// What it carries to pave it with (dirt, under the worn path)
-const DIRT = 40;
 // Tries at what's drawn for it before the rest is left out
 const DECOR_TRIES = 3;
 
@@ -275,11 +273,15 @@ async function giveUpOld(): Promise<void> {
 async function makeSquare(s: Place): Promise<ActionResult> {
   const { fromMyChests } = await import("./tripGear");
   const { craftNow } = await import("../actions/craftPlanner");
-  const { paveGraded, paveSkips } = await import("./roads");
+  const { pathDirt, paveGraded, paveSkips } = await import("./roads");
   const { placeBlockResult } = await import("../actions/blockPlacing");
   await giveUpOld();
-  if (carried("dirt") < DIRT) await fromMyChests("dirt", DIRT - carried("dirt"));
-  if (carried("campfire") === 0) {
+  const m = middleOf(s);
+  const fire = m.offset(0, 1, 0);
+  const cells = discOf(s);
+  const dirt = cells.reduce((n, c) => n + pathDirt(new Vec3(c.x, s.y, c.z)), 0);
+  if (carried("dirt") < dirt) await fromMyChests("dirt", dirt - carried("dirt"));
+  if (carried("campfire") === 0 && knownBlock(fire)?.name !== "campfire") {
     // (3 sticks, coal or charcoal, and 3 logs of any wood)
     const { takeItems } = await import("../actions/storage");
     if (carried("coal") + carried("charcoal") === 0 && (await fromMyChests("coal", 1)) === 0) await fromMyChests("charcoal", 1);
@@ -287,13 +289,12 @@ async function makeSquare(s: Place): Promise<ActionResult> {
     await takeItems([{ name: "logs", count: 3 }], true);
     await craftNow("campfire", 1);
   }
-  const m = middleOf(s);
   // Its middle first, then each cell from in reach of it
   const there = await goTo(new pf.goals.GoalNear(m.x, m.y + 1, m.z, 1));
   if (!there.ok) return there;
   let left = 0;
   paveSkips();
-  for (const c of discOf(s)) {
+  for (const c of cells) {
     if (isCommandCancelled()) break;
     // (the campfire's own cell: a path turns to dirt under it anyway)
     if (c.x === m.x && c.z === m.z && knownBlock(new Vec3(c.x, s.y + 1, c.z))?.name === "campfire") continue;
@@ -305,7 +306,6 @@ async function makeSquare(s: Place): Promise<ActionResult> {
   if (skips.length > 0) console.log(`Square: ${skips.length} cells not paved: ${skips.slice(0, 8).join("; ")}.`);
   if (isCommandCancelled()) return fail("aborted", "stopped");
   // The campfire in its middle, on its paving (off that cell first)
-  const fire = new Vec3(m.x, m.y + 1, m.z);
   if (knownBlock(fire)?.name !== "campfire") {
     if (carried("campfire") === 0) return fail("missing_items", "no campfire for my square (coal, sticks and logs make one)");
     await goTo(new pf.goals.GoalNear(m.x + 2, m.y + 1, m.z, 0));
