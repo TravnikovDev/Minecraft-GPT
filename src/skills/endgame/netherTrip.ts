@@ -616,21 +616,27 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
     if (count("diamond_sword") === 0) await fromMyChests("diamond_sword", 1);
     // Golden apples (regeneration and extra hearts) from its apples and gold, then golden carrots where it has carrots
     for (const g of ["golden_apple", "enchanted_golden_apple"]) await fromMyChests(g, 64);
-    if (count("golden_apple") < GOLDEN_APPLES && !isCommandCancelled()) {
-      const made = await acquire("golden_apple", GOLDEN_APPLES, liveWorld);
-      // Its gold still in a furnace: the trip waits for it (no failure)
-      if (!made.ok && made.reason === "smelting" && count("golden_apple", "enchanted_golden_apple") < MIN_APPLES) return made;
-    }
-    if (count("golden_carrot") < GOLDEN_CARROTS) await fromMyChests("golden_carrot", GOLDEN_CARROTS - count("golden_carrot"));
-    // (made only when it's short of golden apples: their gold came from its mine, a trip down and back while packing)
-    if (count("golden_apple", "enchanted_golden_apple") < GOLDEN_APPLES && count("golden_carrot") < GOLDEN_CARROTS && count("carrot") + storedNear("carrot") > 0 && !isCommandCancelled()) await acquire("golden_carrot", GOLDEN_CARROTS, liveWorld);
+    // The planner can go mining for the gold before it discovers there is no fruit.
+    const gild = async (fruit: "apple" | "carrot", room: number) => {
+      if (room > count(fruit)) await fromMyChests(fruit, room - count(fruit));
+      const amount = Math.min(room, count(fruit));
+      if (amount <= 0 || isCommandCancelled()) return;
+      const food = `golden_${fruit}`;
+      return acquire(food, count(food) + amount, liveWorld);
+    };
+    const made = await gild("apple", GOLDEN_APPLES - count("golden_apple", "enchanted_golden_apple"));
+    if (isCommandCancelled()) return fail("aborted", "stopped");
     const apples = count("golden_apple", "enchanted_golden_apple");
+    if (made && !made.ok && made.reason === "smelting" && apples < MIN_APPLES) return made;
+    if (count("golden_carrot") < GOLDEN_CARROTS) await fromMyChests("golden_carrot", GOLDEN_CARROTS - count("golden_carrot"));
+    if (apples < GOLDEN_APPLES) await gild("carrot", GOLDEN_CARROTS - count("golden_carrot"));
+    if (isCommandCancelled()) return fail("aborted", "stopped");
     // Golden food first; with too little of it (no apples or carrots to be had in some biomes), the food that heals most
     if (apples < MIN_APPLES && !(apples >= 1 && count("golden_carrot") >= MIN_CARROTS)) {
       const healing = await packHealingFood();
       if (healing < HEAL_SATURATION) return fail("missing_items", `I have only ${apples} golden apples and ${count("golden_carrot")} golden carrots, and too little other food (${Math.round(healing)} of ${HEAL_SATURATION} saturation) to heal by against blazes`);
       healedByFood = true;
-      console.log(`Blazes: no golden food (${apples} golden apples, ${count("golden_carrot")} golden carrots): healing by ${Math.round(healing)} saturation of other food.`);
+      console.log(`Blazes: packing ${apples} golden apples and ${count("golden_carrot")} golden carrots with ${Math.round(healing)} saturation of filling food.`);
     }
     // A bow and arrows: a blaze that flies off out of its sword's reach is shot
     if (count("bow") === 0) await fromMyChests("bow", 1);

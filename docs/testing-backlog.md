@@ -838,3 +838,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch the bot reach a higher fortress when a straight flight of stairs will not fit. Check that it can use either tunnel lane, keep the passage clear, step over a low railing and jump back on the return trip.
 - [ ] After finishing a fortress tunnel, check that mixed rock from the stairs fits alongside the building stone. On the next trip count just the remaining steps and check that spare stone stays at the Nether base.
 - [ ] Watch the bot cut several fortress steps in quick succession. Check that it walks onto the next step without waiting for the passage map to expire and can walk back down.
+- [ ] With one apple, enough gold for one and plenty of bread, watch the bot make one golden apple and leave for blazes. With no fruit left, check that it packs filling food without first mining gold.
