@@ -843,3 +843,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch the first house become due after seven full game days. Check that the bot resumes a saved plot after a restart, finishes the home before its next Nether trip and leaves later houses on their usual schedule.
 - [ ] With charcoal in the bag and no mined coal, watch the bot gather supplies for a house and light it. Check that it uses the charcoal for torches without reporting missing coal.
 - [ ] With no ingots or raw iron, watch the bot replace a shield using nine iron nuggets from its bag and chests. Check that it skips the mine when it can make the ingot and can still mine with too few nuggets.
+- [ ] On a first blaze trip with slow chunk loading, check that an empty search gets a second look before the bot goes home. With the path unfinished and only some of the stone in the Nether base, check that it takes stone from the chest and extends the path.

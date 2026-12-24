@@ -984,7 +984,10 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
       if (!safe.ok) console.log(`Nether: my base round my portal isn't finished (${describeFailure(safe)}).`);
       // A load for the stronghold tunnel is already needed at the work face.
       // Even a partly filled chest can top it up within the bag's slot limits.
-      if (building || stockedThere(trip) || count(...CLIMB) < RESERVE) await blocksFromTheBase(buildingLoad(trip), building, trip.forest);
+      // Even a partial load helps wall in the fortress. Keep the stone brought
+      // from home and leave room in the bag for drops along the way.
+      if (trip.blazes && !endgame().spawnerWay?.whole) await blocksFromTheBase(buildingLoad(trip) - RESERVE, true);
+      else if (building || stockedThere(trip) || count(...CLIMB) < RESERVE) await blocksFromTheBase(buildingLoad(trip), building, trip.forest);
       else await leaveReserve();
     }
     since = Date.now(); // (its time out there starts once its base stands)

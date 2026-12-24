@@ -14,7 +14,7 @@ import type { Entity } from "prismarine-entity";
 import { Vec3 } from "vec3";
 import { bot } from "../../core/body";
 import { catalog } from "../../core/catalog";
-import { findStates, statesOf } from "../../core/chunks";
+import { findStates, statesOf, waitForLand } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
 import { STOP_COLLECTING } from "../../core/limits";
 import { chatter, report } from "../../core/narrator";
@@ -141,12 +141,23 @@ async function healFirst(): Promise<boolean> {
  * no floor of the fortress joins to its way down). With none reachable, the
  * nearest, and its covered way says so.
  */
-async function findSpawner(): Promise<Vec3 | null> {
+async function findSpawner(turnBack: () => string | null): Promise<Vec3 | null> {
   const known = endgame().blazeSpawner;
   // (a spawner kept before its way was ever planned is looked at again: a way along the floor may not lead to it)
   if (known && endgame().spawnerWay) return new Vec3(known.x, known.y, known.z);
-  const found = await findStates(bot.entity.position, SPAWNER_ROUND, statesOf(["spawner"]), () => !isCommandCancelled() && Boolean(bot.entity));
-  const near = found?.map((f) => f.at).sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position)) ?? [];
+  const here = () => !isCommandCancelled() && Boolean(bot.entity) && dimensionNow() === "the_nether";
+  const scan = () => findStates(bot.entity.position, SPAWNER_ROUND, statesOf(["spawner"]), here);
+  let found = await scan();
+  // After the long walk, the server may still be sending the far side of the fortress.
+  // The corners of the full search square can lie outside the server's view distance.
+  if (!known && found?.length === 0 && here()) {
+    const loaded = await waitForLand(7, () => !here() || Boolean(turnBack()));
+    if (!here() || turnBack()) return null;
+    console.log(`Blazes: checking again for spawners (nearby chunks loaded: ${loaded}).`);
+    found = await scan();
+  }
+  if (!found || !here()) return null;
+  const near = found.map((f) => f.at).sort((a, b) => a.distanceTo(bot.entity.position) - b.distanceTo(bot.entity.position));
   if (near.length === 0) return known ? new Vec3(known.x, known.y, known.z) : null;
   const { planSpawnerWay } = await import("./netherTunnels");
   const way = endgame().netherWay;
@@ -383,9 +394,10 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     console.log("Blazes: couldn't get down my way to the fortress.");
     return false;
   }
-  const spawner = await findSpawner();
+  const spawner = await findSpawner(turnBack);
+  if (isCommandCancelled() || !bot.entity || dimensionNow() !== "the_nether" || turnBack()) return false;
   if (!spawner) {
-    report("I can't find the blaze spawner near my way down to the fortress.");
+    report("I checked the loaded part of the fortress twice. No blaze spawner in sight yet.");
     return false;
   }
   // Its way there walled in and roofed first: never along the open bridge
