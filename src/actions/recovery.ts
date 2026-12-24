@@ -3,7 +3,7 @@
 // for 5 minutes), and helpers for getting back on its feet afterwards.
 
 import { mobsOut } from "../core/daylight";
-import { currentWorldId } from "../managers/persistenceManager";
+import { currentWorldId, getMemory } from "../managers/persistenceManager";
 import { Vec3 } from "vec3";
 import { catalog } from "../core/catalog";
 import { bot } from "../core/body";
@@ -107,7 +107,8 @@ export function recordDeath(): void {
   older = still.sort((a, b) => lootWorth(b.items) - lootWorth(a.items))[0] ?? null;
   // Dying empty-handed on the crossing leaves the original pile and its
   // loaded time unchanged. The diary still records the new death.
-  lastDeath = endRecoveryTarget(before, newest);
+  const trip = getMemory().endgame;
+  lastDeath = endRecoveryTarget(before, newest, !!trip?.endVisited && !trip.dragonDefeated);
   if (lastDeath === before) older = null;
   recoveryPending = true;
   loadedFromSession = true;
@@ -136,9 +137,11 @@ export function droppedEndArmor(d: DeathRecord | null): boolean {
   return recoverableEndDrop(d) && Object.entries(d.items ?? {}).some(([name, n]) => n > 0 && isArmorPiece(name));
 }
 
-export function endRecoveryTarget(before: DeathRecord | null, latest: DeathRecord): DeathRecord {
-  return before && latest.dimension.replace(/^minecraft:/, "") === "the_end" && !droppedEndArmor(latest) && droppedEndArmor(before)
-    ? before : latest;
+export function endRecoveryTarget(before: DeathRecord | null, latest: DeathRecord, fighting = false): DeathRecord {
+  if (!before || !droppedEndArmor(before)) return latest;
+  // A death on the way back cannot move the pile or restart its clock.
+  if (latest.dimension.replace(/^minecraft:/, "") !== "the_end") return fighting ? before : latest;
+  return droppedEndArmor(latest) ? latest : before;
 }
 
 /** True while what a death dropped is ageing: its spot is in loaded land of the dimension it's in. */

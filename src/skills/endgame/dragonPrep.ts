@@ -108,6 +108,36 @@ export async function crossingStone(wanted: number): Promise<ActionResult> {
   }));
 }
 
+// Only the Nether gate needs special gear on a return along the finished route.
+// Leave mining loads and spare equipment in storage to make room for drops.
+export async function prepareEndRecovery(): Promise<ActionResult> {
+  const { comeHome } = await import("../choreTurns");
+  const home = await comeHome();
+  if (!home.ok) return home;
+  return whilePacking(protectedKit, async () => {
+    await wearBestArmor();
+    const keep = new Map<string, number>();
+    const keepOneKind = (names: string[], amount: number = KEEP.tools.bag) => {
+      const name = names.find((n) => count(n));
+      if (name) keep.set(name, amount);
+    };
+    for (const tool of ["sword", "pickaxe"]) keepOneKind(["netherite", "diamond", "iron", "stone"].map((t) => t + "_" + tool));
+    for (const name of ["golden_helmet", "water_bucket", "flint_and_steel"]) keepOneKind([name]);
+    if (!bot.inventory.slots[45]) keepOneKind(["shield"]);
+    keepOneKind(CLIMB, kit.spareBlocks);
+    const { pickFood } = await import("../../actions/upkeep");
+    const food = pickFood(bot.inventory.items(), bot.registry.foodsByName ?? {}, false, false);
+    if (food) keep.set(food, kit.spareBread);
+    const extra = [...new Set(bot.inventory.items().map((i) => i.name))]
+      .map((name) => ({ name, count: count(name) - (keep.get(name) ?? 0) })).filter((w) => w.count > 0);
+    if (extra.length) await putInMine(extra);
+    if (isCommandCancelled()) return fail("aborted", "stopped before the recovery trip");
+    if (!foodPoints()) await fromMyChests("bread", kit.spareBread);
+    if (bot.inventory.slots[5]?.name !== "golden_helmet") return need("golden_helmet");
+    return ok();
+  });
+}
+
 export async function prepareDragonKit(withReserve = false): Promise<ActionResult> {
   if (dimensionNow() !== "overworld" || !endgame().shortcut?.verified) return fail("not_ready", "I need my checked route to the stronghold");
   const { comeHome } = await import("../choreTurns");

@@ -104,6 +104,7 @@ export type Endgame = {
   /** When the End portal was seen open (it stays open). */
   endPortalOpened?: number;
   endVisited?: number;
+  lastEndEntry?: number;
   dragonDefeated?: number;
   cameHome?: number;
   /** Eyes thrown so far: where from and which way each flew (kept between tries). */

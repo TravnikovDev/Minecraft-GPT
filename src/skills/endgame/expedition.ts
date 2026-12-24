@@ -1,12 +1,12 @@
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
-import { droppedEndArmor, type DeathRecord } from "../../actions/recovery";
+import { droppedEndArmor, getLastDeath, type DeathRecord } from "../../actions/recovery";
 import { bot } from "../../core/body";
 import { env } from "../../config/env";
 import { isCommandCancelled } from "../../core/commandContext";
 import { goTo, knownBlock, wakeUp } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
-import { loadBed } from "../../core/session";
+import { loadBed, loadDeaths, type DeathEntry } from "../../core/session";
 import { report } from "../../core/narrator";
 import { dimensionNow, endgame, noteEndgame, type Endgame, type Dimension } from "./state";
 
@@ -62,6 +62,18 @@ export async function finishExpedition(): Promise<ActionResult> {
 
 // The route is already built. A full bag of replacements would leave less
 // room for the gear on the ground.
-export function directRetry(e: Endgame, d: DeathRecord | null): boolean {
-  return e.expedition === "out" && !!e.endVisited && !!e.endShelter && !!e.endSurface && droppedEndArmor(d);
+export function directRetry(e: Endgame, d: DeathRecord | null, history: DeathEntry[] = []): boolean {
+  if (!e.endVisited || !e.endShelter || !e.endSurface || e.dragonDefeated || e.cameHome) return false;
+  if (droppedEndArmor(d)) return true;
+  // Older saves could replace the target with a death on the way home.
+  // Check the arena once. The diary can omit a smaller, later pile, so
+  // its coordinates are not a reliable destination.
+  if (e.lastEndEntry || !d || /the_end$/.test(d.dimension) || !e.portalDry) return false;
+  const last = history.filter((h) => /the_end$/.test(h.dimension)).at(-1);
+  return !!last && last.at > Math.max(e.endVisited, e.dragonKitChecked ?? 0) && last.at < d.at &&
+    droppedEndArmor({ ...last, position: new Vec3(last.x, last.y, last.z), itemCount: Object.values(last.items ?? {}).reduce((n, v) => n + v, 0) });
+}
+
+export function returningForArmor(): boolean {
+  return directRetry(endgame(), getLastDeath(), loadDeaths());
 }

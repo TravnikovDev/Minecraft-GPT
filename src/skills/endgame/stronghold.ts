@@ -760,8 +760,8 @@ export async function openPortalAndReturn(): Promise<ActionResult> {
 
 /** Repack at home. Neither opening nor stepping in follows from a saved gear check alone. */
 export async function departForEnd(): Promise<ActionResult> {
-  const { departureEnabled, directRetry } = await import("./expedition");
-  const { dragonKitReady, prepareDragonKit } = await import("./dragonPrep");
+  const { departureEnabled, returningForArmor } = await import("./expedition");
+  const { dragonKitReady, prepareDragonKit, prepareEndRecovery } = await import("./dragonPrep");
   const { nearBase, setDepartureSpawn, takeRescueKit, rescueReady } = await import("./strongholdBase");
   const { homeFromExpedition, toStrongholdByTunnel } = await import("./shortcut");
   const { droppedEndArmor, getLastDeath } = await import("../../actions/recovery");
@@ -777,7 +777,7 @@ export async function departForEnd(): Promise<ActionResult> {
     await noteEndgame({ expedition: undefined });
     return fail("partial", "back at the village to repack for the End");
   };
-  if (dimensionNow() === "the_nether" || endgame().expedition === "repack") return repack();
+  if (dimensionNow() === "the_nether" || (endgame().expedition === "repack" && !returningForArmor())) return repack();
   const c = new Vec3(p.x, p.y, p.z);
   const base = endgame().strongholdBase!;
   // A reconnect on the original stair can put the bot outside
@@ -793,9 +793,15 @@ export async function departForEnd(): Promise<ActionResult> {
   }
   if (!nearBase()) {
     if (endgame().expedition) await noteEndgame({ expedition: undefined });
-    const got = await prepareDragonKit(true);
+    const retry = returningForArmor();
+    if (retry) report("I'm leaving spare gear here and going back for my armour in the End.");
+    const got = retry ? await prepareEndRecovery() : await prepareDragonKit(true);
     if (!got.ok) return got;
     if (isCommandCancelled()) return fail("aborted","stopped packing");
+    if (retry) {
+      const rested = await recoverForPortal();
+      if (!rested.ok) return rested;
+    }
     await noteEndgame({ expedition: "out" });
     const trip = await toStrongholdByTunnel();
     if (!trip.ok) return trip;
@@ -803,14 +809,14 @@ export async function departForEnd(): Promise<ActionResult> {
   await (await import("../../actions/armor")).wearBestArmor();
   const kit = STOP_COLLECTING.dragon;
   const death = getLastDeath();
-  const rescue = !dragonKitReady() && !!endgame().endShelter && droppedEndArmor(death);
-  const direct = rescue && directRetry(endgame(), death);
+  const direct = returningForArmor();
+  const rescue = direct || (!dragonKitReady() && !!endgame().endShelter && droppedEndArmor(death));
   if (rescue && !direct && !(await takeRescueKit())) return repack();
   const equipped = () => {
     if (!rescue) return dragonKitReady();
     const current = getLastDeath();
     if (!current || current.at !== death?.at) return false;
-    return direct ? directRetry(endgame(), current) : droppedEndArmor(current) && rescueReady();
+    return direct ? returningForArmor() : droppedEndArmor(current) && rescueReady();
   };
   const ready = () => !isCommandCancelled() && nearBase() && equipped() &&
     bot.health >= kit.minHealth && bot.food >= kit.minFood;
@@ -840,7 +846,7 @@ export async function departForEnd(): Promise<ActionResult> {
     }
   }
   if (!(await waitForDimension("the_end", 15000))) return fail("refused", "the portal didn't take me");
-  await noteEndgame({ endVisited: endgame().endVisited ?? Date.now(), landingPending: true });
+  await noteEndgame({ endVisited: endgame().endVisited ?? Date.now(), lastEndEntry: Date.now(), landingPending: true });
   report("I'm in the End!");
   return ok();
 }

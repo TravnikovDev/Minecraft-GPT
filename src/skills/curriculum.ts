@@ -15,7 +15,7 @@ import { huntDue as huntDueNow, huntingForPearls, readyToPatrol } from "./nightH
 import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planner/diaryHooks";
 import { failureKey, goesOn, heldForFurnace, heldForMine, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
-import { expeditionStage, departureEnabled } from "./endgame/expedition";
+import { expeditionStage, departureEnabled, returningForArmor } from "./endgame/expedition";
 import { dimensionNow, endgame, forestLocated, shortcutDue } from "./endgame/state";
 import { endPortalDone, missingPearls, ENDGAME_NIGHT_OK, NETHER_TRIPS, NETHER_TRIP_MAX_MS } from "./endgame/milestones";
 import { isTripTask, obsidianTripTask, portalTripFirst } from "./endgame/obsidianTrip";
@@ -757,7 +757,9 @@ export async function considerNextStep(): Promise<void> {
   if (!bot.entity || !isOnline() || !autonomyOn() || areChoresMuted()) return;
   // A reconnect may leave the bot on the platform or partway home from the room.
   // Neither place is a starting point for an Overworld errand.
-  const expedition = endgame().strongholdBase?.ready ? expeditionStage(endgame(), dimensionNow()) : null;
+  const e = endgame();
+  const expedition = e.strongholdBase?.ready ? expeditionStage(e, dimensionNow()) ??
+    (e.endPortalOpened && e.shortcut?.verified && departureEnabled() && returningForArmor() ? "the_end" : null) : null;
   const hauling = endgame().scavenging?.trip;
   if (expedition || endgame().lightingTrip || endgame().baseTrip || (hauling && hauling !== "unload")) {
     const id = expedition ?? (endgame().lightingTrip ? "open_end_portal" : hauling ? "stronghold_scavenge" : "stronghold_base");
