@@ -93,6 +93,8 @@ export const KEEP = {
     tunnelPanes: 16,
     netherStone: 128,
     minBlazeArrows: 16,
+    blazeShieldUses: 100,
+    shieldUsesForReturn: 40,
     woodSlots: 1,
     bows: 1,
     goldenFood: 4,

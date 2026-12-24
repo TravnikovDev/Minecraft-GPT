@@ -455,6 +455,8 @@ Before starting a mining trip for gear, `makeFromIron` in `skills/milestones.ts`
 
 The smelting source in `skills/world.ts` also calls `ironFromNuggets` before going for raw iron. This covers recipes such as a spare shield for the Nether even while it wears the first one.
 
+With the covered way to the spawner finished and at least 100 uses left on its equipped shield, `packForTheNether` in `skills/endgame/netherTrip.ts` takes a spare from storage or makes one from existing supplies. It skips mining for that spare. On a fighting trip, `blazeJob` in `skills/endgame/blazes.ts` turns home when its last shield has 40 uses left. Trips to recover drops keep their own rules.
+
 When replacing a shield, `needsIronTrip` in `skills/milestones.ts` counts nine iron nuggets in the bag and nearby chests as an ingot before sending the bot outdoors for ore. For a trip to recover drops, `packForTheNether` in `skills/endgame/netherTrip.ts` takes a spare shield, bow and arrows from storage when available. It only makes a shield if it has none. It leaves making a bow and restocking arrows until the next fight.
 
 When packing for the Nether, `packForTheNether` in `skills/endgame/netherTrip.ts` uses `makeFromIron` for each missing piece of iron armour after checking for a ready piece in its chests.

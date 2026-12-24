@@ -223,6 +223,11 @@ export function takeOverBody(): void {
 /** True with a shield in its other hand. */
 export const shieldInHand = (): boolean => bot.inventory?.slots[bot.getEquipmentDestSlot("off-hand")]?.name === "shield";
 
+export function shieldUsesLeft(): number {
+  const held = bot.inventory?.slots[bot.getEquipmentDestSlot("off-hand")];
+  return held?.name === "shield" ? (held.maxDurability ?? 0) - (held.durabilityUsed ?? 0) : 0;
+}
+
 const GUARD_EVERY_MS = 1_000;
 let guardedAt = 0;
 

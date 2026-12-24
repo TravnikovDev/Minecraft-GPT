@@ -22,7 +22,7 @@ import { holderOf } from "../../core/leases";
 import { onForestWalk } from "./forestPlatform";
 import { setNetherDig, setStepRule } from "../../core/movements";
 import { isAnyReflexActive } from "../../core/reflexes";
-import { shieldInHand } from "../../core/plugins";
+import { shieldInHand, shieldUsesLeft } from "../../core/plugins";
 import { backAlongFortressTunnel, FENCE_WINDOW, forestRemaining, nearestStep, netherPassageCells, onForestRoute, spawnerWayLeft, upFromShortcut, upFromTheFortress, WINDOW } from "./netherTunnels";
 import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory, withinReach } from "../../core/primitives";
@@ -841,7 +841,20 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
     // A pickup trip comes straight back. Take a spare from storage, but
     // don't go mining for a second shield while the dropped kit waits.
     const needed = pickUpFirst ? KEEP.trip.recoveryShields : SHIELDS;
-    if (shields() < needed && !isCommandCancelled()) await acquire("shield", count("shield") + needed - shields(), liveWorld);
+    if (shields() < needed && !isCommandCancelled()) {
+      // A mine run for a spare can use up the whole trip. Keep smelting
+      // and crafting from stock when the covered route and shield are ready.
+      const stockOnly = trip.blazes && !pickUpFirst && endgame().spawnerWay?.whole && shieldUsesLeft() >= KEEP.trip.blazeShieldUses;
+      const supplies = stockOnly ? { ...liveWorld, sources: liveWorld.sources.filter((s) => s.name === "taking from my chests" || s.name === "smelting") } : liveWorld;
+      await acquire("shield", count("shield") + needed - shields(), supplies);
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      if (stockOnly && shields() < needed) {
+        console.log(`Blazes: no spare shield from stock, ${shieldUsesLeft()} uses left on my shield.`);
+      }
+      if (trip.blazes && !pickUpFirst && !count("shield") && shieldUsesLeft() < KEEP.trip.blazeShieldUses) {
+        return fail("missing_items", "I need a fresh shield for the blazes");
+      }
+    }
   }
   if (meals() < FOOD / 2) return fail("missing_items", "I have too little food for the Nether");
   const c = catalog();

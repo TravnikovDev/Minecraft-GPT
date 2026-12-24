@@ -16,10 +16,10 @@ import { bot } from "../../core/body";
 import { catalog } from "../../core/catalog";
 import { findStates, statesOf, waitForLand } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
-import { STOP_COLLECTING } from "../../core/limits";
+import { KEEP, STOP_COLLECTING } from "../../core/limits";
 import { allOf, itemsNow } from "../../core/ownItems";
 import { chatter, report } from "../../core/narrator";
-import { fighting, shieldInHand } from "../../core/plugins";
+import { fighting, shieldInHand, shieldUsesLeft } from "../../core/plugins";
 import { isAnyReflexActive, reflexTakeovers } from "../../core/reflexes";
 import { equipItem, goTo, hitEntity, knownBlock, lookAt, stopUsingItem } from "../../core/primitives";
 import { blazeWithin, blazesWithin, chargingBlaze, guardFrom, REACH, shoot, SHOOT_RANGE, withBlazeLure } from "../../actions/blazeCombat";
@@ -342,15 +342,17 @@ async function recoverNetherDrops(at: Vec3, turnBack: () => string | null): Prom
 }
 
 /** By the spawner till it has `goal` rods or `turnBack()` says; true once it has them. */
-async function blazeJob(turnBack: () => string | null, goal: number): Promise<boolean> {
+async function blazeJob(tripStop: () => string | null, goal: number): Promise<boolean> {
   if (dimensionNow() !== "the_nether") return false;
   const { getLastDeath } = await import("../../actions/recovery");
   const death = getLastDeath();
   const lying = endgame().netherDropped ?? (death && /nether/.test(death.dimension) && !death.burned ? death.position : null);
   if (lying) {
-    await recoverNetherDrops(new Vec3(lying.x, lying.y, lying.z), turnBack);
+    await recoverNetherDrops(new Vec3(lying.x, lying.y, lying.z), tripStop);
     return false;
   }
+  const turnBack = () => tripStop() ?? (!count("shield") && shieldUsesLeft() <= KEEP.trip.shieldUsesForReturn
+    ? "saving my last shield for the way home" : null);
   const { alongCoveredWay, downToTheFortress } = await import("./netherTunnels");
   if (!(await downToTheFortress())) {
     console.log("Blazes: couldn't get down my way to the fortress.");
