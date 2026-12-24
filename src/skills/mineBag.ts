@@ -84,7 +84,8 @@ async function smeltOnFloor(keep: string[], inputs = ORE_INPUTS): Promise<void> 
   if (!ovens.length) return;
   // The job that sent it for ore counts what is still in the bag on return.
   const spare = inputs.filter(input => !keep.includes(input));
-  let put = await smeltHere(spare);
+  // A craft can need room after making planks. Keep its ingredients out of the fuel slot too.
+  let put = await smeltHere(spare, keep);
   const { storedNear, takeItems } = await import("../actions/storage");
   for (const input of spare) {
     if (put >= FURNACE_HOLDS || isCommandCancelled() || !bot.inventory.emptySlotCount()) break;
@@ -93,7 +94,7 @@ async function smeltOnFloor(keep: string[], inputs = ORE_INPUTS): Promise<void> 
     const room = ovens.reduce((n, oven) => n + roomForInput(oven, input), 0);
     if (!room) continue;
     await takeItems([{ name: input, count: Math.min(room, FURNACE_HOLDS - put) }], true, undefined, FLOOR_CHESTS_NEAR);
-    const loaded = await smeltHere([input]);
+    const loaded = await smeltHere([input], keep);
     if (!loaded) break;
     put += loaded;
   }
@@ -119,7 +120,7 @@ async function emptyAt(floor: MineFloor, keep: string[], enough: number): Promis
       if (!(await needCare(chests()))) continue;
       await careForMineChests(chests, (what) => throwFrom(floor, what));
     }
-    if (go === 2 && (await putFloorChests(hub)).put === 0) break;
+    if (go === 2 && (keep.includes("chest") || (await putFloorChests(hub)).put === 0)) break;
     if (chests().length > 0 && !isCommandCancelled()) put += await putAwayAt(chests().map(spot), keep);
   }
   return put;

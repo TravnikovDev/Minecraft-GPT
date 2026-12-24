@@ -689,7 +689,7 @@ const LOOK_OVER = 12;
  * with nothing in the column doesn't mean it's over. Nothing to wait for
  * under a solid roof.
  */
-async function clearFallen(
+export async function clearFallen(
   cols: Vec3[],
   height: number,
   keep: (p: Vec3) => boolean = () => false,

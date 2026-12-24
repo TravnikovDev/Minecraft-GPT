@@ -195,10 +195,10 @@ export function smeltsEach(fuel: string): number {
 }
 
 /** Fuel for `total` of `input`, with what it carries on top of what's in there. How many that does. */
-async function fuelFor(window: Furnace, total: number, input: string): Promise<number> {
+async function fuelFor(window: Furnace, total: number, input: string, keep: string[] = []): Promise<number> {
   const inIt = window.fuelItem();
   let does = inIt ? inIt.count * smeltsEach(inIt.name) : 0;
-  const fuel = does < total ? pickFuel(total - does, input, inIt?.name) : null;
+  const fuel = does < total ? pickFuel(total - does, input, inIt?.name, keep) : null;
   if (fuel) {
     const n = Math.min(fuel.amount, SLOT - (inIt?.count ?? 0));
     const id = bot.registry.itemsByName[fuel.name]!.id;
@@ -309,7 +309,7 @@ async function placeOven(kinds: string[]): Promise<Block | null> {
  * that's busy with something else, nor in one that isn't its own with
  * anything in it. `put`: null when it can't be used.
  */
-async function loadOne(block: Block, input: string, want: number): Promise<{ put: number | null; took: number }> {
+async function loadOne(block: Block, input: string, want: number, keep: string[]): Promise<{ put: number | null; took: number }> {
   const own = ownOven(block.position);
   const result = await withOven(block, async (window): Promise<{ put: number | null; took: number }> => {
     let took = 0;
@@ -329,7 +329,7 @@ async function loadOne(block: Block, input: string, want: number): Promise<{ put
     }
     const already = inIt?.name === input ? inIt.count : 0;
     const asked = Math.min(want, SLOT - already, count(input));
-    const does = await fuelFor(window, already + asked, input);
+    const does = await fuelFor(window, already + asked, input, keep);
     // (no more than there's fuel for)
     const put = Math.max(0, Math.min(asked, does - already));
     if (put > 0) await windowStep(`putting ${input} in`, () => window.putInput(bot.registry.itemsByName[input]!.id, null, put));
@@ -346,7 +346,7 @@ async function loadOne(block: Block, input: string, want: number): Promise<{ put
  * was done in them already, of what `input` makes; `used`: the ones working
  * on it now.
  */
-export async function loadFurnaces(input: string, n: number, kinds?: string[]): Promise<{ took: number; used: Block[]; loaded: number }> {
+export async function loadFurnaces(input: string, n: number, kinds?: string[], keep: string[] = []): Promise<{ took: number; used: Block[]; loaded: number }> {
   const now = Date.now();
   // A cold furnace may have run out of fuel before its batch was due.
   const open = (kinds ? ovensNear(kinds) : ovensFor(input)).filter((b) => {
@@ -359,7 +359,7 @@ export async function loadFurnaces(input: string, n: number, kinds?: string[]): 
     if (used.length >= MOST_FURNACES || loaded >= n || count(input) === 0 || isCommandCancelled()) break;
     // Share ore between the blast furnaces first. The ordinary ones take any left over.
     const left = open.slice(i).filter(b => block.name !== "blast_furnace" || b.name === block.name).length;
-    const one = await loadOne(block, input, shareOf(n - loaded, Math.min(MOST_FURNACES - used.length, left)));
+    const one = await loadOne(block, input, shareOf(n - loaded, Math.min(MOST_FURNACES - used.length, left)), keep);
     took += one.took;
     if (one.put === null) continue;
     used.push(block);
@@ -368,7 +368,7 @@ export async function loadFurnaces(input: string, n: number, kinds?: string[]): 
   // What was meant for one that couldn't be used goes in the others
   for (const block of used) {
     if (loaded >= n || count(input) === 0 || isCommandCancelled()) break;
-    const one = await loadOne(block, input, n - loaded);
+    const one = await loadOne(block, input, n - loaded, keep);
     loaded += one.put ?? 0;
     took += one.took;
   }
@@ -468,17 +468,17 @@ async function coalFor(n: number): Promise<void> {
  * little), and what's done in them taken out first; it leaves them to it
  * and takes what's done another time. How many it put in.
  */
-export async function smeltHere(inputs: string[]): Promise<number> {
+export async function smeltHere(inputs: string[], keep: string[] = []): Promise<number> {
   let put = 0;
   for (const input of inputs) {
     const n = count(input);
     if (n === 0 || isCommandCancelled()) continue;
     await coalFor(n);
-    if (!pickFuel(1, input)) {
+    if (!pickFuel(1, input, undefined, keep)) {
       console.log(`Furnaces: no fuel for my ${input.replace(/_/g, " ")}.`);
       break;
     }
-    put += (await loadFurnaces(input, n)).loaded;
+    put += (await loadFurnaces(input, n, undefined, keep)).loaded;
   }
   return put;
 }

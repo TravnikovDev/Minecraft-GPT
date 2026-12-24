@@ -103,7 +103,7 @@ export function woodNow(): WoodCounts {
  * A furnace holds one fuel at a time. Prefer a full batch, using the usual
  * order to break ties. Only burn logs when there is no other fuel.
  */
-export function pickFuel(items: number, input: string | null = null, existing?: string): { name: string; amount: number } | null {
+export function pickFuel(items: number, input: string | null = null, existing?: string, keep: string[] = []): { name: string; amount: number } | null {
   const carried = tally(bot.inventory.items());
   let best: { name: string; amount: number } | null = null;
   let most = 0;
@@ -112,7 +112,7 @@ export function pickFuel(items: number, input: string | null = null, existing?: 
   for (const kind of fuelOrder(singleLog || woodPlenty(woodNow()))) {
     if (kind === "logs" && best) break;
     for (const [name, count] of carried) {
-      if (name === input || (existing && name !== existing) || !isFuelKind(name, kind)) continue;
+      if (name === input || keep.includes(name) || (existing && name !== existing) || !isFuelKind(name, kind)) continue;
       const smelts = count * SMELTS_PER[kind];
       if (smelts >= items) return { name, amount: Math.ceil(items / SMELTS_PER[kind]) };
       if (smelts > most) {

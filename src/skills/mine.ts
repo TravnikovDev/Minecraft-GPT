@@ -30,7 +30,7 @@ import { chatter, report } from "../core/narrator";
 import { loadChests, type KnownChest } from "../core/session";
 import { addPlace, getMemory, getPlaces } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
-import { digDiagonalTunnel, digStraightTunnel, ensureBlock, hasWaterIn, isPlug, tunnelColumns, tunnelLength, tunnelStopReason, type ColumnHooks, type DirectionType } from "../actions/digging";
+import { clearFallen, digDiagonalTunnel, digStraightTunnel, ensureBlock, hasWaterIn, isPlug, tunnelColumns, tunnelLength, tunnelStopReason, type ColumnHooks, type DirectionType } from "../actions/digging";
 import { collectBlock, MINE_LEASH, withinLeash } from "../actions/collectBlock";
 import { canSeePoint, type SightWorld } from "../actions/sight";
 import { bagNearlyFull, slotsInUse } from "../core/bag";
@@ -5871,9 +5871,11 @@ export async function furnishFloor(hub: Vec3): Promise<boolean> {
     // (what it dug, and a sign that hung on the rock there)
     const { pickupNearbyItems } = await import("../actions/pickup");
     await pickupNearbyItems(bot, 4);
+    if (bot.blockAt(spot)?.boundingBox !== "empty") continue;
     const { placeBlockResult } = await import("../actions/blockPlacing");
     const placed = await plannedInMine(() => placeBlockResult(item, spot.x, spot.y, spot.z, "bottom"));
-    if (!placed.ok) continue;
+    // Falling gravel can produce the block update that ends a placement.
+    if (!placed.ok || bot.blockAt(spot)?.name !== item) continue;
     const { saveCraftingTableLocation, saveFurnaceLocation } = await import("../managers/persistenceManager");
     await (item === "crafting_table" ? saveCraftingTableLocation(spot, currentDimension()) : saveFurnaceLocation(spot, currentDimension()));
     put.push(item === "crafting_table" ? "a crafting table" : "a furnace");
@@ -5913,20 +5915,20 @@ export async function putFloorChests(hub: Vec3): Promise<{ put: number; short: b
 }
 
 /**
- * A table's or furnace's niche (`spot` its place) cut into a room's wall, 3
- * high, from the top down, out of natural rock only: what stands in it
- * already (the chest on it) stays, and its own blocks or anyone else's stop
- * it. True when the place itself is open.
+ * Clear the niche from the top down, including any gravel that falls in.
+ * For a chest only the upper two cells need clearing. Leave existing
+ * furniture in place.
  */
-async function digNiche(spot: Vec3): Promise<boolean> {
+async function digNiche(spot: Vec3, height = NICHE_HEIGHT): Promise<boolean> {
   const { breakBlock } = await import("../core/primitives");
-  for (let dy = NICHE_HEIGHT - 1; dy >= 0; dy--) {
+  for (let dy = height - 1; dy >= 0; dy--) {
     const c = spot.offset(0, dy, 0);
     const b = bot.blockAt(c);
     if (!b || b.boundingBox !== "block" || /^(chest|crafting_table|furnace)$/.test(b.name)) continue;
     if (!isNatural(b.name) || !(await breakBlock(c)).ok) return false;
   }
-  return bot.blockAt(spot)?.boundingBox === "empty";
+  return clearFallen([spot], height, undefined, async c =>
+    isNatural(bot.blockAt(c)?.name ?? "") && (await breakBlock(c)).ok);
 }
 
 /**
@@ -5935,13 +5937,9 @@ async function digNiche(spot: Vec3): Promise<boolean> {
  * beside it, and remembered as its own. True when it stands there.
  */
 async function placeFloorChest(spot: Vec3): Promise<boolean> {
-  const { breakBlock } = await import("../core/primitives");
-  for (const c of [spot.offset(0, 1, 0), spot]) {
-    const b = bot.blockAt(c);
-    if (!b || b.boundingBox !== "block" || b.name === "chest") continue;
-    if (!isNatural(b.name) || !(await breakBlock(c)).ok) return false;
-  }
+  if (!(await digNiche(spot, NICHE_HEIGHT - 1)) || bot.blockAt(spot.offset(0, 1, 0))?.boundingBox !== "empty") return false;
   if (bot.blockAt(spot)?.name !== "chest") {
+    if (bot.blockAt(spot)?.boundingBox !== "empty") return false;
     const { placeBlockResult } = await import("../actions/blockPlacing");
     if (!(await placeBlockResult("chest", spot.x, spot.y, spot.z, "side")).ok) return false;
   }
