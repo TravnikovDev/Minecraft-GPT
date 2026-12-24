@@ -14,7 +14,7 @@ import { underRock } from "../core/underRock";
 import { isOwnBlock } from "../core/scaffold";
 import { catalog } from "../core/catalog";
 import { isCommandCancelled } from "../core/commandContext";
-import { cameBack, carried, goTo, withinReach, type Broken } from "../core/primitives";
+import { cameBack, carried, goTo, placeBlockAt, withinReach, type Broken } from "../core/primitives";
 import { pathing } from "../core/plugins";
 import { sculkListenerNear } from "../core/sculk";
 import { describeFailure, expectOk, type ActionResult } from "../core/result";
@@ -1013,7 +1013,12 @@ export function supportChain(position: Vec3, blockAt: (p: Vec3) => { name: strin
  * @param position The block that must be solid (a floor, wall or roof cell).
  * @param keepClear Cells that must stay open (walking space): no support there.
  */
-export async function ensureBlock(position: Vec3, keepClear: (p: Vec3) => boolean = () => false, fillers: string[] = FILLERS): Promise<boolean> {
+export async function ensureBlock(
+  position: Vec3,
+  keepClear: (p: Vec3) => boolean = () => false,
+  fillers: string[] = FILLERS,
+  mode: "walk" | "fromHere" = "walk"
+): Promise<boolean> {
   const here = bot.blockAt(position);
   if (!here) return false;
   if (!isHoleBlock(here)) return true;
@@ -1023,6 +1028,7 @@ export async function ensureBlock(position: Vec3, keepClear: (p: Vec3) => boolea
     return false;
   }
   if (isWeak(here.name)) {
+    if (mode === "fromHere") return false;
     const cleared = await breakBlockAtResult(position.x, position.y, position.z);
     if (!cleared.ok) return false;
   }
@@ -1030,9 +1036,11 @@ export async function ensureBlock(position: Vec3, keepClear: (p: Vec3) => boolea
   const feet = bot.entity.position.floored();
   const clear = (p: Vec3): boolean => keepClear(p) || (p.x === feet.x && p.z === feet.z && (p.y === feet.y || p.y === feet.y + 1));
   const supports = supportChain(position, (p) => bot.blockAt(p), clear) ?? [];
+  // Walking closer to a support can take it back down the steps it is filling.
+  const put = (name: string, at: Vec3) => mode === "fromHere" ? placeBlockAt(name, at) : placeBlockResult(name, at.x, at.y, at.z, "side");
   for (const support of supports) {
     if (!filler()) return false;
-    const propped = await placeBlockResult(filler()!, support.x, support.y, support.z, "side");
+    const propped = await put(filler()!, support);
     if (!propped.ok) {
       console.log(`Couldn't put a support block at ${support} for the hole at ${position}.`);
       return false;
@@ -1042,7 +1050,7 @@ export async function ensureBlock(position: Vec3, keepClear: (p: Vec3) => boolea
   const support = supports.length > 0 ? supports[0] : null;
   const name = filler();
   if (!name) return false;
-  const placed = await placeBlockResult(name, position.x, position.y, position.z, "side");
+  const placed = await put(name, position);
   if (!placed.ok) {
     console.log(`The hole at ${position} stays open: ${describeFailure(placed)}.`);
     return false;

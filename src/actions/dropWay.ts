@@ -253,15 +253,15 @@ export async function goByWay(item: Entity, way: Step[], gone: () => Promise<boo
   }
   // Only back where it set out from: filled from anywhere else, what it dug
   // was its way back, and it walled itself in by the ore it went for
-  const back = standingIn();
-  if (!back || keyOf(back) !== keyOf(start)) {
-    console.log(`Drops: not back at ${start.x}, ${start.y}, ${start.z}; what I dug for it stays open, my way back.`);
-    return result;
-  }
   const { ensureBlock } = await import("./digging");
   for (const { at, ground } of dug.reverse()) {
     if (stopped()) break;
-    await ensureBlock(new Vec3(at.x, at.y, at.z), () => false, ground ? GROUND_FILL : FILL);
+    const back = standingIn();
+    if (!back || keyOf(back) !== keyOf(start)) {
+      console.log(`Drops: not back at ${start.x}, ${start.y}, ${start.z}; leaving my way back open.`);
+      break;
+    }
+    await ensureBlock(new Vec3(at.x, at.y, at.z), () => false, ground ? GROUND_FILL : FILL, "fromHere");
   }
   return result;
 }
