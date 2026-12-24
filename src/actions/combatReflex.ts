@@ -23,7 +23,7 @@ import { bestMeleeWeapon, fightingPatrols, getPriorityTargets, isAngry, isCaptai
 import { hitTheOwner, ownerAttackers, ownerEntity, watchOwnerAttackers } from "./ownerAttackers";
 import { downOrWet, netherCover } from "./edges";
 import { canSeePoint, type SightWorld } from "./sight";
-import { chargingBlaze, guardFrom, luringBlazes, shoot, SHOOT_RANGE } from "./blazeCombat";
+import { BACK_TO_HEAL, chargingBlaze, guardFrom, luringBlazes, shoot, SHOOT_RANGE } from "./blazeCombat";
 import { isSheltered } from "../core/sheltered";
 import { isCreeperReflexActive } from "./creeperReflex";
 import { isDrowningReflexActive } from "./drowningReflex";
@@ -673,6 +673,12 @@ function tick(): void {
   // off, never fights it out; its trip there turns back home
   if (target && !fleeing && witheredNow() && (target.name === "wither_skeleton" || netherCover(target.position))) {
     report("A wither skeleton withered me: backing off.");
+    retreat(target);
+    return;
+  }
+
+  if (target?.name === "blaze" && !fleeing && bot.health < BACK_TO_HEAL && Date.now() >= standUntil &&
+      isAlive(target) && distanceTo(target) > MELEE_RANGE && netherCover(target.position)) {
     retreat(target);
     return;
   }

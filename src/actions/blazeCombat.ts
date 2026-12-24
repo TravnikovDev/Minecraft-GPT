@@ -6,6 +6,9 @@ import { fighting } from "../core/plugins";
 import { equipItem, lookAt, stopUsingItem, useHeldItemToward } from "../core/primitives";
 import { canSeePoint, type SightWorld } from "./sight";
 
+// Save enough health to survive the fire after reaching cover.
+export const BACK_TO_HEAL = 12;
+
 // Sword reach during a fight at the spawner
 // (feet to feet: they hover a few blocks up, and the server takes a hit from
 // up to 6 blocks off; at 3.4 they stayed just out of it and it only burned)

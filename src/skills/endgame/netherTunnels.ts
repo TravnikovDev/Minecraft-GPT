@@ -1108,7 +1108,9 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
       await noteEndgame({ spawnerWay: way });
       forgetPassages();
     }
-    let there = await goTo(new pf.goals.GoalBlock(at.x, at.y, at.z));
+    const walk = () => goTo(new pf.goals.GoalBlock(at.x, at.y, at.z), { stopWhen: stop });
+    let there = await walk();
+    if (stop()) return false;
     // (again after a moment, up to twice: a fireball bursting on it leaves fire, and its walks keep off fire as they do off lava;
     // the fire is put out and what its walks remember of it forgotten)
     for (let again = 0; again < 2 && !there.ok && v(at).distanceTo(bot.entity.position) > 2 && !isCommandCancelled(); again++) {
@@ -1116,7 +1118,9 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
       if (out > 0) console.log(`Covered way: put out ${out} fires round step ${k - 1}.`);
       forgetLavaCells();
       await pause(2_000);
-      there = await goTo(new pf.goals.GoalBlock(at.x, at.y, at.z));
+      if (stop()) return false;
+      there = await walk();
+      if (stop()) return false;
     }
     if (!there.ok && v(at).distanceTo(bot.entity.position) > 2) {
       report(`I couldn't get along my way to the blaze spawner (step ${k} of ${path.length}).`);

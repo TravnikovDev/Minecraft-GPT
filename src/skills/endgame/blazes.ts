@@ -22,7 +22,7 @@ import { chatter, report } from "../../core/narrator";
 import { fighting, shieldInHand, shieldUsesLeft } from "../../core/plugins";
 import { isAnyReflexActive, reflexTakeovers } from "../../core/reflexes";
 import { equipItem, goTo, hitEntity, knownBlock, lookAt, stopUsingItem } from "../../core/primitives";
-import { blazeWithin, blazesWithin, chargingBlaze, guardFrom, REACH, shoot, SHOOT_RANGE, withBlazeLure } from "../../actions/blazeCombat";
+import { BACK_TO_HEAL, blazeWithin, blazesWithin, chargingBlaze, guardFrom, REACH, shoot, SHOOT_RANGE, withBlazeLure } from "../../actions/blazeCombat";
 import { canSeePoint, type SightWorld } from "../../actions/sight";
 import { type ActionResult, describeFailure, fail, ok } from "../../core/result";
 import { getMemory } from "../../managers/persistenceManager";
@@ -76,8 +76,6 @@ const LURE_AFTER_MS = 20_000;
 const LURE_MS = 8_000;
 const SHOW_SHIELD_MS = 1_500;
 const LURE_EVERY_MS = 30_000;
-// Fighting from its walled spot, it goes back round the bend below this health
-const BACK_TO_HEAL = 12;
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -328,7 +326,8 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
   }
   // Its way there walled in and roofed first: never along the open bridge
   const { coverWayToSpawner } = await import("./netherTunnels");
-  if (!(await coverWayToSpawner(spawner, turnBack))) return false;
+  const stopBuilding = () => turnBack() ?? (bot.health < BACK_TO_HEAL ? "too hurt to keep building" : null);
+  if (!(await coverWayToSpawner(spawner, stopBuilding))) return false;
   // (its walled-in spot once there is one, else the end of its covered way,
   // walled already: it goes nowhere off that)
   const wayEnd = (endgame().spawnerWay?.path ?? []).at(-1);

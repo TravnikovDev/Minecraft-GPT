@@ -184,11 +184,12 @@ function onCombatRoute(p: { x: number; y: number; z: number }): boolean {
 /** Running away from a mob in any direction can lead deeper into the spawner room. */
 function backIntoCover(from: Vec3): Vec3 | null {
   const { spawnerWay: way, blazeSpawner: spawner } = endgame();
-  if (!way?.whole || !spawner || dimensionNow() !== "the_nether") return null;
+  if (!way || !spawner || dimensionNow() !== "the_nether") return null;
   const me = bot.entity.position;
   if (me.distanceTo(new Vec3(spawner.x, spawner.y, spawner.z)) > SPAWNER_ROUND) return null;
   const step = nearestStep(way.path, me);
-  if (step < 2 || nearestStep(way.path, from) < step - 1) return null;
+  // While building, the bot can be on the next step beside the last sealed one.
+  if (step < 2 || step > way.done || nearestStep(way.path, from) < step - 1) return null;
   const p = way.path[Math.max(0, step - 12)]!;
   return new Vec3(p.x, p.y, p.z);
 }
