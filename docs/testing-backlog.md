@@ -848,3 +848,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch the bot dig steps to a deep ore drop beside a tunnel. Check that it returns to the tunnel, fills only what it can reach from there and walks on without digging another way out.
 - [ ] With six raw iron and nine nuggets in storage, check that the bot packs replacement iron leggings for the Nether without going down the mine. Check that it still mines when short of iron.
 - [ ] While iron for replacement leggings smelts, check that the bot returns home in its full armour and can still put on better pieces. Once the leggings are ready, check that it changes into the planned iron and gold for the Nether.
+- [ ] After dying beside a partly covered path to a distant blaze spawner, check that the bot takes the tunnel and stairs, collects the drops and returns home. Check the bag against the pickup report and watch for a single retry if the way is blocked.

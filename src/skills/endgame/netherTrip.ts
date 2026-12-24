@@ -269,6 +269,14 @@ function inMyWays(ways: Set<string>, p: { x: number; y: number; z: number }, exa
   return false;
 }
 
+/** A route choice from memory. From the portal the fortress floor is usually unloaded. */
+export function nearFortress(p: { x: number; y: number; z: number }, e = endgame()): boolean {
+  const exit = e.netherWay?.exit;
+  const spawner = e.blazeSpawner;
+  return Boolean((exit && Math.hypot(p.x - exit.x, p.y - exit.y, p.z - exit.z) <= FORTRESS_ROUND) ||
+    (spawner && Math.hypot(p.x - spawner.x, p.y - spawner.y, p.z - spawner.z) <= SPAWNER_ROUND));
+}
+
 /**
  * True at the fortress end of its way down: on the fortress's own bricks
  * (never the netherrack round it) near the way out at its shaft's foot or
@@ -278,9 +286,7 @@ export function onFortressSide(p: { x: number; y: number; z: number }): boolean 
   const e = endgame();
   if (e.netherWay?.stairs && !e.netherWay.open) return false;
   const exit = e.netherWay?.exit;
-  const spawner = e.blazeSpawner;
-  const near = (exit && Math.hypot(p.x - exit.x, p.y - exit.y, p.z - exit.z) <= FORTRESS_ROUND) || (spawner && Math.hypot(p.x - spawner.x, p.y - spawner.y, p.z - spawner.z) <= SPAWNER_ROUND);
-  if (!near) return false;
+  if (!nearFortress(p, e)) return false;
   if (exit && Math.abs(p.x - exit.x) <= 1 && Math.abs(p.z - exit.z) <= 1 && Math.abs(p.y - exit.y) <= 2) return true;
   // (on bricks, or a step above them: a jump, the spawner's cage)
   const under = (dy: number): string => bot.blockAt(new Vec3(Math.floor(p.x), Math.floor(p.y) - dy, Math.floor(p.z)))?.name ?? "";

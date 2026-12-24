@@ -17,6 +17,7 @@ import { catalog } from "../../core/catalog";
 import { findStates, statesOf, waitForLand } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
 import { STOP_COLLECTING } from "../../core/limits";
+import { allOf, itemsNow } from "../../core/ownItems";
 import { chatter, report } from "../../core/narrator";
 import { fighting, shieldInHand } from "../../core/plugins";
 import { consumeItem, equipItem, goTo, hitEntity, knownBlock, lookAt, stopUsingItem } from "../../core/primitives";
@@ -59,8 +60,6 @@ const TRAP_MAX = 8;
 // and in the spawner's room (this far from that end), and back
 const QUIET_MS = 8_000;
 const RODS_ROUND = 10;
-// Its things from a death this near the spawner are walked to on the way
-const DROPS_BY_SPAWNER = 16;
 // Torches put on and round the spawner as soon as it gets there: blazes come
 // only where block light is 11 or less, a torch gives 14, one less a block.
 // With it lit, no swarm comes from it; those the fortress makes in its dark
@@ -298,34 +297,87 @@ async function walledIn(spawner: Vec3): Promise<void> {
   if (put > 0) report(`I've walled in my spot by the blaze spawner (${put} blocks): blazes can only come at me from the front, where my shield is.`);
 }
 
+/** Only the intermediate legs. The caller walks the last stretch to its post or drops. */
+async function alongCoveredWay(path: P3[]): Promise<void> {
+  if (!path.length) return;
+  const from = nearestStep(path, bot.entity.position);
+  for (let k = from + WAY_LEG; k < path.length - 1 && !isCommandCancelled(); k += WAY_LEG) {
+    const p = path[k]!;
+    const went = await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
+    if (!went.ok && new Vec3(p.x + 0.5, p.y, p.z + 0.5).distanceTo(bot.entity.position) > 2) {
+      console.log(`Blazes: along my covered way to step ${k} at (${p.x}, ${p.y}, ${p.z}) from ${bot.entity.position.floored()}: ${describeFailure(went)}.`);
+      break;
+    }
+  }
+}
+
+function nearestStep(path: P3[], at: Vec3): number {
+  let nearest = -1;
+  let best = Infinity;
+  path.forEach((p, k) => {
+    const d = new Vec3(p.x + 0.5, p.y, p.z + 0.5).distanceTo(at);
+    if (d < best) {
+      nearest = k;
+      best = d;
+    }
+  });
+  return nearest;
+}
+
+/** A recovery trip ends with the pickup, even if the spawner is close. */
+async function recoverNetherDrops(at: Vec3, turnBack: () => string | null): Promise<void> {
+  const { nearFortress } = await import("./netherTrip");
+  const { downToTheFortress } = await import("./netherTunnels");
+  const { clearLastDeath, getLastDeath } = await import("../../actions/recovery");
+  const { collectDrops, valuablesLeft } = await import("../../actions/pickup");
+  const death = getLastDeath();
+  const e = endgame();
+  const way = e.spawnerWay;
+  const built = way ? way.path.slice(0, way.done) : [];
+  const step = nearestStep(built, at);
+  const closest = built[step];
+  const byWay = closest && new Vec3(closest.x, closest.y, closest.z).distanceTo(at) <= PICK_UP_ARRIVING;
+  const fortress = nearFortress(at) || byWay;
+  report(`Going for my things where I died, at ${at.floored()}, first.`);
+  const down = !fortress || await downToTheFortress();
+  const stop = () => isCommandCancelled() || !bot.entity || dimensionNow() !== "the_nether" || bot.health <= 0;
+  if (stop() || turnBack()) return;
+  if (down && fortress) await alongCoveredWay(built.slice(0, step + 1));
+  if (stop() || turnBack()) return;
+  const before = allOf(itemsNow());
+  const went = down ? await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 1)) : fail("unreachable", "I couldn't get down my way to the fortress");
+  if (stop()) return;
+  const close = () => bot.entity.position.distanceTo(at) <= PICK_UP_ARRIVING;
+  if (close()) {
+    await collectDrops(PICK_UP_ARRIVING * 2, {
+      leave: (item) => item.position.distanceTo(at) > PICK_UP_ARRIVING,
+      keepGoing: () => !stop() && !turnBack(),
+    });
+  }
+  if (stop() || getLastDeath() !== death) return;
+  const gained = Object.entries(allOf(itemsNow())).filter(([name, n]) => n > (before[name] ?? 0));
+  const remaining = Object.keys(valuablesLeft(at, PICK_UP_ARRIVING, () => true));
+  const failure = !went.ok && (!close() || !gained.length) ? describeFailure(went) : null;
+  const missed = failure || remaining.length > 0;
+  // One more trip for a failed approach or gear still lying there. A blocked way cannot hold up every trip.
+  const retry = missed && !e.netherDropped?.retry;
+  await noteEndgame({ netherDropped: retry ? { x: at.x, y: at.y, z: at.z, retry: true } : undefined });
+  if (!retry && death && /nether/.test(death.dimension) && death.position.distanceTo(at) < 2 && getLastDeath() === death) clearLastDeath();
+  if (gained.length) report(`Picked up near where I died: ${gained.map(([name, n]) => `${n - (before[name] ?? 0)} ${name}`).join(", ")}.`);
+  if (missed) {
+    const why = remaining.length ? `still lying there: ${remaining.join(", ")}` : failure;
+    report(`I couldn't finish picking up my things (${why}). ${retry ? "I'll try once more next trip." : "I'm giving up on the rest."}`);
+  } else if (!gained.length) report("I reached the spot but saw no new items in my bag.");
+}
+
 /** By the spawner till it has `goal` rods or `turnBack()` says; true once it has them. */
 async function blazeJob(turnBack: () => string | null, goal: number): Promise<boolean> {
   if (dimensionNow() !== "the_nether") return false;
-  // Its things where it died in the Nether (not in lava: those burned),
-  // anywhere on its ways there: picked up first, then home with them to heal
-  // and set off again whole. By the spawner, that's done once it's there.
-  const { getLastDeath, clearLastDeath } = await import("../../actions/recovery");
+  const { getLastDeath } = await import("../../actions/recovery");
   const death = getLastDeath();
-  const diedThere = death && /nether/.test(death.dimension) && !death.burned ? death.position : null;
-  const lying = endgame().netherDropped ?? diedThere;
-  const known = endgame().blazeSpawner;
-  if (lying && !(known && new Vec3(known.x, known.y, known.z).distanceTo(new Vec3(lying.x, lying.y, lying.z)) <= DROPS_BY_SPAWNER)) {
-    const at = new Vec3(lying.x, lying.y, lying.z);
-    report(`Going for my things where I died, at ${at.floored()}, first.`);
-    // On the fortress side: down its tunnel and its ladder first (its walks
-    // there keep to its own ways, and a walk can't plan down its ladder)
-    const { onFortressSide } = await import("./netherTrip");
-    const { downToTheFortress } = await import("./netherTunnels");
-    const down = !onFortressSide(at) || (await downToTheFortress());
-    // (from its tunnel or the bridge beside it)
-    const went = down ? await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 3)) : fail("unreachable", "I couldn't get down my way to the fortress");
-    if (isCommandCancelled()) return false;
-    const { pickupNearbyItems } = await import("../../actions/pickup");
-    await pickupNearbyItems(bot, PICK_UP_ARRIVING);
-    // (one go: a way there that isn't there doesn't hold up every trip)
-    await noteEndgame({ netherDropped: undefined });
-    if (diedThere) clearLastDeath();
-    report(went.ok ? "I have my things back from where I died; home with them before I try the blazes again." : `I couldn't get to my things where I died (${went.detail ?? went.reason}); on to the blazes next time.`);
+  const lying = endgame().netherDropped ?? (death && /nether/.test(death.dimension) && !death.burned ? death.position : null);
+  if (lying) {
+    await recoverNetherDrops(new Vec3(lying.x, lying.y, lying.z), turnBack);
     return false;
   }
   const { downToTheFortress } = await import("./netherTunnels");
@@ -350,23 +402,7 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     const post = endgame().blazePost ?? wayEnd;
     return post ? goTo(new pf.goals.GoalBlock(post.x, post.y, post.z)) : goTo(new pf.goals.GoalNear(spawner.x, spawner.y, spawner.z, POST));
   };
-  // Along its covered way in legs first (one walk of over a hundred blocks along it found no way in time)
-  const wayPath = (endgame().spawnerWay?.path ?? []) as P3[];
-  if (wayPath.length > 0) {
-    const me = bot.entity.position;
-    let from = 0;
-    wayPath.forEach((p, k) => {
-      if (new Vec3(p.x + 0.5, p.y, p.z + 0.5).distanceTo(me) < new Vec3(wayPath[from]!.x + 0.5, wayPath[from]!.y, wayPath[from]!.z + 0.5).distanceTo(me)) from = k;
-    });
-    for (let k = Math.min(from + WAY_LEG, wayPath.length - 1); k < wayPath.length - 1 && !isCommandCancelled(); k = Math.min(k + WAY_LEG, wayPath.length - 1)) {
-      const p = wayPath[k]!;
-      const went = await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
-      if (!went.ok && new Vec3(p.x + 0.5, p.y, p.z + 0.5).distanceTo(bot.entity.position) > 2) {
-        console.log(`Blazes: along my covered way to step ${k} at (${p.x}, ${p.y}, ${p.z}) from ${bot.entity.position.floored()}: ${describeFailure(went)}.`);
-        break;
-      }
-    }
-  }
+  await alongCoveredWay(endgame().spawnerWay?.path ?? []);
   const atPost = await toPost();
   if (bot.entity.position.distanceTo(spawner.offset(0.5, 0.5, 0.5)) > POST + 2) {
     report("I couldn't get to the blaze spawner.");
@@ -377,20 +413,6 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
   const { holdPosition } = await import("../../managers/stuckWatch");
   const { pickupNearbyItems } = await import("../../actions/pickup");
   const { bestMeleeWeapon } = await import("../../actions/combat");
-  // After a death there: only its things picked up, then home to heal and
-  // set off again whole (never straight on into the fight it lost)
-  const lastDeath = getLastDeath();
-  const diedHere = lastDeath && /nether/.test(lastDeath.dimension) && !lastDeath.burned && lastDeath.position.distanceTo(spawner) <= DROPS_BY_SPAWNER ? lastDeath.position : null;
-  const dropped = endgame().netherDropped ?? diedHere;
-  if (dropped) {
-    const at = new Vec3(dropped.x, dropped.y, dropped.z);
-    if (at.distanceTo(spawner) <= DROPS_BY_SPAWNER) await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 1));
-    await pickupNearbyItems(bot, PICK_UP_ARRIVING);
-    await noteEndgame({ netherDropped: undefined });
-    if (diedHere) clearLastDeath();
-    report("I have my things back from where I died; home to heal before I try the blazes again.");
-    return false;
-  }
   // No swarm from it: the spawner lit up first
   if (!endgame().blazeSpawnerLit) {
     if (itemsNear(PICK_UP_ARRIVING)) await pickupNearbyItems(bot, PICK_UP_ARRIVING);

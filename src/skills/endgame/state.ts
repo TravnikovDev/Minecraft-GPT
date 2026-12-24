@@ -81,7 +81,7 @@ export type Endgame = {
   /** Its waiting nook off its covered way, a bend out of sight of the spawner's room (skills/endgame/netherTunnels `buildNook`). */
   spawnerNook?: P3;
   /** Where it died in the Nether: its next trip there picks its things up there first, then goes home to heal. */
-  netherDropped?: P3;
+  netherDropped?: P3 & { retry?: boolean };
   /** A walkway and ladder to a lower bridge, or stairs to a higher one. On stairs the shaft is just the landing, with no ladder. */
   netherWay?: { start: P3; path: P3[]; shaft: { x: number; z: number; top: number; bottom: number }; exit: P3; done: number; levels: number; stairs?: boolean; buried?: boolean; open?: boolean; wide?: boolean; signed?: boolean; hall?: { room: P3[]; mouth: P3; done?: boolean } };
   /** One covered branch per base door. Finished branches remain walkable. */
