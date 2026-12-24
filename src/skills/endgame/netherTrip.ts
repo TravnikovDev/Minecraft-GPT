@@ -271,6 +271,7 @@ function inMyWays(ways: Set<string>, p: { x: number; y: number; z: number }, exa
  */
 export function onFortressSide(p: { x: number; y: number; z: number }): boolean {
   const e = endgame();
+  if (e.netherWay?.stairs && !e.netherWay.open) return false;
   const exit = e.netherWay?.exit;
   const spawner = e.blazeSpawner;
   const near = (exit && Math.hypot(p.x - exit.x, p.y - exit.y, p.z - exit.z) <= FORTRESS_ROUND) || (spawner && Math.hypot(p.x - spawner.x, p.y - spawner.y, p.z - spawner.z) <= SPAWNER_ROUND);
@@ -711,7 +712,7 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   const way = link?.way;
   const ladders = way ? Math.max(0, way.shaft.top - way.shaft.bottom + 1 - way.levels)
     : link?.whole && !link.surveyed ? Math.min(endgame().netherPortal!.y, count("ladder") + storedNear("ladder"))
-    : endgame().fortress && !endgame().netherWay?.open ? LADDERS : 0;
+    : endgame().fortress && !endgame().netherWay?.open && !endgame().netherWay?.stairs ? LADDERS : 0;
   if (count("ladder") < ladders) await fromMyChests("ladder", ladders - count("ladder"));
   if (count("ladder") < ladders && !isCommandCancelled()) await acquire("ladder", ladders, liveWorld);
   // Leave a separate sign for the fortress ladder. A hanging sign needs

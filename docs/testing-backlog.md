@@ -834,3 +834,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch the bot return through a Nether tunnel longer than 150 blocks. Check that it sets off without looking for a boat or crafting a door for air. On a long Overworld trip it should still take water gear.
 - [ ] Watch the bot extend a fortress tunnel through mixed rock with stone in both bases. Check that it leaves room for drops, can store diamond gear in slots freed by taking stone and walks back to leave spare stone at the Nether base when its bag fills.
 - [ ] Start at the portal with a finished fortress tunnel longer than the view distance. Check that the bot walks to the far end before surveying the fortress, including on a retry.
+- [ ] With the fortress above the tunnel, watch the bot roof the stairs, resume from the last step after a trip home, reach a brick floor, put up the sign and use the stairs both ways on the blaze trip.

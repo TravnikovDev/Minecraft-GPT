@@ -797,6 +797,11 @@ export function netherPassageCells(includeShortcut = true, ahead = includeShortc
   cells.push(...spawnerWayCells());
   for (const way of [e.netherWay, includeShortcut && e.shortcut?.way]) {
     if (!way) continue;
+    if (way.stairs) {
+      cells.push(...wayRoom([way.start, ...way.path.slice(0, way.done + (ahead ? 1 : 0))]));
+      if (way.open || (ahead && way.done === way.path.length)) cells.push(way.exit, up(way.exit));
+      continue;
+    }
     for (const p of way.path as P3[]) cells.push(p, up(p), up(p, 2));
     for (let y = way.shaft.bottom; y <= way.shaft.top + 2; y++) cells.push({ x: way.shaft.x, y, z: way.shaft.z });
     const exit = way.exit as P3;
@@ -1455,6 +1460,7 @@ export async function downToTheFortress(): Promise<boolean> {
       return false;
     }
   }
+  if (plan.stairs) return (await goTo(new pf.goals.GoalBlock(exit.x, exit.y, exit.z))).ok;
   return descendWay(plan);
 }
 
@@ -1497,6 +1503,7 @@ export async function upFromTheFortress(): Promise<boolean> {
   const along = ((endgame().spawnerWay?.path ?? []) as P3[]).some((p) => me().distanceTo(v(p)) <= 4);
   if (me().y > shaft.bottom + 3 || (me().distanceTo(v(exit)) > BY_THE_FOOT && !along)) return true;
   await clearWayBack();
+  if (plan.stairs) return (await goTo(new pf.goals.GoalBlock(plan.start.x, plan.start.y, plan.start.z))).ok;
   return climbWay(plan);
 }
 
@@ -1519,6 +1526,104 @@ async function climbWay(plan: WayPlan): Promise<boolean> {
   return up;
 }
 
+/** A dry stair to a higher deck. Leave the tunnel level, turn across the
+ * deck's edge and come back towards it if the rise needs more room. */
+async function planStairs(tunnel: Stretch[], floors: P3[]): Promise<WayPlan | null> {
+  const { at: start, dir, side } = columnAt(tunnel, total(tunnel) - 1)!;
+  const dry = (p: P3): boolean => isOpenCell(p) && isOpenCell(up(p)) && nameAt(up(p, -1)) === "nether_bricks";
+
+  const tunnelCells = waysOf(tunnel);
+  const paths: P3[][] = [];
+  for (const [i, exit] of floors.entries()) {
+    if (i % 64 === 0) await breathe();
+    if (isCommandCancelled() || dimensionNow() !== "the_nether") return null;
+    if (exit.y < start.y || !dry(exit) || AROUND.filter(d => dry(add(exit, d))).length < 2) continue;
+    const offset = (d: P3) => (exit.x - start.x) * d.x + (exit.z - start.z) * d.z;
+    for (const first of [dir, back(side)]) {
+      const across = first === dir ? side : dir;
+      const x = offset(first), z = offset(across);
+      if (Math.abs(z) < 3) continue;
+      const rise = exit.y - start.y;
+      // A level first step and a level landing before the open deck.
+      const bend = Math.max(2, x, Math.ceil((rise + 3 + x - Math.abs(z)) / 2));
+      for (const out of [bend, bend + 3, bend + 6]) {
+        const n = out + Math.abs(z) + out - x;
+        if (n > DECK_ROUND * 2) continue;
+        const path = [start];
+        const leg = (d: P3, amount: number) => {
+          for (let i = 0; i < Math.abs(amount); i++) {
+            const p = add(path[path.length - 1]!, d, Math.sign(amount));
+            path.push({ ...p, y: start.y + Math.min(rise, path.length - 1) });
+          }
+        };
+        leg(first, out);
+        leg(across, z);
+        leg(first, x - out);
+        paths.push(path);
+      }
+    }
+  }
+  paths.sort((a, b) => a.length - b.length);
+  let tried = 0;
+  for (const route of paths) {
+    if (++tried % 16 === 0) await breathe();
+    if (isCommandCancelled() || dimensionNow() !== "the_nether") return null;
+    const exit = route[route.length - 1]!;
+    const path = route.slice(1, -1);
+    if (path.some(p => tunnelCells.has(keyOf(up(p, -1))) || /magma_block|soul_sand|fence/.test(nameAt(up(p, -1))))) continue;
+    if (wayRoom(route).some(p => !safeStairCell(p))) continue;
+    const walls = path.flatMap((_, k) => coverOf(route, k + 1));
+    if (walls.some(c => isLiquid(c) || tunnelCells.has(keyOf(c)))) continue;
+    // A wall beside the landing must leave a way on along the deck.
+    const covered = new Set(walls.map(keyOf));
+    if (!AROUND.some(d => {
+      const p = add(exit, d);
+      return !path.some(q => sameXZ(q, p)) && !covered.has(keyOf(p)) && dry(p);
+    })) continue;
+    // A level landing takes the place of the ladder at the entrance.
+    const last = path[path.length - 1]!;
+    const shaft = { x: last.x, z: last.z, top: last.y, bottom: last.y };
+    return { start, path, exit, shaft, stairs: true, done: 0, levels: 0 };
+  }
+  return null;
+}
+
+function safeStairCell(p: P3): boolean {
+  const name = nameAt(p);
+  return !!name && !/nether_brick|obsidian|ancient_debris|bedrock|chest|barrel|ladder|_door|portal|spawner|fire/.test(name)
+    && ![p, up(p), up(p, -1), ...AROUND.map(d => add(p, d))].some(isLiquid);
+}
+
+async function buildStairs(plan: WayPlan, turnBack: () => string | null): Promise<boolean> {
+  const { breakBlockAtResult } = await import("../../actions/blockBreaking");
+  const { forgetLavaCells } = await import("./netherTrip");
+  const route = [plan.start, ...plan.path, plan.exit];
+  const stop = () => isCommandCancelled() || dimensionNow() !== "the_nether" || !!turnBack();
+  const walk = async (p: P3) => (await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z))).ok;
+  const blocked = (p: P3): false => (console.log(`Fortress stairs: stopped before ${v(p)} from ${bot.entity.position}.`), false);
+  for (let k = plan.done + 1; k < route.length - 1; k++) {
+    const p = route[k]!, prev = route[k - 1]!, next = route[k + 1]!;
+    if (stop() || blocksLeft() < BLOCKS_LEFT || !(await walk(prev))) return blocked(p);
+    const walls = coverOf(route, k);
+    if (walls.some(isLiquid) || !safeStairCell(p)) return blocked(p);
+    for (const c of [p, up(p), ...(next.y > p.y ? [up(p, 2)] : [])]) {
+      if (stop() || !safeStairCell(c)) return blocked(c);
+      if (!isOpenCell(c) && !(await breakBlockAtResult(c.x, c.y, c.z)).ok && !isOpenCell(c)) return blocked(c);
+    }
+    // Over air a rising step needs support beside the previous floor.
+    const floor = up(p, -1);
+    const support = p.y > prev.y && !solid(floor) ? [up(floor, -1)] : [];
+    if (stop() || [...support, floor, ...walls].some(isLiquid) || await fill([...support, floor, ...walls]) > 0) return blocked(p);
+    forgetLavaCells();
+    if (stop() || !solid(floor) || !(await walk(p))) return blocked(p);
+    await noteEndgame({ netherWay: { ...plan, done: k } });
+  }
+  if (stop() || nameAt(up(plan.exit, -1)) !== "nether_bricks" || !isOpenCell(plan.exit) || !isOpenCell(up(plan.exit)) || !(await walk(plan.exit))) return blocked(plan.exit);
+  await noteEndgame({ netherWay: { ...plan, done: plan.path.length, open: true } });
+  report("My covered stairs to the fortress are open.");
+  return true;
+}
+
 /**
  * Builds on at its way down to the fortress (see planWayDown) till it's
  * open, `turnBack()` says or it's out of blocks or ladders. True once open.
@@ -1526,30 +1631,41 @@ async function climbWay(plan: WayPlan): Promise<boolean> {
 async function wayDown(tunnel: Stretch[], turnBack: () => string | null): Promise<boolean> {
   let plan = endgame().netherWay;
   if (plan?.open) return finishWay(tunnel, turnBack);
-  if (!plan) {
+  const last = total(tunnel) - 1;
+  const end = columnAt(tunnel, last)!.at;
+  if (!plan || plan.stairs) {
     // A finished tunnel can extend beyond the chunks loaded at the portal.
     // Survey from the end, including on a later trip with no digging left.
-    const last = total(tunnel) - 1;
-    const end = columnAt(tunnel, last)!.at;
     if (bot.entity.position.distanceTo(v(end)) > LEG && !(await alongTunnel(tunnel, last))) return false;
     if (isCommandCancelled() || dimensionNow() !== "the_nether" || turnBack()) return false;
-    // (a bridge out in the open, else a fortress under the rock: a shaft dug down to one of its corridors)
-    const made = planWayDown(tunnel) ?? planBuriedWay(tunnel);
+  }
+  if (!plan) {
+    let made = planWayDown(tunnel) ?? planBuriedWay(tunnel);
     if (!made) {
       const bricks = await findStates(end, 2, statesOf(["nether_bricks"]), () => !isCommandCancelled() && dimensionNow() === "the_nether", end.y - DECK_DOWN - 1, end.y + DECK_DOWN);
       if (!bricks) return false;
       const floors = new Set<number>();
+      const spots: P3[] = [];
       for (const { at } of bricks) {
         if (Math.abs(at.x - end.x) > DECK_ROUND || Math.abs(at.z - end.z) > DECK_ROUND) continue;
-        if (isOpenCell(up(at)) && isOpenCell(up(at, 2))) floors.add(at.y + 1);
+        if (isOpenCell(up(at)) && isOpenCell(up(at, 2))) {
+          floors.add(at.y + 1);
+          spots.push(up(at));
+        }
       }
       console.log(`Nether tunnel: at ${v(end)}, standing heights over fortress bricks: ${[...floors].sort((a, b) => a - b).join(", ") || "none"}.`);
-      console.log("Nether tunnel: no bridge of the fortress, nor a corridor of it under the rock, in reach of my tunnel's end for a way down; it waits.");
-      return false;
+      made = await planStairs(tunnel, spots);
+      if (!made) return (console.log("Nether tunnel: no safe way to the fortress from my tunnel's end."), false);
     }
     await noteEndgame({ netherWay: made });
-    console.log(`Nether tunnel: my way down: from ${made.start.x}, ${made.start.y}, ${made.start.z}, ${made.path.length} blocks of walkway, then a shaft at ${made.shaft.x}, ${made.shaft.z} down ${made.shaft.top - made.shaft.bottom} to the bridge, out by ${made.exit.x}, ${made.exit.y}, ${made.exit.z}.`);
+    if (made.stairs) console.log(`Fortress stairs: ${made.path.length} steps from ${v(made.start)} to ${v(made.exit)}.`);
+    else console.log(`Nether tunnel: my way down: from ${made.start.x}, ${made.start.y}, ${made.start.z}, ${made.path.length} blocks of walkway, then a shaft at ${made.shaft.x}, ${made.shaft.z} down ${made.shaft.top - made.shaft.bottom} to the bridge, out by ${made.exit.x}, ${made.exit.y}, ${made.exit.z}.`);
     plan = endgame().netherWay!;
+  }
+  if (plan.stairs) {
+    report(`I'm building covered stairs to the fortress (${plan.done} of ${plan.path.length} steps).`);
+    if (!(await buildStairs(plan, turnBack))) return false;
+    return finishWay(tunnel, turnBack);
   }
   const keepWay = (p: Partial<WayPlan>): Promise<void> => noteEndgame({ netherWay: { ...endgame().netherWay!, ...p } });
   report(plan.done === 0 && plan.levels === 0 ? "I'm building my way down to the fortress." : "On with my way down to the fortress.");
@@ -1741,7 +1857,7 @@ async function buildHall(tunnel: Stretch[], turnBack: () => string | null): Prom
  */
 async function finishWay(tunnel: Stretch[], turnBack: () => string | null): Promise<boolean> {
   const plan = endgame().netherWay!;
-  if (plan.wide && plan.signed && plan.hall?.done) return true;
+  if (plan.signed && (plan.stairs || (plan.wide && plan.hall?.done))) return true;
   const keepWay = (p: Partial<WayPlan>): Promise<void> => noteEndgame({ netherWay: { ...endgame().netherWay!, ...p } });
   const stop = (): boolean => isCommandCancelled() || dimensionNow() !== "the_nether" || turnBack() !== null;
   const S = plan.start as P3;
@@ -1754,8 +1870,8 @@ async function finishWay(tunnel: Stretch[], turnBack: () => string | null): Prom
   const walkable = [S, add(S, side), ...path, ...lanes];
   const onWay = (p: P3): boolean => walkable.some((w) => sameXZ(w, p));
   // The hall at the shaft's foot first: no way down without a safe way off the ladder
-  if (!plan.hall?.done && !(await buildHall(tunnel, turnBack))) return false;
-  if (!plan.wide) {
+  if (!plan.stairs && !plan.hall?.done && !(await buildHall(tunnel, turnBack))) return false;
+  if (!plan.stairs && !plan.wide) {
     const { breakBlockAtResult } = await import("../../actions/blockBreaking");
     for (let i = 0; i < straight.length; i++) {
       if (stop()) return false;
@@ -1793,7 +1909,7 @@ async function finishWay(tunnel: Stretch[], turnBack: () => string | null): Prom
     const wrote = await writeSign(at, "Fortress");
     if (!wrote.ok) return (console.log("Nether way: couldn't write on its sign."), false);
     await keepWay({ signed: true });
-    report("My way down to the fortress has its sign.");
+    report("My way to the fortress has its sign.");
   }
   return true;
 }
@@ -2481,7 +2597,7 @@ export function tunnelDue(): boolean {
   if (!e.netherPortal || !e.netherAxis || !e.fortress || (e.netherBaseVersion ?? 0) < BASE_VERSION || dimensionNow() !== "overworld") return false;
   const way = e.netherWay;
   // (its sign alone is no trip: only with one to put up, or the wood for it; the hall at its ladder's foot always is)
-  return !(way ? way.open && way.wide && way.hall?.done && (way.signed || signWood() === null) : e.netherSleeve?.open);
+  return !(way ? way.open && (way.stairs || (way.wide && way.hall?.done)) && (way.signed || signWood() === null) : e.netherSleeve?.open);
 }
 
 /** A trip of its own to dig on at its tunnel. */

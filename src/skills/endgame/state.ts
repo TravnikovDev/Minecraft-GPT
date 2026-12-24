@@ -70,7 +70,6 @@ export type Endgame = {
   netherTunnel?: { dug: number; whole?: boolean };
   /** Its sleeve from that tunnel's end into the fortress (worked out once), and its tunnel out looking for a fortress. */
   netherSleeve?: { stretches: unknown[]; dug: number; whole?: boolean; open?: boolean; opening?: P3[] };
-  /** Its way down from its tunnel to the fortress's bridge: a walkway, then a shaft with a ladder; `done` walkway blocks and `levels` of the shaft made; `wide` once its straight part is as wide as the tunnel, `signed` once its "Fortress" sign is up. */
   /** The blaze spawner of the fortress its way down leads to (skills/endgame/blazes). */
   blazeSpawner?: P3;
   /** Torches put on and round it: no swarm comes from it. */
@@ -83,7 +82,8 @@ export type Endgame = {
   spawnerNook?: P3;
   /** Where it died in the Nether: its next trip there picks its things up there first, then goes home to heal. */
   netherDropped?: P3;
-  netherWay?: { start: P3; path: P3[]; shaft: { x: number; z: number; top: number; bottom: number }; exit: P3; done: number; levels: number; buried?: boolean; open?: boolean; wide?: boolean; signed?: boolean; hall?: { room: P3[]; mouth: P3; done?: boolean } };
+  /** A walkway and ladder to a lower bridge, or stairs to a higher one. On stairs the shaft is just the landing, with no ladder. */
+  netherWay?: { start: P3; path: P3[]; shaft: { x: number; z: number; top: number; bottom: number }; exit: P3; done: number; levels: number; stairs?: boolean; buried?: boolean; open?: boolean; wide?: boolean; signed?: boolean; hall?: { room: P3[]; mouth: P3; done?: boolean } };
   /** One covered branch per base door. Finished branches remain walkable. */
   warpedSearch?: {
     door: number; dug: number; whole?: boolean; finished: number[]; found?: P3; stalls?: number;
