@@ -315,7 +315,7 @@ The day planner (Phase 7) is in `src/planner/`: the diary code writes (`diary.ts
 
 `planningContext` in `planner/planner.ts` tells the planner which milestones are finished and which are still ahead. After the diary it confirms when the portal room is dry and the portal is open, even if the last entry describes an unfinished trip. In preparation mode it also tells the planner that entry is paused. `openMilestones` in `planner/goals.ts` lists what it can work on now. When it needs more pearls, the eyes of ender and the stronghold can still be ahead even with nothing open.
 
-`goalMenu` in `planner/goals.ts` shows the allowed count for each goal and tells the planner to leave arrows to upkeep, trip packing and night hunts. If a step is rejected, `makePlan` in `planner/planner.ts` announces only the steps it kept so it cannot promise work it dropped.
+`goalMenu` in `planner/goals.ts` shows the allowed count for each goal and tells the planner to leave arrows to upkeep, trip packing and night hunts. If a step is rejected or another task has started and is still running when the plan arrives, `makePlan` in `planner/planner.ts` announces only the steps it kept. This keeps the introduction from promising work it dropped or contradicting what it is doing.
 
 `nextMilestone` in `skills/milestones.ts` waits until the shelter walls are loaded before it picks the stone shelter job. Only then can it tell which blocks still need replacing.
 

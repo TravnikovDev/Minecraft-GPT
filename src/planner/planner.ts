@@ -326,6 +326,7 @@ async function makePlan(trigger: Trigger, ownerRequest: string | null, mine: num
     // (the plan made right after reads the new list)
     if (trigger === "dusk") await writeLessonsIfDue();
     if (stale()) return false;
+    const taskAtStart = currentTask()?.startedAt;
     const context = await planningContext(trigger, ownerRequest, takeFreshFailure());
     if (stale()) return false;
     console.log(`Planner: planning the day (${trigger}).`);
@@ -356,9 +357,11 @@ async function makePlan(trigger: Trigger, ownerRequest: string | null, mine: num
     const id = Date.now();
     // Planned at dusk or at night: it's tomorrow's plan
     const forDay = trigger === "dusk" || (bot.time?.timeOfDay ?? 0) >= 12000 ? today + 1 : today;
-    // The model wrote its introduction before validation and can promise a rejected step.
-    const trimmed = rejected.length > 0;
-    const stored: StoredPlan = { id, madeAt: id, day: forDay, narrative: trimmed ? "" : honest(projectHistory(plan.narrative)), steps: accepted };
+    // The introduction can promise a rejected step or contradict a hunt that began while planning.
+    const runningNow = currentTask();
+    const changedTask = runningNow !== null && runningNow.startedAt !== taskAtStart;
+    const stepsOnly = rejected.length > 0 || changedTask;
+    const stored: StoredPlan = { id, madeAt: id, day: forDay, narrative: stepsOnly ? "" : honest(projectHistory(plan.narrative)), steps: accepted };
     await savePlan(stored);
     if (stale()) return false;
     // The old plan's steps still waiting are dropped. The one running stops
@@ -383,7 +386,7 @@ async function makePlan(trigger: Trigger, ownerRequest: string | null, mine: num
     // Its extra note is said only when it adds something: the model tends to
     // write the plan's own line again in other words
     const message = honest(projectHistory(plan.ownerMessage ?? ""));
-    if (!trimmed && message && !repeatsNarrative(message, plan.narrative)) report(message);
+    if (!stepsOnly && message && !repeatsNarrative(message, plan.narrative)) report(message);
     return true;
   } catch (error) {
     if (!stale()) lastFailureAt = Date.now();
