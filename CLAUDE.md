@@ -182,6 +182,8 @@ While hunting on the post, `pearlNight` in `skills/pearlHunt.ts` counts each end
 
 After a hunt, `nightTask` in `skills/curriculum.ts` writes in the diary where it hunted and where it went afterwards. `pearlNight` includes the number of pearls it picked up, even when it came away empty. A trip that never reached the top of the post does not count as a hunt.
 
+After work in the shelter, `nightTask` uses the bed where it fell asleep for the diary. If that bed is in its main house, `noteNightBed` in `building/home.ts` saves it a trip back to the same bed in the morning.
+
 To leave the pearl post, `downPost` in `skills/pearlHunt.ts` checks the rungs and creeps up to the opening. It takes a short step into the gap, checks that it has started down and tries again if it is still standing on the top rung. On the way down it faces out with its shield up and turns towards the nearest mob it can see that can shoot it. On a ladder, `canSeePoint` in `actions/sight.ts` checks where the rungs are so the bot can see out to either side. It waits for the foot of the ladder before walking home.
 
 If a hit knocks it off a ladder, `managers/fallWatch.ts` measures the fall from the last rung it held. A hit while it is still on the ladder leaves the record of its steps intact.

@@ -576,7 +576,7 @@ function nightTask(): TaskSpec {
         hunt ? `${hunt} Came back to my ${place}.` : `Spent the night in my ${place}.`;
       // Its main home, the house it built (from its mine and its shelter it
       // stays down there: building/home)
-      const { goHome, nightInHouse, noteSleptInShelter, stayTheNight } = await import("../building/home");
+      const { goHome, nightInHouse, noteNightBed, stayTheNight } = await import("../building/home");
       const { inMyHouse, myHouse } = await import("../building/myHouse");
       if (await nightInHouse()) {
         const { setHurry: hurry } = await import("../core/movements");
@@ -640,6 +640,7 @@ function nightTask(): TaskSpec {
         nightRetryAt = Date.now() + NIGHT_RETRY_MS;
         return;
       }
+      let nightPlace: "house" | "shelter" = "shelter";
       // Shut in: the reflexes leave what's outside alone until morning
       setSheltered(true);
       try {
@@ -734,7 +735,7 @@ function nightTask(): TaskSpec {
               toldNoBed = true;
               console.log(`Night: no bed within ${NIGHT_BED_RANGE} of me in my shelter; awake tonight.`);
             }
-            if (here && bot.isSleeping) noteSleptInShelter();
+            if (here && bot.isSleeping) nightPlace = noteNightBed();
           }
           await sleep(2_000);
         }
@@ -742,7 +743,7 @@ function nightTask(): TaskSpec {
         setSheltered(false);
       }
       if (isCommandCancelled()) return;
-      await note(nightAt("shelter"));
+      await note(nightAt(nightPlace));
       await leaveShelter();
     },
   };

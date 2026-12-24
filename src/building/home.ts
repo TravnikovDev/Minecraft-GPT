@@ -82,8 +82,13 @@ export function resetHome(): void {
   sleptElsewhere = false;
 }
 
-/** It slept in its shelter: its spawn point is there until it's back at its own bed. */
-export const noteSleptInShelter = (): void => void (sleptElsewhere = myHouse() !== null);
+/** The closest bed after workshop jobs can be in the house. Only return to it if it slept elsewhere. */
+export function noteNightBed(): "house" | "shelter" {
+  const bed = loadBed();
+  const home = bed !== null && bed.dimension === currentDimension() && inMyHouse(bed);
+  sleptElsewhere = !home && myHouse() !== null;
+  return home ? "house" : "shelter";
+}
 
 /**
  * The house to move into (the biggest inside; of two as big, the newer one),
