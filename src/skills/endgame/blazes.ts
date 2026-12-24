@@ -505,11 +505,66 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
     const end = wayEnd ? new Vec3(wayEnd.x, wayEnd.y, wayEnd.z) : null;
     // (one it found no way to, on top of the spawner or behind its fence, is left)
     const fetchable = (): Entity[] => (end ? rodsLying(end, RODS_ROUND).filter((r) => !outOfReach.has(r.id)) : []);
-    if (end && fitToFetch() && Date.now() - blazeSeenAt > QUIET_MS && fetchable().length > 0) {
+    const fetch = fitToFetch() && Date.now() - blazeSeenAt > QUIET_MS && fetchable().length > 0;
+    // Blazes only go for what they can see, and its spot round the turn is out of sight of their room: with some
+    // about and none come, out to its walled spot a few seconds with its shield up, back round the turn once one sees it
+    const about = Object.values(bot.entities).filter((e) => e.name === "blaze" && e.isValid && e.position.distanceTo(bot.entity.position) <= 32).length;
+    // The bend hides the room. Eight quiet seconds there can come before
+    // the first lure, even with several blazes watching the dropped rods.
+    const checkRoom = !!corner && fetch;
+    const lureDue = about > 0 && bot.health >= BACK_TO_HEAL && Date.now() - lastEngaged > LURE_AFTER_MS && Date.now() - lastLure > LURE_EVERY_MS;
+    if (checkRoom || lureDue) {
+      const interrupted = pickupStop();
+      let clear = false;
+      lastLure = Date.now();
+      const lure = async (): Promise<void> => {
+        // A nearby blaze behind the wall cannot see the bot yet.
+        let seen: string | undefined;
+        const inSight = (): boolean => {
+          if (seen) return true;
+          if (blazesWithin(SHOOT_RANGE, true).length) seen = "blaze";
+          else if (checkRoom) {
+            const eyes = bot.entity.position.offset(0, 1.62, 0);
+            if (Object.values(bot.entities).some(e => e.name === "wither_skeleton" && e.isValid &&
+                canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, 1.2, 0), SHOOT_RANGE))) seen = "wither skeleton";
+          }
+          return !!seen;
+        };
+        fighting.guard();
+        const reached = await toPost(corner ? () => interrupted() || inSight() : undefined);
+        if (checkRoom && reached.ok && !interrupted() && !inSight()) {
+          clear = true;
+          return;
+        }
+        const until = Date.now() + LURE_MS;
+        while (!checkRoom && Date.now() < until && !interrupted() && !inSight()) {
+          guardFrom();
+          await sleep(100);
+        }
+        if (interrupted()) {
+          blazeSeenAt = lastEngaged = Date.now();
+          return;
+        }
+        blazeSeenAt = Date.now();
+        if (!seen) {
+          console.log("Blazes: back to cover (none came in sight).");
+          return toTrap();
+        }
+        if (!corner) return;
+        fighting.guard();
+        const back = await goTo(new pf.goals.GoalBlock(corner.x, corner.y, corner.z), { timeoutMs: LURE_MS, stopWhen: interrupted });
+        console.log(`Blazes: saw a ${seen}. Back at the corner: ${back.ok ? "yes" : describeFailure(back)}.`);
+      };
+      if (corner) await withBlazeLure(3 * LURE_MS, lure);
+      else await lure();
+      if (!clear || interrupted() || turnBack()) continue;
+      console.log("Blazes: room looks clear from the post, going for rods.");
+    }
+    if (fetch) {
       const had = count("blaze_rod");
       const stopWhen = pickupStop();
       for (const rod of fetchable()) {
-        if (stopWhen() || blazeWithin(SHOOT_RANGE)) break;
+        if (stopWhen() || blazesWithin(SHOOT_RANGE, true).length) break;
         if (!rod.isValid || bot.entities[rod.id] !== rod) continue;
         const went = await goTo(new pf.goals.GoalNear(rod.position.x, rod.position.y, rod.position.z, 1), { timeoutMs: 8_000, stopWhen });
         // The walk's time limit keeps running while combat has the body.
@@ -526,40 +581,6 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
       if (fitToFetch()) await toTrap();
       if (count("blaze_rod") > had) chatter(`${count("blaze_rod")} blaze rods so far.`, "blazes");
       blazeSeenAt = Date.now();
-      continue;
-    }
-    // Blazes only go for what they can see, and its spot round the turn is out of sight of their room: with some
-    // about and none come, out to its walled spot a few seconds with its shield up, back round the turn once one sees it
-    const about = Object.values(bot.entities).filter((e) => e.name === "blaze" && e.isValid && e.position.distanceTo(bot.entity.position) <= 32).length;
-    if (about > 0 && bot.health >= BACK_TO_HEAL && Date.now() - lastEngaged > LURE_AFTER_MS && Date.now() - lastLure > LURE_EVERY_MS) {
-      lastLure = Date.now();
-      const lure = async (): Promise<void> => {
-        // A nearby blaze behind the wall cannot see the bot yet.
-        let seen = false;
-        const inSight = (): boolean => {
-          if (!seen) seen = blazesWithin(SHOOT_RANGE, true).length > 0;
-          return seen;
-        };
-        fighting.guard();
-        await toPost(corner ? () => bot.health < BACK_TO_HEAL || inSight() : undefined);
-        const until = Date.now() + LURE_MS;
-        while (Date.now() < until && !isCommandCancelled() && !inSight() && bot.health >= BACK_TO_HEAL) {
-          guardFrom();
-          await sleep(100);
-        }
-        if (isCommandCancelled() || !bot.entity || bot.health <= 0 || dimensionNow() !== "the_nether") return;
-        if (!seen || bot.health < BACK_TO_HEAL) {
-          console.log(`Blazes: back to cover (${seen ? "hurt" : "none came in sight"}).`);
-          return toTrap();
-        }
-        blazeSeenAt = Date.now();
-        if (!corner) return;
-        fighting.guard();
-        const back = await goTo(new pf.goals.GoalBlock(corner.x, corner.y, corner.z), { timeoutMs: LURE_MS });
-        console.log(`Blazes: drew one into sight. Back at the corner: ${back.ok ? "yes" : describeFailure(back)}.`);
-      };
-      if (corner) await withBlazeLure(3 * LURE_MS, lure);
-      else await lure();
       continue;
     }
     await sleep(250);
