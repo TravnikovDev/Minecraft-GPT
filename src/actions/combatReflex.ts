@@ -14,7 +14,7 @@ import type { Vec3 } from "vec3";
 import { bot, listen, onConnectionEnd } from "../core/body";
 import { breathClearance } from "../core/dragonBreath";
 import { report } from "../core/narrator";
-import { cancelBowDraw, equipItem, hitEntity, lookAt, useHeldItemToward } from "../core/primitives";
+import { equipItem, hitEntity, lookAt, useHeldItemToward } from "../core/primitives";
 import { on } from "../core/events";
 import { keepOutside } from "../core/overGround";
 import { fighting, pathing, takeOverBody, watchBlocking } from "../core/plugins";
@@ -23,7 +23,7 @@ import { bestMeleeWeapon, fightingPatrols, getPriorityTargets, isAngry, isCaptai
 import { hitTheOwner, ownerAttackers, ownerEntity, watchOwnerAttackers } from "./ownerAttackers";
 import { downOrWet, netherCover } from "./edges";
 import { canSeePoint, type SightWorld } from "./sight";
-import { BACK_TO_HEAL, chargingBlaze, guardFrom, luringBlazes, shoot, SHOOT_RANGE } from "./blazeCombat";
+import { BACK_TO_HEAL, BLAZE_CLOSE, cancelBlazeDraw, chargingBlaze, guardFrom, hasBlazeBow, luringBlazes, shoot, visibleBlaze } from "./blazeCombat";
 import { isSheltered } from "../core/sheltered";
 import { isCreeperReflexActive } from "./creeperReflex";
 import { isDrowningReflexActive } from "./drowningReflex";
@@ -134,7 +134,7 @@ const outOfItsWay = (e: Entity): boolean => isPatrol(e) && !fightingPatrols() &&
 
 /** True for an archer (or a fast mob) close enough to fight rather than run from (not one it gave up on reaching). */
 function chargeArcher(e: Entity | null): boolean {
-  if (e?.name === "blaze" && distanceTo(e) > MELEE_RANGE) return false;
+  if (e?.name === "blaze" && distanceTo(e) > BLAZE_CLOSE) return false;
   if (!e || (ignored.get(e.id) ?? 0) > Date.now() || downOrWet(e) || outOfItsWay(e)) return false;
   if (isFast(e)) return distanceTo(e) <= FAST_CHARGE;
   return isArcher(e) && distanceTo(e) <= ARCHER_CHARGE;
@@ -312,16 +312,15 @@ let volley: { drawing: boolean } | null = null;
 
 function endVolley(): void {
   if (!volley) return;
-  if (volley.drawing) cancelBowDraw();
+  if (volley.drawing) cancelBlazeDraw();
   volley = null;
   fighting.lower();
 }
 
 function fightBlaze(mob: Entity): boolean {
-  if (mob.name !== "blaze" || distanceTo(mob) <= MELEE_RANGE || distanceTo(mob) > SHOOT_RANGE) return false;
+  if (mob.name !== "blaze" || distanceTo(mob) <= BLAZE_CLOSE || !visibleBlaze(mob)) return false;
   if (volley?.drawing) return true;
-  const items = bot.inventory.items();
-  if (!items.some(i => i.name === "bow") || !items.some(i => i.name === "arrow")) {
+  if (!hasBlazeBow()) {
     void lookAt(mob.position.offset(0, 0.9, 0)).catch(() => {});
     return false;
   }
@@ -361,6 +360,7 @@ function engage(mob: Entity): void {
     takeOverBody(); // pause the task's walking; it resumes when we're done
     console.log(`Combat reflex: fighting ${mob.name}${throwsTridents(mob) ? " with a trident" : ""} ${distanceTo(mob).toFixed(1)} blocks away.`);
   }
+  if (refuge || eatingInFight || isEating() || fightBlaze(mob)) return;
   void equipForCombat().then(() => {
     if (target !== mob || refuge || eatingInFight || isEating() || fightBlaze(mob)) return;
     if (isShooter(mob) && distanceTo(mob) > MELEE_RANGE) fighting.guard();
@@ -678,7 +678,7 @@ function tick(): void {
   }
 
   if (target?.name === "blaze" && !fleeing && bot.health < BACK_TO_HEAL && Date.now() >= standUntil &&
-      isAlive(target) && distanceTo(target) > MELEE_RANGE && netherCover(target.position)) {
+      isAlive(target) && distanceTo(target) > BLAZE_CLOSE && netherCover(target.position)) {
     retreat(target);
     return;
   }

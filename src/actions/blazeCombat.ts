@@ -3,20 +3,19 @@ import type { Entity } from "prismarine-entity";
 import type { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { fighting } from "../core/plugins";
-import { equipItem, lookAt, stopUsingItem, useHeldItemToward } from "../core/primitives";
+import { cancelBowDraw, equipItem, lookAt, stopUsingItem, useHeldItemToward } from "../core/primitives";
 import { canSeePoint, type SightWorld } from "./sight";
 
 // Save enough health to survive the fire after reaching cover.
 export const BACK_TO_HEAL = 12;
 
-// Sword reach during a fight at the spawner
-// (feet to feet: they hover a few blocks up, and the server takes a hit from
-// up to 6 blocks off; at 3.4 they stayed just out of it and it only burned)
-export const REACH = 5.8;
-// Out of its sword's reach, blazes this near (and in sight) are shot
+// Inside two blocks there is too little time to draw before a contact hit.
+export const BLAZE_CLOSE = 2;
 export const SHOOT_RANGE = 16;
-// A bow drawn this long shoots at full power
-const DRAW_MS = 1_100;
+export const hasBlazeBow = (): boolean => {
+  const items = bot.inventory.items();
+  return items.some(i => i.name === "bow") && items.some(i => i.name === "arrow");
+};
 
 // A fight at the mouth of the tunnel would stop the walk back to the corner.
 let lure: { body: Entity; until: number } | null = null;
@@ -32,22 +31,25 @@ export async function withBlazeLure(ms: number, walk: () => Promise<void>): Prom
   }
 }
 
-/** The blazes within `range` (in sight, past its sword's reach), nearest first. */
-export function blazesWithin(range: number, requireSight = false): Entity[] {
+// A nearby blaze can be on the other side of the bend.
+export function visibleBlaze(e: Entity, range = SHOOT_RANGE): boolean {
+  if (e.name !== "blaze" || !e.isValid || e.position.distanceTo(bot.entity.position) > range) return false;
+  return canSeePoint(bot.world as unknown as SightWorld, bot.entity.position.offset(0, 1.62, 0), e.position.offset(0, 0.9, 0), range + 1);
+}
+
+export function blazesWithin(range: number): Entity[] {
   const me = bot.entity.position;
-  const eyes = me.offset(0, 1.62, 0);
   return Object.values(bot.entities)
-    .filter((e) => e.name === "blaze" && e.isValid && e.position.distanceTo(me) <= range && ((!requireSight && e.position.distanceTo(me) <= REACH) || canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, 0.9, 0), range + 1)))
+    .filter(e => visibleBlaze(e, range))
     .sort((a, b) => a.position.distanceTo(me) - b.position.distanceTo(me));
 }
-/** The blaze nearest it within `range` (in sight, past its sword's reach). */
 export const blazeWithin = (range: number): Entity | null => blazesWithin(range)[0] ?? null;
 
 // A blaze about to fire glows: the first bit of its flags (entity data 16)
 const FLAGS = 16;
 const charging = (e: Entity): boolean => (Number((e.metadata as unknown as unknown[])[FLAGS] ?? 0) & 1) === 1;
 /** A blaze in sight about to fire at it, if any. */
-export const chargingBlaze = (): Entity | null => blazesWithin(SHOOT_RANGE).find(charging) ?? null;
+export const chargingBlaze = (): Entity | null => Object.values(bot.entities).find(e => e.name === "blaze" && charging(e) && visibleBlaze(e)) ?? null;
 
 /**
  * Its shield up, turned toward the blaze about to fire (else the nearest
@@ -60,31 +62,49 @@ export function guardFrom(): void {
   fighting.guard();
 }
 
-/** One full-power arrow at a blaze, aimed over it for the drop (a full-power arrow falls about d²/360 blocks over d). */
-export async function shoot(blaze: Entity, ready: () => boolean = () => true): Promise<void> {
+// Another fight can take over the hands while a draw is waiting for a tick.
+let drawing: symbol | null = null;
+
+export function cancelBlazeDraw(): void {
+  if (!drawing) return;
+  drawing = null;
+  cancelBowDraw();
+}
+
+/** Aim again just before release. A slot change saves the arrow when the target ducks behind cover. */
+export async function shoot(blaze: Entity, ready: () => boolean): Promise<boolean> {
+  const connection = bot;
+  const clear = () => bot === connection && !!bot.entity && bot.health > 0 && ready() && visibleBlaze(blaze) &&
+    blaze.position.distanceTo(bot.entity.position) > BLAZE_CLOSE && !chargingBlaze();
   const aim = (): Vec3 => {
     const d = blaze.position.distanceTo(bot.entity.position);
     return blaze.position.offset(0, 0.9 + (d * d) / 360, 0);
   };
-  if (bot.heldItem?.name !== "bow" && !(await equipItem("bow", "hand")).ok) return;
-  if (!ready()) return;
-  stopUsingItem(); // (the shield down: the bow is drawn instead)
-  if (!(await useHeldItemToward(aim(), ready)).ok) return;
-  // A blaze charging while it draws (a draw takes over a second, time enough
-  // to charge and fire): the bow let go at once and the shield up toward it
-  // (drawing, it took every fireball with its shield down)
-  const until = Date.now() + DRAW_MS;
-  while (Date.now() < until) {
-    if (!ready()) return;
-    if (chargingBlaze()) {
-      stopUsingItem();
-      guardFrom();
-      return;
+  if (!clear() || !hasBlazeBow() || !(await equipItem("bow")).ok) return false;
+  const canDraw = () => clear() && bot.heldItem?.name === "bow";
+  if (!canDraw()) return false;
+  stopUsingItem();
+  if (!(await useHeldItemToward(aim(), canDraw)).ok) return false;
+  const draw = Symbol();
+  drawing = draw;
+  let release = false;
+  try {
+    for (let tick = 1; tick <= 21; tick++) {
+      await connection.waitForTicks(1);
+      if (drawing !== draw || !canDraw()) return false;
+      // Leave two ticks for the final turn to reach the server.
+      if (tick === 19 && !(await lookAt(aim())).ok) return false;
     }
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    release = true;
+  } finally {
+    if (drawing === draw) {
+      drawing = null;
+      if (bot === connection) {
+        if (release) stopUsingItem();
+        else cancelBowDraw();
+      }
+    }
   }
-  if (!ready()) return;
-  // It has moved: aimed again just before it lets go
-  if (blaze.isValid) await lookAt(aim()).catch(() => {});
-  if (ready()) stopUsingItem();
+  console.log(`Blazes: released an arrow from ${blaze.position.distanceTo(bot.entity.position).toFixed(1)} blocks.`);
+  return true;
 }

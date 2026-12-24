@@ -59,10 +59,9 @@ const POST_BLOCKS = 64;
 const CARRIED_THERE = 64;
 // Torches: its base's two, and one every 12 blocks of its tunnels
 const TORCHES = 16;
-// (blazes are few by a lit spawner: a craft makes 4, so 32)
+// Other trips take a smaller stack.
 const ARROWS = 32;
-// For blazes: a stack (32 were all shot in a few minutes at the ones that hover out of its sword's reach)
-const ARROWS_FOR_BLAZES = 64;
+const ARROWS_FOR_BLAZES = KEEP.carried.arrows;
 // Shields for a fight with blazes: the one in its hand and a spare
 const SHIELDS = KEEP.trip.shields;
 const PICKAXES = 2;
@@ -684,12 +683,12 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
       healedByFood = true;
       console.log(`Blazes: packing ${apples} golden apples and ${count("golden_carrot")} golden carrots with ${Math.round(healing)} saturation of filling food.`);
     }
-    // A bow and arrows: a blaze that flies off out of its sword's reach is shot
+    // Fight with the bow from cover. A rescue trip can leave without it.
     if (count("bow") === 0) await fromMyChests("bow", 1);
     if (!pickUpFirst && count("bow") === 0 && !isCommandCancelled()) await acquire("bow", 1, liveWorld);
     if (count("arrow") < ARROWS_FOR_BLAZES) await fromMyChests("arrow", ARROWS_FOR_BLAZES - count("arrow"));
-    if (!pickUpFirst && count("arrow") < ARROWS && !isCommandCancelled()) await (await import("../arrows")).restockArrows(ARROWS, "trip");
-    if (!pickUpFirst && (count("bow") === 0 || count("arrow") < MIN_ARROWS)) return fail("missing_items", `I have ${count("bow") === 0 ? "no bow" : `only ${count("arrow")} arrows`} for the blazes that fly off`);
+    if (!pickUpFirst && count("arrow") < ARROWS_FOR_BLAZES && !isCommandCancelled()) await (await import("../arrows")).restockArrows(ARROWS_FOR_BLAZES, "trip");
+    if (!pickUpFirst && (count("bow") === 0 || count("arrow") < MIN_ARROWS)) return fail("missing_items", `I have ${count("bow") === 0 ? "no bow" : `only ${count("arrow")} arrows`} for the blaze fight`);
   }
   // Never in with less gold than that: piglins go for it
   if (gold.length < GOLD_PIECES) return fail("missing_items", `I have only ${gold.length} of the ${GOLD_PIECES} pieces of gold armour I wear in the Nether`);

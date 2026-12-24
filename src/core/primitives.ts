@@ -1317,7 +1317,8 @@ export function stopUsingItem(): void {
 
 // Releasing a bow shoots. Switching slots cancels the draw instead.
 export function cancelBowDraw(): void {
-  if (bot.heldItem?.name !== "bow" || !bot.usingHeldItem) return;
+  // Mineflayer clears usingHeldItem on unrelated entity status packets.
+  if (bot.heldItem?.name !== "bow") return;
   const slot = bot.quickBarSlot;
   bot.setQuickBarSlot((slot + 1) % 9);
   bot.setQuickBarSlot(slot);

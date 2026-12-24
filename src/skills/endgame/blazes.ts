@@ -22,7 +22,7 @@ import { chatter, report } from "../../core/narrator";
 import { fighting, shieldInHand, shieldUsesLeft } from "../../core/plugins";
 import { isAnyReflexActive, reflexTakeovers } from "../../core/reflexes";
 import { equipItem, goTo, hitEntity, knownBlock, lookAt, stopUsingItem } from "../../core/primitives";
-import { BACK_TO_HEAL, blazeWithin, blazesWithin, chargingBlaze, guardFrom, REACH, shoot, SHOOT_RANGE, withBlazeLure } from "../../actions/blazeCombat";
+import { BACK_TO_HEAL, BLAZE_CLOSE, blazeWithin, blazesWithin, chargingBlaze, guardFrom, hasBlazeBow, shoot, SHOOT_RANGE, visibleBlaze, withBlazeLure } from "../../actions/blazeCombat";
 import { canSeePoint, type SightWorld } from "../../actions/sight";
 import { type ActionResult, describeFailure, fail, ok } from "../../core/result";
 import { getMemory } from "../../managers/persistenceManager";
@@ -390,6 +390,11 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
       break;
     }
     holdPosition(5_000); // waiting for blazes by their spawner is standing still on purpose
+    if (isAnyReflexActive()) {
+      blazeSeenAt = lastEngaged = Date.now();
+      await sleep(100);
+      continue;
+    }
     // (its shield broke: the spare up at once)
     if (!shieldInHand() && count("shield") > 0) await equipItem("shield", "off-hand");
     await heal();
@@ -418,32 +423,22 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
       const near = all.filter((e) => e.position.distanceTo(bot.entity.position) <= 32).length;
       console.log(`Blazes: ${all.length} loaded, ${near} within 32, ${blazesWithin(SHOOT_RANGE).length} in sight; ${count("blaze_rod")} rods on me, ${rodsLying(bot.entity.position, 12).length} lying near${rodsLying(bot.entity.position, 12).map((r) => ` (${r.position.x.toFixed(0)}, ${r.position.y.toFixed(0)}, ${r.position.z.toFixed(0)}${outOfReach.has(r.id) ? ", left" : ""})`).join("")}; health ${bot.health.toFixed(0)}, ${count("arrow")} arrows.`);
     }
-    // Out of its sword's reach (flown off): the bow
-    if (blaze && blaze.position.distanceTo(bot.entity.position) > REACH) {
-      // (never a bow drawn while one is about to fire: the shield goes its way)
-      if (count("bow") > 0 && count("arrow") > 0 && !chargingBlaze()) {
-        await shoot(blaze);
-        lastEngaged = Date.now();
-      } else guardFrom();
-      await sleep(100);
-      continue;
-    }
     if (blaze) {
-      const sword = bestMeleeWeapon(bot.inventory.items(), true);
-      if (sword && bot.heldItem?.name !== sword.name) await equipItem(sword.name, "hand");
-      if (Date.now() - lastSwing >= SWING_MS) {
-        stopUsingItem(); // (shield down for the swing)
-        await lookAt(blaze.position.offset(0, (blaze.height ?? 1.8) / 2, 0)).catch(() => {});
-        hitEntity(blaze);
-        lastSwing = Date.now();
-        lastEngaged = Date.now();
+      const interrupted = pickupStop();
+      const distance = () => blaze.position.distanceTo(bot.entity.position);
+      if (distance() > BLAZE_CLOSE && hasBlazeBow()) {
+        if (!interrupted() && !chargingBlaze() && await shoot(blaze, () => !interrupted() && !turnBack())) lastEngaged = Date.now();
+      } else if (distance() <= 3.5 && Date.now() - lastSwing >= SWING_MS) {
+        const sword = bestMeleeWeapon(bot.inventory.items(), true);
+        if (sword && (await equipItem(sword.name, "hand")).ok && !isAnyReflexActive() &&
+            (await lookAt(blaze.position.offset(0, 0.9, 0))).ok && !isAnyReflexActive() && !isCommandCancelled() &&
+            visibleBlaze(blaze, hasBlazeBow() ? BLAZE_CLOSE : 3.5)) {
+          stopUsingItem();
+          hitEntity(blaze);
+          lastSwing = lastEngaged = Date.now();
+        }
       }
-      guardFrom(); // shield up again against its fireballs
-      await sleep(100);
-      continue;
-    }
-    if (isAnyReflexActive()) {
-      blazeSeenAt = lastEngaged = Date.now();
+      if (!isAnyReflexActive() && !isCommandCancelled()) guardFrom();
       await sleep(100);
       continue;
     }
@@ -470,12 +465,13 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
     const about = Object.values(bot.entities).filter((e) => e.name === "blaze" && e.isValid && e.position.distanceTo(bot.entity.position) <= 32).length;
     // The bend hides the room. Eight quiet seconds there can come before
     // the first lure, even with several blazes watching the dropped rods.
-    const checkRoom = !!corner && fetch;
     const lureDue = about > 0 && bot.health >= BACK_TO_HEAL && Date.now() - lastEngaged > LURE_AFTER_MS && Date.now() - lastLure > LURE_EVERY_MS;
+    // Repeated checks for a guarded rod must not reset the lure timer.
+    const checkRoom = !!corner && fetch && !lureDue;
     if (checkRoom || lureDue) {
       const interrupted = pickupStop();
       let clear = false;
-      lastLure = Date.now();
+      if (lureDue) lastLure = Date.now();
       const lure = async (): Promise<void> => {
         // A nearby blaze behind the wall cannot see the bot yet.
         let seen: string | undefined;
@@ -487,7 +483,7 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
         const inSight = (): boolean => {
           if (seen) return true;
           if (skeleton()) seen = "wither skeleton";
-          else if (blazesWithin(SHOOT_RANGE, true).length) seen = "blaze";
+          else if (blazesWithin(SHOOT_RANGE).length) seen = "blaze";
           return !!seen;
         };
         fighting.guard();
@@ -501,18 +497,27 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
           guardFrom();
           await sleep(100);
         }
-        // One glimpse from a moving bot can be over before the blaze
-        // notices it. Stay behind the shield briefly on a deliberate lure.
+        // Take one clear shot during the short look round the corner.
+        // A check for dropped rods never keeps the bot out in the open.
         if (corner && !checkRoom && seen === "blaze") {
           const showUntil = Date.now() + SHOW_SHIELD_MS;
           const health = bot.health;
-          while (Date.now() < showUntil && !interrupted() && !turnBack() && shieldInHand() && bot.health >= health) {
-            const visible = blazesWithin(SHOOT_RANGE, true);
-            if (visible.length !== 1 || chargingBlaze() || skeleton() || visible[0]!.position.distanceTo(bot.entity.position) <= 3) break;
-            fighting.guard();
-            await lookAt(visible[0]!.position.offset(0, 0.9, 0)).catch(() => {});
-            await sleep(100);
+          const safe = () => Date.now() < showUntil && !interrupted() && !turnBack() &&
+            shieldInHand() && bot.health >= health && !skeleton();
+          const [one, other] = blazesWithin(SHOOT_RANGE);
+          if (one && !other) {
+            const alone = () => safe() && one.position.distanceTo(bot.entity.position) > 3 &&
+              blazesWithin(SHOOT_RANGE).length === 1;
+            if (hasBlazeBow()) {
+              if (await shoot(one, alone)) lastEngaged = Date.now();
+            } else {
+              while (alone() && !chargingBlaze()) {
+                guardFrom();
+                await sleep(100);
+              }
+            }
           }
+          if (!interrupted()) guardFrom();
         }
         if (interrupted()) {
           blazeSeenAt = lastEngaged = Date.now();
@@ -537,7 +542,7 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
       const had = count("blaze_rod");
       const stopWhen = pickupStop();
       for (const rod of fetchable()) {
-        if (stopWhen() || blazesWithin(SHOOT_RANGE, true).length) break;
+        if (stopWhen() || blazesWithin(SHOOT_RANGE).length) break;
         if (!rod.isValid || bot.entities[rod.id] !== rod) continue;
         const went = await goTo(new pf.goals.GoalNear(rod.position.x, rod.position.y, rod.position.z, 1), { timeoutMs: 8_000, stopWhen });
         // The walk's time limit keeps running while combat has the body.
