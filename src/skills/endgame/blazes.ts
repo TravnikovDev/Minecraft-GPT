@@ -28,7 +28,7 @@ import { type ActionResult, describeFailure, fail, ok } from "../../core/result"
 import { getMemory } from "../../managers/persistenceManager";
 import { count, dimensionNow, endgame, noteEndgame } from "./state";
 import { carriedHealing, HEAL_SATURATION } from "./healing";
-import { CLIMB, filling, saturation } from "../tripGear";
+import { filling, saturation } from "../tripGear";
 import { aboutToEat, eatMeal, regenerating } from "../../actions/upkeep";
 import type { P3 } from "./geometry";
 
@@ -74,6 +74,7 @@ const NOTE_MS = 30_000;
 // Quiet this long with blazes about: out to its spot to be seen, for this long, at most this often
 const LURE_AFTER_MS = 20_000;
 const LURE_MS = 8_000;
+const SHOW_SHIELD_MS = 1_500;
 const LURE_EVERY_MS = 30_000;
 // Fighting from its walled spot, it goes back round the bend below this health
 const BACK_TO_HEAL = 12;
@@ -256,45 +257,6 @@ async function fillUp(): Promise<void> {
   }
 }
 
-/**
- * Its spot by the spawner walled in: blazes fire at what they see, so with
- * both sides, its back (feet and head high) and a roof of its blocks, they
- * come only from the front, where its shield is. Only into air: nothing of
- * the fortress is broken. Kept (endgame.blazePost), and made whole again on
- * every trip. Where it stands is its spot the first time.
- */
-async function walledIn(spawner: Vec3): Promise<void> {
-  const kept = endgame().blazePost;
-  const stand = kept ? new Vec3(kept.x, kept.y, kept.z) : bot.entity.position.floored();
-  const air = (p: Vec3): boolean => /air$/.test(knownBlock(p)?.name ?? "");
-  if (!kept && (knownBlock(stand.offset(0, -1, 0))?.boundingBox !== "block" || !air(stand.offset(0, 1, 0)))) return;
-  const dx = spawner.x - stand.x;
-  const dz = spawner.z - stand.z;
-  const front = Math.abs(dx) >= Math.abs(dz) ? new Vec3(Math.sign(dx) || 1, 0, 0) : new Vec3(0, 0, Math.sign(dz) || 1);
-  const sides = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)].filter((d) => !d.equals(front));
-  const back = front.scaled(-1);
-  // Walls bottom up, then a block over its back wall and the roof against it
-  // Where the front is a step up (the spawner's room) the exit stays plain: its sides only, no roof of its own
-  // (its way's roof is a block higher there, openFront), so it steps up and in for the rods
-  const stepUp = knownBlock(stand.plus(front))?.boundingBox === "block";
-  const walls = [...sides.map((d) => stand.plus(d)), ...sides.map((d) => stand.plus(d).offset(0, 1, 0))];
-  const cells = stepUp ? walls : [...walls, stand.plus(back).offset(0, 2, 0), stand.offset(0, 2, 0)];
-  if (!kept) await noteEndgame({ blazePost: { x: stand.x, y: stand.y, z: stand.z } });
-  const { placeBlockResult } = await import("../../actions/blockPlacing");
-  let put = 0;
-  // (never where it walks in its covered way: its way back)
-  const { wayRoom } = await import("./netherTunnels");
-  const way = new Set(wayRoom((endgame().spawnerWay?.path ?? []) as { x: number; y: number; z: number }[]).map((c) => `${c.x},${c.y},${c.z}`));
-  for (const c of cells) {
-    if (isCommandCancelled()) break;
-    if (!air(c) || way.has(`${c.x},${c.y},${c.z}`)) continue;
-    const block = CLIMB.find((n) => count(n) > 0);
-    if (!block) break;
-    if ((await placeBlockResult(block, c.x, c.y, c.z, "side")).ok) put++;
-  }
-  if (put > 0) report(`I've walled in my spot by the blaze spawner (${put} blocks): blazes can only come at me from the front, where my shield is.`);
-}
-
 /** A recovery trip ends with the pickup, even if the spawner is close. */
 async function recoverNetherDrops(at: Vec3, turnBack: () => string | null): Promise<void> {
   const { nearFortress } = await import("./netherTrip");
@@ -365,9 +327,8 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
     return false;
   }
   // Its way there walled in and roofed first: never along the open bridge
-  const { coverWayToSpawner, openFront } = await import("./netherTunnels");
+  const { coverWayToSpawner } = await import("./netherTunnels");
   if (!(await coverWayToSpawner(spawner, turnBack))) return false;
-  await openFront(spawner);
   // (its walled-in spot once there is one, else the end of its covered way,
   // walled already: it goes nowhere off that)
   const wayEnd = (endgame().spawnerWay?.path ?? []).at(-1);
@@ -400,7 +361,6 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
     if (lit > 0) await noteEndgame({ blazeSpawnerLit: true });
     report(`I've put ${lit} torches on and round the blaze spawner, so no swarm comes from it.`);
   }
-  await walledIn(spawner);
   // (its covered way bent into an L: a nook off it, out of the room's sight, to wait in)
   const { buildNook } = await import("./netherTunnels");
   await buildNook();
@@ -520,14 +480,15 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
       const lure = async (): Promise<void> => {
         // A nearby blaze behind the wall cannot see the bot yet.
         let seen: string | undefined;
+        const skeleton = () => {
+          const eyes = bot.entity.position.offset(0, 1.62, 0);
+          return Object.values(bot.entities).some(e => e.name === "wither_skeleton" && e.isValid &&
+            canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, 1.2, 0), SHOOT_RANGE));
+        };
         const inSight = (): boolean => {
           if (seen) return true;
-          if (blazesWithin(SHOOT_RANGE, true).length) seen = "blaze";
-          else if (checkRoom) {
-            const eyes = bot.entity.position.offset(0, 1.62, 0);
-            if (Object.values(bot.entities).some(e => e.name === "wither_skeleton" && e.isValid &&
-                canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, 1.2, 0), SHOOT_RANGE))) seen = "wither skeleton";
-          }
+          if (skeleton()) seen = "wither skeleton";
+          else if (blazesWithin(SHOOT_RANGE, true).length) seen = "blaze";
           return !!seen;
         };
         fighting.guard();
@@ -540,6 +501,19 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
         while (!checkRoom && Date.now() < until && !interrupted() && !inSight()) {
           guardFrom();
           await sleep(100);
+        }
+        // One glimpse from a moving bot can be over before the blaze
+        // notices it. Stay behind the shield briefly on a deliberate lure.
+        if (corner && !checkRoom && seen === "blaze") {
+          const showUntil = Date.now() + SHOW_SHIELD_MS;
+          const health = bot.health;
+          while (Date.now() < showUntil && !interrupted() && !turnBack() && shieldInHand() && bot.health >= health) {
+            const visible = blazesWithin(SHOOT_RANGE, true);
+            if (visible.length !== 1 || chargingBlaze() || skeleton() || visible[0]!.position.distanceTo(bot.entity.position) <= 3) break;
+            fighting.guard();
+            await lookAt(visible[0]!.position.offset(0, 0.9, 0)).catch(() => {});
+            await sleep(100);
+          }
         }
         if (interrupted()) {
           blazeSeenAt = lastEngaged = Date.now();

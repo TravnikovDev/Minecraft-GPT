@@ -27,6 +27,7 @@ import { describeFailure, fail, ok, type ActionResult } from "../../core/result"
 import type { Axis, P3 } from "./geometry";
 import { BASE_VERSION, portalAt } from "./portalSite";
 import { count, dimensionNow, endgame, noteEndgame, type Gate, type Shortcut } from "./state";
+import { APPROACH, spawnerPassage } from "./spawnerPassage";
 import { signWood } from "../tripGear";
 
 /** One straight stretch: its first column's left cell (at its feet), the way it goes, its side (where the second cell is), how many columns, and how much lower each next column is (0, or 1 for stairs down). */
@@ -895,10 +896,8 @@ export function planSpawnerWay(from: P3, to: P3, w: Looks & { liquid?: (p: P3) =
  * (a block higher where the way steps up), and a roof over it. Never a cell
  * of the way itself. Pure.
  */
-export function coverOf(path: P3[], k: number, foot?: P3, spawner?: P3): P3[] {
+export function coverOf(path: P3[], k: number): P3[] {
   const p = path[k]!;
-  // (its last step's side toward the spawner stays open: its spot faces it)
-  const front = spawner && k === path.length - 1 ? frontOf(p, spawner) : null;
   const column = new Map<string, number[]>();
   for (const q of path) column.set(`${q.x},${q.z}`, [...(column.get(`${q.x},${q.z}`) ?? []), q.y]);
   const higher = [path[k - 1], path[k + 1]].some((q) => q !== undefined && q.y > p.y);
@@ -906,7 +905,6 @@ export function coverOf(path: P3[], k: number, foot?: P3, spawner?: P3): P3[] {
   const out: P3[] = [];
   for (const d of AROUND) {
     const side = { x: p.x + d.x, z: p.z + d.z };
-    if (front && side.x === front.x && side.z === front.z) continue;
     // (the way goes on there: no wall across it)
     if ((column.get(`${side.x},${side.z}`) ?? []).some((y) => Math.abs(y - p.y) <= 1)) continue;
     // A footing under it first (over the bridge's edge there's only air to
@@ -916,16 +914,7 @@ export function coverOf(path: P3[], k: number, foot?: P3, spawner?: P3): P3[] {
     for (let y = p.y; y <= top; y++) out.push({ ...side, y });
   }
   out.push({ x: p.x, y: top, z: p.z });
-  // Never at the foot of its shaft: a roof over the way out kept it from
-  // jumping onto its ladder, and it couldn't climb out
-  return foot ? out.filter((c) => !nearFoot(c, foot)) : out;
-}
-
-/** The cell beside `p` toward the spawner, along the axis it's further off on. Pure. */
-export function frontOf(p: P3, spawner: P3): P3 {
-  const dx = spawner.x - p.x;
-  const dz = spawner.z - p.z;
-  return Math.abs(dx) >= Math.abs(dz) ? { x: p.x + (Math.sign(dx) || 1), y: p.y, z: p.z } : { x: p.x, y: p.y, z: p.z + (Math.sign(dz) || 1) };
+  return out;
 }
 
 /**
@@ -957,33 +946,9 @@ export async function clearWayBack(): Promise<number> {
   return taken;
 }
 
-/**
- * Its covered way's end made ready for the fight: its own blocks out of
- * where it walks there (its way back) and out of the front toward the
- * spawner (put across it before that side was left open: shut in there it
- * could neither fight nor pick anything up), the footing kept; and where
- * the front is a step up (the spawner's room), its roof there a block
- * higher, so it can step up into the room for the rods.
- */
-export async function openFront(spawner: P3): Promise<void> {
-  const path = (endgame().spawnerWay?.path ?? []) as P3[];
-  const end = path.at(-1);
-  if (!end) return;
-  const f = frontOf(end, spawner);
-  const { breakBlockAtResult } = await import("../../actions/blockBreaking");
-  const { placeBlockResult } = await import("../../actions/blockPlacing");
-  let taken = await clearWayBack();
-  const take = async (c: P3): Promise<void> => {
-    if (OWN.test(nameAt(c)) && (await breakBlockAtResult(c.x, c.y, c.z)).ok) taken++;
-  };
-  for (let y = end.y; y <= end.y + 2; y++) await take({ ...f, y });
-  const roof = { ...end, y: end.y + 2 };
-  const over = { ...end, y: end.y + 3 };
-  if (knownBlock(v(f))?.boundingBox === "block" && OWN.test(nameAt(roof)) && isOpenCell(over)) {
-    const b = block();
-    if (b && (await placeBlockResult(b, over.x, over.y, over.z, "side")).ok) await take(roof);
-  }
-  if (taken > 0) console.log(`Covered way: made its end ready by the blaze spawner (${taken} blocks out).`);
+function passage(path: P3[], spawner: P3) {
+  const { netherWay, spawnerNook } = endgame();
+  return spawnerPassage(path, spawner, netherWay?.stairs ? netherWay.path : [], spawnerNook);
 }
 
 /** True right by the foot of its shaft, as high as it takes to get onto its ladder. Pure. */
@@ -996,18 +961,22 @@ export const nearFoot = (c: P3, foot: P3): boolean => Math.abs(c.x - foot.x) <= 
  */
 export function spawnerWayLeft(unknown: number): number {
   const way = endgame().spawnerWay;
-  if (way?.whole) return 0;
+  if (way?.whole && way.wide) return 0;
   if (!way) return unknown;
-  const path = way.path as P3[];
-  let n = 0;
-  for (let k = way.done; k < path.length; k++) n += coverOf(path, k).length;
+  const spawner = endgame().blazeSpawner;
+  if (!spawner) return unknown;
+  const { steps } = passage(way.path, spawner);
+  // An older route needs the landing and the last bend rebuilt.
+  const pending = steps.filter((_, k) => k >= way.done || (!way.wide && (k < 2 || k >= steps.length - APPROACH - 2)));
+  const n = pending.reduce((sum, step) => sum + step.cover.length, 0);
   return Math.min(n, unknown);
 }
 
 /** The cells of its covered way: where it walks in it. */
 export function spawnerWayCells(): P3[] {
-  const nook = endgame().spawnerNook as P3 | undefined;
-  return [...wayRoom(endgame().spawnerWay?.path ?? []), ...(nook ? [nook, up(nook)] : [])];
+  const { spawnerWay: way, blazeSpawner, spawnerNook: nook } = endgame();
+  if (way?.wide && way.whole && blazeSpawner) return passage(way.path, blazeSpawner).steps.flatMap(s => s.room);
+  return [...wayRoom(way?.path ?? []), ...(nook ? [nook, up(nook)] : [])];
 }
 
 /** The nook is this many steps back from the end of its way (past the steps up into the room). */
@@ -1030,7 +999,7 @@ export async function buildNook(): Promise<P3 | null> {
   const end = path.length - 1;
   const { breakBlockAtResult } = await import("../../actions/blockBreaking");
   const { placeBlockResult } = await import("../../actions/blockPlacing");
-  const onPath = new Set(path.map((q) => `${q.x},${q.z}`));
+  const onPath = new Set(spawnerWayCells().map(q => `${q.x},${q.z}`));
   for (let j = end - NOOK_BACK; j >= Math.max(1, end - NOOK_BACK - 8); j--) {
     const p = path[j]!;
     const a = path[j - 1]!;
@@ -1053,7 +1022,7 @@ export async function buildNook(): Promise<P3 | null> {
         const c2 = up(outer, h);
         if (knownBlock(v(c2))?.boundingBox === "empty" && !isLiquid(c2)) await placeBlockResult(b, c2.x, c2.y, c2.z, "side");
       }
-      if (![0, 1].every((h) => solid(up(outer, h)))) continue;
+      if (![0, 1].every((h) => solid(up(outer, h))) || !solid(up(n, 2))) continue;
       for (const h of [0, 1]) if (OWN.test(nameAt(up(n, h)))) await breakBlockAtResult(n.x, n.y + h, n.z);
       if (![0, 1].every((h) => isOpenCell(up(n, h)))) continue;
       await noteEndgame({ spawnerNook: n });
@@ -1086,45 +1055,59 @@ async function putOutFires(at: P3): Promise<number> {
  */
 export async function coverWayToSpawner(spawner: P3, turnBack: () => string | null): Promise<boolean> {
   let way = endgame().spawnerWay;
-  if (way?.whole) return true;
-  const exit = endgame().netherWay?.exit as P3 | undefined;
-  if (!exit) return false;
-  // (from the mouth of its hall at the shaft's foot, when it has one)
-  const hall = endgame().netherWay?.hall;
+  const plan = endgame().netherWay;
+  if (!plan) return false;
+  const { exit, hall, shaft } = plan;
   if (!way) {
     const path = planSpawnerWay(hall && hall.room.length > 0 ? (hall.mouth as P3) : exit, spawner, undefined, (hall?.room ?? []) as P3[]);
     if (!path) {
       report("I found no way along the fortress's floor to the blaze spawner to wall in.");
       return false;
     }
-    way = { path, done: 0 };
+    way = { path, done: 0, wide: true };
     await noteEndgame({ spawnerWay: way });
     report(`I'm walling in my way to the blaze spawner first: ${path.length} steps along the fortress.`);
   }
   const path = way.path as P3[];
   const { placeBlockResult } = await import("../../actions/blockPlacing");
-  const { forgetLavaCells } = await import("./netherTrip");
-  // (lava and water in its walls are filled too: by a lava lake the fortress's
-  // floor ran along it, and its walks keep off a cell with lava beside it)
-  const empty = (p: P3): boolean => knownBlock(v(p))?.boundingBox === "empty" && !/fire/.test(nameAt(p));
-  // A step whose walls still have lava or water in them (from before they
-  // were filled) is built again, and everything after it
-  const from = path.slice(0, way.done).findIndex((_, k) => coverOf(path, k).some(isLiquid));
-  if (from >= 0) {
-    way = { ...way, done: from };
-    console.log(`Covered way: step ${from} still has lava or water beside it; from there again.`);
-  }
-  for (let k = way.done; k < path.length; k++) {
-    if (isCommandCancelled()) return false;
+  const { forgetLavaCells, forgetPassages } = await import("./netherTrip");
+  const { breakBlockAtResult } = await import("../../actions/blockBreaking");
+  const { steps, mouth } = passage(path, spawner);
+  // Only a ladder needs room to mount it. The stair opening is already
+  // part of the outline, including the jump back up from the landing.
+  const ladder = (c: P3): boolean => !plan.stairs && (
+    nearFoot(c, exit) || (Math.abs(c.x - shaft.x) <= 1 && Math.abs(c.z - shaft.z) <= 1 && c.y >= shaft.bottom - 1)
+    || (hall?.room ?? []).some(r => sameXZ(r, c) && c.y >= r.y - 1 && c.y <= r.y + 2));
+  const stop = () => isCommandCancelled() || dimensionNow() !== "the_nether" || !!turnBack();
+  const wasWhole = way.whole && way.wide;
+  const built = way.done;
+  for (let k = 0; k < path.length; k++) {
+    if (isCommandCancelled() || dimensionNow() !== "the_nether") return false;
     const why = turnBack();
     if (why) {
       report(`My covered way to the blaze spawner isn't finished (${k} of ${path.length} steps): ${why}.`);
       return false;
     }
     const p = path[k]!;
-    // Built from the step before it, which is walled in already: a step by
-    // lava is walked onto only once its walls have closed that off
+    const section = steps[k]!;
+    const cover = section.cover.filter(c => !ladder(c));
+    const room = [...section.room];
+    if (k === path.length - 1) {
+      for (const f of mouth) {
+        const base = /nether_brick/.test(nameAt(f)) ? up(f) : f;
+        room.push(base, up(base), up(base, 2));
+      }
+    }
+    // Recheck finished work, including paths saved before the wider stairs.
+    // Travel only over checked steps, in short legs as chunks come into view.
+    const ready = () => cover.every(solid) && room.every(isOpenCell);
     const at = path[k - 1] ?? p;
+    if (k < built && ready() && v(at).distanceTo(bot.entity.position) < LEG) continue;
+    if (k > way.done) {
+      way = { path, done: k, wide: true };
+      await noteEndgame({ spawnerWay: way });
+      forgetPassages();
+    }
     let there = await goTo(new pf.goals.GoalBlock(at.x, at.y, at.z));
     // (again after a moment, up to twice: a fireball bursting on it leaves fire, and its walks keep off fire as they do off lava;
     // the fire is put out and what its walks remember of it forgotten)
@@ -1147,39 +1130,54 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
       console.log(`Covered way: round it: ${[...seen].slice(0, 12).join(" ") || "no fire, lava or torch"}; on ${nameAt(up(me, -1))}, the step on ${nameAt(up(at, -1))}.`);
       return false;
     }
-    // (the way out at its shaft's foot, and the shaft's own cell beside it, kept clear)
-    const foot = endgame().netherWay?.exit as P3 | undefined;
-    const shaft = endgame().netherWay?.shaft;
-    const inHall = (c: P3): boolean => (hall?.room ?? []).some((r) => sameXZ(r, c) && c.y >= r.y - 1 && c.y <= r.y + 2);
-    const clear = (c: P3): boolean => inHall(c) || (foot !== undefined && nearFoot(c, foot)) || (shaft !== undefined && Math.abs(c.x - shaft.x) <= 1 && Math.abs(c.z - shaft.z) <= 1 && c.y >= shaft.bottom - 1);
-    // Rock lying on the fortress's floor in the step (and over it where the
-    // way steps up or down) dug out first
-    const prevStep = path[k - 1];
-    const rock = [p, up(p), ...(prevStep && p.y > prevStep.y ? [up(prevStep, 2)] : []), ...(prevStep && p.y < prevStep.y ? [up(p, 2)] : [])].filter((c) => !empty(c));
-    for (const c of rock) {
-      if (isCommandCancelled()) return false;
-      if ([c, up(c), up(c, -1), ...AROUND.map((d) => add(c, d))].some(isLiquid)) return (report(`Lava or water by the rock in my way to the blaze spawner (step ${k} of ${path.length}); I'll look at it again.`), false);
-      const { breakBlockAtResult } = await import("../../actions/blockBreaking");
-      if (!(await breakBlockAtResult(c.x, c.y, c.z)).ok && !empty(c)) return (report(`I couldn't dig the rock out of my way to the blaze spawner (step ${k} of ${path.length}).`), false);
+    if (stop()) return false;
+    if (k < built && ready()) continue;
+    if (way.whole || k < way.done) {
+      way = { path, done: k, wide: true };
+      await noteEndgame({ spawnerWay: way });
+      forgetPassages();
     }
-    for (const c of coverOf(path, k, undefined, spawner)) {
-      if (!empty(c) || isCommandCancelled() || clear(c)) continue;
-      const b = block();
-      if (!b) {
-        report(`I've run out of blocks for my covered way to the blaze spawner (${k} of ${path.length} steps); more next time.`);
-        return false;
+    const blocked = (c: P3, why: string): false => {
+      console.log(`Covered way: step ${k}, ${why} at ${v(c)} (${nameAt(c) || "unloaded"}).`);
+      report(`I couldn't finish step ${k + 1} of my covered way to the blaze spawner. I'll come back to it.`);
+      return false;
+    };
+    // Enclose the larger space before removing the old side and ceiling.
+    // Retry unsupported cells after their neighbours have gone in.
+    for (let pass = 0; pass < 2; pass++) {
+      for (const c of cover) {
+        if (solid(c)) continue;
+        if (stop()) return false;
+        const b = block();
+        if (!b) return blocked(c, "out of stone");
+        if (!/^(air|cave_air|void_air|lava|water|fire|soul_fire|torch|wall_torch)$/.test(nameAt(c))) return blocked(c, "cannot seal");
+        await placeBlockResult(b, c.x, c.y, c.z, "side");
       }
-      await placeBlockResult(b, c.x, c.y, c.z, "side");
+      if (cover.every(solid)) break;
     }
+    const gap = cover.find(c => !solid(c));
+    if (gap) return blocked(gap, "gap");
+    for (const c of room) {
+      if (isOpenCell(c)) continue;
+      if (stop()) return false;
+      const name = nameAt(c);
+      if (!(ON_THE_FLOOR.test(name) || STRONG.includes(name) || /^(fire|soul_fire)$/.test(name))
+          || [c, up(c), up(c, -1), ...AROUND.map(d => add(c, d))].some(isLiquid)) return blocked(c, "unsafe to clear");
+      if (withinReach(v(c))) await breakBlockAtResult(c.x, c.y, c.z);
+      if (!isOpenCell(c)) return blocked(c, "blocked passage");
+    }
+    if (stop() || !ready()) return false;
     // (a torch two steps behind: it stands on the one behind)
     const back = path[k - 2];
-    if (back && k % WAY_TORCH_EVERY === 0 && count("torch") > 0 && empty(back) && FORTRESS_FLOOR.test(nameAt(up(back, -1)))) await placeBlockResult("torch", back.x, back.y, back.z, "bottom");
+    if (back && k % WAY_TORCH_EVERY === 0 && count("torch") > 0 && /air$/.test(nameAt(back)) && FORTRESS_FLOOR.test(nameAt(up(back, -1)))) await placeBlockResult("torch", back.x, back.y, back.z, "bottom");
     forgetLavaCells();
-    way = { ...way, done: k + 1 };
+    way = { path, done: k + 1, wide: true };
     await noteEndgame({ spawnerWay: way });
   }
-  await noteEndgame({ spawnerWay: { path, done: path.length, whole: true } });
-  report("My way to the blaze spawner is walled in and roofed.");
+  if (stop() || !path.length) return false;
+  await noteEndgame({ spawnerWay: { path, done: path.length, whole: true, wide: true }, blazePost: path.at(-1) });
+  forgetPassages();
+  if (!wasWhole) report("My way to the blaze spawner is sealed, with two lanes and three blocks of headroom at the end.");
   return true;
 }
 

@@ -168,7 +168,7 @@ function passageSet(builtOnly = false): Set<string> {
   if (!passages || Date.now() - passagesAt >= CELLS_MS) {
     passagesAt = Date.now();
     const e = endgame();
-    const of = JSON.stringify([e.shortcut?.lit, e.shortcut?.dug, e.shortcut?.way?.levels, e.shortcut?.way?.done, e.netherTunnel?.dug, e.netherSleeve?.dug, e.netherExplore, e.warpedSearch, e.netherWay?.done, e.netherWay?.levels, e.fortress, e.spawnerWay?.path.length, e.spawnerNook]);
+    const of = JSON.stringify([e.shortcut?.lit, e.shortcut?.dug, e.shortcut?.way?.levels, e.shortcut?.way?.done, e.netherTunnel?.dug, e.netherSleeve?.dug, e.netherExplore, e.warpedSearch, e.netherWay?.done, e.netherWay?.levels, e.fortress, e.spawnerWay?.path.length, e.spawnerWay?.wide, e.spawnerNook]);
     if (passages?.of !== of) passages = { of, cells: new Set(netherPassageCells().map((p) => `${p.x},${p.y},${p.z}`)) };
   }
   if (builtOnly) return passages.built ??= new Set(netherPassageCells(true, 0).map((p) => `${p.x},${p.y},${p.z}`));
@@ -1055,7 +1055,7 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
       // Even a partly filled chest can top it up within the bag's slot limits.
       // Even a partial load helps wall in the fortress. Keep the stone brought
       // from home and leave room in the bag for drops along the way.
-      if (trip.blazes && !endgame().spawnerWay?.whole) await blocksFromTheBase(buildingLoad(trip) - RESERVE, true);
+      if (trip.blazes && !(endgame().spawnerWay?.whole && endgame().spawnerWay?.wide)) await blocksFromTheBase(buildingLoad(trip) - RESERVE, true);
       else if (building || stockedThere(trip) || count(...CLIMB) < RESERVE) await blocksFromTheBase(buildingLoad(trip), building, trip.forest);
       else await leaveReserve();
     }
