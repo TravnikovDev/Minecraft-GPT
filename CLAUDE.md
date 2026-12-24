@@ -208,6 +208,8 @@ On the way down, `alongStairs` in `skills/mine.ts` checks the floor under each s
 
 Just outside a recorded tunnel, `minePlace` in `skills/mine.ts` measures from the block its feet are in. Two blocks past the last recorded step still counts as close to the mine, whichever way the tunnel goes. It can take its stairs home from there.
 
+On the way down, `digDiagonalTunnel` in `actions/digging.ts` calls `clearFallen` before picking up drops or starting the next step. It waits for falling sand or gravel to settle and clears the step from the top down. It leaves protected blocks and piles holding back water or lava alone.
+
 Where two mine floors meet, `toFloor` in `skills/mine.ts` gives `floorHolding` the room it wants. If the block underfoot is in that room or one of its recorded tunnels, the bot continues there without climbing back to the fork in the stairs.
 
 When taking supplies from its own chest in the first mine, `takeAtChest` in `actions/storage.ts` follows the old stairs down and back. `formerStairs` in `skills/mine.ts` checks that the recorded steps and turns lead to the saved room before the bot sets out. At the shelter door it can clear visible dirt in the recorded stair opening where it repairs the ground. The walk itself allows no digging or placing. `mendShelterGround` in `actions/building.ts` keeps this opening clear after the bot starts a new mine.
