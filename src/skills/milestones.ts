@@ -1531,6 +1531,22 @@ export async function stockIngots(total: number): Promise<ActionResult> {
 // Its mine's chests this near are gone to before the ones at home
 const IN_MY_MINE = 60;
 
+/** Only fetch nuggets if they cover the whole shortfall. No mining or smelting inside this attempt. */
+export async function ironFromNuggets(short: number): Promise<ActionResult | null> {
+  if (short <= 0 || isCommandCancelled()) return null;
+  const needed = short * 9;
+  const fetch = Math.max(0, needed - carriedOf(["iron_nugget"]));
+  const { storedInReach } = await import("../actions/storage");
+  if (fetch > storedInReach("iron_nugget")) return null;
+  const fetched = await takeFromAll("iron_nugget", fetch);
+  if (!fetched.ok) return fetched;
+  if (carriedOf(["iron_nugget"]) < needed) return null;
+  const before = carriedOf(["iron_ingot"]);
+  const made = await acquire("iron_ingot", before + short, fromItsChests());
+  if (!made.ok && (made.reason === "aborted" || made.reason === "full")) return made;
+  return carriedOf(["iron_ingot"]) > before ? ok() : null;
+}
+
 /**
  * Makes these iron things (each with the ingots it takes) it doesn't have
  * yet: mines the raw iron missing (its mine; not with `mine` off: then only
@@ -1581,21 +1597,8 @@ export async function makeFromIron(things: Array<[string, number]>, mine = true)
     const { takeFromHomeFurnace } = await import("./workshop");
     await takeFromHomeFurnace(["iron_ingot", "raw_iron"]);
   }
-  // A replacement shield can take a whole mining trip for one ingot.
-  // Only fetch nuggets when they can cover the remaining cost.
-  if (have() < ingots && !isCommandCancelled()) {
-    const short = ingots - have();
-    const needed = short * 9;
-    const fetch = Math.max(0, needed - carriedOf(["iron_nugget"]));
-    if (fetch <= storedInReach("iron_nugget")) {
-      const fetched = await takeFromAll("iron_nugget", fetch);
-      if (!fetched.ok) return fetched;
-      if (carriedOf(["iron_nugget"]) >= needed) {
-        const made = await acquire("iron_ingot", carriedOf(["iron_ingot"]) + short, fromItsChests());
-        if (!made.ok && (made.reason === "aborted" || made.reason === "full")) return made;
-      }
-    }
-  }
+  const nuggets = await ironFromNuggets(ingots - have());
+  if (nuggets && !nuggets.ok) return nuggets;
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (have() < ingots && !mine) return fail("missing_items", `${ingots - have()} iron short`);
   if (have() < ingots) {

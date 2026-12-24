@@ -443,6 +443,8 @@ When an iron job resumes down in the mine, `makeFromIron` still checks its chest
 
 Before starting a mining trip for gear, `makeFromIron` in `skills/milestones.ts` checks whether the nuggets it carries and can reach in chests cover the missing iron. It crafts each missing ingot from nine nuggets and checks what it has before leaving.
 
+The smelting source in `skills/world.ts` also calls `ironFromNuggets` before going for raw iron. This covers recipes such as a spare shield for the Nether even while it wears the first one.
+
 When packing for the Nether, `packForTheNether` in `skills/endgame/netherTrip.ts` uses `makeFromIron` for each missing piece of iron armour after checking for a ready piece in its chests.
 
 If a required piece is still being made, `packForTheNether` returns home and reports what it is waiting for. It checks its gold again before changing. `wearIron` in `skills/tripGear.ts` checks for every requested piece before pausing automatic armour changes or taking anything off.

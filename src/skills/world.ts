@@ -271,7 +271,14 @@ export const SOURCES: Source[] = [
     // coal outside (with logs at hand, or trees to go to)
     name: "smelting",
     gets: (m) => smeltedFrom(m) !== null || (STANDS_IN_FOR["charcoal"] === m && (workingTime() || carried("logs") + storedInReach("logs") >= LOGS_FOR_CHARCOAL)),
-    underway: async (m, count) => (await import("../actions/furnaces")).fromFurnaces(smeltedFrom(m) ? m : "charcoal", count),
+    underway: async (m, count) => {
+      const batch = await (await import("../actions/furnaces")).fromFurnaces(smeltedFrom(m) ? m : "charcoal", count);
+      if (batch || m !== "iron_ingot") return batch;
+      // A spare shield needs iron even when the first shield is still in hand.
+      const short = count - carried("raw_iron") - storedInReach("raw_iron");
+      if (short <= 0) return null;
+      return (await import("./milestones")).ironFromNuggets(short);
+    },
     needs: (m, count) => {
       const out = smeltedFrom(m) ? m : "charcoal";
       const input = smeltedFrom(out)!;
