@@ -253,6 +253,16 @@ export async function initiateActionFromAI(
           }
         }
 
+        // A generic attack follows the dragon's body and cancels the
+        // approach to its head. Keep the current fight in control.
+        if (toolAction.action === BotCommands.AttackNearest &&
+            ["ender_dragon", "dragon"].includes(toolAction.arguments?.mobType) &&
+            (await import("../skills/curriculum")).runningMilestone("dragon")) {
+          if (!answered) reply("I'm already fighting the Ender Dragon.");
+          answered = true;
+          continue;
+        }
+
         // Item, block and mob names must be real (or a kind the command
         // understands); otherwise ask instead of guessing
         const question = checkNames(toolAction.action, toolAction.arguments ?? {});

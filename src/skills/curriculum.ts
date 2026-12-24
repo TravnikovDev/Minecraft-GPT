@@ -172,6 +172,12 @@ export async function setAutonomy(on: boolean): Promise<void> {
 }
 
 const isBlocked = (id: string): boolean => (blockedUntil.get(id) ?? 0) > Date.now();
+
+export function runningMilestone(id: string): boolean {
+  const task = currentTask();
+  return task?.bucket === Bucket.Self && MILESTONES.some(m => m.id === id && task.name === MILESTONE_PREFIX + m.title);
+}
+
 /** True when a task at `bucket` or more urgent is running or waiting. */
 const busyWith = (bucket: number): boolean => {
   const running = currentTask();
