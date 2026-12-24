@@ -64,7 +64,7 @@ const ARROWS = 32;
 // For blazes: a stack (32 were all shot in a few minutes at the ones that hover out of its sword's reach)
 const ARROWS_FOR_BLAZES = 64;
 // Shields for a fight with blazes: the one in its hand and a spare
-const SHIELDS = 2;
+const SHIELDS = KEEP.trip.shields;
 const PICKAXES = 2;
 // ... and uses enough in them for a trip's tunnel (a trip through solid rock
 // breaks over 600 blocks): more of them, up to MOST_PICKAXES, till there are
@@ -647,8 +647,12 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
     Number(fetchIron.has(slotB)) - Number(fetchIron.has(slotA))
   ).slice(0, GOLD_PIECES);
   let healedByFood = false;
+  let pickUpFirst = false;
   // For blazes: its diamond sword, and golden food to heal by (golden carrots made at home from its gold)
   if (trip.blazes) {
+    const { getLastDeath } = await import("../../actions/recovery");
+    const died = getLastDeath();
+    pickUpFirst = Boolean(endgame().netherDropped) || Boolean(died && /nether/.test(died.dimension) && !died.burned);
     if (count("diamond_sword") === 0) await fromMyChests("diamond_sword", 1);
     // Golden apples (regeneration and extra hearts) from its apples and gold, then golden carrots where it has carrots
     for (const g of ["golden_apple", "enchanted_golden_apple"]) await fromMyChests(g, 64);
@@ -676,14 +680,9 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
     }
     // A bow and arrows: a blaze that flies off out of its sword's reach is shot
     if (count("bow") === 0) await fromMyChests("bow", 1);
-    if (count("bow") === 0 && !isCommandCancelled()) await acquire("bow", 1, liveWorld);
+    if (!pickUpFirst && count("bow") === 0 && !isCommandCancelled()) await acquire("bow", 1, liveWorld);
     if (count("arrow") < ARROWS_FOR_BLAZES) await fromMyChests("arrow", ARROWS_FOR_BLAZES - count("arrow"));
-    if (count("arrow") < ARROWS && !isCommandCancelled()) await (await import("../arrows")).restockArrows(ARROWS, "trip");
-    // (not for a trip that only picks up its things where it died there,
-    // its arrows among them: no blaze is fought on that one)
-    const { getLastDeath } = await import("../../actions/recovery");
-    const died = getLastDeath();
-    const pickUpFirst = Boolean(endgame().netherDropped) || Boolean(died && /nether/.test(died.dimension) && !died.burned);
+    if (!pickUpFirst && count("arrow") < ARROWS && !isCommandCancelled()) await (await import("../arrows")).restockArrows(ARROWS, "trip");
     if (!pickUpFirst && (count("bow") === 0 || count("arrow") < MIN_ARROWS)) return fail("missing_items", `I have ${count("bow") === 0 ? "no bow" : `only ${count("arrow")} arrows`} for the blazes that fly off`);
   }
   // Never in with less gold than that: piglins go for it
@@ -834,7 +833,10 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   if ((trip.blazes || trip.forest) && !isCommandCancelled()) {
     const shields = (): number => count("shield") + (shieldInHand() ? 1 : 0);
     if (shields() < SHIELDS) await fromMyChests("shield", SHIELDS - shields());
-    if (shields() < SHIELDS && !isCommandCancelled()) await acquire("shield", count("shield") + SHIELDS - shields(), liveWorld);
+    // A pickup trip comes straight back. Take a spare from storage, but
+    // don't go mining for a second shield while the dropped kit waits.
+    const needed = pickUpFirst ? KEEP.trip.recoveryShields : SHIELDS;
+    if (shields() < needed && !isCommandCancelled()) await acquire("shield", count("shield") + needed - shields(), liveWorld);
   }
   if (meals() < FOOD / 2) return fail("missing_items", "I have too little food for the Nether");
   const c = catalog();

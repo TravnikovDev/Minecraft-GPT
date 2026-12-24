@@ -1389,7 +1389,7 @@ export function needsIronTrip(id: string): boolean {
     case "iron": return true; // finding the ore itself is the milestone
     case "iron_pickaxe": return iron() < 3 && !pickaxeInStock();
     case "iron_sword": return iron() < 2;
-    case "shield": return iron() < 1;
+    case "shield": return iron() < 1 && carriedOf(["iron_nugget"]) + storedInReach("iron_nugget") < 9;
     case "iron_spares": return iron() < (shieldsOwned() < SPARE_SHIELDS ? 1 : 3);
     case "iron_tools": return iron() < ironToolsMissing().reduce((n, [, cost]) => n + cost, 0);
     case "iron_armor": return !diamondArmorReplacement() && armorPiecesNow(iron(), ownsArmor).length === 0;

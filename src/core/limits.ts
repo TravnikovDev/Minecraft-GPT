@@ -96,6 +96,7 @@ export const KEEP = {
     bows: 1,
     goldenFood: 4,
     shields: 2,
+    recoveryShields: 1,
     afterDiamond: ["rotten_flesh", "raw_copper", "egg", "flint", "grass_block", "stone_sword"] as readonly string[],
     leaveAtHome: ["bone", "string"] as readonly string[],
     spareLogsForChest: 4,

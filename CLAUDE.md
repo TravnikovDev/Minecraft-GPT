@@ -447,6 +447,8 @@ Before starting a mining trip for gear, `makeFromIron` in `skills/milestones.ts`
 
 The smelting source in `skills/world.ts` also calls `ironFromNuggets` before going for raw iron. This covers recipes such as a spare shield for the Nether even while it wears the first one.
 
+When replacing a shield, `needsIronTrip` in `skills/milestones.ts` counts nine iron nuggets in the bag and nearby chests as an ingot before sending the bot outdoors for ore. For a trip to recover drops, `packForTheNether` in `skills/endgame/netherTrip.ts` takes a spare shield, bow and arrows from storage when available. It only makes a shield if it has none. It leaves making a bow and restocking arrows until the next fight.
+
 When packing for the Nether, `packForTheNether` in `skills/endgame/netherTrip.ts` uses `makeFromIron` for each missing piece of iron armour after checking for a ready piece in its chests.
 
 If a required piece is still being made, `packForTheNether` returns home and reports what it is waiting for. It checks its gold again before changing. `wearIron` in `skills/tripGear.ts` checks for every requested piece before pausing automatic armour changes or taking anything off.
