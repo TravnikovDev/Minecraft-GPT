@@ -227,7 +227,11 @@ export async function craftNow(item: string, count = 1): Promise<{ ok: boolean; 
     for (const [i, step] of steps.entries()) {
       // Making room for planks must leave the books for the shelves in the bag.
       const later = steps.slice(i + 1).flatMap(s => s.ingredients);
-      if (!(await craftRecipe(step.name, step.count, undefined, later))) return false;
+      // The first stick recipe can spend the planks reserved for a fence.
+      const pick = step.name === "stick" && later.length > 0
+        ? (recipe: RecipeLike) => recipe.delta.every(d => d.count >= 0 || step.ingredients.includes(itemName(d.id)))
+        : undefined;
+      if (!(await craftRecipe(step.name, step.count, pick, later))) return false;
     }
     return true;
   };

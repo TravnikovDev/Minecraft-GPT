@@ -12,6 +12,7 @@ import pf from "mineflayer-pathfinder";
 import { downInAHole } from "../core/pits";
 import { STOP_COLLECTING, KEEP } from "../core/limits";
 import { bot } from "../core/body";
+import { catalog } from "../core/catalog";
 import { breathe } from "../core/chunks";
 import { goTo, knownBlock } from "../core/primitives";
 import { fail, ok, describeFailure, wasStopped, type ActionResult } from "../core/result";
@@ -1085,10 +1086,29 @@ export function fenceRing(middle: P3, reserve: number, home: { x: number; z: num
   return { posts: posts.filter((p) => !opening(p)), gate, back };
 }
 
-/** The wood it builds fences from: the planks it carries most of ("spruce"), or null. */
-function fenceWood(): string | null {
-  const planks = bot.inventory.items().filter((i) => i.name.endsWith("_planks")).sort((a, b) => b.count - a.count)[0];
-  return planks ? planks.name.replace(/_planks$/, "") : null;
+/** A few leftover planks can be a different wood from all the logs in the bag. */
+async function fenceWood(posts: number): Promise<string | null> {
+  const { planCraft } = await import("../actions/craftPlanner");
+  const kinds = new Set<string>();
+  for (const { name } of bot.inventory.items()) {
+    if (name.endsWith("_fence") && name !== "nether_brick_fence") {
+      if (count(name) >= posts) return name;
+      kinds.add(name);
+    }
+    const planks = catalog().isPlanks(name) ? name : catalog().planksFor(name);
+    if (planks) kinds.add(planks.replace(/_planks$/, "_fence"));
+  }
+  let best: string | null = null;
+  let least = Infinity;
+  for (const fence of kinds) {
+    const missing = planCraft(fence, posts).missing.reduce((n, item) => n + item.count, 0);
+    if (missing < least) {
+      best = fence;
+      least = missing;
+      if (missing === 0) break;
+    }
+  }
+  return best;
 }
 
 /** The cell over the ground in a column near `y`, where a post stands (null: none, or something in the way). */
@@ -1113,15 +1133,14 @@ function postCell(x: number, z: number, y: number): Vec3 | null {
  */
 async function fenceField(middle: P3, reserve: number): Promise<number> {
   const home = shelter();
-  const wood = fenceWood();
-  if (!home || !wood) return lightFarm(middle, reserve);
-  const fence = `${wood}_fence`;
+  if (!home) return lightFarm(middle, reserve);
   const { posts, gate, back } = fenceRing(middle, reserve, home);
   const cells = posts.map((p) => postCell(p.x, p.z, middle.y + 1)).filter((c): c is Vec3 => c !== null);
   const missing = cells.filter((c) => !/_fence$/.test(knownBlock(c)?.name ?? ""));
+  const fence = missing.length ? await fenceWood(missing.length) : null;
   const { acquire } = await import("./acquire");
   const { liveWorld } = await import("./world");
-  if (missing.length > 0 && count(fence) < missing.length) await acquire(fence, missing.length, liveWorld);
+  if (fence && count(fence) < missing.length) await acquire(fence, missing.length, liveWorld);
   const openings = [gate, back].map((o) => postCell(o.x, o.z, middle.y + 1)).filter((c): c is Vec3 => c !== null);
   const { placeBlockResult } = await import("../actions/blockPlacing");
   const { breakBlock } = await import("../core/primitives");
@@ -1135,7 +1154,7 @@ async function fenceField(middle: P3, reserve: number): Promise<number> {
     if (there && (CLEARABLE.test(there.name) || /torch$/.test(there.name))) await breakBlock(at, { allowWithoutHarvest: true });
     if ((await placeBlockResult(name, at.x, at.y, at.z, "bottom")).ok) placed++;
   };
-  for (const c of missing) await put(fence, c);
+  if (fence) for (const c of missing) await put(fence, c);
   // No gates (the bot couldn't get through one): two openings, in front and
   // at the back; a gate or a fence post from before where one goes is taken out
   for (const cell of openings) {

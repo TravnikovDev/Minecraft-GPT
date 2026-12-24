@@ -125,6 +125,8 @@ When the chest with the most of an item has only full stacks, `planCare` in `ski
 
 A crop from an older field can grow where the new field needs dirt. In `skills/farm.ts`, `columnWork` leaves it in place until the bot wants the crop and it is ripe. Then `tendFarm` picks it, fills the dip and sows at the new height.
 
+For a field fence, `fenceWood` in `skills/farm.ts` checks the posts, planks and logs in the bag. It uses ready posts when it has enough, then picks the wood that needs the fewest extra materials. When sticks are part of a larger recipe, `craftNow` in `actions/craftPlanner.ts` uses the planned ingredients so the planks for the posts stay in the bag.
+
 `considerFood` in `skills/foodWatch.ts` checks for hunger and low food while the bot works. When it has enough to eat, only `considerNextStep` in `skills/curriculum.ts` calls `farmTask` to bake bread or tend the fields on a free daylight turn. A harvest cannot queue during a milestone and take the next patrol’s turn.
 
 When a harvest starts far from home, `tendFarm` in `skills/farm.ts` uses `goToKnown` to get back by land or boat before walking through the gate. If the trip fails, the other fields wait.
