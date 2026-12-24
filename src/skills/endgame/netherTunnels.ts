@@ -1527,9 +1527,23 @@ async function wayDown(tunnel: Stretch[], turnBack: () => string | null): Promis
   let plan = endgame().netherWay;
   if (plan?.open) return finishWay(tunnel, turnBack);
   if (!plan) {
+    // A finished tunnel can extend beyond the chunks loaded at the portal.
+    // Survey from the end, including on a later trip with no digging left.
+    const last = total(tunnel) - 1;
+    const end = columnAt(tunnel, last)!.at;
+    if (bot.entity.position.distanceTo(v(end)) > LEG && !(await alongTunnel(tunnel, last))) return false;
+    if (isCommandCancelled() || dimensionNow() !== "the_nether" || turnBack()) return false;
     // (a bridge out in the open, else a fortress under the rock: a shaft dug down to one of its corridors)
     const made = planWayDown(tunnel) ?? planBuriedWay(tunnel);
     if (!made) {
+      const bricks = await findStates(end, 2, statesOf(["nether_bricks"]), () => !isCommandCancelled() && dimensionNow() === "the_nether", end.y - DECK_DOWN - 1, end.y + DECK_DOWN);
+      if (!bricks) return false;
+      const floors = new Set<number>();
+      for (const { at } of bricks) {
+        if (Math.abs(at.x - end.x) > DECK_ROUND || Math.abs(at.z - end.z) > DECK_ROUND) continue;
+        if (isOpenCell(up(at)) && isOpenCell(up(at, 2))) floors.add(at.y + 1);
+      }
+      console.log(`Nether tunnel: at ${v(end)}, standing heights over fortress bricks: ${[...floors].sort((a, b) => a - b).join(", ") || "none"}.`);
       console.log("Nether tunnel: no bridge of the fortress, nor a corridor of it under the rock, in reach of my tunnel's end for a way down; it waits.");
       return false;
     }

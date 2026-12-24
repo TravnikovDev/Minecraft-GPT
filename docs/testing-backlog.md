@@ -833,3 +833,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Join after a trip has carried a plan into another day or finished a milestone ahead of the plan. Check that the bot skips the old announcement, still answers a direct question and shares a fresh plan once.
 - [ ] Watch the bot return through a Nether tunnel longer than 150 blocks. Check that it sets off without looking for a boat or crafting a door for air. On a long Overworld trip it should still take water gear.
 - [ ] Watch the bot extend a fortress tunnel through mixed rock with stone in both bases. Check that it leaves room for drops, can store diamond gear in slots freed by taking stone and walks back to leave spare stone at the Nether base when its bag fills.
+- [ ] Start at the portal with a finished fortress tunnel longer than the view distance. Check that the bot walks to the far end before surveying the fortress, including on a retry.
