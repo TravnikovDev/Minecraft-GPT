@@ -11,7 +11,7 @@ import { __actionsDelay, getRandomInt } from "../utils/utility.js";
 import { isCommandCancelled } from "../core/commandContext";
 import { isAnyReflexActive, reflexTakeovers, waitForReflexes } from "../core/reflexes";
 import { mayGo, monuments, nearMonument, wayRound } from "../core/monuments";
-import { goTo, knownBlock, NEAR_MONUMENT } from "../core/primitives";
+import { goTo, knownBlock, NEAR_MONUMENT, TOO_MUCH_WATER } from "../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { pathing } from "../core/plugins";
 import { groundTop, inAPit, PIT_DEEP, surfaceTop } from "../core/pits";
@@ -188,7 +188,7 @@ export async function travelToResult(
     (await import("../skills/endgame/state")).shortcutDue();
   let triedShield = false;
   let crossings = 0;
-  let triedBoat = false;
+  const boatSearches: XZ[] = [];
   // Legs round water since it was this close
   let closest = Infinity;
   let detours = 0;
@@ -303,9 +303,13 @@ export async function travelToResult(
 
       // Water in the way: row across, in a boat made for it if need be; it
       // doesn't swim that far (core/water)
-      const water = remaining > 24 && crossings < MAX_BOAT_CROSSINGS && waterAhead(toward);
-      if (water && !hasBoat() && !triedBoat) {
-        triedBoat = true;
+      const stoppedByWater = failures > 0 && !last.ok && last.detail === TOO_MUCH_WATER;
+      const water = remaining > 24 && crossings < MAX_BOAT_CROSSINGS && (stoppedByWater || waterAhead(toward));
+      // Wood is sought locally. A bare bank says nothing about trees a
+      // whole leg away. Remember each stop so a detour cannot repeat it.
+      if (water && !hasBoat() &&
+          boatSearches.length < MAX_BOAT_CROSSINGS && boatSearches.every(p => distXZ(p, pos) >= LEG_BLOCKS)) {
+        boatSearches.push({ x: pos.x, z: pos.z });
         console.log("Water in the way: getting a boat.");
         if (!(await ensureBoat())) console.log("No boat available. Looking for a way round the water.");
         // The walk to a crafting table can cross the water or reach the goal.

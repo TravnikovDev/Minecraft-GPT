@@ -497,7 +497,7 @@ function noteWalk(result: ActionResult): boolean {
   return true;
 }
 
-const TOO_MUCH_WATER = `that takes me through more than ${MOST_WATER} blocks of water without a boat`;
+export const TOO_MUCH_WATER = `that takes me through more than ${MOST_WATER} blocks of water without a boat`;
 
 /** Out in water it may not be in, or can't get out of by the rule: to the nearest land, however far. True when it's there. */
 export async function toLand(why = "too far out", range = 1): Promise<boolean> {

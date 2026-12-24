@@ -87,7 +87,7 @@ In `actions/upkeep.ts`, `eatWhenHungry` waits for the walk to finish before an o
 
 While a reflex has the bot's hands, `eatWhenHungry` leaves meals to the reflex. If a reflex takes its hands while it waits, `borrow` in `core/leases.ts` cancels the wait. In `actions/combatReflex.ts`, `tick` keeps fighting until `eatGoldenApple` can start. If the connection ended while it waited, it drops the meal and chooses food again after it spawns. In `core/primitives.ts`, `consumeItem` stops the meal on death or disconnect. It checks for a smaller stack and retries a bite only on the connection where the meal began.
 
-After making a boat, `travelToResult` in `actions/movement.ts` checks the way from the crafting table. It may have crossed the water on foot already. If the boat stalls, `rowAlong` in `actions/boat.ts` records where it stopped, which point it was rowing to and how often the server moved it back.
+On a long trip, `travelToResult` in `actions/movement.ts` looks for a boat when it sees water ahead or a walk reaches the swimming limit. If it finds no wood, it can try again at another bank at least one leg away. It tries up to four places per trip. After making a boat it checks the way from the crafting table. It may have crossed the water on foot already. If the boat stalls, `rowAlong` in `actions/boat.ts` records where it stopped, which point it was rowing to and how often the server moved it back.
 
 When it drops a stack, `tossing` in `actions/pickup.ts` waits for the server to say what each new item is. It marks only matching items and stops once it has seen the amount it threw. Fresh crops that land beside it while it makes room are still worth picking up.
 
