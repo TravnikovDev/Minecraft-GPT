@@ -332,8 +332,18 @@ export function keepSafeInTheNether(on: boolean): void {
 
 const trail: Vec3[] = [];
 
-/** Back through its portal: straight to it, else by its trail back. */
+/** The walk home follows the same passages as the way out, including retries. */
 async function backThroughThePortal(): Promise<ActionResult> {
+  keepSafeInTheNether(true);
+  try {
+    return await followRouteHome();
+  } finally {
+    keepSafeInTheNether(false);
+  }
+}
+
+/** Back through its portal: straight to it, else by its trail back. */
+async function followRouteHome(): Promise<ActionResult> {
   report("Heading back to my portal.");
   // (down by the fortress: up its ladder first, as it came down)
   if (!(await upFromShortcut())) return fail("unreachable", "I couldn't climb the stronghold portal ladder");
@@ -1031,13 +1041,7 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (why) report(`Back from the Nether: ${why}.`);
   if (dimensionNow() !== "the_nether") return fail("interrupted", "the trip ended outside the Nether");
-  if (trip.shortcut || trip.forest) keepSafeInTheNether(true);
-  let back: ActionResult;
-  try {
-    back = await backThroughThePortal();
-  } finally {
-    if (trip.shortcut || trip.forest) keepSafeInTheNether(false);
-  }
+  const back = await backThroughThePortal();
   if (!back.ok) return back;
   if (trip.shortcut || trip.forest) {
     const home = endgame();
@@ -1058,13 +1062,7 @@ export async function storeBuildingLoad(): Promise<void> {
 
 /** Home from the Nether with nothing to do there: through its portal (its way there kept to), then its gear back. */
 export async function homeFromTheNether(): Promise<ActionResult> {
-  keepSafeInTheNether(true);
-  let back: ActionResult;
-  try {
-    back = await backThroughThePortal();
-  } finally {
-    keepSafeInTheNether(false);
-  }
+  const back = await backThroughThePortal();
   if (!back.ok) return back;
   await storeBuildingLoad();
   if (await takeGearBack()) await (await import("../../actions/armor")).wearBestArmor();

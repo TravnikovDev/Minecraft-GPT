@@ -1488,6 +1488,33 @@ async function descendWay(plan: WayPlan): Promise<boolean> {
   return bot.entity.position.distanceTo(v(exit).offset(0.5, 0, 0.5)) < 1.5;
 }
 
+/** Only the intermediate legs. The caller walks the last stretch to the post, the drops or the exit. */
+export async function alongCoveredWay(path: P3[]): Promise<void> {
+  if (!path.length) return;
+  const from = nearestStep(path, bot.entity.position);
+  for (let k = from + LEG; k < path.length - 1 && !isCommandCancelled(); k += LEG) {
+    const p = path[k]!;
+    const went = await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
+    if (!went.ok && new Vec3(p.x + 0.5, p.y, p.z + 0.5).distanceTo(bot.entity.position) > 2) {
+      console.log(`Blazes: along my covered way to step ${k} at (${p.x}, ${p.y}, ${p.z}) from ${bot.entity.position.floored()}: ${describeFailure(went)}.`);
+      break;
+    }
+  }
+}
+
+export function nearestStep(path: P3[], at: Vec3): number {
+  let nearest = -1;
+  let best = Infinity;
+  path.forEach((p, k) => {
+    const d = new Vec3(p.x + 0.5, p.y, p.z + 0.5).distanceTo(at);
+    if (d < best) {
+      nearest = k;
+      best = d;
+    }
+  });
+  return nearest;
+}
+
 // How far from the way out at its shaft's foot it counts as down by the fortress
 const BY_THE_FOOT = 40;
 
@@ -1505,9 +1532,19 @@ export async function upFromTheFortress(): Promise<boolean> {
   const { shaft } = plan;
   const me = (): Vec3 => bot.entity.position;
   // (down there: by the way out, or anywhere along its covered way to the blaze spawner)
-  const along = ((endgame().spawnerWay?.path ?? []) as P3[]).some((p) => me().distanceTo(v(p)) <= 4);
+  const way = endgame().spawnerWay;
+  const built = way ? way.path.slice(0, way.done) : [];
+  const along = built.some((p) => me().distanceTo(v(p)) <= 4);
   if (me().y > shaft.bottom + 3 || (me().distanceTo(v(exit)) > BY_THE_FOOT && !along)) return true;
   await clearWayBack();
+  if (along) {
+    await alongCoveredWay(built.reverse());
+    if (isCommandCancelled() || dimensionNow() !== "the_nether") return false;
+    if (plan.stairs && me().distanceTo(v(exit)) > 2) {
+      const reached = await goTo(new pf.goals.GoalBlock(exit.x, exit.y, exit.z));
+      if (!reached.ok && me().distanceTo(v(exit)) > 2) return false;
+    }
+  }
   if (plan.stairs) return (await goTo(new pf.goals.GoalBlock(plan.start.x, plan.start.y, plan.start.z))).ok;
   return climbWay(plan);
 }

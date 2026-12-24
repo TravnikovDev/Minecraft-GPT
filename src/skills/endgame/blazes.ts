@@ -74,8 +74,6 @@ const NOTE_MS = 30_000;
 const LURE_AFTER_MS = 20_000;
 const LURE_MS = 8_000;
 const LURE_EVERY_MS = 30_000;
-// Its covered way is walked in legs this long
-const WAY_LEG = 30;
 // Fighting from its walled spot, it goes back round the bend below this health
 const BACK_TO_HEAL = 12;
 
@@ -297,37 +295,10 @@ async function walledIn(spawner: Vec3): Promise<void> {
   if (put > 0) report(`I've walled in my spot by the blaze spawner (${put} blocks): blazes can only come at me from the front, where my shield is.`);
 }
 
-/** Only the intermediate legs. The caller walks the last stretch to its post or drops. */
-async function alongCoveredWay(path: P3[]): Promise<void> {
-  if (!path.length) return;
-  const from = nearestStep(path, bot.entity.position);
-  for (let k = from + WAY_LEG; k < path.length - 1 && !isCommandCancelled(); k += WAY_LEG) {
-    const p = path[k]!;
-    const went = await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
-    if (!went.ok && new Vec3(p.x + 0.5, p.y, p.z + 0.5).distanceTo(bot.entity.position) > 2) {
-      console.log(`Blazes: along my covered way to step ${k} at (${p.x}, ${p.y}, ${p.z}) from ${bot.entity.position.floored()}: ${describeFailure(went)}.`);
-      break;
-    }
-  }
-}
-
-function nearestStep(path: P3[], at: Vec3): number {
-  let nearest = -1;
-  let best = Infinity;
-  path.forEach((p, k) => {
-    const d = new Vec3(p.x + 0.5, p.y, p.z + 0.5).distanceTo(at);
-    if (d < best) {
-      nearest = k;
-      best = d;
-    }
-  });
-  return nearest;
-}
-
 /** A recovery trip ends with the pickup, even if the spawner is close. */
 async function recoverNetherDrops(at: Vec3, turnBack: () => string | null): Promise<void> {
   const { nearFortress } = await import("./netherTrip");
-  const { downToTheFortress } = await import("./netherTunnels");
+  const { alongCoveredWay, downToTheFortress, nearestStep } = await import("./netherTunnels");
   const { clearLastDeath, getLastDeath } = await import("../../actions/recovery");
   const { collectDrops, valuablesLeft } = await import("../../actions/pickup");
   const death = getLastDeath();
@@ -380,7 +351,7 @@ async function blazeJob(turnBack: () => string | null, goal: number): Promise<bo
     await recoverNetherDrops(new Vec3(lying.x, lying.y, lying.z), turnBack);
     return false;
   }
-  const { downToTheFortress } = await import("./netherTunnels");
+  const { alongCoveredWay, downToTheFortress } = await import("./netherTunnels");
   if (!(await downToTheFortress())) {
     console.log("Blazes: couldn't get down my way to the fortress.");
     return false;
