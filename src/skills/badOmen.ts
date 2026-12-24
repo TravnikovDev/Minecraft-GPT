@@ -15,6 +15,7 @@ import { isUpTop, overGround } from "../core/overGround";
 import { carried, consumeItem, equipItem, goTo, lookAt, useEntity } from "../core/primitives";
 import { describeFailure } from "../core/result";
 import { storedNear } from "../actions/storage";
+import { note } from "../planner/diary";
 
 const MILKED = /^(cow|mooshroom)$/;
 // Where an animal's data says it's a baby
@@ -73,16 +74,34 @@ export function milkTask(): TaskSpec | null {
     name: "drinking milk against Bad Omen",
     bucket: Bucket.Self,
     run: async () => {
+      if (!hasBadOmen()) return;
       notBefore = Date.now() + AGAIN_MS;
-      if (carried("milk_bucket") === 0 && carried("bucket") === 0) await (await import("./tripGear")).fromMyChests("bucket", 1);
-      if (carried("milk_bucket") === 0 && !(await milkCow())) return;
+      if (carried("milk_bucket") === 0 && carried("bucket") === 0) {
+        // Fetching a bucket underground can put the cow outside tracking range.
+        const start = bot.entity.position.floored();
+        await (await import("./tripGear")).fromMyChests("bucket", 1);
+        if (isCommandCancelled() || !hasBadOmen()) return;
+        if (carried("bucket") > 0 && !nearestCow()) {
+          await goTo(new pf.goals.GoalNear(start.x, start.y, start.z, 1));
+        }
+      }
+      if (isCommandCancelled() || !hasBadOmen()) return;
+      if (carried("milk_bucket") === 0 && (carried("bucket") === 0 || !(await milkCow()))) {
+        if (!isCommandCancelled() && hasBadOmen()) await note("I couldn't get milk. I still have Bad Omen.");
+        return;
+      }
+      if (isCommandCancelled() || !hasBadOmen()) return;
       const drunk = await consumeItem("milk_bucket");
       if (!drunk.ok) {
         console.log(`Bad Omen: couldn't drink the milk: ${describeFailure(drunk)}.`);
+        if (!isCommandCancelled() && hasBadOmen()) await note("I still have Bad Omen after trying to drink milk.");
         return;
       }
       for (const until = Date.now() + MILK_MS; hasBadOmen() && Date.now() < until; ) await sleep(100);
-      if (!hasBadOmen()) report("I drank some milk: my Bad Omen is gone, so no raid when I come to a village.");
+      if (isCommandCancelled()) return;
+      if (hasBadOmen()) return note("I drank milk but still have Bad Omen.");
+      await note("I drank milk and cleared Bad Omen.");
+      report("I drank some milk: my Bad Omen is gone, so no raid when I come to a village.");
     },
   };
 }

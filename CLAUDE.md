@@ -37,6 +37,8 @@ If the bot takes the last step of a path and still falls short, `walkTo` in `cor
 
 After a stalled jump, `getMoveParkourForward` in `core/movements.ts` checks the landing at foot level. For a minute it prefers another way if one is available.
 
+With Bad Omen, the bot postpones its own trips for ore, coal, sand and clay so it does not bring a raid to a village along the way. The searches in `skills/oreTrip.ts`, `skills/coalTrip.ts` and `skills/sandTrip.ts` check `hasBadOmen` before setting out and while exploring. If it loses sight of the cow while fetching a bucket, `milkTask` in `skills/badOmen.ts` goes back to where it saw one and looks again. It records success only after drinking milk and seeing the effect disappear.
+
 If a walk puts scaffolding in the same spot four times in a minute, `placedAgainAndAgain` in `core/setup.ts` flags the loop and the walk stops. For the next minute walks leave that spot clear of new scaffolding unless the bot is walled in.
 
 When it rows, `cellState` in `actions/boat.ts` looks for two blocks of air over the water so the rider clears low walkways. A low ceiling alone gives it nowhere to land. `rowAlong` aims ahead only along a straight stretch and goes to the bend before turning. If making a table used up planks for the boat or another item, `findAndUseCraftingTable` in `actions/crafting.ts` checks the recipe again and makes the missing planks from the wood it carries.

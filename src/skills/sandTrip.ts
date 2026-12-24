@@ -35,6 +35,7 @@ import { openSky } from "../core/underRock";
 import { holdAutoArmor, wornArmor } from "../actions/armor";
 import { isOpenWater } from "../actions/boat";
 import { longTripsWait } from "../actions/goToKnown";
+import { hasBadOmen } from "./badOmen";
 import { travelToResult } from "../actions/movement";
 import { storedOwn, storeItems } from "../actions/storage";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
@@ -105,6 +106,7 @@ const mealsOwned = (): number => MEALS.reduce((n, name) => n + count(name) + sto
 const hasShield = (): boolean => bot.inventory.slots[45]?.name === "shield" || count("shield") > 0;
 
 const wanted = (): boolean =>
+  !hasBadOmen() &&
   !bot.isSleeping && morning() && trip().day !== gameDay() && gameDay() >= (trip().notBefore ?? 0) && !gearIsLeft() && workingTime() && !longTripsWait() && bot.health >= FIT_HEALTH && reachedAt()["tier1"] !== undefined && equipped() && mealsOwned() >= MEALS_ALONG && shortOf().length > 0;
 
 /** A death ends its trip: its things come first (actions/recovery). Called for each new connection. */
@@ -301,7 +303,7 @@ async function look(ring: number): Promise<boolean> {
   const out = trip().out ?? Date.now();
   const fit = (): boolean => !isCommandCancelled() && bot.entity !== undefined && bot.health >= ENOUGH_HEALTH && bot.food > HUNGRY && workingTime() && !bagNearlyFull();
   const inTime = (): boolean => daylight() && Date.now() - out < OUT_MS && homeInTime(timeOfDay(), flat(here(), home));
-  const goOn = (): boolean => fit() && inTime() && shortOf().length > 0;
+  const goOn = (): boolean => fit() && !hasBadOmen() && inTime() && shortOf().length > 0;
   // There, and home from there, by the evening
   const mayGo = (p: { x: number; z: number }): boolean => flat(p, home) <= FURTHEST && homeInTime(timeOfDay(), flat(here(), p) + flat(p, home));
   const takeHere = async (): Promise<void> => {
@@ -321,7 +323,7 @@ async function look(ring: number): Promise<boolean> {
       for (const spot of trip().seen ?? []) {
         if (!goOn()) return;
         if (short(spot.kind as Kind) <= 0 || !mayGo(spot)) continue;
-        const walked = await travelToResult(() => ({ x: spot.x, y: spot.y, z: spot.z }), { range: 8 });
+        const walked = await travelToResult(() => goOn() ? { x: spot.x, y: spot.y, z: spot.z } : null, { range: 8 });
         if (wasStopped(walked)) return;
         if (walked.ok) await takeHere();
       }

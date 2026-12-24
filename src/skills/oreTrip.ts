@@ -37,6 +37,7 @@ import { eatToHeal } from "../actions/upkeep";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { holdPosition } from "../managers/stuckWatch";
 import { gameDay, note } from "../planner/diary";
+import { hasBadOmen } from "./badOmen";
 import { acquire } from "./acquire";
 import { onMyStands } from "./armorStands";
 import { shelter, TIER, toolTier } from "./capabilities";
@@ -160,6 +161,7 @@ const equipped = (): boolean => TOOLS_ALONG.every((kind) => toolTier(kind) >= TI
 const mealsOwned = (): number => MEALS.reduce((n, name) => n + count(name) + storedOwn(name), 0);
 
 const wanted = (): boolean =>
+  !hasBadOmen() &&
   !bot.isSleeping && morning() && trip().day !== gameDay() && gameDay() >= (trip().notBefore ?? 0) && !gearIsLeft() && workingTime() && !longTripsWait() && bot.health >= FIT_HEALTH && reachedAt()["tier1"] !== undefined && equipped() && mealsOwned() >= MEALS_ALONG && shortOf().length > 0 && canPackArmour();
 
 /** A death ends its trip: its things come first (actions/recovery). Called for each new connection. */
@@ -308,7 +310,7 @@ async function look(ring: number): Promise<boolean> {
     searchForOre({
       name: "Ore trip",
       worth,
-      goOn: () => fit() && inTime(),
+      goOn: () => fit() && !hasBadOmen() && inTime(),
       enough: () => false,
       nextStop: () => (round ? null : stops[at]!),
       stopDone: () => {

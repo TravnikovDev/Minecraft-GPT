@@ -11,6 +11,7 @@ import { overGround } from "../core/overGround";
 import { longTripsWait } from "../actions/goToKnown";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 import { gameDay } from "../planner/diary";
+import { hasBadOmen } from "./badOmen";
 import { shelter, TIER, toolTier } from "./capabilities";
 import { dimensionNow } from "./endgame/state";
 import { flat, outside, searchForOre, stopsRound } from "./oreSpots";
@@ -38,7 +39,7 @@ const carriedCoal = (): number => bot.inventory.items().filter((i) => i.name ===
  */
 export function mayGoOutForCoal(byOwner = false): boolean {
   if (!bot.entity || !shelter() || dimensionNow() !== "overworld" || toolTier("pickaxe") < TIER.wooden) return false;
-  return byOwner || (workingTime() && !longTripsWait() && getMemory().coalOutside?.shortOn !== gameDay());
+  return byOwner || (!hasBadOmen() && workingTime() && !longTripsWait() && getMemory().coalOutside?.shortOn !== gameDay());
 }
 
 /**
@@ -63,7 +64,7 @@ export async function coalFromOutside(asked: number, byOwner = false): Promise<n
   const target = Math.max(asked, LEAST_COAL);
   const until = Date.now() + MAX_MS;
   const fit = (): boolean => !isCommandCancelled() && bot.entity !== undefined && (bot.health ?? 0) >= ENOUGH_HEALTH && (byOwner || workingTime()) && bot.inventory.emptySlotCount() > 0;
-  const goOn = (): boolean => fit() && Date.now() < until;
+  const goOn = (): boolean => fit() && (byOwner || !hasBadOmen()) && Date.now() < until;
   const stops = stopsRound(home, RING * (ring + 1), bot.entity.position);
   let noWay = false;
   chatter("Off to look for coal outside.", "coal");
