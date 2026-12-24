@@ -831,3 +831,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch the bot use temporary steps inside the Nether base to finish the roof. Check that it removes those steps on the same trip, leaves the shell and furniture intact and stays clear of the portal during cleanup.
 - [ ] Watch a Nether tunnel pass magma high in a wall. Check that the bot walks through the column, saves its progress and returns through it. Check that it still avoids standing on magma and walking beside lava or fire.
 - [ ] Join after a trip has carried a plan into another day or finished a milestone ahead of the plan. Check that the bot skips the old announcement, still answers a direct question and shares a fresh plan once.
+- [ ] Watch the bot return through a Nether tunnel longer than 150 blocks. Check that it sets off without looking for a boat or crafting a door for air. On a long Overworld trip it should still take water gear.

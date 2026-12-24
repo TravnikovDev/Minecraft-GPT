@@ -686,3 +686,5 @@ After a disconnect in the Nether, `tidyUpWhileIdle` in `actions/pickup.ts` leave
 For Nether walks and forest routes, `unsafeNetherStep` in `skills/endgame/netherTrip.ts` keeps the bot off magma floors. It can walk past solid magma in a tunnel wall. `byLava` still keeps it clear of lava and fire.
 
 When the owner is online and quiet, `sharePlanIfQuiet` in `planner/planner.ts` skips an old day's plan and any plan that still lists a finished milestone as pending. The owner can still ask to hear the saved plan.
+
+On long walks in the Nether, `travelToResult` in `actions/movement.ts` skips packing a boat and a breathing door because there is no water to cross.

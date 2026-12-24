@@ -199,13 +199,15 @@ export async function travelToResult(
   // than swimming, and no drowning), made from the wood it carries: never a
   // tree cut for it at the start of a trip (packed for one with no axe, it
   // set out to cut 24 logs by hand); its trips pack one at home
-  if (total >= BOAT_TRIP_BLOCKS && !hasBoat()) {
+  // Long Nether tunnels have no water to cross. Save the wood for the trip.
+  const packForWater = total >= BOAT_TRIP_BLOCKS && !/the_nether$/.test(String(bot.game?.dimension ?? ""));
+  if (packForWater && !hasBoat()) {
     console.log("Long trip: getting a boat first.");
     if (!(await ensureBoat(false))) console.log("Long trip: couldn't make a boat; going without.");
     if (isCommandCancelled()) return fail("aborted", "stopped");
   }
   // And a door, for air if it goes under (from the wood on it: no walk for one)
-  if (total >= BOAT_TRIP_BLOCKS) await (await import("../skills/tripGear")).doorAlong(false);
+  if (packForWater) await (await import("../skills/tripGear")).doorAlong(false);
   if (isCommandCancelled()) return fail("aborted", "stopped");
 
   // Out by the front first: a long trip to somewhere on the surface, starting
