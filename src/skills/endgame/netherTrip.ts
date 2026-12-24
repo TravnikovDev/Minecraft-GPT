@@ -658,7 +658,15 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   for (const [piece, slot] of IRON) {
     if (goldSlots.includes(slot) || haveArmour(piece)) continue;
     await fromMyChests(piece, 1);
-    if (!haveArmour(piece) && !isCommandCancelled()) await makeFromIron(IRON_ARMOR.filter(([name]) => name === piece));
+    if (haveArmour(piece)) continue;
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    const made = await makeFromIron(IRON_ARMOR.filter(([name]) => name === piece));
+    if (!made.ok && wasStopped(made)) return made;
+    if (piece !== "iron_helmet" && !haveArmour(piece)) {
+      const back = await comeHome();
+      if (!back.ok) return back;
+      return made.ok ? fail("missing_items", `no ${piece}`) : made;
+    }
   }
   // What it's to wear there, slot by slot: never put away while it packs
   const dressFor: [string, "head" | "torso" | "legs" | "feet"][] = [...gold, ...IRON.filter(([piece, slot]) => !goldSlots.includes(slot) && haveArmour(piece)).map(([piece, slot]) => [piece, slot] as [string, "head" | "torso" | "legs" | "feet"])];
@@ -820,6 +828,8 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   const { comeHome: backHome } = await import("../choreTurns");
   const again0 = await backHome();
   if (!again0.ok) return again0;
+  const missingGold = gold.find(([piece]) => !haveArmour(piece));
+  if (missingGold) return fail("missing_items", `no ${missingGold[0]}`);
   // Change first so the old armour and spare supplies go away together.
   // Leave room for every piece even if the gold goes on last.
   if (bot.inventory.emptySlotCount() < IRON.length) {

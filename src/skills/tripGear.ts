@@ -178,6 +178,9 @@ export async function boatAlong(): Promise<string | undefined> {
  * `only`, just these pieces; in the other places diamond and better comes off.
  */
 export async function wearIron(only: string[] = IRON.map(([piece]) => piece)): Promise<ActionResult> {
+  // A missing piece must leave both the current armour and automatic upgrades intact.
+  const missing = only.find((piece) => !wornArmor().includes(piece) && !count(piece));
+  if (missing) return fail("missing_items", `no ${missing}`);
   holdAutoArmor(10 * 60_000);
   for (const [piece, slot] of IRON) {
     if (wornArmor().includes(piece)) continue;

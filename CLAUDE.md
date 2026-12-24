@@ -445,6 +445,8 @@ Before starting a mining trip for gear, `makeFromIron` in `skills/milestones.ts`
 
 When packing for the Nether, `packForTheNether` in `skills/endgame/netherTrip.ts` uses `makeFromIron` for each missing piece of iron armour after checking for a ready piece in its chests.
 
+If a required piece is still being made, `packForTheNether` returns home and reports what it is waiting for. It checks its gold again before changing. `wearIron` in `skills/tripGear.ts` checks for every requested piece before pausing automatic armour changes or taking anything off.
+
 Before taking worn tools out of its chests, `mergeToolsInChests` in `skills/mergeTools.ts` makes room for a pair. It stops when there is too little room for the next pair. After mending, `toolsToReturn` keeps the named and enchanted tools it carried and as many plain ones of each kind as it brought, choosing the least worn first. Only the rest go back through `storeDeposits` in `actions/storage.ts`. Only kinds it could take out and put back count as checked.
 
 Before fetching saplings, `plantNearHome` in `skills/grove.ts` makes room in a full bag. If a pickup fills the last slot on the walk, it tries once more. It plants what it already carries if the bag fills up. Only trees it actually plants go in the diary.
