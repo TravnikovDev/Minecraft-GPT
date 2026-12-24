@@ -416,12 +416,18 @@ const ownerOnline = (): boolean => Object.keys(bot.players ?? {}).some((n) => n.
  */
 export function sharePlanIfQuiet(now = Date.now()): boolean {
   const plan = currentPlan();
-  if (!plan || !ownerOnline() || overBudget()) return false;
+  // A long trip can span dusk and leave yesterday's steps pending.
+  if (!plan || plan.day < gameDay() || !ownerOnline() || overBudget()) return false;
   const id = plan.id ?? plan.madeAt;
   if (id === sharedPlanId || !plan.steps.some((s) => s.status === "pending")) return false;
   const lastOwner = [...recentConversation()].reverse().find((t) => t.role === "owner");
   if (lastOwner && now - lastOwner.at < QUIET_BEFORE_SHARING_MS) return false;
   sharedPlanId = id;
+  // Work outside the plan can finish a milestone before the owner joins.
+  for (const step of plan.steps) {
+    if (step.status !== "pending" || step.goal !== "reachMilestone") continue;
+    if (MILESTONES.find((m) => m.id === step.args["milestone"])?.done()) return false;
+  }
   report(describePlan(plan));
   return true;
 }
