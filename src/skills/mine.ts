@@ -1430,7 +1430,7 @@ export async function restoreStairsUp(): Promise<boolean> {
   // there would make it walk away into the crater to get out of the way.
   await outOfStepFloor(rec);
   if (isCommandCancelled() || inAStepsFloor(rec, bot.entity.position.floored())) return false;
-  const fillFloor = (i: number) => fillFromSolid(shellHoles(rec, i, walkSet, tunnels).filter((h) => h.y < step(i).y), keepClear);
+  const fillFloor = (i: number) => fillFromSolid(shellHoles(rec, i, walkSet, tunnels).filter((h) => h.y < step(i).y), keepClear, step(i - 1));
   let filled = await fillFloor(i0);
   let cleared = await clearStep(i0);
   const start = standAt(step(i0));
@@ -3930,7 +3930,10 @@ export async function lookAfterStairs(): Promise<number> {
     const { breakBlock } = await import("../core/primitives");
     for (const c of blockedCells(s, i, (p) => bot.blockAt(p))) if (!isCommandCancelled() && (await breakBlock(c)).ok) cleared++;
     const floor = s.offset(0, -1, 0);
-    if (isOpenForStairs(bot.blockAt(floor))) filled += await fillFromSolid([floor], (p) => walkSet.has(p.toString()) || tunnels.has(p.toString()));
+    if (isOpenForStairs(bot.blockAt(floor))) {
+      const above = stepAt(rec.start, rec.direction, i - 1, rec.turns);
+      filled += await fillFromSolid([floor], (p) => walkSet.has(p.toString()) || tunnels.has(p.toString()), above);
+    }
     if (brokenSteps(rec, i).includes(i)) break;
     console.log(`Mine: step ${i} of my stairs put right.`);
   }
@@ -3980,7 +3983,7 @@ export async function lookAfterStairs(): Promise<number> {
     const keepClear = (p: Vec3): boolean => inWalk(p) || tunnels.has(p.toString());
     // Its floor from beside it, then the rest standing on it
     const floor = s.offset(0, -1, 0);
-    filled += await fillFromSolid(holes.filter((h) => h.equals(floor)), keepClear);
+    if (floorHole) filled += await fillFromSolid([floor], keepClear, stepAt(rec.start, rec.direction, i - 1, rec.turns));
     if (floorHole && holes.length > 1 && !(await goToStep(s)).ok) continue;
     filled += await fillFromSolid(holes.filter((h) => !h.equals(floor)), keepClear);
     if (raise) {
@@ -4097,9 +4100,23 @@ async function mendNewStep(i: number): Promise<void> {
 }
 
 const STAIRS_FILL = ["cobblestone", "cobbled_deepslate", "dirt", "coarse_dirt", "netherrack"];
+const stairFiller = () => STAIRS_FILL.find((n) => bot.inventory.items().some((item) => item.name === n));
 // A seal is this near its floor's room (its first step down)
 const SEAL_FROM_HUB = 6;
 const SIDES6 = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, -1, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
+
+// A blast over crossing pokeholes can leave every face of a step's floor
+// open. Hang a support from the step above, leaving two blocks to walk below.
+async function braceStepFloor(floor: Vec3, above: Vec3): Promise<boolean> {
+  const brace = above.offset(0, -2, 0);
+  if (brace.y !== floor.y || brace.distanceTo(floor) !== 1 || isKeptOpen(brace) || isKeptOpen(floor)) return false;
+  if (bot.blockAt(above.offset(0, -1, 0))?.boundingBox !== "block") return false;
+  const air = (p: Vec3) => /^(cave_)?air$/.test(bot.blockAt(p)?.name ?? "");
+  if (!air(floor) || !air(brace) || !air(brace.offset(0, -1, 0)) || !air(brace.offset(0, -2, 0))) return false;
+  const block = stairFiller();
+  if (!block || isCommandCancelled()) return false;
+  return (await placeBlockAt(block, brace, { against: new Vec3(0, 1, 0), exactly: true })).ok;
+}
 
 /**
  * Fills open blocks of its stairs' shell growing out from what's solid: each
@@ -4109,9 +4126,8 @@ const SIDES6 = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 1, 0), new Ve
  * into the cavern under its stairs to prop a floor block, and a spider
  * there killed it). How many it filled.
  */
-async function fillFromSolid(holes: Vec3[], keepClear: (p: Vec3) => boolean): Promise<number> {
+async function fillFromSolid(holes: Vec3[], keepClear: (p: Vec3) => boolean, above?: Vec3): Promise<number> {
   const { placeBlockResult } = await import("../actions/blockPlacing");
-  const filler = (): string | null => STAIRS_FILL.find((n) => bot.inventory.items().some((i) => i.name === n)) ?? null;
   const solidBeside = (h: Vec3): boolean => SIDES6.some((d) => bot.blockAt(h.plus(d))?.boundingBox === "block");
   let left = holes;
   let filled = 0;
@@ -4120,12 +4136,12 @@ async function fillFromSolid(holes: Vec3[], keepClear: (p: Vec3) => boolean): Pr
     for (const h of left) {
       if (isCommandCancelled()) return filled;
       if (!isOpenForStairs(bot.blockAt(h))) continue; // filled meanwhile (a support)
-      const name = filler();
-      if (!name) return filled;
-      if (!solidBeside(h)) {
+      if (!solidBeside(h) && (!above || !(await braceStepFloor(h, above)))) {
         next.push(h);
         continue;
       }
+      const name = stairFiller();
+      if (!name || isCommandCancelled()) return filled;
       if ((await placeBlockResult(name, h.x, h.y, h.z, "side")).ok) filled++;
       else next.push(h);
     }
@@ -6588,10 +6604,14 @@ async function alongStairs(way: MineRecord, from: number, to: number): Promise<A
         next = j - 1;
         break;
       }
-      const block = STAIRS_FILL.find((n) => bot.inventory.items().some((item) => item.name === n));
+      const block = stairFiller();
       if (!block) return fail("missing_items", `nothing to put under step ${j} of my mine stairs`);
       if (isCommandCancelled()) return fail("aborted", "stopped");
-      const put = await placeBlockAt(block, floor);
+      let put = await placeBlockAt(block, floor);
+      if (!put.ok && put.reason === "no_support" && (await braceStepFloor(floor, step(j - 1)))) {
+        if (isCommandCancelled()) return fail("aborted", "stopped");
+        put = await placeBlockAt(stairFiller() ?? block, floor);
+      }
       if (!put.ok) return put;
       console.log(`Mine: put back the floor under step ${j} at ${floor} before going down.`);
       next = j;
