@@ -13,9 +13,9 @@ import { withGoldHelmet } from "../../actions/armor";
 import { portalFrame, type P3 } from "./geometry";
 import { landingRoom, portalAt, protectPortals, supportsOf } from "./portalSite";
 import { connectShortcut, digShortcut, shortcutPlan, walkShortcut } from "./netherTunnels";
-import { asNetherTrip, keepSafeInTheNether, netherTrip } from "./netherTrip";
+import { asNetherTrip, keepSafeInTheNether, netherTrip, packStone } from "./netherTrip";
 import { count, dimensionNow, endgame, noteEndgame, throughPortal, type Gate } from "./state";
-import { fromMyChests, packMeals } from "../tripGear";
+import { CLIMB, fromMyChests, packMeals } from "../tripGear";
 
 const v = (p: P3): Vec3 => new Vec3(p.x, p.y, p.z);
 const air = (p: P3): boolean => /^(air|cave_air)$/.test(knownBlock(v(p))?.name ?? "");
@@ -39,6 +39,12 @@ const atGate = (g: Gate): boolean => {
 };
 
 async function supplies(item: string, n: number): Promise<ActionResult> {
+  if (item === "cobblestone") {
+    // The landing and frame corners can use either stone from the lava trip.
+    if (count(...CLIMB) < n) await packStone(n);
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    n -= count("cobbled_deepslate");
+  }
   if (count(item) >= n) return ok();
   await fromMyChests(item, n - count(item));
   if (count(item) >= n) return ok();
@@ -162,7 +168,7 @@ async function buildRoomGate(): Promise<ActionResult> {
   const nearRoom = bot.entity.position.distanceTo(v(endPortal)) < 32;
   const placed = link && nearRoom ? portalFrame(link.room.inner, link.room.axis).frame.filter((p) => knownBlock(v(p))?.name === "obsidian").length : 0;
   const ready = count("obsidian") + placed >= STOP_COLLECTING.obsidian && count("flint_and_steel") > 0 &&
-    (link || count("cobblestone", "cobbled_deepslate") >= STOP_COLLECTING.shortcutStone);
+    (link || count(...CLIMB) >= STOP_COLLECTING.shortcutStone);
   if (!ready) {
     console.log(`Stronghold portal: resupplying with ${count("obsidian")} obsidian, ${count("flint_and_steel")} flint and steel on hand.`);
     const home = await homeForSupplies();
