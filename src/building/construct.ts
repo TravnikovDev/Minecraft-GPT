@@ -15,7 +15,7 @@ import { pathing } from "../core/plugins";
 import { catalog } from "../core/catalog";
 import { GROWTH } from "../core/growth";
 import { diggingOnly, isNatural, protectCells } from "../core/movements";
-import { breakBlock, carried, equipItem, goTo, isReplaceable, knownBlock, lookAt, placeBlockAt, putUp, putUpAt, setControl, useBlock } from "../core/primitives";
+import { breakBlock, carried, equipItem, goTo, isReplaceable, knownBlock, lookAt, placeBlockAt, putUp, putUpAt, setControl, useBlock, withinReach } from "../core/primitives";
 import { fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { isBlasted, isTheirs } from "../core/changes";
 import { isOwnScaffold, ownScaffolds } from "../core/scaffold";
@@ -191,17 +191,17 @@ const REACH = 4;
 
 /** Somewhere to stand, no lower than `low`, with `near` (what's clicked) and `target` in reach, and none of `clear` (what's about to fill) in its way. */
 export class WithinReach extends pf.goals.Goal {
-  constructor(private readonly target: Vec3, private readonly near: Vec3, private readonly clear: Vec3[], private readonly low: number, private readonly notIn?: (p: P3) => boolean) {
+  constructor(private readonly target: Vec3, private readonly near: Vec3, private readonly clear: Vec3[], private readonly low: number, private readonly notIn?: (p: P3) => boolean, private readonly reach = REACH) {
     super();
   }
   override heuristic(node: P3): number {
-    return Math.max(0, Math.hypot(node.x - this.target.x, node.z - this.target.z) + Math.abs(node.y + 1 - this.target.y) - REACH);
+    return Math.max(0, Math.hypot(node.x - this.target.x, node.z - this.target.z) + Math.abs(node.y + 1 - this.target.y) - this.reach);
   }
   override isEnd(node: P3): boolean {
     if (node.y < this.low || this.notIn?.(node)) return false;
     if (this.clear.some((c) => c.x === node.x && c.z === node.z && (c.y === node.y || c.y === node.y + 1))) return false;
     const eye = new Vec3(node.x + 0.5, node.y + 1.62, node.z + 0.5);
-    return [this.target, this.near].every((p) => eye.distanceTo(p.offset(0.5, 0.5, 0.5)) <= REACH);
+    return [this.target, this.near].every((p) => eye.distanceTo(p.offset(0.5, 0.5, 0.5)) <= this.reach);
   }
 }
 
@@ -379,8 +379,15 @@ function roomUnder(p: Vec3): number | null {
 export async function within(low: number, target: Vec3, near: Vec3 = target, clear: Vec3[] = [], notIn?: (p: P3) => boolean): Promise<ActionResult> {
   const goal = new WithinReach(target, near, clear, low, notIn);
   // (where it stands now may do; its body has some width)
-  if (goal.isEnd(bot.entity.position.floored()) && !clear.some((c) => bodyIn(c))) return ok();
-  return walk(goal, CLIMBING);
+  const here = goal.isEnd(bot.entity.position.floored()) && !clear.some((c) => bodyIn(c));
+  const there = here ? ok() : await walk(goal, CLIMBING);
+  if (!there.ok || withinReach(near)) return there;
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  // The walk measures from the centre of a cell. At its edge the block
+  // under a hole can still be too far to click. Try once from closer in.
+  const closer = await walk(new WithinReach(target, near, clear, low, notIn, REACH - 0.5), CLIMBING);
+  if (!closer.ok || withinReach(near)) return closer;
+  return fail("out_of_reach", String(near));
 }
 
 function bodyIn(c: Vec3): boolean {

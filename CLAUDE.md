@@ -530,6 +530,8 @@ When there are no reachable leaves of the right kind near a building, `cutLeaves
 
 When clearing trees on a building plot, `clearAt` in `building/construct.ts` checks `unsafeDrop` in `actions/blockBreaking.ts` before cutting a log or leaves underfoot. If the drop would hurt, it steps aside and checks again. It leaves the block in place if it cannot move safely.
 
+When building or levelling ground, `within` in `building/construct.ts` checks whether it can reach the block it needs to click from where it actually stands. If the walk stopped short, it tries once to get closer and checks again.
+
 `spaceWork` in `building/space.ts` fills shallow holes and eases a drop beyond the level ground into two steps. `fillWith` keeps stone under the surface. `takeLeftOvers` and `tidyScaffolds` in `building/tidy.ts` look for recorded equipment and scaffolding by the house. Once the ground is ready, `pathsToDoors` in `skills/roads.ts` wears exposed soil from ground floor entrances to the road ends. Paving, gardens and blocks people placed stay.
 
 Before clearing a spot for a flower, `putIn` in `building/construct.ts` checks that the flower can grow on the block below. Potted flowers use their pots. When the last pieces of a layer have no support and the bot leaves them out, `buildOn` in `building/project.ts` goes on to the next layer in the same shift.
