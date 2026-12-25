@@ -17,7 +17,7 @@ import { GROWTH } from "../core/growth";
 import { on } from "../core/events";
 import { diggingOnly, isNatural, placingOnly, protectCells } from "../core/movements";
 import { breakBlock, carried, equipItem, goTo, isReplaceable, knownBlock, lookAt, placeBlockAt, putUp, putUpAt, setControl, useBlock, withinReach } from "../core/primitives";
-import { fail, ok, wasStopped, type ActionResult } from "../core/result";
+import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { isBlasted, isTheirs } from "../core/changes";
 import { isOwnScaffold, ownScaffolds } from "../core/scaffold";
 import { isCommandCancelled } from "../core/commandContext";
@@ -746,8 +746,15 @@ export async function makeGround(site: Site, house: House, goOn: () => boolean, 
     const local = inside && p.y < 0 ? [] : fillersFor(groundRound({ x: target.x, y: site.y, z: target.z }));
     const item = [...local, ...(local.length > 0 ? ["dirt"] : []), ...FILLERS].find((n) => carried(n) > 0);
     if (!item) return moved;
-    const there = await within(target.y, target, target, [target]);
-    if (!there.ok || !goOn() || isTheirs(target)) continue;
+    // A low spot can be in reach while the block under it is too far to click.
+    const under = target.offset(0, -1, 0);
+    const support = knownBlock(under)?.boundingBox === "block" ? under : target;
+    const there = await within(target.y, target, support, [target]);
+    if (!goOn() || isTheirs(target)) continue;
+    if (!there.ok) {
+      console.log(`Building: no way to fill ${target}: ${describeFailure(there)}.`);
+      continue;
+    }
     // Where the plan leaves the ground showing, clearing starts one block
     // above it. A torch has no collision box but still blocks the fill.
     const block = knownBlock(target);
@@ -756,7 +763,9 @@ export async function makeGround(site: Site, house: House, goOn: () => boolean, 
       if (mending || !onLightGrid(target)) continue;
       if (!(await breakBlock(target, { allowWithoutHarvest: true })).ok || !goOn()) continue;
     }
-    if ((await placeBlockAt(item, target)).ok) moved++;
+    const placed = await placeBlockAt(item, target);
+    if (placed.ok) moved++;
+    else console.log(`Building: ${item} not placed at ${target}: ${describeFailure(placed)}.`);
   }
   return moved;
 }

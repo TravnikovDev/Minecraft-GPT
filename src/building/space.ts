@@ -281,8 +281,14 @@ export async function makeSpace(h: Box, goOn: () => boolean, toSite: () => Promi
   const solidAt = (p: P3): boolean => knownBlock(new Vec3(p.x, p.y, p.z))?.boundingBox === "block";
   // (what round it is ground of its own making says nothing)
   const items = fillWith([...first.fill, ...old], h.y, (p) => groundRound(p), solidAt);
+  // A gap and the stone beside it can hide each other on the plan.
+  // Both repairs need local ground even when ordinary fill could use stone.
+  const repairs = new Set(old.map(spotKey));
   const wants = new Map<string, number>();
-  for (const [item] of items.values()) wants.set(item!, (wants.get(item!) ?? 0) + 1);
+  for (const [key, choices] of items) {
+    const item = repairs.has(key) ? choices.find((name) => !STONE.includes(name)) : choices[0];
+    if (item) wants.set(item, (wants.get(item) ?? 0) + 1);
+  }
   const dugUp = first.empty.map((p) => knownBlock(new Vec3(p.x, p.y, p.z))?.name ?? "");
   for (const [item, n] of wants) {
     const want = Math.min(MOST_FETCHED, n);
