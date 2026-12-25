@@ -220,7 +220,7 @@ export async function huntOnPlatform(
       forestWalk(cells);
       const group = lookouts[rounds % lookouts.length]!;
       const distance = [10, 15, 5][Math.floor(rounds / lookouts.length) % 3]!;
-      const error = (p: Vec3) => Math.abs(Math.max(Math.abs(p.x - center.x), Math.abs(p.z - center.z)) - 5 - distance);
+      const error = (p: Vec3) => Math.abs(Math.max(Math.abs(p.x - center.x), Math.abs(p.z - center.z)) - plan.radius - distance);
       // A jump passes through the same cell as a standing player. Clearing
       // a walking goal releases the controls but leaves the jump in motion.
       const onGround = () => bot.entity.onGround && inCells(terrain, bot.entity.position) && warped(bot.entity.position.floored());
@@ -315,12 +315,12 @@ export async function huntOnPlatform(
             break;
           }
           await lookAt(mob.position);
-          // The center of a seven-wide roof is beyond sword reach.
           // Move up inside the roof, leaving a block of cover ahead.
-          const step = (n: number) => Math.max(-2, Math.min(2, n));
+          const reach = plan.roofRadius - 1;
+          const step = (n: number) => Math.max(-reach, Math.min(reach, n));
           const delta = mob.position.floored().minus(center);
           const stand = center.offset(step(delta.x), 0, step(delta.z));
-          if (mob.position.distanceTo(center) <= 9 && !stand.equals(bot.entity.position.floored())) await at(stand);
+          if (mob.position.distanceTo(center) <= plan.radius + 4 && !stand.equals(bot.entity.position.floored())) await at(stand);
           await sleep(150);
           continue;
         }

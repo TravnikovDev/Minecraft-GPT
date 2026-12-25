@@ -18,7 +18,7 @@ import { catalog } from "../../core/catalog";
 import { isCommandCancelled } from "../../core/commandContext";
 import { KEEP } from "../../core/limits";
 import { holderOf } from "../../core/leases";
-import { onForestWalk } from "./forestPlatform";
+import { DECK_RADIUS, onForestWalk } from "./forestPlatform";
 import { setNetherDig, setStepRule } from "../../core/movements";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { shieldInHand, shieldUsesLeft } from "../../core/plugins";
@@ -482,8 +482,9 @@ function forestLoad(): number {
   const capacity = tunnelCapacity(remaining * 6, TUNNEL_BLOCKS);
   if (!forestLocated()) return capacity;
   const farm = endgame().warpedSearch?.farm;
-  if (farm?.bridge && farm.ready) return RESERVE;
-  return Math.min(capacity, KEEP.trip.forestPlatformStone + (farm ? 0 : remaining * 12));
+  if (farm?.bridge && farm.ready && farm.radius === DECK_RADIUS) return RESERVE;
+  const descent = farm?.stairs && !farm.stairs.short ? KEEP.trip.forestDescentStone : 0;
+  return Math.min(capacity, KEEP.trip.forestPlatformStone + descent + (farm ? 0 : remaining * 12));
 }
 
 // At most half the load is wall material. Floors and lava plugs need stone.

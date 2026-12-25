@@ -15,7 +15,7 @@ import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
 import { forestPatrol, forestStairs } from "./forestGround";
-import { buildPlatform, clearPlatformFires, forestWalk, platformPlan, platformStep, platformWalk, type Platform } from "./forestPlatform";
+import { buildPlatform, clearPlatformFires, DECK_RADIUS, forestWalk, platformPlan, platformStep, platformWalk, type Platform } from "./forestPlatform";
 import { biomeAt } from "../../core/oreBiomes";
 import { breathe, findStates, statesOf, waitForLand } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
@@ -812,7 +812,7 @@ export function netherPassageCells(includeShortcut = true, ahead = includeShortc
       const length = forest.found ? forest.dug : forest.reach ?? FOREST_LENGTH;
       const farm = forest.farm;
       if (farm?.bridge && (ahead || farm.ready)) {
-        for (const p of platformPlan(farm.bridge, farm.stairs).rows.flat()) cells.push(p, up(p), up(p, 2));
+        for (const p of platformPlan(farm.bridge, farm.stairs, savedRadius(farm)).rows.flat()) cells.push(p, up(p), up(p, 2));
       }
       along(forest.farm?.tunnel ?? forest.sleeve?.tunnel ?? [lookingFrom(e.netherPortal, e.netherAxis, forest.door, length)], forest.dug);
     }
@@ -2314,6 +2314,9 @@ async function searchBranch(turnBack: () => string | null, returnVia: (way: Stre
 }
 
 type Farm = NonNullable<Forest["farm"]>;
+// A return can start on the old stairs. Keep their geometry until the
+// bot reaches the bridge and can survey the new rim from above.
+const savedRadius = (farm: Farm) => farm.radius ?? 5;
 
 // The old enclosed platform is useful as the last covered part of the
 // approach. Open a side or the far end, leaving its entrance door in place.
@@ -2357,7 +2360,7 @@ async function farmFrom(way: Stretch[], dug: number, old?: Farm): Promise<Farm |
       choice.bridge.length = length;
       await breathe();
       if (isCommandCancelled()) return null;
-      const { rows, deck, center, dir, side } = platformPlan(choice.bridge);
+      const { rows, deck, center, dir, side, radius } = platformPlan(choice.bridge);
       if (!last.platform && [0, 1, 2].some(i =>
         cellsOf(columnAt(choice.tunnel, dug + i)!).dig.some(p => built.has(keyOf(p)) || isLiquid(p) || !nameAt(p)))) continue;
       // Prefer an open view of warped forest beyond the rim over a landing
@@ -2371,7 +2374,7 @@ async function farmFrom(way: Stretch[], dug: number, old?: Farm): Promise<Farm |
       if (!inBiome) continue;
       let view = 0;
       for (const d of [dir, side, side.scaled(-1), dir.scaled(-1)]) {
-        for (const w of [-4, 0, 4]) for (let i = 6; i <= 20; i++) {
+        for (const w of [-4, 0, 4]) for (let i = radius + 1; i <= radius + 15; i++) {
           const p = center.offset(d.x * i + d.z * w, 1, d.z * i - d.x * w);
           if (!isOpenCell(p)) break;
           view += warped(p) ? 2 : 1;
@@ -2379,7 +2382,7 @@ async function farmFrom(way: Stretch[], dug: number, old?: Farm): Promise<Farm |
       }
       if (!view) continue;
       const score = view * 2 + inBiome + floor.filter(p => isOpenCell(up(p))).length;
-      if (score > best) { best = score; farm = choice; }
+      if (score > best) { best = score; farm = { ...choice, radius }; }
     }
   }
   return farm;
@@ -2452,7 +2455,7 @@ async function backToDeck(plan: Platform, interrupted: () => boolean): Promise<b
 async function climbToPlatform(tunnel: Stretch[], dug: number): Promise<boolean> {
   const here = bot.entity.position.floored();
   const farm = forest().farm;
-  if (farm?.bridge && await backToDeck(platformPlan(farm.bridge, farm.stairs), isCommandCancelled)) return true;
+  if (farm?.bridge && await backToDeck(platformPlan(farm.bridge, farm.stairs, savedRadius(farm)), isCommandCancelled)) return true;
   if (isCommandCancelled() || !here.equals(bot.entity.position.floored())) return false;
   const deck = tunnel[tunnel.length - 1]!;
   const height = deck.from.y - here.y;
@@ -2527,7 +2530,8 @@ async function forestPlatform(turnBack: () => string | null, returnVia: (way: St
     report("I'm building an open bridge and an enderman shelter in the warped forest.");
     console.log(`Warped forest: bridge starts at ${v(chosen.bridge.from)}, shelter center ${platformPlan(chosen.bridge).center}.`);
   }
-  const { tunnel, entrance, bridge } = farm;
+  const { tunnel, entrance } = farm;
+  let bridge = farm.bridge;
   if (!bridge) return false;
   returnVia(tunnel);
   const end = total(tunnel);
@@ -2537,6 +2541,22 @@ async function forestPlatform(turnBack: () => string | null, returnVia: (way: St
     if (forest().dug < end) return false;
   }
   if (isCommandCancelled() || turnBack()) return false;
+  if (savedRadius(farm) !== DECK_RADIUS) {
+    const old = platformPlan(bridge, farm.stairs, savedRadius(farm));
+    const here = bot.entity.position.floored();
+    if (here.y < old.levels[0]!.center.y && here.distanceTo(old.center) <= 34) return false;
+    // Move the last rows of a level bridge into the deck so the old
+    // center and all its roof blocks stay in place.
+    const length = bridge.length + savedRadius(farm) - DECK_RADIUS;
+    if (!bridge.down && length > 0) bridge = { ...bridge, length };
+    const expanded = platformPlan(bridge);
+    if (expanded.deck.some(p => [-1, 0, 1, 2, 3].some(h => {
+      const name = nameAt(up(p, h));
+      return !name || /^(water|lava|magma_block|gravel|bedrock|nether_portal|chest|soul_sand)$/.test(name);
+    }))) return false;
+    farm = { ...farm, bridge, radius: DECK_RADIUS, stairs: undefined, ready: false };
+    await saveForest({ farm });
+  }
   let plan = platformPlan(bridge, farm.stairs);
   const inside = v(bridge.from).minus(v(bridge.dir));
   const here = bot.entity.position.floored();
@@ -2616,7 +2636,7 @@ export function onForestRoute(): boolean {
   if (!f?.farm || !f.found || dimensionNow() !== "the_nether") return false;
   const here = bot.entity.position.floored();
   if (f.farm.bridge) {
-    const plan = platformPlan(f.farm.bridge, f.farm.stairs);
+    const plan = platformPlan(f.farm.bridge, f.farm.stairs, savedRadius(f.farm));
     if (here.distanceTo(plan.center) <= 34 || plan.rows.some(row => row.some(p => here.distanceTo(p) <= 3))) return true;
   }
   if (here.distanceTo(v(f.found)) < 48) return true;
@@ -2653,9 +2673,10 @@ export async function findWarpedForest(): Promise<ActionResult> {
     const done = !!there && (!forestPearlsNeeded() || await forestPlatform(turnBack, returnVia));
     if (!done && turnBack() === FOREST_SHIFT) return false;
     if (!done && !turnBack()) console.log(`Warped forest: stopped at ${bot.entity.position}, ${forest()?.dug} columns built, ${blocksLeft()} stone.`);
-    const bridge = forest()?.farm?.bridge;
+    const farm = forest()?.farm;
+    const bridge = farm?.bridge;
     if (bridge && !isCommandCancelled() && dimensionNow() === "the_nether" &&
-      await backToDeck(platformPlan(bridge, forest().farm?.stairs), isCommandCancelled)) {
+      await backToDeck(platformPlan(bridge, farm.stairs, savedRadius(farm)), isCommandCancelled)) {
       const inside = v(bridge.from).minus(v(bridge.dir));
       if (!(await goTo(new pf.goals.GoalBlock(inside.x, inside.y, inside.z), { timeoutMs: 60_000 })).ok) return false;
     }

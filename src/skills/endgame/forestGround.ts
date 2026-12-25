@@ -25,7 +25,7 @@ export async function forestPatrol(plan: Platform, survey = false) {
   const { center, deck } = plan;
   const built = new Set(plan.rows.flat().map(column));
   const radius = (p: Vec3) => Math.max(Math.abs(p.x - center.x), Math.abs(p.z - center.z));
-  const exits = plan.access.length ? plan.steps.at(-1)! : deck.filter(p => radius(p) === 5);
+  const exits = plan.access.length ? plan.steps.at(-1)! : deck.filter(p => radius(p) === plan.radius);
   const queue = exits.filter(p => survey || platformStep(p)).map(p => ({ p, steps: 0 }));
   const seen = new Set<string>();
   const terrain: Vec3[] = [];
@@ -47,7 +47,7 @@ export async function forestPatrol(plan: Platform, survey = false) {
         if (high?.boundingBox !== "empty" || /fire|lava|vines/.test(high.name) || unsafeNetherStep(q)) continue;
         terrain.push(q);
         queue.push({ p: q, steps: steps + 1 });
-        if (steps + 1 >= 5 && radius(q) >= 10 && radius(q) <= 20) {
+        if (steps + 1 >= 5 && radius(q) >= plan.radius + 5 && radius(q) <= plan.radius + 15) {
           const sector = Math.round(Math.atan2(q.z - center.z, q.x - center.x) * 4 / Math.PI);
           lookouts[(sector + 8) % 8]!.push(q);
           if (survey && lookouts.filter(group => group.length).length >= 3) return { terrain, lookouts: lookouts.filter(group => group.length) };
@@ -62,20 +62,20 @@ export async function forestPatrol(plan: Platform, survey = false) {
 // Search downhill from the three free edges. Score real footing and
 // reachable patrols before committing any stone to the descent.
 export async function forestStairs(bridge: Stretch, stopped: () => boolean): Promise<ForestStairs | null> {
-  const { center, dir, side } = platformPlan(bridge);
+  const top = platformPlan(bridge);
+  const { center, dir, side, radius } = top;
   const { unsafeNetherStep } = await import("./netherTrip");
   const choices: { stairs: Stretch; score: number }[] = [];
   const replaceable = /^(air|cave_air|netherrack|warped_nylium|warped_wart_block|warped_stem|warped_roots|nether_sprouts|warped_fungus|twisting_vines|twisting_vines_plant|shroomlight|blackstone|basalt|soul_soil|nether_gold_ore|nether_quartz_ore)$/;
   // A ledge beside the approach can be just below the rim. Check
   // both sides of the bridge before looking for a lower shelter.
-  const top = platformPlan(bridge);
   const occupied = new Set(top.rows.flat().map(column));
   for (const out of [dir, side, side.scaled(-1), dir.scaled(-1)]) {
     const across = new Vec3(-out.z, 0, out.x);
-    for (const w of [0, -2, 2, -4, 4, -5, -3, -1, 1, 3]) {
+    for (const w of [0, -2, 2, -4, 4, -6, 6, -7, -5, -3, -1, 1, 3, 5]) {
       // A wider deck can extend past the saved rim. Start the first
       // lower tread beyond that stone without cutting away the lip.
-      let edge = center.plus(out.scaled(6)).plus(across.scaled(w));
+      let edge = center.plus(out.scaled(radius + 1)).plus(across.scaled(w));
       let levelSteps = 0;
       while (levelSteps < 4 && [edge, edge.plus(across)].every(p =>
         !occupied.has(column(p)) && platformStep(p) && /^(cobbled_deepslate|cobblestone|blackstone|basalt|polished_blackstone)$/.test(
@@ -100,7 +100,7 @@ export async function forestStairs(bridge: Stretch, stopped: () => boolean): Pro
   for (const out of [dir, side, side.scaled(-1)]) {
     const across = new Vec3(-out.z, 0, out.x);
     for (const w of [0, -2, 2, -4, 4]) {
-      const from = center.plus(out.scaled(6)).plus(across.scaled(w)).offset(0, -1, 0);
+      const from = center.plus(out.scaled(radius + 1)).plus(across.scaled(w)).offset(0, -1, 0);
       let cost = 0;
       for (let length = 1; length <= 64; length++) {
         if (stopped()) return null;
@@ -110,7 +110,7 @@ export async function forestStairs(bridge: Stretch, stopped: () => boolean): Pro
         if (row.some(p => unsafeNetherStep(p) || [-1, 0, 1, 2, 3].some(y =>
           !replaceable.test(knownBlock(p.offset(0, y, 0))?.name ?? "")))) break;
         cost += 2 + row.filter(p => knownBlock(p)?.boundingBox === "block").length * 4;
-        const middle = at.plus(out.scaled(6));
+        const middle = at.plus(out.scaled(radius + 1));
         if (!warped(middle) || ![0, 3, -3].some(i => natural(middle.plus(across.scaled(i))))) continue;
         const stairs = { from, dir: out, side: across, length, down: 1 };
         const { deck } = platformPlan(bridge, stairs);

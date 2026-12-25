@@ -17,6 +17,7 @@ export const KEEP = {
   others: { wheat_seeds: 128, dirt: 512, smooth_basalt: 256, snow_block: 64, snowball: 16 } as Record<string, number>,
   /** Adults to keep in each animal pen. */
   penAdults: 8,
+  penEggs: 16,
   /** Travel boats and rafts across the bag and all its chests. */
   boats: 4,
   /** Saplings, all kinds together. */
@@ -85,7 +86,8 @@ export const KEEP = {
     tunnelDigSlots: 9,
     strongholdLootSlots: 8,
     tunnelOreSlots: 3,
-    forestPlatformStone: 384,
+    forestPlatformStone: 448,
+    forestDescentStone: 512,
     forestDoor: 1,
     tunnelSigns: 2,
     tunnelPanes: 16,
@@ -99,8 +101,8 @@ export const KEEP = {
     goldenFood: 4,
     shields: 2,
     recoveryShields: 1,
-    afterDiamond: ["rotten_flesh", "raw_copper", "egg", "flint", "grass_block", "stone_sword"] as readonly string[],
-    leaveAtHome: ["bone", "string"] as readonly string[],
+    afterDiamond: ["rotten_flesh", "raw_copper", "flint", "grass_block", "stone_sword"] as readonly string[],
+    leaveAtHome: ["bone", "string", "egg"] as readonly string[],
     spareLogsForChest: 4,
   },
 } as const;

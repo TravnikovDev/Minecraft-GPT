@@ -250,6 +250,12 @@ export const ENDGAME_MILESTONES: Milestone[] = [
       const back = await goToDimension("overworld");
       if (!back.ok) return back;
       const s = await import("./stronghold");
+      // An older journey may already be under the ocean. Finish its
+      // passage before using the recorded way back for supplies.
+      if (!s.inStrongholdApproach()) {
+        const packed = await (await import("./shortcut")).packRoomGate();
+        if (!packed.ok) return packed;
+      }
       if (!endgame().stronghold) {
         // All its eyes, and its pearls made into more, to throw
         const want = eyesWanted();

@@ -12,7 +12,8 @@ import type { Stretch } from "./netherTunnels";
 import { dimensionNow } from "./state";
 
 const v = (p: P3) => new Vec3(p.x, p.y, p.z);
-const across = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5];
+export const DECK_RADIUS = 7;
+const OPEN_RIM = 2;
 const solid = (p: Vec3) => knownBlock(p)?.boundingBox === "block";
 const clear = (p: Vec3) => {
   const b = knownBlock(p);
@@ -25,24 +26,26 @@ const footing = (p: Vec3) => {
 
 export const platformStep = (p: Vec3) => footing(p) && clear(p) && clear(p.offset(0, 1, 0));
 
-function landing(bridge: Stretch) {
+function landing(bridge: Stretch, radius: number) {
+  const across = [0, ...Array.from({ length: radius }, (_, i) => [i + 1, -i - 1]).flat()];
+  const roofRadius = radius - OPEN_RIM;
   const dir = v(bridge.dir), side = v(bridge.side);
   const at = (i: number, w: number) => v(bridge.from).plus(dir.scaled(i)).plus(side.scaled(w))
     .offset(0, -Math.min(i, bridge.length - 1) * (bridge.down ?? 0), 0);
-  const rows = Array.from({ length: bridge.length + 11 }, (_, i) =>
+  const rows = Array.from({ length: bridge.length + across.length }, (_, i) =>
     (i < bridge.length ? [0, 1] : across).map(w => at(i, w)));
-  const center = at(bridge.length + 5, 0);
+  const center = at(bridge.length + radius, 0);
   const deck = rows.slice(bridge.length).flat();
-  const shelter = deck.filter(p => Math.max(Math.abs(p.x - center.x), Math.abs(p.z - center.z)) <= 3);
+  const shelter = deck.filter(p => Math.max(Math.abs(p.x - center.x), Math.abs(p.z - center.z)) <= roofRadius);
   const roof = shelter.map(p => p.offset(0, 2, 0)).sort((a, b) => a.distanceTo(center) - b.distanceTo(center));
-  return { center, rows, deck, shelter, roof, dir, side };
+  return { radius, roofRadius, center, rows, deck, shelter, roof, dir, side };
 }
 // The old bridge and roof remain the way to the sleeve. On a high
 // platform a second low roof at the foot of the steps keeps the sprint short.
 export type ForestStairs = Stretch & { short?: boolean; levelSteps?: number };
-export function platformPlan(bridge: Stretch, stairs?: ForestStairs) {
-  const top = landing(bridge);
-  const descent = stairs && landing(stairs);
+export function platformPlan(bridge: Stretch, stairs?: ForestStairs, radius = DECK_RADIUS) {
+  const top = landing(bridge, radius);
+  const descent = stairs && landing(stairs, radius);
   const steps = descent && stairs ? descent.rows.slice(0, stairs.length) : [];
   const bottom = descent && !stairs?.short ? descent : top;
   const levels = bottom === top ? [top] : [top, bottom];
@@ -207,7 +210,7 @@ export async function buildPlatform(plan: Platform, stone: () => string | null, 
     for (const { roof, center, dir } of levels) {
       if (roof.every(solid)) continue;
       const post = [center, center.offset(0, 1, 0)];
-      console.log(`Warped forest: 11 by 11 floor verified, building the roof over ${center}.`);
+      console.log(`Warped forest: ${2 * plan.radius + 1} by ${2 * plan.radius + 1} floor verified, building the roof over ${center}.`);
       // A temporary support makes the first overhead block possible in
       // open air. Remove it immediately to leave the retreat path clear.
       if (!await walk(center.minus(dir.scaled(2)))) return false;

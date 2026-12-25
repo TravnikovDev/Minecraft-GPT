@@ -167,14 +167,11 @@ async function homeForSupplies(): Promise<ActionResult> {
   return (await import("../choreTurns")).comeHome();
 }
 
-async function buildRoomGate(): Promise<ActionResult> {
-  const { endPortal, netherPortal, netherAxis } = endgame();
-  if (!endPortal || !netherPortal || !netherAxis) return fail("not_ready", "I need both the portal room and my Nether base");
-  let link = endgame().shortcut;
-  const nearRoom = bot.entity.position.distanceTo(v(endPortal)) < 32;
-  const placed = link && nearRoom ? portalFrame(link.room.inner, link.room.axis).frame.filter((p) => knownBlock(v(p))?.name === "obsidian").length : 0;
+// Pack before following the first eye. A retry in the field already has
+// the frame and can replenish ordinary stone on the descent.
+export async function packRoomGate(placed = 0): Promise<ActionResult> {
   const ready = count("obsidian") + placed >= STOP_COLLECTING.obsidian && count("flint_and_steel") > 0 &&
-    (link || count(...CLIMB) >= STOP_COLLECTING.shortcutStone);
+    (!endgame().endPortal || endgame().shortcut || count(...CLIMB) >= STOP_COLLECTING.shortcutStone);
   if (!ready) {
     console.log(`Stronghold portal: resupplying with ${count("obsidian")} obsidian, ${count("flint_and_steel")} flint and steel on hand.`);
     const home = await homeForSupplies();
@@ -200,6 +197,17 @@ async function buildRoomGate(): Promise<ActionResult> {
       return fail("missing_items", "I need my portal materials before leaving home");
   }
   if (isCommandCancelled()) return fail("aborted", "stopped");
+  return ok();
+}
+
+async function buildRoomGate(): Promise<ActionResult> {
+  const { endPortal, netherPortal, netherAxis } = endgame();
+  if (!endPortal || !netherPortal || !netherAxis) return fail("not_ready", "I need both the portal room and my Nether base");
+  let link = endgame().shortcut;
+  const nearRoom = bot.entity.position.distanceTo(v(endPortal)) < 32;
+  const placed = link && nearRoom ? portalFrame(link.room.inner, link.room.axis).frame.filter((p) => knownBlock(v(p))?.name === "obsidian").length : 0;
+  const packed = await packRoomGate(placed);
+  if (!packed.ok) return packed;
   const there = await (await import("./stronghold")).toPortalRoom();
   if (!there.ok) return there;
   if (link) {

@@ -336,7 +336,9 @@ function milestoneTask(m: Milestone): TaskSpec {
       const pick = resuming && toolTier("pickaxe") < TIER.stone ? await tunnelPick() : null;
       if (resuming && (!pick || pick.ok)) await (await import("../actions/tripInventory")).stashSpares(true);
       if (isCommandCancelled()) return;
-      const achieve = async () => expedition ? (await import("./endgame/netherTrip")).keepingStone(true, () => m.achieve()) : m.achieve();
+      const achieve = async () => m.id === "stronghold" || (m.id === "stronghold_shortcut" && !endgame().shortcut?.lit)
+        ? (await import("../actions/overflow")).whilePacking(/^(obsidian|flint_and_steel|ender_eye)$/, () => m.achieve())
+        : expedition ? (await import("./endgame/netherTrip")).keepingStone(true, () => m.achieve()) : m.achieve();
       let result = pick && !pick.ok ? pick : await achieve();
       // Walking back through earlier drops bypasses the pickup filter.
       if (resuming && !isCommandCancelled() && (await import("./endgame/stronghold")).inStrongholdApproach()) {
@@ -380,7 +382,7 @@ function milestoneTask(m: Milestone): TaskSpec {
         console.log(`Milestone ${m.title}: waits for my furnaces (${result.detail}); on with the rest meanwhile.`);
         return;
       }
-      if (!result.ok && result.reason === "after_dark" && m.id === "stronghold_shortcut" && !isCommandCancelled()) {
+      if (!result.ok && result.reason === "after_dark" && (m.id === "stronghold_shortcut" || m.id === "stronghold") && !isCommandCancelled()) {
         waitingForPool = true;
         nextPoolBedTry = 0;
         report("I'll get more lava for the stronghold portal in the morning.");
@@ -762,8 +764,8 @@ export async function considerNextStep(): Promise<void> {
   }
   // A retry wait on the link is too short to start a different expedition.
   const linkDue = shortcutDue() && firstHouseBuilt();
-  if (!linkDue || daylight()) waitingForPool = false;
-  if (linkDue) {
+  if (waitingForPool && (daylight() || (!linkDue && mainQuest()?.id !== "stronghold"))) waitingForPool = false;
+  if (linkDue || waitingForPool) {
     if (waitingForPool) {
       if (!busyWith(Bucket.Self) && alone() && nearHome() && restNight() && hasBed() && Date.now() >= nextPoolBedTry) {
         nextPoolBedTry = Date.now() + BED_RETRY_MS;
