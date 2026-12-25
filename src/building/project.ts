@@ -12,7 +12,7 @@ import { bot } from "../core/body";
 import { pathing } from "../core/plugins";
 import { catalog } from "../core/catalog";
 import { Bucket, pendingTasks, type TaskSpec } from "../core/arbiter";
-import { STOP_COLLECTING } from "../core/limits";
+import { KEEP, STOP_COLLECTING } from "../core/limits";
 import { currentSignal, isCommandCancelled, runWithSignal } from "../core/commandContext";
 import { chatter, report } from "../core/narrator";
 import { workingTime } from "../core/daylight";
@@ -47,7 +47,7 @@ import { fullBlocks, key as cellKey, kindOf, type Piece } from "./pieces";
 import { biomesRound, cutGrowth, groundRound, lookRound, takeGround } from "./land";
 import { bestSite, biggestPlot, FIRST_AWAY_COST, FIRST_HOUSE_REACH, homeCentre, inAMountain, levelled, liveGround, SITE_RANGE } from "./site";
 import { atHand, onSite, bring, emptyIntoDepot, everything, gatherAll, haul, inDepot, isDeep, leavesForStock, leavesOwned, recipes, suppliesNow, usable, useDepot, useLandOf, worthHauling } from "./supply";
-import { COVER_BLOCKS, coverDepot, depotStands, putUpDepot, takeCoverDown, takeDownDepot } from "./depot";
+import { COVER_BLOCKS, coverDepot, depotStands, depotStock, fromDepot, putUpDepot, takeCoverDown, takeDownDepot } from "./depot";
 import { fillHoles, holesToFill } from "./holes";
 import { darkRound, lightRound, torchesRound } from "./lights";
 import { goHome, moveInto, resetHome, toMoveInto } from "./home";
@@ -1581,7 +1581,7 @@ const LOAD_PIECES = 512;
 // Left free for what the crafts are made of
 const CRAFT_SLOTS = 4;
 // Blocks for scaffolding and filling up the ground
-const SCAFFOLD = 64;
+const SCAFFOLD = KEEP.scaffold;
 // With fewer slots free after emptying its bag into its store, the rest goes home
 const LEAST_SLOTS = 8;
 const NO_DEPOT_MS = 30 * 60_000;
@@ -1709,6 +1709,7 @@ async function buildOn(): Promise<number> {
   // Layer by layer: all its blocks are crafted, then all of them placed, and
   // only then comes the next one
   const without = new Set<string>(); // can't be had this shift
+  const checkedScaffold = new Set<number>();
   let placed = j.renewing ? await clearOld(j, houseNow(j).house, goOn) : 0;
   let on = -1;
   let inFurnace = false; // something it's short of is being smelted
@@ -1895,6 +1896,19 @@ async function buildOn(): Promise<number> {
       await saveJob({ short: Object.fromEntries(Object.entries(job()?.short ?? {}).filter(([item]) => !missing.includes(item) || without.has(item))) });
       if (!(await goToHouse(now.site, house))) break;
       continue;
+    }
+
+    // Crafting can use the last blocks the pathfinder could climb on.
+    // Check once per layer while still on the ground by the store.
+    if (now.depot && !checkedScaffold.has(on) && bot.entity.position.y <= now.site.y + 1 && fillCarried() === 0 && bot.inventory.emptySlotCount() > 0) {
+      checkedScaffold.add(on);
+      const chests = now.depot.chests;
+      const stock = depotStock(chests);
+      const block = FILL.find((name) => stock.get(name));
+      if (block) {
+        await overGround(() => fromDepot(chests, block, SCAFFOLD));
+        if (!goOn() || !(await goToHouse(now.site, house))) break;
+      }
     }
 
     // Placing

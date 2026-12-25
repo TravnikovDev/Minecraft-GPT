@@ -534,6 +534,8 @@ When clearing trees on a building plot, `clearAt` in `building/construct.ts` che
 
 When building or levelling ground, `within` in `building/construct.ts` checks whether it can reach the block it needs to click from where it actually stands. If the walk stopped short, it tries once to get closer and checks again.
 
+When stocking the building site, `haul` in `building/supply.ts` keeps up to a stack of the cobbled deepslate it brought along to climb with, just as it does for cobblestone and dirt. If it runs out of climbing blocks on the ground, `buildOn` in `building/project.ts` checks the site chests once per layer for another stack.
+
 `spaceWork` in `building/space.ts` fills shallow holes and eases a drop beyond the level ground into two steps. `fillWith` keeps stone under the surface. `takeLeftOvers` and `tidyScaffolds` in `building/tidy.ts` look for recorded equipment and scaffolding by the house. Once the ground is ready, `pathsToDoors` in `skills/roads.ts` wears exposed soil from ground floor entrances to the road ends. Paving, gardens and blocks people placed stay.
 
 Before clearing a spot for a flower, `putIn` in `building/construct.ts` checks that the flower can grow on the block below. Potted flowers use their pots. When the last pieces of a layer have no support and the bot leaves them out, `buildOn` in `building/project.ts` goes on to the next layer in the same shift.
