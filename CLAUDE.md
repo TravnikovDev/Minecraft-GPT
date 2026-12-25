@@ -584,7 +584,7 @@ In `actions/furnaces.ts`, `burning` checks whether the furnace block is still li
 
 Down in the mine, `tendFurnace` in `skills/workshop.ts` uses nearby chests and furnaces. It leaves supplies at home for the workshop there. A trip to collect finished batches from other floors still follows the mine stairs.
 
-In `skills/workshop.ts`, `tendOne` loads just one item when burning an old wooden tool. With fuel already in the slot, it loads only what that fuel can smelt. In `actions/furnaces.ts`, `loadFurnaces` checks a cold furnace in case the fuel ran out early.
+In `skills/workshop.ts`, `tendOne` loads just one item when burning an old wooden tool. With fuel already in the slot, it loads only what that fuel can smelt. In `actions/furnaces.ts`, `loadFurnaces` checks a cold furnace in case the fuel ran out early. When another furnace is available, it checks for a complete walk to a furnace in a house without digging or building. If the search stops under the floor, it tries the next furnace.
 
 When the bot takes items from a furnace, `takeFromFurnace` in `core/containers.ts` counts how many reached its bag, including items added to a stack it already had. It leaves anything that does not fit in the furnace.
 

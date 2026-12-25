@@ -11,11 +11,14 @@
 
 import type { Block } from "prismarine-block";
 import type { Furnace } from "mineflayer";
+import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { Bucket, currentTask } from "../core/arbiter";
 import { bot } from "../core/body";
 import { closeWindow, openFurnaceAt, takeFromFurnace, windowStep } from "../core/containers";
 import { isCommandCancelled } from "../core/commandContext";
+import { diggingOnly, placingOnly } from "../core/movements";
+import { pathing } from "../core/plugins";
 import { fail, ok, type ActionResult, type Failed } from "../core/result";
 import { getMemory, getPlaces, updateMemory } from "../managers/persistenceManager";
 import type { MemoryType } from "../schemas/types";
@@ -162,9 +165,12 @@ export function cookingFoodPoints(): number {
 
 const count = (name: string): number => bot.inventory.items().filter((i) => i.name === name).reduce((n, i) => n + i.count, 0);
 
+const OVEN_RANGE = 2;
+const closeToOven = (p: Vec3): boolean => bot.entity.position.distanceTo(p) <= 3.5;
+
 export async function walkToOven(block: Block): Promise<boolean> {
-  if (bot.entity.position.distanceTo(block.position) <= 3.5) return true;
-  return goToPosition(block.position.x, block.position.y, block.position.z, 2);
+  if (closeToOven(block.position)) return true;
+  return goToPosition(block.position.x, block.position.y, block.position.z, OVEN_RANGE);
 }
 
 /** Runs `use` with a furnace it walked to open; null when it couldn't. */
@@ -267,6 +273,10 @@ function ownOven(p: Vec3): boolean {
   const at = (q: { x: number; y: number; z: number } | undefined): boolean => q !== undefined && q.x === p.x && q.y === p.y && q.z === p.z;
   if (getPlaces("furnace").some((f) => f.dimension === currentDimension() && at(f))) return true;
   if (getPlaces("basement").some((b) => at(b.details?.["furnace"] as { x: number; y: number; z: number } | undefined))) return true;
+  return houseOven(p);
+}
+
+function houseOven(p: Vec3): boolean {
   return getPlaces("house").some((h) => {
     const size = (k: string): number => Number(h.details?.[k] ?? 0);
     return h.dimension === currentDimension() && p.x >= h.x && p.x < h.x + size("width") && p.z >= h.z && p.z < h.z + size("depth") && p.y >= h.y && p.y < h.y + size("height");
@@ -359,7 +369,17 @@ export async function loadFurnaces(input: string, n: number, kinds?: string[], k
     if (used.length >= MOST_FURNACES || loaded >= n || count(input) === 0 || isCommandCancelled()) break;
     // Share ore between the blast furnaces first. The ordinary ones take any left over.
     const left = open.slice(i).filter(b => block.name !== "blast_furnace" || b.name === block.name).length;
-    const one = await loadOne(block, input, shareOf(n - loaded, Math.min(MOST_FURNACES - used.length, left)), keep);
+    const load = () => loadOne(block, input, shareOf(n - loaded, Math.min(MOST_FURNACES - used.length, left)), keep);
+    // A partial path can end under the workshop floor. While another
+    // furnace is available, try the existing ways in before building a way up.
+    const p = block.position;
+    const one = i + 1 < open.length && !closeToOven(p) && houseOven(p)
+      ? await diggingOnly(() => false, () => placingOnly(() => false, async () => {
+          if (!(await pathing.foundWayTo(new pf.goals.GoalNear(p.x, p.y, p.z, OVEN_RANGE))) || isCommandCancelled()) return null;
+          return load();
+        }))
+      : await load();
+    if (!one) continue;
     took += one.took;
     if (one.put === null) continue;
     used.push(block);
