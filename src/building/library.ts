@@ -1,5 +1,5 @@
 // Path: src/building/library.ts
-// Its library is a separate project after the stronghold haul comes home.
+// It builds the library between the last stronghold haul and the first End crossing.
 // The enchanting table and its shelves go inside (skills/enchanting).
 
 import { endgame } from "../skills/endgame/state";
@@ -46,7 +46,7 @@ export function projectHistory(text: string): string {
 /** The table can be requested by item name as well as by milestone. */
 export function prematureTable(args: Record<string, unknown>, forTable = false): boolean {
   if (libraryUnlocked()) return false;
-  return args["milestone"] === "enchanting_table" || args["item"] === "enchanting_table" || args["item"] === "bookshelf" ||
+  return args["milestone"] === "enchanting_table" || args["milestone"] === "dragon_enchantments" || args["item"] === "enchanting_table" || args["item"] === "bookshelf" ||
     (args["item"] === "obsidian" && Boolean(getMemory().endgame?.overworldPortal) && forTable);
 }
 

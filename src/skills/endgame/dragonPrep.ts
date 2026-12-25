@@ -10,7 +10,7 @@ import { storedInReach, storedNear } from "../../actions/storage";
 import { wearBestArmor } from "../../actions/armor";
 import { foodPoints } from "../capabilities";
 import { CLIMB, fromMyChests, packMeals, putInMine } from "../tripGear";
-import { makeBowAndArrows, eyesWanted } from "./milestones";
+import { addShelves, enchanted, enchantGear, LEVEL, myNook, shelvesNow, SHELVES } from "../enchanting";
 import { count, dimensionNow, endgame, noteEndgame } from "./state";
 import { fillWater } from "./portal";
 
@@ -27,6 +27,73 @@ function worn(i: number): boolean {
   return ["diamond", "netherite"].some((t) => item?.name === t + "_" + armour[i]) && uses(item) >= kit.armourUses;
 }
 const shield = (): boolean => bot.inventory.slots[45]?.name === "shield" && uses(bot.inventory.slots[45]) >= kit.shieldUses;
+
+// A spare with too few uses left cannot stand in for the weapon going to the End.
+function weapon(name: "bow" | "diamond_sword"): Item | undefined {
+  return bot.inventory.items().filter(i => i.name === name && uses(i) >= tools[name])
+    .sort((a, b) => Number(enchanted(b)) - Number(enchanted(a)) || uses(b) - uses(a))[0];
+}
+
+function fightingGear(): Item[] {
+  const wornPieces = armour.map((_, i) => worn(i) ? bot.inventory.slots[5 + i] : null);
+  return [weapon("bow"), weapon("diamond_sword"), ...wornPieces].filter((i): i is Item => !!i);
+}
+
+export function enchantedForEnd(): boolean {
+  const gear = fightingGear();
+  return gear.length === armour.length + 2 && gear.every(enchanted);
+}
+
+/** The first kit check precedes the stronghold haul. Only the final departure needs the library. */
+export async function enchantDragonGear(): Promise<ActionResult> {
+  if (endgame().endVisited) return ok();
+  const { libraryUnlocked } = await import("../../building/library");
+  if (!libraryUnlocked() || dimensionNow() !== "overworld")
+    return fail("not_ready", "I need the enchanting table in my village library");
+  const { comeHome } = await import("../choreTurns");
+  const back = await comeHome();
+  if (!back.ok) return back;
+  const nook = myNook();
+  if (!nook) return fail("not_ready", "I need my library table");
+  if (shelvesNow(nook) < SHELVES) {
+    const added = await addShelves(SHELVES);
+    if (!added.ok) return added;
+  }
+  await wearBestArmor();
+  for (const [i, piece] of armour.entries()) {
+    if (worn(i)) continue;
+    const got = await fresh("diamond_" + piece, kit.armourUses, slots[i]!);
+    if (!got.ok) return got;
+  }
+  for (const name of ["bow", "diamond_sword"] as const) {
+    if (weapon(name)) continue;
+    const got = await fresh(name, tools[name], "hand");
+    if (!got.ok) return got;
+  }
+  const missing = () => fightingGear().filter(i => !enchanted(i));
+  if (enchantedForEnd()) return ok();
+  const { acquire } = await import("../acquire");
+  const { liveWorld } = await import("../world");
+  if ((bot.experience?.level ?? 0) < LEVEL) {
+    // Taking ore from storage gives no experience. Mine a fresh batch and check again.
+    const before = bot.experience?.points ?? 0;
+    const mined = await acquire("redstone", count("redstone") + kit.redstoneForXp, {
+      ...liveWorld, sources: liveWorld.sources.filter(s => s.name === "mining ores"),
+    });
+    if (isCommandCancelled()) return fail("aborted", "stopped mining");
+    if ((bot.experience?.level ?? 0) < LEVEL) {
+      if (!mined.ok && (bot.experience?.points ?? 0) <= before) return mined;
+      return fail("partial", `level ${bot.experience?.level ?? 0} of ${LEVEL} for my next enchantment`);
+    }
+  }
+  if (enchantedForEnd()) return ok();
+  const lapis = await acquire("lapis_lazuli", 3 * missing().length, liveWorld);
+  if (!lapis.ok && count("lapis_lazuli") < 3) return lapis;
+  if (isCommandCancelled()) return fail("aborted", "stopped preparing enchantments");
+  const result = await enchantGear(missing);
+  if (!result.ok) return result;
+  return enchantedForEnd() ? ok() : fail("partial", "I still have gear to enchant for the dragon");
+}
 
 /** The equipment check at the frame must not rely on an earlier inventory. */
 export function dragonKitReady(): boolean {
@@ -139,6 +206,7 @@ export async function prepareEndRecovery(): Promise<ActionResult> {
 }
 
 export async function prepareDragonKit(withReserve = false): Promise<ActionResult> {
+  const { makeBowAndArrows, eyesWanted } = await import("./milestones");
   if (dimensionNow() !== "overworld" || !endgame().shortcut?.verified) return fail("not_ready", "I need my checked route to the stronghold");
   const { comeHome } = await import("../choreTurns");
   const home = await comeHome();

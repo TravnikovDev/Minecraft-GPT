@@ -16,7 +16,7 @@ import { isCommandCancelled } from "../core/commandContext";
 import { enchantAt } from "../core/containers";
 import { STOP_COLLECTING } from "../core/limits";
 import { report } from "../core/narrator";
-import { goTo, knownBlock, unequipSlot } from "../core/primitives";
+import { goTo, knownBlock, mergeStacks, unequipSlot } from "../core/primitives";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { addPlace, forgetPlaces, getMemory, getPlaces, type Place } from "../managers/persistenceManager";
 import { inLibrary, libraryUnlocked, myLibrary } from "../building/library";
@@ -98,7 +98,7 @@ export const myNook = (): { x: number; y: number; z: number; shelves: number; wa
 };
 
 /** How many shelves stand round it, from the world where it's loaded, else as kept. */
-function shelvesNow(nook: P3 & { shelves: number; way: readonly [number, number] }): number {
+export function shelvesNow(nook: P3 & { shelves: number; way: readonly [number, number] }): number {
   const known = shelfSpots(nook, nook.way).map((c) => knownBlock(v(c)));
   return known.some(b => !b) ? nook.shelves : known.filter(b => b?.name === "bookshelf").length;
 }
@@ -225,7 +225,7 @@ export async function addShelves(batch: number): Promise<ActionResult<{ did: num
 }
 
 /** True for a piece that has an enchantment on it already. */
-const enchanted = (i: Item): boolean => ((i as unknown as { enchants?: unknown[] }).enchants?.length ?? 0) > 0;
+export const enchanted = (i: Item): boolean => (i.enchants?.length ?? 0) > 0;
 
 /** Its gear still to enchant, carried or worn, in ENCHANT_ORDER. */
 export function toEnchant(): Item[] {
@@ -248,33 +248,48 @@ export function enchantingLeft(): number {
 const ARMOUR_SLOT: Record<string, "head" | "torso" | "legs" | "feet"> = { helmet: "head", chestplate: "torso", leggings: "legs", boots: "feet" };
 
 /** Its gear enchanted at its table while it has the levels for the strongest offer. */
-export async function enchantGear(): Promise<ActionResult<{ did: number }>> {
+export async function enchantGear(select: () => Item[] = toEnchant): Promise<ActionResult<{ did: number }>> {
   const nook = myNook();
   if (!nook || shelvesNow(nook) < SHELVES) return fail("not_ready", "my enchanting table doesn't have its 15 bookshelves yet");
   if ((bot.experience?.level ?? 0) < LEVEL) return fail("refused", `I'm at level ${bot.experience?.level ?? 0}; the best enchantments take ${LEVEL}`);
   const lapis = (): number => bot.inventory.items().filter((i) => i.name === "lapis_lazuli").reduce((n, i) => n + i.count, 0);
-  if (lapis() < 3) {
+  const wanted = 3 * select().length;
+  if (lapis() < wanted) {
     const { fromMyChests } = await import("./tripGear");
-    await fromMyChests("lapis_lazuli", 32);
+    await fromMyChests("lapis_lazuli", wanted - lapis());
     if (lapis() < 3) return fail("missing_items", "no lapis lazuli", "lapis_lazuli");
   }
   const { comeHome } = await import("./choreTurns");
-  await comeHome();
+  const back = await comeHome();
+  if (!back.ok) return back;
   await near(nook);
   const table = knownBlock(v(nook));
   if (table?.name !== "enchanting_table") return fail("not_found", "my enchanting table isn't there");
   let did = 0;
-  for (const piece of toEnchant()) {
-    if ((bot.experience?.level ?? 0) < LEVEL || isCommandCancelled()) break;
-    // Worn armour comes off first (it goes on again by itself)
+  for (const piece of select()) {
+    if ((bot.experience?.level ?? 0) < LEVEL || lapis() < 3 || isCommandCancelled()) break;
+    if (!bot.inventory.items().some(i => i.name === "lapis_lazuli" && i.count >= 3)) await mergeStacks();
     const slot = Object.entries(ARMOUR_SLOT).find(([k]) => piece.name.endsWith(`_${k}`))?.[1];
-    if (slot && piece.slot >= 5 && piece.slot <= 8) await unequipSlot(slot);
-    const item = bot.inventory.items().find((i) => i.name === piece.name && !enchanted(i));
-    if (!item) continue;
-    const done = await enchantAt(table, item, LEVEL);
+    const worn = slot && piece.slot >= 5 && piece.slot <= 8;
+    const { holdAutoArmor, wearBestArmor } = await import("../actions/armor");
+    if (worn) {
+      holdAutoArmor(5000);
+      const off = await unequipSlot(slot);
+      if (!off.ok) {
+        holdAutoArmor(0);
+        return off;
+      }
+    }
+    // Opening the table can move items. Match the durability of the chosen copy.
+    const item = bot.inventory.items().find((i) => i.name === piece.name && i.durabilityUsed === piece.durabilityUsed && !enchanted(i));
+    const done = item ? await enchantAt(table, item, LEVEL) : fail("missing_items", `I lost track of my ${piece.name}`);
+    if (worn) {
+      holdAutoArmor(0);
+      await wearBestArmor();
+    }
     if (!done.ok) {
       console.log(`Enchanting: my ${piece.name.replace(/_/g, " ")} wasn't enchanted (${describeFailure(done)}).`);
-      break;
+      return done;
     }
     did++;
     report(`Enchanted my ${piece.name.replace(/_/g, " ")} at level ${done.value.level}.`);

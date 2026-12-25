@@ -9,6 +9,7 @@ import type { ActionResult } from "../../core/result";
 import { bot } from "../../core/body";
 import { isCommandCancelled } from "../../core/commandContext";
 import { storedNear, takeItems } from "../../actions/storage";
+import { enchantedForEnd } from "./dragonPrep";
 import { departureEnabled } from "./expedition";
 import { eyesNeeded } from "./geometry";
 import { poolToGoTo } from "./lavaPools";
@@ -189,36 +190,6 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     waits: () => (!endgame().netherWay?.open ? "my way down to the fortress isn't open yet" : null),
     achieve: async () => (await import("./blazes")).blazeTrip(),
   },
-  // Its enchanting table, in a nook near home (skills/enchanting): its
-  // bookshelves and the enchanting itself are chores; it never holds up
-  // what comes after it
-  {
-    id: "enchanting_table",
-    title: "an enchanting table",
-    tier: 4,
-    dimension: "any",
-    // (after its portal: it built the table out of 4 of the portal's 10
-    // obsidian and was back to gathering them)
-    requires: ["diamond_armor", "nether_portal"],
-    optional: true,
-    done: () => tableInLibrary(),
-    // (its library is built first, building/library; its obsidian comes from
-    // lava by its mine; once its portal stands, from a ruined portal it knows
-    // instead (./obsidianTrip))
-    waits: () => {
-      if (!libraryUnlocked()) return "the stronghold haul comes first";
-      if (!myLibrary()) return "my library for it isn't built yet";
-      // (a table set up in the open before only has to be moved)
-      if (getPlaces("enchanting").length > 0 || hasObsidianFor()) return null;
-      if (somewhereToGo() && endgame().overworldPortal) return "its obsidian comes from the ruined portal I know";
-      return !poolToGoTo() && noLavaLately() ? "no lava I can get to safely from my mine for its obsidian" : null;
-    },
-    achieve: async () => {
-      const back = await goToDimension("overworld");
-      if (!back.ok) return back;
-      return (await import("../enchanting")).setUpNook();
-    },
-  },
   // Eyes of ender from warped forest pearls and blaze powder.
   {
     id: "ender_eyes",
@@ -322,11 +293,43 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     achieve: async () => (await import("./scavenge")).scavengeStronghold(),
   },
   {
+    id: "enchanting_table",
+    title: "an enchanting table",
+    tier: 5,
+    requires: ["stronghold_scavenge", "diamond_armor", "nether_portal"],
+    done: () => tableInLibrary(),
+    // (its library is built first, building/library; its obsidian comes from
+    // lava by its mine; once its portal stands, from a ruined portal it knows
+    // instead (./obsidianTrip))
+    waits: () => {
+      if (!libraryUnlocked()) return "the stronghold haul comes first";
+      if (!myLibrary()) return "my library for it isn't built yet";
+      // (a table set up in the open before only has to be moved)
+      if (getPlaces("enchanting").length > 0 || hasObsidianFor()) return null;
+      if (somewhereToGo() && endgame().overworldPortal) return "its obsidian comes from the ruined portal I know";
+      return !poolToGoTo() && noLavaLately() ? "no lava I can get to safely from my mine for its obsidian" : null;
+    },
+    achieve: async () => {
+      const back = await goToDimension("overworld");
+      if (!back.ok) return back;
+      return (await import("../enchanting")).setUpNook();
+    },
+  },
+  {
+    id: "dragon_enchantments",
+    title: "enchanting my armour, bow and sword for the dragon",
+    tier: 5,
+    requires: ["stronghold_scavenge", "enchanting_table", "dragon_kit"],
+    done: () => Boolean(endgame().endVisited) || enchantedForEnd(),
+    reached: () => !endgame().endVisited && enchantedForEnd(),
+    achieve: async () => (await import("./dragonPrep")).enchantDragonGear(),
+  },
+  {
     id: "the_end",
     title: "entering the End",
     tier: 5,
     dimension: "any",
-    requires: ["open_end_portal", "dragon_kit", "stronghold_base", "stronghold_scavenge"],
+    requires: ["open_end_portal", "dragon_kit", "stronghold_base", "stronghold_scavenge", "enchanting_table", "dragon_enchantments"],
     waits: () => {
       if (!departureEnabled()) return "End entry is paused";
       return dimensionNow() !== "overworld" && !endgame().expedition ? "I need to start in the Overworld" : null;

@@ -14,6 +14,7 @@ import type { goals } from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { bot, isOnline } from "./body";
 import { bowQuality } from "./commonTools";
+import { STOP_COLLECTING } from "./limits";
 import { guarded } from "./guard";
 import { paceClicks } from "./pace";
 import { pathing, setMeal, shieldInHand, tools } from "./plugins";
@@ -1217,14 +1218,22 @@ function equippedIn(slot: EquipSlot): Item | null {
 async function equipItemNow(itemName: string, slot: EquipSlot = "hand", leastWorn = false): Promise<ActionResult> {
   const held = equippedIn(slot);
   const preferFresh = leastWorn || (slot === "hand" && itemName.endsWith("_sword"));
-  const endBow = slot === "hand" && itemName === "bow" && !leastWorn && /the_end$/.test(String(bot.game?.dimension));
+  const inEnd = slot === "hand" && !leastWorn && /the_end$/.test(String(bot.game?.dimension));
+  const endBow = inEnd && itemName === "bow";
   if (held?.name === itemName && !preferFresh && !endBow) return ok();
   const matches = bot.inventory.items().filter((i) => i.name === itemName);
-  if (preferFresh) matches.sort((a, b) => (a.durabilityUsed ?? 0) - (b.durabilityUsed ?? 0));
-  if (endBow) matches.sort((a, b) => bowQuality(b) - bowQuality(a));
-  const item = matches[0];
-  if (held?.name === itemName && (!item || (endBow ? bowQuality(held) >= bowQuality(item) :
-      (held.durabilityUsed ?? 0) <= (item.durabilityUsed ?? 0)))) return ok();
+  // A plain spare can be fresher than the weapon or helmet prepared for the End.
+  const kit = STOP_COLLECTING.dragon;
+  const armour = slot !== "hand" && slot !== "off-hand" && !leastWorn;
+  const minimum = endBow ? kit.bowUses : inEnd && preferFresh ? kit.swordUses : armour ? kit.armourUses : 0;
+  const preferred = (i: Item) => minimum > 0 && (i.maxDurability ?? 0) - (i.durabilityUsed ?? 0) >= minimum && !!i.enchants?.length;
+  const compare = (a: Item, b: Item): number => {
+    if (preferred(a) !== preferred(b)) return preferred(a) ? -1 : 1;
+    if (endBow) return bowQuality(b) - bowQuality(a);
+    return preferFresh ? (a.durabilityUsed ?? 0) - (b.durabilityUsed ?? 0) : 0;
+  };
+  const item = matches.sort(compare)[0];
+  if (held?.name === itemName && (!item || compare(held, item) <= 0)) return ok();
   if (!item) return fail("missing_items", `no ${itemName}`);
   const done = await guarded(`equipping ${itemName}`, () => bot.equip(item, slot), { timeoutMs: EQUIP_TIMEOUT_MS });
   if (!done.ok) return done;
