@@ -36,6 +36,19 @@ async function leaveVehicle(): Promise<void> {
   await new Promise((r) => setTimeout(r, 300)); // the server puts the bot down
 }
 
+/** Check a route without setting a walking goal. A timeout leaves it undecided. */
+async function routeExists(goal: Goal, ms: number): Promise<boolean | undefined> {
+  const rules = bot.pathfinder?.movements;
+  if (!rules) return;
+  // The plugin types have their own Vec3 and omit the intermediate "partial" status.
+  for (const { result } of bot.pathfinder.getPathFromTo(rules, bot.entity.position as never, goal, { timeout: ms, optimizePath: false })) {
+    if (result.status === "success") return true;
+    if (result.status === "noPath") return false;
+    if ((result.status as string) !== "partial" || isCommandCancelled()) return;
+    await new Promise((r) => setImmediate(r));
+  }
+}
+
 /** Walking and path finding (mineflayer-pathfinder). */
 export const pathing = {
   /**
@@ -156,14 +169,11 @@ export const pathing = {
   },
   /** True when there's no way from here to `goal` by the rules it walks by now. Not for while it walks; `ms`: looked at this long at most. */
   async noWayTo(goal: Goal, ms = 1_000): Promise<boolean> {
-    const rules = bot.pathfinder?.movements;
-    if (!rules) return false;
-    // (its types have their own Vec3, and not the "partial" of a search that goes on)
-    for (const { result } of bot.pathfinder.getPathFromTo(rules, bot.entity.position as never, goal, { timeout: ms })) {
-      if ((result.status as string) !== "partial") return result.status === "noPath";
-      await new Promise((r) => setImmediate(r));
-    }
-    return false;
+    return (await routeExists(goal, ms)) === false;
+  },
+  /** True only when a complete route was found within the time allowed. */
+  async foundWayTo(goal: Goal, ms = 1_000): Promise<boolean> {
+    return (await routeExists(goal, ms)) === true;
   },
   getPathTo(movements: Movements, goal: Goal, timeout?: number) {
     return bot.pathfinder.getPathTo(movements, goal, timeout);

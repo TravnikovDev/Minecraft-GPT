@@ -458,8 +458,10 @@ async function checkHomeChests(): Promise<ActionResult> {
     // (the other half of a double chest it just looked into)
     todo = todo.filter((o) => !(o.known && c.known && o.known === c.known));
   }
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  if (failed && !looked) return fail("unreachable", `I couldn't open any of the ${failed} remaining chests`);
   if (weekly) await updateMemory({ chestsChecked: gameDay() });
-  report(`I've looked into ${looked} of my chests at home${failed > 0 ? ` (${failed} I couldn't get to or are gone)` : ""}: I know what's in all of them.`);
+  report(`I've looked into ${looked} of my chests at home.${failed ? ` I couldn't open ${failed} others.` : ""}`);
   return ok();
 }
 

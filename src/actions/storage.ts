@@ -18,6 +18,7 @@ import { bestBowQuality, bowQuality, specialTools, travelBoat } from "../core/co
 import { closeStorage, depositInto, openStorage, roomInContainer, STORAGE_BLOCKS, withdrawFrom, type OpenContainer } from "../core/containers";
 import { breakBlock, goTo, knownBlock, REACH } from "../core/primitives";
 import { diggingOnly, placingOnly, setStepRule } from "../core/movements";
+import { pathing } from "../core/plugins";
 import { ago } from "./perception";
 import { canSee, type SightWorld } from "./sight";
 import { ActionError, describeFailure, expectOk, explain, wasStopped } from "../core/result";
@@ -511,7 +512,12 @@ export async function lookIntoAt(p: Vec3): Promise<boolean> {
     let target = visible();
     if (!target) {
       const goal = new InSightOf(block, halves());
-      const there = await diggingOnly(() => false, () => placingOnly(() => false, () => goTo(goal)));
+      const there = await diggingOnly(() => false, () => placingOnly(() => false, async () => {
+        // A partial route can end right below a solid floor. Only start
+        // walking once a route reaches a spot with a view of the chest.
+        if (!(await pathing.foundWayTo(goal))) throw new Error("I couldn't find a way to see it");
+        return goTo(goal);
+      }));
       if (wasStopped(there)) return false;
       target = visible();
       if (!target) {
