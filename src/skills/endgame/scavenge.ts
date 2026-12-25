@@ -19,6 +19,7 @@ import { wearBestArmor, wornArmor } from "../../actions/armor";
 import { whilePacking } from "../../actions/overflow";
 import { canSee, type SightWorld } from "../../actions/sight";
 import { spareGear, storedOwn, tally } from "../../actions/storage";
+import { at as adjacent, DIRS } from "../../building/pieces";
 import { MEALS, packMeals, putInMine } from "../tripGear";
 import { need } from "./dragonPrep";
 import type { P3 } from "./geometry";
@@ -38,6 +39,14 @@ const here = () => bot.entity.position;
 const stopped = () => !bot.entity || isCommandCancelled() || dimensionNow() !== "overworld";
 const gate = () => v(endgame().shortcut!.room.inner);
 const nearRoom = () => here().distanceTo(gate()) < 200;
+// A rung drops as an item when the shelf or brick behind it is removed.
+function holdsLadder(p: P3): boolean {
+  return DIRS.some(side => {
+    const b = knownBlock(adjacent(p, side));
+    return b?.name === "ladder" && b.getProperties()["facing"] === side;
+  });
+}
+
 const clearOfBase = (p: Vec3) => {
   const base = endgame().strongholdBase!;
   return p.distanceTo(v(base.door)) > 5 && p.distanceTo(gate()) > 3 && !isProtected(p) && !forbiddenAt(p);
@@ -78,7 +87,7 @@ async function survey(goOn: () => boolean): Promise<Vec3[] | null> {
   const loot = targets.filter(p => {
     if (!clearOfBase(p) || !nearBricks(p)) return false;
     const b = knownBlock(p);
-    if (b?.name === "bookshelf") return gather;
+    if (b?.name === "bookshelf") return gather && !holdsLadder(p);
     if (b?.name !== "chest" || checked.has(p.toString()) || b.getProperties()["type"] !== "single") return false;
     if ((b.entity as { CustomName?: unknown } | undefined)?.CustomName) return false;
     if (loadChests().some(c => c.own && isChestAt(c, { x: p.x, y: p.y, z: p.z, dimension: "overworld" }))) return false;
@@ -169,7 +178,7 @@ async function collectBooks(at: Vec3, goOn: () => boolean, expected?: number): P
     const head = at.offset(0, 1, 0);
     if (i > 0 && p.y === at.y && p.distanceTo(at) <= 1 && here().floored().y === at.y &&
         knownBlock(at)?.boundingBox === "empty" && knownBlock(at.offset(0, -1, 0))?.boundingBox === "block" &&
-        knownBlock(head)?.name === "bookshelf" && clearOfBase(head) && inSight(here().offset(0, 1.62, 0), head)) {
+        knownBlock(head)?.name === "bookshelf" && !holdsLadder(head) && clearOfBase(head) && inSight(here().offset(0, 1.62, 0), head)) {
       const opened = await breakBlock(head);
       if (opened.ok && !opened.value.alreadyGone) {
         if (expected !== undefined) expected += 3;
@@ -205,6 +214,7 @@ async function collectBooks(at: Vec3, goOn: () => boolean, expected?: number): P
 }
 
 async function takeShelf(at: Vec3, goOn: () => boolean): Promise<boolean> {
+  if (holdsLadder(at)) return false;
   const before = books();
   if (!(await breakBlock(at)).ok || knownBlock(at)?.name === "bookshelf") return false;
   await bot.waitForTicks(8);
@@ -225,7 +235,7 @@ async function inPassages<T>(work: () => Promise<T>): Promise<T> {
   }
   const mayDig = (p: P3) => {
     const block = knownBlock(v(p));
-    return !!block && allowed.includes(block.name) && !block.skyLight && away(p) && clearOfBase(v(p));
+    return !!block && allowed.includes(block.name) && !block.skyLight && away(p) && clearOfBase(v(p)) && !holdsLadder(p);
   };
   const exclusionAreasStep: typeof rules.exclusionAreasStep = [...rules.exclusionAreasStep];
   exclusionAreasStep.push(b => b.name === "end_portal" || (b.position && !away(b.position)) ? 10000 : 0);
