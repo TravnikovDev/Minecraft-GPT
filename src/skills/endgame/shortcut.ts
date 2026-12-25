@@ -72,13 +72,16 @@ async function supplies(item: string, n: number): Promise<ActionResult> {
 // leaving the stronghold, the frame over lava and other builds intact.
 async function chooseGate(center: P3): Promise<Gate | null> {
   const here = bot.entity.position.floored();
+  // The last stair can be three blocks above the floor beside the ring.
+  const levels = new Set([here.y, here.y - 1, here.y + 1, here.y - 2, here.y + 2, center.y - 2]);
+  let sites = 0;
   for (let radius = 1; radius <= 14; radius++) {
     await breathe();
     if (isCommandCancelled()) return null;
     for (let dx = -radius; dx <= radius; dx++) for (let dz = -radius; dz <= radius; dz++) {
       if (Math.max(Math.abs(dx), Math.abs(dz)) !== radius) continue;
-      for (const dy of [0, -1, 1, -2, 2]) for (const axis of ["x", "z"] as const) {
-        const inner = here.offset(dx, dy + 1, dz);
+      for (const y of levels) for (const axis of ["x", "z"] as const) {
+        const inner = new Vec3(here.x + dx, y + 1, here.z + dz);
         if (inner.distanceTo(v(center)) > 18 || inner.distanceTo(v(center)) < 6) continue;
         const lane = axis === "x" ? new Vec3(0, 0, 1) : new Vec3(1, 0, 0);
         const stand = inner.offset(0, -1, 0);
@@ -95,11 +98,14 @@ async function chooseGate(center: P3): Promise<Gate | null> {
             isProtected(p) || !(brick(p) || rock(p) || air(p) || knownBlock(p)?.name === "cobblestone"))) continue;
         if (floor.filter(air).length > 2 || floor.some((p) => air(p) && !floor.some((q) => solid(q) && q.distanceTo(p) === 1))) continue;
         if (isCommandCancelled() || dimensionNow() !== "overworld") return null;
+        sites++;
         if (!(await goTo(new pf.goals.GoalBlock(front.x, front.y, front.z))).ok) continue;
+        console.log(`Stronghold gate: reached landing at ${front} from ${here}, frame at ${inner} along ${axis}.`);
         return { inner: { x: inner.x, y: inner.y, z: inner.z }, axis };
       }
     }
   }
+  console.log(`Stronghold gate: reached none of ${sites} safe sites from ${here} at levels ${[...levels].join(", ")}.`);
   return null;
 }
 
