@@ -221,8 +221,13 @@ async function packBase(): Promise<ActionResult> {
   const home = await (await import("../choreTurns")).comeHome();
   if (!home.ok) return home;
   await (await import("./netherTrip")).storeBuildingLoad();
-  const valuables = ["ender_eye", "ender_pearl", "bow", "arrow"].filter((n) => count(n)).map((name) => ({ name, count: null }));
-  if (valuables.length) await putInMine(valuables);
+  // Full seed stacks can leave room for only part of the stone at home,
+  // sending the bot down the mine for the rest.
+  const atHome = new Set(["ender_eye", "ender_pearl", "bow", "arrow", ...KEEP.trip.leaveAtHome]);
+  for (const { name } of bot.inventory.items()) if (name.endsWith("_seeds")) atHome.add(name);
+  const leave = [...atHome].filter((n) => count(n)).map((name) => ({ name, count: null }));
+  if (leave.length) await putInMine(leave);
+  if (isCommandCancelled()) return fail("aborted", "stopped packing");
   if (count("ender_eye", "ender_pearl")) return fail("full", "I need safe storage for my eyes and pearls at home");
   const load = kit.spareBlocks + KEEP.trip.netherStone;
   const stone = await crossingStone(load);
