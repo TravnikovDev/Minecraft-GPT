@@ -917,3 +917,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch dirt and logs fall onto the same scaffold while clearing trees for a house. Check that the bot collects what it can walk to, avoids building bridges for those drops and checks again after removing the support.
 - [ ] Watch a full shelter with a small part stack of dirt and more dirt in the bag. Check that cleaning leaves the slot free through the last deposit and the bot still puts other items away.
 - [ ] Watch it fill a hole at the edge of its reach on a building plot. Check that it steps closer if needed, places the dirt and finishes the ground on that visit.
+- [ ] Watch it harvest wheat at the edge of its reach and pick up the drops. Check that it moves closer to the soil when needed and replants the row before leaving.

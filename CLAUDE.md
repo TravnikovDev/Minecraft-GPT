@@ -149,6 +149,8 @@ In `skills/farm.ts`, `sowPlot` uses `clearFieldPlant` to walk within reach of gr
 
 When a field has mixed rows, `sowPlot` counts each crop as it goes. `makeFarm` reports the number of plants of each kind that went into the new field.
 
+After picking up a crop, `replant` in `actions/farming.ts` checks that it can reach the farmland below. If needed it walks closer and checks that the spot is still bare before planting.
+
 For a field fence, `fenceWood` in `skills/farm.ts` checks the posts, planks and logs in the bag. It uses ready posts when it has enough, then picks the wood that needs the fewest extra materials. When sticks are part of a larger recipe, `craftNow` in `actions/craftPlanner.ts` uses the planned ingredients so the planks for the posts stay in the bag.
 
 `considerFood` in `skills/foodWatch.ts` checks for hunger and low food while the bot works. When it has enough to eat, only `considerNextStep` in `skills/curriculum.ts` calls `farmTask` to bake bread or tend the fields on a free daylight turn. A harvest cannot queue during a milestone and take the next patrol’s turn.

@@ -62,12 +62,19 @@ export function findRipeCrops(maxDistance = 24, only: string[] | null = null, po
 
 /** Plants the crop's seed back on the farmland under a harvested crop. */
 async function replant(position: Vec3, seed: string): Promise<void> {
-  const farmland = bot.blockAt(position.offset(0, -1, 0));
-  const spot = bot.blockAt(position);
-  if (farmland?.name !== "farmland" || (spot && spot.name !== "air")) return;
-  const item = bot.inventory.items().find((i) => i.name === seed);
-  if (!item) return;
-  const planted = await placeBlockAt(item.name, position, { against: new Vec3(0, -1, 0) });
+  const soil = position.offset(0, -1, 0);
+  const ready = () => bot.blockAt(soil)?.name === "farmland" && bot.blockAt(position)?.name === "air" && !forbiddenAt(position);
+  if (isCommandCancelled() || !ready() || !bot.inventory.items().some((i) => i.name === seed)) return;
+  // Picking up drops can move it away. Sowing needs the soil one block below the crop.
+  if (!withinReach(soil)) {
+    const walked = await goTo(new pf.goals.GoalNear(position.x, position.y, position.z, 2), { timeoutMs: 5_000 });
+    if (!walked.ok) {
+      console.log(`Couldn't reach the soil to replant ${seed} at ${position}: ${describeFailure(walked)}`);
+      return;
+    }
+    if (isCommandCancelled() || !ready()) return;
+  }
+  const planted = await placeBlockAt(seed, position, { against: new Vec3(0, -1, 0), exactly: true });
   if (!planted.ok) console.log(`Replanting ${seed} at ${position} failed: ${describeFailure(planted)}`);
 }
 
