@@ -16,6 +16,8 @@ export const KEEP = {
   rock: { cobblestone: 2560, cobbled_deepslate: 2560 } as Record<string, number>,
   /** Blocks to climb with while building. */
   scaffold: 64,
+  /** Horizontal distance from home for automatic scaffold cleanup. */
+  scaffoldRadius: 150,
   others: { wheat_seeds: 128, dirt: 512, smooth_basalt: 256, snow_block: 64, snowball: 16 } as Record<string, number>,
   /** Adults to keep in each animal pen. */
   penAdults: 8,

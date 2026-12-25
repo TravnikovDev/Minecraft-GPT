@@ -18,7 +18,7 @@ import { besideADoor, hangingPiece, isOwnScaffold, ownScaffolds, scaffoldBlocked
 import { inACave, openSky } from "../core/underRock";
 import { currentDimension } from "../actions/perception";
 import { pickupNearbyItems } from "../actions/pickup";
-import { buriedScaffold, holdsBackLiquid, onACliff, overWater, reachHanging, takeDownScaffolding } from "../actions/scaffolding";
+import { buriedScaffold, holdsBackLiquid, onACliff, overWater, reachHanging, scaffoldArea, takeDownScaffolding } from "../actions/scaffolding";
 import { getPlaces } from "../managers/persistenceManager";
 import { shelter } from "../skills/capabilities";
 import { clearAt } from "./construct";
@@ -82,11 +82,11 @@ const MOST_FAILED = 4;
 const notNow = new Set<string>();
 const key = (p: P3): string => `${p.x},${p.y},${p.z}`;
 
-/** Its scaffolding round its home, the highest first; null without a home, or with that out of sight. */
-async function scaffoldsHome(): Promise<P3[] | null> {
-  const home = shelter();
-  if (!home || currentDimension() !== "overworld" || !knownBlock(new Vec3(home.x, home.y, home.z))) return null;
-  const near = ownScaffolds().filter((s) => Math.hypot(s.x - home.x, s.z - home.z) <= HOME_ROUND && s.y >= home.y - UNDER_HOME && !inOwnPassage(s) && !notNow.has(key(s)) && knownBlock(new Vec3(s.x, s.y, s.z)) !== null);
+/** Its scaffolding in sight round home, the highest first. */
+async function scaffoldsHome(home: P3): Promise<P3[]> {
+  if (!knownBlock(new Vec3(home.x, home.y, home.z))) return [];
+  const near = cleanupCandidates(home).filter(s => Math.hypot(s.x - home.x, s.z - home.z) <= HOME_ROUND &&
+    s.y >= home.y - UNDER_HOME && knownBlock(new Vec3(s.x, s.y, s.z)) !== null);
   return surfaceScaffolds(near);
 }
 
@@ -139,38 +139,34 @@ function unsafeToTake(s: P3, quick = false): boolean {
   return skip;
 }
 
-/** All its scaffolding up on the ground, round its home and further off, by its record alone (most of it is out of sight). */
-async function scaffoldsFar(): Promise<P3[]> {
-  const home = shelter();
-  if (!home || currentDimension() !== "overworld") return [];
-  const up = ownScaffolds().filter((s) => s.y >= home.y - FAR_UNDER && !inOwnPassage(s) && !notNow.has(key(s)));
-  return surfaceScaffolds(up);
+/** Use the same home boundary for the chore count and every stop on the walk. */
+function cleanupCandidates(home: P3): P3[] {
+  const within = scaffoldArea(home);
+  return ownScaffolds().filter(s => within(s) && s.y >= home.y - FAR_UNDER && !inOwnPassage(s) && !notNow.has(key(s)));
 }
 
-/** How many blocks of its scaffolding are up, round its home and further off (null: it can't see its home's from here). */
+/** Count without running the full cliff test over every column between tasks. */
 export const scaffoldsLeft = (): number | null => {
-  // (by quick checks only: the cliff test over hundreds of blocks, here
-  // every time its chores were looked at, froze it till the server dropped
-  // it; what's by a drop is set aside as it goes to them)
   const home = shelter();
   if (!home || currentDimension() !== "overworld" || !knownBlock(new Vec3(home.x, home.y, home.z))) return null;
-  return ownScaffolds().filter((s) => s.y >= home.y - FAR_UNDER && !inOwnPassage(s) && !notNow.has(key(s)) && !unsafeToTake(s, true)).length;
+  return cleanupCandidates(home).filter(s => !unsafeToTake(s, true)).length;
 };
 
 /** Goes to the places further off where its scaffolding still stands (those `which` allows), the nearest first, and takes it down there. How many blocks. */
-async function tidyFarScaffolds(goOn: () => boolean, which: (s: P3) => boolean): Promise<number> {
+async function tidyFarScaffolds(home: P3, goOn: () => boolean, which: (s: P3) => boolean): Promise<number> {
   const { goToKnown } = await import("../actions/goToKnown");
   // A walk can put back the very steps the previous stop took down.
   // Keep those on record without sending the bot back across the hill.
-  const pending = new Set(ownScaffolds().filter(which).map(key));
-  const targets = async () => (await scaffoldsFar()).filter((p) => pending.has(key(p)));
+  const within = scaffoldArea(home);
+  const pending = new Set(cleanupCandidates(home).filter(which).map(key));
+  const targets = () => surfaceScaffolds(cleanupCandidates(home).filter(p => pending.has(key(p))));
   let gone = 0;
   for (let place = 0; place < FAR_PLACES && goOn(); place++) {
     const me = bot.entity.position;
     const left = await targets();
     if (left.length === 0) break;
     const s = left.reduce((a, b) => (Math.hypot(b.x - me.x, b.z - me.z) < Math.hypot(a.x - me.x, a.z - me.z) ? b : a));
-    const here = (p: P3): boolean => Math.hypot(p.x - s.x, p.z - s.z) <= PLACE;
+    const here = (p: P3): boolean => within(p) && Math.hypot(p.x - s.x, p.z - s.z) <= PLACE;
     // (to the foot of its column: the ground there)
     const foot = left.filter((p) => p.x === s.x && p.z === s.z).reduce((a, b) => (b.y < a.y ? b : a));
     const there = await goToKnown(new Vec3(foot.x, foot.y, foot.z), false, false, "surface");
@@ -193,7 +189,7 @@ async function tidyFarScaffolds(goOn: () => boolean, which: (s: P3) => boolean):
     const before = ownScaffolds().filter((p) => here(p) && pending.has(key(p)));
     const from = bot.entity.position.clone();
     const reached = Math.hypot(foot.x - from.x, foot.z - from.z) <= PLACE;
-    if (reached) await overGround(() => takeDownScaffolding(true, goOn, true));
+    if (reached) await overGround(() => takeDownScaffolding(true, goOn, true, within));
     await overGround(() => pickupNearbyItems(bot, 12));
     let down = 0;
     for (const p of before) {
@@ -224,10 +220,13 @@ export const byHouse = (h: Box): ((s: P3) => boolean) => (s) => inBox(h, s, PLAC
 /**
  * Takes its scaffolding round its home down, the nearest first: what's out of
  * reach from the ground by a pillar, which goes as it comes down. Then place by
- * place where `further` allows: all it left about the land, by default. How many.
+ * place where `further` allows inside the cleanup radius. How many.
  */
 export async function tidyScaffolds(goOn: () => boolean = () => !isCommandCancelled(), further: (s: P3) => boolean = () => true): Promise<number> {
-  const nearby = async (): Promise<P3[]> => ((await scaffoldsHome()) ?? []).filter(further);
+  const home = shelter();
+  if (!home || currentDimension() !== "overworld") return 0;
+  const within = scaffoldArea(home);
+  const nearby = async (): Promise<P3[]> => (await scaffoldsHome(home)).filter(further);
   const before = await nearby();
   let failed = 0;
   for (let left = await nearby(); left.length > 0 && failed < MOST_FAILED && goOn(); left = await nearby()) {
@@ -247,14 +246,14 @@ export async function tidyScaffolds(goOn: () => boolean = () => !isCommandCancel
     }
     // Hanging in the air already: up to it from the ground under it
     const hanging = hangingPiece(s);
-    if (hanging) await overGround(() => reachHanging(hanging, goOn));
+    if (hanging) await overGround(() => reachHanging(hanging, goOn, -Infinity, within));
     else {
       const down = await clearAt(at, s.y - REACH_DOWN);
       if (wasStopped(down)) break;
     }
     if (!goOn()) break;
     // (its own pillar, and what else is in reach)
-    await takeDownScaffolding();
+    await takeDownScaffolding(false, goOn, false, within);
     if (isOwnScaffold(at)) {
       notNow.add(key(s));
       failed++;
@@ -266,7 +265,7 @@ export async function tidyScaffolds(goOn: () => boolean = () => !isCommandCancel
   if (gone > 0) console.log(`Tidying up: ${gone} blocks of my scaffolding round home are down, ${before.length - gone} left.`);
   // Then place after place, the nearest first, round its home as well: there it takes down all that
   // stands, a pillar too tall to reach by one of its own beside it (the way that works after a tree)
-  return gone + (goOn() ? await tidyFarScaffolds(goOn, further) : 0);
+  return gone + (goOn() ? await tidyFarScaffolds(home, goOn, further) : 0);
 }
 
 /** A new connection: all of it gets another try. */

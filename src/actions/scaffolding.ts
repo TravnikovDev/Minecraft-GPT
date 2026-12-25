@@ -7,6 +7,7 @@
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../core/body";
+import { KEEP } from "../core/limits";
 import { byACliff } from "../core/cliffs";
 import { liquidBehind } from "../core/movements";
 import { overGround } from "../core/overGround";
@@ -19,6 +20,14 @@ import { besideADoor, hangingPiece, isOwnScaffold, ownScaffolds, recordScaffold,
 import { isCommandCancelled, markOwnWork } from "../core/commandContext";
 import { asBackgroundJob, isIdle, mayWanderTo, noRealWork } from "./pickup";
 import { breakBlockAt } from "./blockBreaking";
+
+type Column = { x: number; z: number };
+type Area = (p: Column) => boolean;
+const anywhere: Area = () => true;
+
+/** A cleanup trip stays near home. A job can still dismantle its own pillar as it comes down. */
+export const scaffoldArea = (home: Column): Area =>
+  p => Math.hypot(p.x - home.x, p.z - home.z) <= KEEP.scaffoldRadius;
 
 const REACH = 4.5;
 // Scaffolding a walk couldn't get to: left alone till that game day
@@ -118,13 +127,13 @@ export function holdsBackLiquid(p: { x: number; y: number; z: number }): boolean
  * and so on down to the ground. Never digs into lava or water below, nor
  * where it would fall far.
  */
-export async function climbDownOwnPillar(keepGoing: () => boolean): Promise<number> {
+export async function climbDownOwnPillar(keepGoing: () => boolean, within: Area = anywhere): Promise<number> {
   let removed = 0;
   for (let i = 0; i < MAX_PILLAR && keepGoing(); i++) {
     const below = bot.entity.position.floored().offset(0, -1, 0);
-    if (!isOwnScaffold(below) || highOn(below) || holdsBackLiquid(below)) break;
+    if (!within(below) || !isOwnScaffold(below) || highOn(below) || holdsBackLiquid(below)) break;
     // What stands on it beside it (a walkway off its top) first, from up here
-    if (strands(below)) removed += await breakWithinReach(keepGoing);
+    if (strands(below)) removed += await breakWithinReach(keepGoing, within);
     if (strands(below)) break;
     const under = bot.blockAt(below.offset(0, -1, 0));
     if (under && (under.name === "lava" || under.name === "water")) break;
@@ -191,7 +200,8 @@ function groundUnderneath(p: { x: number; y: number; z: number }, part: (q: Vec3
  * of it in reach broken, then down its pillar again, which goes as it comes
  * down. Round after round while that gets any. How many it broke.
  */
-export async function reachHanging(cells: Array<{ x: number; y: number; z: number }>, keepGoing: () => boolean = () => !isCommandCancelled(), lowest = -Infinity): Promise<number> {
+export async function reachHanging(cells: Array<{ x: number; y: number; z: number }>, keepGoing: () => boolean = () => !isCommandCancelled(), lowest = -Infinity, within: Area = anywhere): Promise<number> {
+  if (!cells.every(within)) return 0;
   const all = new Set(cells.map((c) => `${c.x},${c.y},${c.z}`));
   const part = (q: Vec3): boolean => all.has(`${q.x},${q.y},${q.z}`);
   const left = (): Vec3[] => cells.map((c) => new Vec3(c.x, c.y, c.z)).filter((c) => bot.blockAt(c)?.boundingBox === "block");
@@ -210,7 +220,7 @@ export async function reachHanging(cells: Array<{ x: number; y: number; z: numbe
     let stand: Vec3 | null = null;
     for (const d of [new Vec3(0, 0, 0), ...SIDES]) {
       const feet = groundUnderneath(low.plus(d), part);
-      if (!feet || feet.y < lowest) continue;
+      if (!feet || feet.y < lowest || !within(feet)) continue;
       const walked = await walkWithoutBuilding(new pf.goals.GoalBlock(feet.x, feet.y, feet.z));
       if (wasStopped(walked)) return broken;
       if (walked.ok) {
@@ -247,7 +257,7 @@ export async function reachHanging(cells: Array<{ x: number; y: number; z: numbe
       if (eyes().distanceTo(c.offset(0.5, 0.5, 0.5)) > REACH) continue;
       if (await breakBlockAt(c.x, c.y, c.z)) broken++;
     }
-    await climbDownOwnPillar(keepGoing);
+    await climbDownOwnPillar(keepGoing, within);
     if (broken === before) break;
   }
   if (broken > 0) console.log(`Took down ${broken} block(s) left hanging in the air.`);
@@ -316,16 +326,16 @@ const standsBeside = (foot: { x: number; y: number; z: number }): Vec3[] => [0, 
  * then down that column a block at a time, breaking the old pillar beside it
  * on the way; nothing is left standing. How many blocks it removed.
  */
-async function takeDownTallPillar(column: Array<{ x: number; y: number; z: number }>, keepGoing: () => boolean): Promise<number> {
+async function takeDownTallPillar(column: Array<{ x: number; y: number; z: number }>, keepGoing: () => boolean, within: Area): Promise<number> {
   const top = column[0]!;
   const foot = column[column.length - 1]!;
   const old = new Set(column.map((c) => `${c.x},${c.y},${c.z}`));
   // (with what it built off its top: an arm, a few steps of a walkway to a trunk; left, those would hang)
-  for (const s of ownScaffolds()) if (s.y >= top.y - 1 && Math.max(Math.abs(s.x - top.x), Math.abs(s.z - top.z)) <= ARM) old.add(`${s.x},${s.y},${s.z}`);
+  for (const s of ownScaffolds()) if (within(s) && s.y >= top.y - 1 && Math.max(Math.abs(s.x - top.x), Math.abs(s.z - top.z)) <= ARM) old.add(`${s.x},${s.y},${s.z}`);
   const inOld = (p: Vec3): boolean => old.has(`${p.x},${p.y},${p.z}`);
   // Free cells beside its foot, on solid ground (not on what's coming down): the ground there is often a
   // block lower or higher than the pillar's foot
-  const stands = standsBeside(foot).filter((c) => {
+  const stands = standsBeside(foot).filter(within).filter((c) => {
     const at = (dy: number) => bot.blockAt(c.offset(0, dy, 0));
     const feet = at(0);
     return at(-1)?.boundingBox === "block" && !inOld(c.offset(0, -1, 0))
@@ -389,7 +399,7 @@ async function takeDownTallPillar(column: Array<{ x: number; y: number; z: numbe
  * column it came up, to take it all down from. From out there nothing comes
  * down, no walk led to the pillar's foot, and it was left standing.
  */
-async function backOntoItsColumn(): Promise<void> {
+async function backOntoItsColumn(within: Area): Promise<void> {
   const middle = bot.entity.position.offset(0, -0.1, 0).floored();
   if (isOwnScaffold(middle) && !highOn(middle)) return;
   // (it may stand out over an edge: all that's under its feet is looked at)
@@ -399,7 +409,7 @@ async function backOntoItsColumn(): Promise<void> {
   if (!under || overWater(under)) return;
   const away = (s: { x: number; z: number }): number => Math.max(Math.abs(s.x - under.x), Math.abs(s.z - under.z));
   const column = ownScaffolds()
-    .filter((s) => s.y === under.y && away(s) <= ARM && !highOn(new Vec3(s.x, s.y, s.z)))
+    .filter((s) => within(s) && s.y === under.y && away(s) <= ARM && !highOn(new Vec3(s.x, s.y, s.z)))
     .sort((a, b) => away(a) - away(b))[0];
   if (column) await walkWithoutBuilding(new pf.goals.GoalBlock(column.x, column.y + 1, column.z));
 }
@@ -421,10 +431,10 @@ function nearbyScaffolds(me: Vec3) {
  * it. `ownJob`: part of its own work (after a tree, a chore), so not kept
  * near the owner as an idle chore is. Returns how many blocks it removed.
  */
-export async function takeDownScaffolding(walk = false, keepGoing: () => boolean = () => !isCommandCancelled(), ownJob = false): Promise<number> {
-  await backOntoItsColumn();
-  let removed = await climbDownOwnPillar(keepGoing);
-  removed += await breakWithinReach(keepGoing);
+export async function takeDownScaffolding(walk = false, keepGoing: () => boolean = () => !isCommandCancelled(), ownJob = false, within: Area = anywhere): Promise<number> {
+  await backOntoItsColumn(within);
+  let removed = await climbDownOwnPillar(keepGoing, within);
+  removed += await breakWithinReach(keepGoing, within);
   if (walk) {
     const { nearby, lowest } = nearbyScaffolds(bot.entity.position);
     const done = new Set<string>();
@@ -434,7 +444,7 @@ export async function takeDownScaffolding(walk = false, keepGoing: () => boolean
     const today = gameDay();
     for (const s of nearby) {
       if (!keepGoing()) break;
-      if (done.has(`${s.x},${s.z}`) || !isOwnScaffold(new Vec3(s.x, s.y, s.z))) continue;
+      if (!within(s) || done.has(`${s.x},${s.z}`) || !isOwnScaffold(new Vec3(s.x, s.y, s.z))) continue;
       if ((!ownJob && !mayWanderTo(s)) || holdsBackLiquid(s) || onACliff(s) || overWater(new Vec3(s.x, s.y, s.z))) continue;
       if (ownJob && buriedScaffold(s)) continue;
       if ((unreachable.get(`${s.x},${s.y},${s.z}`) ?? -Infinity) > today) continue;
@@ -442,8 +452,9 @@ export async function takeDownScaffolding(walk = false, keepGoing: () => boolean
       // Left hanging in the air (from before it kept to what stands on what): up to it from the ground
       const hanging = hangingPiece(s);
       if (hanging) {
+        if (!hanging.every(within)) continue;
         for (const c of hanging) done.add(`${c.x},${c.z}`);
-        const taken = await reachHanging(hanging, keepGoing, lowest);
+        const taken = await reachHanging(hanging, keepGoing, lowest, within);
         removed += taken;
         if (!taken && keepGoing()) {
           for (const c of hanging) unreachable.set(`${c.x},${c.y},${c.z}`, today + LEAVE_DAYS);
@@ -453,7 +464,7 @@ export async function takeDownScaffolding(walk = false, keepGoing: () => boolean
       // A pillar too tall to reach from the ground: up beside it and down again
       const column = columnOf(ownScaffolds(), s.x, s.z);
       if (tooTallFromGround(column)) {
-        removed += await takeDownTallPillar(column, keepGoing);
+        removed += await takeDownTallPillar(column, keepGoing, within);
         continue;
       }
       // The middle of a walkway cannot come down before its free end.
@@ -468,8 +479,8 @@ export async function takeDownScaffolding(walk = false, keepGoing: () => boolean
         unreachable.set(`${s.x},${s.y},${s.z}`, today + LEAVE_DAYS);
         continue;
       }
-      removed += await climbDownOwnPillar(keepGoing);
-      removed += await breakWithinReach(keepGoing);
+      removed += await climbDownOwnPillar(keepGoing, within);
+      removed += await breakWithinReach(keepGoing, within);
     }
   }
   if (removed > 0) console.log(`Took down ${removed} block(s) of my scaffolding.`);
@@ -505,9 +516,13 @@ export async function clearDoorways(near: Vec3, radius = CLEANUP_RADIUS, keepGoi
 /** Called every few seconds: while idle, takes down scaffolding it left nearby. */
 export async function cleanUpScaffoldingWhenIdle(): Promise<void> {
   if (!isIdle()) return;
+  const home = (await import("../skills/capabilities")).shelter();
+  if (!home) return;
+  const within = scaffoldArea(home);
+  if (!within(bot.entity.position.floored())) return;
   const { gameDay } = await import("../planner/diary");
   const today = gameDay();
-  if (!isIdle() || !nearbyScaffolds(bot.entity.position).nearby.some((p) =>
+  if (!isIdle() || !nearbyScaffolds(bot.entity.position).nearby.some((p) => within(p) &&
     (unreachable.get(`${p.x},${p.y},${p.z}`) ?? -Infinity) <= today && mayWanderTo(p) && !holdsBackLiquid(p) && !onACliff(p))) return;
   // A pause between walks up the shore passage can leave the bot standing
   // on the very steps it needs to reach the next landing.
@@ -518,7 +533,7 @@ export async function cleanUpScaffoldingWhenIdle(): Promise<void> {
       await takeDownScaffolding(true, () => {
         markOwnWork();
         return noRealWork();
-      });
+      }, false, within);
     } catch (error) {
       console.log(`Taking down scaffolding stopped: ${(error as Error).message}`);
     }
