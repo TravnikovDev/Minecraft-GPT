@@ -116,12 +116,13 @@ export const GREETING_WAIT_MS = 30_000;
 let ownLifeFrom = 0;
 let greetingTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** True when it lives its own life now: on unless the owner said "stay with me" (or AUTONOMY=off), after the greeting's wait. */
+/** A greeting delays the next task without transferring an expedition to ordinary recovery. */
+export function autonomyEnabled(): boolean {
+  return automationAllowed() && (getMemory().autonomy?.on ?? process.env["AUTONOMY"] !== "off");
+}
+
 export function autonomyOn(): boolean {
-  // A server that forbids bots acting on their own: never (server courtesy)
-  if (!automationAllowed()) return false;
-  if (Date.now() < ownLifeFrom) return false;
-  return getMemory().autonomy?.on ?? process.env["AUTONOMY"] !== "off";
+  return Date.now() >= ownLifeFrom && autonomyEnabled();
 }
 
 // How long after joining with no owner on before it chooses what to do

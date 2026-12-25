@@ -62,7 +62,7 @@ import { resetTrips } from "./actions/goToKnown";
 import { waitForLand } from "./core/chunks";
 import { byMonument, despawnClock, getLastDeath, MOST_TRIES, needsRecoveryAfterRestart, noteWhatItKept, promoteOlder, recordDeath, takeRecoveryPending, worthGoingBack } from "./actions/recovery";
 import { BotCommands } from "./commands/types";
-import { autonomyOn, considerNextStep, greetOwner, restockAfterRecovery, resetCurriculum } from "./skills/curriculum";
+import { autonomyEnabled, autonomyOn, considerNextStep, greetOwner, restockAfterRecovery, resetCurriculum } from "./skills/curriculum";
 import { watchItsSleep } from "./skills/endgame/obsidianTrip";
 import { registerRuinWatch } from "./skills/endgame/ruins";
 import { watchOreTrips } from "./skills/oreTrip";
@@ -341,7 +341,7 @@ async function startRecovery(currentBot: mineflayer.Bot): Promise<void> {
   // The join grace period delays autonomy. A saved expedition still owns
   // recovery then, so a home chore cannot take its rescue kit to shore.
   const trip = getMemory().endgame;
-  if (death && /the_end$/.test(death.dimension) && trip?.endVisited && (trip["expedition"] || autonomyOn())) {
+  if (death && /the_end$/.test(death.dimension) && trip?.endVisited && (trip["expedition"] || autonomyEnabled())) {
     report("I died in the End. I'll check whether I can go straight back for my gear.");
     return;
   }
