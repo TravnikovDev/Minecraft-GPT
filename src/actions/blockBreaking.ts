@@ -99,10 +99,15 @@ async function stepOff(p: Vec3): Promise<boolean> {
   return withinReach(p) && fallWithout(p, bot.entity.position, isSolid) <= SAFE_FALL;
 }
 
+export function unsafeDrop(p: Vec3): number {
+  const fall = fallWithout(p, bot.entity.position, isSolid);
+  return fall > SAFE_FALL ? fall : 0;
+}
+
 /** How far it would fall with the block at `p` gone, when that's too far and it can't step off it first; else 0. */
 export async function fallsWith(p: Vec3): Promise<number> {
-  const fall = fallWithout(p, bot.entity.position, isSolid);
-  return fall > SAFE_FALL && !(await stepOff(p)) ? fall : 0;
+  const fall = unsafeDrop(p);
+  return fall && !(await stepOff(p)) ? fall : 0;
 }
 
 /** breakBlockAt, with the reason when it didn't break it. */

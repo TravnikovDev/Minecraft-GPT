@@ -20,6 +20,7 @@ import { fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { isBlasted, isTheirs } from "../core/changes";
 import { isOwnScaffold, ownScaffolds } from "../core/scaffold";
 import { isCommandCancelled } from "../core/commandContext";
+import { unsafeDrop } from "../actions/blockBreaking";
 import { pickupNearbyItems } from "../actions/pickup";
 import { takeDownScaffolding } from "../actions/scaffolding";
 import { buildOrder, cellOf, walkable, type House } from "./design";
@@ -393,6 +394,11 @@ export async function clearAt(p: Vec3, low: number, notIn?: (p: P3) => boolean):
   if (!b || isAir(b) || /^(water|lava)$/.test(b.name)) return ok();
   const there = await within(low, p, p, [], notIn);
   if (!there.ok) return there;
+  if (/_(leaves|log)$/.test(b.name) && unsafeDrop(p)) {
+    const moved = await within(low, p, p, [p.offset(0, 1, 0)], notIn);
+    if (!moved.ok) return moved;
+    if (unsafeDrop(p)) return fail("refused", `removing the ${b.name} at ${p} would cause a fall`);
+  }
   const broken = await breakBlock(p, { allowWithoutHarvest: true });
   return broken.ok ? ok() : broken;
 }
