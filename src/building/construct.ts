@@ -272,7 +272,15 @@ export async function comeDown(site: Site, house: House): Promise<boolean> {
   // By the house's own ladder, where a walk finds no way onto it (a tower: its ladder is its only way)
   if ((await downItsLadder(site, house)) && (await down())) return true;
   if (isCommandCancelled()) return false;
-  if ((await downItsScaffold(site, house)) && (await down())) return true;
+  // A short pillar can end on a walkway above a long drop. From
+  // there another pillar may lead down the rest of the way.
+  let level = Math.floor(bot.entity.position.y);
+  while (!isCommandCancelled() && (await downItsScaffold(site, house))) {
+    if (await down()) return true;
+    const here = Math.floor(bot.entity.position.y);
+    if (here >= level) break;
+    level = here;
+  }
   if (isCommandCancelled()) return false;
   // Straight into the nearest room at its level, a few blocks of wall off
   const feet = bot.entity.position.floored();

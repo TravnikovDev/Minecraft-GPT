@@ -534,7 +534,7 @@ When clearing a building plot, `clearAt` in `building/construct.ts` checks `unsa
 
 When building or levelling ground, `within` in `building/construct.ts` checks whether it can reach the block it needs to click from where it actually stands. If the walk stopped short, it tries once to get closer and checks again.
 
-If it cannot get down from a house by walking or by ladder, `comeDown` in `building/construct.ts` tries its own scaffolding before opening a wall or roof. `downItsScaffold` looks for a dry pillar it can walk onto and `climbDownOwnPillar` in `actions/scaffolding.ts` checks the drop before taking each block out underfoot.
+If it cannot get down from a house by walking or by ladder, `comeDown` in `building/construct.ts` tries its own scaffolding before opening a wall or roof. `downItsScaffold` looks for a dry pillar it can walk onto and `climbDownOwnPillar` in `actions/scaffolding.ts` checks the drop before taking each block out underfoot. If it reaches a lower walkway and still cannot walk to the ground, it looks for another pillar from there.
 
 If the bot gets stuck on a bottom slab between raised rows of a new roof, the rim can be too high to jump onto. When it cannot get down, `down` in `building/project.ts` calls `outOfRoofChannel` in `building/construct.ts` to open a step in its own rim. It leaves the floor intact and puts the missing piece back as it builds.
 
