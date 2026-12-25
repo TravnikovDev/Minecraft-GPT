@@ -46,6 +46,7 @@ export const PEN_ANIMALS = [
   { animal: "rabbit", food: ["carrot"] },
 ] as const;
 type Kept = (typeof PEN_ANIMALS)[number];
+const chickenKind = PEN_ANIMALS.find(k => k.animal === "chicken")!;
 
 // Adults it keeps in a pen; over that, the extras are taken
 const PEN_ADULTS = KEEP.penAdults;
@@ -153,8 +154,18 @@ const haveEggs = (pen: Place) => count("egg") > 0 || looseEggs(pen).length > 0 |
 const eggsDue = (pen: Place) => pen.details?.["eggsDay"] !== gameDay() && haveEggs(pen);
 
 /** What its pens need now: the next one, more animals for one, feeding or culling; null with nothing. */
-function penWork(): { what: "build" | "shut" | "lure" | "breed" | "cull"; kept: Kept; pen: Place | null } | null {
+function penWork(extraEggVisit: boolean): { what: "build" | "shut" | "lure" | "breed" | "cull"; kept: Kept; pen: Place | null } | null {
   if (!shelter() || myFarms().length < FARMS_FIRST) return null;
+  // A full stack gets a visit even when another herd used the ordinary turn.
+  if (extraEggVisit) {
+    for (const pen of myPens()) {
+      if (!built(pen) || !loaded(pen) || pen.details?.["eggsDay"] === gameDay()) continue;
+      if (kindOfPen(pen) !== chickenKind && !inside(pen, "chicken").length) continue;
+      const loose = looseEggs(pen).reduce((n, e) => n + (e.getDroppedItem()?.count ?? 0), 0);
+      if (count("egg") + loose + storedInReach("egg") >= KEEP.penEggs) return { what: "breed", kept: chickenKind, pen };
+    }
+    return null;
+  }
   // One it began is finished first, where it began it
   const begun = myPens().find((p) => !built(p));
   if (begun && kindOfPen(begun)) return { what: "build", kept: kindOfPen(begun)!, pen: begun };
@@ -202,14 +213,14 @@ function penWork(): { what: "build" | "shut" | "lure" | "breed" | "cull"; kept: 
   return atTarget ? { what: "breed", ...atTarget } : null;
 }
 
-export const pensDue = (): boolean => penWork() !== null;
+export const pensDue = (extraEggVisit = false): boolean => penWork(extraEggVisit) !== null;
 
 /** Why there's nothing to do with pens, for the log. */
 export const pensIdle = (): string =>
   `${myFarms().length} fields, ${myPens().length} pens; wild adults near home: ${PEN_ANIMALS.map((k) => `${wild(k.animal).length} of ${animals(k.animal).length} ${k.animal}`).join(", ")}`;
 
 /** One go at its pens. */
-export async function tendPens(): Promise<void> {
+export async function tendPens(extraEggVisit = false): Promise<void> {
   protectPens();
   for (const pen of myPens().filter(built).filter(loaded)) {
     const stock = herds(pen);
@@ -218,7 +229,7 @@ export async function tendPens(): Promise<void> {
       console.log(`Pens: in the ${pen.name}: ${here.filter(adult).length} grown, ${here.filter((e) => !adult(e)).length} young ${kept.animal} (${here.map((e) => e.position.floored()).join(" ")}).`);
     }
   }
-  const work = penWork();
+  const work = penWork(extraEggVisit);
   if (!work) return;
   // (held to the end: ore seen on the way cut in, and the animals were left)
   gateHeld = false;
@@ -230,7 +241,7 @@ export async function tendPens(): Promise<void> {
       : work.what === "lure"
         ? await lure(work.pen!, work.kept)
         : work.what === "breed"
-          ? await breed(work.pen!, work.kept)
+          ? await breed(work.pen!, work.kept, extraEggVisit)
           : await cull(work.pen!, work.kept));
   if (wasStopped(got) || isCommandCancelled()) return;
   if (got.ok) await note("Done: tending my animal pens.");
@@ -638,9 +649,10 @@ async function hatchEggs(pen: Place): Promise<number> {
   await stepTo(middle);
   const targets: Vec3[] = [];
   for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) targets.push(middle.offset(x + 0.5, 0, z + 0.5));
-  const clear = (p: Vec3) => p.distanceTo(bot.entity.position) <= 1.6 &&
+  const clearGround = (p: Vec3) =>
     knownBlock(p.offset(0, -1, 0))?.boundingBox === "block" &&
-    knownBlock(p)?.name === "air" && knownBlock(p.offset(0, 1, 0))?.name === "air" &&
+    knownBlock(p)?.name === "air" && knownBlock(p.offset(0, 1, 0))?.name === "air";
+  const clear = (p: Vec3) => p.distanceTo(bot.entity.position) <= 1.6 && clearGround(p) &&
     !Object.values(bot.entities).some(e => {
       if (e === bot.entity || !e.isValid || e.name === "item" || Math.abs(e.position.y - p.y) >= 2) return false;
       const from = bot.entity.position;
@@ -649,11 +661,17 @@ async function hatchEggs(pen: Place): Promise<number> {
       const t = Math.max(0, Math.min(1, (x * dx + z * dz) / (dx * dx + dz * dz || 1)));
       return Math.hypot(x - t * dx, z - t * dz) < e.width / 2 + 0.4;
     });
+  // A chick at its feet can block every throw from the middle.
+  const steps = [middle.offset(-1, 0, 0), middle.offset(1, 0, 0)].filter(clearGround);
   let thrown = 0;
   while (thrown < KEEP.penEggs && count("egg") && safe()) {
     if (bot.heldItem?.name !== "egg" && !(await equipItem("egg", "hand")).ok) break;
     const aim = targets.find(clear);
-    if (!aim) break;
+    if (!aim) {
+      const next = steps.shift();
+      if (!next || !(await stepTo(next))) break;
+      continue;
+    }
     const before = count("egg");
     const used = await useHeldItemToward(aim, () => safe() && bot.heldItem?.name === "egg" && clear(aim));
     if (!used.ok) break;
@@ -666,9 +684,9 @@ async function hatchEggs(pen: Place): Promise<number> {
 }
 
 /** Feed every adult pair, including parents whose earlier chicks are still growing. */
-async function breed(pen: Place, kept: Kept): Promise<ActionResult> {
+async function breed(pen: Place, kept: Kept, extraEggVisit = false): Promise<ActionResult> {
   const chicken = kept.animal === "chicken";
-  const feeding = feedDue(pen, kept);
+  const feeding = !extraEggVisit && feedDue(pen, kept);
   const retry = chicken && pen.details?.["chickenRetry"] === gameDay();
   const previous = retry ? pen.details?.["fedBirds"] : [];
   const served = new Set<string>(Array.isArray(previous) ? previous : []);
@@ -676,9 +694,14 @@ async function breed(pen: Place, kept: Kept): Promise<ActionResult> {
   // More birds can come into view on the way from storage.
   const wanted = feeding ? Math.max(chicken ? PEN_ADULTS : 0, eligible().length) : 0;
   const eggs = chicken && eggsDue(pen);
-  if (eggs && count("egg") < KEEP.penEggs && storedInReach("egg")) {
+  if (eggs) {
     const { takeItems } = await import("../actions/storage");
-    await takeItems([{ name: "egg", count: KEEP.penEggs - count("egg") }], true);
+    // Each withdrawal visits one chest. The nearest may hold only a few.
+    while (count("egg") < KEEP.penEggs && !isCommandCancelled() && storedInReach("egg")) {
+      const before = count("egg");
+      await takeItems([{ name: "egg", count: KEEP.penEggs - before }], true);
+      if (count("egg") <= before) break;
+    }
   }
   if (wanted) await holdFood(kept, wanted);
   if ((!feeding || foodCount(kept) < 2) && !eggs) return fail("missing_items", `no pair of ${kept.animal}s ready to feed`);
@@ -716,7 +739,7 @@ async function breed(pen: Place, kept: Kept): Promise<ActionResult> {
   }
   const left = await crossGate(pen, "out");
   const latest = myPens().find(p => p.x === pen.x && p.y === pen.y && p.z === pen.z);
-  if (latest && (fed.size >= 2 || eggs || (chicken && feeding))) {
+  if (latest && (fed.size >= 2 || thrown || (chicken && feeding))) {
     const details = { ...latest.details };
     if (chicken && feeding) {
       // Allow one more visit for missed pairs without feeding the same
@@ -731,7 +754,7 @@ async function breed(pen: Place, kept: Kept): Promise<ActionResult> {
         else details["chickensTried"] = gameDay();
       }
     } else if (fed.size >= 2) details[fedKey(kept)] = gameDay();
-    if (eggs && !isCommandCancelled()) details["eggsDay"] = gameDay();
+    if (thrown) details["eggsDay"] = gameDay();
     await addPlace({ kind: "pen", name: pen.name, x: pen.x, y: pen.y, z: pen.z, details });
   }
   if (fed.size >= 2) report(`Fed ${fed.size} ${kept.animal}s.`);
@@ -743,7 +766,7 @@ async function breed(pen: Place, kept: Kept): Promise<ActionResult> {
 export async function takePenFeathers(amount: number): Promise<ActionResult> {
   if (!shelter()) return fail("missing_items", "no home pens");
   const before = count("feather");
-  const chicken = PEN_ANIMALS.find((k) => k.animal === "chicken")!;
+  const chicken = chickenKind;
   protectPens();
   for (const pen of myPens().filter(built).filter(loaded)) {
     if (isCommandCancelled()) return fail("aborted", "stopped");

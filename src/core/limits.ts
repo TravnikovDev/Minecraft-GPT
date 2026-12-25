@@ -59,8 +59,8 @@ export const KEEP = {
     "blaze_rod", "blaze_powder", "ender_eye", "golden_apple", "enchanted_golden_apple", "experience_bottle",
   ] as readonly string[],
 
-  /** Keep the whole library haul, geode blocks, lava for obsidian and rare drops even when the bag fills. */
-  never: ["book", "bookshelf", "enchanted_book", "amethyst_block", "calcite", "lava_bucket", "ender_pearl", "gunpowder"],
+  /** Keep eggs for the pen, the library haul, geode blocks, lava for obsidian and rare drops even when the bag fills. */
+  never: ["egg", "book", "bookshelf", "enchanted_book", "amethyst_block", "calcite", "lava_bucket", "ender_pearl", "gunpowder"],
   /** No use at all: thrown away to make room. */
   junk: ["poisonous_potato", "dead_bush", "spider_eye"],
   /** Of no use to its houses either: thrown away with its bag full. */

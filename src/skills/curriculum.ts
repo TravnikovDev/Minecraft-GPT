@@ -964,20 +964,27 @@ export async function considerNextStep(): Promise<void> {
 // while tended, and as one more chore they'd wait weeks
 const PENS_EVERY = 2;
 let pensSaidOn = -1;
+let eggsTriedOn = -1;
 
 /** Its pens' turn (skills/pens): building, leading, breeding or culling. True when it took one. */
 async function pensProposed(): Promise<boolean> {
-  if (gameDay() - (getMemory().penDay ?? -Infinity) < PENS_EVERY || !basicsFine() || !daylight()) return false;
+  if (!basicsFine() || !daylight()) return false;
+  const regular = gameDay() - (getMemory().penDay ?? -Infinity) >= PENS_EVERY;
+  const canVisit = eggsTriedOn !== gameDay() && nearHome();
+  if (!regular && !canVisit) return false;
   const pens = await import("./pens");
-  if (!pens.pensDue()) {
+  const extra = !regular || !pens.pensDue();
+  if (extra && !(canVisit && pens.pensDue(true))) {
+    if (!regular) return false;
     if (pensSaidOn !== gameDay()) console.log(`Pens: nothing to do (${pens.pensIdle()}).`);
     pensSaidOn = gameDay();
     return false;
   }
   // (its turn is used when it starts, not when proposed: another task may get in first)
   const run = async (): ReturnType<typeof pens.tendPens> => {
-    await updateMemory({ penDay: gameDay() });
-    return pens.tendPens();
+    if (extra) eggsTriedOn = gameDay();
+    else await updateMemory({ penDay: gameDay() });
+    return pens.tendPens(extra);
   };
   propose({ name: "tending my animal pens", bucket: Bucket.Self, maxMs: 15 * 60_000, run });
   return true;
