@@ -141,6 +141,7 @@ export async function huntOnPlatform(
     }
   };
   let rounds = 0, looks = 0;
+  const emptyLookouts = new Set<string>();
   let checkFloor = true;
   let started = false;
   const retreat = async () => {
@@ -187,7 +188,6 @@ export async function huntOnPlatform(
       const group = lookouts[rounds % lookouts.length]!;
       const distance = [10, 15, 5][Math.floor(rounds / lookouts.length) % 3]!;
       const error = (p: Vec3) => Math.abs(Math.max(Math.abs(p.x - center.x), Math.abs(p.z - center.z)) - 5 - distance);
-      const stop = group.reduce((a, b) => error(a) <= error(b) ? a : b);
       // A jump passes through the same cell as a standing player. Clearing
       // a walking goal releases the controls but leaves the jump in motion.
       const onGround = () => bot.entity.onGround && inCells(terrain, bot.entity.position) && warped(bot.entity.position.floored());
@@ -195,12 +195,18 @@ export async function huntOnPlatform(
       const spotted = (walking = false) => defense.pending() || nearby().some(threat) ||
         ((walking ? onGround() : steady()) && !!quarry()) || !!pearls(cells) || !!turnBack();
       if (!nearby().some(threat) && !pearls(cells)) {
+        // A single walkable sector can have many views at the same
+        // distance. Try the other views before repeating an empty one.
+        const fresh = group.filter(p => !emptyLookouts.has(p.toString()));
+        if (!fresh.length) for (const p of group) emptyLookouts.delete(p.toString());
+        const stop = (fresh.length ? fresh : group).reduce((a, b) => error(a) <= error(b) ? a : b);
         const reached = await at(stop, () => spotted(true));
         if (!reached && !spotted(true)) console.log(`Warped forest: couldn't reach lookout ${stop} from ${bot.entity.position}.`);
         for (const end = Date.now() + 2500; running() && Date.now() < end && !spotted(); ) {
           holdPosition();
           await sleep(50);
         }
+        if (running() && !spotted()) emptyLookouts.add(stop.toString());
       }
       if (!running()) break;
       if (defense.pending(false)) continue;
