@@ -45,7 +45,7 @@ export function isCave(feet: { x: number; y: number; z: number }, open: (x: numb
 
 /** Called every few seconds: in a dark cave with a torch to spare, puts one on a wall beside it, up off the ground. */
 export async function lightTheWay(): Promise<void> {
-  if (busy || closedOff || !bot.entity || !(bot.health > 0) || bot.vehicle) return;
+  if (busy || closedOff || !bot.entity || !(bot.health > 0) || bot.vehicle || bot.pathfinder?.goal) return;
   if (!bot.inventory.items().some((i) => i.name === "torch")) return;
   // The overworld's caves (the Nether is one big cavern: torches wasted)
   if (currentDimension() !== "overworld") return;
@@ -70,6 +70,8 @@ export async function lightTheWay(): Promise<void> {
   // On solid ground, in an open cell (it stands in it: a torch goes where the bot is)
   const below = blockAt(feet.offset(0, -1, 0));
   if (!below || below.boundingBox !== "block" || !open(feet.x, feet.y, feet.z)) return;
+  // A walk can have an empty path while the pathfinder works out its next step.
+  const stop = (): boolean => isCommandCancelled() || closedOff || !!bot.pathfinder?.goal || !bot.entity?.position.floored().equals(feet);
   busy = true;
   try {
     // Between the task's actions, with the body at rest: the pathfinder uses
@@ -77,20 +79,17 @@ export async function lightTheWay(): Promise<void> {
     // bridge), and a torch swapped in there breaks the dig or bridges with a
     // torch (review)
     await borrow(holder, ["hands"], async () => {
-      if (closedOff) return; // The room may have changed while waiting for the hands.
-      const here = bot.entity.position.floored();
-      if (!here.equals(feet)) return; // it moved on: the next check decides there
       // On a wall, up off the ground (never at its feet): here, or a column beside
       const { placeWallTorch } = await import("./digging");
       for (const c of [feet, ...[[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => feet.offset(dx!, 0, dz!))]) {
-        if (isCommandCancelled()) return;
+        if (stop() || !bodyAtRest()) return;
         if (!open(c.x, c.y, c.z)) continue;
-        if (await placeWallTorch(c)) {
+        if (await placeWallTorch(c, undefined, "fromHere")) {
           console.log(`Lit the cave at ${feet}.`);
           return;
         }
       }
-    }, 5_000, bodyAtRest, isCommandCancelled);
+    }, 5_000, bodyAtRest, stop);
   } finally {
     busy = false;
   }

@@ -464,7 +464,7 @@ function standOf(spot: Vec3): Vec3 {
  * Puts a torch on a wall of the open column at `spot`, at a TORCH_HEIGHTS
  * cell over where one stands there, on one of `sides`. True when one went up.
  */
-export async function placeWallTorch(spot: Vec3, sides: string[] = Object.keys(SIDE_DIRS)): Promise<boolean> {
+export async function placeWallTorch(spot: Vec3, sides: string[] = Object.keys(SIDE_DIRS), mode: "walk" | "fromHere" = "walk"): Promise<boolean> {
   const stand = standOf(spot);
   // A tunnel only 2 high (a way dug to an ore) has no 3rd block: head height
   // there, on the wall (better than leaving it dark), never the ground
@@ -481,7 +481,11 @@ export async function placeWallTorch(spot: Vec3, sides: string[] = Object.keys(S
       if (tunnelSpace?.(support)) continue;
       const wall = bot.blockAt(support);
       if (wall?.boundingBox !== "block" || wall.name.endsWith("_leaves")) continue;
-      const placed = await placeBlock("torch", cell.x, cell.y, cell.z, side);
+      // A background check must never set a goal to get closer to a wall.
+      if (mode === "fromHere" && bot.pathfinder?.goal) return false;
+      const placed = mode === "fromHere"
+        ? (await placeBlockAt("torch", cell, { against: SIDE_DIRS[side], exactly: true })).ok
+        : await placeBlock("torch", cell.x, cell.y, cell.z, side);
       if (isCommandCancelled()) return false;
       if (placed) {
         console.log(`Placed a torch at ${cell} on the ${side} wall.`);

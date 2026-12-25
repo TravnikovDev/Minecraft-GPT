@@ -346,6 +346,8 @@ While `digStraightTunnel` clears a passage, `placeWallTorch` in `actions/digging
 
 When the connection ends, `lightTheWay` stops waiting for the bot's hands and `placeWallTorch` stops trying walls. After the bot rejoins, it checks the cave again before placing a torch.
 
+`lightTheWay` in `actions/caveLighting.ts` leaves a walk alone even when the pathfinder pauses to plan the next step. It asks `placeWallTorch` in `actions/digging.ts` to use only walls within reach from where the bot stands.
+
 If a fight pulls the bot out of reach while it digs a straight tunnel or pokehole, `digTunnelBlock` in `actions/digging.ts` walks back to the previous column without digging or placing blocks. It checks the block again and retries once.
 
 When it runs out of torches on a stronghold dig, `strongholdTorches` in `actions/digging.ts` checks for coal in its bag and on the floor of the dry passage behind it. It can drop spare stone to pick up coal and make torches, keeps its reserve for crossing gaps and returns to the dig.
