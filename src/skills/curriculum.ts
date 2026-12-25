@@ -11,7 +11,7 @@
 // The owner's "stop" pauses all of it (the same quiet minute as the chores).
 
 import { gameDay, note } from "../planner/diary";
-import { blazeArrowsDue, huntDue as huntDueNow } from "./nightHunt";
+import { tripArrowsDue, huntDue as huntDueNow } from "./nightHunt";
 import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planner/diaryHooks";
 import { failureKey, goesOn, heldForFurnace, heldForMine, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
@@ -753,8 +753,8 @@ export async function considerNextStep(): Promise<void> {
     const gettingMeals = step && (["hunt", "goFishing", "stockFood"].includes(step.goal) ||
       (step.goal === "reachMilestone" && step.args["milestone"] === "food"));
     const needsMeals = gettingMeals && (quest?.id === "iron" || quest?.id === "diamonds") && !fitForTheMine(bot.health ?? 20, foodPoints()).ok;
-    // An expired retry timer alone cannot supply the arrows for a blaze trip.
-    const needsArrows = quest?.id === "blaze_rods" && failuresInRow.has(quest.id) && blazeArrowsDue();
+    // An expired retry timer alone cannot supply the arrows for a trip.
+    const needsArrows = (quest?.id === "blaze_rods" || quest?.id === "dragon_kit") && failuresInRow.has(quest.id) && tripArrowsDue() > 0;
     if ((quest && quest.id !== "first_house" && !needsMeals && !needsArrows) || (forestPearlsNeeded() && !isBlocked("warped_forest"))) {
       await cancelRunning("the main quest can continue", false);
       return;

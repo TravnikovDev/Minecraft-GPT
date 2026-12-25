@@ -96,13 +96,17 @@ function owned(name: string): number {
   return count(name) + stored;
 }
 
-/** An extra hunt only for the arrows it needs to leave for the spawner. */
-export function blazeArrowsDue(): boolean {
+/** The arrow target for a blocked trip, or zero when ordinary upkeep is enough. */
+export function tripArrowsDue(): number {
   const done = getMemory().milestones ?? {};
   const e = endgame();
-  return !!done["fortress"] && !done["blaze_rods"] && !!e.netherWay?.open && !e.netherDropped &&
-    dimensionNow() === "overworld" && count("bow") + storedNear("bow") > 0 &&
-    count("arrow") + storedNear("arrow") < KEEP.trip.minBlazeArrows;
+  if (dimensionNow() !== "overworld" || e.netherDropped) return 0;
+  let target = 0;
+  if (done["fortress"] && !done["blaze_rods"] && e.netherWay?.open) target = KEEP.trip.minBlazeArrows;
+  if (e.shortcut?.verified && e.portalDry && e.endPortalOpened && !e.dragonKitChecked && !e.endVisited && !e.dragonDefeated)
+    target = STOP_COLLECTING.dragon.arrows;
+  if (!target || (!count("bow") && !storedNear("bow"))) return 0;
+  return count("arrow") + storedNear("arrow") < target ? target : 0;
 }
 
 const daysSinceHunt = () => gameDay() - (getMemory().nightHunt?.day ?? -Infinity);
@@ -132,7 +136,7 @@ export function noHuntBecause(): string | null {
   if (t < EVENING_FROM || t > EVENING_TO) return "not the evening";
   const q = quarry();
   if (!q.skeletons && !q.spiders) return "no supplies needed";
-  const every = blazeArrowsDue() ? QUEST_EVERY_DAYS : EVERY_DAYS;
+  const every = tripArrowsDue() ? QUEST_EVERY_DAYS : EVERY_DAYS;
   if (daysSinceHunt() < every) return `hunted ${daysSinceHunt()} days ago`;
   // (a little hungry or hurt is fine: it eats and heals before it sets off)
   if (bot.health < LEAVE_HEALTH + 2) return `hurt (health ${Math.round(bot.health)})`;
@@ -370,9 +374,9 @@ export async function huntTonight(): Promise<string | undefined> {
   // Out for string only (no iron armour or shield yet): nothing else is gone
   // after, near home, and home sooner
   const onlyString = stringOnly();
-  const arrowsOnly = !onlyString && daysSinceHunt() < EVERY_DAYS && blazeArrowsDue();
-  const arrowTarget = arrowsOnly ? KEEP.trip.minBlazeArrows : KEEP.carried.arrows;
-  if (arrowsOnly) q.spiders = false;
+  const tripTarget = !onlyString && daysSinceHunt() < EVERY_DAYS ? tripArrowsDue() : 0;
+  const arrowTarget = tripTarget || KEEP.carried.arrows;
+  if (tripTarget) q.spiders = false;
   farOut = onlyString ? STRING_FAR_OUT : FAR_OUT;
   leaveHealth = onlyString ? STRING_LEAVE_HEALTH : LEAVE_HEALTH;
   if (onlyString) q.skeletons = false;

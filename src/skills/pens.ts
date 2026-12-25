@@ -32,7 +32,7 @@ import { gameDay, note } from "../planner/diary";
 import { shelter } from "./capabilities";
 import { levelPlot, myFarms, penSpot } from "./farm";
 import { cellOn, herdWays, joinUp, onWay } from "./herdWays";
-import { blazeArrowsDue } from "./nightHunt";
+import { tripArrowsDue } from "./nightHunt";
 import { inPen, penned, PEN_HALF as HALF, PEN_RING as RING } from "./penned";
 
 /** The animals it keeps, in the order it gets them, and what each is led and fed with. */
@@ -178,7 +178,7 @@ function penWork(): { what: "build" | "shut" | "lure" | "breed" | "cull"; kept: 
         (!atTarget || Number(pen.details?.["fed"] ?? -1) < Number(atTarget.pen.details?.["fed"] ?? -1))) atTarget = { kept, pen };
     }
   }
-  if (chickens && blazeArrowsDue()) return { what: "breed", ...chickens };
+  if (chickens && tripArrowsDue()) return { what: "breed", ...chickens };
   if (hungry) return { what: "breed", ...hungry };
   if (needsPair) return { what: "lure", ...needsPair };
   // (with its library due and no pen of an animal that gives leather, one of
