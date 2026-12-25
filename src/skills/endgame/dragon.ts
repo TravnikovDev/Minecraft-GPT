@@ -19,7 +19,7 @@ import { clearLastDeath, getLastDeath, recoverableEndDrop as recoverable } from 
 import { allOf, itemsNow } from "../../core/ownItems";
 import { departureEnabled } from "./expedition";
 import { armored, cloud, clearCrystals, descend, fireBow, liveCrystals, surface } from "./crystals";
-import { onIsland, type P3 } from "./geometry";
+import { inRecoveryRange, onIsland, type P3 } from "./geometry";
 import { count, dimensionNow, endgame, noteEndgame, waitForDimension } from "./state";
 
 const here = () => bot.entity.position;
@@ -58,11 +58,22 @@ function clearStep(step: P3, from: Vec3, clouds: Entity[]): boolean {
   });
 }
 
+function recoveryGround(p: P3): boolean {
+  if (onIsland(p)) return true;
+  if (!inRecoveryRange(p)) return false;
+  // The pathfinder also checks the space over a step.
+  for (let i = 0; i <= 3; i++) {
+    const name = knownBlock(new Vec3(p.x, p.y - i, p.z))?.name;
+    if (name !== "air") return name === "end_stone";
+  }
+  return false;
+}
+
 async function islandWalks(fn: () => Promise<ActionResult>): Promise<ActionResult> {
   let clouds: Entity[] = [];
   let refresh = 0;
   setStepRule("island", ({ position }) => {
-    if (!onIsland(position)) return false;
+    if (!recoveryGround(position)) return false;
     // The pathfinder checks many steps per tick.
     const now = Date.now();
     if (now >= refresh) {
@@ -117,7 +128,7 @@ async function sweepArena(retryAt: Map<number, number>, before = allOf(itemsNow(
   while (!danger() && Date.now() < until) {
     const carried = allOf(itemsNow());
     const next = pickupCandidates()
-      .filter((e) => (retryAt.get(e.id) ?? 0) <= Date.now() && onIsland(e.position.floored()) &&
+      .filter((e) => (retryAt.get(e.id) ?? 0) <= Date.now() && recoveryGround(e.position.floored()) &&
         !abovePillar(e.position.floored()) && !cloud(e.position))
       .sort((a, b) =>
         dropPriority(b.getDroppedItem()!.name, carried) - dropPriority(a.getDroppedItem()!.name, carried) ||
@@ -308,7 +319,10 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
       return checkedCentre && !!d && (perched(d) || phase(d) === 3) && armored() && !liveCrystals().length;
     };
     if (Date.now() >= nextSweep && !opening()) {
-      await sweepArena(retryAt, allOf(itemsNow()), () => unsafe() || opening() || readyForCrystals());
+      await sweepArena(retryAt, allOf(itemsNow()), () => {
+        const d = dragon();
+        return unsafe() || opening() || readyForCrystals() || (!!d && d.position.distanceTo(here()) < 14);
+      });
       nextSweep = Date.now() + 5000;
       continue;
     }
@@ -400,8 +414,12 @@ export async function fightDragon(): Promise<ActionResult> {
   if (!climb.ok) return climb;
   return islandWalks(async () => {
     const retryAt = new Map<number, number>();
-    const drops = await recoverOnIsland(retryAt);
-    if (!drops.ok) return drops;
+    // With the kit already on, let battle interrupt loose-item walks for
+    // a low dragon instead of walking under its wings after a reconnect.
+    if (!armored() || recoverable(getLastDeath())) {
+      const drops = await recoverOnIsland(retryAt);
+      if (!drops.ok) return drops;
+    }
     return battle(retryAt);
   });
 }

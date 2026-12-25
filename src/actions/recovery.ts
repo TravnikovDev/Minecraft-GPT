@@ -14,7 +14,7 @@ import { fixDeathItems, loadDeath, loadDeaths, saveDeath, logDeath } from "../co
 import { allOf, itemsAtDeath, itemsNow, noteItemsDropped } from "../core/ownItems";
 import { shutUnderground, underRock } from "../core/underRock";
 import { isArmorPiece } from "./armor";
-import { onIsland } from "../skills/endgame/geometry";
+import { inRecoveryRange } from "../skills/endgame/geometry";
 
 /** Dropped items despawn after 5 minutes in loaded land (the clock stops where no one is near). */
 export const ITEM_DESPAWN_MS = 5 * 60 * 1000;
@@ -130,7 +130,7 @@ export const despawned = (d: Pick<DeathRecord, "ticked">): boolean => (d.ticked 
 
 export function recoverableEndDrop(d: DeathRecord | null): d is DeathRecord {
   return !!d && d.dimension.replace(/^minecraft:/, "") === "the_end" && !d.burned && !despawned(d) &&
-    d.itemCount > 0 && onIsland(d.position.floored());
+    d.itemCount > 0 && inRecoveryRange(d.position.floored());
 }
 
 export function droppedEndArmor(d: DeathRecord | null): boolean {
