@@ -1258,7 +1258,16 @@ export async function mineDiamonds(total: number): Promise<ActionResult> {
 export async function makeDiamondGear(piece: string, mine = true): Promise<ActionResult> {
   const cost = DIAMOND_GEAR.find(([p]) => p === piece)?.[1];
   if (cost === undefined) return fail("not_found", `no diamond piece called ${piece}`);
-  if (ownsAnywhere(piece)) return ok();
+  if (hasForGood(piece)) return ok();
+  if (ownsAnywhere(piece)) {
+    // A chest entry prevents a duplicate, but the gear step needs the piece on hand.
+    if (gearIsLeft()) return fail("refused", "my gear is put away for a trip");
+    const taken = await takeFromAll(piece, 1);
+    if (!taken.ok) return taken;
+    if (!owns(piece)) return fail("missing_items", `I couldn't fetch my ${piece.replace(/_/g, " ")} from storage`);
+    if (DIAMOND_SLOTS[piece]) await (await import("../actions/armor")).wearBestArmor();
+    return isCommandCancelled() ? fail("aborted", "stopped") : ok();
+  }
   if (owned(["diamond"]) < cost && !mine) return fail("missing_items", `${cost - owned(["diamond"])} diamonds short`);
   if (owned(["diamond"]) < cost) {
     const mined = await mineDiamonds(cost);
@@ -1378,6 +1387,9 @@ const ironToolsMissing = (): Array<[string, number]> => TOOLS.filter(([tool]) =>
 // upgrade can run. A replacement from stock also fills that armour slot.
 function diamondArmorReplacement(): string | null {
   if (!reachedAt()["diamond_armor"] || gearIsLeft()) return null;
+  for (const piece of Object.keys(DIAMOND_SLOTS)) {
+    if (!ownsArmor(piece.replace(/^diamond_/, "iron_")) && !hasForGood(piece) && storedInReach(piece) > 0) return piece;
+  }
   const due = diamondPieceDue();
   if (!due) return null;
   const [piece, cost] = due;

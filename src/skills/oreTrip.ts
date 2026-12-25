@@ -267,6 +267,11 @@ async function pack(): Promise<ActionResult> {
   const door = await doorAlong();
   if (isCommandCancelled()) return fail("aborted", "stopped");
 
+  // Collecting supplies can take it down to a mine chest, away from its gear stores.
+  const returned = await comeHome();
+  if (!returned.ok) return returned;
+  if (!myChestsHere().length) return fail("not_found", "I have no chest here for my gear");
+
   // What goes along
   const keep = new Map<string, number>([["shield", 1], ["water_bucket", 1]]);
   if (boat) keep.set(boat, 1);

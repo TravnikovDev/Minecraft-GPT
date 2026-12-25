@@ -472,7 +472,7 @@ In `building/library.ts`, `libraryUnlocked` waits for the recorded `ender_eyes` 
 
 In `skills/milestones.ts`, `needsIronTrip` checks how much iron the next job takes. If the bot can make the next piece, topping up the ore reserve waits. In the shelter `roomForGear` puts away spare tools and armour when the bag is nearly full so the materials and the finished piece both fit.
 
-After it has made a full diamond set, `diamondArmorReplacement` in `skills/milestones.ts` checks whether it can replace a missing piece with diamonds it already has before going out for iron. Gear left behind for a trip stays put. If it cannot fetch the diamonds or make the piece, it tries iron.
+After it has made a full diamond set, `diamondArmorReplacement` in `skills/milestones.ts` looks for a spare piece in its chests before spending diamonds or going out for iron. For both tools and armour, `makeDiamondGear` fetches a stored piece and checks that it has it on hand. It puts on the best armour it carries. Gear left behind for a trip stays put. If it cannot fetch or make the replacement, it tries iron.
 
 In `skills/milestones.ts`, `takeFromAll` makes room before taking iron or diamonds from a chest. If a pickup fills the last slot on the way, it tries once more. If the bag stays full, `makeFromIron` stops before sending the bot down the mine for iron it already has.
 
@@ -765,6 +765,8 @@ Before building a frame at the far end, `connectShortcut` in `skills/endgame/net
 For trips to build the Nether base, the fortress tunnel or the stronghold tunnel, `packForTheNether` in `skills/endgame/netherTrip.ts` packs the gear first. It counts stone at the base toward a load of up to twenty stacks of cobblestone and cobbled deepslate combined. `stoneNeeded` leaves room for pickups. `packFromMine` can visit several of its own mine room chests before returning home. `netherTrip` protects the load from cleanup until the trip ends. On a safe return the bot stores spare stone at the base when it can. After a disconnect, `homeFromTheNether` and `milestoneTask` use `storeBuildingLoad` to put extra stone in chests at home before ordinary cleanup. When packing for construction, `packForTheNether` picks up loose building stone nearby that fits the load. Other trips keep the usual limits for each kind of stone.
 
 Before leaving the mine for an outdoor ore trip, `canPackArmour` in `skills/oreTrip.ts` checks that it has the iron chestplate and leggings it needs or enough iron to make the missing pieces. It counts pieces it wears, carries or keeps in chests or on its armour stands. It can still go without armour early in the game.
+
+After gathering supplies, `pack` in `skills/oreTrip.ts` comes home again if it went down the mine. It checks for a chest to leave its gear in before changing into iron armour.
 
 When checking a way to ore in daylight, `searchForOre` in `skills/oreSpots.ts` uses the same `stepAllowed` rules as the walk. It passes over a vein if the only approach goes through a dark cave or a pit the walk avoids.
 
