@@ -5,6 +5,8 @@ import { bot } from "../../core/body";
 import { breathClearance } from "../../core/dragonBreath";
 import { unsafeEndAim } from "../../core/endGaze";
 import { isCommandCancelled } from "../../core/commandContext";
+import { STOP_COLLECTING } from "../../core/limits";
+import { setHurry } from "../../core/movements";
 import { isAnyReflexActive } from "../../core/reflexes";
 import {
   breakBlock,
@@ -178,24 +180,33 @@ async function openCage(crystal: Entity, base: Vec3, axis: Vec3): Promise<boolea
   const side = base.plus(axis.scaled(5));
   // A fall can leave part of the last column in place. Both adjacent
   // columns still put the same window within reach.
-  const foot = [0, 1, -1].map(n => surface(side.x - n * axis.z, side.z + n * axis.x))
-    .find(p => p && p.y <= base.y && base.y - p.y <= 48 && count(...CLIMB) >= base.y - p.y &&
-      Array.from({ length: base.y - p.y }, (_, i) => at(p.offset(0, i + 2, 0))).every(name => name === "air"));
-  if (
-    !foot ||
-    stopped() ||
-    nearBreath() ||
-    bot.health < 18 ||
-    !count("diamond_pickaxe", "iron_pickaxe")
-  )
+  const unsafe = () => stopped() || nearBreath() || bot.health < STOP_COLLECTING.dragon.minHealth || !crystal.isValid;
+  if (unsafe() || !count("diamond_pickaxe", "iron_pickaxe")) return false;
+  let foot: Vec3 | null = null;
+  const connection = bot;
+  setHurry(connection, "cage", true);
+  try {
+    for (const n of [0, 1, -1]) {
+      if (unsafe()) return false;
+      const p = surface(side.x - n * axis.z, side.z + n * axis.x);
+      if (!p || p.y > base.y || base.y - p.y > 48 || count(...CLIMB) < base.y - p.y ||
+          !Array.from({ length: base.y - p.y }, (_, i) => at(p.offset(0, i + 2, 0))).every(name => name === "air")) continue;
+      const walk = await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), { timeoutMs: 18000, stopWhen: unsafe });
+      if (walk.ok && !unsafe() && await settled() && here().floored().equals(p)) {
+        foot = p;
+        break;
+      }
+      if (stopped()) return false;
+      console.log(`End cage: stopped at ${here().floored()} on the way to ${p} (${walk.ok ? "short" : walk.reason}).`);
+    }
+  } finally {
+    setHurry(connection, "cage", false);
+  }
+  if (!foot || unsafe()) {
+    if (!unsafe()) console.log(`End cage: no clear approach to ${base} from ${side}.`);
     return false;
-  if (
-    !(await goTo(new pf.goals.GoalBlock(foot.x, foot.y, foot.z), { timeoutMs: 18000, stopWhen: nearBreath })).ok ||
-    !here().floored().equals(foot) ||
-    !bot.entity.onGround ||
-    stopped()
-  )
-    return false;
+  }
+  console.log(`End cage: climbing from ${foot} to open the bars at ${base}.`);
   await noteEndgame({ endPillar: foot });
   let opened = false;
   try {
@@ -221,6 +232,7 @@ async function openCage(crystal: Entity, base: Vec3, axis: Vec3): Promise<boolea
 // centre. Shoot through it from the ground well outside the blast radius.
 export async function clearCrystals(deadline: number): Promise<void> {
   const targets = liveCrystals();
+  console.log(`End crystals: ${targets.length} in sight from ${here().floored()}, health ${bot.health.toFixed(1)}, food ${bot.food}.`);
   const caged = (e: Entity) => axes.some((d) => cageBars(e.position.floored().offset(0, -1, 0), d).some((p) => at(p) === "iron_bars"));
   targets.sort((a, b) => Number(caged(a)) - Number(caged(b)));
   for (const target of targets) {

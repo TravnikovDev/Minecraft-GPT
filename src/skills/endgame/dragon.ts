@@ -236,7 +236,7 @@ class BesideHead extends pf.goals.GoalNearXZ {
 
 async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
   let nextSweep = 0;
-  const { eatWhenHungry, eatGoldenApple } = await import("../../actions/upkeep");
+  const { eatWhenHungry, eatGoldenApple, eatToHeal } = await import("../../actions/upkeep");
   const { holdPosition } = await import("../../managers/stuckWatch");
   const until = Date.now() + FIGHT_MS;
   let nextVolley = 0;
@@ -281,7 +281,11 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
       }
     }
     if (bot.health < 10 && count("golden_apple")) await eatGoldenApple();
-    if ((bot.food < 18 || bot.health < 16) && (bot.health < 14 || !boss || !perched(boss))) await eatWhenHungry();
+    // A cage climb needs more health than an ordinary meal. Below the
+    // regeneration threshold, waiting for the climb cannot heal us.
+    const kit = STOP_COLLECTING.dragon;
+    if (bot.health < kit.minHealth && bot.food < kit.minFood && liveCrystals().length) await eatToHeal();
+    else if ((bot.food < 18 || bot.health < 16) && (bot.health < 14 || !boss || !perched(boss))) await eatWhenHungry();
     if (unsafe() || isAnyReflexActive()) continue;
     if (healing()) {
       await bot.waitForTicks(4);
@@ -289,18 +293,28 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
     }
     const radius = Math.hypot(here().x, here().z);
     if (radius <= 9) checkedCentre = true;
+    // After seeing the spikes from the centre, resume an interrupted cage
+    // approach from here. Loose drops can otherwise pull us back under the dragon.
+    const readyForCrystals = () => checkedCentre && Date.now() >= nextVolley && bot.health >= 16 &&
+      armored() && count("arrow") > 0 && count("bow") > 0 && liveCrystals().length > 0;
+    if (readyForCrystals()) {
+      await clearCrystals(Math.min(until, Date.now() + 150000));
+      if (!(await descend())) return fail("partial", "I need to descend my cage column");
+      nextVolley = Date.now() + 15000;
+      continue;
+    }
     const opening = () => {
       const d = dragon();
       return checkedCentre && !!d && (perched(d) || phase(d) === 3) && armored() && !liveCrystals().length;
     };
     if (Date.now() >= nextSweep && !opening()) {
-      await sweepArena(retryAt, allOf(itemsNow()), () => unsafe() || opening());
+      await sweepArena(retryAt, allOf(itemsNow()), () => unsafe() || opening() || readyForCrystals());
       nextSweep = Date.now() + 5000;
       continue;
     }
     // Once all spikes have been checked from the centre, a retreat
     // leaves us close enough to shoot or go straight to the head.
-    if (radius > 9 && (!checkedCentre || radius > 22 || liveCrystals().length)) {
+    if (radius > 9 && (!checkedCentre || (radius > 22 && !liveCrystals().length))) {
       const lowPass = boss?.isValid && !perched(boss) && Math.hypot(boss.position.x, boss.position.z) < 12 &&
         Math.abs(boss.position.y - here().y) < 12;
       if (lowPass || healing()) {
@@ -336,13 +350,7 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
     }
     if (liveCrystals().length) {
       if (!count("arrow") || !count("bow")) return fail("partial", "I need to look for my bow and arrows again");
-      if (Date.now() < nextVolley || bot.health < 16) {
-        await bot.waitForTicks(5);
-        continue;
-      }
-      await clearCrystals(Math.min(until, Date.now() + 150000));
-      if (!(await descend())) return fail("partial", "I need to descend my cage column");
-      nextVolley = Date.now() + 15000;
+      await bot.waitForTicks(5);
       continue;
     }
     const d = dragon();

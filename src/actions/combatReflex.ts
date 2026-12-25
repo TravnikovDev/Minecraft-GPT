@@ -13,6 +13,7 @@ import pf, { type goals } from "mineflayer-pathfinder";
 import type { Vec3 } from "vec3";
 import { bot, listen, onConnectionEnd } from "../core/body";
 import { breathClearance } from "../core/dragonBreath";
+import { setHurry } from "../core/movements";
 import { report } from "../core/narrator";
 import { equipItem, hitEntity, lookAt, useHeldItemToward } from "../core/primitives";
 import { on } from "../core/events";
@@ -432,6 +433,7 @@ function retreat(threat: Entity, clouds?: Entity[]): void {
       console.log("Combat reflex: backing into my covered way.");
     } else if (clouds) {
       // Breath spreads along the ground. Climbing a step doesn't get us out.
+      setHurry(bot, "breath", true);
       pathing.setReflexGoal(new pf.goals.GoalCompositeAll(clouds.map(e =>
         new pf.goals.GoalInvert(new pf.goals.GoalNearXZ(e.position.x, e.position.z, breathClearance(e) + 2)))));
       console.log("Combat reflex: escaping dragon breath.");
@@ -451,6 +453,7 @@ function retreat(threat: Entity, clouds?: Entity[]): void {
 
 function stopRetreat(reason: string): void {
   if (!fleeing) return;
+  setHurry(bot, "breath", false);
   fleeing = null;
   coverGoal = null;
   keepOutside("running", false);
@@ -594,7 +597,8 @@ function holdWater(): boolean {
     if (!foe || !canGetAt(foe)) return false;
     // Stay off the bridge, the shelter stair and the tops of pillars.
     if (Math.hypot(p.x, p.z) > 60 || bot.blockAt(p.offset(0, -1, 0))?.name !== "end_stone") return false;
-    const pour = bot.inventory.items().some(i => i.name === "water_bucket") &&
+    // Water slows the escape from a breath cloud beside the fountain.
+    const pour = Math.hypot(p.x, p.z) > 16 && bot.inventory.items().some(i => i.name === "water_bucket") &&
       bot.blockAt(p)?.name === "air" && bot.blockAt(p.offset(0, 2, 0))?.name === "air" &&
       [p.offset(1, 0, 0), p.offset(-1, 0, 0), p.offset(0, 0, 1), p.offset(0, 0, -1)]
         .every((q) => bot.blockAt(q.offset(0, -1, 0))?.name === "end_stone");
