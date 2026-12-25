@@ -666,6 +666,8 @@ In `skills/endgame/netherTrip.ts`, `packStone` takes cobblestone and cobbled dee
 
 For the shortcut, `supplies` in `skills/endgame/shortcut.ts` makes obsidian in batches with the buckets and iron at hand. It saves water for casting and reuses the empty buckets. When iron runs short, `pack` in `skills/endgame/lavaObsidian.ts` takes stone picks for the remaining digging and still leaves diamond gear at home.
 
+Before each lava trip, `pack` uses `packStone` to top up with cobblestone or cobbled deepslate from nearby chests. It only goes farther if it lacks enough stone to close the way. When the shortcut needs daylight for an open lava pool, `considerNextStep` in `skills/curriculum.ts` waits for dawn. Alone at home between trips, it tries a nearby bed. It resumes the shortcut in daylight without counting the night as a failure.
+
 On the stronghold supply run `travelToResult` in `actions/movement.ts` checks the shield between walks, including the walk home to heal. On dry ground after a fight, `packShields` in `skills/nightHunt.ts` takes a spare or tries to make a replacement from the bag. At home `buildRoomGate` in `skills/endgame/shortcut.ts` packs a spare when available and checks the off hand again after gathering obsidian.
 
 On long crossings `planWaterRoute` in `actions/boat.ts` lets the bot handle server updates between small batches of water cells. It stops searching if the trip is cancelled or the rider loses the boat. On the way out and back `crossWaterByBoat` checks whether the boat moved during the search before it starts rowing.

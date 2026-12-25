@@ -62,6 +62,10 @@ const NIGHT_NAME = "night: going to my shelter";
 const isOwnLife = (task: { name: string; bucket: number }): boolean =>
   (task.bucket === Bucket.Self && [MILESTONE_PREFIX, PLAN_PREFIX, CHORE_PREFIX, BUILD_PREFIX].some((p) => task.name.startsWith(p))) || task.name === NIGHT_NAME || task.name === HEALING || isTripTask(task.name) || isOreTrip(task.name) || isSandTrip(task.name);
 const blockedUntil = new Map<string, number>();
+// Only the open pool needs daylight. A wait for it ends at dawn, even
+// when sleeping skips most of the night.
+let waitingForPool = false;
+let nextPoolBedTry = 0;
 // Failures in a row per milestone: each one sets it aside twice as long, up
 // to half an hour (review: one it could never do came back every 2 minutes
 // all day, walking out and back each time). Done, it starts over.
@@ -374,6 +378,12 @@ function milestoneTask(m: Milestone): TaskSpec {
         noteProgress();
         blockedUntil.set(m.id, result.until ?? Date.now() + 60_000);
         console.log(`Milestone ${m.title}: waits for my furnaces (${result.detail}); on with the rest meanwhile.`);
+        return;
+      }
+      if (!result.ok && result.reason === "after_dark" && m.id === "stronghold_shortcut" && !isCommandCancelled()) {
+        waitingForPool = true;
+        nextPoolBedTry = 0;
+        report("I'll get more lava for the stronghold portal in the morning.");
         return;
       }
       if (!result.ok && !isCommandCancelled()) {
@@ -751,7 +761,26 @@ export async function considerNextStep(): Promise<void> {
     }
   }
   // A retry wait on the link is too short to start a different expedition.
-  if (shortcutDue() && firstHouseBuilt()) {
+  const linkDue = shortcutDue() && firstHouseBuilt();
+  if (!linkDue || daylight()) waitingForPool = false;
+  if (linkDue) {
+    if (waitingForPool) {
+      if (!busyWith(Bucket.Self) && alone() && nearHome() && restNight() && hasBed() && Date.now() >= nextPoolBedTry) {
+        nextPoolBedTry = Date.now() + BED_RETRY_MS;
+        propose({
+          name: NIGHT_NAME,
+          bucket: Bucket.Self,
+          run: async () => {
+            const { findNearestBed } = await import("../actions/placement");
+            const { sleepAt } = await import("../commands/Sleep");
+            if (isCommandCancelled() || !alone() || !nearHome() || daylight() || !stillDark()) return;
+            const bed = findNearestBed(NIGHT_BED_RANGE);
+            if (bed) await sleepAt(bed);
+          },
+        });
+      }
+      return;
+    }
     if (!busyWith(Bucket.Self) && !isBlocked("stronghold_shortcut")) {
       const link = mainQuest();
       if (link) propose(milestoneTask(link));
@@ -1201,6 +1230,7 @@ export function progressReport(): string {
 
 /** A new connection: blocked milestones get another chance. */
 export function resetCurriculum(): void {
+  waitingForPool = false;
   nextBoatCleanupAt = 0;
   resetChoreLooks();
   resetGrove();

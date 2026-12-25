@@ -141,6 +141,9 @@ async function pack(buckets: number): Promise<ActionResult> {
   const meals = (): number => count(...MEALS);
   for (const name of MEALS) if (meals() < MEALS_ALONG && !isCommandCancelled()) await fromMyChests(name, MEALS_ALONG - meals());
   const picks = STOP_COLLECTING.lavaPicks;
+  // Closing a niche can leave it just two blocks short. Either kind of
+  // stone at home saves a walk to a chest deep in the mine.
+  if (count(...CLIMB) < BLOCKS) await (await import("./netherTrip")).packStone(BLOCKS);
   for (const [name, n] of [["cobblestone", BLOCKS - count(...CLIMB)], ["torch", TORCHES - count("torch")], ["iron_sword", 1 - count("iron_sword")], ["iron_pickaxe", picks - count("iron_pickaxe")]] as const) {
     if (n > 0 && !isCommandCancelled()) await fromMyChests(name, n);
   }

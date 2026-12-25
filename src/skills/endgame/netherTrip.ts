@@ -422,7 +422,7 @@ function stoneNeeded(name: string, wanted: number, building = false, materials =
 }
 
 /** At home, use the ordinary distance and depth rules for bulk materials. */
-async function packStone(wanted: number, building = false): Promise<void> {
+export async function packStone(wanted: number, building = false): Promise<void> {
   for (const name of CLIMB) {
     while (!isCommandCancelled()) {
       const need = stoneNeeded(name, wanted, building);
