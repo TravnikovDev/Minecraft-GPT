@@ -313,6 +313,10 @@ export async function crossRavine(to: P2, leg: number, mode: "build" | "ledge" |
   if (stop() || dimensionNow() !== "overworld" || !bot.entity.onGround || standingInWater()) return null;
   const from = bot.entity.position.floored();
   const saved = bridges().ravines ?? [];
+  // A second cut at the bottom of the first can have two level lips.
+  // The surface walk keeps out of that pit even on the way to a deck.
+  const belowRim = (p: BridgePlan) => p.start.y + 1 <= from.y - PIT_DEEP &&
+    banksOf(p).some(bank => inAPit({ ...bank, y: bank.y + 1 }, groundTop, 24));
   let plan: BridgePlan | null = null;
   let standingRow = -1;
   for (const p of saved) {
@@ -326,7 +330,7 @@ export async function crossRavine(to: P2, leg: number, mode: "build" | "ledge" |
     const row = Math.floor(deckOf(oriented).findIndex((q) => q.equals(from.offset(0, -1, 0))) / 2);
     if (row < 0 && (apart(from, far) < apart(from, near) || apart(far, to) >= apart(from, to) - 2 ||
         apart(from, near) + p.span + apart(far, to) > apart(from, to) + 36)) continue;
-    if (!fitsRavine(p, true)) continue;
+    if (belowRim(p) || !fitsRavine(p, true)) continue;
     if (mode === "saved" && deckOf(p).some((q) => air(q))) continue;
     plan = oriented;
     standingRow = row;
@@ -343,7 +347,7 @@ export async function crossRavine(to: P2, leg: number, mode: "build" | "ledge" |
       if (!cache.has(key)) cache.set(key, surfaceTop(x, z));
       return cache.get(key)!;
     };
-    plan = await ravineAhead(from, to, leg, height, (p) => fitsRavine(p, false), stop);
+    plan = await ravineAhead(from, to, leg, height, (p) => !belowRim(p) && fitsRavine(p, false), stop);
   }
   if (!plan || stop()) return null;
   const p = plan;

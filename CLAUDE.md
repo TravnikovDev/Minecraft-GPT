@@ -53,6 +53,8 @@ Before getting out, `landNear` in `actions/boat.ts` looks for solid ground at th
 
 After landing, `pickUpBoat` in `actions/boat.ts` lets a sword or axe charge before striking its empty boat. A hull left by the bank can block the walk ashore. It checks that the hull is gone before looking for the drop and leaves occupied boats and boats with chests alone. If a fight interrupts pickup at landing, it waits for the fight to end and tries once more if the same empty boat is still in reach.
 
+At the bank, `pickUpBoat` goes after the loose boat or raft without walking off to a chest. On its own trips with a full bag and no other boat, it can give up one stack of spare stone for the boat while keeping enough blocks to cross gaps.
+
 When it puts things away, `chooseToStore` in `actions/storage.ts` keeps one plain boat or raft for the next crossing. If it has none, `getBoat` in `actions/boat.ts` tries its own nearby chests before crafting one. In `actions/craftPlanner.ts`, `genericVariants` limits a request for a boat to plain boats so it can gather wood even with a chest in the bag. `travelBoat` in `core/commonTools.ts` groups the different woods together and leaves out boats and rafts with chests. `getBoat` and `craftRecipe` check the total in its bag and its own chests against `KEEP.boats` in `core/limits.ts` before making another. It keeps four in all. `surplusCarried` saves a working boat. `careForChests` and `careForMineChests` in `skills/chestCare.ts` take out the extras in batches and leave named and enchanted ones alone.
 
 If a night or another task interrupts a trip to discard boats, `considerNextStep` in `skills/curriculum.ts` checks the bag again between jobs at home in daylight. `surplusBoatsAtHome` and `throwSurplusOutside` in `skills/chestCare.ts` take only the boats still over the limit outside before it packs for another job. A failed trip waits for the usual storage retry interval.
@@ -76,6 +78,8 @@ A long surface errand or walk home also uses the wider ravine check in `travelTo
 For outdoor scaffold cleanup, `tidyFarScaffolds` in `building/tidy.ts` asks `goToKnown` to follow the surface. A long trip from a hill to lower ground still checks for broad ravines and uses saved bridges. Once there, the bot checks the scaffold at its recorded height.
 
 A rock spur in a ravine can be too small to walk off. `continuesInland` checks that a landing leads to more ground. From a stranded ledge, `raisedCrossing` looks for a bank ahead and `crossRavine` can build up to its height before laying the deck.
+
+From the rim, `crossRavine` skips decks whose banks lie deep in the pit. On a stronghold trip, `travelToResult` remembers intermediate goals where the walk stalled. A sidestep on the same bank leaves them aside until the bot gets closer to its destination.
 
 When a creeper starts hissing close by during a fight, `tick` in `actions/creeperReflex.ts` asks `fighting.stop` in `core/plugins.ts` to keep the shield up as it turns to face the blast.
 
@@ -176,6 +180,8 @@ For trips away from home, `unsafeToTake` in `building/tidy.ts` uses `scaffoldOve
 After a visit, `surfaceScaffolds` remembers which pieces are unsafe to remove or still support others. `tidyFarScaffolds` records them even when a drop at the foot of the column stops work before the first dig. A walkway whose only free end is by a cliff no longer draws another trip after rejoining. It checks those pieces again when the ground is in sight.
 
 After taking down the pillar underfoot, `takeDownScaffolding` in `actions/scaffolding.ts` checks how far below it each nearby column starts. It leaves a column that starts ten or more blocks down for a visit on lower ground. `reachHanging` uses the same limit for the ground below a hanging piece during cleanup.
+
+If `takeDownScaffolding` cannot reach any of a hanging piece, it leaves the whole piece for three game days. `cleanUpScaffoldingWhenIdle` checks that wait before starting another walk.
 
 To take down a tall pillar, `takeDownTallPillar` in `actions/scaffolding.ts` starts its own pillar beside it where a block can go underfoot. It skips flowers even though it can walk through them.
 

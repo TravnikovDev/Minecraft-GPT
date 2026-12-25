@@ -443,7 +443,11 @@ export async function takeDownScaffolding(walk = false, keepGoing: () => boolean
       const hanging = hangingPiece(s);
       if (hanging) {
         for (const c of hanging) done.add(`${c.x},${c.z}`);
-        removed += await reachHanging(hanging, keepGoing, lowest);
+        const taken = await reachHanging(hanging, keepGoing, lowest);
+        removed += taken;
+        if (!taken && keepGoing()) {
+          for (const c of hanging) unreachable.set(`${c.x},${c.y},${c.z}`, today + LEAVE_DAYS);
+        }
         continue;
       }
       // A pillar too tall to reach from the ground: up beside it and down again
@@ -501,7 +505,10 @@ export async function clearDoorways(near: Vec3, radius = CLEANUP_RADIUS, keepGoi
 /** Called every few seconds: while idle, takes down scaffolding it left nearby. */
 export async function cleanUpScaffoldingWhenIdle(): Promise<void> {
   if (!isIdle()) return;
-  if (!nearbyScaffolds(bot.entity.position).nearby.some((p) => mayWanderTo(p) && !holdsBackLiquid(p) && !onACliff(p))) return;
+  const { gameDay } = await import("../planner/diary");
+  const today = gameDay();
+  if (!isIdle() || !nearbyScaffolds(bot.entity.position).nearby.some((p) =>
+    (unreachable.get(`${p.x},${p.y},${p.z}`) ?? -Infinity) <= today && mayWanderTo(p) && !holdsBackLiquid(p) && !onACliff(p))) return;
   // A pause between walks up the shore passage can leave the bot standing
   // on the very steps it needs to reach the next landing.
   const { inStrongholdApproach } = await import("../skills/endgame/stronghold");

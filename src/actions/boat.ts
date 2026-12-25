@@ -616,11 +616,30 @@ async function pickUpBoat(boat: Entity, retry = true): Promise<void> {
         return pickUpBoat(boat, false);
       }
     }
-    console.log(`Boat: hull still at ${boat.position}, landing at ${bot.entity.position}, holding ${bot.heldItem?.name ?? "nothing"}.`);
-    return;
+    if (bot.entities[boat.id]) {
+      console.log(`Boat: hull still at ${boat.position}, landing at ${bot.entity.position}, holding ${bot.heldItem?.name ?? "nothing"}.`);
+      return;
+    }
   }
-  const { pickupNearbyItems } = await import("./pickup");
-  await pickupNearbyItems(bot, 6);
+  // An ordinary pickup can walk off to a chest while the boat floats away.
+  const { collectDrops, isDroppedItem, tossing } = await import("./pickup");
+  const { currentTask, Bucket } = await import("../core/arbiter");
+  const { spareTunnelStone, faceOpenSpace } = await import("./surplus");
+  const stop = () => bot !== connection || !bot.entity || bot.health <= 0 || isCommandCancelled() || isAnyReflexActive() || !!bot.vehicle;
+  if (stop()) return;
+  const looseBoat = (e: Entity) => isDroppedItem(e) && e.position.distanceTo(boat.position) <= 3 &&
+    travelBoat(e.getDroppedItem?.()?.name ?? "");
+  const drop = Object.values(bot.entities).find(looseBoat);
+  if (drop && !boatItem() && bot.inventory.emptySlotCount() === 0 && currentTask()?.bucket === Bucket.Self) {
+    const stone = spareTunnelStone(bot.inventory.items());
+    if (stone) {
+      await faceOpenSpace(drop.position);
+      if (stop() || bot.entities[drop.id] !== drop) return;
+      const slot = bot.inventory.items().find(i => i.name === stone.name && i.count === stone.count && !i.nbt);
+      if (slot && !boatItem() && bot.inventory.emptySlotCount() === 0) await tossing(slot, slot.count, { wholeSlot: true });
+    }
+  }
+  await collectDrops(6, { makeSpace: false, stopWhen: stop, leave: e => !looseBoat(e) });
 }
 
 /** Row over a nearby floating drop without getting out or heading through a bank. */

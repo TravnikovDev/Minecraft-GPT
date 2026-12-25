@@ -192,6 +192,9 @@ export async function travelToResult(
   // Legs round water since it was this close
   let closest = Infinity;
   let detours = 0;
+  // A short sidestep can succeed on the same bank without getting past
+  // the drop. Remember where the stalled walks were headed until we gain ground.
+  const stalled: XZ[] = [];
   let round = 0; // legs round ocean monuments
   let last: ActionResult = fail("unreachable", "no way found");
 
@@ -363,9 +366,15 @@ export async function travelToResult(
       const angle = Math.atan2(toward.z - pos.z, toward.x - pos.x) + side;
       const step = failures > 0 ? LEG_BLOCKS / 2 : LEG_BLOCKS;
       const from = { x: pos.x, z: pos.z };
+      if (remaining < closest - CLOSER) {
+        closest = remaining;
+        detours = 0;
+        stalled.length = 0;
+      }
       // Never to a place out on the water: round it, by land
       const turn = LEG_TURNS.find((t) => {
         const end = { x: pos.x + Math.cos(angle + t) * step, z: pos.z + Math.sin(angle + t) * step };
+        if (stalled.some(p => distXZ(p, end) < CLOSER)) return false;
         if (guardRim && upTop) {
           const x = Math.round(end.x), z = Math.round(end.z);
           const y = surfaceTop(x, z);
@@ -374,11 +383,8 @@ export async function travelToResult(
         return !isOpenWater(end.x, end.z, pos.y) && mayGo(monuments(), end, pos);
       });
       if (!straight && ++round > MOST_ROUND) return fail("unreachable", "I found no way round the ocean monument");
-      if (remaining < closest - CLOSER) {
-        closest = remaining;
-        detours = 0;
-      }
-      if (turn === undefined || (turn !== 0 && ++detours > MOST_DETOURS)) return fail("unreachable", "there's too much water on the way, and I have no boat on it");
+      if (turn === undefined || (turn !== 0 && ++detours > MOST_DETOURS))
+        return fail("unreachable", stalled.length ? "I couldn't find a way around the obstacle" : "there's too much water on the way, and I have no boat on it");
       const legX = Math.round(pos.x + Math.cos(angle + turn) * step);
       const legZ = Math.round(pos.z + Math.sin(angle + turn) * step);
       last = await walkLeg(onTheLand(legX, legZ, 3));
@@ -389,6 +395,8 @@ export async function travelToResult(
       }
       if (wasStopped(last)) return last;
       if (isAnyReflexActive()) continue; // interrupted by a reflex, not a real failure
+      if (options.bridgeRavines && upTop && straight && last.reason === "timeout" && /no progress/i.test(last.detail ?? ""))
+        stalled.push({ x: legX, z: legZ });
       failures++;
       console.log(`travelTo leg failed (${describeFailure(last)}), retry ${failures}`);
     }
