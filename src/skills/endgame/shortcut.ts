@@ -45,27 +45,13 @@ async function supplies(item: string, n: number): Promise<ActionResult> {
     if (isCommandCancelled()) return fail("aborted", "stopped");
     n -= count("cobbled_deepslate");
   }
+  if (item === "obsidian") return (await import("./lavaObsidian")).obsidianInBatches(n);
   if (count(item) >= n) return ok();
   await fromMyChests(item, n - count(item));
   if (count(item) >= n) return ok();
   const { acquire } = await import("../acquire");
   const { liveWorld } = await import("../world");
-  if (item !== "obsidian") return acquire(item, n, liveWorld);
-  // Each pour returns its bucket. A second portal can come long after
-  // the mine's iron floors are spent. Keep a bucket for the water.
-  const { storedInReach } = await import("../../actions/storage");
-  const available = (name: string) => count(name) + storedInReach(name);
-  while (count(item) < n) {
-    if (isCommandCancelled()) return fail("aborted", "stopped");
-    const water = available("water_bucket") ? 0 : 1;
-    const buckets = available("bucket") + Math.floor(available("iron_ingot") / 3);
-    const batch = Math.max(1, available("lava_bucket") + buckets - water);
-    const target = Math.min(n, count(item) + batch);
-    const got = await acquire(item, target, liveWorld);
-    if (!got.ok) return got;
-    if (count(item) < target) return fail("partial", "I need the rest of my obsidian from storage");
-  }
-  return ok();
+  return acquire(item, n, liveWorld);
 }
 
 // The arrival has a floor on both sides. Only natural rock may come out,

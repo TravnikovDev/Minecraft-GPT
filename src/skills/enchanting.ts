@@ -14,6 +14,7 @@ import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
 import { enchantAt } from "../core/containers";
+import { STOP_COLLECTING } from "../core/limits";
 import { report } from "../core/narrator";
 import { goTo, knownBlock, unequipSlot } from "../core/primitives";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
@@ -145,6 +146,12 @@ export async function setUpNook(): Promise<ActionResult> {
   if (!bot.inventory.items().some((i) => i.name === "enchanting_table")) {
     const { acquire } = await import("./acquire");
     const { liveWorld } = await import("./world");
+    const { storedInReach } = await import("../actions/storage");
+    if (!storedInReach("enchanting_table")) {
+      const { obsidianInBatches } = await import("./endgame/lavaObsidian");
+      const got = await obsidianInBatches(STOP_COLLECTING.tableObsidian);
+      if (!got.ok) return got;
+    }
     const made = await acquire("enchanting_table", 1, liveWorld);
     if (!made.ok) return made;
   }

@@ -38,7 +38,7 @@ export function eyesWanted(e: Pick<Endgame, "endVisited" | "endPortalOpened" | "
 export const endPortalDone = (e: Pick<Endgame, "endVisited" | "endPortalOpened"> = endgame()): boolean => Boolean(e.endPortalOpened || e.endVisited);
 
 /** True when it owns the 4 obsidian its enchanting table takes (or the table itself). */
-const hasObsidianFor = (): boolean => ownedAll("obsidian") >= 4 || ownedAll("enchanting_table") > 0;
+const hasObsidianFor = (): boolean => ownedAll("obsidian") >= STOP_COLLECTING.tableObsidian || ownedAll("enchanting_table") > 0;
 
 /** How many of `name` it has, carried and in all its chests (as last seen). */
 const ownedAll = (name: string): number =>

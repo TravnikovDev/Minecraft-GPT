@@ -22,6 +22,7 @@ import { catalog } from "../../core/catalog";
 import { currentSignal, isCommandCancelled } from "../../core/commandContext";
 import { daylight, workingTime } from "../../core/daylight";
 import { forbiddenAt } from "../../core/forbidden";
+import { STOP_COLLECTING } from "../../core/limits";
 import { isNatural, isProtected } from "../../core/movements";
 import { chatter, report } from "../../core/narrator";
 import { overGround } from "../../core/overGround";
@@ -45,7 +46,7 @@ import { count, dimensionNow, endgame, noteEndgame } from "./state";
 /** A portal's obsidian (without its corners). */
 export const OBSIDIAN = 10;
 /** An enchanting table's. */
-const TABLE_OBSIDIAN = 4;
+const TABLE_OBSIDIAN = STOP_COLLECTING.tableObsidian;
 const FOOD = 32;
 // Blocks to climb with
 const BLOCKS = 64;

@@ -926,3 +926,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch it place part of a layer and fail to reach five pieces in a row. Check that it comes down, retries from below and leaves the untried pieces on the plan.
 - [ ] Watch it descend a short pillar onto a high scaffold walkway. Check that it crosses to a second pillar and climbs down without falling through the walkway.
 - [ ] Watch a climb to a high roof piece where the walk keeps removing its own scaffold. Check that it tries another route after one rebuild and can use that spot again on a later walk.
+- [ ] Watch the enchanting table job with two empty buckets, four ingots and no water bucket. Check that it gets water, reuses the buckets, brings back its diamond gear and crafts the table without mining more iron.

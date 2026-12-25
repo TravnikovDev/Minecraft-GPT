@@ -131,6 +131,7 @@ export const STOP_COLLECTING = {
   reserves: { iron_ingot: 128, diamond: 64 },
   /** Obsidian it makes from lava (skills/endgame/lavaObsidian), on it and in its chests. */
   obsidian: 10,
+  tableObsidian: 4,
   /** Picks for the way to lava while the diamond gear stays home. */
   lavaPicks: 2,
   // Four frame corners and spare stone to mend the landings.

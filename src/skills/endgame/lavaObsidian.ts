@@ -48,7 +48,7 @@ import { boatAlong, CLIMB, doorAlong, fromMyChests, gearIsLeft, IRON, keepSome, 
 import { liveWorld } from "../world";
 import { aimAt, inReach, looksAt, nicheCells, nicheFor, peekSafe, peeksInto, wayToLava, type Blocks, type Hole, type LavaWay, type Niche, type Peek } from "./lavaWay";
 import { clearOfLava, forgetPool, poolToGoTo, sourceState, standByLava, type Pool } from "./lavaPools";
-import { count, endgame, LAVA_LOOK, noteEndgame, shortcutDue } from "./state";
+import { count, endgame, LAVA_LOOK, noteEndgame } from "./state";
 
 type Pos = { x: number; y: number; z: number };
 
@@ -78,6 +78,7 @@ const source = (p: Pos): boolean => {
 };
 /** What it has of an item: carried, and in its own chests. */
 const have = (name: string): number => count(name) + storedNear(name);
+const available = (name: string): number => count(name) + storedInReach(name);
 
 /** Its mine and what's round it, as it is now. */
 function blocksNow(): Blocks | null {
@@ -147,9 +148,10 @@ async function pack(buckets: number): Promise<ActionResult> {
   for (const [name, n] of [["cobblestone", BLOCKS - count(...CLIMB)], ["torch", TORCHES - count("torch")], ["iron_sword", 1 - count("iron_sword")], ["iron_pickaxe", picks - count("iron_pickaxe")]] as const) {
     if (n > 0 && !isCommandCancelled()) await fromMyChests(name, n);
   }
-  // Its chests short of the second one, it's made: one wears out on a long way,
-  // and the buckets past that stay empty
-  const iron = shortcutDue() ? Math.min(picks, count("iron_pickaxe") + Math.floor((count("iron_ingot") + storedInReach("iron_ingot")) / 3)) : picks;
+  // Leave enough iron for the water bucket if all the empties will hold lava.
+  const water = available("water_bucket") > 0 || available("bucket") > buckets ? 0 : 1;
+  const spare = Math.max(0, Math.floor(available("iron_ingot") / 3) - water);
+  const iron = endgame().overworldPortal ? Math.min(picks, count("iron_pickaxe") + spare) : picks;
   if (count("iron_pickaxe") < iron && !isCommandCancelled()) {
     const made = await acquire("iron_pickaxe", iron, liveWorld);
     if (!made.ok && !wasStopped(made)) console.log(`Lava: only ${count("iron_pickaxe")} iron pickaxe(s) along (${describeFailure(made)}).`);
@@ -674,6 +676,23 @@ async function mineIt(at: Vec3): Promise<ActionResult> {
   for (let i = 0; i < 30 && count("obsidian") === had && !isCommandCancelled(); i++) await sleep(100);
   if (count("obsidian") === had && !isCommandCancelled()) await pickupNearbyItems(bot, 4);
   return count("obsidian") > had || isCommandCancelled() ? ok() : fail("missing_items", "I couldn't pick up the obsidian I made");
+}
+
+/** After the first portal, each pour frees a bucket for the next trip. */
+export async function obsidianInBatches(n: number): Promise<ActionResult> {
+  const item = "obsidian";
+  if (count(item) < n) await fromMyChests(item, n - count(item));
+  while (count(item) < n) {
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    const water = available("water_bucket") ? 0 : 1;
+    const buckets = available("bucket") + Math.floor(available("iron_ingot") / 3);
+    const batch = Math.max(1, available("lava_bucket") + buckets - water);
+    const target = Math.min(n, count(item) + batch);
+    const got = await acquire(item, target, liveWorld);
+    if (!got.ok) return got;
+    if (count(item) < target) return fail("partial", "I need the rest of my obsidian from storage");
+  }
+  return ok();
 }
 
 let atIt = 0;
