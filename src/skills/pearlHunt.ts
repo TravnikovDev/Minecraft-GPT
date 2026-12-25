@@ -188,11 +188,15 @@ export async function huntOnPlatform(
       const distance = [10, 15, 5][Math.floor(rounds / lookouts.length) % 3]!;
       const error = (p: Vec3) => Math.abs(Math.max(Math.abs(p.x - center.x), Math.abs(p.z - center.z)) - 5 - distance);
       const stop = group.reduce((a, b) => error(a) <= error(b) ? a : b);
-      const onGround = () => inCells(terrain, bot.entity.position) && warped(bot.entity.position.floored());
-      const spotted = () => defense.pending() || nearby().some(threat) || (onGround() && !!quarry()) || !!pearls(cells) || !!turnBack();
+      // A jump passes through the same cell as a standing player. Clearing
+      // a walking goal releases the controls but leaves the jump in motion.
+      const onGround = () => bot.entity.onGround && inCells(terrain, bot.entity.position) && warped(bot.entity.position.floored());
+      const steady = () => onGround() && Math.hypot(bot.entity.velocity.x, bot.entity.velocity.z) < 0.02;
+      const spotted = (walking = false) => defense.pending() || nearby().some(threat) ||
+        ((walking ? onGround() : steady()) && !!quarry()) || !!pearls(cells) || !!turnBack();
       if (!nearby().some(threat) && !pearls(cells)) {
-        const reached = await at(stop, spotted);
-        if (!reached && !spotted()) console.log(`Warped forest: couldn't reach lookout ${stop} from ${bot.entity.position}.`);
+        const reached = await at(stop, () => spotted(true));
+        if (!reached && !spotted(true)) console.log(`Warped forest: couldn't reach lookout ${stop} from ${bot.entity.position}.`);
         for (const end = Date.now() + 2500; running() && Date.now() < end && !spotted(); ) {
           holdPosition();
           await sleep(50);
@@ -201,16 +205,21 @@ export async function huntOnPlatform(
       if (!running()) break;
       if (defense.pending(false)) continue;
       const lookout = bot.entity.position.floored();
-      const target = onGround() ? quarry() : nearby().find(threat);
+      const target = steady() ? quarry() : nearby().find(threat);
       if (target && !isAngry(target) && !turnBack()) {
-        looks++;
-        tried.set(target, Date.now() + COME_MS);
-        for (const end = Date.now() + STARE_MS; running() && target.isValid && !isAngry(target) &&
+        const start = Date.now();
+        let looked = false;
+        for (const end = start + STARE_MS; running() && target.isValid && !isAngry(target) &&
           onGround() && warped(target.position.floored()) && !isAnyReflexActive() && !defense.pending(false) && !exposed() && Date.now() < end && seesEyes(target); ) {
-          await lookAt(target.position.offset(0, EYES_AT, 0));
+          if (!(await lookAt(target.position.offset(0, EYES_AT, 0))).ok) break;
+          looked = true;
           await sleep(100);
         }
-        console.log(`Warped forest: looked at an enderman from ${bot.entity.position.floored()}, angry ${isAngry(target)}.`);
+        if (looked) {
+          looks++;
+          tried.set(target, start + COME_MS);
+          console.log(`Warped forest: looked at an enderman from ${lookout}, angry ${isAngry(target)}, ${Date.now() - start} ms.`);
+        }
       }
       if (!running()) break;
       if (defense.pending(false)) continue;
