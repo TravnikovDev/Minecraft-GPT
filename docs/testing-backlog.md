@@ -922,3 +922,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch it use the last climbing block partway through a high layer. Check that it gets more from the site store and resumes that layer without repeated walks in place.
 - [ ] Watch it leave a high floor with no route to the ground or ladder. Check that it can reach a dry scaffold, descend safely and start its next task off the roof.
 - [ ] Watch it get off a low row of slabs between raised roof edges, climb onto the rim and replace the step it opened. Check that the next layer starts.
+- [ ] Watch it clear a high scaffold walkway while preparing a building plot. Check that it steps off the block it stands on before removing it over a long drop.

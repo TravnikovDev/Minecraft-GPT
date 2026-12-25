@@ -530,7 +530,7 @@ When the bag fills up, `bring` in `building/supply.ts` makes room before taking 
 
 When there are no reachable leaves of the right kind near a building, `cutLeaves` in `building/leaves.ts` also checks around the shelter. If both places are bare, `treeNearShears` checks loaded chunks within 64 blocks of where the bot got its shears. All three searches share the same time and attempt limits. It leaves planted hedges alone.
 
-When clearing trees on a building plot, `clearAt` in `building/construct.ts` checks `unsafeDrop` in `actions/blockBreaking.ts` before cutting a log or leaves underfoot. If the drop would hurt, it steps aside and checks again. It leaves the block in place if it cannot move safely.
+When clearing a building plot, `clearAt` in `building/construct.ts` checks `unsafeDrop` in `actions/blockBreaking.ts` before removing any block underfoot, including its scaffolding. If the drop would hurt, it steps aside and checks again. It leaves the block in place if it cannot move safely.
 
 When building or levelling ground, `within` in `building/construct.ts` checks whether it can reach the block it needs to click from where it actually stands. If the walk stopped short, it tries once to get closer and checks again.
 
