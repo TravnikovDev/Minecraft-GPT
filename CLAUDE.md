@@ -306,6 +306,8 @@ The day planner (Phase 7) is in `src/planner/`: the diary code writes (`diary.ts
 
 `craftable` in `planner/goals.ts` checks the recipe for a missing part when it has nowhere to get the part itself. It can plan eyes of ender with blaze rods in a chest and no powder on hand.
 
+When a blaze trip or the first End trip needs arrows and a house still needs materials, `restNight` in `skills/curriculum.ts` allows the usual rest or skeleton hunt near home between gathering trips. At dawn the task end hook uses `arrowTripBeforeBuilding` to let the bot try packing again while it can tend the chickens. Once the house has its materials, construction keeps its usual turn.
+
 Once a pair of chickens lives in a pen, `craftable` and `collectable` in `planner/goals.ts` leave arrow and feather targets out of the day plan if they need more feathers than the bot has in its bag and chests. They count finished arrows first. Trip packing and night hunts still check the pens for surplus adults. Once the bot discards spare flint, `collectable` leaves flint to the recipes that use it.
 
 In `planner/goals.ts`, `openMilestones` and the check for `reachMilestone` use `milestoneSetAside` so a plan cannot retry a failed milestone while the main quest is still waiting. The bot checks again when the step starts.

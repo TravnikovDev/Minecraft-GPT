@@ -253,13 +253,23 @@ const alone = (): boolean => Object.keys(bot.players ?? {}).every((name) => name
 /** True when it hasn't slept for `REST_EVERY` game days; alone on the server, every night (its sleep then skips the night). */
 const restDue = (): boolean => alone() || gameDay() - (getMemory().restedDay ?? -Infinity) >= REST_EVERY;
 
+// Another trip for building materials can keep it underground all the next day.
+// Leave time for the night hunt and a daylight visit to the chicken pen.
+function arrowTripBeforeBuilding(): string | null {
+  const house = getMemory().building;
+  if (!house || house.kind === "library" || house.mending !== undefined || house.renewing ||
+      house.gathered || house.stocked || house.depot) return null;
+  const id = endgame().endPortalOpened ? "dragon_kit" : "blaze_rods";
+  return isBlocked(id) && tripArrowsDue() > 0 ? id : null;
+}
+
 /** True on a night it goes to bed for: dark enough for a bed, and its rest is due. */
 function restNight(): boolean {
   const dimension = String((bot.game as { dimension?: string } | undefined)?.dimension ?? "overworld");
   if (!/overworld/.test(dimension)) return false;
   const t = bot.time?.timeOfDay ?? 0;
   if (t < BED_FROM || t > BED_TO) return false;
-  return restDue() && bedNear() && !buildingFirst();
+  return restDue() && bedNear() && (!buildingFirst() || arrowTripBeforeBuilding() !== null);
 }
 
 function huntNight(): boolean {
@@ -1265,6 +1275,10 @@ onTaskEnd((task, outcome) => {
   const why = String(task.signal.reason ?? "");
   // A disconnect drops the task. Choose again after spawn if it's still night.
   if (task.name === NIGHT_NAME && why === "disconnected") nightOf = -1;
+  if (task.name === NIGHT_NAME && outcome === "done" && isOnline() && daylight()) {
+    const trip = arrowTripBeforeBuilding();
+    if (trip) blockedUntil.delete(trip);
+  }
   const gained = itemsNow() - (itemsAtStart.get(task.name) ?? itemsNow());
   itemsAtStart.delete(task.name);
   if (outcome === "cancelled" && task.name.startsWith(MILESTONE_PREFIX) && isGivenUp(why)) {
