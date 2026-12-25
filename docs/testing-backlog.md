@@ -912,3 +912,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a run to the far side of the perched dragon. Check that the bot keeps its sword ready through the turn, stops when the head moves or the dragon takes off and avoids checking clear steps mid-run.
 - [ ] Check that the diary records entering the End on the first landing, stays quiet on later crossings and records only the return when the village bed is set.
 - [ ] Watch a road turn just after a wooden step. Check that the next row leaves the step and its support intact without reporting missed paving. Check that a standing torch on the route keeps its footing.
+- [ ] When planting a new field with two crops, compare the reported count of each crop with the successful plantings, including a row where one kind of seed ran out.

@@ -848,8 +848,12 @@ export async function makeFarm(): Promise<ActionResult> {
   const made = myFarms().find((f) => f.x === middle.x && f.z === middle.z);
   if (!made) return fail("error", "I couldn't find the new field in my records");
   await clearRoundField(made, FIRST_CLEAR_MS);
-  if (!sown) return fail("refused", "I couldn't till or sow the field");
-  report(`Field ${n} is planted with ${sown} blocks of ${seed.replace(/_/g, " ")}.`);
+  if (!sown.size) return fail("refused", "I couldn't till or sow the field");
+  const crops = [...sown].map(([item, amount]) => {
+    const crop = item.replace(/_seeds$/, "");
+    return `${amount} ${crop} plant${amount === 1 ? "" : "s"}`;
+  });
+  report(`I planted ${new Intl.ListFormat("en").format(crops)} in field ${n}.`);
   return ok();
 }
 
@@ -1047,13 +1051,13 @@ async function clearFreeRows(middle: P3, seed: string, half: number): Promise<vo
   }
 }
 
-/** Tills and sows every free cell of the plot it's sown on (sownCells). How many it sowed. */
-async function sowPlot(middle: P3, seed: string, half = FARM_HALF): Promise<number> {
+/** Tills and sows the free cells of the plot and counts successful plantings by seed. */
+async function sowPlot(middle: P3, seed: string, half = FARM_HALF): Promise<Map<string, number>> {
   // (but for a stem, in its rows: seedFor)
   const pick = (cell: P3): string | null => (STEMS[seed] ? (count(seed) > 0 ? seed : null) : seedFor(seed, cell, middle, (s) => count(s) > 0));
   const { tillAndSow } = await import("../actions/farming");
   if (STEMS[seed]) await clearFreeRows(middle, seed, half);
-  let sown = 0;
+  const sown = new Map<string, number>();
   // No hoe: only farmland already tilled is sown (game test: 80 "can't till, no hoe")
   const hoe = bot.inventory.items().some((i) => i.name.endsWith("_hoe"));
   for (const cell of sownCells(middle, seed, half)) {
@@ -1067,7 +1071,7 @@ async function sowPlot(middle: P3, seed: string, half = FARM_HALF): Promise<numb
     const over = knownBlock(g.offset(0, 1, 0));
     if (!over) continue;
     if (over.name !== "air" && (!CLEARABLE.test(over.name) || !(await clearFieldPlant(over.position)))) continue;
-    if (await tillAndSow(g.x, g.y, g.z, what)) sown++;
+    if (await tillAndSow(g.x, g.y, g.z, what)) sown.set(what, (sown.get(what) ?? 0) + 1);
   }
   return sown;
 }

@@ -143,6 +143,8 @@ A crop from an older field can grow where the new field needs dirt. In `skills/f
 
 In `skills/farm.ts`, `sowPlot` uses `clearFieldPlant` to walk within reach of grass and check that the space is clear before tilling. It leaves crops and torches alone. `makeFarm` succeeds once it has recorded a field and planted some of it. The `more_fields` milestone in `skills/milestones.ts` counts that field as progress if another is ready to plant.
 
+When a field has mixed rows, `sowPlot` counts each crop as it goes. `makeFarm` reports the number of plants of each kind that went into the new field.
+
 For a field fence, `fenceWood` in `skills/farm.ts` checks the posts, planks and logs in the bag. It uses ready posts when it has enough, then picks the wood that needs the fewest extra materials. When sticks are part of a larger recipe, `craftNow` in `actions/craftPlanner.ts` uses the planned ingredients so the planks for the posts stay in the bag.
 
 `considerFood` in `skills/foodWatch.ts` checks for hunger and low food while the bot works. When it has enough to eat, only `considerNextStep` in `skills/curriculum.ts` calls `farmTask` to bake bread or tend the fields on a free daylight turn. A harvest cannot queue during a milestone and take the next patrol’s turn.
