@@ -36,7 +36,7 @@ export async function putAwayHaul(alsoKeep: string[] = [], { fromMine = false } 
   // Still nearly full: its chests are. They're cleaned out, or it adds one,
   // and what it has too much of itself goes
   const { storeItems, toStoreNow } = await import("../actions/storage");
-  await lookAfterChests(toStoreNow("unload", keep), () => storeItems("unload", [], keep), true);
+  await lookAfterChests(toStoreNow("unload", keep), (cleared) => storeItems("unload", [], [...keep, ...cleared]), true);
   if (isCommandCancelled() || !bagNearlyFull()) return;
   const { throwSurplusOutside } = await import("./chestCare");
   await throwSurplusOutside();
@@ -142,14 +142,14 @@ async function putAwayIn(keep: string[], into?: Vec3[]): Promise<number> {
  * chore (spreadStores). `now`: they're cleaned out whatever was done today,
  * and it stores again after.
  */
-async function lookAfterChests(leftOver: number, store: () => Promise<StoreResult>, now = false): Promise<void> {
+async function lookAfterChests(leftOver: number, store: (cleared: string[]) => Promise<StoreResult>, now = false): Promise<void> {
   const { careForChests } = await import("./chestCare");
-  await careForChests(now);
+  const cleared = await careForChests(now);
   // Its extra chests in its shelter (stacked on its chests) go, and what's in them
   const { extraShelterChests, takeOutExtraChests } = await import("./spreadStores");
   if (extraShelterChests().length > 0) await takeOutExtraChests();
   if (isCommandCancelled() || (!now && leftOver === 0)) return;
-  const put = await store();
+  const put = await store(cleared);
   const still = put ? [...put.leftOver.values()].reduce((a, b) => a + b, 0) : 0;
   if (still > 0) console.log(`Home: no room for ${still} things in my shelter's chests or my buildings'.`);
 }
@@ -217,7 +217,7 @@ export async function homeChores(): Promise<ActionResult> {
   try {
     await (await import("./chestCare")).careForHouseChests();
     if (isCommandCancelled()) return fail("aborted", "stopped");
-    await lookAfterChests(stored ? [...stored.leftOver.values()].reduce((a, b) => a + b, 0) : 0, () => storeItems("half"));
+    await lookAfterChests(stored ? [...stored.leftOver.values()].reduce((a, b) => a + b, 0) : 0, (cleared) => storeItems("half", [], cleared));
   } catch (error) {
     console.log(`Home: looking after my chests failed: ${(error as Error).message}`);
   }

@@ -141,6 +141,8 @@ When tidying a mine floor or a building, `careForMineChests` in `skills/chestCar
 
 When the chest with the most of an item has only full stacks, `planCare` in `skills/chestCare.ts` looks for two other chests in the same group whose part stacks fit together. It leaves the receiving stack in place for the round.
 
+When `careForChests` in `skills/chestCare.ts` throws away surplus from the shelter, it remembers which items it discarded for that visit. Between rounds and on the last deposit in `lookAfterChests` in `skills/homeChores.ts`, it leaves those items in its bag so it does not refill a slot it just cleared.
+
 A crop from an older field can grow where the new field needs dirt. In `skills/farm.ts`, `columnWork` leaves it in place until the bot wants the crop and it is ripe. Then `tendFarm` picks it, fills the dip and sows at the new height.
 
 In `skills/farm.ts`, `sowPlot` uses `clearFieldPlant` to walk within reach of grass and check that the space is clear before tilling. It leaves crops and torches alone. `makeFarm` succeeds once it has recorded a field and planted some of it. The `more_fields` milestone in `skills/milestones.ts` counts that field as progress if another is ready to plant.

@@ -442,23 +442,31 @@ export function resetCare(): void {
  * nearly full just then (nothing more fits in its chests): it takes out what
  * it has room for, puts away what now fits, and goes on. With no room at
  * all, it waits for some. `now`: whatever it did today (they're full).
+ * Returns what it cleared out so the last deposit leaves those slots free.
  */
-export async function careForChests(now = false): Promise<void> {
+export async function careForChests(now = false): Promise<string[]> {
   const day = bot.time?.day ?? 0;
   const due = (chests: Stored[]): boolean => fillingUp(chests, stackOf) || anyToolsOver(chests) || anyStackOver(chests);
-  if ((caredOn === day && !now) || !due(seen(homeChests()))) return;
+  if ((caredOn === day && !now) || !due(seen(homeChests()))) return [];
+  const cleared = new Set<string>();
   let full = false;
   let left = MOST_STACKS;
   for (let round = 0; round < ROUNDS && left > 0 && !isCommandCancelled(); round++) {
-    if (round > 0 && toStoreNow("half") > 0) await storeItems("half");
+    // A local part stack just trimmed can still fit under the global limit.
+    // Refilling it from the bag would mean another trip to throw it away.
+    const keep = [...cleared];
+    if (round > 0 && toStoreNow("half", keep) > 0) await storeItems("half", [], keep);
     // As they really are now
-    if (!(await lookInHomeChests())) return;
+    if (!(await lookInHomeChests())) break;
     const chests = seen(homeChests());
-    if (round === 0 && !due(chests)) return;
+    if (round === 0 && !due(chests)) break;
     if (round === 0) full = fillingUp(chests, stackOf);
     // (whole stacks come out: one more than it takes away)
     const budget = Math.min(left, bot.inventory.emptySlotCount() - 1);
-    if (budget <= 0) return console.log("Chests: no room in my bag to clean them out; later.");
+    if (budget <= 0) {
+      console.log("Chests: no room in my bag to clean them out; later.");
+      break;
+    }
     const { PAVING } = await import("./mine");
     const tooMany: TooMany = (name, all, like) => {
       if (travelBoat(name)) return boatsOver(all, like);
@@ -467,12 +475,17 @@ export async function careForChests(now = false): Promise<void> {
     };
     const plan = planCare(chests, stackOf, budget, { mayThrow: workingTime(), paving: PAVING, tooMany });
     const moves = full ? plan.moves : [];
-    if (plan.toss.length === 0 && moves.length === 0) return;
+    if (plan.toss.length === 0 && moves.length === 0) break;
     caredOn = day;
-    const done = await careRound(chests, plan.toss, moves, throwOutside);
-    if (done === 0) return;
+    const done = await careRound(chests, plan.toss, moves, async (what) => {
+      const thrown = await throwOutside(what);
+      for (const { name } of thrown) if (plan.toss.some((p) => p.name === name)) cleared.add(name);
+      return thrown;
+    });
+    if (done === 0) break;
     left -= done;
   }
+  return [...cleared];
 }
 
 /** A night or an urgent task can interrupt a trip outside with a bag of boats. */

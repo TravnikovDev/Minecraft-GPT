@@ -915,3 +915,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] When planting a new field with two crops, compare the reported count of each crop with the successful plantings, including a row where one kind of seed ran out.
 - [ ] Watch a home chest round with upstairs storage. Check that it opens reachable chests, skips blocked ones without hopping below the floor and reports how many it missed.
 - [ ] Watch dirt and logs fall onto the same scaffold while clearing trees for a house. Check that the bot collects what it can walk to, avoids building bridges for those drops and checks again after removing the support.
+- [ ] Watch a full shelter with a small part stack of dirt and more dirt in the bag. Check that cleaning leaves the slot free through the last deposit and the bot still puts other items away.
