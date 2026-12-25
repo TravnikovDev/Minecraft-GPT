@@ -503,10 +503,15 @@ async function approachRoom(center: Vec3): Promise<ActionResult> {
       const goal = places.sort((a, b) => a.distanceTo(from) - b.distanceTo(from))[0];
       if (!goal) return fail("unreachable", "I can't see dry footing by the portal stairs");
       console.log(`Stronghold: complete frame around ${center}, walking to ${goal} by ${marker.name} at ${focus}.`);
+      const distance = from.distanceTo(goal);
       const walk = await walkByRoom(center, goal);
       if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
       if (!inSight()) {
         if (!walk.ok && walk.reason === "interrupted") continue;
+        // A long descent through deepslate can use a whole walk while
+        // still getting closer. Recheck the dry steps from the new level.
+        if (!walk.ok && walk.reason === "timeout" && walk.detail.startsWith("walking took longer than ") &&
+            bot.entity.position.distanceTo(goal) <= distance - 1 && attempt < 2) continue;
         return walk.ok ? fail("unreachable", "the portal stairs are still behind a wall") : walk;
       }
     }
