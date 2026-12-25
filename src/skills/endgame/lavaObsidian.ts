@@ -26,6 +26,7 @@ import { findStates, landLoaded, statesOf } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
 import { forbiddenAt } from "../../core/forbidden";
 import { catalog } from "../../core/catalog";
+import { STOP_COLLECTING } from "../../core/limits";
 import { diggingOnly, isNatural, protectedBy, setStepRule } from "../../core/movements";
 import { chatter, report } from "../../core/narrator";
 import { breakBlock, equipItem, goTo, useHeldItemToward } from "../../core/primitives";
@@ -35,7 +36,7 @@ import { breakBlockAtResult } from "../../actions/blockBreaking";
 import { setClosedOff } from "../../actions/caveLighting";
 import { ensureBlock, placeWallTorch } from "../../actions/digging";
 import { pickupNearbyItems } from "../../actions/pickup";
-import { storedNear, storeItems } from "../../actions/storage";
+import { storedInReach, storedNear, storeItems } from "../../actions/storage";
 import { goToKnown } from "../../actions/goToKnown";
 import { daylight } from "../../core/daylight";
 import { holdPosition } from "../../managers/stuckWatch";
@@ -47,7 +48,7 @@ import { boatAlong, CLIMB, doorAlong, fromMyChests, gearIsLeft, IRON, keepSome, 
 import { liveWorld } from "../world";
 import { aimAt, inReach, looksAt, nicheCells, nicheFor, peekSafe, peeksInto, wayToLava, type Blocks, type Hole, type LavaWay, type Niche, type Peek } from "./lavaWay";
 import { clearOfLava, forgetPool, poolToGoTo, sourceState, standByLava, type Pool } from "./lavaPools";
-import { count, endgame, LAVA_LOOK, noteEndgame } from "./state";
+import { count, endgame, LAVA_LOOK, noteEndgame, shortcutDue } from "./state";
 
 type Pos = { x: number; y: number; z: number };
 
@@ -139,14 +140,20 @@ async function pack(buckets: number): Promise<ActionResult> {
   for (const [piece] of IRON) if (count(piece) === 0 && !wornArmor().includes(piece)) await fromMyChests(piece, 1);
   const meals = (): number => count(...MEALS);
   for (const name of MEALS) if (meals() < MEALS_ALONG && !isCommandCancelled()) await fromMyChests(name, MEALS_ALONG - meals());
-  for (const [name, n] of [["cobblestone", BLOCKS - count(...CLIMB)], ["torch", TORCHES - count("torch")], ["iron_sword", 1 - count("iron_sword")], ["iron_pickaxe", 2 - count("iron_pickaxe")]] as const) {
+  const picks = STOP_COLLECTING.lavaPicks;
+  for (const [name, n] of [["cobblestone", BLOCKS - count(...CLIMB)], ["torch", TORCHES - count("torch")], ["iron_sword", 1 - count("iron_sword")], ["iron_pickaxe", picks - count("iron_pickaxe")]] as const) {
     if (n > 0 && !isCommandCancelled()) await fromMyChests(name, n);
   }
   // Its chests short of the second one, it's made: one wears out on a long way,
   // and the buckets past that stay empty
-  if (count("iron_pickaxe") < 2 && !isCommandCancelled()) {
-    const made = await acquire("iron_pickaxe", 2, liveWorld);
+  const iron = shortcutDue() ? Math.min(picks, count("iron_pickaxe") + Math.floor((count("iron_ingot") + storedInReach("iron_ingot")) / 3)) : picks;
+  if (count("iron_pickaxe") < iron && !isCommandCancelled()) {
+    const made = await acquire("iron_pickaxe", iron, liveWorld);
     if (!made.ok && !wasStopped(made)) console.log(`Lava: only ${count("iron_pickaxe")} iron pickaxe(s) along (${describeFailure(made)}).`);
+  }
+  if (iron < picks && !isCommandCancelled()) {
+    const made = await acquire("stone_pickaxe", picks - count("iron_pickaxe"), liveWorld);
+    if (!made.ok) return made;
   }
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (count(...FILLERS) < BLOCKS / 2) return fail("missing_items", "I have too few blocks to close off my way to the lava");
@@ -155,7 +162,7 @@ async function pack(buckets: number): Promise<ActionResult> {
   const best = (kind: string, n: number): string[] =>
     bot.inventory.items().filter((i) => c.toolKind(i.name) === kind && c.toolTier(i.name) < TIER.diamond).sort((p, q) => c.toolTier(q.name) - c.toolTier(p.name)).slice(0, n).map((i) => i.name);
   const keep = new Map<string, number>([["bucket", buckets], ["shield", 1], ["torch", TORCHES]]);
-  for (const tool of [...best("pickaxe", 2), ...best("sword", 1)]) keep.set(tool, (keep.get(tool) ?? 0) + 1);
+  for (const tool of [...best("pickaxe", picks), ...best("sword", 1)]) keep.set(tool, (keep.get(tool) ?? 0) + 1);
   // A boat and a door for the way (the pool may lie over water), as on its other trips
   const boat = await boatAlong();
   const door = await doorAlong();
