@@ -12,6 +12,7 @@ import { borrow, isTakenUrgently, release, runAs, takeUrgently, type Holder } fr
 import { consumeItem } from "../core/primitives";
 import { atMeal, bodyAtRest, fighting, pathing, takeOverBody } from "../core/plugins";
 import { describeFailure } from "../core/result";
+import { inAHurry } from "../core/movements";
 
 const HUNGRY_AT = 14; // food points (of 20), like auto-eat's default
 const STARVING_AT = 6;
@@ -155,6 +156,10 @@ export async function eatWhenHungry(): Promise<void> {
   if (!apple && bot.food >= 20) return;
   const starving = bot.food <= STARVING_AT;
   const hurt = apple !== null || bot.health <= HURT_AT;
+  // A teleport can end the combat reflex briefly in the middle of a
+  // retreat. Keep the shield hand free until the sprint ends.
+  const waitForCover = () => !starving && !hurt && inAHurry("enderman");
+  if (waitForCover()) return;
   if (!apple && !wantsFood(bot.health, bot.food)) return;
   const food = apple ?? pickFood(bot.inventory.items(), (bot.registry.foodsByName ?? {}) as never, starving, hurt);
   if (!food || !catalog().isFood(food)) return;
@@ -189,7 +194,7 @@ export async function eatWhenHungry(): Promise<void> {
       // can still equip a tool or a block before the bite finishes.
       () => bodyAtRest() && !pathing.hasGoal(),
       // A queued meal holds the eating flag that a fight needs for an apple.
-      () => gone() || isTakenUrgently("hands")
+      () => gone() || isTakenUrgently("hands") || waitForCover()
     );
     if (done === null && (starving || hurt)) {
       // A fight may have started while waiting for a gap.

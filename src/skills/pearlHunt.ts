@@ -101,41 +101,50 @@ export async function huntOnPlatform(
   const release = () => {
     if (guarding && bot === connection && bot.entity && !isAnyReflexActive() && !atMeal()) fighting.lower();
     guarding = null;
+    swungAt = 0;
   };
   const arm = async () => {
     const sword = bot.inventory.items().find(i => /^(iron|diamond|netherite)_sword$/.test(i.name));
     return sword && (await equipItem(sword.name)).ok;
   };
   const defense = watchGhasts(plan, () => running() && !turnBack(), arm);
-  const at = async (p: Vec3, stopWhen?: () => boolean) =>
+  const at = async (p: Vec3, stopWhen?: () => boolean, urgent = exposed) =>
     (await platformWalk(new pf.goals.GoalBlock(p.x, p.y, p.z),
-      () => defense.pending(false) || (!!stopWhen && exposed()), stopWhen)).ok;
+      () => defense.pending(false) || (!!stopWhen && urgent()), stopWhen)).ok;
   const home = async () => {
     setHurry(connection, "enderman", true);
     try {
-      // Watch the sprint too, but stop for at most one swing on the way
-      // back. Keeping the shield up would slow the whole retreat.
-      if (!exposed() && await at(center, exposed)) return true;
-      if (!running() || defense.pending(false)) return false;
-      const mob = nearby().find(closing);
-      if (mob && !inCells(shelter, bot.entity.position)) {
+      // An enderman can teleport back into reach more than once on
+      // the steps. Leave time to run after each block and bound the
+      // number of stops so a pursuer cannot pin the bot outside.
+      let resumeAt = 0;
+      const intercept = () => Date.now() >= resumeAt && fighting.hasShield() && !atMeal() && exposed();
+      for (let stops = 0; stops < 3 && running(); stops++) {
+        if (!intercept() && await at(center, intercept, intercept)) return true;
+        if (!running() || defense.pending(false)) return false;
+        const mob = nearby().find(closing);
+        if (!mob || inCells(shelter, bot.entity.position)) break;
         stalled.delete(mob);
         try {
-          const end = Date.now() + 750;
+          const start = Date.now();
+          let lastClose = start;
           while (running() && mob.isValid && !killed.has(mob) && !isAnyReflexActive() &&
-            !atMeal() && fighting.hasShield() && !defense.pending(false) && Date.now() < end && closing(mob)) {
+            !atMeal() && fighting.hasShield() && !defense.pending(false) && !counterSwingDue(swungAt, start)) {
+            // A step can hide the same attacker for a few ticks.
+            if (closing(mob)) lastClose = Date.now();
+            else if (Date.now() - lastClose > 300 || nearby().some(closing)) break;
             guard(mob);
             await lookAt(mob.position.offset(0, 1.2, 0));
             if (swungAt) break;
             await sleep(50);
           }
-          if (guarding === mob && running()) console.log(`Warped forest: guarded on the way back at ${bot.entity.position.floored()}, shield up ${shieldUp()}, saw its swing ${swungAt > 0}.`);
+          if (guarding === mob && running()) console.log(`Warped forest: guarded on the way back at ${bot.entity.position.floored()}, shield up ${shieldUp()}, saw its swing ${swungAt > 0}, stop ${stops + 1}, ${Date.now() - start} ms.`);
         } finally {
           release();
         }
+        resumeAt = Date.now() + 400;
       }
-      if (!running() || defense.pending(false)) return false;
-      return await at(center) || (!!mob && running() && !defense.pending(false) && await at(center));
+      return running() && !defense.pending(false) && await at(center);
     } finally {
       setHurry(connection, "enderman", false);
     }

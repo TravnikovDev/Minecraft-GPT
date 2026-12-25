@@ -414,7 +414,7 @@ export function setHurry(bot: Bot, reason: string, on: boolean): void {
 }
 
 /** Whether it sprints on its walks now. */
-export const inAHurry = (): boolean => hurries.size > 0;
+export const inAHurry = (reason?: string): boolean => reason === undefined ? hurries.size > 0 : hurries.has(reason);
 
 // The bot's one shared set of walking rules (per connection: per Bot object)
 const sharedRules = new WeakMap<Bot, pf.Movements>();
