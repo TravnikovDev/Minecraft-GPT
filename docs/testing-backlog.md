@@ -876,3 +876,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Between shortcut lava trips, check that a monster near the bed keeps the bot from starting repeated sleep tasks. Once it leaves, check for sleep or a return to work at dawn.
 - [ ] Finish casting the stronghold frame with enough cobbled deepslate for the landing and corners. Check that the bot leaves without fetching cobblestone from a deep chest and uses the stone at the portal.
 - [ ] When a stronghold walk stalls short of a new bridge, check that it tries another bank or walks around on the surface. Interrupt a crossing on the deck and check that it stops safely.
+- [ ] Let a fight end on dry ground on the way to a new bridge. Check that the bot checks the banks again on the same trip and can still use the original crossing.

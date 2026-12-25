@@ -309,8 +309,9 @@ export async function crossRavine(to: P2, leg: number, mode: "build" | "ledge" |
   missedBanks?: Set<string>): Promise<boolean | null> {
   const connection = bot;
   const takeovers = reflexTakeovers();
-  const stop = () => bot !== connection || !bot.entity || bot.health <= 0 || !!bot.vehicle || isCommandCancelled()
-    || isAnyReflexActive() || reflexTakeovers() !== takeovers;
+  const stopped = () => bot !== connection || !bot.entity || bot.health <= 0 || !!bot.vehicle || isCommandCancelled();
+  const interrupted = () => isAnyReflexActive() || reflexTakeovers() !== takeovers;
+  const stop = () => stopped() || interrupted();
   if (stop() || dimensionNow() !== "overworld" || !bot.entity.onGround || standingInWater()) return null;
   const from = bot.entity.position.floored();
   const saved = bridges().ravines ?? [];
@@ -380,9 +381,12 @@ export async function crossRavine(to: P2, leg: number, mode: "build" | "ledge" |
     if (!await stand(standingRow)) {
       // An unreachable starting bank leaves the deck untouched. Only try
       // another approach while still on dry ground above the cut.
-      if (!missedBanks || existing || p.raised || stop() || !bot.entity.onGround || standingInWater()) return false;
+      if (!missedBanks || existing || p.raised || stopped() || dimensionNow() !== "overworld" ||
+          !bot.entity.onGround || standingInWater()) return false;
       const here = bot.entity.position.floored();
       if (inAPit(here) || inAPit(here, groundTop, 24)) return false;
+      // A fight cancelled the approach before we could test this bank.
+      if (interrupted()) return null;
       missedBanks.add(at(-1).toString());
       console.log(`Ravine: couldn't reach the bank at ${at(-1)}. Looking for another way from ${here}.`);
       return null;

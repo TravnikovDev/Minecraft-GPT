@@ -196,6 +196,7 @@ export async function travelToResult(
   // the drop. Remember where the stalled walks were headed until we gain ground.
   const stalled: XZ[] = [];
   const missedBanks = new Set<string>();
+  let interruptedApproaches = 0;
   let round = 0; // legs round ocean monuments
   let last: ActionResult = fail("unreachable", "no way found");
 
@@ -339,8 +340,14 @@ export async function travelToResult(
         const { crossRavine } = await import("../skills/bridge");
         const before = missedBanks.size;
         const build = options.bridgeRavines && missedBanks.size < tries;
+        const takeovers = reflexTakeovers();
         const crossed = await crossRavine(target, LEG_BLOCKS, build ? "build" : "saved", missedBanks);
         if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
+        if (crossed === null && takeovers !== reflexTakeovers()) {
+          if (++interruptedApproaches >= tries) return fail("unreachable", "I kept getting interrupted near the ravine");
+          console.log("Ravine: interrupted on the way to the bank, checking the route again.");
+          continue;
+        }
         if (crossed || isAnyReflexActive()) continue;
         if (crossed === false) return fail("unreachable", "I couldn't finish crossing the ravine safely");
         // The walk to the bank may have changed the starting point of this leg.
@@ -374,6 +381,7 @@ export async function travelToResult(
       if (remaining < closest - CLOSER) {
         closest = remaining;
         detours = 0;
+        interruptedApproaches = 0;
         stalled.length = 0;
       }
       // Never to a place out on the water: round it, by land
