@@ -36,7 +36,7 @@ export type Endgame = {
   endSurface?: P3;
   endStairPending?: boolean;
   dragonKitChecked?: number;
-  strongholdBase?: { door: P3; inward: P3; ready?: boolean };
+  strongholdBase?: { door: P3; inward: P3; passage?: number; ready?: boolean };
   baseTrip?: boolean;
   lightingTrip?: "out" | "return";
   /** Only emptied chests are checked off. Rescan the shelves after every load. */

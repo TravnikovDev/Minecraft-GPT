@@ -412,6 +412,8 @@ Before loading stone, `prepareDragonKit` checks for a stack of arrows. It tries 
 
 In `strongholdBase.ts`, `packBase` uses `crossingStone` for the trip and the recovery chest. `supplies` counts both kinds of stone together when it stocks the chest and when it checks the contents later.
 
+`findRoom` in `skills/endgame/strongholdBase.ts` looks for a dry wall the bot can reach from the portals. Where the wall is narrow it can dig a passage up to three blocks long before the door. `sound` checks every face of the passage and room for solid stone, leaving ore in the walls and ignoring diagonal corners. The bot saves the passage length with the door so it can resume digging after a stop.
+
 `buildRoom` pauses automatic cave lighting while the bot digs and furnishes the recovery room. On a return visit `finishRoom` clears wall torches at head height inside the planned room and doorway. It keeps the floor torch and furniture in place.
 
 While packing, `prepareDragonKit` keeps cooked food and baked potatoes for errands. If the bag has no food, it looks in the home chests and gets food before collecting gear. When the nearby grain falls short, `need` calls `harvestTripWheat` in `skills/farm.ts` to pick ripe wheat and replant the rows at home. If the wheat and hay in storage still cannot finish the batch, the bot bakes what it can and waits for more wheat. The expedition still needs its full bread supply.

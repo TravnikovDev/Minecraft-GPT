@@ -2,8 +2,10 @@
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
+import { breathe } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
 import { closeStorage, depositInto, openStorage, withdrawFrom } from "../../core/containers";
+import { forbiddenAt } from "../../core/forbidden";
 import { KEEP, STOP_COLLECTING } from "../../core/limits";
 import { diggingOnly, isProtected, placingOnly } from "../../core/movements";
 import { breakBlock, goTo, knownBlock, placeBlockAt, useBlock, wakeUp } from "../../core/primitives";
@@ -23,28 +25,37 @@ const v = ({ x, y, z }: P3) => new Vec3(x, y, z);
 const name = (p: Vec3) => knownBlock(p)?.name ?? "";
 const air = (p: Vec3) => /^(air|cave_air)$/.test(name(p));
 const rock = (p: Vec3) => /^(stone|deepslate|andesite|granite|diorite|tuff|(?:mossy_|cracked_)?stone_bricks)$/.test(name(p));
+// Ore and stone used to patch a wall can stay in the shell. Never mine them for a room.
+const solidWall = (p: Vec3) => rock(p) || /^(cobblestone|cobbled_deepslate|(?:deepslate_)?(?:coal|iron|copper|gold|redstone|lapis|diamond|emerald)_ore)$/.test(name(p));
 const stopped = () => !bot.entity || isCommandCancelled() || dimensionNow() !== "overworld" || bot.health < kit.minHealth;
 const at = (s: Site, depth: number, side = 0, up = 0) =>
   v(s.door).offset(depth * s.inward.x - side * s.inward.z, up, depth * s.inward.z + side * s.inward.x);
+const approach = (s: Site) => at(s, -1 - (s.passage ?? 0));
 const walk = (p: Vec3) => goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), { offLedge: true, timeoutMs: 8000 });
 const bedName = () => bot.inventory.items().find((i) => i.name.endsWith("_bed"))?.name;
 
 // A two-high passage with a full block of rock between the room and any cave or liquid.
 function sound(s: Site, fresh: boolean): boolean {
-  for (let d = 0; d <= 4; d++)
-    for (let side = -2; side <= 2; side++) {
+  for (let d = -(s.passage ?? 0); d <= 4; d++) {
+    // One block across through the door, then three across up to the back wall.
+    const halfWidth = d <= 0 ? 0 : 1;
+    for (let side = -halfWidth - 1; side <= halfWidth + 1; side++) {
       for (let y = -1; y <= 2; y++) {
+        // Check every exposed face. A diagonal corner touches no part of the opening.
+        const faces = Number(d === 4) + Number(Math.abs(side) > halfWidth) + Number(y < 0 || y > 1);
+        if (faces > 1) continue;
         const p = at(s, d, side, y);
-        const shell = d === 4 || Math.abs(side) === 2 || y < 0 || y > 1 || (d === 0 && side !== 0);
-        if ((shell || fresh) && !rock(p)) {
+        if (faces === 0) {
+          if (isProtected(p) || forbiddenAt(p) || (fresh && !rock(p))) return false;
+        } else if (!solidWall(p)) {
           // A raised ceiling over the pillow is safe only if the recess is sealed.
           if (fresh || d !== 3 || side !== -1 || y !== 2 || !air(p) ||
             ![p.offset(0, 1, 0), p.offset(1, 0, 0), p.offset(-1, 0, 0),
               p.offset(0, 0, 1), p.offset(0, 0, -1)].every(rock)) return false;
         }
-        if (!shell && isProtected(p)) return false;
       }
     }
+  }
   return true;
 }
 
@@ -56,21 +67,41 @@ async function findRoom(c: Vec3): Promise<Site | null> {
     [0, 1],
     [0, -1],
   ] as const) {
-    for (let r = 4; r <= 10; r++)
+    for (let r = 4; r <= 10; r++) {
+      await breathe();
+      if (stopped()) return null;
       for (let i = -8; i <= 8; i++)
         for (let y = -3; y <= 1; y++) {
-          const s = { door: c.offset(r * dx - i * dz, y, r * dz + i * dx), inward: new Vec3(dx, 0, dz) };
-          const stand = at(s, -1);
-          if (!air(stand) || !air(stand.offset(0, 1, 0)) || !rock(stand.offset(0, -1, 0))) continue;
-          if (sound(s, true)) choices.push(s);
+          const wall = c.offset(r * dx - i * dz, y, r * dz + i * dx);
+          const inward = new Vec3(dx, 0, dz);
+          const stand = wall.minus(inward);
+          if (!air(stand) || !air(stand.offset(0, 1, 0)) || !solidWall(stand.offset(0, -1, 0)) || !rock(wall)) continue;
+          // A narrow stretch of wall can lead into enough rock for the whole room.
+          for (let passage = 0; passage <= 3; passage++) {
+            const s = { door: wall.plus(inward.scaled(passage)), inward, passage };
+            // The frame check after using the bed looks sixteen blocks around the aisle.
+            if (at(s, 2).distanceTo(c) > 13) break;
+            if (!sound(s, true)) continue;
+            choices.push(s);
+            break;
+          }
         }
+    }
   }
-  const distance = (s: Site) => bot.entity.position.distanceTo(at(s, -1));
+  const distance = (s: Site) => bot.entity.position.distanceTo(approach(s)) + (s.passage ?? 0);
   choices.sort((a, b) => distance(a) - distance(b));
-  for (const s of choices.slice(0, 6)) {
-    if (stopped()) break;
-    if ((await walk(at(s, -1))).ok) return s;
+  const tried = new Set<string>();
+  for (const s of choices) {
+    if (stopped() || tried.size >= 6) break;
+    const stand = approach(s);
+    if (tried.has(stand.toString())) continue;
+    tried.add(stand.toString());
+    if ((await walk(stand)).ok && sound(s, true)) {
+      console.log(`Recovery room: reached ${stand}, ${s.passage} blocks to clear before the door at ${s.door}.`);
+      return s;
+    }
   }
+  console.log(`Recovery room: ${choices.length} sealed sites, tried ${tried.size} approaches from the portal room.`);
   return null;
 }
 
@@ -127,6 +158,7 @@ async function buildRoom(): Promise<ActionResult> {
   const clear = await secureFrame();
   if (!clear.ok) return clear;
   const s = endgame().strongholdBase ?? (await findRoom(c));
+  if (stopped()) return fail("interrupted", "stopped checking the recovery room");
   if (!s || !sound(s, false)) return fail("no_support", "I need a dry wall beside the portal room");
   await noteEndgame({ strongholdBase: s });
   // The room has its own light. A wall torch at head height can block the door.
@@ -141,9 +173,9 @@ async function buildRoom(): Promise<ActionResult> {
 async function finishRoom(s: Site): Promise<ActionResult> {
   const door = at(s, 0);
   if (!name(door).endsWith("_door")) {
-    for (let d = 0; d <= 3; d++) {
+    for (let d = -(s.passage ?? 0); d <= 3; d++) {
       if (stopped() || !(await walk(at(s, d - 1))).ok) return fail("unreachable", "I couldn't reach the next row of the room");
-      for (const side of d ? [0, -1, 1] : [0])
+      for (const side of d > 0 ? [0, -1, 1] : [0])
         for (const y of [1, 0]) {
           const p = at(s, d, side, y);
           if (air(p) || (side && !y && /^(chest|crafting_table|torch|.*_bed)$/.test(name(p)))) continue;
