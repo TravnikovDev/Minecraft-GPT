@@ -471,6 +471,13 @@ export async function collectDrops(
   const tooMany = allSaplings ? () => false : tooManySaplings();
   const left = leftForLackOfRoom(radius, (e) => leave(e) || tooMany(e));
   if (left.length > 0 && makeSpace && keepGoing() && !isCommandCancelled()) {
+    // A tunnel can shed a different colour of clay at every step. Making
+    // a chest for it uses the wood for torches and replacement picks.
+    if (currentTask()?.name === "milestone: the stronghold" && left.every((e) => {
+      const item = e.getDroppedItem?.();
+      return item && !item.nbt && (isStone(item.name) || item.name in KEEP.rock ||
+        /^(dirt|sand|red_sand|(?:[a-z_]+_)?terracotta)$/.test(item.name));
+    })) return collected;
     console.log(`Inventory is full; ${left.length} item(s) still on the ground.`);
     // Outside, drop clutter to make room. In the mine makeRoom uses the
     // floor chests so the bot won't walk back over its own drops.

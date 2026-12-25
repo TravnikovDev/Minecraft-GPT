@@ -1123,9 +1123,9 @@ export function tunnelLength(from: { x: number; y: number; z: number }, to: { x:
   return steps + Math.abs(to.x - from.x - x * steps) + Math.abs(to.z - from.z - z * steps);
 }
 
-/** A short level way round a pool, ending back on the same line. Look
+/** A short level way round a pool, preferably back on the same line. Look
  * behind too, since the water can wrap around the face of the tunnel. */
-export async function dryBypass(from: Vec3, dir: DirectionType, left: number, stop: () => boolean): Promise<Vec3[] | null> {
+export async function dryBypass(from: Vec3, dir: DirectionType, left: number, stop: () => boolean, target?: Vec3): Promise<Vec3[] | null> {
   const { x, z } = OFFSETS[dir];
   const forward = new Vec3(x, 0, z);
   const side = new Vec3(z, 0, x);
@@ -1135,15 +1135,19 @@ export async function dryBypass(from: Vec3, dir: DirectionType, left: number, st
   const leftward = [other, forward, side, back];
   const queue = [{ at: from, along: 0, across: 0, parent: -1 }];
   const seen = new Set(["0,0"]);
+  // A pool can extend past the search window. A parallel passage can
+  // still shorten the two legs, even when the original line stays wet.
+  const remaining = (p: Vec3) => target ? Math.abs(target.x - p.x) + Math.abs(target.z - p.z) : 0;
+  let best = 0;
   for (let i = 0; i < queue.length; i++) {
     if (i % 16 === 0) await breathe();
     if (stop()) return null;
     const node = queue[i]!;
     if (node.along > 0 && node.across === 0 && (node.along === left || dryColumn(node.at.plus(forward)))) {
-      const path: Vec3[] = [];
-      for (let j = i; j > 0; j = queue[j]!.parent) path.push(queue[j]!.at);
-      return path.reverse();
+      best = i;
+      break;
     }
+    if (node.across !== 0 && remaining(node.at) < remaining(queue[best]!.at)) best = i;
     for (const step of node.across < 0 ? leftward : right) {
       const along = node.along + step.dot(forward), across = node.across + step.dot(side);
       if (along < -6 || along > Math.min(32, left) || Math.abs(across) > 32) continue;
@@ -1151,10 +1155,14 @@ export async function dryBypass(from: Vec3, dir: DirectionType, left: number, st
       if (seen.has(key)) continue;
       seen.add(key);
       const at = node.at.plus(step);
+      if (target && remaining(at) === 0) continue;
       if (dryColumn(at)) queue.push({ at, along, across, parent: i });
     }
   }
-  return null;
+  if (!best) return null;
+  const path: Vec3[] = [];
+  for (let j = best; j > 0; j = queue[j]!.parent) path.push(queue[j]!.at);
+  return path.reverse();
 }
 
 // A solid ceiling can be the last support for gravel under a kelp bed.
@@ -1244,14 +1252,18 @@ async function strongholdTorches(back: Vec3, stop: () => boolean): Promise<boole
 
 /** A straight dig stops at water. Only a stronghold trip looks for a
  * detour, and it checks the whole route before opening a side wall. */
-async function strongholdLeg(dir: DirectionType, length: number, start: Vec3): Promise<boolean> {
+async function strongholdLeg(start: Vec3, target: Vec3): Promise<boolean> {
   const connection = bot;
   const stop = () => isCommandCancelled() || bot !== connection || !bot.entity || bot.health <= 0;
-  const { x, z } = OFFSETS[dir];
   let here = start;
-  const back = new Vec3(-x, 0, -z);
   let dugCoal = false;
-  while (length > 0 && !stop()) {
+  while (!stop()) {
+    const dx = target.x - here.x, dz = target.z - here.z;
+    if (Math.abs(dx) + Math.abs(dz) <= 1) return true;
+    const dir = dx ? directionToward(dx, 0) : directionToward(0, dz);
+    const length = dx && dz ? Math.abs(dx) : Math.abs(dx || dz) - 1;
+    const { x, z } = OFFSETS[dir];
+    const back = new Vec3(-x, 0, -z);
     let wetAt = 0;
     const done = await digStraightTunnel(dir, length, here, 1, 2, {
       before: async (p, i) => {
@@ -1263,19 +1275,22 @@ async function strongholdLeg(dir: DirectionType, length: number, start: Vec3): P
         return "stop";
       },
     });
-    if (done) return true;
+    if (done) {
+      if (stop()) return false;
+      here = here.offset(x * length, 0, z * length);
+      await walkTo(here);
+      continue;
+    }
     if (!wetAt || stop()) return false;
     const dug = wetAt - 1;
     here = here.offset(x * dug, 0, z * dug);
-    length -= dug;
-    const path = await dryBypass(here, dir, length, stop);
+    const path = await dryBypass(here, dir, length - dug, stop, target);
     if (!path || stop()) {
       if (!stop()) console.log(`Stronghold: no dry way around the water beyond ${here}.`);
       return false;
     }
     const end = path[path.length - 1]!;
     console.log(`Stronghold: going around water from ${here} to ${end} in ${path.length} steps.`);
-    length -= (end.x - here.x) * x + (end.z - here.z) * z;
     // Keep the ordinary digging and lighting checks on each straight stretch.
     for (let i = 0; i < path.length;) {
       if (stop()) return false;
@@ -1290,9 +1305,9 @@ async function strongholdLeg(dir: DirectionType, length: number, start: Vec3): P
     }
     if (stop()) return false;
     await diggingOnly(() => false, () => walkTo(end));
-    console.log(`Stronghold: back on the tunnel line at ${end}.`);
+    console.log(`Stronghold: continuing the tunnel from ${end}.`);
   }
-  return length === 0 && !stop();
+  return false;
 }
 
 /** After a trip into a side passage, the rock over a fresh staircase may
@@ -1380,11 +1395,11 @@ export async function tunnelTo(target: Vec3, label: string, options: { aroundWat
   }
 
   // Along the target's level: first east/west, then north/south, ending next to it
+  if (options.aroundWater) return strongholdLeg(here, target);
   const dx = target.x - here.x;
   const dz = target.z - here.z;
   const xLength = Math.abs(dz) > 0 ? Math.abs(dx) : Math.max(0, Math.abs(dx) - 1);
-  const leg = (dir: DirectionType, length: number) => options.aroundWater
-    ? strongholdLeg(dir, length, here) : digStraightTunnel(dir, length, here, 1);
+  const leg = (dir: DirectionType, length: number) => digStraightTunnel(dir, length, here, 1);
   if (xLength > 0) {
     if (!(await leg(dx > 0 ? "east" : "west", xLength))) return false;
     here = here.offset(Math.sign(dx) * xLength, 0, 0);
