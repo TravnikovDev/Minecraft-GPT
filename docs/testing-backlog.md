@@ -899,3 +899,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a roof climb where the bot jumps in place trying to put down scaffolding. Check for a new path after eight seconds on the same placement, ordinary climbs continuing and no damage to the roof if the next attempt stalls.
 - [ ] Watch the bot dig its way out of a dark cave. Check that it keeps its route through pauses and puts a torch on a nearby wall once it stops, without walking back for a torch.
 - [ ] At a narrow stronghold wall, check that the bot reaches the entrance, keeps the passage dry and resumes at the same door after a stop. Check the bed, supplies, clear way out and all twelve frames from the aisle.
+- [ ] Check a house with storage on two floors. Watch the bot reach an upstairs double chest by either half, leave no scaffolding below and open adjacent single chests separately. Check the recorded contents after the visit.

@@ -29,7 +29,7 @@ import { forbiddenAt, guessedKeepOutIn } from "../core/forbidden";
 import { addPlace, currentWorldId, getMemory, getPlaces, updateMemory, type Place } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { pickupNearbyItems } from "../actions/pickup";
-import { homeChests, lookIntoAt, noteChest, sameChest, slotsOf, slotsUsed, storedNear } from "../actions/storage";
+import { homeChests, lookIntoAt, noteChest, otherHalf, slotsOf, slotsUsed, storedNear } from "../actions/storage";
 import { gameDay, note, renderDay, rawDays, summaries } from "../planner/diary";
 import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
@@ -290,14 +290,19 @@ export function houseChestCells(): Vec3[] {
  * what's in it, and filled other chests while those stood empty.
  */
 async function lookIntoChests(site: Site, house: House): Promise<void> {
-  const done: Vec3[] = [];
+  const tried = new Set<string>();
+  let opened = 0;
   for (const p of chestCellsOf(site, house)) {
     if (isCommandCancelled()) return;
-    // (both halves of a double chest are one)
-    if (done.some((q) => q.equals(p) || (knownBlock(p)?.name === "chest" && sameChest(q, p)))) continue;
-    if (await lookIntoAt(p)) done.push(p);
+    if (tried.has(p.toString())) continue;
+    if (await lookIntoAt(p)) opened++;
+    tried.add(p.toString());
+    // One walk tries both halves. A separate chest beside it gets its own walk.
+    const block = knownBlock(p);
+    const half = block && otherHalf(block);
+    if (half) tried.add(new Vec3(half.x, half.y, half.z).toString());
   }
-  if (done.length > 0) console.log(`Building: looked into the ${done.length} chests and barrels of the house at ${site.x}, ${site.y}, ${site.z}.`);
+  if (tried.size) console.log(`Building: looked into ${opened} chests and barrels of the house at ${site.x}, ${site.y}, ${site.z}.`);
 }
 
 // Where a house's beds go (looked at often: worked out once)

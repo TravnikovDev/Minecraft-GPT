@@ -493,21 +493,40 @@ export async function chooseChest(
 
 /** The chest or barrel at `p` looked into, walked to first (one it placed and never opened, too): what's in it is remembered. True when it looked in. */
 export async function lookIntoAt(p: Vec3): Promise<boolean> {
-  if (!bot.blockAt(p)) await goToKnown(p);
-  const block = bot.blockAt(p);
-  if (!block || !STORAGE_BLOCKS.has(block.name) || isCommandCancelled()) return false;
-  return openAndClose(block);
-}
-
-const openAndClose = async (block: Block): Promise<boolean> => {
   try {
-    await withChest(block, async () => undefined);
+    expectOk(await goToKnown(p));
+    const block = bot.blockAt(p);
+    if (!block || !STORAGE_BLOCKS.has(block.name) || isCommandCancelled()) return false;
+    // The nearest spot beside an upstairs chest can be on the wrong side
+    // of a floor. Look for a clear view of either half by the existing ways.
+    const halves = (): Block[] => {
+      const here = bot.blockAt(p);
+      if (!here || here.name !== block.name) return [];
+      const half = otherHalf(here);
+      const next = half && bot.blockAt(new Vec3(half.x, half.y, half.z));
+      const back = next && otherHalf(next);
+      return next && next.name === here.name && back && back.x === p.x && back.z === p.z ? [here, next] : [here];
+    };
+    const visible = () => halves().find((b) => canSee(bot.world as unknown as SightWorld, bot.entity.position.offset(0, 1.62, 0), b, REACH));
+    let target = visible();
+    if (!target) {
+      const goal = new InSightOf(block, halves());
+      const there = await diggingOnly(() => false, () => placingOnly(() => false, () => goTo(goal)));
+      if (wasStopped(there)) return false;
+      target = visible();
+      if (!target) {
+        expectOk(there);
+        throw new Error("I can't see it from here");
+      }
+    }
+    if (isCommandCancelled()) return false;
+    await useAtHand(target, async () => undefined);
     return true;
   } catch (error) {
-    console.log(`Storage: couldn't look into the ${block.name} at ${at(block.position)}: ${explain(error)}.`);
+    console.log(`Storage: couldn't look into storage at ${at(p)}: ${explain(error)}.`);
     return false;
   }
-};
+}
 
 /**
  * True when `a` and `b` are the same chest: the same block, or side by side
@@ -539,7 +558,7 @@ class InSightOf extends pf.goals.Goal {
   readonly x: number;
   readonly y: number;
   readonly z: number;
-  constructor(private readonly block: Block) {
+  constructor(block: Block, private readonly targets: Block[] = [block]) {
     super();
     ({ x: this.x, y: this.y, z: this.z } = block.position);
   }
@@ -547,7 +566,8 @@ class InSightOf extends pf.goals.Goal {
     return Math.max(0, Math.hypot(node.x - this.x, node.y - this.y, node.z - this.z) - REACH + 1);
   }
   override isEnd(node: { x: number; y: number; z: number }): boolean {
-    return canSee(bot.world as unknown as SightWorld, new Vec3(node.x + 0.5, node.y + 1.62, node.z + 0.5), this.block, REACH);
+    const eye = new Vec3(node.x + 0.5, node.y + 1.62, node.z + 0.5);
+    return this.targets.some((b) => canSee(bot.world as unknown as SightWorld, eye, b, REACH));
   }
 }
 
@@ -630,6 +650,11 @@ async function useNearbyChest<T>(block: Block, use: (open: OpenContainer) => Pro
     if (!there.ok && there.reason === "unreachable" && away > FAR_OFF) await noteCouldNot(p, describeFailure(there));
     expectOk(there);
   }
+  return useAtHand(block, use);
+}
+
+async function useAtHand<T>(block: Block, use: (open: OpenContainer) => Promise<T>): Promise<T> {
+  const p = block.position;
   const open = expectOk(await openStorage(block));
   try {
     return await use(open);
