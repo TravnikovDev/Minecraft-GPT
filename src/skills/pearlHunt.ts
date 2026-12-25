@@ -6,11 +6,12 @@ import pf from "mineflayer-pathfinder";
 import type { Entity } from "prismarine-entity";
 import { bot } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
+import { KEEP } from "../core/limits";
 import { forestPatrol, warped } from "./endgame/forestGround";
 import { forestWalk, platformWalk, type Platform } from "./endgame/forestPlatform";
 import { setHurry } from "../core/movements";
 import { report } from "../core/narrator";
-import { atMeal, counterSwingDue, fighting, shieldUp } from "../core/plugins";
+import { atMeal, counterSwingDue, fighting, shieldUp, shieldUsesLeft } from "../core/plugins";
 import { hitEntity, lookAt, equipItem } from "../core/primitives";
 import { isAnyReflexActive } from "../core/reflexes";
 import { canSeePoint, type SightWorld } from "../actions/sight";
@@ -196,6 +197,17 @@ export async function huntOnPlatform(
         checkFloor = false;
       }
       if (!await arm()) return false;
+      // A shield can break on the first block and leave the next
+      // swing unopposed. Swap under cover before drawing a pursuer.
+      if (running() && inCells(shelter, bot.entity.position) && fighting.hasShield() &&
+          shieldUsesLeft() <= KEEP.trip.shieldUsesForReturn && count("shield") &&
+          !bot.currentWindow && !atMeal() && !isAnyReflexActive() && !nearby().some(threat)) {
+        const left = shieldUsesLeft();
+        const swap = await equipItem("shield", "off-hand", true);
+        if (!running()) break;
+        if (swap.ok && shieldUsesLeft() > left)
+          console.log(`Warped forest: changed shields under cover from ${left} to ${shieldUsesLeft()} uses left.`);
+      }
       const { terrain, lookouts } = await forestPatrol(plan);
       if (!running()) break;
       if (defense.pending(false)) continue;
