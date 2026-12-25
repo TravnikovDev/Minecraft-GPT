@@ -118,7 +118,7 @@ export function holdsBackLiquid(p: { x: number; y: number; z: number }): boolean
  * and so on down to the ground. Never digs into lava or water below, nor
  * where it would fall far.
  */
-async function climbDownOwnPillar(keepGoing: () => boolean): Promise<number> {
+export async function climbDownOwnPillar(keepGoing: () => boolean): Promise<number> {
   let removed = 0;
   for (let i = 0; i < MAX_PILLAR && keepGoing(); i++) {
     const below = bot.entity.position.floored().offset(0, -1, 0);

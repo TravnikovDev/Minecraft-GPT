@@ -22,7 +22,7 @@ import { isOwnScaffold, ownScaffolds } from "../core/scaffold";
 import { isCommandCancelled } from "../core/commandContext";
 import { unsafeDrop } from "../actions/blockBreaking";
 import { pickupNearbyItems } from "../actions/pickup";
-import { takeDownScaffolding } from "../actions/scaffolding";
+import { climbDownOwnPillar, highOn, holdsBackLiquid, overWater, takeDownScaffolding } from "../actions/scaffolding";
 import { buildOrder, cellOf, walkable, type House } from "./design";
 import { fillersFor, groundRound } from "./land";
 import { at, fallbackWays, flowerOf, holds, isEntityPiece, isPiece, isStripped, itemOf, key, kindOf, OFFSET, otherCell, waysToPlace, type P3, type Piece, type Side } from "./pieces";
@@ -272,6 +272,8 @@ export async function comeDown(site: Site, house: House): Promise<boolean> {
   // By the house's own ladder, where a walk finds no way onto it (a tower: its ladder is its only way)
   if ((await downItsLadder(site, house)) && (await down())) return true;
   if (isCommandCancelled()) return false;
+  if ((await downItsScaffold(site, house)) && (await down())) return true;
+  if (isCommandCancelled()) return false;
   // Straight into the nearest room at its level, a few blocks of wall off
   const feet = bot.entity.position.floored();
   const rooms = standsIn(site, house)
@@ -298,6 +300,30 @@ export async function comeDown(site: Site, house: House): Promise<boolean> {
 }
 
 const AROUND = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
+
+// A route all the way to the ground can depend on taking a pillar down
+// from above. First find a way onto it without changing any blocks.
+async function downItsScaffold(site: Site, house: House): Promise<boolean> {
+  const feet = bot.entity.position.floored();
+  const landings = ownScaffolds()
+    .filter((p) => p.y >= site.y && p.y < feet.y && atHouse(site, house, p))
+    .map((p) => new Vec3(p.x, p.y, p.z))
+    .filter((p) => knownBlock(p)?.boundingBox === "block" && isAir(knownBlock(p.offset(0, 1, 0))) &&
+      isAir(knownBlock(p.offset(0, 2, 0))) && !highOn(p) && !overWater(p) && !holdsBackLiquid(p))
+    .map((p) => new pf.goals.GoalBlock(p.x, p.y + 1, p.z));
+  if (!landings.length) return false;
+  const goal = new pf.goals.GoalCompositeAny(landings);
+  const rules = { ...AS_IT_STANDS, canDig: false };
+  if (!(await pathing.withRules(rules, () => pathing.foundWayTo(goal))) || isCommandCancelled()) return false;
+  const there = await walk(goal, rules);
+  if (!there.ok || isCommandCancelled() || !bot.entity.onGround) return false;
+  const start = bot.entity.position.floored();
+  if (!landings.some((p) => p.x === start.x && p.y === start.y && p.z === start.z)) return false;
+  const removed = await climbDownOwnPillar(() => !isCommandCancelled() && bot.entity.position.y >= site.y + 3 &&
+    !overWater(bot.entity.position.floored().offset(0, -1, 0)));
+  if (removed) console.log(`Building: took down ${removed} scaffolding blocks to get down from ${start}.`);
+  return !isCommandCancelled() && bot.entity.position.y < feet.y;
+}
 
 /**
  * Up on its own furniture indoors, a lantern hung beside it at head height
