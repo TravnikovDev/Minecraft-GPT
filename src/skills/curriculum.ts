@@ -767,15 +767,17 @@ export async function considerNextStep(): Promise<void> {
     if (waitingForPool) {
       if (!busyWith(Bucket.Self) && alone() && nearHome() && restNight() && hasBed() && Date.now() >= nextPoolBedTry) {
         nextPoolBedTry = Date.now() + BED_RETRY_MS;
+        const { findNearestBed } = await import("../actions/placement");
+        const { monstersByBed, sleepAt } = await import("../commands/Sleep");
+        if (!isOnline() || busyWith(Bucket.Self) || !waitingForPool || daylight()) return;
+        const bed = findNearestBed(NIGHT_BED_RANGE);
+        if (!bed || monstersByBed(bed)) return;
         propose({
           name: NIGHT_NAME,
           bucket: Bucket.Self,
           run: async () => {
-            const { findNearestBed } = await import("../actions/placement");
-            const { sleepAt } = await import("../commands/Sleep");
             if (isCommandCancelled() || !alone() || !nearHome() || daylight() || !stillDark()) return;
-            const bed = findNearestBed(NIGHT_BED_RANGE);
-            if (bed) await sleepAt(bed);
+            await sleepAt(bed);
           },
         });
       }

@@ -240,6 +240,20 @@ function freeBedNear(taken: Block): Block | null {
   );
 }
 
+/** Mineflayer checks this box at the head of the bed even through walls.
+ * While waiting for daylight, check again before starting another walk. */
+export function monstersByBed(bed: Block): boolean {
+  const beds = bot as typeof bot & { parseBedMetadata?: (b: Block) => { part: boolean; headOffset: Vec3 } };
+  const data = beds.parseBedMetadata?.(bed);
+  if (!data) return false;
+  const head = data.part ? bed.position : bed.position.plus(data.headOffset);
+  return Object.values(bot.entities).some((e) => {
+    if (e.kind !== "Hostile mobs") return false;
+    const { x, y, z } = e.position.floored().minus(head);
+    return x >= -8 && x <= 7 && z >= -8 && z <= 7 && y >= -6 && y <= 4;
+  });
+}
+
 /** Goes to this bed and sleeps in it (by day: makes it its spawn point), and remembers it as its own. */
 export async function sleepAt(bed: Block, otherBed = false): Promise<void> {
   // (its own scaffolding in a doorway on the way: down first, then once more)

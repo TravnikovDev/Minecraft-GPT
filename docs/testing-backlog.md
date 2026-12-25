@@ -873,3 +873,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Follow a stronghold search past 15 minutes of steady digging. Check that the task continues into the portal room search and that a stalled walk still gets help.
 - [ ] With one empty bucket, water and no spare iron, check that the shortcut uses stone picks on the lava trip, retrieves diamond gear for casting, reuses the bucket and gathers the whole frame before leaving home.
 - [ ] Close a casting niche with only cobbled deepslate in nearby chests. Check that the next lava trip takes it without visiting a deep chest. When the pool has to wait until morning, check that the bot sleeps alone at home, waits if others are online and resumes at dawn with the obsidian it already made.
+- [ ] Between shortcut lava trips, check that a monster near the bed keeps the bot from starting repeated sleep tasks. Once it leaves, check for sleep or a return to work at dawn.
