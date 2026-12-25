@@ -354,6 +354,7 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
   }
   report(k === 0 ? `I'm starting my ${TITLE[which]}.` : `On with my ${TITLE[which]} (${k} of ${length} blocks dug).`);
   let torchDue = false;
+  let retriedSeal = -1;
   const resumedAt = k;
   for (; k < length; k++) {
     if (isCommandCancelled() || dimensionNow() !== "the_nether") return null;
@@ -458,6 +459,19 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     if (guarded && dig.some((p) => isLiquid(p) || isLiquid(add(p, col.dir)))) {
       report(`Liquid is still getting into my ${TITLE[which]} at column ${k}. I'm turning back.`);
       return null;
+    }
+    // Lava can reach a cleared lane while the walls go up. Sealing it
+    // leaves a plug in the walk itself. Run the guarded dig once more
+    // from the dry side, keeping the plugs in the next column intact.
+    if (guarded && dig.some(solid)) {
+      if (retriedSeal === k || shell.some(p => !solid(p))) {
+        console.log(`Nether tunnel: leaving the seal in column ${k} in place.`);
+        return null;
+      }
+      console.log(`Nether tunnel: reopening column ${k} after sealing the flow.`);
+      retriedSeal = k;
+      k--;
+      continue;
     }
     // (a column with windows takes none: the next one then)
     torchDue ||= k % TORCH_EVERY === 0;
