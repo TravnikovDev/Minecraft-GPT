@@ -323,10 +323,14 @@ export const ENDGAME_MILESTONES: Milestone[] = [
   },
   {
     id: "the_end",
-    title: "the expedition to the End",
+    title: "entering the End",
     tier: 5,
+    dimension: "any",
     requires: ["open_end_portal", "dragon_kit", "stronghold_base", "stronghold_scavenge"],
-    waits: () => departureEnabled() ? null : "End entry is paused",
+    waits: () => {
+      if (!departureEnabled()) return "End entry is paused";
+      return dimensionNow() !== "overworld" && !endgame().expedition ? "I need to start in the Overworld" : null;
+    },
     done: () => Boolean(endgame().endVisited && (dimensionNow() === "the_end" || endgame().dragonDefeated)),
     achieve: async () => (await import("./stronghold")).departForEnd(),
   },

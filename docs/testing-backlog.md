@@ -910,3 +910,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Reconnect in the village after returning to repack with recent End drops. Check that the greeting delay passes without ordinary recovery or home chores and the expedition goes back for the armour.
 - [ ] At a dragon perch after bow fire, check the first sword hit against later hits in the health log. Watch for a sprint at takeoff and recovery to climbing health before the next approach.
 - [ ] Watch a run to the far side of the perched dragon. Check that the bot keeps its sword ready through the turn, stops when the head moves or the dragon takes off and avoids checking clear steps mid-run.
+- [ ] Check that the diary records entering the End on the first landing, stays quiet on later crossings and records only the return when the village bed is set.
