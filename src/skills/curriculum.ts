@@ -17,7 +17,7 @@ import { failureKey, goesOn, heldForFurnace, heldForMine, isWait, noteDone, note
 import { automationAllowed } from "../config/serverProfile";
 import { expeditionStage, departureEnabled, returningForArmor } from "./endgame/expedition";
 import { dimensionNow, endgame, forestLocated, shortcutDue } from "./endgame/state";
-import { canResumeSearch, endPortalDone, forestPearlsNeeded, ENDGAME_NIGHT_OK, NETHER_TRIPS, NETHER_TRIP_MAX_MS } from "./endgame/milestones";
+import { canResumeSearch, endPortalDone, forestPearlsNeeded, ENDGAME_NIGHT_OK, LONG_TRIPS, LONG_TRIP_MAX_MS } from "./endgame/milestones";
 import { isTripTask, obsidianTripTask, portalTripFirst } from "./endgame/obsidianTrip";
 import { isOreTrip, newOreTrip, oreTripOn } from "./oreTrip";
 import { isSandTrip, newSandTrip, sandTripOn } from "./sandTrip";
@@ -312,7 +312,7 @@ function milestoneTask(m: Milestone): TaskSpec {
   const spec: TaskSpec = {
     name: `${MILESTONE_PREFIX}${m.title}`,
     bucket: Bucket.Self,
-    maxMs: NETHER_TRIPS.has(m.id) ? NETHER_TRIP_MAX_MS : MILESTONE_MAX_MS,
+    maxMs: LONG_TRIPS.has(m.id) ? LONG_TRIP_MAX_MS : MILESTONE_MAX_MS,
     run: async () => {
       // Work up top (fields, lighting, the shelter, food) from down in its
       // mine: up its own stairs first (game test: from 50 blocks down, the

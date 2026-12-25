@@ -355,10 +355,10 @@ export const ENDGAME_MILESTONES: Milestone[] = [
   },
 ];
 
-/** Late-game milestones it may work on at night (in the Nether and the End there's no night; pearls and the bow's string are night hunts). */
-// Trips into the Nether: their own clock turns them back (15 minutes there,
-// netherTrip.ts), so the task they run in has room for that and the way
-export const NETHER_TRIPS = new Set(["open_end_portal", "warped_forest", "dragon_kit", "stronghold_base", "stronghold_scavenge", "the_end", "end_shelter", "dragon", "home_again", "nether", "fortress", "blaze_rods", "stronghold_shortcut"]);
-export const NETHER_TRIP_MAX_MS = 30 * 60_000;
+// Allow time for the long tunnel from shore and the stairs to the portal room.
+// Nether trips still have their own turn-around clock inside the task.
+export const LONG_TRIPS = new Set(["open_end_portal", "warped_forest", "dragon_kit", "stronghold_base", "stronghold_scavenge", "the_end", "end_shelter", "dragon", "home_again", "nether", "fortress", "blaze_rods", "stronghold", "stronghold_shortcut"]);
+export const LONG_TRIP_MAX_MS = 30 * 60_000;
 
+/** Late-game milestones it may work on at night (in the Nether and the End there's no night; pearls and the bow's string are night hunts). */
 export const ENDGAME_NIGHT_OK = ["ender_eyes", "open_end_portal", "warped_forest", "stronghold_scavenge", "stronghold_base", "end_shelter", "stronghold_shortcut", "nether", "fortress", "blaze_rods", "bow_and_arrows", "the_end", "dragon", "home_again"];

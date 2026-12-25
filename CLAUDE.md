@@ -318,6 +318,8 @@ When the bag fills on a trip, `itemValue` in `actions/storage.ts` keeps eyes of 
 
 On water, `rowToDrop` in `actions/boat.ts` follows the floating eye for up to six seconds as it rises or drifts. When an eye goes down offshore, `locateStronghold` in `skills/endgame/stronghold.ts` remembers the shore. In the same file, `findPortalRoom` looks inland for a dry way down and keeps the stronghold and its bearings if the tunnel stops or the room is still out of sight.
 
+For the stronghold search, `milestoneTask` in `skills/curriculum.ts` and `planStepTask` in `planner/runner.ts` allow up to 30 minutes for the trip from shore to the portal room. The usual checks for a lack of progress still run.
+
 When water blocks the level tunnel toward the stronghold, `strongholdLeg` in `actions/digging.ts` leaves the plugs in place. `dryBypass` looks for a short way round on the same level, with a solid floor and room to stand. It checks the whole way before digging and each step again as it goes. It prefers to rejoin the original line beyond the water. If that line stays wet, it can continue from a dry side passage that cuts the number of blocks left to travel. Without a dry route it stops.
 
 On the stronghold search, `collectDrops` in `actions/pickup.ts` leaves ordinary loose rock, dirt, sand and terracotta when they no longer fit. It saves the wood for torches and picks.
