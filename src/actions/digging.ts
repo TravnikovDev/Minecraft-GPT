@@ -1123,9 +1123,9 @@ export function tunnelLength(from: { x: number; y: number; z: number }, to: { x:
   return steps + Math.abs(to.x - from.x - x * steps) + Math.abs(to.z - from.z - z * steps);
 }
 
-/** A short level way round a pool, preferably back on the same line. Look
+/** A dry way round a pool, preferably back on the same line. Look
  * behind too, since the water can wrap around the face of the tunnel. */
-export async function dryBypass(from: Vec3, dir: DirectionType, left: number, stop: () => boolean, target?: Vec3): Promise<Vec3[] | null> {
+export async function dryBypass(from: Vec3, dir: DirectionType, left: number, stop: () => boolean, target?: Vec3, lower?: number): Promise<Vec3[] | null> {
   const { x, z } = OFFSETS[dir];
   const forward = new Vec3(x, 0, z);
   const side = new Vec3(z, 0, x);
@@ -1150,7 +1150,7 @@ export async function dryBypass(from: Vec3, dir: DirectionType, left: number, st
     if (node.across !== 0 && remaining(node.at) < remaining(queue[best]!.at)) best = i;
     for (const step of node.across < 0 ? leftward : right) {
       const along = node.along + step.dot(forward), across = node.across + step.dot(side);
-      if (along < -6 || along > Math.min(32, left) || Math.abs(across) > 32) continue;
+      if (along < -32 || along > Math.min(32, left) || Math.abs(across) > 32) continue;
       const key = `${along},${across}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -1159,10 +1159,35 @@ export async function dryBypass(from: Vec3, dir: DirectionType, left: number, st
       if (dryColumn(at)) queue.push({ at, along, across, parent: i });
     }
   }
-  if (!best) return null;
-  const path: Vec3[] = [];
-  for (let j = best; j > 0; j = queue[j]!.parent) path.push(queue[j]!.at);
-  return path.reverse();
+  const pathTo = (index: number) => {
+    const path: Vec3[] = [];
+    for (let j = index; j > 0; j = queue[j]!.parent) path.push(queue[j]!.at);
+    return path.reverse();
+  };
+  if (best) return pathTo(best);
+  // A flooded cave can span the whole level. While still far from the
+  // stronghold, try the next landing from the nearest safe turn.
+  if (!target || lower === undefined || lower >= from.y || remaining(from) <= 48) return null;
+  const depth = from.y - lower;
+  for (let i = 0; i < queue.length; i++) {
+    if (i % 8 === 0) await breathe();
+    if (stop()) return null;
+    const start = queue[i]!.at;
+    for (const d of [forward, side, other]) {
+      const end = start.plus(d.scaled(depth)).offset(0, -depth, 0);
+      if (remaining(end) >= remaining(from) || !dryColumn(end.plus(d))) continue;
+      const ramp = Array.from({ length: depth }, (_, k) => start.plus(d.scaled(k + 1)).offset(0, -k - 1, 0));
+      if (![start, ...ramp].every(dryStairStep)) continue;
+      const path = pathTo(i);
+      // The first steps must not cut the floor out of the way back.
+      if (ramp.slice(0, 4).some((p) => {
+        const above = new Vec3(p.x, from.y, p.z);
+        return bot.blockAt(above)?.boundingBox !== "block" || path.some((q) => q.equals(above));
+      })) continue;
+      return path.concat(ramp);
+    }
+  }
+  return null;
 }
 
 // A solid ceiling can be the last support for gravel under a kelp bed.
@@ -1192,6 +1217,15 @@ function dryColumn(p: Vec3): boolean {
   for (const q of [p, p.offset(0, 1, 0)]) {
     if (isPlug(q) || tunnelBlocked(q)) return false;
     if (SIDES.some((d) => !bot.blockAt(q.plus(d)))) return false;
+  }
+  return true;
+}
+
+function dryStairStep(p: Vec3): boolean {
+  if (!dryColumn(p) || wetStrongholdColumn(p.offset(0, 2, 0))) return false;
+  for (const h of [2, 3]) {
+    const q = p.offset(0, h, 0);
+    if (isPlug(q) || tunnelBlocked(q) || SIDES.some((d) => !bot.blockAt(q.plus(d)))) return false;
   }
   return true;
 }
@@ -1252,7 +1286,7 @@ async function strongholdTorches(back: Vec3, stop: () => boolean): Promise<boole
 
 /** A straight dig stops at water. Only a stronghold trip looks for a
  * detour, and it checks the whole route before opening a side wall. */
-async function strongholdLeg(start: Vec3, target: Vec3): Promise<boolean> {
+async function strongholdLeg(start: Vec3, target: Vec3, levels: readonly number[]): Promise<boolean> {
   const connection = bot;
   const stop = () => isCommandCancelled() || bot !== connection || !bot.entity || bot.health <= 0;
   let here = start;
@@ -1284,7 +1318,7 @@ async function strongholdLeg(start: Vec3, target: Vec3): Promise<boolean> {
     if (!wetAt || stop()) return false;
     const dug = wetAt - 1;
     here = here.offset(x * dug, 0, z * dug);
-    const path = await dryBypass(here, dir, length - dug, stop, target);
+    const path = await dryBypass(here, dir, length - dug, stop, target, levels.find((y) => y < here.y));
     if (!path || stop()) {
       if (!stop()) console.log(`Stronghold: no dry way around the water beyond ${here}.`);
       return false;
@@ -1297,7 +1331,13 @@ async function strongholdLeg(start: Vec3, target: Vec3): Promise<boolean> {
       const step = path[i]!.minus(here);
       let next = i + 1;
       while (next < path.length && path[next]!.minus(path[next - 1]!).equals(step)) next++;
-      if (!await digStraightTunnel(directionToward(step.x, step.z), next - i, here, 1, 2, {
+      const heading = directionToward(step.x, step.z);
+      if (step.y < 0) {
+        await diggingOnly(() => false, () => walkTo(here));
+        if (stop() || !bot.entity.position.floored().equals(here)) return false;
+        if (!dryStairStep(here) || !path.slice(i, next).every(dryStairStep)) return false;
+        if (!await digDiagonalTunnel(heading, next - i, { width: 1, height: 3 }, here, "a stair under the water", TORCH_EVERY, { save: false })) return false;
+      } else if (!await digStraightTunnel(heading, next - i, here, 1, 2, {
         before: async (p) => !stop() && dryColumn(p) ? "go" : "stop",
       })) return false;
       here = path[next - 1]!;
@@ -1312,7 +1352,7 @@ async function strongholdLeg(start: Vec3, target: Vec3): Promise<boolean> {
 
 /** After a trip into a side passage, the rock over a fresh staircase may
  * be holding back the sea. Look for a walk back to the level already dug. */
-export async function openPassageToLevel(from: Vec3, target: Vec3, stop: () => boolean): Promise<Vec3[]> {
+export async function openPassageToLevel(from: Vec3, target: Vec3, stop: () => boolean, climbing = false): Promise<Vec3[]> {
   const open = (p: Vec3) => /^(air|cave_air|torch|wall_torch)$/.test(bot.blockAt(p)?.name ?? "");
   const queue = [{ at: from, parent: -1 }];
   const seen = new Set([from.toString()]);
@@ -1323,7 +1363,7 @@ export async function openPassageToLevel(from: Vec3, target: Vec3, stop: () => b
     if (i % 32 === 0) await breathe();
     if (stop()) return [];
     const { at } = queue[i]!;
-    if (at.y === target.y && at.distanceTo(target) < queue[best]!.at.distanceTo(target)) best = i;
+    if ((at.y === target.y || (climbing && at.y <= target.y)) && at.distanceTo(target) < queue[best]!.at.distanceTo(target)) best = i;
     for (const step of BESIDE) {
       for (const dy of [0, -1, 1]) {
         const p = at.plus(step).offset(0, dy, 0);
@@ -1350,7 +1390,7 @@ export async function openPassageToLevel(from: Vec3, target: Vec3, stop: () => b
  * straight tunnels (digStraightTunnel) along that level until next to it.
  * @returns Whether it got next to the target.
  */
-export async function tunnelTo(target: Vec3, label: string, options: { aroundWater?: boolean } = {}): Promise<boolean> {
+export async function tunnelTo(target: Vec3, label: string, options: { aroundWater?: boolean; levels?: readonly number[] } = {}): Promise<boolean> {
   resetTorchSpacing();
   let start = bot.entity.position.floored();
   if (options.aroundWater && start.y !== target.y && underRock(start)) {
@@ -1395,7 +1435,7 @@ export async function tunnelTo(target: Vec3, label: string, options: { aroundWat
   }
 
   // Along the target's level: first east/west, then north/south, ending next to it
-  if (options.aroundWater) return strongholdLeg(here, target);
+  if (options.aroundWater) return strongholdLeg(here, target, options.levels ?? []);
   const dx = target.x - here.x;
   const dz = target.z - here.z;
   const xLength = Math.abs(dz) > 0 ? Math.abs(dx) : Math.max(0, Math.abs(dx) - 1);

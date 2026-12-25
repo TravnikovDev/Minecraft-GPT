@@ -265,7 +265,12 @@ export function inStrongholdApproach(returning = false): boolean {
   const p = bot.entity?.position;
   if (!String(bot.game?.dimension ?? "overworld").endsWith("overworld") || !p || !shore || !target || p.y >= shore.y - 3) return false;
   const via = Math.hypot(target.x - p.x, target.z - p.z) + Math.hypot(shore.x - p.x, shore.z - p.z);
-  return via < Math.abs(target.x - shore.x) + Math.abs(target.z - shore.z) + 80 && (underRock(p) || (returning && p.y <= descentLevels[0]! + 5));
+  if (via >= Math.abs(target.x - shore.x) + Math.abs(target.z - shore.z) + 80) return false;
+  if (underRock(p) || (returning && p.y <= descentLevels[0]! + 5)) return true;
+  // A low passage under the seabed can have just one block of roof.
+  const feet = p.floored();
+  return feet.y <= descentLevels[0]! && [0, 1].every((h) => /^(air|cave_air|torch|wall_torch)$/.test(knownBlock(feet.offset(0, h, 0))?.name ?? "")) &&
+    [-1, 2].every((h) => knownBlock(feet.offset(0, h, 0))?.boundingBox === "block");
 }
 
 // The nearest few hundred stone bricks can all belong to the same wall.
@@ -442,7 +447,7 @@ export async function backToShore(): Promise<boolean> {
     }
     // A detour around water can end several steps above the passage.
     // Aim for the passage height even when standing on a ledge.
-    const path = await openPassageToLevel(p, new Vec3(coast.x, Math.min(p.y, upper), coast.z), stop);
+    const path = await openPassageToLevel(p, new Vec3(coast.x, upper, coast.z), stop, true);
     if (stop()) return false;
     if (path.length) {
       let reached = true;
@@ -557,7 +562,7 @@ async function followApproach(): Promise<ActionResult> {
     // A side trip below the approach is no sign the descent at the
     // stronghold has begun. Regain the open tunnel before going deeper.
     const resume = y === 40 && below && distance(target) > 48;
-    if ((resume || bot.entity.position.y > y) && !(await tunnelTo(new Vec3(s.x, y, s.z), "stronghold", { aroundWater: true }))) break;
+    if ((resume || bot.entity.position.y > y) && !(await tunnelTo(new Vec3(s.x, y, s.z), "stronghold", { aroundWater: true, levels: descentLevels }))) break;
   }
   if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
   if (distance(target) > 48 && !framesInSight().length) return fail("unreachable", "my tunnel hasn't reached the stronghold yet");

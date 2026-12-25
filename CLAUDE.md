@@ -322,7 +322,9 @@ When water blocks the level tunnel toward the stronghold, `strongholdLeg` in `ac
 
 On the stronghold search, `collectDrops` in `actions/pickup.ts` leaves ordinary loose rock, dirt, sand and terracotta when they no longer fit. It saves the wood for torches and picks.
 
-When the bot resumes the stronghold trip underground, `openPassageToLevel` in `actions/digging.ts` looks for a walk back to the tunnel level before it digs fresh stairs. It follows the passage in short stretches without digging or placing blocks. At a flooded stretch, `dryBypass` looks up to 32 blocks to either side.
+When the bot resumes the stronghold trip underground, `openPassageToLevel` in `actions/digging.ts` looks for a walk back to the tunnel level before it digs fresh stairs. It follows the passage in short stretches without digging or placing blocks. At a flooded stretch, `dryBypass` looks up to 32 blocks behind and to either side. If the level passage ends far from the stronghold, it can take the next flight of stairs early. It checks the whole flight, keeps the floor of the way back and only goes down if the landing brings it closer. On the way home, `backToShore` follows open passages up those steps.
+
+Under a thin seabed, `inStrongholdApproach` in `skills/endgame/stronghold.ts` also recognises a dry two-block passage with a solid floor and roof at or below the first landing. The bot resumes there.
 
 On the way to the stronghold, `wetStrongholdColumn` in `actions/digging.ts` checks the roof for gravel or sand holding back water, including water among kelp and seagrass. The bot goes around the pile before it falls. If it went below the approach tunnel while still far from the target, `findPortalRoom` in `skills/endgame/stronghold.ts` sends it back up by an open passage before it goes deeper.
 
