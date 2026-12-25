@@ -1946,7 +1946,8 @@ async function buildOn(): Promise<number> {
         console.log(`Building: ${house.cells.get(k)!.block} at ${worldOf(now.site, cellOf(k))} isn't in: ${describeFailure(put)}.`);
       }
     }
-    if (placed > before || !goOn()) continue;
+    // After a run of failed walks, try from the ground next shift.
+    if (!goOn() || (placed > before && outOfReach < STUCK_AFTER)) continue;
     // Nothing more to bring and nothing more goes in
     if (!(await down(now.site, house))) break;
     if (inFurnace && (await waitForFurnace())) break;
@@ -2132,8 +2133,8 @@ async function giveUp(j: Job, left: string[]): Promise<void> {
     console.log("Building: part of it is in a keep-out I only guessed at; nothing is left out till that's over.");
     return;
   }
-  for (const k of left) failedIn.set(k, (failedIn.get(k) ?? 0) + 1);
-  const out = left.filter((k) => (failedIn.get(k) ?? 0) > TRIES);
+  // buildOn already counted each failure. Some pieces never got a turn.
+  const out = left.filter((k) => (failedIn.get(k) ?? 0) >= TRIES);
   if (out.length === 0) return;
   // So many at once isn't about them: all of it is tried again
   const { layers, walls, house } = houseNow(j);
