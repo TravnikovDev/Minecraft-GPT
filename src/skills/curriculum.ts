@@ -814,10 +814,10 @@ export async function considerNextStep(): Promise<void> {
     propose(trip ?? milestoneTask(main));
     return;
   }
-  // A stock run can carry it far off the bearing during a short wait.
+  // A stock run can carry it off the bearing or away from the shore stairs.
   // The walk itself gets wood for a crossing when it needs a boat.
   if (isBlocked("stronghold") && dimensionNow() === "overworld" &&
-      !e.stronghold && !e.endPortal && canResumeSearch() && !bedNear() && foodPoints() >= STARVING_FOOD) {
+      (!e.stronghold || e.strongholdShore) && !e.endPortal && canResumeSearch() && !bedNear() && foodPoints() >= STARVING_FOOD) {
     (await import("../managers/stuckWatch")).holdPosition();
     return;
   }

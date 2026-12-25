@@ -332,7 +332,9 @@ If a fight pulls the bot out of reach while it digs a straight tunnel or pokehol
 
 When it runs out of torches on a stronghold dig, `strongholdTorches` in `actions/digging.ts` checks for coal in its bag and on the floor of the dry passage behind it. It can drop spare stone to pick up coal and make torches, keeps its reserve for crossing gaps and returns to the dig.
 
-Far from home between eye throws, `considerNextStep` in `skills/curriculum.ts` postpones routine work while a fed bot waits to retry the stronghold search. The trip itself can still gather wood for a boat.
+Far from home between eye throws and on the approach to an offshore stronghold, `considerNextStep` in `skills/curriculum.ts` postpones routine work while a fed bot waits to retry the search. The trip itself can still gather wood for a boat.
+
+In `skills/endgame/stronghold.ts`, `startInland` checks the whole staircase down to the first landing before digging. If water or wet sand or gravel blocks the way, it looks along the bank and farther inland for a dry route.
 
 In the tunnel from shore, `considerNextStep` in `skills/curriculum.ts` keeps a fed and equipped bot at the stronghold between searches. It waits there for the next try instead of setting off for supplies. A worn diamond pick can wait for home. If its last pick breaks, `tunnelPick` uses `fromBag` in `skills/mine.ts` to make a stone one from what it carries.
 

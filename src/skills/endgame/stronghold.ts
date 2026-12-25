@@ -212,7 +212,7 @@ function framesInSight(range = 48): Block[] {
 
 /** Start far enough back from the landing for the stairs to pass under the water. */
 async function startInland(shore: Vec3, target: Vec3): Promise<ActionResult> {
-  const { directionToward, tunnelBlocked } = await import("../../actions/digging");
+  const { directionToward, tunnelBlocked, wetStrongholdColumn } = await import("../../actions/digging");
   const { isNatural } = await import("../../core/movements");
   const { waitForReflexes } = await import("../../core/reflexes");
   const { breathe } = await import("../../core/chunks");
@@ -222,17 +222,22 @@ async function startInland(shore: Vec3, target: Vec3): Promise<ActionResult> {
   };
   const clear = (p: Vec3): boolean => {
     const step = toward(p);
-    for (let i = 0; i <= 16; i++) {
+    // A high bank can put the seabed well beyond the first few steps.
+    // Check all four blocks dug by digDiagonalTunnel down to the first landing.
+    const depth = p.y - descentLevels[0]!;
+    if (depth < 2) return false;
+    for (let i = 0; i <= depth; i++) {
       const feet = p.offset(step.x * i, -i, step.z * i);
       const floor = bot.blockAt(feet.offset(0, -1, 0));
       if (floor?.boundingBox !== "block" || !isNatural(floor.name) || floor.name.endsWith("_leaves")) return false;
+      if (wetStrongholdColumn(feet) || wetStrongholdColumn(feet.offset(0, 2, 0))) return false;
       for (let h = 0; h <= 3; h++) if (tunnelBlocked(feet.offset(0, h, 0))) return false;
     }
     return true;
   };
   const step = toward(shore);
   let tries = 0;
-  for (const back of [20, 26, 32, 14]) {
+  for (const back of [20, 26, 32, 40, 48, 14]) {
     for (const side of [0, 5, -5, 10, -10, 16, -16]) {
       await breathe();
       await waitForReflexes(isCommandCancelled);
