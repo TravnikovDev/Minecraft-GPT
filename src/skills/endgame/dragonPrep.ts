@@ -157,6 +157,15 @@ export async function prepareDragonKit(withReserve = false): Promise<ActionResul
     // The mine puts spare gear away and wears out tools. Pack and check them afterwards.
     const amount = kit.blocks + (withReserve ? kit.spareBlocks : 0);
     if (count(...CLIMB) < amount) {
+      // A shortage of feathers can last several days. Avoid hauling stone on each retry.
+      if (count("arrow") < kit.arrows) {
+        await fromMyChests("arrow", kit.arrows - count("arrow"));
+        if (isCommandCancelled()) return fail("aborted", "stopped packing");
+        const arrows = await (await import("../arrows")).restockArrows(kit.arrows, "trip");
+        if (!arrows.ok) return arrows;
+        const back = await comeHome();
+        if (!back.ok) return back;
+      }
       const blocks = await crossingStone(amount);
       if (!blocks.ok) return blocks;
       const up = await comeHome();

@@ -400,7 +400,7 @@ Once the room is known, `eyesWanted` in `skills/endgame/milestones.ts` counts on
 
 Once the portal is open, `prepareDragonKit` in `skills/endgame/dragonPrep.ts` checks worn armour, shield, weapon and tool durability, bow, arrows, water, food, torches and crossing stone. `equipItem` can select the least worn copy. `keepingStone` in `netherTrip.ts` protects the building load during the expedition. `establishBase` in `strongholdBase.ts` leaves the eyes at home, rides the shortcut, checks the frame and spawner, and digs a dry recovery room with a bed, light, table, door and stocked chest. It saves the site before digging and takes the same tunnel home (`homeByShortcut`).
 
-`crossingStone` in `skills/endgame/dragonPrep.ts` takes stone from nearby chests and the mine rooms. It mines the rest in its own tunnels, counting cobblestone and cobbled deepslate together. It leaves distant caches alone. The final gear check comes after mining because the bot can put equipment away or wear out tools underground.
+Before loading stone, `prepareDragonKit` checks for a stack of arrows. It tries its chests and `restockArrows` first so it can wait for feathers without another walk down the mine. `crossingStone` in `skills/endgame/dragonPrep.ts` takes stone from nearby chests and the mine rooms. It mines the rest in its own tunnels, counting cobblestone and cobbled deepslate together. It leaves distant caches alone. The final gear check comes after mining because the bot can put equipment away or wear out tools underground.
 
 In `strongholdBase.ts`, `packBase` uses `crossingStone` for the trip and the recovery chest. `supplies` counts both kinds of stone together when it stocks the chest and when it checks the contents later.
 
