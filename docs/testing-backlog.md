@@ -919,3 +919,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch it fill a hole at the edge of its reach on a building plot. Check that it steps closer if needed, places the dirt and finishes the ground on that visit.
 - [ ] Watch it harvest wheat at the edge of its reach and pick up the drops. Check that it moves closer to the soil when needed and replants the row before leaving.
 - [ ] Watch a haul to a building site with only cobbled deepslate to climb on. Check that it keeps a stack, fetches more if it runs out on the ground and can build the next high layer.
+- [ ] Watch it use the last climbing block partway through a high layer. Check that it gets more from the site store and resumes that layer without repeated walks in place.

@@ -1714,7 +1714,7 @@ async function buildOn(): Promise<number> {
   let on = -1;
   let inFurnace = false; // something it's short of is being smelted
   let covered = false; // its store, this shift
-  while (goOn()) {
+  building: while (goOn()) {
     const now = job();
     if (!now) return ground.moved + placed;
     const { house, order, layers, walls, decor } = houseNow(now);
@@ -1898,19 +1898,6 @@ async function buildOn(): Promise<number> {
       continue;
     }
 
-    // Crafting can use the last blocks the pathfinder could climb on.
-    // Check once per layer while still on the ground by the store.
-    if (now.depot && !checkedScaffold.has(on) && bot.entity.position.y <= now.site.y + 1 && fillCarried() === 0 && bot.inventory.emptySlotCount() > 0) {
-      checkedScaffold.add(on);
-      const chests = now.depot.chests;
-      const stock = depotStock(chests);
-      const block = FILL.find((name) => stock.get(name));
-      if (block) {
-        await overGround(() => fromDepot(chests, block, SCAFFOLD));
-        if (!goOn() || !(await goToHouse(now.site, house))) break;
-      }
-    }
-
     // Placing
     const before = placed;
     let outOfReach = 0; // in a row: it's stuck somewhere
@@ -1918,6 +1905,23 @@ async function buildOn(): Promise<number> {
     for (const k of at.cells) {
       if (!goOn() || outOfReach >= STUCK_AFTER) break;
       if (!itemCarried(house.cells.get(k)!) || (failedIn.get(k) ?? 0) >= TRIES) continue;
+      // A single climb can use the last block halfway through a layer.
+      // Stay up while the work is in reach. At ground level (as in
+      // comeDown) or after a failed walk, try the store once this layer.
+      if (now.depot && !checkedScaffold.has(on) && (bot.entity.position.y < now.site.y + 3 || outOfReach > 0) &&
+          fillCarried() === 0 && bot.inventory.emptySlotCount() > 0) {
+        checkedScaffold.add(on);
+        const chests = now.depot.chests;
+        const stock = depotStock(chests);
+        const block = FILL.find((name) => stock.get(name));
+        if (block) {
+          if (!(await down(now.site, house)) || !goOn()) break building;
+          await overGround(() => fromDepot(chests, block, SCAFFOLD));
+          if (!goOn() || !(await goToHouse(now.site, house))) break building;
+          console.log(`Building: back from the store with ${fillCarried()} blocks to climb with.`);
+          continue building;
+        }
+      }
       const starts = (startsOf.get(k) ?? 0) + 1;
       startsOf.set(k, starts);
       if (starts > PLACE_STARTS) {
