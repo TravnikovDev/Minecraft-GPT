@@ -901,3 +901,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] At a narrow stronghold wall, check that the bot reaches the entrance, keeps the passage dry and resumes at the same door after a stop. Check the bed, supplies, clear way out and all twelve frames from the aisle.
 - [ ] Check a house with storage on two floors. Watch the bot reach an upstairs double chest by either half, leave no scaffolding below and open adjacent single chests separately. Check the recorded contents after the visit.
 - [ ] Start a recovery room trip after a harvest with enough stone in the home chests. Check that seeds and eggs go into storage and the bot packs the full stone load at home, keeping its bed, shields and flint and steel.
+- [ ] Break an upper library shelf with two empty rows below. Check that the bot follows the books to the aisle, collects them and leaves the wall beside the falling books intact.

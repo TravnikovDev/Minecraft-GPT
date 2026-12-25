@@ -151,9 +151,18 @@ class BesideBooks extends pf.goals.GoalNear {
 async function collectBooks(at: Vec3, goOn: () => boolean, expected?: number): Promise<boolean> {
   const collected = () => expected === undefined ? !bookDrop(at) : books() >= expected;
   const tried = new Set<string>();
+  let retargets = 0;
   for (let i = 0; i < 3 && !collected() && goOn(); i++) {
     const drop = bookDrop(at);
     if (!drop) { await bot.waitForTicks(5); continue; }
+    // A high shelf can drop books through several cleared rows. Aiming at
+    // their first position can send the walk up through the wall beside them.
+    for (let wait = 0; wait < 5 && goOn() && !collected() && bot.entities[drop.id]; wait++) {
+      if (knownBlock(drop.position.floored().offset(0, -1, 0))?.boundingBox !== "empty") break;
+      await bot.waitForTicks(4);
+    }
+    if (!goOn() || collected()) break;
+    if (!bot.entities[drop.id]) continue;
     const p = drop.position.floored();
     // Books can slide through the gap left by a bottom shelf. If the aisle
     // didn't reach them, take the visible shelf above to make room to step in.
@@ -179,9 +188,16 @@ async function collectBooks(at: Vec3, goOn: () => boolean, expected?: number): P
       knownBlock(p.offset(0, -1, 0))?.boundingBox === "block";
     const goal = i === 1 && stand ? new pf.goals.GoalBlock(p.x, p.y, p.z) : new BesideBooks(p, tried);
     // A drop a few blocks away can be a whole gallery walk on another floor.
-    await downToAisle(() => goTo(goal, { timeoutMs: PASSAGE_WALK_MS, offLedge: true, stopWhen: () => !goOn() || collected() || !bot.entities[drop.id] }));
+    const moved = () => !drop.position.floored().equals(p);
+    await downToAisle(() => goTo(goal, { timeoutMs: PASSAGE_WALK_MS, offLedge: true, stopWhen: () => !goOn() || collected() || !bot.entities[drop.id] || moved() }));
     await bot.waitForTicks(4);
     if (!goOn()) break;
+    if (moved() && retargets < 2) {
+      retargets++;
+      tried.clear();
+      i--; // A moving target hasn't used up a pickup attempt.
+      continue;
+    }
     const feet = here().floored();
     if (feet.y === p.y && feet.distanceTo(p) <= 1) tried.add(`${feet.x},${feet.z}`);
   }
