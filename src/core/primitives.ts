@@ -22,7 +22,7 @@ import { landLoaded, waitForLand } from "./chunks";
 import { tooNear } from "./monuments";
 import { couldNotGetOff, isCutOff, keepOutside, offTheLedge, wayOffTo } from "./overGround";
 import { cutOff, inACave, underRock } from "./underRock";
-import { avoidStep, byOwnPassage, inMinePassage, inOwnPassage, isNatural, isProtected, liquidBehind, setWalledIn, walksMayDig, walledIn } from "./movements";
+import { avoidStep, byOwnPassage, inMinePassage, inOwnPassage, isNatural, isProtected, liquidBehind, setWalledIn, stepAllowed, walksMayDig, walledIn } from "./movements";
 import { isAnyReflexActive } from "./reflexes";
 import { placeKey, recentFailure } from "./failures";
 import { forbiddenAt, noteRevert } from "./forbidden";
@@ -507,7 +507,7 @@ export async function toLand(why = "too far out", range = 1): Promise<boolean> {
   // no way up onto it from the water
   let last: Vec3 | null = null;
   for (const highest of [CLIMBS_OUT, 3]) {
-    const land = await nearestLand(highest);
+    const land = await nearestLand(highest, stepAllowed);
     if (!land || (last && land.equals(last))) continue;
     last = land;
     console.log(`In the water at ${bot.entity.position.floored()}, ${why}: to land at ${land}.`);

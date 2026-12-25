@@ -9,6 +9,7 @@
 // Only in an emergency it may go further: a reflex (running from a fight,
 // short of air...), or getting to land from where it is.
 
+import type { Block } from "prismarine-block";
 import { Vec3 } from "vec3";
 import { bot } from "./body";
 import { breathe } from "./chunks";
@@ -127,13 +128,15 @@ async function bankAlongWater(level: Vec3, dry: (p: Vec3) => boolean): Promise<V
 }
 
 /** The nearest land it can see to stand on, else where it last stood; null: neither. With turns for everything else in between. */
-export async function nearestLand(highest = 3): Promise<Vec3 | null> {
+export async function nearestLand(highest = 3, allowed: (block: Block) => boolean = () => true): Promise<Vec3 | null> {
   const me = bot.entity.position.floored();
   // Just off a boat its feet can dip a block below the surface.
   const level = highest === 1 && isWater(nameAt(me.x, me.y + 1, me.z)) ? me.offset(0, 1, 0) : me;
+  // A dry bank at the foot of a cliff can be inside a pit the current walk avoids.
   const dry = (p: Vec3): boolean => {
     const [feet, head, floor] = [p, p.offset(0, 1, 0), p.offset(0, -1, 0)].map((q) => bot.blockAt(q));
-    return feet?.boundingBox === "empty" && head?.boundingBox === "empty" && !isWater(feet.name) && feet.name !== "lava" && floor?.boundingBox === "block" && !/magma/.test(floor.name);
+    return feet?.boundingBox === "empty" && head?.boundingBox === "empty" && !isWater(feet.name) && feet.name !== "lava" && floor?.boundingBox === "block" && !/magma/.test(floor.name) &&
+      allowed(feet) && allowed(head);
   };
   if (highest === 1 && isWater(bot.blockAt(level)?.name)) {
     const bank = await bankAlongWater(level, dry);
@@ -149,5 +152,5 @@ export async function nearestLand(highest = 3): Promise<Vec3 | null> {
           if (dry(p) && mayGo(monuments(), p, me)) return p;
         }
   }
-  return lastLand;
+  return lastLand && dry(lastLand) && mayGo(monuments(), lastLand, me) ? lastLand : null;
 }

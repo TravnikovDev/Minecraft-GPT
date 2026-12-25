@@ -927,3 +927,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch it descend a short pillar onto a high scaffold walkway. Check that it crosses to a second pillar and climbs down without falling through the walkway.
 - [ ] Watch a climb to a high roof piece where the walk keeps removing its own scaffold. Check that it tries another route after one rebuild and can use that spot again on a later walk.
 - [ ] Watch the enchanting table job with two empty buckets, four ingots and no water bucket. Check that it gets water, reuses the buckets, brings back its diamond gear and crafts the table without mining more iron.
+- [ ] Watch a boat landing near a steep bank inside a pit. Check that the swimmer chooses a bank the walk allows, reaches dry ground and continues the trip.
