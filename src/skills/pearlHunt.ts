@@ -58,6 +58,8 @@ export async function huntOnPlatform(
   const nearby = () => endermen().filter(e => !killed.has(e) && e.isValid);
   const tried = new WeakMap<Entity, number>();
   const stalled = new WeakMap<Entity, number>();
+  let blocked = new Map<Entity, Vec3>();
+  const intercepted = new Set<Entity>();
   const direct = (e: Entity, range = 3.5) => canSeePoint(bot.world as unknown as SightWorld,
     bot.entity.position.offset(0, 1.62, 0), e.position.offset(0, 1.2, 0), range);
   const inReach = (e: Entity) => e.position.distanceTo(bot.entity.position) <= 3.3 && direct(e);
@@ -124,6 +126,7 @@ export async function huntOnPlatform(
         if (!running() || defense.pending(false)) return false;
         const mob = nearby().find(closing);
         if (!mob || inCells(shelter, bot.entity.position)) break;
+        intercepted.add(mob);
         stalled.delete(mob);
         try {
           const start = Date.now();
@@ -193,6 +196,7 @@ export async function huntOnPlatform(
         return false;
       }
       const cells = [...deck, ...plan.access, ...terrain];
+      intercepted.clear();
       forestWalk(cells);
       const group = lookouts[rounds % lookouts.length]!;
       const distance = [10, 15, 5][Math.floor(rounds / lookouts.length) % 3]!;
@@ -243,6 +247,8 @@ export async function huntOnPlatform(
         if (defense.pending(false)) continue;
         return false;
       }
+      const previous = blocked;
+      blocked = new Map<Entity, Vec3>();
       forestWalk(shelter);
       let lastSeen = Date.now();
       while (running() && forestPearlsNeeded() && !turnBack()) {
@@ -270,6 +276,17 @@ export async function huntOnPlatform(
         if (!inReach(mob)) {
           release();
           if (Date.now() - lastSeen > COME_MS) {
+            // A stationary attacker below the steps can cut off every
+            // patrol without ever following the bot up to the roof.
+            for (const e of angry) {
+              if (!intercepted.has(e) || center.y - e.position.y <= 3) continue;
+              const last = previous.get(e);
+              if (last && last.distanceTo(e.position) < 0.5 && !pearls(cells)) {
+                console.log("Warped forest: the same enderman below the steps blocked two patrols. Going home.");
+                return false;
+              }
+              blocked.set(e, e.position.clone());
+            }
             // All of them shared this wait. Timing out just the nearest
             // lets two distant mobs take turns keeping it under the roof.
             const retry = Date.now() + COME_MS;
@@ -288,6 +305,7 @@ export async function huntOnPlatform(
           continue;
         }
         lastSeen = Date.now();
+        previous.clear();
         if (!await arm()) return false;
         await lookAt(mob.position.offset(0, 1.2, 0));
         if (!running() || !mob.isValid || isAnyReflexActive() || !direct(mob) || !inCells(shelter, bot.entity.position)) continue;
