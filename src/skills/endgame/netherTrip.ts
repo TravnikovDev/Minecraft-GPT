@@ -390,7 +390,7 @@ async function followRouteHome(fromBlazes: boolean): Promise<ActionResult> {
 
 /** The blocks a trip takes to build with (its base finished or not: `forBase`). */
 const tripBlocks = (trip: TripFor, forBase: boolean): number =>
-  trip.stairBlocks !== undefined && !forBase ? RESERVE + trip.stairBlocks :
+  trip.tunnelBlocks !== undefined && !forBase ? RESERVE + trip.tunnelBlocks :
   trip.roomBlocks && !forBase ? trip.roomBlocks + RESERVE :
   trip.building ? KEEP.trip.buildingStoneSlots * stackSize("cobbled_deepslate") :
   // (its base and its tunnels take a lot of them; a trip for blazes with its
@@ -469,10 +469,9 @@ export async function packCrossingStone(wanted: number): Promise<void> {
 
 const TUNNEL_BLOCKS = [...CLIMB, "netherrack"];
 
-// Each solid column yields six blocks. Count the tools and meals actually
-// packed, then leave room for the next stretch of rock and separate ores.
-function tunnelCapacity(remaining: number, materials: string[]): number {
-  const rock = Math.min(KEEP.trip.tunnelDigSlots, Math.ceil(remaining * 6 / stackSize("netherrack")));
+// Count the gear already packed and leave room for rock and separate ores.
+function tunnelCapacity(digCells: number, materials: string[]): number {
+  const rock = Math.min(KEEP.trip.tunnelDigSlots, Math.ceil(digCells / stackSize("netherrack")));
   const gear = slotsInUse() - bot.inventory.items().filter(i => materials.includes(i.name)).length;
   const slots = Math.min(KEEP.trip.buildingStoneSlots, KEEP.fullBag - gear - rock - KEEP.trip.tunnelOreSlots);
   return Math.max(RESERVE, slots * stackSize("cobbled_deepslate"));
@@ -480,7 +479,7 @@ function tunnelCapacity(remaining: number, materials: string[]): number {
 
 function forestLoad(): number {
   const remaining = forestRemaining();
-  const capacity = tunnelCapacity(remaining, TUNNEL_BLOCKS);
+  const capacity = tunnelCapacity(remaining * 6, TUNNEL_BLOCKS);
   if (!forestLocated()) return capacity;
   const farm = endgame().warpedSearch?.farm;
   if (farm?.bridge && farm.ready) return RESERVE;
@@ -535,11 +534,11 @@ async function leaveReserve(returning = false, forest = false): Promise<void> {
 
 /** True when it should turn back: hurt with nothing to eat, out of food, or out too long. */
 /** What a trip is for, where packing and turning back differ: `blazes`, a fight by their spawner (its diamond sword, golden food to heal). */
-export type TripFor = { blazes?: boolean; shortcut?: boolean; forest?: boolean; fortressColumns?: number; stairBlocks?: number; portalBlocks?: number; building?: boolean; roomBlocks?: number };
+export type TripFor = { blazes?: boolean; shortcut?: boolean; forest?: boolean; digCells?: number; tunnelBlocks?: number; portalBlocks?: number; building?: boolean; roomBlocks?: number };
 
 function buildingLoad(trip: TripFor): number {
   if (trip.forest) return forestLoad();
-  if (trip.fortressColumns !== undefined) return Math.min(tripBlocks(trip, false), tunnelCapacity(trip.fortressColumns, CLIMB));
+  if (trip.digCells !== undefined) return Math.min(tripBlocks(trip, false), tunnelCapacity(trip.digCells, CLIMB));
   return tripBlocks(trip, false);
 }
 
@@ -901,10 +900,10 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   if (!left.ok) return left;
   // Until the gear is ready, ore runs must still be able to unload their rubble.
   protectLoad();
-  if (trip.forest || trip.fortressColumns !== undefined) {
+  if (trip.forest || trip.digCells !== undefined) {
     const target = buildingLoad(trip);
     blocks = Math.max(RESERVE, target - baseStone() - (trip.forest ? wallStock(target) : 0));
-    console.log(`${trip.forest ? "Warped forest" : "Fortress tunnel"}: packing ${blocks} stone at home for a load of ${target} blocks with room for digging.`);
+    console.log(`${trip.forest ? "Warped forest" : trip.shortcut ? "Stronghold tunnel" : "Fortress tunnel"}: packing ${blocks} stone at home for a load of ${target} blocks with room for digging.`);
   }
   // Its blocks once more: taken out with a full bag, they may be short
   if (trip.building && count(...CLIMB) < blocks) {
@@ -1066,7 +1065,7 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
     }
     // Return spare stone before crossing, while walks still stay in the tunnel.
     const base = endgame().netherPortal;
-    if ((trip.forest || (trip.fortressColumns !== undefined && why === FULL_BAG)) && !isCommandCancelled() && dimensionNow() === "the_nether" &&
+    if ((trip.forest || (!trip.shortcut && trip.digCells !== undefined && why === FULL_BAG)) && !isCommandCancelled() && dimensionNow() === "the_nether" &&
         base && bot.entity.position.distanceTo(new Vec3(base.x, base.y, base.z)) <= 8) {
       await leaveReserve(true, trip.forest);
     } else if (building && !isCommandCancelled() && !why && dimensionNow() === "the_nether" && count(...CLIMB) > CARRIED_THERE) {

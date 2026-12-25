@@ -2693,14 +2693,14 @@ export async function tunnelTrip(): Promise<ActionResult> {
   const left = Math.max(0, length - (e.netherTunnel?.dug ?? 0));
   // A finished tunnel can still need a whole flight of stairs beyond it.
   const approach = !way ? DECK_ROUND * 2 : way.stairs ? way.path.length - way.done : 0;
-  const fortressColumns = left + approach;
+  const digCells = (left + approach) * 6;
   let stairBlocks: number | undefined;
   if (way?.stairs) {
     const route = [way.start, ...way.path, way.exit];
     // The shell, a floor and a support under each remaining step.
     stairBlocks = way.path.slice(way.done).reduce((n, _, i) => n + coverOf(route, way.done + i + 1).length + 2, 0);
   }
-  const went = await netherTrip(digTunnel, { building: true, fortressColumns, stairBlocks });
+  const went = await netherTrip(digTunnel, { building: true, digCells, tunnelBlocks: stairBlocks });
   return went.ok ? ok() : went.reason === "partial" ? fail("partial", "my tunnel isn't finished yet") : went;
 }
 
@@ -2720,6 +2720,20 @@ export function shortcutPlan(home: P3, axis: Axis, room: P3): { tunnel: Stretch[
   const middle = add(from, last.dir, 2);
   const lower = last.side.x < 0 || last.side.z < 0 ? add(middle, last.side) : middle;
   return { tunnel, far: { inner: up(lower), axis: last.side.x ? "x" : "z" } };
+}
+
+/** The portal chamber is wider and taller than the rest of the shortcut. */
+export function shortcutLoad(tunnel: Stretch[], dug: number): { digCells: number; tunnelBlocks?: number } {
+  const length = total(tunnel);
+  let digCells = 0;
+  let tunnelBlocks = 0;
+  for (let k = dug; k < length; k++) {
+    const { dig, shell } = cellsOf(columnAt(tunnel, k)!);
+    digCells += dig.length;
+    tunnelBlocks += shell.length;
+  }
+  // Once dug, the remaining work can be repairs anywhere along the route.
+  return dug < length ? { digCells, tunnelBlocks } : { digCells };
 }
 
 /** A trip starts again at the last column it walked into. */

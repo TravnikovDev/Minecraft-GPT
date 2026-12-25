@@ -756,4 +756,6 @@ In `actions/boat.ts`, `launchBoat` looks along the bank for water at least 16 bl
 
 For the fortress tunnel, `tunnelTrip` in `skills/endgame/netherTunnels.ts` counts the columns left to dig. It allows for a flight of stairs beyond the tunnel. Once it knows the route, it packs stone for the steps still to build and its usual reserve. At home and at the Nether base, `tunnelCapacity` in `skills/endgame/netherTrip.ts` leaves room for the rock and ores those columns can yield. If the bot needs another try to store its diamond gear, `packForTheNether` keeps the stone it just loaded. After work on the stairs or when a full bag ends the dig, `digTunnel` walks back along the tunnel so `tripThere` can leave spare stone at the base.
 
+For the stronghold shortcut, `shortcutLoad` in `skills/endgame/netherTunnels.ts` counts the blocks left to dig and the stone for their floors, walls and roofs, including the wider portal chamber. At home and at the Nether base, `buildingLoad` in `skills/endgame/netherTrip.ts` leaves room for drops and takes at most that stone plus the reserve while digging.
+
 Before planning the first way into a fortress, `wayDown` in `skills/endgame/netherTunnels.ts` follows the finished tunnel until its far end is in view. If it finds no way down, it records the heights where it sees room to stand over fortress bricks.

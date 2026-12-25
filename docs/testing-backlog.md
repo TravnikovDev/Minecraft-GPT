@@ -879,3 +879,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Let a fight end on dry ground on the way to a new bridge. Check that the bot checks the banks again on the same trip and can still use the original crossing.
 - [ ] Follow a long descent through rock beside the portal room. After 90 seconds, check that a walk that got closer continues toward dry stairs on the same trip and a stalled walk still stops.
 - [ ] From the top stair beside the End frame, check that the bot finds the lower brick floor, reaches a dry landing and lights the shortcut without stepping inside.
+- [ ] Check the load for a stronghold shortcut through mixed rock at home and at the Nether base. The first two kinds of drops should fit. Near the end, check the stone for the wider portal chamber and the reserve.

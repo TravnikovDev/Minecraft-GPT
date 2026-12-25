@@ -12,7 +12,7 @@ import { report } from "../../core/narrator";
 import { withGoldHelmet } from "../../actions/armor";
 import { portalFrame, type P3 } from "./geometry";
 import { landingRoom, portalAt, protectPortals, supportsOf } from "./portalSite";
-import { connectShortcut, digShortcut, shortcutPlan, walkShortcut } from "./netherTunnels";
+import { connectShortcut, digShortcut, shortcutLoad, shortcutPlan, walkShortcut } from "./netherTunnels";
 import { asNetherTrip, keepSafeInTheNether, netherTrip, packStone } from "./netherTrip";
 import { count, dimensionNow, endgame, noteEndgame, throughPortal, type Gate } from "./state";
 import { CLIMB, fromMyChests, packMeals } from "../tripGear";
@@ -269,6 +269,7 @@ export async function buildShortcut(): Promise<ActionResult> {
     const got = await supplies("obsidian", portalBlocks);
     if (!got.ok) return got;
   }
+  const load = link.whole ? {} : shortcutLoad(link.tunnel, link.dug);
   const trip = await netherTrip(async (turnBack) => {
     if (!link.whole) {
       await digShortcut(turnBack);
@@ -277,7 +278,7 @@ export async function buildShortcut(): Promise<ActionResult> {
     const works = await checkLink(() => isCommandCancelled() || dimensionNow() !== "the_nether" || Boolean(turnBack()));
     if (isCommandCancelled() || dimensionNow() !== "the_nether") return false;
     return (await walkShortcut(false)) && works;
-  }, { shortcut: true, portalBlocks, roomBlocks, building: !!roomBlocks || !link.whole || (!portalBlocks && !link.way?.open) });
+  }, { ...load, shortcut: true, portalBlocks, roomBlocks, building: !!roomBlocks || !link.whole || (!portalBlocks && !link.way?.open) });
   if (!trip.ok) {
     const now = endgame().shortcut;
     if (trip.reason === "partial" && now && ((!link.surveyed && now.surveyed) ||
