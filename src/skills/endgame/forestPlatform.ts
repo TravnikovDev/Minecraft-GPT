@@ -13,7 +13,7 @@ import { dimensionNow } from "./state";
 
 const v = (p: P3) => new Vec3(p.x, p.y, p.z);
 export const DECK_RADIUS = 7;
-const OPEN_RIM = 2;
+const ROOF_RADIUS = 3;
 const solid = (p: Vec3) => knownBlock(p)?.boundingBox === "block";
 const clear = (p: Vec3) => {
   const b = knownBlock(p);
@@ -28,7 +28,6 @@ export const platformStep = (p: Vec3) => footing(p) && clear(p) && clear(p.offse
 
 function landing(bridge: Stretch, radius: number) {
   const across = [0, ...Array.from({ length: radius }, (_, i) => [i + 1, -i - 1]).flat()];
-  const roofRadius = radius - OPEN_RIM;
   const dir = v(bridge.dir), side = v(bridge.side);
   const at = (i: number, w: number) => v(bridge.from).plus(dir.scaled(i)).plus(side.scaled(w))
     .offset(0, -Math.min(i, bridge.length - 1) * (bridge.down ?? 0), 0);
@@ -36,9 +35,9 @@ function landing(bridge: Stretch, radius: number) {
     (i < bridge.length ? [0, 1] : across).map(w => at(i, w)));
   const center = at(bridge.length + radius, 0);
   const deck = rows.slice(bridge.length).flat();
-  const shelter = deck.filter(p => Math.max(Math.abs(p.x - center.x), Math.abs(p.z - center.z)) <= roofRadius);
+  const shelter = deck.filter(p => Math.max(Math.abs(p.x - center.x), Math.abs(p.z - center.z)) <= ROOF_RADIUS);
   const roof = shelter.map(p => p.offset(0, 2, 0)).sort((a, b) => a.distanceTo(center) - b.distanceTo(center));
-  return { radius, roofRadius, center, rows, deck, shelter, roof, dir, side };
+  return { radius, roofRadius: ROOF_RADIUS, center, rows, deck, shelter, roof, dir, side };
 }
 // The old bridge and roof remain the way to the sleeve. On a high
 // platform a second low roof at the foot of the steps keeps the sprint short.
