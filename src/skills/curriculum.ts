@@ -373,6 +373,13 @@ function milestoneTask(m: Milestone): TaskSpec {
         noteDone(job);
         noteProgress();
       }
+      // A long milestone cooldown on a cage column leaves the bot exposed
+      // to a knockback. Give block updates time to arrive, then descend.
+      if (m.id === "dragon" && !result.ok && result.reason === "partial" && endgame().endPillar &&
+          dimensionNow() === "the_end" && !isCommandCancelled()) {
+        blockedUntil.set(m.id, Date.now() + 5000);
+        return;
+      }
       // Part of what it went for (a mining trip that came back with some):
       // no failure, nothing set aside, no new plan. It is proposed again and
       // goes on with the rest, a few times in a row

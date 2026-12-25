@@ -17,6 +17,7 @@ import {
   lookAt,
   lookToward,
   pillarUp,
+  placeBlockAt,
   stopUsingItem,
   useHeldItemToward,
   withinReach,
@@ -165,13 +166,30 @@ export async function descend(): Promise<boolean> {
       return true;
     }
     const below = p.offset(0, -1, 0);
-    if (
-      !bot.entity.onGround ||
-      !CLIMB.includes(at(below) ?? "") ||
-      ![...CLIMB, "end_stone"].includes(at(below.offset(0, -1, 0)) ?? "")
-    )
+    const landing = below.offset(0, -1, 0);
+    const standing = () => bot.entity?.onGround && here().floored().equals(p) && CLIMB.includes(at(below) ?? "");
+    if (!standing()) {
+      console.log(`End cage: waiting at ${p} above ${at(below)}, grounded ${bot.entity.onGround}.`);
       return false;
-    if (!(await breakBlock(below)).ok || !(await settled()) || here().floored().y !== p.y - 1) return false;
+    }
+    // The dragon can remove the middle of the column. Replace only the
+    // next missing step, attached to the block we still stand on.
+    if (landing.y >= foot.y && at(landing) === "air") {
+      const stone = CLIMB.find(n => count(n));
+      if (!stone) return false;
+      const repair = await placeBlockAt(stone, landing, { against: new Vec3(0, 1, 0), exactly: true });
+      console.log(`End cage: repair at ${landing} ${repair.ok ? at(landing) : repair.reason}.`);
+      if (!repair.ok || isCommandCancelled() || dimensionNow() !== "the_end" || !standing()) return false;
+    }
+    if (![...CLIMB, "end_stone"].includes(at(landing) ?? "")) {
+      console.log(`End cage: no safe landing on ${at(landing)} at ${landing}.`);
+      return false;
+    }
+    const dig = await breakBlock(below);
+    if (!dig.ok || !(await settled()) || here().floored().y !== p.y - 1) {
+      console.log(`End cage: descent from ${p} stopped at ${here().floored()} (${dig.ok ? "landing" : dig.reason}).`);
+      return false;
+    }
   }
   return false;
 }
