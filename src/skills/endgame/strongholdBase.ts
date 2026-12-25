@@ -208,7 +208,7 @@ async function finishRoom(s: Site): Promise<ActionResult> {
     await bot.waitForTicks(5);
   }
   if (stopped() || !intact(s) || knownBlock(door)?.getProperties()["open"] !== false) return fail("partial", "the door isn't secure");
-  await noteEndgame({ strongholdBase: { ...s, ready: true } });
+  await noteEndgame({ strongholdBase: { ...s, ready: true, reserveStocked: true } });
   return ok();
 }
 
@@ -308,8 +308,12 @@ export async function establishBase(): Promise<ActionResult> {
 export async function setDepartureSpawn(rescue = false): Promise<ActionResult> {
   const s = endgame().strongholdBase;
   if (!s?.ready || !nearBase() || !intact(s) || stopped()) return fail("not_ready", "the stronghold base isn't secure");
-  if (!(await walk(at(s, 2))).ok || (!rescue && !(await supplies(s, true))))
-    return fail("missing_items", "I need my recovery supplies");
+  if (!(await walk(at(s, 2))).ok) return fail("missing_items", "I couldn't reach the recovery chest");
+  if (!rescue) {
+    const stocked = await supplies(s, true);
+    if (s.reserveStocked !== stocked) await noteEndgame({ strongholdBase: { ...s, reserveStocked: stocked } });
+    if (!stocked) return fail("missing_items", "I need my recovery supplies");
+  }
   const bed = knownBlock(at(s, 2, -1));
   if (!bed?.name.endsWith("_bed") || stopped()) return fail("refused", "no safe Overworld bed");
   const { useBedByDay } = await import("../../commands/Sleep");
@@ -355,6 +359,9 @@ async function takeReserve(list: typeof chestStock): Promise<boolean> {
 
 export async function takeRescueKit(): Promise<boolean> {
   if (rescueReady()) return true;
+  // Even an interrupted withdrawal can leave the chest short.
+  const s = endgame().strongholdBase;
+  if (s?.reserveStocked) await noteEndgame({ strongholdBase: { ...s, reserveStocked: false } });
   if (!(await takeReserve(chestStock))) return false;
   await wearBestArmor();
   return rescueReady();
@@ -371,8 +378,10 @@ export function rescueReady(): boolean {
 }
 
 export async function packReserve(): Promise<ActionResult> {
+  // Mining iron for a second set can put the packed crossing stone back in storage.
+  const s = endgame().strongholdBase;
   for (const [item, n] of Object.entries({
-    ...reserve,
+    ...(s?.ready && s.reserveStocked ? {} : reserve),
     golden_helmet: kit.travelHelmets,
     bread: KEEP.carried.food + kit.travelMeals + kit.spareBread,
   })) {

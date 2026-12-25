@@ -410,6 +410,8 @@ Once the portal is open, `prepareDragonKit` in `skills/endgame/dragonPrep.ts` ch
 
 Before loading stone, `prepareDragonKit` checks for a stack of arrows. It tries its chests and `restockArrows` first so it can wait for feathers without another walk down the mine. `crossingStone` in `skills/endgame/dragonPrep.ts` takes stone from nearby chests and the mine rooms. It mines the rest in its own tunnels, counting cobblestone and cobbled deepslate together. It leaves distant caches alone. The final gear check comes after mining because the bot can put equipment away or wear out tools underground.
 
+In `skills/endgame/strongholdBase.ts`, `finishRoom` records the stocked recovery chest. With that record, `packReserve` skips a second iron sword, iron pickaxe and shield. It still packs the spare gold helmet, bread and blocks. Before entry `setDepartureSpawn` checks the chest again. A failed supply check or a withdrawal through `takeRescueKit` makes the bot pack replacements on the next full trip.
+
 In `strongholdBase.ts`, `packBase` puts seeds, eggs, bone and string away at home before `crossingStone` fills the bag with stone for the trip and the recovery chest. `supplies` counts both kinds of stone together when it stocks the chest and when it checks the contents later.
 
 `findRoom` in `skills/endgame/strongholdBase.ts` looks for a dry wall the bot can reach from the portals. Where the wall is narrow it can dig a passage up to three blocks long before the door. `sound` checks every face of the passage and room for solid stone, leaving ore in the walls and ignoring diagonal corners. The bot saves the passage length with the door so it can resume digging after a stop.

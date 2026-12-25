@@ -903,3 +903,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Start a recovery room trip after a harvest with enough stone in the home chests. Check that seeds and eggs go into storage and the bot packs the full stone load at home, keeping its bed, shields and flint and steel.
 - [ ] Break an upper library shelf with two empty rows below. Check that the bot follows the books to the aisle, collects them and leaves the wall beside the falling books intact.
 - [ ] In a stronghold library, check that the bot leaves each ladder support intact when it gathers shelves and walks through brickwork. Check the upper chest and the way back down.
+- [ ] After stocking a new recovery room, depart with little iron at home. Check that the bot takes the spare gold helmet and leaves the iron gear in the room, confirms the chest and bed before entry and packs replacements after using the rescue kit.
