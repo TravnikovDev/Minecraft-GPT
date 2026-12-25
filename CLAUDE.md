@@ -69,6 +69,8 @@ If a walk to a dropped item fails, `collectValuables` in `actions/pickup.ts` tri
 
 For valuables on a nearby ledge, `collectDrops` in `actions/pickup.ts` checks for steps it can walk up before trying to break the block underneath.
 
+For ordinary drops on its own scaffolding nearby in the Overworld, `collectDrops` in `actions/pickup.ts` uses `wayFromHere` to find a walk over existing blocks. If it finds no way, it leaves the drop for the next pass as the scaffolding comes down.
+
 In `actions/pickup.ts`, `groundUnder` aims for the space above the farmland where a drop lies. If the bot misses it from the next row, `collectDrops` walks onto its square for the second try.
 
 In `core/movements.ts`, `SafeMovements.getMoveParkourForward` rules out jumps across gaps that land on farmland. The bot can walk around the water in a field without trampling the next row.

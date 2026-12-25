@@ -18,6 +18,7 @@ import { bot } from "../core/body";
 import { Bucket, currentTask } from "../core/arbiter";
 import { fromOre, lootWorth } from "../core/lootWorth";
 import { pathing } from "../core/plugins";
+import { isOwnScaffold } from "../core/scaffold";
 import { goTo, tossStack } from "../core/primitives";
 import { describeFailure, wasStopped, type ActionResult } from "../core/result";
 import { isCommandCancelled, getCurrentCommandName, markOwnWork } from "../core/commandContext";
@@ -391,7 +392,10 @@ export async function collectDrops(
     // A drop two blocks up can be on the lip of a crater. Walk up the
     // steps beside it before deciding that the block under it has to go.
     const ledge = up >= 2 && worthOf(item) > 0;
-    if (down || ((oreDrop || ledge) && item.position.distanceTo(bot.entity.position) <= ORE_DROP_NEAR)) {
+    // Building more bridges to fetch loose blocks on scaffolding leaves
+    // more to clear. Use existing steps and try again as the pile comes down.
+    const onScaffold = !down && !oreDrop && bot.game.dimension === "overworld" && worthOf(item) === 0 && isOwnScaffold(p.offset(0, -1, 0));
+    if (down || ((oreDrop || ledge || onScaffold) && item.position.distanceTo(bot.entity.position) <= ORE_DROP_NEAR)) {
       const drop = { x: item.position.x, y: Math.max(p.y, Math.min(item.position.y, p.y + 1)), z: item.position.z };
       const first = (skip.get(item.id) ?? 0) === 0 ? wayFromHere(drop, { sure: false, dig: false }) : null;
       const way = first ?? wayFromHere(drop, { sure: true, dig: oreDrop || (down && worthOf(item) > 0) });
@@ -403,6 +407,10 @@ export async function collectDrops(
           if (!got.ok) console.log(`Couldn't get to the ${itemName(item)} at ${item.position}: ${describeFailure(got)}.`);
           missed(item);
         }
+        continue;
+      }
+      if (onScaffold) {
+        skip.set(item.id, MAX_TRIES_PER_ITEM);
         continue;
       }
       if (way !== "unknown" && up < 2) {

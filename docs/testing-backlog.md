@@ -914,3 +914,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a road turn just after a wooden step. Check that the next row leaves the step and its support intact without reporting missed paving. Check that a standing torch on the route keeps its footing.
 - [ ] When planting a new field with two crops, compare the reported count of each crop with the successful plantings, including a row where one kind of seed ran out.
 - [ ] Watch a home chest round with upstairs storage. Check that it opens reachable chests, skips blocked ones without hopping below the floor and reports how many it missed.
+- [ ] Watch dirt and logs fall onto the same scaffold while clearing trees for a house. Check that the bot collects what it can walk to, avoids building bridges for those drops and checks again after removing the support.
