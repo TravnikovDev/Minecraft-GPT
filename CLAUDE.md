@@ -306,7 +306,7 @@ The day planner (Phase 7) is in `src/planner/`: the diary code writes (`diary.ts
 
 `craftable` in `planner/goals.ts` checks the recipe for a missing part when it has nowhere to get the part itself. It can plan eyes of ender with blaze rods in a chest and no powder on hand.
 
-When a blaze trip or the first End trip needs arrows and a house still needs materials, `restNight` in `skills/curriculum.ts` allows the usual rest or skeleton hunt near home between gathering trips. At dawn the task end hook uses `arrowTripBeforeBuilding` to let the bot try packing again while it can tend the chickens. Once the house has its materials, construction keeps its usual turn.
+When a blaze trip or the first End trip needs arrows and a house still needs materials, `restNight` in `skills/curriculum.ts` allows the usual rest or skeleton hunt near home between gathering trips and through the last smelting batch before the first layer. At dawn the task end hook uses `arrowTripBeforeBuilding` to let the bot try packing again while it can tend the chickens. Once the house has its materials, construction keeps its usual turn.
 
 Once a pair of chickens lives in a pen, `craftable` and `collectable` in `planner/goals.ts` leave arrow and feather targets out of the day plan if they need more feathers than the bot has in its bag and chests. They count finished arrows first. Trip packing and night hunts still check the pens for surplus adults. Once the bot discards spare flint, `collectable` leaves flint to the recipes that use it.
 
@@ -541,6 +541,8 @@ For both planned digs and steps cleared while walking, `pickForBlock` in `core/p
 `oreProducts` in `core/ore.ts` lists the intact ore blocks a furnace can smelt. `fromOre` in `core/lootWorth.ts` gives their drops the same pickup attempts as loose minerals. `smeltOnFloor` in `skills/mineBag.ts` loads them when unloading the bag. `seeToFloorChests` also checks for them in the bot's own mine rooms on the way down. A room with busy furnaces keeps the next batch in its chests. At home `pickSmeltJob` in `skills/workshop.ts` includes intact ore. `madeOf` in `actions/furnaces.ts` counts one finished item per block, including lapis and redstone. The choice of pickaxe stays the same.
 
 In `actions/furnaces.ts`, `burning` checks whether the furnace block is still lit when the fuel slot is empty. The furnace and workshop routines leave the batch cooking even if the window has yet to show the burn time.
+
+Down in the mine, `tendFurnace` in `skills/workshop.ts` uses nearby chests and furnaces. It leaves supplies at home for the workshop there. A trip to collect finished batches from other floors still follows the mine stairs.
 
 In `skills/workshop.ts`, `tendOne` loads just one item when burning an old wooden tool. With fuel already in the slot, it loads only what that fuel can smelt. In `actions/furnaces.ts`, `loadFurnaces` checks a cold furnace in case the fuel ran out early.
 

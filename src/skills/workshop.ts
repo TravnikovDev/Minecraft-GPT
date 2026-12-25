@@ -225,8 +225,17 @@ const DULL = ["nothing to smelt", "the furnace is still busy", "nothing more is 
  * what's wanted now. What it did, or why not.
  */
 export async function tendFurnace(): Promise<ActionResult<string>> {
+  // The list of furnaces belongs to this floor. Fetching a batch from
+  // home would leave the next furnace a whole staircase below it.
+  if ((await import("./mine")).downInTheMine()) {
+    const { keepNear, reachNow } = await import("../actions/goToKnown");
+    return keepNear(Math.min(SAME_BUILDING, reachNow()), () => tendNearby(null));
+  }
+  return tendNearby(await homeFurnace());
+}
+
+async function tendNearby(home: Block | null): Promise<ActionResult<string>> {
   const { busyNow, MOST_FURNACES, ownOvensNear, OVEN_VISIT_RANGE } = await import("../actions/furnaces");
-  const home = await homeFurnace();
   const near = ownOvensNear(TEND_RANGE).slice(0, MOST_FURNACES);
   const { storedInReach } = await import("../actions/storage");
   const hasOre = () => SMELT_JOBS.some(j => isBlastInput(j.input) && (spare(j.input) > 0 || storedInReach(j.input) > 0));

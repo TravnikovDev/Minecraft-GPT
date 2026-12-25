@@ -257,8 +257,8 @@ const restDue = (): boolean => alone() || gameDay() - (getMemory().restedDay ?? 
 // Leave time for the night hunt and a daylight visit to the chicken pen.
 function arrowTripBeforeBuilding(): string | null {
   const house = getMemory().building;
-  if (!house || house.kind === "library" || house.mending !== undefined || house.renewing ||
-      house.gathered || house.stocked || house.depot) return null;
+  // Gathering ends before smelting. Only a stocked house is ready for layers.
+  if (!house || house.kind === "library" || house.mending !== undefined || house.renewing || house.stocked || house.depot) return null;
   const id = endgame().endPortalOpened ? "dragon_kit" : "blaze_rods";
   return isBlocked(id) && tripArrowsDue() > 0 ? id : null;
 }
