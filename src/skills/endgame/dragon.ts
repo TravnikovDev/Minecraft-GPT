@@ -402,10 +402,11 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
         setHurry(bot, "dragon", true);
         setStepRule("dragonBody", ({ position: p }) => Math.hypot(p.x + 0.5 - d.position.x, p.z + 0.5 - d.position.z) >= 4);
         try {
-          // Stop at the first reachable flank. The head can turn while
-          // we circle the body, and breath can cover the straight route.
+          // A run around the body can take most of a perch. Let the head
+          // or phase change end it. A short walk timeout would check an
+          // open step for an obstruction and take out a pickaxe mid-run.
           await goTo(new BesideHead(head, d.position.clone()), {
-            timeoutMs: 2400, stopWhen: () => !canStrike() || headOf(d).distanceTo(head) > 1.5 ||
+            timeoutMs: 8000, stopWhen: () => !canStrike() || headOf(d).distanceTo(head) > 1.5 ||
               here().offset(0, 1.62, 0).distanceTo(headOf(d)) < 4.9,
           });
         } finally {
