@@ -230,7 +230,7 @@ const perched = (d: Entity) => [5, 6, 7].includes(phase(d));
 const dying = (d: Entity) => phase(d) === 9 || Number(dragonField(d, "health")) === 0;
 const headOf = (d: Entity) => d.position.offset(Math.sin(d.yaw) * 6.5, 1, Math.cos(d.yaw) * 6.5);
 const launched = () => !bot.entity.onGround && Math.abs(bot.entity.velocity.y) > 0.5;
-const healing = () => bot.health < 14 && bot.food >= 18;
+const healing = () => bot.health < STOP_COLLECTING.dragon.minHealth && bot.food >= STOP_COLLECTING.dragon.minFood;
 const retreat = (d: Entity) => d.position.distanceTo(here()) < 13 &&
   (!perched(d) || healing() || d.position.xzDistanceTo(here()) < 4);
 
@@ -251,7 +251,7 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
   const { holdPosition } = await import("../../managers/stuckWatch");
   const until = Date.now() + FIGHT_MS;
   let nextVolley = 0;
-  let lastHit = 0;
+  let weaponReadyAt = 0;
   let checkedCentre = false;
   let lastDragon = "";
   const unsafe = () => {
@@ -284,21 +284,27 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
       }
       if (retreat(boss)) {
         const p = boss.position.clone();
-        await goTo(new pf.goals.GoalInvert(new pf.goals.GoalNearXZ(p.x, p.z, 16)), {
-          timeoutMs: 3200, stopWhen: () => stopped() || launched() || !!breath() || !boss.isValid || !retreat(boss),
-        });
+        const connection = bot;
+        setHurry(connection, "dragon", true);
+        try {
+          await goTo(new pf.goals.GoalInvert(new pf.goals.GoalNearXZ(p.x, p.z, 16)), {
+            timeoutMs: 3200, stopWhen: () => stopped() || launched() || !!breath() || !boss.isValid || !retreat(boss),
+          });
+        } finally {
+          setHurry(connection, "dragon", false);
+        }
         if (!stopped()) await bot.waitForTicks(2);
         continue;
       }
     }
     if (bot.health < 10 && count("golden_apple")) await eatGoldenApple();
-    // A cage climb needs more health than an ordinary meal. Below the
-    // regeneration threshold, waiting for the climb cannot heal us.
+    // A cage climb or a launch during takeoff can cost most of our health.
+    // Below the regeneration threshold, waiting alone cannot heal us.
     const kit = STOP_COLLECTING.dragon;
-    if (bot.health < kit.minHealth && bot.food < kit.minFood && liveCrystals().length) await eatToHeal();
+    if (bot.health < kit.minHealth && bot.food < kit.minFood) await eatToHeal();
     else if ((bot.food < 18 || bot.health < 16) && (bot.health < 14 || !boss || !perched(boss))) await eatWhenHungry();
     if (unsafe() || isAnyReflexActive()) continue;
-    if (healing()) {
+    if (healing() && (bot.health < 14 || (boss && perched(boss)) || liveCrystals().length)) {
       await bot.waitForTicks(4);
       continue;
     }
@@ -371,16 +377,26 @@ async function battle(retryAt: Map<number, number>): Promise<ActionResult> {
     if (d && perched(d) && !dying(d)) {
       const canStrike = () => d.isValid && !dying(d) && perched(d) && !unsafe() && !healing() &&
         !isAnyReflexActive() && armored() && !liveCrystals().length;
+      // Changing weapons resets attack strength. Charge the first hit
+      // while running to the head and keep the same blade for later hits.
+      const sword = ["netherite_sword", "diamond_sword", "iron_sword", "diamond_axe", "iron_axe"].find((n) => count(n));
+      const cooldown = sword === "iron_axe" ? 1150 : sword === "diamond_axe" ? 1000 : 650;
+      if (sword && bot.heldItem?.name !== sword) {
+        if (!(await equipItem(sword)).ok || !canStrike()) {
+          if (!stopped()) await bot.waitForTicks(2);
+          continue;
+        }
+        weaponReadyAt = Date.now() + cooldown;
+      }
       // The head leads the body along the dragon's facing direction when perched.
       const head = headOf(d);
       const range = here().offset(0, 1.62, 0).distanceTo(head);
-      if (range < 5 && Date.now() - lastHit > 650) {
-        const sword = ["netherite_sword", "diamond_sword", "iron_sword", "diamond_axe", "iron_axe"].find((n) => count(n));
-        if (sword && (await equipItem(sword)).ok && !unsafeEndAim(bot, head) && (await lookAt(head)).ok && d.isValid && !stopped() &&
+      if (range < 5 && Date.now() >= weaponReadyAt) {
+        if (sword && !unsafeEndAim(bot, head) && (await lookAt(head)).ok && bot.heldItem?.name === sword &&
             canStrike() && here().offset(0, 1.62, 0).distanceTo(headOf(d)) < 5 && !unsafeEndAim(bot, headOf(d))) {
           hitEntityId(d.id + 1);
           console.log("End dragon: swung at the head.");
-          lastHit = Date.now();
+          weaponReadyAt = Date.now() + cooldown;
         }
       } else if (range >= 5 && Math.hypot(head.x, head.z) < 10 && Math.abs(head.y - here().y) < 7) {
         setHurry(bot, "dragon", true);
