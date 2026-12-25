@@ -116,16 +116,22 @@ export async function huntOnPlatform(
   const home = async () => {
     setHurry(connection, "enderman", true);
     try {
-      // An enderman can teleport back into reach more than once on
-      // the steps. Leave time to run after each block and bound the
-      // number of stops so a pursuer cannot pin the bot outside.
+      // A long return can draw several attacks before the steps.
+      // After three stops, require progress toward cover for each
+      // further stop so a pursuer cannot pin the bot outside.
       let resumeAt = 0;
-      const intercept = () => Date.now() >= resumeAt && fighting.hasShield() && !atMeal() && exposed();
-      for (let stops = 0; stops < 3 && running(); stops++) {
+      let guardWithin = Infinity;
+      const middle = center.offset(0.5, 0, 0.5);
+      const distance = () => bot.entity.position.distanceTo(middle);
+      const intercept = () => Date.now() >= resumeAt && running() && distance() <= guardWithin &&
+        fighting.hasShield() && !atMeal() && exposed();
+      for (let stops = 0; running(); stops++) {
         if (!intercept() && await at(center, intercept, intercept)) return true;
         if (!running() || defense.pending(false)) return false;
+        if (distance() > guardWithin) break;
         const mob = nearby().find(closing);
         if (!mob || inCells(shelter, bot.entity.position)) break;
+        if (stops >= 2) guardWithin = distance() - 3;
         intercepted.add(mob);
         stalled.delete(mob);
         try {
@@ -142,10 +148,12 @@ export async function huntOnPlatform(
             await sleep(50);
           }
           if (guarding === mob && running()) console.log(`Warped forest: guarded on the way back at ${bot.entity.position.floored()}, shield up ${shieldUp()}, saw its swing ${swungAt > 0}, stop ${stops + 1}, ${Date.now() - start} ms.`);
+          // Leave five ticks for the shield to start blocking again
+          // before a quick second swing.
+          resumeAt = Date.now() + (swungAt ? 300 : 400);
         } finally {
           release();
         }
-        resumeAt = Date.now() + 400;
       }
       return running() && !defense.pending(false) && await at(center);
     } finally {
