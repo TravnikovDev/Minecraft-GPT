@@ -928,3 +928,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a climb to a high roof piece where the walk keeps removing its own scaffold. Check that it tries another route after one rebuild and can use that spot again on a later walk.
 - [ ] Watch the enchanting table job with two empty buckets, four ingots and no water bucket. Check that it gets water, reuses the buckets, brings back its diamond gear and crafts the table without mining more iron.
 - [ ] Watch a boat landing near a steep bank inside a pit. Check that the swimmer chooses a bank the walk allows, reaches dry ground and continues the trip.
+- [ ] Watch a new house go up on a low spot with a standing torch from the home lighting grid where the plan leaves the ground showing. Check that the bot takes up the torch, fills the spot and builds there without guessing the area is protected. Lights off the grid and blocks placed by others should stay.

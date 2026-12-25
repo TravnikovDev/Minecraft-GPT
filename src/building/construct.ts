@@ -747,7 +747,16 @@ export async function makeGround(site: Site, house: House, goOn: () => boolean, 
     const item = [...local, ...(local.length > 0 ? ["dirt"] : []), ...FILLERS].find((n) => carried(n) > 0);
     if (!item) return moved;
     const there = await within(target.y, target, target, [target]);
-    if (there.ok && (await placeBlockAt(item, target)).ok) moved++;
+    if (!there.ok || !goOn() || isTheirs(target)) continue;
+    // Where the plan leaves the ground showing, clearing starts one block
+    // above it. A torch has no collision box but still blocks the fill.
+    const block = knownBlock(target);
+    if (block?.name === "wall_torch") continue;
+    if (block?.name === "torch") {
+      if (mending || !onLightGrid(target)) continue;
+      if (!(await breakBlock(target, { allowWithoutHarvest: true })).ok || !goOn()) continue;
+    }
+    if ((await placeBlockAt(item, target)).ok) moved++;
   }
   return moved;
 }
