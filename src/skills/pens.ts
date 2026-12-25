@@ -146,6 +146,8 @@ const canFeed = (k: Kept, n: number): boolean => {
 
 // A pig sharing the fence must not use the chickens' feeding turn.
 const fedKey = (k: Kept) => k.animal === "chicken" ? "chickensFed" : "fed";
+const feedDue = (pen: Place, k: Kept) => pen.details?.[fedKey(k)] !== gameDay() &&
+  (k.animal !== "chicken" || pen.details?.["chickensTried"] !== gameDay());
 const looseEggs = (pen: Place) => inside(pen, "item").filter(e => e.getDroppedItem()?.name === "egg");
 const haveEggs = (pen: Place) => count("egg") > 0 || looseEggs(pen).length > 0 || storedInReach("egg") > 0;
 const eggsDue = (pen: Place) => pen.details?.["eggsDay"] !== gameDay() && haveEggs(pen);
@@ -180,7 +182,7 @@ function penWork(): { what: "build" | "shut" | "lure" | "breed" | "cull"; kept: 
         if (here.length === 1 && wild(kept.animal).length && canFeed(kept, 1)) needsPair ??= { kept, pen };
         continue;
       }
-      if (pen.details?.[fedKey(kept)] === gameDay() || !canFeed(kept, 2)) continue;
+      if (!feedDue(pen, kept) || !canFeed(kept, 2)) continue;
       if (kept.animal === "chicken") chickens ??= { kept, pen };
       if (grown.length < PEN_ADULTS) hungry ??= { kept, pen };
       else if (grown.length === PEN_ADULTS && (kept.animal === "chicken" || here.length === grown.length) &&
@@ -666,23 +668,31 @@ async function hatchEggs(pen: Place): Promise<number> {
 /** Feed every adult pair, including parents whose earlier chicks are still growing. */
 async function breed(pen: Place, kept: Kept): Promise<ActionResult> {
   const chicken = kept.animal === "chicken";
-  const adults = inside(pen, kept.animal).filter(adult).length;
-  const wanted = pen.details?.[fedKey(kept)] === gameDay() ? 0 : adults - (adults % 2);
+  const feeding = feedDue(pen, kept);
+  const retry = chicken && pen.details?.["chickenRetry"] === gameDay();
+  const previous = retry ? pen.details?.["fedBirds"] : [];
+  const served = new Set<string>(Array.isArray(previous) ? previous : []);
+  const eligible = () => inside(pen, kept.animal).filter(e => adult(e) && (!e.uuid || !served.has(e.uuid)));
+  // More birds can come into view on the way from storage.
+  const wanted = feeding ? Math.max(chicken ? PEN_ADULTS : 0, eligible().length) : 0;
   const eggs = chicken && eggsDue(pen);
   if (eggs && count("egg") < KEEP.penEggs && storedInReach("egg")) {
     const { takeItems } = await import("../actions/storage");
     await takeItems([{ name: "egg", count: KEEP.penEggs - count("egg") }], true);
   }
   if (wanted) await holdFood(kept, wanted);
-  const available = Math.min(wanted, foodCount(kept));
-  const toFeed = available - (available % 2);
-  if (!toFeed && !eggs) return fail("missing_items", `no pair of ${kept.animal}s ready to feed`);
+  if ((!feeding || foodCount(kept) < 2) && !eggs) return fail("missing_items", `no pair of ${kept.animal}s ready to feed`);
+  // Keep the flock away from the open gate.
+  if (chicken) await putFoodAway();
   if (isCommandCancelled()) return fail("aborted", "stopped");
   const entered = await crossGate(pen, "in");
   if (!entered.ok) return entered;
+  const adults = eligible().length;
+  const available = feeding ? Math.min(adults, foodCount(kept)) : 0;
+  const toFeed = available - (available % 2);
   const fed = new Set<Entity>();
   for (let pass = 0; pass < (chicken ? 2 : 1) && fed.size < toFeed; pass++) {
-    for (const e of inside(pen, kept.animal).filter(adult)) {
+    for (const e of eligible()) {
       if (fed.size >= toFeed || isCommandCancelled()) break;
       if (fed.has(e)) continue;
       const food = await equipFood(kept);
@@ -699,11 +709,28 @@ async function breed(pen: Place, kept: Kept): Promise<ActionResult> {
   await putFoodAway();
   const thrown = eggs ? await hatchEggs(pen) : 0;
   if (eggs) await putFoodAway();
+  const remaining = eligible().filter(e => !fed.has(e)).length;
+  if (chicken) {
+    const young = inside(pen, kept.animal).filter(e => !adult(e)).length;
+    console.log(`Pens: ${adults} adult chickens to check inside, ${fed.size} fed, ${remaining} still unfed, ${young} young in the pen.`);
+  }
   const left = await crossGate(pen, "out");
   const latest = myPens().find(p => p.x === pen.x && p.y === pen.y && p.z === pen.z);
-  if (latest && (fed.size >= 2 || eggs)) {
+  if (latest && (fed.size >= 2 || eggs || (chicken && feeding))) {
     const details = { ...latest.details };
-    if (fed.size >= 2) details[fedKey(kept)] = gameDay();
+    if (chicken && feeding) {
+      // Allow one more visit for missed pairs without feeding the same
+      // birds twice after their breeding cooldown expires.
+      if (remaining >= 2 && !retry) {
+        details["chickenRetry"] = gameDay();
+        details["fedBirds"] = [...fed].flatMap(e => e.uuid ? [e.uuid] : []);
+      } else {
+        delete details["chickenRetry"];
+        delete details["fedBirds"];
+        if (remaining < 2) details["chickensFed"] = gameDay();
+        else details["chickensTried"] = gameDay();
+      }
+    } else if (fed.size >= 2) details[fedKey(kept)] = gameDay();
     if (eggs && !isCommandCancelled()) details["eggsDay"] = gameDay();
     await addPlace({ kind: "pen", name: pen.name, x: pen.x, y: pen.y, z: pen.z, details });
   }
@@ -731,7 +758,7 @@ export async function takePenFeathers(amount: number): Promise<ActionResult> {
     // The planner can ask for feathers before the next ordinary pen turn.
     // Young birds never count as a supply of feathers.
     if (grown.length && daylight() && tripArrowsDue() && !isCommandCancelled() &&
-        ((grown.length >= 2 && pen.details?.[fedKey(chicken)] !== gameDay() && canFeed(chicken, 2)) || eggsDue(pen))) {
+        ((grown.length >= 2 && feedDue(pen, chicken) && canFeed(chicken, 2)) || eggsDue(pen))) {
       const tended = await holdingOn(() => breed(pen, chicken));
       if (wasStopped(tended) || isCommandCancelled()) return fail("aborted", "stopped");
     }
