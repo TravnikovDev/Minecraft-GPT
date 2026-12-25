@@ -536,6 +536,8 @@ When building or levelling ground, `within` in `building/construct.ts` checks wh
 
 If it cannot get down from a house by walking or by ladder, `comeDown` in `building/construct.ts` tries its own scaffolding before opening a wall or roof. `downItsScaffold` looks for a dry pillar it can walk onto and `climbDownOwnPillar` in `actions/scaffolding.ts` checks the drop before taking each block out underfoot.
 
+If the bot gets stuck on a bottom slab between raised rows of a new roof, the rim can be too high to jump onto. When it cannot get down, `down` in `building/project.ts` calls `outOfRoofChannel` in `building/construct.ts` to open a step in its own rim. It leaves the floor intact and puts the missing piece back as it builds.
+
 When stocking the building site, `haul` in `building/supply.ts` keeps up to a stack of the cobbled deepslate it brought along to climb with, just as it does for cobblestone and dirt. Before each piece, `buildOn` in `building/project.ts` checks whether it has run out of climbing blocks. It tries the site chests once per layer when near the ground. Higher up, it keeps building until a walk fails, then comes down for more if the chests have any.
 
 `spaceWork` in `building/space.ts` fills shallow holes and eases a drop beyond the level ground into two steps. `fillWith` keeps stone under the surface. `takeLeftOvers` and `tidyScaffolds` in `building/tidy.ts` look for recorded equipment and scaffolding by the house. Once the ground is ready, `pathsToDoors` in `skills/roads.ts` wears exposed soil from ground floor entrances to the road ends. Paving, gardens and blocks people placed stay.

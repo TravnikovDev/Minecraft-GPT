@@ -40,7 +40,7 @@ import { isPrecious } from "./tones";
 import { mineEntranceWantedNow } from "./mineEntrance";
 import { libraryWanted } from "./library";
 import { hasBeds, inOne, kindById, kindOfOld, KINDS_OFFERED, nextKind, nextKinds, plotFor, whyNow, withoutBeds, type Kind, type Needs } from "./kinds";
-import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, stillToPlace, stripLeft, takeOut, toLevel, toMend, unhemmed, worldOf, type Site } from "./construct";
+import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, outOfRoofChannel, stillToPlace, stripLeft, takeOut, toLevel, toMend, unhemmed, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, takenApart, turnDesign, turnsToward, type Design, type Furnishing, type House } from "./design";
 import { billFor, billItem, countPieces, stockFit, suppliesAfter, type RecipeOf } from "./materials";
 import { fullBlocks, key as cellKey, kindOf, type Piece } from "./pieces";
@@ -2056,6 +2056,10 @@ export async function offTheHouse(): Promise<void> {
 /** Down from its house. Stuck up there, nothing can be had or reached, and none of it is wrong with the house. */
 async function down(site: Site, house: House): Promise<boolean> {
   if (await comeDown(site, house)) return true;
+  const current = job();
+  if (current && !stands(current) && !isCommandCancelled() && await outOfRoofChannel(site, house)) {
+    if (!isCommandCancelled() && await comeDown(site, house)) return true;
+  }
   if (!isCommandCancelled()) console.log(`Building: I can't get down from ${bot.entity.position.floored()}.`);
   failedIn.clear();
   startsOf.clear();

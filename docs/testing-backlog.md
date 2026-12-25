@@ -921,3 +921,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a haul to a building site with only cobbled deepslate to climb on. Check that it keeps a stack, fetches more if it runs out on the ground and can build the next high layer.
 - [ ] Watch it use the last climbing block partway through a high layer. Check that it gets more from the site store and resumes that layer without repeated walks in place.
 - [ ] Watch it leave a high floor with no route to the ground or ladder. Check that it can reach a dry scaffold, descend safely and start its next task off the roof.
+- [ ] Watch it get off a low row of slabs between raised roof edges, climb onto the rim and replace the step it opened. Check that the next layer starts.

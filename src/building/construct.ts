@@ -301,6 +301,31 @@ export async function comeDown(site: Site, house: House): Promise<boolean> {
 
 const AROUND = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
 
+// A bottom slab between two raised rows leaves a jump of a block and
+// a half. Open one step onto the rim, keeping the roof under it intact.
+export async function outOfRoofChannel(site: Site, house: House): Promise<boolean> {
+  const feet = bot.entity.position.floored();
+  const slab = knownBlock(feet);
+  const planned = (p: Vec3) => isInPlace(site, house, key(p.offset(-site.x, -site.y, -site.z))) && !isTheirs(p);
+  if (!bot.entity.onGround || feet.y < site.y + 3 || !slab?.name.endsWith("_slab") ||
+      slab.getProperties()["type"] !== "bottom" || !planned(feet)) return false;
+  const solid = (p: Vec3) => kindOf(knownBlock(p)?.name ?? "") === "cube";
+  const clear = (p: Vec3) => isAir(knownBlock(p.offset(0, 1, 0))) && isAir(knownBlock(p.offset(0, 2, 0)));
+  for (const d of AROUND) {
+    const step = feet.plus(d);
+    const rim = step.offset(0, 1, 0);
+    if (!solid(step) || !solid(rim) || !planned(rim) || !clear(rim)) continue;
+    if (/glass|bookshelf|snow_block/.test(knownBlock(rim)!.name)) continue;
+    const next = AROUND.map((side) => rim.plus(side)).find((p) => solid(p) && planned(p) && clear(p));
+    if (!next || isCommandCancelled()) continue;
+    if (!(await breakBlock(rim)).ok || !clear(step) || isCommandCancelled()) return false;
+    console.log(`Building: opened a step at ${rim} to get off the slab at ${feet}.`);
+    const there = await walk(new pf.goals.GoalBlock(next.x, next.y + 1, next.z), { ...AS_IT_STANDS, canDig: false });
+    return there.ok && bot.entity.position.y >= next.y + 1;
+  }
+  return false;
+}
+
 // A route all the way to the ground can depend on taking a pillar down
 // from above. First find a way onto it without changing any blocks.
 async function downItsScaffold(site: Site, house: House): Promise<boolean> {
