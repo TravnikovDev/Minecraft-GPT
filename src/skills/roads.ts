@@ -949,6 +949,11 @@ async function paveGradedWhy(x: number, z: number, h: number, block: string): Pr
   }
   // What goes at its height
   const now = knownBlock(at(h));
+  // Rows overlap at bends. A step already covers its support, and a
+  // standing torch needs its ground left intact.
+  const above = knownBlock(at(h + 1));
+  if (above && WOOD_SLAB.test(above.name) && ownStep(above, now)) return null;
+  if (above?.name === "torch" && now && (SOILS.test(now.name) || now.name === GRAVEL)) return null;
   // (the grass's: the land's own top stays, dirt where there's none, for the grass to grow over)
   if (block === GRASS && now && SOILS.test(now.name)) return null;
   if (now && now.name === block) return null;
@@ -1196,7 +1201,7 @@ async function paveGradedStretch(i: number, end: number, goOn: () => boolean): P
       for (const c of across) {
         const top = knownBlock(new Vec3(c.x, h, c.z));
         const over = knownBlock(new Vec3(c.x, h + 1, c.z));
-        if (top && top.boundingBox !== "empty" && over?.boundingBox === "empty" && carried(`${wood}_slab`) > 0) await placeBlockResult(`${wood}_slab`, c.x, h + 1, c.z);
+        if (top && top.boundingBox !== "empty" && over && /^(cave_)?air$/.test(over.name) && carried(`${wood}_slab`) > 0) await placeBlockResult(`${wood}_slab`, c.x, h + 1, c.z);
       }
     }
     // Now and then a cell beside it worn too, where the land there is level with it

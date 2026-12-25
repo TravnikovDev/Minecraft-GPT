@@ -494,6 +494,8 @@ When checking storage at home, `lookIntoAt` in `src/actions/storage.ts` walks to
 
 For a door set back under a porch, `doorEntrances` in `skills/roads.ts` checks for a clear way out two blocks high. A road goes to the lowest such entrance even when a loading door sits right at the edge upstairs.
 
+At a bend, two rows can share a step. In `skills/roads.ts`, `paveGradedWhy` leaves the ground under a wooden step or a standing torch alone. `paveGradedStretch` puts a new step only where there is air above the road.
+
 In `skills/roads.ts`, `paveGradedStretch` keeps the road materials in the bag while `stockPaths` makes room for supplies and crafts steps and lamps. If it runs out of dirt or fill, the next trip starts at the unfinished row. `paveGradedWhy` checks for a replacement before taking up the road surface. Since obstacles can leave gaps, `buildRoads` reports reaching the end of a road.
 
 When a road reaches one end of a bridge, `planNext` in `skills/roads.ts` can join another road to the landing on the far bank. It leaves the deck alone. `entrances` leaves the two ends separate if the bridge needs repairs, is being taken down or has a gap it can see along the middle.
