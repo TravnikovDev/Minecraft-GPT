@@ -197,6 +197,8 @@ For a low hanging block, `groundUnderneath` in `actions/scaffolding.ts` skips a 
 
 When a vein goes through the tunnel floor, `mineOreAround` in `skills/mine.ts` tells `pickupInTunnel` which blocks it just mined. In `actions/pickup.ts`, `firstDrop` takes the lowest ore drop in those holes first. Otherwise, collecting a shallow drop can fill the steps it needs for the deeper ones.
 
+When looking for ore from a tunnel, `dugFloorCells` in `skills/mine.ts` counts only the recorded length of each pokehole. `allFloorCells` uses the same rule for finding small air pockets and choosing where to stand. This keeps the bot from walking back to a sealed room that happens to line up with a planned pokehole.
+
 After mining a vein in the tunnel or a pocket beside it, `mineOreAround` and `minePocketsLeft` in `skills/mine.ts` pass the holes to `collectDrops` in `actions/pickup.ts`. It waits for the drops to land and looks up to eight blocks away for ore drops, since it can reach higher with its pick than it can collect from the floor. Loose rock still has the shorter range. It leaves drops that would take a long detour through another tunnel.
 
 After digging steps to a drop, `goByWay` in `actions/dropWay.ts` checks that the bot is back where it started before filling each step. `ensureBlock` in `actions/digging.ts` leaves anything it cannot reach from there open so the bot stays out of the hole.

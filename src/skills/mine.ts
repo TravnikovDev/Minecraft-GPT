@@ -3572,7 +3572,8 @@ const openDryNear = (c: Vec3): boolean => {
 function dugFloorCells(): Vec3[] {
   const rec = mineRecord();
   if (!rec || !bot.entity) return [];
-  return floorsAsDug(rec).filter(openDryNear);
+  // Air beyond a sealed wall can line up with a planned pokehole.
+  return floorsAsDug(rec, 0).filter(openDryNear);
 }
 
 // Water or lava beside an ore: it's left (breaking it would let it in)
@@ -3656,7 +3657,7 @@ async function mineExposedOresNow(): Promise<number> {
  * to look for ore only: they never count as its own (see ownCells).
  */
 /** The dug cells of all its floors. */
-const allFloorCells = (rec: MineRecord): Vec3[] => once(overPaths(rec, (p) => floorsAsDug(p)));
+const allFloorCells = (rec: MineRecord): Vec3[] => once(overPaths(rec, (p) => floorsAsDug(p, 0)));
 
 function cellsBeside(rec: MineRecord): Vec3[] {
   const niches = once(overPaths(rec, (p) => dugRooms(p).flatMap((l) => nicheCells(p, l))));
