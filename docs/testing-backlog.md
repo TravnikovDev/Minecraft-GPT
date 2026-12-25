@@ -875,3 +875,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Close a casting niche with only cobbled deepslate in nearby chests. Check that the next lava trip takes it without visiting a deep chest. When the pool has to wait until morning, check that the bot sleeps alone at home, waits if others are online and resumes at dawn with the obsidian it already made.
 - [ ] Between shortcut lava trips, check that a monster near the bed keeps the bot from starting repeated sleep tasks. Once it leaves, check for sleep or a return to work at dawn.
 - [ ] Finish casting the stronghold frame with enough cobbled deepslate for the landing and corners. Check that the bot leaves without fetching cobblestone from a deep chest and uses the stone at the portal.
+- [ ] When a stronghold walk stalls short of a new bridge, check that it tries another bank or walks around on the surface. Interrupt a crossing on the deck and check that it stops safely.

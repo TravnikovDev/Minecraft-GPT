@@ -79,7 +79,7 @@ For outdoor scaffold cleanup, `tidyFarScaffolds` in `building/tidy.ts` asks `goT
 
 A rock spur in a ravine can be too small to walk off. `continuesInland` checks that a landing leads to more ground. From a stranded ledge, `raisedCrossing` looks for a bank ahead and `crossRavine` can build up to its height before laying the deck.
 
-From the rim, `crossRavine` skips decks whose banks lie deep in the pit. On a stronghold trip, `travelToResult` remembers intermediate goals where the walk stalled. A sidestep on the same bank leaves them aside until the bot gets closer to its destination.
+From the rim, `crossRavine` skips decks whose banks lie deep in the pit. If it cannot reach the start of a new level deck and is still on dry ground above the cut, `travelToResult` leaves that bank out for the rest of the walk and looks for another way. An interruption on the deck still stops the crossing. On a stronghold trip, `travelToResult` remembers intermediate goals where the walk stalled. A sidestep on the same bank leaves them aside until the bot gets closer to its destination.
 
 When a creeper starts hissing close by during a fight, `tick` in `actions/creeperReflex.ts` asks `fighting.stop` in `core/plugins.ts` to keep the shield up as it turns to face the blast.
 

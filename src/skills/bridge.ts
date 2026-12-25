@@ -305,7 +305,8 @@ export async function pillarToBank(to: P2): Promise<boolean | null> {
 }
 
 /** Null if the ordinary walk should continue, false if an attempted crossing was interrupted. */
-export async function crossRavine(to: P2, leg: number, mode: "build" | "ledge" | "saved" = "build"): Promise<boolean | null> {
+export async function crossRavine(to: P2, leg: number, mode: "build" | "ledge" | "saved" = "build",
+  missedBanks?: Set<string>): Promise<boolean | null> {
   const connection = bot;
   const takeovers = reflexTakeovers();
   const stop = () => bot !== connection || !bot.entity || bot.health <= 0 || !!bot.vehicle || isCommandCancelled()
@@ -347,7 +348,8 @@ export async function crossRavine(to: P2, leg: number, mode: "build" | "ledge" |
       if (!cache.has(key)) cache.set(key, surfaceTop(x, z));
       return cache.get(key)!;
     };
-    plan = await ravineAhead(from, to, leg, height, (p) => !belowRim(p) && fitsRavine(p, false), stop);
+    plan = await ravineAhead(from, to, leg, height, (p) =>
+      !missedBanks?.has(cell(banksOf(p)[0]).toString()) && !belowRim(p) && fitsRavine(p, false), stop);
   }
   if (!plan || stop()) return null;
   const p = plan;
@@ -375,7 +377,17 @@ export async function crossRavine(to: P2, leg: number, mode: "build" | "ledge" |
   setStepRule("ravine", (b) => stop() || b.position.y >= Math.min(from.y - 1, p.start.y) - 2);
   try {
     if (standingRow >= 0 && ![0, 1].every((c) => rock.includes(knownBlock(at(standingRow, c))?.name ?? ""))) standingRow = -1;
-    if (!await stand(standingRow) || !fitsRavine(p, existing || !!p.raised)) return false;
+    if (!await stand(standingRow)) {
+      // An unreachable starting bank leaves the deck untouched. Only try
+      // another approach while still on dry ground above the cut.
+      if (!missedBanks || existing || p.raised || stop() || !bot.entity.onGround || standingInWater()) return false;
+      const here = bot.entity.position.floored();
+      if (inAPit(here) || inAPit(here, groundTop, 24)) return false;
+      missedBanks.add(at(-1).toString());
+      console.log(`Ravine: couldn't reach the bank at ${at(-1)}. Looking for another way from ${here}.`);
+      return null;
+    }
+    if (!fitsRavine(p, existing || !!p.raised)) return false;
     if (!existing) {
       await remember({ ravines: [...(bridges().ravines ?? []), p] });
       protectBridge();

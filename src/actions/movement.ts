@@ -195,6 +195,7 @@ export async function travelToResult(
   // A short sidestep can succeed on the same bank without getting past
   // the drop. Remember where the stalled walks were headed until we gain ground.
   const stalled: XZ[] = [];
+  const missedBanks = new Set<string>();
   let round = 0; // legs round ocean monuments
   let last: ActionResult = fail("unreachable", "no way found");
 
@@ -336,10 +337,14 @@ export async function travelToResult(
 
       if (guardRim && upTop && straight && !failures && remaining > range + 1) {
         const { crossRavine } = await import("../skills/bridge");
-        const crossed = await crossRavine(target, LEG_BLOCKS, options.bridgeRavines ? "build" : "saved");
+        const before = missedBanks.size;
+        const build = options.bridgeRavines && missedBanks.size < tries;
+        const crossed = await crossRavine(target, LEG_BLOCKS, build ? "build" : "saved", missedBanks);
         if (isCommandCancelled() || !bot.entity) return fail("aborted", "stopped");
         if (crossed || isAnyReflexActive()) continue;
         if (crossed === false) return fail("unreachable", "I couldn't finish crossing the ravine safely");
+        // The walk to the bank may have changed the starting point of this leg.
+        if (missedBanks.size > before) continue;
       }
 
       // Last stretch: walk to the spot on the ground. Use the height only when
