@@ -1128,14 +1128,21 @@ async function stockPaths(seg: Segment, from: number, to: number, wood: string, 
   await packSurface(COARSE, coarse);
   if (carried(COARSE) < coarse && carried(GRAVEL) >= 2 && carried(SOIL) >= 2) await craftNow(COARSE, coarse - carried(COARSE));
   const slabs = stepsIn(seg, from, to).length * seg.width;
-  if (slabs > 0 && carried(`${wood}_slab`) < slabs) await acquire(`${wood}_slab`, slabs - carried(`${wood}_slab`), liveWorld);
+  // acquire counts what is already in the bag towards the target.
+  if (slabs > 0) await acquire(`${wood}_slab`, slabs, liveWorld);
   if (posts > 0) {
-    if (carried(`${wood}_fence`) < 2 * posts) await acquire(`${wood}_fence`, 2 * posts - carried(`${wood}_fence`), liveWorld);
-    // Lanterns only from the iron it has, on it or in its chests: never a
-    // trip down its mine for one (with none, the stretch is paved without
-    // its post)
-    const owned = { ...liveWorld, sources: liveWorld.sources.filter((s) => s.name === "taking from my chests") };
-    if (carried("lantern") < posts) await acquire("lantern", posts - carried("lantern"), owned);
+    // A lantern takes eight nuggets. Leave smaller lots in storage when
+    // there is no iron to finish one, even across several chests.
+    if (carried("lantern") < posts) {
+      const { storedInReach } = await import("../actions/storage");
+      const stock = (name: string) => carried(name) + storedInReach(name);
+      const nuggets = stock("iron_nugget") + 9 * (stock("iron_ingot") + 9 * stock("iron_block"));
+      const lamps = Math.min(posts, stock("lantern") + Math.floor(nuggets / 8));
+      const owned = { ...liveWorld, sources: liveWorld.sources.filter((s) => s.name === "taking from my chests") };
+      if (lamps > carried("lantern")) await acquire("lantern", lamps, owned);
+    }
+    const lit = Math.min(posts, carried("lantern"));
+    if (lit > 0) await acquire(`${wood}_fence`, 2 * lit, liveWorld);
   }
   // (its iron may have come from a chest down its mine: up its stairs again, never a way of its own dug up through the rock to the road)
   await (await import("./mine")).upFromTheMine();
