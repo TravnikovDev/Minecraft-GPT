@@ -881,3 +881,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] From the top stair beside the End frame, check that the bot finds the lower brick floor, reaches a dry landing and lights the shortcut without stepping inside.
 - [ ] Check the load for a stronghold shortcut through mixed rock at home and at the Nether base. The first two kinds of drops should fit. Near the end, check the stone for the wider portal chamber and the reserve.
 - [ ] Watch a fresh flow enter a cleared lane while the walls go up. Check that the bot seals the flow, reopens the dry lane and walks through on the same trip. It should leave a persistent blockage in place and turn back.
+- [ ] Build or repair the stronghold portal chamber over open air. Check that the first roof block attaches above the entrance, all five rows close and the tunnel passes inspection.

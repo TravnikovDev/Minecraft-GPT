@@ -177,11 +177,14 @@ function cellsOf(c: { at: P3; side: P3; dir?: P3; stair?: boolean; chamber?: boo
   }
   // (from the bottom up: each block on the one under it)
   // The outside roof strips need the middle two for support.
-  if (c.platform) {
+  if (c.platform || c.chamber) {
     const middle = [up(c.at, high + 1), up(add(c.at, c.side), high + 1)];
     const inner = (p: P3) => Number(middle.some(q => keyOf(q) === keyOf(p)));
     shell.sort((a, b) => inner(b) - inner(a));
   }
+  // Over open air the higher roof touches none of the walls. Extend
+  // the entrance wall up one block before placing the first strip.
+  if (c.chamber && c.first && c.dir) shell.unshift(up(add(c.at, c.dir, -1), high + 1));
   return { dig, shell: shell.sort((a, b) => a.y - b.y) };
 }
 
