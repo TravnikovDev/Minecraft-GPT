@@ -43,6 +43,8 @@ With Bad Omen, the bot postpones its own trips for ore, coal, sand and clay so i
 
 If a walk puts scaffolding in the same spot four times in a minute, `placedAgainAndAgain` in `core/setup.ts` flags the loop and the walk stops. For the next minute walks leave that spot clear of new scaffolding unless the bot is walled in.
 
+While climbing to reach a building piece, `climbWithinReach` in `building/construct.ts` lets the walk rebuild a scaffold block once. If it removes that block again, it looks for another way up. The count ends with that walk.
+
 When it rows, `cellState` in `actions/boat.ts` looks for two blocks of air over the water so the rider clears low walkways. A low ceiling alone gives it nowhere to land. `rowAlong` aims ahead only along a straight stretch and goes to the bend before turning. If making a table used up planks for the boat or another item, `findAndUseCraftingTable` in `actions/crafting.ts` checks the recipe again and makes the missing planks from the wood it carries.
 
 The boat is wider than a block. `launchSpots` and `planWaterRoute` in `actions/boat.ts` check all eight neighbours with `roomForBoat`, including at the last stop by the bank. That leaves room for the sides and corners of the boat while it turns or lands.

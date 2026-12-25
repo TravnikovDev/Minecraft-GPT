@@ -9,7 +9,7 @@
 
 import { Vec3 } from "vec3";
 import { bot } from "./body";
-import { on } from "./events";
+import { emit, on } from "./events";
 import { forbiddenAt } from "./forbidden";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
 
@@ -36,6 +36,7 @@ export function isPlacingOnPurpose(): boolean {
 /** Records a block the pathfinder placed to get somewhere, and what it was (cobblestone, dirt). */
 export function recordScaffold(p: { x: number; y: number; z: number }, name: string | null = null): void {
   placed.set(key(p), { x: p.x, y: p.y, z: p.z, name });
+  emit("scaffold:placed", p);
   saveSoon();
 }
 

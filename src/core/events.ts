@@ -17,6 +17,8 @@ export interface BotEvents {
   "bot:hurtBy": { id: number };
   /** A block changed; selfCaused when it was the bot's own dig/place. */
   "block:changed": { position: Vec3; from: string; to: string; selfCaused: boolean };
+  /** A temporary block went in, including one the server confirmed late. */
+  "scaffold:placed": { x: number; y: number; z: number };
   /** The bot picked up an item (from the ground or a gift). */
   /** `from`: the player who threw it (it appeared at their hands), if anyone. */
   "item:collected": { name: string; count: number; from: string | null };

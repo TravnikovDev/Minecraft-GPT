@@ -14,7 +14,8 @@ import { bot } from "../core/body";
 import { pathing } from "../core/plugins";
 import { catalog } from "../core/catalog";
 import { GROWTH } from "../core/growth";
-import { diggingOnly, isNatural, protectCells } from "../core/movements";
+import { on } from "../core/events";
+import { diggingOnly, isNatural, placingOnly, protectCells } from "../core/movements";
 import { breakBlock, carried, equipItem, goTo, isReplaceable, knownBlock, lookAt, placeBlockAt, putUp, putUpAt, setControl, useBlock, withinReach } from "../core/primitives";
 import { fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { isBlasted, isTheirs } from "../core/changes";
@@ -434,17 +435,32 @@ function roomUnder(p: Vec3): number | null {
   return null;
 }
 
+// Replanning a climb can send it through the pillar it just built, then
+// straight back up it. After one rebuild, look for another way up.
+async function climbWithinReach(goal: WithinReach): Promise<ActionResult> {
+  const placed = new Map<string, number>();
+  const stop = on("scaffold:placed", (p) => {
+    const k = key(p);
+    placed.set(k, (placed.get(k) ?? 0) + 1);
+  });
+  try {
+    return await placingOnly((p) => (placed.get(key(p)) ?? 0) < 2, () => walk(goal, CLIMBING));
+  } finally {
+    stop();
+  }
+}
+
 /** Walks to where it can reach `target` (and `near`, what it clicks on), standing no lower than `low`, not in `clear` and not where `notIn` says. */
 export async function within(low: number, target: Vec3, near: Vec3 = target, clear: Vec3[] = [], notIn?: (p: P3) => boolean): Promise<ActionResult> {
   const goal = new WithinReach(target, near, clear, low, notIn);
   // (where it stands now may do; its body has some width)
   const here = goal.isEnd(bot.entity.position.floored()) && !clear.some((c) => bodyIn(c));
-  const there = here ? ok() : await walk(goal, CLIMBING);
+  const there = here ? ok() : await climbWithinReach(goal);
   if (!there.ok || withinReach(near)) return there;
   if (isCommandCancelled()) return fail("aborted", "stopped");
   // The walk measures from the centre of a cell. At its edge the block
   // under a hole can still be too far to click. Try once from closer in.
-  const closer = await walk(new WithinReach(target, near, clear, low, notIn, REACH - 0.5), CLIMBING);
+  const closer = await climbWithinReach(new WithinReach(target, near, clear, low, notIn, REACH - 0.5));
   if (!closer.ok || withinReach(near)) return closer;
   return fail("out_of_reach", String(near));
 }

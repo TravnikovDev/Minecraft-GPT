@@ -925,3 +925,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch it clear a high scaffold walkway while preparing a building plot. Check that it steps off the block it stands on before removing it over a long drop.
 - [ ] Watch it place part of a layer and fail to reach five pieces in a row. Check that it comes down, retries from below and leaves the untried pieces on the plan.
 - [ ] Watch it descend a short pillar onto a high scaffold walkway. Check that it crosses to a second pillar and climbs down without falling through the walkway.
+- [ ] Watch a climb to a high roof piece where the walk keeps removing its own scaffold. Check that it tries another route after one rebuild and can use that spot again on a later walk.
