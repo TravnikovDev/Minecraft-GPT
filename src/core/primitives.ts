@@ -73,6 +73,7 @@ const REJECTED_STEP = "server keeps rejecting the step";
 // one spot: it placed the same scaffold block by a tree for over a minute
 // (fresh-world test) and the 8 s limit never came: 8 s of it at most
 const WORK_IN_PLACE_MS = 8_000;
+const STUCK_PLACING = "stuck placing the next step";
 // A walk that hasn't got 1.5 blocks anywhere, nor dug or built, in this long ends
 export const WALK_NOWHERE_MS = 60_000;
 // And one that's on the move but hasn't stepped anywhere new in this long:
@@ -753,6 +754,8 @@ async function walkTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult
   let route: Route | undefined;
   let replanned = false;
   let detoured = false;
+  let placing: { step: Vec3; left: number; since: number } | undefined;
+  let retriedPlacement = false;
   let pushback: { step: Vec3; at: Vec3; since: number; count: number } | undefined;
   // Searches reported and goals set, for a walk that stands still with no way
   // worked out: still searching, or begun again and again
@@ -761,6 +764,7 @@ async function walkTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult
   const onGoal = (): void => {
     goalsSet++;
     route = undefined;
+    placing = undefined;
     pushback = undefined;
   };
   bot.on?.("goal_updated" as never, onGoal as never);
@@ -783,6 +787,21 @@ async function walkTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult
       pathing.stopIf(goal);
       return;
     }
+    // Jumping to place a scaffold can keep both movement and building
+    // active. The pathfinder takes each placement off the step's list.
+    if (next && pathing.currentGoal() === goal && bot.pathfinder?.isBuilding?.() && !isAnyReflexActive() && !currentSignal()?.aborted) {
+      const left = next.toPlace?.length ?? 0;
+      if (!placing || !placing.step.equals(floor(next)) || placing.left !== left) {
+        placing = { step: floor(next), left, since: Date.now() };
+      } else if (Date.now() - placing.since >= WORK_IN_PLACE_MS) {
+        if (retriedPlacement) return STUCK_PLACING;
+        console.log(`Walk stuck placing a step at ${placing.step}. Finding a fresh path.`);
+        retriedPlacement = true;
+        placing = undefined;
+        pathing.replan();
+        return;
+      }
+    } else placing = undefined;
     // The pathfinder keeps walking into a rejected step after a position
     // correction. Try another route once while the original goal still owns it.
     if (pushback && pushback.count >= PUSHBACK_BURST &&
@@ -872,7 +891,7 @@ async function walkTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult
       if (walked.reason === "timeout" && stoppedOn) {
         const next = floor(stoppedOn);
         await resyncStep(next);
-        if (!walked.detail.includes(REJECTED_STEP)) {
+        if (!walked.detail.includes(REJECTED_STEP) && !walked.detail.includes(STUCK_PLACING)) {
           await headroomForStep(next);
           await fillGapBefore(next);
         }

@@ -35,6 +35,8 @@ When the foot of a ladder is one block higher than the ground beside it, `intoLa
 
 If the bot takes the last step of a path and still falls short, `walkTo` in `core/primitives.ts` asks for a fresh path once from where it stopped. It counts server corrections at the same step across repeated jumps. After eight corrections within eight seconds it tries a way around once. If the server rejects another eight attempts, `resyncStep` checks the next step with the server and leaves the ceiling, floor and ground already crossed alone.
 
+If the pathfinder spends eight seconds trying to place the same step, `walkTo` in `core/primitives.ts` asks for a fresh path. Jumping in place does not restart the clock. A second stall on that walk ends the attempt without digging or filling the gap.
+
 After a stalled jump, `getMoveParkourForward` in `core/movements.ts` checks the landing at foot level. For a minute it prefers another way if one is available.
 
 With Bad Omen, the bot postpones its own trips for ore, coal, sand and clay so it does not bring a raid to a village along the way. The searches in `skills/oreTrip.ts`, `skills/coalTrip.ts` and `skills/sandTrip.ts` check `hasBadOmen` before setting out and while exploring. If it loses sight of the cow while fetching a bucket, `milkTask` in `skills/badOmen.ts` goes back to where it saw one and looks again. It records success only after drinking milk and seeing the effect disappear.
