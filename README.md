@@ -1,6 +1,8 @@
 # Minecraft-GPT
 
-Minecraft-GPT is an autonomous AI companion for Minecraft Java Edition. The bot joins your server as a player, plays the game by itself and takes orders from its owner in chat. Left alone, it lives in your world for weeks. It digs a mine, grows food, designs its own houses, builds them and joins them with roads. Its way through the game runs from wooden tools toward the Ender Dragon.
+Minecraft-GPT is an autonomous AI companion for Minecraft Java Edition. It joins your server as a player and takes orders from you in chat. Left to itself, it starts with wooden tools, builds a village and works its way through the Nether to the End.
+
+On 24 December 2026, Minecraft-GPT defeated the Ender Dragon autonomously for the first time. It earned the "Free the End" advancement, took the exit portal back to the stronghold and followed its Nether shortcut home to the village. [See the victory screenshot](https://minecraft-gpt.com/images/ender-dragon.png).
 
 <p align="center">
   <img src="docs/images/castle.webp" alt="A grey stone castle with a tall tower, an arched gate, wooden window bars and a flower bed, standing on a block of grassy ground." width="48%">
@@ -8,69 +10,89 @@ Minecraft-GPT is an autonomous AI companion for Minecraft Java Edition. The bot 
 </p>
 <p align="center">Two buildings the bot designed and built by itself.</p>
 
-The website is [minecraft-gpt.com](https://minecraft-gpt.com), with the [docs](https://minecraft-gpt.com/docs/) there too. [CHANGELOG.md](CHANGELOG.md) lists what changed in each version.
+The [website](https://minecraft-gpt.com) shows the bot's progress in pictures. The [guides](https://minecraft-gpt.com/docs/) explain how it plays. [CHANGELOG.md](CHANGELOG.md) lists what changed in each version.
 
 ## What it does
 
 ### Its own life
 
-With no orders, the bot follows a ladder of milestones. It starts with wooden tools, a shelter and a bed. Fields, a mine, iron and diamonds come next, then a Nether portal, a fortress and blaze rods. Chores fill the time in between: fishing, cooking, planting trees and tidying its chests.
+The bot digs a shelter, makes a bed and plants its first fields. Once it has two fields, it can lead animals into pens and breed chickens, sheep, cows, pigs and rabbits. It fishes in ponds and rivers near home and cooks the cod and salmon it catches.
+
+At night it hunts skeletons for arrows and spiders for string. A zombie can drop a carrot for the farm. The bot also makes arrows with feathers from its chickens.
 
 ### A settlement
 
-The bot can start its first house after 7 game days. It waits at least 20 game days between regular buildings and starts the next one when storage in its shelter and homes is more than half full. The library waits for the Eyes of Ender milestone and enough paper and leather. Other buildings can go up while it waits. A stronger model designs each building for its site from what the bot has in stock. Code works out the materials, builds the walls layer by layer, then furnishes the rooms. Dirt paths join the doors. Bridges cross water where the walk round is long. A square with a campfire sits in the middle.
+The bot can start its first house after 7 game days. It waits at least 20 game days between regular buildings and starts the next one when storage in its shelter and homes is more than half full.
+
+The model designs each building for its site using materials the bot has in stock. The bot builds it layer by layer, furnishes the rooms and lights the paths between buildings. It builds bridges where the walk around the water would be long. A campfire stands in the village square.
 
 ### A planned mine
 
-Stairs lead down from its shelter. The first floor is 20 steps down, with another floor every 15 blocks below it. Each floor has four tunnels of 50 blocks, a sign with its number, and chests from the second floor down. The bot mines ore as its tunnels uncover it. It closes off any cave, water or lava a tunnel meets. [docs/mining.md](docs/mining.md) has the full layout.
+The first floor of [the mine](https://minecraft-gpt.com/docs/mining/) is 20 steps below the shelter. The bot digs another floor every 15 blocks. Four tunnels run up to 50 blocks each from a central room. Every floor has a crafting table and a furnace, with a chest above each.
+
+The bot seals off caves, water and lava as it digs. When several pickaxes can mine an ore, it chooses the one with the highest Fortune level. Back home it smelts ore in the workshop's blast furnaces. It crafts iron, gold and diamond armour and wears gold in the Nether to keep piglins calm.
 
 <p align="center">
   <img src="docs/images/mine.webp" alt="The ground cut open: a long staircase runs down from the surface past nine floors of tunnels, with torches along the way." width="80%">
 </p>
 <p align="center">Its mine, cut open. The stairs run down past every floor.</p>
 
+### The Nether
+
+The bot mines obsidian from a ruined portal or makes its own with water and lava. It builds and lights a Nether portal near home, sets up a base on the other side and tunnels to a fortress.
+
+At the fortress it hunts blazes for rods. It blocks fireballs with its shield, shoots distant blazes and draws its sword when they come close.
+
+For ender pearls it hunts Endermen in a warped forest. It looks an Enderman in the eye and runs back under a roof too low for the Enderman to follow. It fights from there and collects the pearls.
+
+### The stronghold and the End portal
+
+The bot combines blaze powder and ender pearls to make Eyes of Ender. With six eyes it can start the search. It follows the eyes to a stronghold, finds the portal room and builds a covered shortcut through the Nether. It tests the route both ways before opening the End portal.
+
+It clears the lava from the portal room and puts an eye in each empty frame. Once the portal opens, it sets up a recovery room nearby with a bed and spare supplies.
+
+### Enchanting gear
+
+The bot brings books home from the stronghold for its village library. It sets up an enchanting table with bookshelves and gathers lapis lazuli. If it needs more experience, it mines redstone. Before its first crossing it enchants its bow, diamond sword and all four pieces of armour.
+
+### The Ender Dragon
+
+The bot sets its spawn at the stronghold bed and enters the End. It bridges any gap to the island and digs a shelter. It shoots the crystals that heal the dragon. For a crystal inside a cage, it climbs the tower, breaks through the bars and climbs down to take the shot.
+
+It shoots the dragon in flight and attacks its head with a sword when it lands on the fountain. Once the dragon falls, the bot goes through the exit portal, takes the shortcut home and sets its spawn at the village bed again. [Follow the route from the Nether to the End and back](https://minecraft-gpt.com/docs/nether-and-end/).
+
 ### One owner
 
-The bot obeys the player named in `OWNER_USERNAME` and ignores everyone else's chat. A few phrases are answered in code with no model call, so they work at once: "stop", "come", "follow me", "status", "where are you", and coordinates to walk to.
+The bot takes orders only from the player named in `OWNER_USERNAME`. It handles "stop", "come", "follow me", "status", "where are you" and coordinates to walk to without calling the model.
 
 ### Plain chat
 
-Any other message goes to the model. The model picks one of the bot's commands and fills in its arguments. The [command reference](https://minecraft-gpt.com/docs/commands/) lists them.
+For other requests, the model can answer in words or choose one or more [commands](https://minecraft-gpt.com/docs/commands/). You can ask the bot to craft a chest and put it beside the bed in one message.
 
 ### A plan for each day
 
-The bot keeps a diary. The model reads it to plan each day. Once a game week the model also writes down what the bot has learned. All of it stays inside a monthly spending cap you set.
+The model reads the bot's diary to plan each day. Once a game week it writes down what the bot has learned. When there's no plan or the model budget runs out, the bot follows its [milestones](https://minecraft-gpt.com/docs/own-life/) on its own.
 
 ### Staying alive
 
-Reflexes handle creepers, drowning, falling gravel and fights. The bot eats, wears its best armour and raises its shield in a fight. After a death it goes back for its things. It keeps away from ocean monuments, pillager patrols and sculk sensors.
+Reflexes handle creepers, drowning, falling gravel and fights. The bot eats, wears armour and raises its shield in a fight. After a death it weighs the danger of going back against what it lost. In the End it can return from the recovery room and put its armour back on as it picks it up.
 
 ### Company
 
 The bot goes to bed when you do. It fights whatever attacks you. Give it a job and it works as a guard, farmer, miner, hauler or builder.
 
-### The Nether
-
-The bot makes obsidian from lava under its mine, then builds a portal near home. On the far side it builds a base, tunnels to a fortress and takes blaze rods there. With diamond armour it sets up an enchanting table with bookshelves, where it enchants its gear.
-
 ## Where it stands
 
-The goal is a companion you play with that can also do everything by itself. The work has two stages.
+The first victory and return home were in Minecraft Java Edition 1.20.4. Since then, the bot has switched to hunting Endermen only in warped forests and enchanting its gear before the first crossing. The next goal is to repeat the full trip reliably in different worlds with those changes in place.
 
-The first stage is the basics, where the project is today. The bot learns to play through the whole game on its own. Each stretch of the game it gets through adds things it can do, tried in a real world. So far it has reached the Nether fortress, where it takes blaze rods. Eyes of ender and the way to the stronghold were added later, so they are less tried. It has opened the portal, stocked a recovery room and checked the covered Nether shortcut both ways. It clears the room of lava before crossing. The expedition sets a respawn point, digs an island shelter, targets the crystals and dragon and returns through the fountain and the shortcut. The full fight and return still need a real game check.
-
-Automatic entry is on by default. Set `END_EXPEDITION=prepare` before starting the bot to stop it before the one-way crossing and keep combat paused. While the dragon lives the usual way home is closed and the bot can lose its gear.
-
-The second stage is the companion. With those actions in place, the work turns to playing well alongside you.
-
-A one-click app is planned too. So is having several bots work together.
+The next stage is to make the bot a better companion when you play together. A one-click installer and cooperation between several bots are also planned.
 
 ## How it differs
 
-This project was inspired by [mindcraft](https://github.com/mindcraft-bots/mindcraft). These are the main differences:
+This project was inspired by [mindcraft](https://github.com/mindcraft-bots/mindcraft).
 
 - No code written by a model runs in the game. Every action is written by hand, then checked in the world afterwards. The model chooses which action to take.
-- A long life on a small budget is the aim. The model plans the day. Code does the work. Past the monthly cap the bot makes no more model calls until the next month.
+- The model plans the day. Code handles movement, building and combat, so a fight can carry on without waiting for a model reply.
 - OpenAI is the one AI provider (see [AI model and providers](#ai-model-and-providers)).
 - The code is TypeScript on Bun, with Zod schemas for everything the model sends back.
 
@@ -112,7 +134,11 @@ This project was inspired by [mindcraft](https://github.com/mindcraft-bots/mindc
     AUTH=offline                       # or "microsoft" for a real account login
     ```
 
-    [.env.example](.env.example) lists the other settings. `LLM_MONTHLY_CAP_USD` is the most the bot may spend on the model in a month. `SERVER_AUTOMATION=forbidden` is for servers that don't allow bots to act on their own. `SERVER_CHAT_SPACING_MS` sets the pause between its chat lines. One more setting is read when present: `AUTONOMY=off` makes the bot wait for orders by default. All settings are validated at start in [src/config/env.ts](src/config/env.ts). When a setting is missing, the bot exits with a message that names it. A wrong value gets the same treatment.
+    See [.env.example](.env.example) for more settings. [src/config/env.ts](src/config/env.ts) checks the required values at startup.
+
+    - `LLM_MONTHLY_CAP_USD` sets the monthly model budget. The bot checks the total before each request and records the cost afterwards, so the last request can take it over budget.
+    - `SERVER_AUTOMATION=forbidden` is for servers that don't allow bots to act on their own. `SERVER_CHAT_SPACING_MS` sets the pause between chat lines.
+    - `AUTONOMY=off` makes the bot wait for orders. With autonomy on, entering the End is part of normal play. To stop at the portal, set `END_EXPEDITION=prepare` before starting the bot.
 
 4. Start the bot, with your server running:
 
@@ -120,13 +146,13 @@ This project was inspired by [mindcraft](https://github.com/mindcraft-bots/mindc
     bun run src/index.ts
     ```
 
-    It joins, greets its owner and waits 30 seconds for an order. With none, it starts its own life. Say "stay with me" in chat to turn that off.
+    By default, if you're online, the bot greets you and waits 30 seconds for an order. If you're offline, it starts work as soon as the world has had a few seconds to load.
 
 ### What to expect
 
-On its first day the bot makes tools, digs a shelter and gets a bed. The mine and the first field follow in the next days. Its first building comes after 10 game days (a game day is 20 minutes). The bot works on at night until something attacks it. It sleeps at least every second night.
+The bot makes its first tools, digs a shelter and gets a bed. It can spend several days farming and mining before you see a house. The first house can go up after 7 game days. A full day and night last 20 minutes.
 
-Say "status" at any time to hear what it is doing and which version it runs. It also answers questions about its plan, its diary and what it has spent on the model.
+Say "status" to hear what the bot is doing and which version it runs. Say "stay with me" to pause its own work and "go live your life" to resume it. You can also ask about its plan, its diary and what it has spent on the model.
 
 ## Development
 
@@ -146,7 +172,9 @@ The check needs a `.env`. A copy of `.env.example` is enough, since the tests ne
 
 ## AI model and providers
 
-The bot uses OpenAI's `gpt-6-luna` for chat, day plans and its weekly lessons. `gpt-6.2-sol` designs the buildings it puts up ([src/building/architect.ts](src/building/architect.ts)), within 15% of the monthly cap. Chat goes through the Chat Completions API ([src/managers/aiManager.ts](src/managers/aiManager.ts)): every command is sent to the model as a tool, and the model picks one per message. Day plans go through the Responses API with reasoning ([src/planner/](src/planner/)), as do the weekly lessons.
+The bot uses OpenAI's `gpt-6-luna` for chat, day plans and weekly lessons. [Building designs](src/building/architect.ts) use `gpt-6.2-sol` and have a 15% share of the monthly model budget.
+
+For [chat](src/managers/aiManager.ts), the bot sends your message, recent conversation and relevant game details to the Chat Completions API. The model can reply in plain text or call several tools in order. The [planner](src/planner/) uses the Responses API for daily plans and weekly lessons.
 
 The bot depends on strict tool arguments. Tool definitions are built with `zodFunction` from `openai/helpers/zod`, which sets `strict: true`, so the model's arguments always match each command's Zod schema.
 
