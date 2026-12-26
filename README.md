@@ -2,7 +2,9 @@
 
 Minecraft-GPT is an autonomous AI companion for Minecraft Java Edition. It joins your server as a player and takes orders from you in chat. Left to itself, it starts with wooden tools, builds a village and works its way through the Nether to the End.
 
-On 24 December 2026, Minecraft-GPT defeated the Ender Dragon autonomously for the first time. It earned the "Free the End" advancement, took the exit portal back to the stronghold and followed its Nether shortcut home to the village. [See the victory screenshot](https://minecraft-gpt.com/images/ender-dragon.png).
+On 24 December 2026, Minecraft-GPT defeated the Ender Dragon autonomously for the first time. It earned the "Free the End" advancement, took the exit portal back to the stronghold and followed its Nether shortcut home to the village.
+
+![The Ender Dragon bursts into purple light above the fountain. The bot stands beside it in diamond armour.](https://minecraft-gpt.com/images/ender-dragon.png)
 
 <p align="center">
   <img src="docs/images/castle.webp" alt="A grey stone castle with a tall tower, an arched gate, wooden window bars and a flower bed, standing on a block of grassy ground." width="48%">
