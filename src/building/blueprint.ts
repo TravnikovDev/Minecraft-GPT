@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { cellOf, type Design } from "./design";
 import type { Kind } from "./kinds";
+import { towerAndHall } from "./castle";
 import { edited } from "./furnish";
 import { key, type Dir, type Piece } from "./pieces";
 
@@ -43,6 +44,7 @@ export function localShell(kind: Kind, side: number, height: number, wood: strin
   const second = ["oak", "birch", "spruce", "acacia", "jungle"].find(w => w !== wood &&
     (stock.get(w + "_log") ?? 0) * 4 + (stock.get(w + "_planks") ?? 0) >= 48) ?? wood;
   const light = ["sandstone", "diorite", "calcite"].find(b => (stock.get(b) ?? 0) >= 64) ?? second + "_planks";
+  if (kind.id === "castle" && side >= 14 && height >= 12) return towerAndHall(side, height, wood, dark, light);
   const plank = wood + "_planks";
   const frame = wood + "_log";
   const fill = style?.walls === "stone" ? masonry : style?.walls === "dark" ? dark :

@@ -42,13 +42,13 @@ import { outfit } from "./outfit";
 import { isPrecious, toneOf } from "./tones";
 import { mineEntranceWantedNow } from "./mineEntrance";
 import { libraryWanted } from "./library";
-import { hasBeds, kindById, kindOfOld, nextKind, plotFor, withoutBeds, type Kind, type Needs } from "./kinds";
+import { hasBeds, kindById, kindOfOld, nextKind, nextKinds, plotFor, withoutBeds, type Kind, type Needs } from "./kinds";
 import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, outOfRoofChannel, stillToPlace, stripLeft, takeOut, toLevel, toMend, unhemmed, visitFloor, worldOf, type Site } from "./construct";
 import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, shellOnly, turnDesign, turnsToward, type Design, type House } from "./design";
 import { billFor, billItem, countPieces, stockFit, type RecipeOf } from "./materials";
 import { at, fullBlocks, key as cellKey, kindOf, opposite, type Piece } from "./pieces";
 import { biomesRound, cutGrowth, groundRound, lookRound, takeGround } from "./land";
-import { bestSite, biggestPlot, FIRST_AWAY_COST, FIRST_HOUSE_REACH, homeCentre, inAMountain, levelled, liveGround, SITE_RANGE } from "./site";
+import { bestSite, biggestPlot, FIRST_AWAY_COST, FIRST_HOUSE_REACH, homeCentre, inAMountain, levelled, liveGround, shoreFinder, SITE_RANGE } from "./site";
 import { atHand, onSite, bring, emptyIntoDepot, everything, gatherAll, haul, inDepot, isDeep, leavesForStock, leavesOwned, recipes, suppliesNow, usable, useDepot, useLandOf, worthHauling } from "./supply";
 import { COVER_BLOCKS, coverDepot, depotStands, depotStock, fromDepot, putUpDepot, takeCoverDown, takeDownDepot } from "./depot";
 import { fillHoles, holesToFill } from "./holes";
@@ -481,6 +481,8 @@ async function centreFor(kind: Kind): Promise<Site | null> {
     }
   }
   if (kind.near === "home") {
+    const square = kind.id !== "first_home" && (await import("../skills/square")).gatheringCentre();
+    if (square) return { x: square.x, y: square.y, z: square.z };
     const h = myHouse();
     const n = (k: string): number => Number(h?.details?.[k] ?? 0);
     if (h) return { x: h.x + Math.floor(n("width") / 2), y: h.y, z: h.z + Math.floor(n("depth") / 2) };
@@ -531,17 +533,35 @@ async function pickPlace(): Promise<void> {
   const home0 = await homeCentre();
   const built = first ? [] : kindsBuilt();
   const biomes = home0 ? biomesRound(home0) : "";
-  const kind = library ?? nextKind(built, biomes, needsNow());
+  const choices = library ? [library] : nextKinds(built, biomes, needsNow());
   await updateMemory({ houseDays: { ...getMemory().houseDays, asked: gameDay() } });
+  const plot = (n: number): number => Math.min(MAX_SIDE, plotFor(n));
+  let kind = choices[0]!;
+  if (kind.id === "fishing_house") {
+    if (home0) {
+      const ground = liveGround(home0);
+      const shore = shoreFinder();
+      const { breathe } = await import("../core/chunks");
+      for (let side = plot(kind.side[1]); side >= plot(Math.max(MIN_SIDE, kind.side[0])); side--) {
+        const site = bestSite(side, side, home0, SITE_RANGE, ground, undefined, p => !!shore(p, side, side));
+        if (site) {
+          await updateMemory({ housePlace: { site, side, height: kind.height[1], kind: kind.id } });
+          report("I found a bank for my fishing house. I'll gather what I need for it.");
+          return;
+        }
+        await breathe();
+        if (isCommandCancelled()) return;
+      }
+    }
+    // Defer it before spending a design request or gathering materials.
+    if (!choices[1]) return;
+    kind = choices[1];
+  }
   const centre = (await centreFor(kind)) ?? home0;
   const ground = centre && liveGround(centre);
-  // (on the biggest plot its kind takes that there's room for: the architect chooses what goes on it)
-  // (a plot is its own walls and the ring round them, kinds' RING: no bigger than a drawing can be)
-  const plot = (n: number): number => Math.min(MAX_SIDE, plotFor(n));
   const least = plot(Math.max(MIN_SIDE, kind.side[0]));
   const most = plot(kind.side[1]);
   const high = kind.height[1];
-  // Its first house right by its shelter (it lives between the two), then wherever its kind goes
   const near = first ? (n: number): number => n + FIRST_HOUSE_REACH : SITE_RANGE;
   let side = centre && ground ? biggestPlot(least, most, centre, near, ground) : 0;
   let site = centre && ground && side > 0 ? bestSite(side, side, centre, typeof near === "number" ? near : near(side), ground, first ? FIRST_AWAY_COST : undefined) : null;
@@ -793,7 +813,8 @@ async function facingWhatItServes(design: Design): Promise<Design> {
   // (a mine entrance turns its back to where its stairs go: its door away from them)
   const away = kind?.id === "mine_entrance" ? await (await import("./mineEntrance")).newMineDirection() : null;
   const back: Record<string, { x: number; z: number }> = { north: { x: 0, z: -1 }, south: { x: 0, z: 1 }, east: { x: 1, z: 0 }, west: { x: -1, z: 0 } };
-  const served = away && place ? { x: middleOf(place).x - back[away]!.x * 10, y: place.site.y, z: middleOf(place).z - back[away]!.z * 10 } : kind ? await centreFor(kind) : null;
+  const water = place?.kind === "fishing_house" ? shoreFinder()(place.site, place.side, place.side) : null;
+  const served = water ?? (away && place ? { x: middleOf(place).x - back[away]!.x * 10, y: place.site.y, z: middleOf(place).z - back[away]!.z * 10 } : kind ? await centreFor(kind) : null);
   const house = wholeOf({ design })?.house;
   if (!place || !served || !house) return design;
   const middle = middleOf(place);
@@ -824,8 +845,26 @@ async function begin(): Promise<void> {
   const inIt = place && placeGround && house.width <= place.side && house.depth <= place.side ? { x: place.site.x + Math.floor((place.side - house.width) / 2), z: place.site.z + Math.floor((place.side - house.depth) / 2) } : null;
   const level = inIt && placeGround ? levelled(inIt.x, inIt.z, house.width, house.depth, placeGround) : null;
   // (a mine entrance goes only where it was designed for, never near home)
-  const anywhere = place?.kind !== "mine_entrance";
-  const site = inIt && level ? { ...inIt, y: level.y } : anywhere && home && ground && bestSite(house.width, house.depth, home, SITE_RANGE, ground);
+  const anywhere = (place?.kind ?? waiting.kind) !== "mine_entrance";
+  let site = inIt && level ? { ...inIt, y: level.y } : null;
+  if ((place?.kind ?? waiting.kind) === "fishing_house") {
+    // A narrower drawing can leave too much land between its door and the water.
+    const shore = shoreFinder();
+    if (!site || !shore(site, house.width, house.depth)) {
+      site = null;
+      if (place && placeGround) {
+        for (let x = place.site.x; !site && x + house.width <= place.site.x + place.side; x++) {
+          for (let z = place.site.z; z + house.depth <= place.site.z + place.side; z++) {
+            const fit = levelled(x, z, house.width, house.depth, placeGround);
+            if (fit && shore({ x, y: fit.y, z }, house.width, house.depth)) {
+              site = { x, y: fit.y, z };
+              break;
+            }
+          }
+        }
+      }
+    }
+  } else if (!site && anywhere && home && ground) site = bestSite(house.width, house.depth, home, SITE_RANGE, ground);
   if (!site) {
     // (out of sight of its home by now: when it's back; not over and over)
     if (++noPlace < TRIES) return;

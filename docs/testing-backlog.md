@@ -941,3 +941,6 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Interrupt a design request after the plot is saved. On restart check that the bot finishes the plan locally without asking again. Check the same fallback for an unusable drawing.
 - [ ] Watch the bot walk in and back out and open the storage. Block a chest lid and check that the job stays open without a completion announcement. Unblock it the next game day and check that the bot finishes without undoing player changes.
 - [ ] Build a mill, a smelting house and a storehouse in survival. Check that the sails and chimney caps have support, walk around the work island and reach the loading balcony from the loft. Check the bed, seating and library aisle in custom drawings. Try a home renewal without a model call.
+- [ ] From day three, check the lit posts beside the shelter stairs, walk through and remove one torch to check repair. Leave an obstruction on one side and check it stays.
+- [ ] Check the central square on uneven ground and the next houses around it. Try a fishing house on open and frozen banks, a smaller drawing on a larger plot and a dry settlement with no bank.
+- [ ] Build the local castle in survival. Check the doorway from the hall to the treasury, the ladder both ways and the projecting parapet.

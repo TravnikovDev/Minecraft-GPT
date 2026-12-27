@@ -12,14 +12,13 @@
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
-import { breathe } from "../core/chunks";
 import { isCommandCancelled } from "../core/commandContext";
 import { protectCells } from "../core/movements";
 import { report } from "../core/narrator";
 import { carried, goTo, knownBlock } from "../core/primitives";
 import { fail, ok, type ActionResult } from "../core/result";
 import { loadChests } from "../core/session";
-import { addPlace, forgetPlaces, getPlaces, type Place } from "../managers/persistenceManager";
+import { addPlace, forgetPlaces, getMemory, getPlaces, type Place } from "../managers/persistenceManager";
 import { currentDimension } from "../actions/perception";
 import { overBudget, buildingPaced } from "../planner/cost";
 import { gameDay } from "../planner/diary";
@@ -32,8 +31,8 @@ const RADIUS = 4.5;
 const HEIGHT = 5;
 const MIN_BUILDINGS = 3;
 const AFTER_DAYS = 5;
-// How far from the middle of its buildings the square may be, tried in turn
-const RANGES = [30, 45, 60];
+// Keep the fire within a short walk of the middle, even on uneven ground.
+const CENTRE_RADIUS = 18;
 const GAME_DAY_MS = 20 * 60 * 1000;
 // How much more a block further off counts than a block of ground to level: near their middle first
 const NEAR_FIRST = 4;
@@ -66,7 +65,10 @@ function buildingMiddles(): Array<{ x: number; y: number; z: number }> {
     .filter((p) => p.dimension === dim)
     .map((p) => ({ x: p.x + Math.floor(Number(p.details?.["width"] ?? 0) / 2), y: p.y, z: p.z + Math.floor(Number(p.details?.["depth"] ?? 0) / 2) }));
   const shelter = getPlaces("basement").find((p) => p.dimension === "overworld");
-  if (shelter && dim === "overworld") out.push({ x: shelter.x, y: shelter.y, z: shelter.z });
+  if (shelter && dim === "overworld") {
+    const start = (shelter.details?.["start"] as { x: number; y: number; z: number } | undefined) ?? shelter;
+    out.push({ x: start.x, y: start.y, z: start.z });
+  }
   return out;
 }
 
@@ -75,6 +77,15 @@ export function middleOfAll(spots: Array<{ x: number; y: number; z: number }>): 
   if (spots.length < MIN_BUILDINGS) return null;
   const n = spots.length;
   return { x: Math.round(spots.reduce((a, p) => a + p.x, 0) / n), y: Math.round(spots.reduce((a, p) => a + p.y, 0) / n), z: Math.round(spots.reduce((a, p) => a + p.z, 0) / n) };
+}
+
+/** Build around the gathering place. An old outlying square shouldn't pull the next houses away. */
+export function gatheringCentre() {
+  const square = theSquare();
+  if (!square) return null;
+  const fire = middleOf(square);
+  const centre = middleOfAll(buildingMiddles());
+  return centre && Math.hypot(fire.x - centre.x, fire.z - centre.z) > CENTRE_RADIUS ? centre : fire;
 }
 
 /** True when its square is due: none yet, a few buildings stand, and its shelter stands 5 game days. */
@@ -232,20 +243,34 @@ async function putDecor(s: Place): Promise<ActionResult> {
 
 /** The middle of its buildings, then level ground for the square nearest it. */
 async function pickSquare(): Promise<ActionResult> {
-  const { bestSite, liveGround } = await import("../building/site");
+  const { levelled, liveGround } = await import("../building/site");
   const centre = middleOfAll(buildingMiddles());
   if (!centre) return fail("not_found", "too few buildings for a square yet");
   // (looked at from there: the land has to be in view)
   const there = await goTo(new pf.goals.GoalNear(centre.x, centre.y, centre.z, 10));
   if (!there.ok && bot.entity.position.distanceTo(new Vec3(centre.x, centre.y, centre.z)) > 24) return there;
   // (its own paths count as ground here: the square is paved as one, where its roads meet)
-  // (the ground right in the middle of a spread-out village is often taken or steep: further out step by step, the nearest first)
+  if (isCommandCancelled()) return fail("aborted", "stopped");
   const ground = liveGround(centre, PATHS);
+  const { building, housePlace } = getMemory();
+  const reserved = building ? { ...building.site, width: Number(building.design["width"]), depth: Number(building.design["depth"]) }
+    : housePlace && { ...housePlace.site, width: housePlace.side, depth: housePlace.side };
   let site = null;
-  for (const range of RANGES) {
-    site = bestSite(SQUARE_SIDE, SQUARE_SIDE, centre, range, ground, NEAR_FIRST);
-    if (site) break;
-    await breathe();
+  let best = Infinity;
+  // Check every offset so a narrow gap between two houses isn't missed.
+  for (let dx = -CENTRE_RADIUS; dx <= CENTRE_RADIUS; dx++) for (let dz = -CENTRE_RADIUS; dz <= CENTRE_RADIUS; dz++) {
+    const distance = Math.hypot(dx, dz);
+    if (distance > CENTRE_RADIUS || distance * NEAR_FIRST >= best) continue;
+    const x = centre.x + dx - 4, z = centre.z + dz - 4;
+    if (reserved && x < reserved.x + reserved.width + 4 && x + SQUARE_SIDE + 4 > reserved.x &&
+        z < reserved.z + reserved.depth + 4 && z + SQUARE_SIDE + 4 > reserved.z) continue;
+    const level = levelled(x, z, SQUARE_SIDE, SQUARE_SIDE, ground);
+    if (!level) continue;
+    const cost = distance * NEAR_FIRST + level.work / SQUARE_SIDE + Math.abs(level.y - centre.y);
+    if (cost < best) {
+      best = cost;
+      site = { x, y: level.y, z };
+    }
   }
   if (!site) return fail("not_found", "no level ground for a square in the middle of my buildings");
   await addPlace({ kind: "square", name: "the square", x: site.x, y: site.y, z: site.z, details: { built: false, round: true } });

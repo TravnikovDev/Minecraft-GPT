@@ -28,6 +28,7 @@ import { scaffoldsLeft, tidyScaffolds } from "../building/tidy";
 import { acquire } from "./acquire";
 import { bridgeLeft, buildBridge } from "./bridge";
 import { buildRoads, roadsLeft } from "./roads";
+import { entranceLightsLeft, markEntrance } from "./entranceLights";
 import { buildSquare, squareLeft } from "./square";
 import { addShelves, enchantGear, enchantingLeft, shelvesLeft } from "./enchanting";
 import { buildingChestsToTidy, tidyBuildingChests } from "./chestCare";
@@ -316,6 +317,7 @@ export const CHORES: Chore[] = [
   { id: "logs", title: `the stock of ${STOP_COLLECTING.logs} logs and ${STOP_COLLECTING.planks} planks in my chests`, batch: LOGS, left: woodLeft, run: stockWood, most: "normal" },
   { id: "bridge", title: "the bridges round my home", batch: 1, left: bridgeLeft, run: buildBridge },
   { id: "roads", title: "the roads between my buildings", batch: 16, left: roadsLeft, run: buildRoads, daily: true },
+  { id: "entrance_lights", title: "lighting the top of my shelter stairs", batch: 8, left: entranceLightsLeft, run: markEntrance, daily: true },
   // Its village's gathering square by its shelter, with a campfire, then its bell (skills/square)
   { id: "square", title: "the square in my village", batch: 1, left: squareLeft, run: buildSquare },
   // Bookshelves round its enchanting table, a few a day till there are 15;

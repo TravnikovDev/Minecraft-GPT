@@ -51,7 +51,7 @@ export function levelled(x0: number, z0: number, width: number, depth: number, g
 const STEP = 2;
 
 /** The best place for a house this size within `range` of `home` (not right on it): the least work, then the nearest. Pure. */
-export function bestSite(width: number, depth: number, home: { x: number; y?: number; z: number }, range: number, groundAt: GroundAt, awayCost = AWAY_COST): P3 | null {
+export function bestSite(width: number, depth: number, home: { x: number; y?: number; z: number }, range: number, groundAt: GroundAt, awayCost = AWAY_COST, accepts?: (site: P3) => boolean): P3 | null {
   let best: { site: P3; cost: number } | null = null;
   // How far off is the walk there: a block up or down counts as UP_DOWN
   // along the ground, as for its trees (a site 20 over its home was "near")
@@ -65,9 +65,38 @@ export function bestSite(width: number, depth: number, home: { x: number; y?: nu
       const middle = { x: x + width / 2, y: level.y, z: z + depth / 2 };
       const away = homeY === undefined ? Math.hypot(middle.x - home.x, middle.z - home.z) : walkCost({ x: home.x, y: homeY, z: home.z }, middle);
       const cost = level.work + away * awayCost;
-      if (!best || cost < best.cost) best = { site: { x, y: level.y, z }, cost };
+      if (best && cost >= best.cost) continue;
+      const site = { x, y: level.y, z };
+      if (!accepts || accepts(site)) best = { site, cost };
     }
   return best?.site ?? null;
+}
+
+// A fishing house needs a dry bank with a stretch of exposed water at
+// floor level. A frozen surface counts too. A farm ditch or well is too small.
+export function shoreFinder() {
+  const seen = new Map<string, boolean>();
+  const wet = (x: number, y: number, z: number): boolean => {
+    const k = [x, y, z].join();
+    if (!seen.has(k)) {
+      const surface = knownBlock(new Vec3(x, y, z));
+      const open = surface && (surface.name === "ice" || surface.name === "water" && Number(surface.getProperties()["level"] ?? 0) === 0)
+        && [1, 2, 3, 4].every(d => /^(air|snow)$/.test(knownBlock(new Vec3(x, y + d, z))?.name ?? ""));
+      seen.set(k, !!open);
+    }
+    return seen.get(k)!;
+  };
+  return (site: P3, width: number, depth: number): P3 | null => {
+    for (const gap of [2, 3, 4]) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const x = site.x + (dx ? dx > 0 ? width - 1 + gap : -gap : Math.floor(width / 2));
+      const z = site.z + (dz ? dz > 0 ? depth - 1 + gap : -gap : Math.floor(depth / 2));
+      for (let y = site.y; y >= site.y - 2; y--) {
+        if (!wet(x, y, z)) continue;
+        if ([-1, 0, 1].every(i => [0, 1, 2, 3, 4].every(j => wet(x + i * dz + j * dx, y, z + i * dx + j * dz)))) return { x, y, z };
+      }
+    }
+    return null;
+  };
 }
 
 /** The biggest square there's a site for, from `max` down to `min`; 0 for none. Pure. */
@@ -100,7 +129,7 @@ const houses = (): Laid[] => [
   // (its village's square too: nothing is built on it)
   ...getPlaces("square")
     .filter((p) => p.dimension === currentDimension())
-    .map((p) => ({ x: p.x, z: p.z, width: 7, depth: 7 })),
+    .map((p) => ({ x: p.x, z: p.z, width: p.details?.["round"] ? 9 : 7, depth: p.details?.["round"] ? 9 : 7 })),
 ];
 
 /** The live ground round its home, each column looked at once. */
