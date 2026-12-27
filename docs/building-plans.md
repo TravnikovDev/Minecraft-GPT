@@ -6,19 +6,27 @@ The bot chooses the building and finds the plot in code. It records the request 
 
 | Building | What the model supplies | What the bot plans locally |
 | --- | --- | --- |
-| Field shed | Name and style | Enclosed workroom, composters, smoker and storage |
-| Smelting house | Name and style | Solid floor, furnace row and indoor storage |
+| Field shed | Name and style | Mill sails over a striped awning, indoor composters, smoker and crop storage |
+| Smelting house | Name and style | Twin chimneys, solid floor, furnace row and a work island where it fits |
 | Workshop | Name and style | Work area, blast furnaces and storage |
-| Storehouse | Name and style | Ground entrance, internal stairs and storage on both floors |
-| Other buildings, including the first home and library | A custom drawing, which can include furniture for a small building | Orientation, furniture that fits, lighting and a fallback drawing |
+| Storehouse | Name and style | Covered loading balcony, internal stairs, storage on both floors and a silo where it fits |
+| Other buildings, including the first home and library | A custom exterior and room plan | Orientation, furniture that fits, lighting and a fallback drawing |
 
-Style covers the roof, wall material, windows, trim and porch. A style request is shorter than a full block drawing. The amount of text and the cost of a request can still vary. The village square and furniture renewal for older homes have their own requests.
+Style covers the roof, wall material, windows, trim and porch. A style request is shorter than a full block drawing. The amount of text and the cost of a request can still vary. The village square has its own request. Planning furniture for an older home uses no model calls.
+
+## How the rooms are laid out
+
+The entrance sets the direction of the room. The bot reserves the doorways, stairs, landings and reading aisle first. It groups the equipment for each job along a wall, leaving a place to stand in front. It checks upper floors separately so a covered balcony does not become a storeroom. The granary has storage upstairs as well as a packing floor below.
+
+A large smelting room can take a stonecutter and smithing table on an island. The bot leaves a passage all the way around it. A home can fit a pair of seats around a table, a short carpet and a bed. The library keeps the space between the shelves clear for enchanting. Wall torches light the floors and leave chest lids free.
+
+The local drawings use the plot size, timber and stock to choose their details. A small plot can lose the silo or dormers. The bot can substitute materials during construction. A preview shows the planned blocks before those changes.
 
 ## Before construction
 
 The bot turns the entrance toward the place the building serves. It checks the shell and furniture together, including what supports each block. It traces the outside with doors closed, then looks for a route from the ground entrance to the workstations and storage. It checks headroom, steps, chest lids, indoor lighting and the equipment the building needs. The library keeps space for a reading aisle.
 
-If a layout fails, the bot can fit different furniture inside the same walls. If that fails too, it tries a local drawing. Both must pass the same checks. If neither passes, the plot stays pending. These checks use no model calls.
+If a layout fails, the bot tries the same walls without optional furniture. If that fails too, it tries a local drawing. Both must pass the same checks. If neither passes, the plot stays pending. These checks use no model calls.
 
 ## Before completion
 

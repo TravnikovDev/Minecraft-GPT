@@ -34,18 +34,18 @@ import { gameDay, note, renderDay, rawDays, summaries } from "../planner/diary";
 import { SMELTING } from "../skills/techTree";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
-import { askForFurnishing, askForHouse, mayDesign, stationsText, type Brief, type FurnishingBrief } from "./architect";
-import { furnish, homeWindows, postLights } from "./furnish";
-import { compactKinds, localShell } from "./blueprint";
+import { askForHouse, mayDesign, type Brief, type SiteBrief } from "./architect";
+import { homeWindows, postLights } from "./furnish";
+import { localShell } from "./blueprint";
 import { interior, planProblem } from "./inspection";
 import { outfit } from "./outfit";
 import { isPrecious, toneOf } from "./tones";
 import { mineEntranceWantedNow } from "./mineEntrance";
 import { libraryWanted } from "./library";
-import { hasBeds, inOne, kindById, kindOfOld, nextKind, plotFor, withoutBeds, type Kind, type Needs } from "./kinds";
+import { hasBeds, kindById, kindOfOld, nextKind, plotFor, withoutBeds, type Kind, type Needs } from "./kinds";
 import { clearAt, clearScaffolding, comeDown, goneFrom, goToHouse, groundLeft, isInPlace, itemCarried, keepHouse, makeGround, putIn, neverBuilt, outOfRoofChannel, stillToPlace, stripLeft, takeOut, toLevel, toMend, unhemmed, visitFloor, worldOf, type Site } from "./construct";
-import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, takenApart, turnDesign, turnsToward, type Design, type Furnishing, type House } from "./design";
-import { billFor, billItem, countPieces, stockFit, suppliesAfter, type RecipeOf } from "./materials";
+import { cellOf, DesignSchema, layerNow, MAX_HEIGHT, MAX_SIDE, MIN_HEIGHT, MIN_SIDE, shellOnly, turnDesign, turnsToward, type Design, type House } from "./design";
+import { billFor, billItem, countPieces, stockFit, type RecipeOf } from "./materials";
 import { at, fullBlocks, key as cellKey, kindOf, opposite, type Piece } from "./pieces";
 import { biomesRound, cutGrowth, groundRound, lookRound, takeGround } from "./land";
 import { bestSite, biggestPlot, FIRST_AWAY_COST, FIRST_HOUSE_REACH, homeCentre, inAMountain, levelled, liveGround, SITE_RANGE } from "./site";
@@ -489,22 +489,13 @@ async function centreFor(kind: Kind): Promise<Site | null> {
 }
 
 /** What there is at a place and to build with there, and what it's been doing; null while it can't see the land there. */
-export async function aboutPlace(site: Site): Promise<{ brief: FurnishingBrief; wood: string } | null> {
+export async function aboutPlace(site: Site): Promise<{ brief: SiteBrief; wood: string } | null> {
   const land = await lookRound(site);
   if (!land || land.tops.size === 0) return null;
   const { supplies, far, wood } = suppliesNow(new Map([...land.found].filter(([item]) => usable(item))));
   const today = rawDays().find((d) => d.day === gameDay());
   const history = [...summaries().slice(-5).map((s) => `Day ${s.day}: ${s.text}`), ...(today ? [`Today: ${renderDay(today)}`] : [])];
-  const stations = stationsText(blocksBuilt(), supplies.stock);
-  return { brief: { version: bot.version, biomes: biomesRound(site), supplies, farStock: far, blocks: fullBlocks(Object.keys(bot.registry.blocksByName)).join(", "), history, stations }, wood };
-}
-
-/** Every kind of block in its buildings' plans, the one it's building too. */
-function blocksBuilt(): Set<string> {
-  const plans = [...getPlaces("house").flatMap((h) => [h.details?.["design"], h.details?.["furnishing"]]), getMemory().building?.design, getMemory().building?.furnishing];
-  const out = new Set<string>();
-  for (const plan of plans) for (const k of ((plan as { key?: Array<{ block?: string }> } | undefined)?.key ?? [])) if (k.block) out.add(k.block);
-  return out;
+  return { brief: { version: bot.version, biomes: biomesRound(site), supplies, farStock: far, blocks: fullBlocks(Object.keys(bot.registry.blocksByName)).join(", "), history }, wood };
 }
 
 // The place it has picked for its next house, kept until that's begun
@@ -758,7 +749,6 @@ async function askForOne(place: HousePlace): Promise<void> {
     .finally(() => (asking = false));
 }
 
-let furnishing = false; // renewal of a home from an older world
 
 async function preparePlan(drawn: Design | null, kind: Kind, wood: string, brief: Brief, current: () => boolean) {
   const { side, height } = brief.size;
@@ -774,15 +764,12 @@ async function preparePlan(drawn: Design | null, kind: Kind, wood: string, brief
       const dir = await newMineDirection();
       if (dir) turned = withStairsOpen(turned, dir);
     }
-    const apart = inOne(kind) && !compactKinds.has(kind.id) ? takenApart(turned) : { design: turned, furnishing: null };
-    const shell = postLights(apart.design, knownToGame);
+    const shell = postLights(shellOnly(turned), knownToGame);
     const home = hasBeds(kind.id);
     const design = home ? homeWindows(shell, knownToGame) : shell;
-    // Try a different layout inside the same walls before replacing the shell.
-    for (const supplied of apart.furnishing ? [apart.furnishing, null] : [null]) {
-      const furnishing = supplied
-        ? furnish(design, home ? supplied : withoutBeds(supplied) as Furnishing, knownToGame)
-        : outfit(design, kind.id, knownToGame);
+    // Retry without optional furniture before giving up a usable shell.
+    for (const simple of [false, true]) {
+      const furnishing = outfit(design, kind.id, knownToGame, simple);
       const whole = wholeOf({ design, furnishing });
       if (!whole) continue;
       const problem = whole.problems[0] ?? (whole.stuck.length ? "unsupported blocks" : planProblem(whole.house, kind.id, home));
@@ -1102,14 +1089,14 @@ async function clearRound(p: Place): Promise<void> {
 
 // --- Bringing its home up to date ---------------------------------------------------------
 
-/** Its home, if it's from before houses were furnished by a plan of their own and it has one to go by, or may ask for it. */
+/** Its home, if it's from before houses were furnished by a plan of their own and it can be reviewed today. */
 function houseToRenew(): Place | null {
   const home = myHouse();
   if (!home || home.details?.["furnishing"] !== undefined) return null;
-  return home.details?.["renewal"] || (!furnishing && mayDesign() && getMemory().houseDays?.furnished !== gameDay()) ? home : null;
+  return home.details?.["renewal"] || getMemory().houseDays?.furnished !== gameDay() ? home : null;
 }
 
-/** Goes there, looks at what there is to make things with, and sends off for what goes in it. */
+/** Check a new layout before scheduling any work on an older home. */
 async function planRenewal(home: Place): Promise<void> {
   const there = await goHome();
   if (!there.ok || isCommandCancelled()) return;
@@ -1119,27 +1106,17 @@ async function planRenewal(home: Place): Promise<void> {
   const next = renewed(design.data, wood, knownToGame);
   if (!next) return console.log(`Building: no character left in the key of "${design.data.name}" for its fences.`);
   report(`I'm planning new furniture, windows and lights for "${design.data.name}".`);
-  const about = await aboutPlace({ x: home.x, y: home.y, z: home.z });
-  if (about && !isCommandCancelled()) void askToRenew(home, next, wood, about.brief);
-}
-
-/** Asks for its furniture, once, and keeps the answer with the house (it's paid for: a restart doesn't lose it). */
-async function askToRenew(home: Place, next: { design: Design; was: Record<string, string> }, wood: string, brief: FurnishingBrief): Promise<void> {
-  if (furnishing || !mayDesign()) return;
-  furnishing = true;
-  try {
-    await updateMemory({ houseDays: { ...getMemory().houseDays, furnished: gameDay() } });
-    const windows = new Map([[`${wood}_fence`, Object.values(next.was).filter((block) => block !== "lantern").length]]);
-    const answer = await askForFurnishing({ ...brief, supplies: suppliesAfter(brief.supplies, billFor(windows, recipes(wood), brief.supplies.stock)) }, next.design, true);
-    if (!answer) return report("I didn't get a plan for my new furniture. I'll ask again another day.");
-    const now = getPlaces("house").find((p) => atSite(p) === atSite(home)) ?? home;
-    await addPlace({ ...now, details: { ...now.details, wood, renewal: { ...next, furnishing: answer } } });
-    report(`I know how I'll furnish "${next.design.name}": ${answer.description}`);
-  } catch (error) {
-    console.error(`Building: asking for new furniture failed: ${(error as Error).message}`);
-  } finally {
-    furnishing = false;
+  await updateMemory({ houseDays: { ...getMemory().houseDays, furnished: gameDay() } });
+  for (const simple of [false, true]) {
+    const furnishing = outfit(next.design, "first_home", knownToGame, simple);
+    const whole = wholeOf({ design: next.design, furnishing });
+    if (!whole || whole.problems.length || whole.stuck.length || planProblem(whole.house, "first_home", true)) continue;
+    const now = getPlaces("house").find((p) => atSite(p) === atSite(home));
+    if (!now || isCommandCancelled() || now.details?.["furnishing"]) return;
+    await addPlace({ ...now, details: { ...now.details, wood, renewal: { ...next, furnishing } } });
+    return;
   }
+  report("I couldn't find room for the furniture and a clear path. I'll leave the house as it is.");
 }
 
 /** On with it, by the plan that's kept. */

@@ -143,13 +143,6 @@ export function recipesOf(registry: Registry, wood: string): RecipeOf {
 /** What there is to build with: what it has (its own needs aside), what it can find, and how much it will smelt. */
 export type Supplies = { stock: Map<string, number>; finds: Map<string, number>; smelts: number };
 
-/** What's left of it all once this bill is paid. Pure. */
-export function suppliesAfter(s: Supplies, bill: Bill): Supplies {
-  const without = (from: Map<string, number>, used: Map<string, number>): Map<string, number> =>
-    new Map([...from].map(([item, n]): [string, number] => [item, n - (used.get(item) ?? 0)]).filter(([, n]) => n > 0));
-  return { stock: without(s.stock, bill.uses), finds: without(s.finds, bill.raw), smelts: Math.max(0, s.smelts - [...bill.smelts.values()].reduce((a, b) => a + b, 0)) };
-}
-
 /** Reserve stock across the whole drawing. Count just the units still missing,
  * including both the pot and its flower as one placement. Keep recipe batches
  * together so a spare slab from one piece is available to the next. */

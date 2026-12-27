@@ -74,21 +74,14 @@ export const FurnishingSchema = z.object({
 });
 export type Furnishing = z.infer<typeof FurnishingSchema>;
 
-/**
- * One drawing of a whole building taken apart: the building itself, and what
- * goes in it on a matrix of its own (the kinds put in after it: furniture,
- * lights, pots, carpets, flowers), so it's built like any other, the building
- * first. Null furnishing when nothing of that is drawn. Pure.
- */
-export function takenApart(d: Design): { design: Design; furnishing: (Furnishing & { whole: true }) | null } {
-  const inIt = new Set(d.key.filter((k) => (PHASE[kindOf(k.block) ?? ""] ?? 0) >= 2).map((k) => k.symbol));
-  if (inIt.size === 0) return { design: d, furnishing: null };
-  const rows = (keep: (c: string) => boolean): string[][] => d.layers.map((layer) => layer.map((row) => [...row].map((c) => (c === "." || c === " " || keep(c) ? c : ".")).join("")));
-  return {
-    design: { ...d, key: d.key.filter((k) => !inIt.has(k.symbol)), layers: rows((c) => !inIt.has(c)) },
-    // (`whole`: drawn with its building, which then has its seats and tables in it: readFurnishing)
-    furnishing: { description: d.description, key: d.key.filter((k) => inIt.has(k.symbol)), layers: rows((c) => inIt.has(c)), whole: true },
-  };
+// The architect may decorate the exterior. Only the layout planner
+// supplies the workstations, storage, beds, rugs and reading shelves.
+export function shellOnly(d: Design): Design {
+  const remove = new Set(d.key.filter(k => ["bed", "chest", "barrel", "furnace", "table", "carpet", "stand", "painting"]
+    .includes(kindOf(k.block) ?? "") || k.block === "bookshelf").map(k => k.symbol));
+  if (!remove.size) return d;
+  return { ...d, key: d.key.filter(k => !remove.has(k.symbol)),
+    layers: d.layers.map(rows => rows.map(row => [...row].map(c => remove.has(c) ? "." : c).join(""))) };
 }
 
 /** Where everything goes, by "x,y,z" (x east, y up from the floor, z south). */

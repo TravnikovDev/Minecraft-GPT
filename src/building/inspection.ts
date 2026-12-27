@@ -1,6 +1,5 @@
 import { cellOf, walkable, type House } from "./design";
 import { at, DIRS, key, kindOf, opposite, type P3, type Piece } from "./pieces";
-import { readingRoom } from "./readingRoom";
 
 const feature = (p?: Piece) => p && kindOf(p.block);
 const furnishing = new Set(["table", "furnace", "chest", "barrel", "bed"]);
@@ -8,7 +7,7 @@ const solid = new Set(["cube", "pillar", "pane", "stairs", "slab", "wall", "fenc
 
 // Flood from all four plot edges with doors shut. A roof alone doesn't
 // turn an open loading bay into an indoor workplace.
-export function interior(house: House) {
+export function outsideAt(house: House, y: number) {
   const outside = new Set<string>();
   const queue: P3[] = [];
   const get = (p: P3) => house.cells.get(key(p));
@@ -18,9 +17,14 @@ export function interior(house: House) {
     outside.add(key(p));
     queue.push(p);
   }
-  for (let x = 0; x < house.width; x++) for (const z of [0, house.depth - 1]) visit({ x, y: 1, z });
-  for (let z = 0; z < house.depth; z++) for (const x of [0, house.width - 1]) visit({ x, y: 1, z });
+  for (let x = 0; x < house.width; x++) for (const z of [0, house.depth - 1]) visit({ x, y, z });
+  for (let z = 0; z < house.depth; z++) for (const x of [0, house.width - 1]) visit({ x, y, z });
   for (const p of queue) for (const d of DIRS) visit(at(p, d));
+  return outside;
+}
+
+export function interior(house: House) {
+  const outside = outsideAt(house, 1);
   for (const [k, piece] of house.cells) {
     if (feature(piece) !== "door" || piece.part || !piece.facing) continue;
     const door = cellOf(k);
@@ -86,9 +90,3 @@ export function planProblem(house: House, id: string, home: boolean, route = int
   }
   return null;
 }
-
-export const reservedForBooks = (house: House) => {
-  const room = readingRoom(house);
-  if (!room) return new Set<string>();
-  return new Set([...room.clear, ...room.shelves.map(key)]);
-};
