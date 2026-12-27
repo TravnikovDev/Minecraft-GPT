@@ -27,7 +27,7 @@ import { bestWool, foodPoints, hasBed, RAW_FOOD, shelter, TIER, toolTier } from 
 import { buildShelter, chestInPlace, enterShelter, inShelterRoom, placeShelterTable, setupTheShelter, shelterIntact, shelterSlots } from "../actions/building";
 import { branchMine, COAL, digMine, IRON, myMine, PAVING, paveMineStairs, stairsPaved, unpavedSteps } from "./mine";
 import { ENDGAME_MILESTONES } from "./endgame/milestones";
-import { chooseHome, homeChosen, timeToLook } from "./homeSite";
+import { chooseHome, homeChosen } from "./homeSite";
 import { knownPortalFirst } from "./endgame/obsidianTrip";
 import { homeLit, homeLitSeen, lightUpHome } from "./lighting";
 import { bakeBread, farmRipe, FIELDS_WANTED, makeFarm, myFarm, myFarms, nextFieldWaits, tendFarm } from "./farm";
@@ -652,14 +652,11 @@ function furnished(): boolean {
 /** Every milestone, in the order the bot goes for them. */
 export const MILESTONES: Milestone[] = [
   {
-    // Before anything is gathered, so it has the morning to walk (it settled
-    // in a jungle at dusk, with its first wood cut there)
     id: "home_site",
     title: "a place for my home",
     tier: 1,
     done: () => shelter() !== null || homeChosen(),
     reached: () => getMemory().homeSite !== undefined,
-    waits: () => (timeToLook() ? null : "it's too late in the day to look for a home"),
     achieve: () => chooseHome(),
   },
   {

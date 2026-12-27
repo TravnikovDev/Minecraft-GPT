@@ -8,7 +8,7 @@ import { placeBlock, placeBlockResult } from "./blockPlacing";
 import { pickupNearbyItems } from "./pickup";
 import { goTo, knownBlock, useBlock, withinReach } from "../core/primitives";
 import { wasStopped, describeFailure, fail, ok, type ActionResult } from "../core/result";
-import { chatter, report } from "../core/narrator";
+import { report } from "../core/narrator";
 import { isCommandCancelled } from "../core/commandContext";
 import { catalog } from "../core/catalog";
 import { inOwnPassage, isNatural, isWoodenDoor, protectCells, setNoDig, setOwnPassages } from "../core/movements";
@@ -26,6 +26,7 @@ import {
   saveChestLocation,
   saveCraftingTableLocation,
   saveFurnaceLocation,
+  updateMemory,
 } from "../managers/persistenceManager";
 import { digDiagonalTunnel, digDoorway, digRoom, tunnelBlocked, type DirectionType } from "./digging";
 import { ensurePickaxe } from "./ensureTools";
@@ -246,7 +247,7 @@ function underRoof(p: Vec3): boolean {
 }
 
 /** The first spot and direction where the whole shelter can be dug (natural ground, no water or lava). */
-export function chooseSite(around: Vec3, room: RoomSize, depth: number, accept: (exit: Vec3, dir: DirectionType) => boolean = () => true): { start: Vec3; dir: DirectionType } | null {
+export function chooseSite(around: Vec3, room: RoomSize, depth: number, accept: (exit: Vec3, dir: DirectionType, start: Vec3) => boolean = () => true): { start: Vec3; dir: DirectionType } | null {
   const spots = [around];
   for (const r of [6, 10, 16]) for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r], [r, -r], [-r, r]]) spots.push(around.offset(dx!, 0, dz!));
   // Any spot it can dig (no water, lava or buildings) will do: missing walls,
@@ -260,7 +261,7 @@ export function chooseSite(around: Vec3, room: RoomSize, depth: number, accept: 
     for (const dir of DIRECTIONS) {
       const plan = shelterPlan(start, dir, room, depth);
       if (!plan.cells.every((c) => tunnelBlocked(c) === null)) continue;
-      if (!accept(plan.exit, dir)) continue;
+      if (!accept(plan.exit, dir, start)) continue;
       const gaps = shellGaps(plan.shell, plan.roomStart.y + room.height, (p) => bot.blockAt(p));
       if (!best || gaps < best.gaps) best = { start, dir, gaps };
     }
@@ -297,7 +298,7 @@ export const BURIED_GAPS = 3;
  * and passes the checks (diggable, no water, lava or caves on the way down).
  * With a turn for everything else in between: all of it is a lot of work.
  */
-async function chooseFirstHome(around: Vec3, room: RoomSize, depth: number, accept: (exit: Vec3, dir: DirectionType) => boolean, value: (exit: Vec3, dir: DirectionType) => number): Promise<{ start: Vec3; dir: DirectionType } | null> {
+async function chooseFirstHome(around: Vec3, room: RoomSize, depth: number, accept: (exit: Vec3, dir: DirectionType, start: Vec3) => boolean, value: (exit: Vec3, dir: DirectionType) => number): Promise<{ start: Vec3; dir: DirectionType } | null> {
   const candidates: Array<{ start: Vec3; dir: DirectionType; plan: ReturnType<typeof shelterPlan>; gaps: number; worth: number }> = [];
   for (let dx = -SITE_REACH; dx <= SITE_REACH; dx += SITE_GRID) {
     await breathe();
@@ -324,7 +325,7 @@ async function chooseFirstHome(around: Vec3, room: RoomSize, depth: number, acce
     await breathe();
     if (isCommandCancelled()) return null;
     if (!c.plan.cells.every((cell) => tunnelBlocked(cell) === null)) continue;
-    if (!accept(c.plan.exit, c.dir)) continue;
+    if (!accept(c.plan.exit, c.dir, c.start)) continue;
     console.log(`Shelter site at ${c.start} going ${c.dir}: ${c.gaps} blocks to build, its mine's plan reaches ore worth ${c.worth} (best of ${buried.length} buried spots and ways, ${candidates.length} weighed).`);
     return { start: c.start, dir: c.dir };
   }
@@ -394,8 +395,7 @@ async function saveShelter(start: Vec3, dir: DirectionType, room: RoomSize, dept
 }
 
 /**
- * Build a shelter to survive the night: at the base when it's close, else a
- * clear spot near here. A dig that was cut off carries on with the same stairs.
+ * Build at a nearby explicit base or in a surveyed home area. A dig that was cut off carries on with the same stairs.
  * @param roomSize The size of the room to build.
  * @param tunnelDepth The depth of the tunnel to dig.
  */
@@ -411,43 +411,54 @@ export async function buildShelter(roomSize: RoomSize = DEFAULT_ROOM, tunnelDept
 
   let site = unfinished();
   const resuming = site !== null;
+  let surveyed = false;
   if (!site) {
     const base = getBaseLocation();
     const baseHere = base && bot.entity.position.distanceTo(new Vec3(base.x, base.y, base.z)) <= BASE_NEAR;
-    // Its own first home: a good place first (owner: not in the cold snow
-    // taiga; trees and animals near; a dry way down for its mine), up to 500
-    // blocks away. The owner's base (set base) is where the owner said.
-    if (!baseHere) {
-      const { findHomeArea, goToHomeSite, mineWayDry } = await import("../skills/homeSite");
-      const dry = (exit: Vec3, d: DirectionType): boolean => mineWayDry(exit, d);
-      // (the place it chose before anything else; with none, asked for a shelter, it looks now)
-      if (!(await goToHomeSite())) await findHomeArea(() => chooseSite(bot.entity.position.floored(), roomSize, tunnelDepth, dry) !== null);
-      // Called away mid-search (the owner's "come here"): no site picked where it happens to be
-      if (isCommandCancelled()) return fail("aborted", "stopped");
-      // The spot whose mine reaches the most ore (owner: "it must be the result of deep analysis")
-      const { oresAround, oreValue } = await import("../skills/siteOres");
-      const ores = await oresAround(bot.entity.position.floored());
-      if (!ores || isCommandCancelled()) return fail("aborted", "stopped");
-      site = await chooseFirstHome(bot.entity.position.floored(), roomSize, tunnelDepth, dry, (exit, d) => oreValue(exit, d, ores).worth);
-      if (isCommandCancelled()) return fail("aborted", "stopped");
-      if (site) {
-        const plan = shelterPlan(site.start, site.dir, roomSize, tunnelDepth);
-        const got = oreValue(plan.exit, site.dir, ores);
-        // The numbers stay in its log (owner: "it shouldn't reveal such info; it just found a good spot")
-        console.log(`Shelter site: its mine's tunnels pass ${got.count} ore blocks (of ${ores.length} known round here).`);
-        chatter("Found a good spot for my shelter.", "home");
+    if (baseHere) {
+      site = chooseSite(new Vec3(base.x, base.y, base.z).floored(), roomSize, tunnelDepth);
+      if (!site) return fail("not_found", "no spot with open sky and plain ground at the base");
+    } else {
+      surveyed = true;
+      const { findHomeArea, goToHomeSite, suitableEntrance } = await import("../skills/homeSite");
+      if (!(await goToHomeSite())) {
+        if (isCommandCancelled()) return fail("aborted", "stopped");
+        if (getMemory().homeSite) await updateMemory({ homeSite: undefined });
+        const search = await findHomeArea(() => chooseSite(bot.entity.position.floored(), roomSize, tunnelDepth, suitableEntrance) !== null);
+        if (!search.ok) return search;
       }
-      if (!site) console.log("Shelter site: no spot here with a dry way down for my mine; the best I can dig instead.");
+      const at = getMemory().homeSite;
+      if (!at || isCommandCancelled()) return fail("aborted", "stopped");
+      const center = new Vec3(at.x, at.y, at.z);
+      const { oresAround, oreValue } = await import("../skills/siteOres");
+      const ores = await oresAround(center);
+      if (!ores || isCommandCancelled()) return fail("aborted", "stopped");
+      site = await chooseFirstHome(center, roomSize, tunnelDepth, suitableEntrance, (exit, d) => oreValue(exit, d, ores).worth);
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      if (!site) {
+        await updateMemory({ homeSite: undefined });
+        return fail("not_found", "no safe entrance left here, looking for another home");
+      }
+      const plan = shelterPlan(site.start, site.dir, roomSize, tunnelDepth);
+      const got = oreValue(plan.exit, site.dir, ores);
+      console.log(`Shelter site: its mine's tunnels pass ${got.count} ore blocks (of ${ores.length} known round here).`);
     }
-    site ??= chooseSite(baseHere ? new Vec3(base.x, base.y, base.z).floored() : bot.entity.position.floored(), roomSize, tunnelDepth);
-    if (!site) return fail("not_found", "no spot nearby with open sky and plain ground under it (water, lava or buildings everywhere)");
-    await saveShelter(site.start, site.dir, roomSize, tunnelDepth, true);
   }
   const { start, dir } = site;
   const plan = shelterPlan(start, dir, roomSize, tunnelDepth);
   const walked = await goTo(new pf.goals.GoalBlock(start.x, start.y, start.z));
-  if (!walked.ok) return walked;
-  if (!resuming) report("Digging a shelter for the night.");
+  if (isCommandCancelled() || wasStopped(walked)) return fail("aborted", "stopped");
+  if (!walked.ok || !bot.entity.position.floored().equals(start)) {
+    if (surveyed) {
+      // A fresh survey from the same spot would pick the same unreachable stairs.
+      await updateMemory({ homeSite: undefined, homeSearch: { rejected: { x: start.x, z: start.z } } });
+    }
+    return walked.ok ? fail("unreachable", "could not reach the shelter entrance") : walked;
+  }
+  if (!resuming) {
+    await saveShelter(start, dir, roomSize, tunnelDepth, true);
+    report("Digging a shelter for the night.");
+  }
 
   // Already dug out (a retry after patching failed): straight to patching
   const dugOut = resuming && plan.cells.every((c) => knownBlock(c)?.boundingBox === "empty");

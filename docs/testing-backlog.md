@@ -39,7 +39,7 @@ Describe what the bot does in the game. Leave out dates, player names and how th
 
 ## The mine
 
-- [ ] New world in a snowy/icy/desert/ocean biome: "This isn't a good place for my home (...)", it walks on (up to 500 blocks) and builds where the biome is good, with 24 logs and 3 animals near and a dry way down for its mine
+- [ ] New world in a snowy/icy/desert/ocean biome: "This isn't a good place for my home (...)", it walks on and builds where the biome is good, with 24 logs and 3 animals near and a dry way down for its mine
 - [ ] Day one order: wooden tools, shelter, stone tools, 20 logs, chests (furnace, table), bed; then the mine; the first field after the mine starts; lit home and food stock never hold the mine up
 - [ ] At dusk down in the mine it keeps working; with armour, an iron sword and a bow with 16 arrows it works outside at night too
 - [ ] A floor with one sleeve done and no iron for a pickaxe and sword: "on down to the next floor"
@@ -498,7 +498,6 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Before its iron armour a floor gets one sleeve from y 0 up and three under it; with it, only the last floor gets sleeves (all four), and the next last floors branch off the floor over them
 - [ ] A floor on a later way down (6.2 after 6.1) gets its crafting table, furnace and sign, and rooms on earlier stairs are mended too
 - [ ] In a new world its first milestone is "a place for my home": from a dense forest or a bad biome it walks on by day before cutting any wood, and its shelter is dug at the place it chose
-- [ ] With no good place by dusk it digs in for the night (a hole 3 deep with a block over its head, never by water), climbs out in the morning and looks on; on the third day it settles for the best it saw
 - [ ] A first field by a river is made on the bank at the water's level, never on the river bed; a field lying under water with nothing growing is given up and another made
 - [ ] Its bridges lie on its ways out from home: one north, east, south or west of it where a river is met that way, running that way, 5 blocks long at least; none over a 2-block strip of water
 - [ ] A bridge from before that runs across its way out (or is shorter than 5) is taken down, lights and railings first, then its deck from the far end; then the new one that way is built
@@ -943,3 +942,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Build the local castle in survival. Check the doorway from the hall to the treasury, the ladder both ways and the projecting parapet.
 - [ ] From day three, walk into and out of the covered shelter. Try all four stair directions, old torch posts and an obstructed site. Stop mid-roof, resume, and check the shelter date and the clear stairwell.
 - [ ] Build the market with and without grain. Follow each path to both stalls and benches. Check the lanterns, the bell above the counter and a restart with pieces missing. Verify that the bot finishes the square without requesting a drawing.
+- [ ] Start in poor terrain and follow the search past three failed attempts and nightfall. Check that it tries fresh routes without digging a temporary hole or saving a rejected site. Interrupt the return after gathering tools and block the entrance. Only a suitable area and a reachable entrance with a clear mine route should lead to a new dig.

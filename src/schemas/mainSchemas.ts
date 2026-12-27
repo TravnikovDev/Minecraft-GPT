@@ -154,9 +154,12 @@ const WorldMemory = z.object({
     .optional(),
   // Milestones (Phase 6): when each was first reached
   milestones: z.record(z.string(), z.number()).optional(),
-  // The place it chose for its home before anything else (skills/homeSite), and how many days it has looked
+  // The place it chose for its home before anything else (skills/homeSite), and recent search legs
   homeSite: z.object({ x: z.number(), y: z.number(), z: z.number() }).optional(),
-  homeSearch: z.object({ days: z.number() }).optional(),
+  homeSearch: z.object({
+    recent: z.array(z.object({ x: z.number(), z: z.number() })).optional(),
+    rejected: z.object({ x: z.number(), z: z.number() }).optional(),
+  }).optional(),
   // The bot lives its own life (goes for milestones, sleeps in its shelter) when on
   autonomy: z.object({ on: z.boolean(), since: z.number() }).optional(),
   // Points of interest (schema v2): the base, crafting tables, furnaces, mines, farms
