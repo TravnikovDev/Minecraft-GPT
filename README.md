@@ -89,7 +89,7 @@ The bot goes to bed when you do. It fights whatever attacks you. Give it a job a
 
 The first victory and return home were in Minecraft Java Edition 1.20.4. Since then, the bot has switched to hunting Endermen only in warped forests and enchanting its gear before the first crossing. The next goal is to repeat the full trip reliably in different worlds with those changes in place.
 
-The next stage is to make the bot a better companion when you play together. A one-click installer and cooperation between several bots are also planned.
+The next stage is to make the bot a better companion when you play together. The [project roadmap](TODO.md) covers player communication, trips after the dragon, code refactoring and support for newer Minecraft versions. A one-click installer and cooperation between several bots are also planned.
 
 ## How it differs
 
