@@ -149,16 +149,19 @@ export function salvage(data: Record<string, unknown>): DbSchemaType {
 }
 
 /** Saves db.json. A validation failure is a bug: it is logged loudly every time. */
-export async function saveDb(): Promise<void> {
+export async function saveDb(requireWrite = false): Promise<void> {
+  if (!loaded && requireWrite) throw new Error("No world loaded");
   if (!loaded) return; // no world yet: nothing to save it under
   try {
     const parsed = DbSchema.safeParse(db.data);
     if (!parsed.success) {
+      if (requireWrite) throw parsed.error;
       console.error("Memory NOT saved: it doesn't validate (a bug).", parsed.error.issues.slice(0, 5));
       return;
     }
     await db.write();
   } catch (error) {
+    if (requireWrite) throw error;
     console.error("Error saving to database:", error);
   }
 }
@@ -174,10 +177,11 @@ export function getMemory(): MemoryType {
 }
 
 /** Merges fields into the persisted session memory and saves. */
-export async function updateMemory(patch: Partial<MemoryType>): Promise<void> {
+export async function updateMemory(patch: Partial<MemoryType>, requireWrite = false): Promise<void> {
+  if (!db.data && requireWrite) throw new Error("No memory loaded");
   if (!db.data) return;
   db.data.memory = { ...(db.data.memory ?? {}), ...patch };
-  await saveDb();
+  await saveDb(requireWrite);
 }
 
 // --- Points of interest (memory.places) ----------------------------------------

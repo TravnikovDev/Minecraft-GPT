@@ -26,7 +26,9 @@ At night it hunts skeletons for arrows and spiders for string. A zombie can drop
 
 The bot can start its first house after 7 game days. It waits at least 20 game days between regular buildings and starts the next one when storage in its shelter and homes is more than half full.
 
-The model designs each building for its site using materials the bot has in stock. The bot builds it layer by layer, furnishes the rooms and lights the paths between buildings. It builds bridges where the walk around the water would be long. A campfire stands in the village square.
+The bot makes at most one design request for each new plot. For a field shed, smelting house, workshop or storehouse, the model picks the style and the bot draws the rooms. Other buildings can have a custom drawing. The bot checks the plan, fits the furniture and builds layer by layer. Before it calls the building finished, it walks in, opens the storage and walks back out. [How building plans work](docs/building-plans.md) explains the checks and what happens if one fails.
+
+The bot lights the paths between buildings. It builds bridges where the walk around the water would be long. A campfire stands in the village square.
 
 ### A planned mine
 

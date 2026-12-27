@@ -27,7 +27,7 @@ const MASSINGS: Line[] = [
   { text: "a main hall with a shorter cross wing through it that stands out a cell or two on both sides, one gable of the cross wing to the front with the door in it", side: 10 },
   { text: "stacked and stepped back: each level smaller than the one under it, set back on one or two sides, what's left of the roof below a railed terrace", floors: 2 },
   { text: "top-heavy: its upper level bigger than its ground level, standing out a cell on two or three sides on upside-down stairs and posts", floors: 2 },
-  { text: "raised: its main rooms a level up on stout pillars and a closed core, the ground level under them half open as a place to work and store, an outside stair up to them", floors: 2 },
+  { text: "a solid stone ground floor with a lighter timber upper storey reached by an internal staircase", floors: 2 },
   { text: "round at heart: its main part round or eight-sided (its corners set in a cell or two), with a low straight wing off one side", side: 10 },
   { text: "two unlike parts a few cells apart, joined at the upper level by a covered bridge with a way through under it", floors: 2, side: 13 },
   { text: "a low wall and a great roof: walls only 2 or 3 high, the roof taller than they are and coming down close to the ground along the long sides, its upper rooms under the roof, and an entrance bay with a small gable of its own breaking one slope", roofed: true },

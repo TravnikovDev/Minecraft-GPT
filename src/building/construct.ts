@@ -209,6 +209,14 @@ export class WithinReach extends pf.goals.Goal {
 // Up and over what it's building: pillars where there's no way up
 const CLIMBING = { allow1by1towers: true };
 
+/** Check the route as a resident would use it, without building or digging. */
+export async function visitFloor(site: Site, p: P3): Promise<boolean> {
+  const { x, y, z } = worldOf(site, p);
+  const result = await diggingOnly(() => false, () => placingOnly(() => false, () =>
+    goTo(new pf.goals.GoalBlock(x, y, z), { timeoutMs: WALK_MS })));
+  return result.ok && bot.entity.position.floored().equals(new Vec3(x, y, z));
+}
+
 // Nothing put down on the way, nothing dug but its own scaffolding
 const AS_IT_STANDS = { allow1by1towers: false, scafoldingBlocks: [] as number[], digCost: 100 };
 // This much higher or lower is a block or two of climbing; more is a way by its stairs

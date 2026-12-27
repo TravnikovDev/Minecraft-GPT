@@ -317,7 +317,11 @@ const WorldMemory = z.object({
       design: z.record(z.string(), z.unknown()),
       // The kind of building it is (building/kinds)
       kind: z.string().optional(),
-      // What goes in it once it stands (asked for apart)
+      // A failed inspection yields until the next game day, including across restarts.
+      inspection: z.object({ day: z.number(), issue: z.string() }).optional(),
+      // Keep other players' changes separate from pieces the builder couldn't place.
+      changedByOthers: z.array(z.string()).optional(),
+      // The furnishing is kept with the shell before construction.
       furnishing: z.record(z.string(), z.unknown()).optional(),
       site: z.object({ x: z.number(), y: z.number(), z: z.number() }),
       wood: z.string(),
@@ -372,10 +376,8 @@ const WorldMemory = z.object({
     .optional(),
   // Its next mine's stairs, which way they go (picked with its entrance house's place)
   nextMine: z.object({ direction: z.enum(["north", "south", "east", "west"]) }).optional(),
-  housePlace: z.object({ decorationMs: z.number().optional(), site: z.object({ x: z.number(), y: z.number(), z: z.number() }), side: z.number(), height: z.number(), gathered: z.boolean().optional(), kit: z.boolean().optional(), kitTries: z.number().optional(), kind: z.string().optional(), options: z.array(z.string()).optional() }).optional(),
-  // The day it last looked for a place for a house, asked for one and for its
-  // furnishing, and the day it finished its last one
-  // The kind of its next building as the model chose it, for the building after so many built ("none": no answer, its own order goes)
+  housePlace: z.object({ designRequested: z.boolean().optional(), decorationMs: z.number().optional(), site: z.object({ x: z.number(), y: z.number(), z: z.number() }), side: z.number(), height: z.number(), gathered: z.boolean().optional(), kit: z.boolean().optional(), kitTries: z.number().optional(), kind: z.string().optional(), options: z.array(z.string()).optional() }).optional(),
+  // Older worlds kept a separate choice of building here.
   houseKind: z.object({ built: z.number(), kind: z.string(), why: z.string().optional() }).optional(),
   houseDays: z.object({ asked: z.number().optional(), designed: z.number().optional(), furnished: z.number().optional(), done: z.number().optional() }).optional(),
   // What explosions broke of its houses and bridges, and the blocks people

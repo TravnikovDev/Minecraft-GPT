@@ -166,38 +166,38 @@ export const KINDS: Kind[] = [
   },
   {
     id: "smelting_house", name: "smelting house", group: "work", side: [8, 11], floors: [1, 2], height: [6, 10], near: "shelter",
-    rooms: ["furnace room with a row of 4 to 6 furnaces", "store for fuel and ore", "a room above"],
+    rooms: ["furnace room with a row of 4 to 6 furnaces", "store for fuel and ore", "a clear central aisle"],
     job: "Where it smelts: a row of furnaces with chests for fuel, ore and what comes out.",
-    look: "A smelting house: a wide chimney over its furnaces, a big open doorway to carry ore in, a fuel store on one side, and few windows.",
+    look: "A smelting house: a wide chimney over its furnaces, a closed ground floor with double doors for carrying ore in, a fuel store on one side, and few windows.",
     inside: "A row of 4 to 6 furnaces and blast furnaces with chests beside them for fuel, ore and ingots, barrels of coal, and a crafting table.",
   },
   {
     id: "smithy", name: "smithy", group: "work", side: [7, 10], floors: [1, 1], height: [6, 9], near: "shelter",
     rooms: ["the forge: a blast furnace, an anvil, a smithing table and a grindstone", "a store for ingots and gear at the back"],
     job: "Where it mends and upgrades its tools, weapons and armour: anvil, smithing table, grindstone, blast furnace.",
-    look: "A smithy: a forge open to the front on stout pillars, a big chimney over its blast furnace, an anvil and a water trough (a cauldron) by the forge, and a walled store behind it.",
+    look: "A smithy: a forge with a wide door between stout pillars, a big chimney over its blast furnace, an anvil and a water trough (a cauldron) by the forge, and a walled store behind it.",
     inside: "An anvil, a smithing table, a blast furnace, a cauldron of water by the forge, armour stands, and chests for ingots and tools.",
   },
   {
     id: "workshop", name: "workshop", group: "work", side: [8, 11], floors: [1, 2], height: [6, 10], near: "shelter",
     rooms: ["workshop with crafting tables, a stonecutter, a loom and a cartography table", "a store for wood, stone and wool", "a room above"],
     job: "Where it crafts and smelts ore. Three blast furnaces, crafting tables, a stonecutter, a loom and a cartography table.",
-    look: "A workshop: wide doors on its ground floor, a workbench under an awning outside, and stacks of wood and stone by its walls.",
+    look: "A workshop: wide doors on its ground floor, a workbench inside by the entrance, and stacks of wood and stone by its walls.",
     inside: "Place three blast_furnace blocks side by side against a ground floor wall, with a clear aisle in front. Crafting tables, a stonecutter, a loom, a cartography table and a fletching table, each with room round it, and chests and barrels of wood, stone and wool.",
   },
   {
     id: "farm_building", name: "field shed", group: "work", side: [6, 9], floors: [1, 2], height: [5, 7], near: "fields", suits: /plains|meadow|sunflower|savanna|desert|forest/,
-    rooms: ["a closed crop and seed store", "an open-sided work bay under the roof, with composters and hay"],
+    rooms: ["a closed crop and seed store", "an indoor work area with composters and hay"],
     job: "By its fields: where its harvest and seeds are kept, and where it works in the shade.",
-    look: "A small field shed, as farmers build them: one roof on posts over a closed store at one end and an open work bay at the other, with wide eaves for shade, walls of whatever the land gives.",
+    look: "A small field shed, as farmers build them: a closed barn with double doors and a sheltered entrance, with wide eaves for shade, walls of whatever the land gives.",
     roofs: [
       "a low gable roof",
-      "a single slope, high over its open bay and low over its store",
+      "a stepped gable over the work area",
       "a hipped roof: four slopes up to a short ridge",
       "a barn roof in two pitches: steep at the sides, flatter on top",
       "a nearly flat roof of slabs on stout beams that run past its posts",
     ],
-    inside: "Hay bales stacked in its work bay (and up to the roof in a corner), composters, barrels and chests for crops and seeds, a smoker for food, a crafting table, a cauldron of water and flower pots: a place to work the harvest, nothing for sleeping.",
+    inside: "Hay bales stacked in its indoor work area, composters, barrels and chests for crops and seeds, a smoker for food, a crafting table, a cauldron of water and flower pots: a place to work the harvest, nothing for sleeping.",
   },
   {
     id: "fishing_house", name: "fishing house", group: "work", side: [7, 10], floors: [1, 2], height: [6, 9], near: "home", suits: /river|ocean|beach|swamp|mangrove/,
@@ -217,8 +217,8 @@ export const KINDS: Kind[] = [
     id: "storehouse", name: "storehouse", group: "work", side: [9, 13], floors: [1, 2], height: [8, 12], near: "home",
     rooms: ["big storeroom with rows of double chests and barrels", "a second storeroom upstairs", "small office"],
     job: "Where its everyday goods are kept: wood, stone, food.",
-    look: "A storehouse: sturdy, on two levels, with wide double doors, small high windows, and a loading door high up.",
-    inside: "Rows of double chests and barrels along every wall and down the middle, hay bales and wood stacked by its doors, a crafting table, and ladders up to its loft.",
+    look: "A storehouse: sturdy, on two levels, with wide double doors, small high windows, and a sheltered entrance facing the road.",
+    inside: "Rows of double chests and barrels against the walls, a clear central aisle, a crafting table and an internal staircase up to its loft.",
   },
   {
     id: "watchtower", name: "watchtower", group: "work", side: [5, 7], floors: [3, 5], height: [12, 18], near: "home", suits: /hill|mountain|peak|slope|plateau|windswept/,
@@ -333,20 +333,6 @@ export function nextKinds(built: string[], biomes: string, needs: Needs): Kind[]
 
 /** The kind of its next building: the first of `nextKinds`. Pure. */
 export const nextKind = (built: string[], biomes: string, needs: Needs): Kind => nextKinds(built, biomes, needs)[0]!;
-
-// How many kinds the architect is given to choose from, for a building that isn't a small home
-export const KINDS_OFFERED = 3;
-
-/** Why a kind would suit now, in words for the architect who chooses between kinds. Pure. */
-export function whyNow(kind: Kind, built: string[], biomes: string, needs: Needs): string {
-  const why: string[] = [];
-  if (!built.includes(kind.id)) why.push("it has none yet");
-  if (kind.id === "storehouse" && needs.full >= 0.6) why.push(`its chests are ${Math.round(needs.full * 100)}% full`);
-  if (kind.id === "smelting_house" && needs.furnaces >= 2) why.push(`it runs ${needs.furnaces} furnaces`);
-  if ((kind.id === "farm_building" || kind.id === "farmhouse") && needs.fields >= 1) why.push(`it has ${needs.fields} field${needs.fields === 1 ? "" : "s"}`);
-  if (kind.suits?.test(biomes.toLowerCase())) why.push("it suits the land here");
-  return why.join(", ") || "it has one already";
-}
 
 /** The kind a house built before kinds were kept was, guessed from its description. Pure. */
 export function kindOfOld(description: string): string {

@@ -1,17 +1,9 @@
-// Path: src/building/architect.ts
-// The architect: a stronger model than the one that plans its days, asked
-// twice for a building, once for each part: first the building itself, then,
-// with that before it, what goes in it and its garden. It's shown the place
-// (its biomes above all), what the bot has and what can quickly be had round
-// there, and the rest is up to it. The prompts name no style and no
-// materials of any one biome: they only say what keeps a house usable, and
-// how to draw one that can be built. Each answer is one function call with
-// a 3D matrix, and that's what is built. Never inside a task: the bot lives
-// on meanwhile.
-
+// One design request per plot. Common work buildings need only a style.
+// Other buildings keep the architect's free-form geometry.
+import { compactKinds, localShell, StyleSchema } from "./blueprint";
 import OpenAI, { type ClientOptions } from "openai";
 import { zodResponsesFunction } from "openai/helpers/zod";
-import { z as zod, type z } from "zod";
+import type { z } from "zod";
 import { OPENAI_API_KEY } from "../config/env";
 import { overBudget, buildingPaced, recordCall } from "../planner/cost";
 import { ArchitectSchema, FurnishingSchema, MIN_HEIGHT, MIN_SIDE, type Design, type Furnishing } from "./design";
@@ -44,8 +36,6 @@ export type Brief = {
   before: string[];
   /** The kind of building it is (building/kinds). */
   kind?: Kind;
-  /** The kinds the architect chooses between, the bot's own first choice first, each with why it would suit now. */
-  options?: Array<{ kind: Kind; why: string }>;
   /** What this building's own shape and colours are drawn by (building/concept): its world and how many it has built. */
   draw?: Draw;
 };
@@ -98,7 +88,7 @@ const PARTS = `NEVER ONE BOX. It's put together of two or three parts of differe
 
 export const ARCHITECT = `You're a master Minecraft builder. Design one building of the kind you're asked for, for the job it's asked for. A bot crafts its blocks and places them just as you draw them. Nobody corrects your drawing, so take care with it. Someone else furnishes it afterwards: leave its rooms empty, and good to furnish. Answer by calling submitHouse once.
 
-ITS KIND AND SIZE come first: the request says what it is, what it's for, how big and how many floors; where it offers several kinds, you choose one and name it in \`type\`. Build it at that size: a small building stays small, only the biggest kinds use all the room. Make it look like such a building people built there by hand.
+ITS KIND AND SIZE come first: the request says what it is, what it's for, how big and how many floors. Build it at that size: a small building stays small, only the biggest kinds use all the room. Make it look like such a building people built there by hand.
 
 ${PLOT}
 
@@ -277,7 +267,7 @@ export function briefText(b: Brief): string {
   return inOne([
     versionText(b.version),
     `The place. ${b.biomes}`,
-    b.kind ? kindText(b.kind, b.size, journeyStep(b.before.length), b.options, b.draw) : `Room for it, its garden and anything that sticks out included: up to ${b.size.side} by ${b.size.side}, and up to ${b.size.height} layers high (no less than ${MIN_SIDE} by ${MIN_SIDE} and ${MIN_HEIGHT} high). It needn't be square. ${grownTo(b.before.length)}`,
+    b.kind ? kindText(b.kind, b.size, journeyStep(b.before.length), b.draw) : `Room for it, its garden and anything that sticks out included: up to ${b.size.side} by ${b.size.side}, and up to ${b.size.height} layers high (no less than ${MIN_SIDE} by ${MIN_SIDE} and ${MIN_HEIGHT} high). It needn't be square. ${grownTo(b.before.length)}`,
     b.kind && drawnInOne(b.kind) ? `What goes in it: ${b.kind.inside}` : "",
     ...suppliesText(b),
     tonesText(b.supplies.stock),
@@ -300,7 +290,7 @@ const leastHigh = (levels: string): number => Number(/(\d+)(?: to \d+)? high/.ex
 // How many types of small home a request offers: a world's own few, so no two worlds start from the same list
 const TYPES_OFFERED = 3;
 
-export function kindText(kind: Kind, size: { side: number; height: number }, step = "", options: Array<{ kind: Kind; why: string }> = [], draw?: Draw): string {
+export function kindText(kind: Kind, size: { side: number; height: number }, step = "", draw?: Draw): string {
   const range = ([a, b]: [number, number]): string => (a === b ? `${a}` : `${a} to ${b}`);
   // (its walls: what its plot leaves inside the ring)
   const inner = Math.max(MIN_SIDE, size.side - 2 * RING);
@@ -312,19 +302,10 @@ export function kindText(kind: Kind, size: { side: number; height: number }, ste
   const pool = kind.id === FIRST_HOME && forFirst.length > 1 ? forFirst : allFitting;
   const fitting = draw ? shuffled(pool, `${draw.seed}:types:${draw.turn}`).slice(0, TYPES_OFFERED) : pool;
   // What's drawn for this building alone (a kind built for one need keeps its kind's shape)
-  const card = (k: Kind, turn = 0): string => (draw && !k.special ? ` ${conceptText(conceptFor(k, inner, { seed: draw.seed, turn: draw.turn + turn }))}` : "");
+  const card = (k: Kind): string => (draw && !k.special ? ` ${conceptText(conceptFor(k, inner, draw))}` : "");
   if (fitting.length > 1) {
     const types = fitting.map((t) => `- ${t.name} (its walls ${t.walls}; ${t.levels}; fits ${t.fits}): ${t.look}.`).join("\n");
     return `What to build: a ${kind.name}. ${kind.job} ${step} Choose its type from these, and say which in \`type\`:\n${types}\nIts plot, and the most the drawing can be: ${size.side} by ${size.side} and ${size.height} layers high, its walls in the middle and the ring of ${RING} cells round them on every side; it uses what its type needs, not all the room there is. Its rooms: ${kind.rooms.join("; ")}.`;
-  }
-  // A bigger building: the bot's own first choice and what else would suit, for the architect to choose between
-  if (options.length > 1) {
-    const one = ({ kind: k, why }: { kind: Kind; why: string }): string => {
-      const walls: [number, number] = [Math.min(k.side[0], inner), Math.min(k.side[1], inner)];
-      const tall: [number, number] = [Math.min(k.height[0], size.height), Math.min(k.height[1], size.height)];
-      return `- ${k.name} (${why}). ${k.job} What shows its job: ${k.look}${card(k, options.findIndex((o) => o.kind === k))} Its walls ${range(walls)} blocks a side, ${range(k.floors)} floor${k.floors[1] > 1 ? "s" : ""}, ${range(tall)} layers high, roof included. Its rooms: ${k.rooms.join("; ")}.`;
-    };
-    return `What to build: you choose between these kinds, the one that serves the bot best at this step of its journey (what it has built, what it has in stock, what it's doing lately). ${step} Say which in \`type\`, by its name, and build that one at its own size; it needn't be square, and it uses what it needs, not all the room there is.\n${options.map(one).join("\n")}\nIts plot, and the most the drawing can be: ${size.side} by ${size.side} and ${size.height} layers high, its walls in the middle and the ring of ${RING} cells round them on every side.`;
   }
   return `What to build: a ${kind.name}. ${kind.job} What shows its job: ${kind.look}${card(kind)} Its own size (its walls): ${range(side)} blocks a side, ${range(kind.floors)} floor${kind.floors[1] > 1 ? "s" : ""}, ${range(high)} layers high, roof included; it needn't be square, and it uses what it needs, not all the room there is. Its plot, and the most the drawing can be: ${size.side} by ${size.side}, its walls in the middle and the ring of ${RING} cells round them on every side. Its rooms: ${kind.rooms.join("; ")}.`;
 }
@@ -453,70 +434,21 @@ async function ask<T extends z.ZodType>(name: string, description: string, param
     console.log(`Architect: no whole answer to ${name} (${response.status ?? "?"}${response.incomplete_details?.reason ? `, ${response.incomplete_details.reason}` : ""}).`);
     return null;
   }
-  return JSON.parse(call.arguments) as z.infer<T>;
+  return parameters.parse(JSON.parse(call.arguments)) as z.infer<T>;
 }
 
-/**
- * Asks for a building, once, and takes it as it is. Null when there's no
- * answer. A small one (kinds' inOne) is asked for whole: what's in it and round it is
- * in the same drawing. The one request that decides how a building looks: it
- * thinks harder than the rest.
- */
-export const askForHouse = (brief: Brief): Promise<Design | null> =>
-  drawnInOne(brief.kind)
-    ? ask("submitHouse", "The whole building with what's in it and round it: its materials, its size, its key, its 3D matrix and its rooms.", ArchitectSchema, HOUSE_IN_ONE, briefText(brief), "high")
-    : ask("submitHouse", "The whole building: its materials, its size, its key, its 3D matrix and its rooms.", ArchitectSchema, ARCHITECT, briefText(brief), "high");
-
-/** The one who chooses what's built next: told the bot's situation and what it could build. */
-export const CHOOSER = `You plan what a Minecraft bot builds next in its settlement. It lives on its own in a survival world: it mines, farms, smelts, fights at night and works its way to diamond gear, the Nether and the End. It puts up one building at a time, many game days apart, so each one matters. You're told how things stand with it (what it has built, what it owns, what it has been doing lately, the land round its home) and every kind of building it could put up now.
-
-Choose the one kind that helps it most as things stand: what it lacks, what its stock and its work call for, what its land suits. You're also told where everything it has stands, in the game's coordinates (x grows east, z grows south, in blocks), and near where each kind would go: look at how its settlement is laid out, what stands by what, which side of it is bare and what would crowd what's there, and let that weigh in your choice. Read its situation before the list: a bot whose chests are full needs room to store, one that smelts a lot a place to smelt, one with fields a place by them, one deep in its mine's ore and gear a smithy or a treasury, and so on. Where several would serve it about as well, take the one that makes its settlement more varied: a kind it has none of before a second of one it has. Answer by calling chooseBuilding once, with the kind's id just as it's listed.`;
-
-/** What the chooser is told. */
-export type Situation = {
-  biomes: string;
-  /** Its buildings so far, in order, each as "name (kind): what it is". */
-  before: string[];
-  /** How full its chests and barrels are together (0..1), its fields, the furnaces it runs. */
-  full: number;
-  fields: number;
-  furnaces: number;
-  stock: Map<string, number>;
-  history: string[];
-  /** Where each of its buildings and other places stands, one a line, with its coordinates and size. */
-  layout: string[];
-  /** Every kind it could build now, its own first choice first, each with why it would suit and near where it would go. */
-  options: Array<{ kind: Kind; why: string; at?: { x: number; z: number } }>;
-};
-
-/** The chooser's request, in words. Pure. */
-export function situationText(s: Situation): string {
-  const range = ([a, b]: [number, number]): string => (a === b ? `${a}` : `${a} to ${b}`);
-  const near = { fields: "by its fields", shelter: "by its shelter, where its mine and workshop are", home: "by the house it lives in" };
-  return inOne([
-    `The land round its home. ${s.biomes}`,
-    s.before.length > 0 ? `It has built, in order:\n${s.before.map((b, i) => `${i + 1}. ${b}`).join("\n")}` : "It has built nothing yet.",
-    `How things stand: its chests and barrels are ${Math.round(s.full * 100)}% full; it has ${s.fields} field${s.fields === 1 ? "" : "s"}; it runs ${s.furnaces} furnace${s.furnaces === 1 ? "" : "s"}.`,
-    `What it owns (in all its chests and its bag): ${list(s.stock)}.`,
-    s.history.length > 0 ? `What it has been doing lately:\n${s.history.join("\n")}` : "",
-    s.layout.length > 0 ? `Where everything stands (x east, z south, y up, in blocks; a building's place is its north-west corner):\n${s.layout.map((l) => `- ${l}`).join("\n")}` : "",
-    `What it could build now:\n${s.options.map(({ kind: k, why, at }) => `- ${k.id}: ${/^[aeiou]/.test(k.name) ? "an" : "a"} ${k.name}. ${k.job} It goes ${near[k.near]}${at ? `, near x ${at.x}, z ${at.z}` : ""}. Walls ${range(k.side)} a side, ${range(k.floors)} floor${k.floors[1] > 1 ? "s" : ""}. In it: ${k.inside} (${why})`).join("\n")}`,
-  ]);
-}
-
-const ChoiceSchema = zod.object({
-  kind: zod.string().describe("The id of the kind you chose, just as it's listed."),
-  why: zod.string().describe("One or two sentences: why this one serves the bot best now."),
-});
-
-/**
- * Asks which kind of building comes next, once: the kind it named, if it's
- * one of those offered, and why. Null with no answer or another kind.
- */
-export async function askWhichKind(s: Situation): Promise<{ kind: Kind; why: string } | null> {
-  const answer = await ask("chooseBuilding", "The kind of building the bot puts up next, and why.", ChoiceSchema, CHOOSER, situationText(s));
-  const kind = answer && s.options.find((o) => o.kind.id === answer.kind.trim())?.kind;
-  return kind ? { kind, why: answer.why } : null;
+export async function askForHouse(brief: Brief, wood: string): Promise<Design | null> {
+  const { kind, size, supplies } = brief;
+  if (kind && compactKinds.has(kind.id)) {
+    const style = await ask("chooseStyle", "A name and architectural details for a working building.", StyleSchema,
+      "Choose a short name and a coherent style suited to the biome. The builder plans the rooms, stairs and furniture. Give no block coordinates.",
+      [kind.name, kind.job, brief.biomes, "Local timber: " + wood, tonesText(supplies.stock), ...brief.before.slice(-3)].join("\n"));
+    return style && localShell(kind, size.side, size.height, wood, supplies.stock, style);
+  }
+  const whole = drawnInOne(kind);
+  const rules = "Provide an enclosed, lit ground floor with a door at layer 1 and clear space on both sides. Keep storage inside. Use internal stairs between floors. Keep the ceiling three clear blocks above the floor.";
+  return ask("submitHouse", whole ? "The building with its furnishings." : "The building with its rooms.",
+    ArchitectSchema, (whole ? HOUSE_IN_ONE : ARCHITECT) + "\n" + rules, briefText(brief), "high");
 }
 
 /** Asks for what goes on its village's square, once, and takes it as it is. Null when there's no answer. */

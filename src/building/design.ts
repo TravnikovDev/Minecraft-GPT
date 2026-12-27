@@ -57,7 +57,7 @@ const DesignBase = z.object({
 });
 
 /** A design as it's kept (those from before rooms were named have none). */
-export const DesignSchema = DesignBase.extend({ rooms: RoomsSchema.optional(), palette: PaletteSchema.optional(), type: z.string().optional() });
+export const DesignSchema = DesignBase.extend({ reviewed: z.boolean().optional(), rooms: RoomsSchema.optional(), palette: PaletteSchema.optional(), type: z.string().optional() });
 /** What the architect answers with: its materials chosen and its rooms named. */
 export const ArchitectSchema = DesignBase.extend({
   type: z.string().describe("The type you chose for it, by its name in the request; where the request offers no types, its kind."),
@@ -219,7 +219,7 @@ const inBox = (h: House, p: P3, margin = 0): boolean =>
  * opening in the roof doesn't make the rooms under it outside. `doors`: the
  * ways in.
  */
-export function walkable(house: House): { inside: Set<string>; doors: P3[] } {
+export function walkable(house: House, entry?: P3, outside?: Set<string>): { inside: Set<string>; doors: P3[] } {
   const fits = (p: P3): boolean => open(house, p) && open(house, at(p, "up")) && inBox(house, p);
   const ladder = (p: P3): boolean => house.cells.get(key(p))?.block === "ladder";
   const stands = (p: P3): boolean => fits(p) && (ladder(p) || (p.y > 0 && (floorIn(house, at(p, "down")) || ladder(at(p, "down")))));
@@ -232,7 +232,7 @@ export function walkable(house: House): { inside: Set<string>; doors: P3[] } {
   const covered = (p: P3): boolean => (top.get(`${p.x},${p.z}`) ?? 0) > p.y + 1;
   const doors = [...house.cells].filter(([k, piece]) => kindOf(piece.block) === "door" && !piece.part && cellOf(k).y === 1).map(([k]) => cellOf(k));
   const inside = new Set<string>();
-  const queue: P3[] = [...doors];
+  const queue: P3[] = entry ? [entry] : [...doors];
   const seen = new Set(queue.map(key));
   for (let i = 0; i < queue.length; i++) {
     const p = queue[i]!;
@@ -245,7 +245,15 @@ export function walkable(house: House): { inside: Set<string>; doors: P3[] } {
     });
     if (ladder(p)) next.push(at(p, "up"), at(p, "down"));
     for (const n of next) {
-      if (seen.has(key(n)) || !stands(n)) continue;
+      if (seen.has(key(n)) || outside?.has(key(n)) || !stands(n)) continue;
+      if (entry && !covered(n)) continue;
+      if (entry && n.y !== p.y && !ladder(p) && !ladder(n)) {
+        const lower = p.y < n.y ? p : n;
+        const higher = p.y < n.y ? n : p;
+        const step = house.cells.get(key(at(higher, "down")));
+        if (!step?.facing || step.half !== "bottom" || kindOf(step.block) !== "stairs" ||
+            key(at(lower, step.facing)) !== key(at(higher, "down"))) continue;
+      }
       seen.add(key(n));
       if (covered(n)) inside.add(key(n));
       queue.push(n);

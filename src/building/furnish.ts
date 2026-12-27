@@ -7,7 +7,7 @@ type Drawing = Pick<Furnishing, "key" | "layers">;
 type Changes = Map<string, Piece | null>;
 
 // Use the same row widths and symbols as readDesign, including short rows.
-function edited<T extends Drawing>(drawing: T, width: number, changes: Changes): T {
+export function edited<T extends Drawing>(drawing: T, width: number, changes: Changes): T {
   if (!changes.size) return drawing;
   const symbols = [...drawing.key];
   const layers = drawing.layers.map((rows) => rows.map((row) => charsOf(row, width)));
@@ -21,11 +21,11 @@ function edited<T extends Drawing>(drawing: T, width: number, changes: Changes):
       continue;
     }
     const facing = piece.facing ?? null;
-    let symbol = symbols.find((s) => s.block === piece.block && s.facing === facing)?.symbol;
+    let symbol = symbols.find((s) => s.block === piece.block && s.facing === facing && s.half === (piece.half ?? null) && s.axis === (piece.axis ?? null))?.symbol;
     if (!symbol) {
       symbol = [..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789=+*%&@?!<>~^"].find((c) => !symbols.some((s) => s.symbol === c));
       if (!symbol) return drawing;
-      symbols.push({ symbol, block: piece.block, facing, half: null, axis: null });
+      symbols.push({ symbol, block: piece.block, facing, half: piece.half ?? null, axis: piece.axis ?? null });
     }
     row[x] = symbol;
   }
@@ -89,7 +89,7 @@ function area(start: string, open: Set<string>): Set<string> {
   return room;
 }
 
-function arrange(house: House, things: Map<string, Piece>, home: boolean, whole: boolean, reserved?: Set<string>, workshop = false): Changes {
+function arrange(house: House, things: Map<string, Piece>, whole: boolean, reserved?: Set<string>, workshop = false): Changes {
   const changes: Changes = new Map();
   const cells = new Map([...house.cells, ...things]);
   const clear = whole ? new Set<string>() : stairsKeptClear(house);
@@ -228,13 +228,13 @@ function arrange(house: House, things: Map<string, Piece>, home: boolean, whole:
         missing--;
       }
     }
-    if (home) lightRoom(room, cells, changes);
+    lightRoom(room, cells, changes, clear);
   }
   return changes;
 }
 
 // Work along the open floor so light in the next room doesn't count through a wall.
-function lightRoom(room: Set<string>, cells: Map<string, Piece>, changes: Changes): void {
+function lightRoom(room: Set<string>, cells: Map<string, Piece>, changes: Changes, clear: Set<string>): void {
   const dark = new Set(room);
   const light = (start: string): void => {
     const queue = [start];
@@ -259,7 +259,7 @@ function lightRoom(room: Set<string>, cells: Map<string, Piece>, changes: Change
   for (const k of room) {
     if (!dark.has(k)) continue;
     const p = at(cellOf(k), "up");
-    if (cells.has(key(p)) || cells.has(k)) continue;
+    if (clear.has(key(p)) || cells.has(key(p)) || cells.has(k)) continue;
     const wall = DIRS.find((d) => solid(cells.get(key(at(p, d)))));
     if (!wall) continue;
     changes.set(key(p), { block: "wall_torch", facing: opposite(wall) });
@@ -267,11 +267,11 @@ function lightRoom(room: Set<string>, cells: Map<string, Piece>, changes: Change
   }
 }
 
-export function furnish(design: Design, plan: Furnishing & { whole?: boolean }, home: boolean, known: (block: string) => boolean, library = false, workshop = false): Furnishing {
+export function furnish(design: Design, plan: Furnishing & { whole?: boolean }, known: (block: string) => boolean, library = false, workshop = false): Furnishing {
   const { house } = readDesign(design, known);
   const { cells } = readFurnishing(plan, house, known, plan.whole);
   const room = library && readingRoom(house);
-  if (!room) return edited(plan, house.width, arrange(house, cells, home, !!plan.whole, undefined, workshop));
+  if (!room) return edited(plan, house.width, arrange(house, cells, !!plan.whole, undefined, workshop));
   const changes: Changes = new Map();
   const displaced: Piece[] = [];
   for (const p of room.shelves) room.clear.add(key(p));
@@ -301,6 +301,6 @@ export function furnish(design: Design, plan: Furnishing & { whole?: boolean }, 
       changes.set(k, piece);
     }
   }
-  for (const [k, piece] of arrange(house, cells, home, !!plan.whole, room.clear)) changes.set(k, piece);
+  for (const [k, piece] of arrange(house, cells, !!plan.whole, room.clear)) changes.set(k, piece);
   return edited(plan, house.width, changes);
 }
