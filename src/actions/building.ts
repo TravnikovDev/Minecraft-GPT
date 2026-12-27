@@ -340,7 +340,7 @@ export function pickOrder<T extends { gaps: number; worth: number }>(buried: T[]
 }
 
 /** The latest shelter place in this dimension (finished or not). */
-function shelterPlace(includeUnfinished: boolean) {
+export function shelterPlace(includeUnfinished: boolean) {
   const dim = currentDimension();
   return getPlaces("basement")
     .filter((p) => p.dimension === dim && (includeUnfinished || p.details?.["incomplete"] !== true))

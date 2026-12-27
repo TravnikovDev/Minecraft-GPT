@@ -381,9 +381,7 @@ Describe what the bot does in the game. Leave out dates, player names and how th
 - [ ] Take lanterns off a finished house, hang others, put up blocks of your own by it (sandstone too), with it near, far off or not there: it puts nothing back and takes nothing away. The same on its bridges
 - [ ] A creeper breaks a finished house or a bridge near it: "An explosion broke up to N blocks of what I built", and only what the explosion broke is put back
 - [ ] A castle as a tower and a hall: its walls 10 to 12 wide, one tall round tower (corners set in, a band between its storeys, a crown that stands out: a pointed roof or flared battlements) with the treasury at its foot and a ladder up one wall, and a lower hall beside it; never a square keep with a courtyard
-- [ ] With a few buildings standing, a round square is made in the middle of them (not between its fields), paved, with its campfire; the one from before is given up and its campfire taken up
-- [ ] Once the round square is paved, what the architect drew for it (seats, lamp posts, planters) is put in, leaving its middle, the bell's cell and the four road mouths free
-- [ ] Roads from every building reach the round square: new roads end at its edge or at another road, and the square is joined to the roads that were there before
+- [ ] Revisit an older round square. Check its original paving, stored drawing, bell position and road connections.
 
 ## The Nether and the late game
 
@@ -941,6 +939,7 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Interrupt a design request after the plot is saved. On restart check that the bot finishes the plan locally without asking again. Check the same fallback for an unusable drawing.
 - [ ] Watch the bot walk in and back out and open the storage. Block a chest lid and check that the job stays open without a completion announcement. Unblock it the next game day and check that the bot finishes without undoing player changes.
 - [ ] Build a mill, a smelting house and a storehouse in survival. Check that the sails and chimney caps have support, walk around the work island and reach the loading balcony from the loft. Check the bed, seating and library aisle in custom drawings. Try a home renewal without a model call.
-- [ ] From day three, check the lit posts beside the shelter stairs, walk through and remove one torch to check repair. Leave an obstruction on one side and check it stays.
 - [ ] Check the central square on uneven ground and the next houses around it. Try a fishing house on open and frozen banks, a smaller drawing on a larger plot and a dry settlement with no bank.
 - [ ] Build the local castle in survival. Check the doorway from the hall to the treasury, the ladder both ways and the projecting parapet.
+- [ ] From day three, walk into and out of the covered shelter. Try all four stair directions, old torch posts and an obstructed site. Stop mid-roof, resume, and check the shelter date and the clear stairwell.
+- [ ] Build the market with and without grain. Follow each path to both stalls and benches. Check the lanterns, the bell above the counter and a restart with pieces missing. Verify that the bot finishes the square without requesting a drawing.

@@ -5,6 +5,7 @@
 // built), water or a cave's roof. Trees on it are felled first (space.ts
 // fellTreesOn): in a forest every plot has some, and none was ever found.
 
+import { MARKET_SIDE } from "./commons";
 import { onLightGrid } from "../skills/lighting";
 import { Vec3 } from "vec3";
 import { bot } from "../core/body";
@@ -129,7 +130,10 @@ const houses = (): Laid[] => [
   // (its village's square too: nothing is built on it)
   ...getPlaces("square")
     .filter((p) => p.dimension === currentDimension())
-    .map((p) => ({ x: p.x, z: p.z, width: p.details?.["round"] ? 9 : 7, depth: p.details?.["round"] ? 9 : 7 })),
+    .map((p) => {
+      const side = p.details?.["market"] ? MARKET_SIDE : p.details?.["round"] ? 9 : 7;
+      return { x: p.x, z: p.z, width: side, depth: side };
+    }),
 ];
 
 /** The live ground round its home, each column looked at once. */

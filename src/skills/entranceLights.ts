@@ -1,75 +1,81 @@
 // Path: src/skills/entranceLights.ts
 import pf from "mineflayer-pathfinder";
 import { Vec3 } from "vec3";
-import { shelterEntrance } from "../actions/building";
+import { shelterEntrance, shelterPlace } from "../actions/building";
+import { stairShed } from "../building/commons";
+import { cellOf } from "../building/design";
+import { isPiece, type P3 } from "../building/pieces";
 import { isCommandCancelled } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
-import { inOwnPassage, protectedBy } from "../core/movements";
-import { goTo, knownBlock, placeBlockAt } from "../core/primitives";
+import { inOwnPassage, protectedBy, protectCells } from "../core/movements";
+import { goTo, knownBlock } from "../core/primitives";
 import { fail, ok, type ActionResult } from "../core/result";
+import { getPlaces, updateMemory } from "../managers/persistenceManager";
+import { isOwnScaffold } from "../core/scaffold";
 import { gameDay } from "../planner/diary";
-import { acquire } from "./acquire";
-import { liveWorld } from "./world";
+import { buildCommons } from "./buildCommons";
 
-const POST = ["cobblestone", "cobblestone", "cobblestone", "torch"] as const;
-type Piece = { at: Vec3; item: typeof POST[number] };
+const woodUsed = () => shelterPlace(false)?.details?.["shedWood"];
+const empty = /^(air|cave_air|snow|short_grass|grass)$/;
+const clear = (at: P3): boolean => {
+  const owner = protectedBy(at);
+  return (!owner || owner === "shelter" || owner === "shed") && !inOwnPassage(at) && !forbiddenAt(at);
+};
 
-// Both posts stand beside the top step. Keep the full stair column open.
-// Only add missing pieces. A tree, wall or other obstruction stays put.
-function missing(): Piece[] | null {
+function inspect(wood: string) {
   const top = shelterEntrance();
-  if (!top || gameDay() < 3) return [];
-  const needed: Piece[] = [];
-  for (const side of [-1, 1]) {
-    const foot = new Vec3(top.x + side * top.away.z, top.y, top.z + side * top.away.x);
-    const ground = knownBlock(foot.offset(0, -1, 0));
-    if (!ground) return null;
-    if (ground.boundingBox !== "block" || /_stairs$|_slab$|_fence$|_wall$|chest|farmland/.test(ground.name)) continue;
-    const post: Piece[] = [];
-    for (const [i, item] of POST.entries()) {
-      const at = foot.offset(0, i, 0);
-      const block = knownBlock(at);
-      if (!block) return null;
-      if (block.name === item) continue;
-      const owner = protectedBy(at);
-      if (!/^(air|cave_air|snow|short_grass|grass)$/.test(block.name) || (owner && owner !== "shelter") || inOwnPassage(at) || forbiddenAt(at)) {
-        post.length = 0;
-        break;
-      }
-      post.push({ at, item });
+  if (!top) return null;
+  const { house, site } = stairShed(top, wood);
+  const cells = [];
+  let left = 0;
+  for (const [k, piece] of house.cells) {
+    const p = cellOf(k);
+    const at = new Vec3(site.x + p.x, site.y + p.y, site.z + p.z);
+    cells.push(at);
+    const b = knownBlock(at);
+    if (!b) return null;
+    // Keep an earlier pair of stone posts and their torches inside the gable.
+    if (Math.abs(at.x - top.x) + Math.abs(at.z - top.z) === 1 &&
+        (at.x - top.x) * top.away.x + (at.z - top.z) * top.away.z === 0 &&
+        ((p.y <= 3 && b.name === "cobblestone") || (p.y === 4 && b.name === "torch"))) piece.block = b.name;
+    if (isPiece(piece, b.name, b.getProperties())) continue;
+    if ((!empty.test(b.name) && !isOwnScaffold(at)) || !clear(at)) return null;
+    if (p.y === 1) {
+      const base = knownBlock(at.offset(0, -1, 0));
+      if (base?.boundingBox !== "block" || /_stairs$|_slab$|_fence$|_wall$|chest|farmland/.test(base.name)) return null;
     }
-    needed.push(...post);
+    left++;
   }
-  return needed;
+  return { site, house, cells, left };
 }
 
-export const entranceLightsLeft = (): number | null => missing()?.length ?? null;
+export function entranceLightsLeft(): number | null {
+  if (!shelterEntrance() || gameDay() < 3) return 0;
+  const wood = woodUsed();
+  if (typeof wood !== "string") return 1;
+  const shed = inspect(wood);
+  if (shed) protectCells(shed.cells, "shed");
+  return shed?.left ?? null;
+}
 
 export async function markEntrance(): Promise<ActionResult<unknown>> {
   const top = shelterEntrance();
   if (!top) return fail("not_found", "no shelter entrance");
   const approach = new Vec3(top.x, top.y, top.z).plus(top.away);
-  const walk = () => goTo(new pf.goals.GoalNear(approach.x, approach.y, approach.z, 1));
-  const there = await walk();
+  const there = await goTo(new pf.goals.GoalNear(approach.x, approach.y, approach.z, 1));
   if (!there.ok) return there;
-  const pieces = missing();
-  if (!pieces) return fail("unknown_block", "the top step is out of sight");
-  if (!pieces.length) return ok();
-  for (const item of new Set(pieces.map(p => p.item))) {
-    if (isCommandCancelled()) return fail("aborted", "stopped");
-    const got = await acquire(item, pieces.filter(p => p.item === item).length, liveWorld);
-    if (!got.ok) return got;
+  const { woodKind } = await import("./roads");
+  const saved = woodUsed();
+  const wood = typeof saved === "string" ? saved : await woodKind();
+  const shed = inspect(wood);
+  if (!shed) return fail("occupied", "no clear footing for the shed over my stairs");
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  if (!shed.left) return ok();
+  if (!saved) {
+    // Preserve the shelter's original date. The square counts days from it.
+    const room = shelterPlace(false);
+    await updateMemory({ places: getPlaces().map(p => p === room ? { ...p, details: { ...p.details, shedWood: wood } } : p) });
   }
-  const back = await walk();
-  if (!back.ok) return back;
-  let did = 0;
-  for (const { at, item } of pieces) {
-    if (isCommandCancelled()) return fail("aborted", "stopped");
-    if (!missing()?.some(p => p.at.equals(at) && p.item === item)) continue;
-    const placed = await placeBlockAt(item, at, { against: new Vec3(0, -1, 0), exactly: true });
-    if (!placed.ok) return placed;
-    if (knownBlock(at)?.name !== item) return fail("not_found", "missing entrance light or post");
-    did++;
-  }
-  return ok({ did });
+  protectCells(shed.cells, "shed");
+  return buildCommons(shed.site, shed.house, wood, approach, clear);
 }

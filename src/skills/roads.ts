@@ -160,7 +160,7 @@ export function pathPostAt(cells: [number, number][], i: number, width: number, 
 }
 
 /** The wood it has most of, for its posts and steps. */
-async function woodKind(): Promise<string> {
+export async function woodKind(): Promise<string> {
   const { storedNear } = await import("../actions/storage");
   let best = "oak";
   let most = -1;
@@ -535,7 +535,7 @@ async function groundRound(centre: P3, goOn: () => boolean, besides: Segment[] =
 async function planNext(goOn: () => boolean): Promise<Segment | null> {
   const all = await entrances();
   const roadCells = new Set(roads().flatMap((s) => s.cells.map(([x, z]) => `${x},${z}`)));
-  // Its round square is where every road leads: its cells count as road for the ones that come to it
+  // The square gives incoming roads a way into the network.
   const { squareCells } = await import("./square");
   const cells = new Set([...roadCells, ...squareCells().map(([x, z]) => `${x},${z}`)]);
   // A bridge carries the road to the other bank. Only the landings are paving targets.
@@ -774,7 +774,7 @@ export function roadsLeft(): number | null {
   // (an entrance found with no way today waits for tomorrow; one from days ago doesn't)
   const today = getMemory().dayCount?.day;
   const triedToday = (getMemory().roads?.joinedDay === today || Object.values(getMemory().roads?.noWay ?? {}).some((d) => d === today)) && left === 0 && cells.length > 0;
-  // Its round square with no road to it yet
+  // Its square with no road to it yet
   const square = squareCells();
   const unjoined = square.length > 0 && cells.length > 0 && !cells.some(([x, z]) => Math.abs(x - square[0]![0]) + Math.abs(z - square[0]![1]) <= UNJOINED + 12);
   return left + ((far || unjoined) && !triedToday ? 1 : 0);
@@ -902,9 +902,9 @@ function fillFloor(surface: Vec3): number {
 }
 
 /** Dirt to fill under a path and replace ground the shovel cannot use. */
-export function pathDirt(surface: Vec3): number {
+export function pathDirt(surface: Vec3, material = PATH): number {
   const fill = surface.y - 1 - fillFloor(surface);
-  return fill + (SOILS.test(knownBlock(surface)?.name ?? "") ? 0 : 1);
+  return fill + (material !== PATH || SOILS.test(knownBlock(surface)?.name ?? "") ? 0 : 1);
 }
 
 /** paveGraded's work: null once the road's block is there, else why not. */
