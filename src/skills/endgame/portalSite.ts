@@ -18,11 +18,11 @@ import { catalog } from "../../core/catalog";
 import { isCommandCancelled } from "../../core/commandContext";
 import { forbiddenAt } from "../../core/forbidden";
 import { nearMonument } from "../../core/monuments";
-import { isProtected, protectCells } from "../../core/movements";
+import { isProtected, protectCells, setWalkingSurface } from "../../core/movements";
 import { isUpTop } from "../../core/overGround";
 import { pathing } from "../../core/plugins";
-import { goTo, knownBlock } from "../../core/primitives";
-import { fail, ok, type ActionResult } from "../../core/result";
+import { breakBlock, goTo, knownBlock, placeBlockAt, withinReach } from "../../core/primitives";
+import { ActionError, fail, ok, type ActionResult } from "../../core/result";
 import { isOwnScaffold } from "../../core/scaffold";
 import { nearMyHouses } from "../../building/myHouse";
 import { getPlaces } from "../../managers/persistenceManager";
@@ -308,7 +308,14 @@ async function doubleChests(pairs: P3[][], gone: () => boolean, place: (p: P3) =
       const { lookInChest } = await import("../../actions/storage");
       for (const pair of standing) {
         const block = bot.blockAt(v(pair[0]!));
-        if (block) await lookInChest(block);
+        if (!block || gone()) return;
+        try {
+          await lookInChest(block);
+        } catch (error) {
+          // An optional capacity check can wait until both halves are accessible.
+          if (error instanceof ActionError && error.result.reason === "unreachable") return;
+          throw error;
+        }
       }
       full = await howFull(standing);
     }
@@ -316,6 +323,53 @@ async function doubleChests(pairs: P3[][], gone: () => boolean, place: (p: P3) =
     console.log(`Nether: my chests here are ${Math.round(full * 100)}% full; another double chest.`);
   }
   for (const c of next) if (!gone()) await place(c);
+}
+
+// A builder left in a corner can have a wall on both sides of the only
+// diagonal back into the room. Open one column, step inside and reseal it.
+async function leaveWallCorner(base: ReturnType<typeof netherBase>, biome: string): Promise<ActionResult> {
+  const feet = bot.entity.position.floored();
+  const floor = base.floor[0]!.y + 1;
+  const corners = base.room.filter(p => p.y === floor && Math.abs(p.x - feet.x) === 1 && Math.abs(p.z - feet.z) === 1);
+  const wall = (p: Vec3) => base.shell.some(c => p.equals(v(c)) && c.y < floor + 4);
+  if (!wall(feet) || corners.length !== 1) return ok();
+  const inside = v(corners[0]!);
+  const sides = [new Vec3(feet.x, feet.y, inside.z), new Vec3(inside.x, feet.y, feet.z)];
+  if (!sides.every(wall)) return ok();
+  const clear = (p: Vec3) => /^(air|cave_air|torch|wall_torch)$/.test(knownBlock(p)?.name ?? "");
+  // A workbench or chest may occupy the inside corner.
+  const landing = solidAt(inside) ? inside.offset(0, 1, 0) : inside;
+  const support = knownBlock(landing.offset(0, -1, 0));
+  if (!support || support.boundingBox !== "block" || support.name === "magma_block" ||
+      !clear(landing) || !clear(landing.offset(0, 1, 0)) || Math.abs(landing.y - feet.y) > 1) {
+    return fail("unreachable", "no safe landing inside the portal base");
+  }
+  for (const side of sides) {
+    if (!solidAt(side.offset(0, -1, 0))) continue;
+    const opening = [side, side.offset(0, 1, 0)];
+    if (landing.y > side.y) opening.push(side.offset(0, 2, 0));
+    const cuts = opening.filter(p => !clear(p));
+    if (cuts.some(p => !wall(p) || !STRONG.includes(knownBlock(p)?.name ?? "")) || count(...STRONG) < opening.length) continue;
+    setWalkingSurface([side, landing]);
+    for (const p of cuts.reverse()) {
+      if (isCommandCancelled() || dimensionNow() !== "the_nether") return fail("aborted", "stopped");
+      const cut = await breakBlock(p);
+      if (!cut.ok) return cut;
+    }
+    for (const p of [side, landing]) {
+      const walk = await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z), { offLedge: true, climbedDown: true, timeoutMs: 6000 });
+      if (!walk.ok) return walk;
+    }
+    if (!bot.entity.position.floored().equals(landing)) return fail("unreachable", "still in the portal wall");
+    for (const p of opening) {
+      const stone = buildingBlock(biome);
+      if (!stone || isCommandCancelled() || dimensionNow() !== "the_nether") break;
+      await placeBlockAt(stone, p);
+    }
+    // The regular shell pass finishes any gaps that were out of reach.
+    return ok();
+  }
+  return fail("unreachable", "no safe step out of the portal wall");
 }
 
 /**
@@ -350,17 +404,23 @@ export async function secureNetherSide(): Promise<ActionResult> {
   console.log(`Nether: my base round my portal at ${inner} (${biome || "biome unknown"}).`);
   const { placeBlockResult } = await import("../../actions/blockPlacing");
   const { breakBlockAtResult } = await import("../../actions/blockBreaking");
+  const gone = (): boolean => isCommandCancelled() || dimensionNow() !== "the_nether";
   const near = (p: P3): number => Math.hypot(p.x - inner.x, p.y - inner.y, p.z - inner.z);
   const place = async (p: P3, block?: string): Promise<boolean> => {
     const with_ = block ?? buildingBlock(biome);
-    return with_ !== null && (await placeBlockResult(with_, p.x, p.y, p.z)).ok;
+    if (!with_ || gone()) return false;
+    // A goal within three blocks of the roof cannot be reached from the
+    // floor. Walk under it instead, keeping the walls free for placement.
+    if (p.y >= inner.y + 2 && !withinReach(p, 3.5)) {
+      const walk = await goTo(new pf.goals.GoalNear(p.x, inner.y, p.z, 2));
+      if (gone() || (!walk.ok && !withinReach(p))) return false;
+    }
+    return (await placeBlockResult(with_, p.x, p.y, p.z)).ok;
   };
   // Its walks keep out of its portal while it builds round it (a step into
   // it took it home in the middle of the work)
   const { setStepRule } = await import("../../core/movements");
   setStepRule("portal", (b) => knownBlock(v(b.position))?.name !== "nether_portal");
-  const gone = (): boolean => isCommandCancelled() || dimensionNow() !== "the_nether";
-  const { placeBlockAt } = await import("../../core/primitives");
   const dug = async (p: P3): Promise<void> => {
     const b = knownBlock(v(p));
     if (b && !isOpen(p) && !UNDUG.test(b.name)) await breakBlockAtResult(p.x, p.y, p.z);
@@ -388,6 +448,13 @@ export async function secureNetherSide(): Promise<ActionResult> {
     }
   };
   try {
+  const inside = await leaveWallCorner(base, biome);
+  if (!inside.ok) return inside;
+  // Restrict pathfinder landings, including jumps and temporary towers.
+  // The floor expands under the room as the first pass fills gaps.
+  if (base.floor.some(p => p.x === Math.floor(bot.entity.position.x) && p.z === Math.floor(bot.entity.position.z))) {
+    setWalkingSurface(base.room);
+  }
   // The floor first, as the doors stand on it; then the doors, before all else
   for (let pass = 0; pass < PASSES && !gone(); pass++) {
     let done = 0;
@@ -496,6 +563,7 @@ export async function secureNetherSide(): Promise<ActionResult> {
     }
   });
   } finally {
+    setWalkingSurface(null);
     setStepRule("portal", null);
   }
   if (isCommandCancelled()) return fail("aborted", "stopped");

@@ -25,7 +25,7 @@ import { shieldInHand, shieldUsesLeft } from "../../core/plugins";
 import { backAlongFortressTunnel, FENCE_WINDOW, forestRemaining, nearestStep, netherPassageCells, onForestRoute, spawnerWayLeft, upFromShortcut, upFromTheFortress, WINDOW } from "./netherTunnels";
 import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory, withinReach } from "../../core/primitives";
-import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
+import { ActionError, describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
 import { chooseChest, stackSize, storeItems, storedNear, storedThere, takeItems } from "../../actions/storage";
 import { wornArmor } from "../../actions/armor";
 import { setNetherChase } from "../../actions/edges";
@@ -964,7 +964,13 @@ export const onANetherTrip = (): boolean => atIt > 0;
  * there, then `job` on safe walks, and home again with its gear back.
  */
 export async function netherTrip(job: (turnBack: () => string | null) => Promise<boolean>, trip: TripFor = {}): Promise<ActionResult> {
-  return asNetherTrip(() => withStoneLoad(trip.building === true, (protect) => tripThere(job, trip, protect)));
+  try {
+    return await asNetherTrip(() => withStoneLoad(trip.building === true, (protect) => tripThere(job, trip, protect)));
+  } catch (error) {
+    // Chest visits can throw. Return the failure so the milestone waits before retrying.
+    if (error instanceof ActionError) return error.result;
+    throw error;
+  }
 }
 
 export async function keepingStone<T>(building: boolean, job: () => Promise<T>): Promise<T> {
@@ -1046,6 +1052,7 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
   try {
     if (!resume) {
       const safe = await (await import("./portalSite")).secureNetherSide();
+      if (!safe.ok && (wasStopped(safe) || safe.reason === "unreachable" || safe.reason === "interrupted")) return safe;
       if (!safe.ok) console.log(`Nether: my base round my portal isn't finished (${describeFailure(safe)}).`);
       // A load for the stronghold tunnel is already needed at the work face.
       // Even a partly filled chest can top it up within the bag's slot limits.
