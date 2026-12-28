@@ -634,6 +634,8 @@ When it needs one more charcoal, the smelting source in `skills/world.ts` keeps 
 
 After a death, `startRecovery` in `index.ts` still sends the bot for its things first. In autonomous play `restockAfterRecovery` in `skills/curriculum.ts` checks which milestone is ready once that trip ends. If it can continue the quest, it puts away the haul and takes food. It only cleans chests then if the bag still needs room. Asking for home chores still runs the whole routine.
 
+In `commands/RecoverItems.ts`, `armFromChests` takes blocks for stairs from nearby stores, skipping a trip down the mine. It tries another material if the first falls short and leaves with what it has. For a descent, `supportedDescent` in `actions/digging.ts` checks the first six steps for solid footing. If the way to the drops fails while the pile is still far away, `goBackOnce` retries the route before walking to individual items.
+
 `putSpareGearAway` in `skills/homeChores.ts` reports only the gear that went into a chest. If there was no chest or some gear did not fit, the home chores say what went wrong.
 
 When another task takes over on the way to a crafting table, `craftRecipe` in `actions/crafting.ts` stops trying tables. The next task can still use them. Only a failed trip makes `markTableUnreachable` in `skills/capabilities.ts` set a table aside for five minutes.

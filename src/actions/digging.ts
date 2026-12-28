@@ -133,7 +133,8 @@ export function tunnelStopReason(): TunnelStop | null {
   return lastStop;
 }
 
-const FLOOR_FILLERS = ["dirt", "coarse_dirt", "cobblestone", "cobbled_deepslate", "netherrack"];
+// Dirt first. Save planks for tools.
+export const FLOOR_FILLERS = ["dirt", "coarse_dirt", "cobblestone", "cobbled_deepslate", "netherrack"];
 
 /**
  * The floor under a tunnel step made solid; false (stop digging) when it
@@ -950,10 +951,6 @@ export async function digRoom(
 
 /** Leaves rot away and sand falls: never a floor, wall or roof to rely on. */
 const isWeak = (name: string): boolean => name.endsWith("_leaves");
-// What holes are filled with: dirt first, then stone; never planks (stone and
-// wood are for tools; the shelter burned its cobblestone on floors and
-// couldn't make stone tools)
-const FILLERS = ["dirt", "coarse_dirt", "cobblestone", "cobbled_deepslate", "netherrack"];
 // Sealing a way in from outside: stone first (owner: blocked with cobblestone)
 export const STONE_FILLERS = ["cobblestone", "cobbled_deepslate", "stone", "andesite", "diorite", "granite", "tuff", "dirt", "coarse_dirt"];
 
@@ -1020,7 +1017,7 @@ export function supportChain(position: Vec3, blockAt: (p: Vec3) => { name: strin
 export async function ensureBlock(
   position: Vec3,
   keepClear: (p: Vec3) => boolean = () => false,
-  fillers: string[] = FILLERS,
+  fillers: string[] = FLOOR_FILLERS,
   mode: "walk" | "fromHere" = "walk"
 ): Promise<boolean> {
   const here = bot.blockAt(position);
@@ -1388,13 +1385,43 @@ export async function openPassageToLevel(from: Vec3, target: Vec3, stop: () => b
   return path.reverse();
 }
 
+// At the lip of a ravine the direct stairs can run straight into open air.
+// Prefer a solid start so the first few steps yield blocks for later gaps.
+function supportedDescent(start: Vec3, toward: DirectionType, depth: number): DirectionType {
+  const steps = Math.min(depth, 6);
+  const run = (dir: DirectionType): number => {
+    const { x, z } = OFFSETS[dir];
+    for (let i = 1; i <= steps; i++) {
+      const step = start.offset(i * x, -i, i * z);
+      if (!isSolidBlock(bot.blockAt(step.offset(0, -1, 0)))) return i - 1;
+      for (let h = 0; h <= 3; h++) {
+        const p = step.offset(0, h, 0);
+        if (isProtected(p) || tunnelBlocked(p)) return i - 1;
+      }
+    }
+    return steps;
+  };
+  let best = toward;
+  let longest = run(toward);
+  for (const dir of Object.keys(OFFSETS) as DirectionType[]) {
+    if (longest === steps) break;
+    if (dir === toward) continue;
+    const n = run(dir);
+    if (n > longest) {
+      best = dir;
+      longest = n;
+    }
+  }
+  return best;
+}
+
 /**
  * Tunnels to a buried block the way a miner does: a diagonal tunnel down
  * (digDiagonalTunnel) or up (digDiagonalTunnelUp) to its level, then
  * straight tunnels (digStraightTunnel) along that level until next to it.
  * @returns Whether it got next to the target.
  */
-export async function tunnelTo(target: Vec3, label: string, options: { aroundWater?: boolean; levels?: readonly number[] } = {}): Promise<boolean> {
+export async function tunnelTo(target: Vec3, label: string, options: { aroundWater?: boolean; levels?: readonly number[]; preferSolidSteps?: boolean } = {}): Promise<boolean> {
   resetTorchSpacing();
   let start = bot.entity.position.floored();
   if (options.aroundWater && start.y !== target.y && underRock(start)) {
@@ -1425,7 +1452,8 @@ export async function tunnelTo(target: Vec3, label: string, options: { aroundWat
   let here = start.clone();
 
   if (Math.abs(dy) >= 2) {
-    const direction = directionToward(target.x - start.x, target.z - start.z);
+    const toward = directionToward(target.x - start.x, target.z - start.z);
+    const direction = options.preferSolidSteps && dy < 0 ? supportedDescent(start, toward, -dy) : toward;
     const { x, z } = OFFSETS[direction];
     const steps = Math.abs(dy);
     console.log(`Tunnelling ${dy < 0 ? "down" : "up"} ${steps} blocks toward the ${label} (${direction}).`);

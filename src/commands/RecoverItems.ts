@@ -8,7 +8,7 @@ import { lootWorth } from "../core/lootWorth";
 import { allOf, itemsNow } from "../core/ownItems";
 import { z } from "zod";
 import { Vec3 } from "vec3";
-import { tunnelTo } from "../actions/digging";
+import { FLOOR_FILLERS, tunnelTo } from "../actions/digging";
 import { bot } from "../core/body";
 import { goToPosition, LONG_TRIP_BLOCKS, travelTo } from "../actions/movement";
 import { collectValuables, pickupNearbyItems, valuablesLeft } from "../actions/pickup";
@@ -210,12 +210,11 @@ async function spareKit(): Promise<void> {
   await autoWearArmor();
   console.log(`Recovery: ${pickaxes()} pickaxes, ${carried("logs")} logs and ${carried("cobblestone")} cobblestone for the trip back.`);
 }
-const KIT_BLOCKS = ["cobblestone", "cobbled_deepslate", "dirt"];
 const KIT_FOOD = ["cooked_beef", "cooked_porkchop", "cooked_mutton", "cooked_chicken", "bread", "baked_potato", "cooked_cod", "cooked_salmon"];
 
 /** A sword, a pickaxe, a shield, some food and blocks to build with from its chests near, for what it lacks. */
 async function armFromChests(): Promise<void> {
-  const { storedNear, takeItems } = await import("../actions/storage");
+  const { nearbyStores, storedNear, takeItems } = await import("../actions/storage");
   const carries = (name: string): boolean => bot.inventory.items().some((i) => i.name === name);
   const worn = new Set(Object.values(itemsNow().worn));
   const wears = (name: string): boolean => worn.has(name);
@@ -229,20 +228,30 @@ async function armFromChests(): Promise<void> {
     const food = KIT_FOOD.find((n) => storedNear(n, GEAR_WITHIN) > 0);
     if (food) wanted.push({ name: food, count: 16 });
   }
-  // Blocks to build with: the way down to its things is often a tunnel, and
-  // with none (they were in the pile) it stopped at the first hole it had
-  // nothing to fill (its things vanished meanwhile)
-  const { KEEP } = await import("../core/limits");
-  const blocks = bot.inventory.items().filter((i) => KIT_BLOCKS.includes(i.name)).reduce((n, i) => n + i.count, 0);
-  const block = KIT_BLOCKS.find((n) => storedNear(n, GEAR_WITHIN) > 0);
-  if (blocks < KEEP.blocksToWalkWith && block) wanted.push({ name: block, count: KEEP.blocksToWalkWith - blocks });
-  if (wanted.length === 0) return;
   const took: string[] = [];
   for (const one of wanted) {
     if (isCommandCancelled()) return;
     const got = await keepNear(GEAR_WITHIN, () => takeItems([one], true));
     took.push(...(got?.taken.keys() ?? []));
   }
+  // Stone down the mine can be close in a straight line, but takeItems
+  // skips that trip. Prefer a single nearby stack for the stairs.
+  const { KEEP } = await import("../core/limits");
+  const stores = nearbyStores();
+  const stacks = FLOOR_FILLERS.map((name) => ({
+    name,
+    size: Math.max(0, ...stores.map((c) => c.contents?.[name] ?? 0)),
+  })).sort((a, b) => b.size - a.size);
+  for (const { name, size } of stacks) {
+    const blocks = bot.inventory.items().filter((i) => FLOOR_FILLERS.includes(i.name)).reduce((n, i) => n + i.count, 0);
+    if (!size || blocks >= KEEP.blocksToWalkWith || isCommandCancelled()) break;
+    const one = { name, count: KEEP.blocksToWalkWith - blocks };
+    wanted.push(one);
+    const got = await keepNear(GEAR_WITHIN, () => takeItems([one], true));
+    took.push(...(got?.taken.keys() ?? []));
+    if (got?.full) break;
+  }
+  if (!wanted.length) return;
   console.log(`Recovery: ${took.length > 0 ? `took ${took.map((name) => name.replace(/_/g, " ")).join(", ")}` : "got nothing"} from my chests for the trip back (of ${wanted.map((w) => w.name.replace(/_/g, " ")).join(", ")}).`);
 }
 
@@ -282,13 +291,16 @@ async function goBackOnce(death: DeathRecord): Promise<boolean> {
       // A pickaxe first: its own is in the pile (game test: the tunnel
       // stopped at the first stone, "nothing I carry harvests stone")
       await pickaxeToDig();
-      reached = await tunnelTo(below, "place where I died");
+      reached = await tunnelTo(below, "place where I died", { preferSolidSteps: true });
     }
     if (isCommandCancelled()) return false;
   }
 
   // What's worth the most first, with room made for it: the rest would fill its bag
   const spot = new Vec3(p.x, p.y, p.z);
+  // Seeing the pile through the ground doesn't mean there's a walk to
+  // each item. Retry the approach before spending time on pickup.
+  if (!reached && bot.entity.position.distanceTo(spot) > SCATTERED) return false;
   await collectValuables(spot, SCATTERED, lostIn(death));
   // A few passes: items scatter and some land a few blocks away
   for (let pass = 0; pass < 3; pass++) {
