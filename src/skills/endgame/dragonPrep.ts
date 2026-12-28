@@ -161,6 +161,10 @@ export async function crossingStone(wanted: number): Promise<ActionResult> {
   await packCrossingStone(wanted);
   if (isCommandCancelled()) return fail("aborted", "stopped packing");
   if (count(...CLIMB) >= wanted) return ok();
+  return mineCrossingStone(wanted);
+}
+
+export async function mineCrossingStone(wanted: number): Promise<ActionResult> {
   const { acquire } = await import("../acquire");
   const { liveWorld } = await import("../world");
   const { branchMine } = await import("../mine");

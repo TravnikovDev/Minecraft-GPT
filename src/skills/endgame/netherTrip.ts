@@ -928,9 +928,19 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   }
   await packStone(blocks, trip.building);
   const mineLoad = trip.building ? blocks : RESERVE;
+  let minedStone = false;
   if (count(...CLIMB) < mineLoad) {
     await packFromMine(mineLoad);
     if (isCommandCancelled()) return fail("aborted", "stopped");
+    // Deep mine floors yield cobbled deepslate. Count it before the
+    // portal kit asks for ordinary cobblestone, then stow the extra drops.
+    const reserve = trip.digCells ? RESERVE : KEEP.blocksToWalkWith;
+    if (trip.building && trip.digCells !== undefined && count(...CLIMB) + baseStone() < reserve) {
+      const { mineCrossingStone } = await import("./dragonPrep");
+      const stone = await mineCrossingStone(reserve - baseStone());
+      if (!stone.ok) return stone;
+      minedStone = true;
+    }
     const homeAgain = await backHome();
     if (!homeAgain.ok) return homeAgain;
   }
@@ -939,8 +949,9 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   let wrong = await dress(dressFor);
   // Anything good it has on it again by now goes back too
   const isPrecious = (name: string): boolean => /^(diamond|netherite)/.test(name) && !(trip.blazes && name === "diamond_sword") && !(withDiamond && name === "diamond_pickaxe");
-  if (bot.inventory.items().some((i) => isPrecious(i.name))) {
-    console.log(`Nether: my good gear is on me again after packing (${bot.inventory.items().filter((i) => isPrecious(i.name)).map((i) => i.name).join(", ")}; wearing ${wornArmor().join(", ")}); putting it away once more.`);
+  if (minedStone || bot.inventory.items().some((i) => isPrecious(i.name))) {
+    if (minedStone) console.log(`Nether: back with ${count(...CLIMB)} stone for my tunnel. Putting the other drops away.`);
+    else console.log(`Nether: my good gear is on me again after packing (${bot.inventory.items().filter((i) => isPrecious(i.name)).map((i) => i.name).join(", ")}; wearing ${wornArmor().join(", ")}); putting it away once more.`);
     // Loading stone freed chest slots for the gear. Keep the new load on
     // this pass, or the stone goes straight back into those same slots.
     if (trip.building) for (const name of CLIMB) keep.set(name, count(name));

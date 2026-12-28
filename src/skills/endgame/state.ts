@@ -7,6 +7,7 @@
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
+import { KEEP } from "../../core/limits";
 import { goTo } from "../../core/primitives";
 import { fail, ok, type ActionResult, type Failed } from "../../core/result";
 import { getMemory, updateMemory } from "../../managers/persistenceManager";
@@ -270,7 +271,7 @@ async function packNetherKit(blocksAtBase: number): Promise<void> {
   const goldOn = bot.inventory.slots.some((i) => i?.name.startsWith("golden_"));
   if (!goldOn && count("golden_helmet") === 0 && count("gold_ingot") >= 5) await acquire("golden_helmet", 1, liveWorld);
   if (count("golden_helmet") === 0 && !goldOn) missing.push("a gold helmet");
-  if (count("cobblestone", "cobbled_deepslate", "dirt") + blocksAtBase < 32) await acquire("cobblestone", 32, liveWorld);
+  if (count("cobblestone", "cobbled_deepslate", "dirt") + blocksAtBase < KEEP.blocksToWalkWith) await acquire("cobblestone", KEEP.blocksToWalkWith, liveWorld);
   if (missing.length > 0) console.log(`Nether: going without ${missing.join(" or ")}.`);
 }
 
