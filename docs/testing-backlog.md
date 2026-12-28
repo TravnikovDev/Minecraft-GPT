@@ -954,3 +954,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] With protected ground on the near side of a portal, check the road reaches the other side, leaves the protected blocks alone and is counted as joined on the next turn.
 - [ ] Before the first fortress search, check a pen with only pigs, two pens with a single chicken each and an unfinished fence all leave the search waiting. Watch the bot lead two adult chickens into one pen, feed them, shut the gate and then start its search. Check a mixed pen too.
 - [ ] Build a pen beside a road with a bend. Check the fence, ground work and later repairs leave all lanes intact. Check the next road goes round the pen.
+- [ ] Where a red or brown mushroom grows in the wall of the covered way to a blaze spawner, check the bot replaces it with stone, finishes the cover and continues past that step.

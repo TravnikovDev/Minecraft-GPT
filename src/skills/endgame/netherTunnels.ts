@@ -1197,7 +1197,8 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
         if (stop()) return false;
         const b = block();
         if (!b) return blocked(c, "out of stone");
-        if (!/^(air|cave_air|void_air|lava|water|fire|soul_fire|torch|wall_torch)$/.test(nameAt(c))) return blocked(c, "cannot seal");
+        // The placement routine breaks small mushrooms before laying stone.
+        if (!/^(air|cave_air|void_air|lava|water|fire|soul_fire|torch|wall_torch|red_mushroom|brown_mushroom)$/.test(nameAt(c))) return blocked(c, "cannot seal");
         await placeBlockResult(b, c.x, c.y, c.z, "side");
       }
       if (cover.every(solid)) break;
