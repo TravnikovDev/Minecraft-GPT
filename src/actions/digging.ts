@@ -9,7 +9,7 @@ import { Vec3 } from "vec3";
 import { chatter } from "../core/narrator";
 import { getItemCount } from "./inventory";
 import pf from "mineflayer-pathfinder";
-import { diggingOnly, inOwnPassage, isNatural, isProtected, isWoodenDoor, placingOnly, protectedBy } from "../core/movements";
+import { diggingOnly, inOwnPassage, inShelterPassage, isNatural, isProtected, isWoodenDoor, placingOnly, protectedBy } from "../core/movements";
 import { underRock } from "../core/underRock";
 import { isOwnBlock } from "../core/scaffold";
 import { catalog } from "../core/catalog";
@@ -163,7 +163,7 @@ const flooredFirst = new Set<string>();
  */
 async function floorFirst(step: Vec3, keepClear: (p: Vec3) => boolean): Promise<"filled" | "lava" | "none"> {
   const floor = step.offset(0, -1, 0);
-  if (keepClear(floor) || !isHoleBlock(bot.blockAt(floor))) return "none";
+  if (keepClear(floor) || shelterSpace(floor) || !isHoleBlock(bot.blockAt(floor))) return "none";
   if (lavaBelow(floor)) return "lava";
   // The step itself already open (the stairs run into a cave): its floor
   // built from the step above, with supports, before it ever steps in (game
@@ -1005,6 +1005,9 @@ export function supportChain(position: Vec3, blockAt: (p: Vec3) => { name: strin
   return null;
 }
 
+// A new tunnel's floor or its supports can cross a room that must stay open.
+const shelterSpace = (p: Vec3) => inShelterPassage(p) && currentDimension() === "overworld";
+
 /**
  * Makes the block at `position` solid: a hole (air, water, lava) or leaves
  * (they rot away) get dirt or stone. With nothing solid next to it to place
@@ -1023,6 +1026,7 @@ export async function ensureBlock(
   const here = bot.blockAt(position);
   if (!here) return false;
   if (!isHoleBlock(here)) return true;
+  if (shelterSpace(position)) return false;
   const filler = (): string | null => fillers.find((name) => getItemCount(name) > 0) ?? null;
   if (!filler()) {
     console.log(`I have nothing to fill the hole at ${position} with; leaving it.`);
@@ -1035,7 +1039,7 @@ export async function ensureBlock(
   }
   // Never a support where it stands (game test: "I'm standing there", and the stairs stopped)
   const feet = bot.entity.position.floored();
-  const clear = (p: Vec3): boolean => keepClear(p) || (p.x === feet.x && p.z === feet.z && (p.y === feet.y || p.y === feet.y + 1));
+  const clear = (p: Vec3): boolean => keepClear(p) || shelterSpace(p) || (p.x === feet.x && p.z === feet.z && (p.y === feet.y || p.y === feet.y + 1));
   const supports = supportChain(position, (p) => bot.blockAt(p), clear) ?? [];
   // Walking closer to a support can take it back down the steps it is filling.
   const put = (name: string, at: Vec3) => mode === "fromHere" ? placeBlockAt(name, at) : placeBlockResult(name, at.x, at.y, at.z, "side");

@@ -668,6 +668,8 @@ Ore trips only go where ore lies open (`core/oreBiomes.ts`): stone mountains fir
 
 In `actions/collectBlock.ts`, `collectBlock` uses only visible targets when gathering on its own from the shelter room, doors or stairs. This keeps a tunnel to buried gravel from cutting through the roof and filling the room with steps.
 
+In `actions/digging.ts`, `floorFirst` and `ensureBlock` keep tunnel floors and supports out of the shelter's walking space. In `actions/building.ts`, `shelterIntact` and `repairShelter` also check the room for old dirt fills, even after grass grows on them. `clearRoomDirt` removes only visible, dry blocks within reach at recorded fill positions inside the room. `forgetOpenRoomPlugs` drops those records when the bot finds the space empty on a visit home.
+
 Outside its mine, when collecting only what it can see, `collectBlock` in `actions/collectBlock.ts` checks each ore block in the vein just before going for it. It takes ore the last dig opened up and skips a diagonal neighbour still closed on all six sides.
 
 When the bot unloads to continue mining, `roomInBag` keeps its stone pickaxes for plain rock. `putSpareGearAway` leaves the gear the trip needs in the bag. If a trip starts underground and the bot comes up for tools or space before descending again, `branchMineSteps` takes logs and fuel from nearby chests for floor rooms and torches.

@@ -6,7 +6,7 @@ import pf from "mineflayer-pathfinder";
 import { breakBlockAt, breakBlockAtResult } from "./blockBreaking";
 import { placeBlock, placeBlockResult } from "./blockPlacing";
 import { pickupNearbyItems } from "./pickup";
-import { goTo, knownBlock, useBlock, withinReach } from "../core/primitives";
+import { breakBlock, goTo, knownBlock, REACH, useBlock, withinReach } from "../core/primitives";
 import { wasStopped, describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { report } from "../core/narrator";
 import { isCommandCancelled } from "../core/commandContext";
@@ -28,7 +28,8 @@ import {
   saveFurnaceLocation,
   updateMemory,
 } from "../managers/persistenceManager";
-import { digDiagonalTunnel, digDoorway, digRoom, tunnelBlocked, type DirectionType } from "./digging";
+import { digDiagonalTunnel, digDoorway, digRoom, hasWaterIn, isPlug, tunnelBlocked, type DirectionType } from "./digging";
+import { canSee, type SightWorld } from "./sight";
 import { ensurePickaxe } from "./ensureTools";
 import { setShelterRoomCheck } from "../core/sheltered";
 
@@ -404,7 +405,7 @@ export async function buildShelter(roomSize: RoomSize = DEFAULT_ROOM, tunnelDept
     const known = shelterPlace(false)!;
     const block = bot.blockAt(new Vec3(known.x, known.y, known.z));
     // Already have one (and it's still there): mend it if it needs it
-    if (!block || block.boundingBox !== "block") return shelterIntact() ? ok() : repairShelter();
+    if (!block || block.boundingBox !== "block" || roomDirt(block.position)) return shelterIntact() ? ok() : repairShelter();
   }
   console.log(`Building a shelter to survive the night...`);
   if (!(await ensurePickaxe())) return fail("no_tool", "no pickaxe to dig a shelter");
@@ -566,6 +567,7 @@ export function shelterIntact(): boolean {
   if (!mine) return true;
   const { plan } = mine;
   if (plan.shell.some(shellHole)) return false;
+  if (plan.room.some(roomDirt)) return false;
   if (fallenInRoom(plan).length > 0) return false;
   // (the stairs' first cell is the top step, at the surface)
   if (plan.stairs.some((c) => stairBlocked(c, plan.stairs[0]!.y))) return false;
@@ -607,6 +609,48 @@ const roomAndDoorways = (plan: ReturnType<typeof shelterPlan>): Vec3[] => [
 /** Gravel or sand lying in its room or doorways (fallen in from above). `at`: the block at a spot. */
 export function fallenInRoom(plan: ReturnType<typeof shelterPlan>, at: (p: Vec3) => { name: string } | null = knownBlock): Vec3[] {
   return roomAndDoorways(plan).filter((c) => FALLING.has(at(c)?.name ?? ""));
+}
+
+// Dirt steps and their supports can grow grass. Only the recorded fills
+// inside the room belong to this repair, never its walls or doorway seals.
+function roomDirt(p: Vec3): boolean {
+  if (!/^(dirt|coarse_dirt|grass_block)$/.test(knownBlock(p)?.name ?? "") ||
+      currentDimension() !== "overworld" || !isPlug(p) || forbiddenAt(p)) return false;
+  return NEIGHBOURS.every(d => {
+    const b = knownBlock(p.plus(d));
+    return b && !/^(water|lava|bubble_column)$/.test(b.name) && !hasWaterIn(b);
+  });
+}
+
+async function clearRoomDirt(plan: ReturnType<typeof shelterPlan>): Promise<number> {
+  let cleared = 0;
+  const visible = (p: Vec3) => {
+    const block = knownBlock(p);
+    return block && canSee(bot.world as unknown as SightWorld, bot.entity.position.offset(0, 1.62, 0), block, REACH);
+  };
+  const dirt = plan.room.filter(roomDirt).sort((a, b) => b.y - a.y);
+  while (dirt.length && !isCommandCancelled()) {
+    const i = dirt.findIndex(visible);
+    if (i < 0) break;
+    const p = dirt.splice(i, 1)[0]!;
+    const dug = await breakBlock(p, { stillWanted: () => roomDirt(p) && !!visible(p) });
+    if (dug.ok && !dug.value.alreadyGone && /air$/.test(knownBlock(p)?.name ?? "")) cleared++;
+  }
+  if (cleared) {
+    await forgetOpenRoomPlugs(plan);
+    console.log(`Shelter: removed ${cleared} dirt blocks left by a tunnel.`);
+  }
+  return cleared;
+}
+
+// Someone may already have cleared the room. A later block there is theirs.
+async function forgetOpenRoomPlugs(plan: ReturnType<typeof shelterPlan>): Promise<void> {
+  if (currentDimension() !== "overworld") return;
+  const plugs = getMemory().plugs;
+  if (!plugs?.length) return;
+  const open = new Set(plan.room.filter(p => /air$/.test(knownBlock(p)?.name ?? "")).map(cellKey));
+  const kept = plugs.filter(p => !open.has(cellKey(p)));
+  if (kept.length !== plugs.length) await updateMemory({ plugs: kept });
 }
 
 // Rounds of digging out what fell (more can come down from above each time)
@@ -653,7 +697,8 @@ async function repairShelter(): Promise<ActionResult> {
   const doors = [plan.entrance, plan.exit].filter((at) => !isWoodenDoor(knownBlock(at)?.name ?? "")).length;
   const blocked = plan.stairs.filter((c) => stairBlocked(c, plan.stairs[0]!.y));
   const fallen = fallenInRoom(plan).length;
-  report(`Fixing my shelter: ${[holes ? `${holes} blocks of wall, roof or floor` : "", blocked.length ? `${blocked.length} blocks in my stairs` : "", fallen ? `${fallen} blocks of gravel or sand fallen into my room` : "", doors ? `${doors} door${doors > 1 ? "s" : ""}` : ""].filter(Boolean).join(" and ")}.`);
+  const dirt = plan.room.filter(roomDirt).length;
+  report(`Fixing my shelter: ${[holes ? `${holes} blocks of wall, roof or floor` : "", blocked.length ? `${blocked.length} blocks in my stairs` : "", fallen ? `${fallen} blocks of gravel or sand fallen into my room` : "", dirt ? "dirt from a tunnel in my room" : "", doors ? `${doors} door${doors > 1 ? "s" : ""}` : ""].filter(Boolean).join(" and ")}.`);
   // Blocks in the stairs dug out first, from the top down (the way home);
   // its own furniture there picked up (it's put somewhere else when needed)
   for (const c of [...blocked].sort((a, b) => b.y - a.y)) {
@@ -664,6 +709,8 @@ async function repairShelter(): Promise<ActionResult> {
     if (furniture) await pickupNearbyItems(bot, 4);
   }
   let home = await walkHome(room);
+  // The aisle itself can be blocked. Open it from whichever door is near.
+  if (!home.ok && !wasStopped(home) && dirt && await clearRoomDirt(plan)) home = await walkHome(room);
   // Its stairs' floor blown out (a creeper by the door): there's no way in
   // till the gaps are filled, from up here
   if (!home.ok && !wasStopped(home) && plan.shell.some(shellHole)) {
@@ -673,6 +720,7 @@ async function repairShelter(): Promise<ActionResult> {
     home = await walkHome(room);
   }
   if (!home.ok) return home;
+  if (dirt) await clearRoomDirt(plan);
   if (fallen > 0) await digOutFallenInRoom(plan);
   // (digging out what fell can open the roof over it: counted again)
   const patched = await fillShellGaps(plan);
@@ -915,7 +963,12 @@ async function walkHome(room: { x: number; y: number; z: number; details?: Recor
       if (!stairs.ok) console.log(`Couldn't get to the top of my shelter's stairs: ${describeFailure(stairs)}; going straight in.`);
     }
   }
-  return goTo(new pf.goals.GoalBlock(room.x, room.y, room.z));
+  const reached = await goTo(new pf.goals.GoalBlock(room.x, room.y, room.z));
+  if (reached.ok) {
+    const home = myShelterPlan();
+    if (home) await forgetOpenRoomPlugs(home.plan);
+  }
+  return reached;
 }
 
 /** Walks into its shelter's room by the top of its stairs (no doors shut): the way down to its mine too. `notByMine`: the ordinary way, never first to its mine. */
@@ -1023,8 +1076,7 @@ export function shelterGroundHoles(band: Pos[], top: number, nameAt: (p: Pos) =>
 
 // Holes filled at a time (a cave beside its room may be big)
 const GROUND_MENDS = 48;
-// How far off it places a block from, and the holes it couldn't get that near to, by game day
-const REACH = 4.5;
+// Holes it couldn't get close enough to fill, by game day
 const outOfReach = new Map<string, number>();
 
 /** Fills the holes in the ground beside its shelter (a shaft a walk dug). How many it filled. */
