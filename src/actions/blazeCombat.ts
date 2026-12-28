@@ -18,11 +18,11 @@ export const hasBlazeBow = (): boolean => {
 };
 
 // A fight at the mouth of the tunnel would stop the walk back to the corner.
-let lure: { body: Entity; until: number; melee: boolean } | null = null;
-export const luringBlazes = (contact: boolean): boolean => !!lure && (!contact || lure.melee) && lure.body === bot.entity && Date.now() < lure.until;
+let lure: { body: Entity; until: number } | null = null;
+export const luringBlazes = (): boolean => !!lure && lure.body === bot.entity && Date.now() < lure.until;
 
-export async function withBlazeLure(ms: number, walk: () => Promise<void>, melee = false): Promise<void> {
-  const trip = { body: bot.entity, until: Date.now() + ms, melee };
+export async function withBlazeLure(ms: number, walk: () => Promise<void>): Promise<void> {
+  const trip = { body: bot.entity, until: Date.now() + ms };
   lure = trip;
   try {
     await walk();

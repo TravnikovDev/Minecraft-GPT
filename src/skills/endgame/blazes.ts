@@ -31,7 +31,7 @@ import { count, dimensionNow, endgame, noteEndgame } from "./state";
 import { carriedHealing, HEAL_SATURATION } from "./healing";
 import { filling, saturation } from "../tripGear";
 import { aboutToEat, eatMeal, regenerating } from "../../actions/upkeep";
-import { enclosedPlatform, spawnerPassage } from "./spawnerPassage";
+import { APPROACH, enclosedPlatform, spawnerPassage } from "./spawnerPassage";
 import type { P3 } from "./geometry";
 
 // How far round the bottom of its shaft it looks for the spawner (chunks: all it has in view; a fortress spreads that far)
@@ -430,9 +430,26 @@ async function fightInRoom(spawner: Vec3, post: P3, nook: P3, clearing: Vec3[], 
   const world = bot.world as unknown as SightWorld;
   const until = Date.now() + 2 * LURE_MS;
   const health = bot.health;
-  const stop = () => interrupted() || Date.now() >= until || !!turnBack() || !shieldInHand() ||
-    bot.health < health || skeleton();
+  let reason = "";
+  const stop = () => {
+    if (interrupted()) return true;
+    reason ||= turnBack() || (bot.health < health ? "hurt" : !shieldInHand() ? "shield down" :
+      skeleton() ? "wither skeleton" : Date.now() >= until ? "time to rest" : "");
+    return !!reason;
+  };
+  // The last stretch has two lanes. Keep only the lowest cell of each
+  // column so a fire on one stair leaves the other available.
   const path = endgame().spawnerWay!.path;
+  const { steps } = spawnerPassage(path.slice(-APPROACH), spawner, [], nook);
+  const lanes = new Map<string, Vec3>();
+  for (const { room } of steps) for (const p of room) {
+    const key = `${p.x},${p.z}`;
+    if (!lanes.has(key) || lanes.get(key)!.y > p.y) lanes.set(key, new Vec3(p.x, p.y, p.z));
+  }
+  const passage = [...lanes.values()].filter(p => knownBlock(p.offset(0, -1, 0))?.boundingBox === "block");
+  const posts = passage.filter(p => p.y === post.y && Math.abs(p.x - post.x) + Math.abs(p.z - post.z) <= 1 &&
+    (p.x - post.x) * (spawner.x - post.x) + (p.z - post.z) * (spawner.z - post.z) === 0);
+  let blocked = "";
   const floor = () => {
     const open = (p: Vec3) => /^(air|cave_air|torch|wall_torch)$/.test(knownBlock(p)?.name ?? "");
     const free: Vec3[] = [];
@@ -445,10 +462,12 @@ async function fightInRoom(spawner: Vec3, post: P3, nook: P3, clearing: Vec3[], 
   const walk = async (spots: P3[], halt: () => boolean) => {
     if (!spots.length || halt()) return false;
     guardFrom();
-    setWalkingSurface([...path, nook, ...floor()]);
+    setWalkingSurface([...path, ...passage, nook, ...floor()]);
     try {
       const goals = spots.map(p => new pf.goals.GoalBlock(p.x, p.y, p.z));
-      return (await goTo(new pf.goals.GoalCompositeAny(goals), { timeoutMs: LURE_MS, offLedge: true, stopWhen: halt })).ok;
+      const went = await goTo(new pf.goals.GoalCompositeAny(goals), { timeoutMs: LURE_MS, offLedge: true, stopWhen: halt });
+      if (!went.ok && !halt()) blocked = describeFailure(went);
+      return went.ok;
     } finally {
       setWalkingSurface(null);
     }
@@ -467,12 +486,18 @@ async function fightInRoom(spawner: Vec3, post: P3, nook: P3, clearing: Vec3[], 
   const tried = new Set<string>();
   while (!stop() && rodsOwned() < goal && count("blaze_rod") === had) {
     const blaze = seen();
-    if (blaze && several()) {
+    if (blaze && several() && !visibleBlaze(blaze, BLAZE_CLOSE)) {
       // No rush against a group. Take one clear shot from the passage.
       const here = bot.entity.position.floored();
-      if (path.some(p => here.x === p.x && here.y === p.y && here.z === p.z) && !danger() && hasBlazeBow()) {
+      if (passage.some(p => p.equals(here)) && hasBlazeBow()) {
+        const wait = Date.now() + SHOW_SHIELD_MS;
+        while (!stop() && chargingBlaze() && !blazeWithin(BLAZE_CLOSE) && Date.now() < wait) {
+          guardFrom();
+          await sleep(100);
+        }
         await shoot(blaze, () => !stop() && !danger());
       }
+      reason ||= "several blazes";
       break;
     }
     if (blaze && visibleBlaze(blaze, BLAZE_CLOSE)) {
@@ -490,6 +515,10 @@ async function fightInRoom(spawner: Vec3, post: P3, nook: P3, clearing: Vec3[], 
       hitEntity(blaze);
       lastHit = swung = Date.now();
       guardFrom();
+      if (several()) {
+        reason = "several blazes";
+        break;
+      }
       continue;
     }
     if (chargingBlaze()) {
@@ -524,14 +553,13 @@ async function fightInRoom(spawner: Vec3, post: P3, nook: P3, clearing: Vec3[], 
       }
       if (inside || lastHit) break;
     }
-    if (!checked && !lastHit) {
-      checked = await walk([post], () => pauseWork() || (!blaze && !!seen()));
+    const rod = rodsLying(spawner, PICK_UP_ARRIVING).find(r => !missed.has(r.id));
+    if (!checked && !lastHit && (!rod || blaze)) {
+      checked = await walk(posts, () => pauseWork() || (!blaze && !!seen()));
       if (!checked && !pauseWork() && (blaze || !seen())) break;
       continue;
     }
-    const rod = rodsLying(spawner, PICK_UP_ARRIVING).find(r => !missed.has(r.id));
     if (rod && !blaze) {
-      const passage = path.slice(-TRAP_MAX).map(p => new Vec3(p.x, p.y, p.z));
       const near = [...floor(), ...passage].filter(p => center(p).distanceTo(rod.position) <= 1.25);
       const same = near.filter(p => p.equals(rod.position.floored()));
       for (const spots of [same, near.filter(p => !same.includes(p))]) {
@@ -578,8 +606,13 @@ async function fightInRoom(spawner: Vec3, post: P3, nook: P3, clearing: Vec3[], 
     if (!await walk(stands, pauseWork) && !danger()) break;
   }
   if (interrupted()) return;
+  const at = bot.entity.position.floored();
+  const picked = count("blaze_rod") - had;
   const back = await walk([nook], interrupted);
-  console.log(`Blazes: room visit, ${count("blaze_rod") - had} rods picked up, back in cover: ${back}.`);
+  if (interrupted()) return;
+  const left = rodsLying(spawner, PICK_UP_ARRIVING).map(r => r.position.floored()).join(", ");
+  const why = reason || blocked || (picked ? "rod collected" : left ? "rod beyond reach" : "room checked");
+  console.log(`Blazes: back from ${at} (${why}), ${picked} rods picked up, in cover: ${back}, rods left: ${left || "none"}.`);
 }
 
 /** By the spawner till it has `goal` rods or `turnBack()` says; true once it has them. */
@@ -723,11 +756,15 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
       const interrupted = () => before !== reflexTakeovers() || isAnyReflexActive() || isCommandCancelled() ||
         !bot.entity || bot.health <= 0 || dimensionNow() !== "the_nether";
       const had = count("blaze_rod");
+      const remaining = leftToClear();
       holdPosition(3 * LURE_MS);
-      await withBlazeLure(3 * LURE_MS, () => fightInRoom(spawner, wayEnd, nook, clearing, goal, interrupted, turnBack, skeleton), true);
+      await withBlazeLure(3 * LURE_MS, () => fightInRoom(spawner, wayEnd, nook, clearing, goal, interrupted, turnBack, skeleton));
       if (!bot.entity || dimensionNow() !== "the_nether" || isCommandCancelled()) break;
       if (!interrupted() && count("blaze_rod") > had) chatter(`${count("blaze_rod")} blaze rods so far.`, "blazes");
-      nextVisit = Date.now() + (leftToClear() || rodsLying(spawner, PICK_UP_ARRIVING).length ? 1_000 : QUIET_MS);
+      // A guarded drop can stay visible through many visits. Only hurry
+      // back when the last trip actually opened space or brought a rod.
+      const progress = leftToClear() < remaining || count("blaze_rod") > had;
+      nextVisit = Date.now() + (progress && (leftToClear() || rodsLying(spawner, PICK_UP_ARRIVING).length) ? 1_000 : QUIET_MS);
       continue;
     }
     if (!hasBlazeBow() && !blazeWithin(BLAZE_CLOSE)) {

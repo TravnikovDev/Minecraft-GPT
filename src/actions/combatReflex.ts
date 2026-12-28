@@ -251,9 +251,9 @@ function canGetAt(e: Entity): boolean {
   return parts.some((up) => canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, up, 0), d + 2));
 }
 
-// A planned sword swing owns contact too. Emergency retreats still take over.
-const beingLured = (e: Entity): boolean => e.name === "blaze" && luringBlazes(distanceTo(e) <= CORNERED_RANGE) &&
-  bot.health > RETREAT_HEALTH && !witheredNow();
+// Still defend against a blaze blocking the way and allow emergency retreats.
+const beingLured = (e: Entity): boolean => e.name === "blaze" && luringBlazes() &&
+  bot.health > RETREAT_HEALTH && !witheredNow() && distanceTo(e) > CORNERED_RANGE;
 
 /** The mob to fight within range, or null (never a flying one: those get swatted). */
 function pickTarget(range: number): Entity | null {
