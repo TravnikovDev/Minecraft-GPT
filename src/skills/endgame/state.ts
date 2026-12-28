@@ -75,6 +75,8 @@ export type Endgame = {
   blazeSpawner?: P3;
   /** Torches put on and round it: no swarm comes from it. */
   blazeSpawnerLit?: boolean;
+  /** Last inspection from the post. Check again in the world before stepping inside. */
+  enclosedBlazeRoom?: boolean;
   /** Its spot by the spawner, walled in but for the side facing it (skills/endgame/blazes). */
   blazePost?: P3;
   /** Its covered way from the foot of its shaft to the blaze spawner (skills/endgame/netherTunnels): the steps, how many are walled in, whole once all are. */
@@ -144,6 +146,12 @@ export type Endgame = {
 /** What it knows about the late game so far. */
 export function endgame(): Endgame {
   return (getMemory().endgame as Endgame | undefined) ?? {};
+}
+
+/** An older finished post can be inspected from cover before committing to a fight. */
+export function canVisitWithSword(): boolean {
+  const e = endgame();
+  return !!(e.blazeSpawner && e.blazeSpawnerLit && e.spawnerWay?.whole && e.spawnerNook && e.enclosedBlazeRoom !== false);
 }
 
 export function forestLocated(): boolean {

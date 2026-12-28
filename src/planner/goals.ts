@@ -10,7 +10,7 @@ import { z } from "zod";
 import { KEEP, STOP_COLLECTING } from "../core/limits";
 import { bot } from "../core/body";
 import { catalog } from "../core/catalog";
-import { describeFailure, fail, ok, type ActionResult } from "../core/result";
+import { fail, ok, type ActionResult } from "../core/result";
 import { breedingPairs } from "../skills/penned";
 import { enoughForMeals, MILESTONES, heldBy, milestoneHere } from "../skills/milestones";
 import { foodPoints, shelter, TIER, toolTier } from "../skills/capabilities";
@@ -251,12 +251,7 @@ export const GOALS: Goal[] = [
     feasible: () => (shelter() ? yes : no("it has no shelter yet")),
     menu: () => (shelter() ? "possible (it has a shelter)" : "not yet: no shelter"),
     run: async () => {
-      const { buildShelter, shelterIntact } = await import("../actions/building");
-      const mended = shelterIntact() ? ok() : await buildShelter();
-      const { homeChores } = await import("../skills/homeChores");
-      const chores = await homeChores();
-      if (!mended.ok) return fail(mended.reason, `my shelter isn't mended (${describeFailure(mended)})${chores.ok ? "" : `; ${describeFailure(chores)}`}`);
-      return chores;
+      return (await import("../skills/homeChores")).homeChores();
     },
     describe: () => "resting and tidying up at home",
   },

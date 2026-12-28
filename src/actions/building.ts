@@ -689,7 +689,7 @@ async function fillShellGaps(plan: ReturnType<typeof shelterPlan>): Promise<Acti
 }
 
 /** Goes home and mends the shelter: fills holes in its walls, roof and floor, and puts in any missing door. */
-async function repairShelter(): Promise<ActionResult> {
+export async function repairShelter(): Promise<ActionResult> {
   const mine = myShelterPlan();
   if (!mine) return ok();
   const { room, plan } = mine;

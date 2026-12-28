@@ -10,7 +10,7 @@ import { acquire, collecting, type Source } from "./acquire";
 import { carried } from "./capabilities";
 import { liveWorld } from "./world";
 
-type Mode = "home" | "trip" | "hunt";
+type Mode = "stock" | "home" | "trip" | "hunt";
 const PER_CRAFT = 4;
 const arrows = (): number => carried("arrow");
 const total = (): number => arrows() + storedOwn("arrow");
@@ -88,7 +88,7 @@ async function refill(target: number, mode: Mode): Promise<ActionResult> {
     return recipes > 0 ? makeFromStock(recipes) : ok();
   };
   let result = await craft(ready);
-  if (mode !== "home" && result.ok && arrows() < target && !isCommandCancelled() && !inventoryFull()) {
+  if (mode !== "home" && mode !== "stock" && result.ok && arrows() < target && !isCommandCancelled() && !inventoryFull()) {
     const short = Math.ceil((target - arrows()) / PER_CRAFT);
     result = await gatherIngredients(short);
     if (result.ok || result.reason === "missing_items") result = await craft(short);

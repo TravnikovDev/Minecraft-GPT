@@ -31,7 +31,7 @@ import { count, dimensionNow, endgame, noteEndgame } from "./state";
 import { carriedHealing, HEAL_SATURATION } from "./healing";
 import { filling, saturation } from "../tripGear";
 import { aboutToEat, eatMeal, regenerating } from "../../actions/upkeep";
-import { spawnerPassage } from "./spawnerPassage";
+import { enclosedPlatform, spawnerPassage } from "./spawnerPassage";
 import type { P3 } from "./geometry";
 
 // How far round the bottom of its shaft it looks for the spawner (chunks: all it has in view; a fortress spreads that far)
@@ -172,7 +172,7 @@ async function findSpawner(turnBack: () => string | null): Promise<Vec3 | null> 
     }
   }
   if (known && known.x === at.x && known.y === at.y && known.z === at.z) return at;
-  await noteEndgame({ blazeSpawner: { x: at.x, y: at.y, z: at.z } });
+  await noteEndgame({ enclosedBlazeRoom: undefined, blazeSpawner: { x: at.x, y: at.y, z: at.z } });
   console.log(`Blazes: their spawner is at ${at.x}, ${at.y}, ${at.z} (${near.length} found).`);
   return at;
 }
@@ -259,11 +259,10 @@ function clearingWalk(approach: Vec3[], cells: Vec3[]): Vec3[] | null {
 }
 
 /** Work from where the bot already stands. Recheck sight and danger after each break. */
-async function clearSpawner(spawner: Vec3, cells: Vec3[], stop: () => boolean): Promise<void> {
+async function clearSpawner(spawner: Vec3, cells: Vec3[], stop: () => boolean, until = Date.now() + LURE_MS): Promise<void> {
   if (!cells.length || stop()) return;
   const world = bot.world as unknown as SightWorld;
   const health = bot.health;
-  const until = Date.now() + 2_000;
   const safe = () => !stop() && bot.health >= health && shieldInHand() && Date.now() < until &&
     knownBlock(spawner)?.name === "spawner";
   const tried = new Set<Vec3>();
@@ -424,6 +423,165 @@ async function recoverNetherDrops(at: Vec3, turnBack: () => string | null): Prom
   } else if (!gained.length) report("I reached the spot but saw no new items in my bag.");
 }
 
+/** A short fight on a roofed platform. Every destination is a clear place to
+ * stand, including when a rod is behind the cage or a blaze is in the air. */
+async function fightInRoom(spawner: Vec3, post: P3, nook: P3, clearing: Vec3[], goal: number,
+    interrupted: () => boolean, turnBack: () => string | null, skeleton: () => boolean): Promise<void> {
+  const world = bot.world as unknown as SightWorld;
+  const until = Date.now() + 2 * LURE_MS;
+  const health = bot.health;
+  const stop = () => interrupted() || Date.now() >= until || !!turnBack() || !shieldInHand() ||
+    bot.health < health || skeleton();
+  const path = endgame().spawnerWay!.path;
+  const floor = () => {
+    const open = (p: Vec3) => /^(air|cave_air|torch|wall_torch)$/.test(knownBlock(p)?.name ?? "");
+    const free: Vec3[] = [];
+    for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) {
+      const p = spawner.offset(x, 0, z);
+      if (knownBlock(p.offset(0, -1, 0))?.name === "nether_bricks" && open(p) && open(p.offset(0, 1, 0))) free.push(p);
+    }
+    return free;
+  };
+  const walk = async (spots: P3[], halt: () => boolean) => {
+    if (!spots.length || halt()) return false;
+    guardFrom();
+    setWalkingSurface([...path, nook, ...floor()]);
+    try {
+      const goals = spots.map(p => new pf.goals.GoalBlock(p.x, p.y, p.z));
+      return (await goTo(new pf.goals.GoalCompositeAny(goals), { timeoutMs: LURE_MS, offLedge: true, stopWhen: halt })).ok;
+    } finally {
+      setWalkingSurface(null);
+    }
+  };
+  const center = (p: Vec3) => p.offset(0.5, 0, 0.5);
+  const seen = () => blazeWithin(SHOOT_RANGE);
+  const danger = () => !!chargingBlaze() || !!blazeWithin(BLAZE_CLOSE);
+  const several = () => blazesWithin(SHOOT_RANGE).length > 1;
+  const pauseWork = () => stop() || danger() || several();
+  const had = count("blaze_rod");
+  let swung = 0;
+  let checked = false;
+  let lookedInside = false;
+  let lastHit = 0;
+  const missed = new Set<number>();
+  const tried = new Set<string>();
+  while (!stop() && rodsOwned() < goal && count("blaze_rod") === had) {
+    const blaze = seen();
+    if (blaze && several()) {
+      // No rush against a group. Take one clear shot from the passage.
+      const here = bot.entity.position.floored();
+      if (path.some(p => here.x === p.x && here.y === p.y && here.z === p.z) && !danger() && hasBlazeBow()) {
+        await shoot(blaze, () => !stop() && !danger());
+      }
+      break;
+    }
+    if (blaze && visibleBlaze(blaze, BLAZE_CLOSE)) {
+      if (Date.now() - swung < SWING_MS) {
+        guardFrom();
+        await sleep(80);
+        continue;
+      }
+      const sword = count("diamond_sword") ? "diamond_sword" : "iron_sword";
+      if (!(await equipItem(sword)).ok || stop()) break;
+      if (!(await lookAt(blaze.position.offset(0, 0.9, 0))).ok || stop()) break;
+      if (!visibleBlaze(blaze, BLAZE_CLOSE)) continue;
+      if (!swung) console.log("Blazes: in reach, attacking with my sword.");
+      stopUsingItem();
+      hitEntity(blaze);
+      lastHit = swung = Date.now();
+      guardFrom();
+      continue;
+    }
+    if (chargingBlaze()) {
+      guardFrom();
+      await sleep(100);
+      continue;
+    }
+    // Never follow a target beyond the railing. A shot is also useful
+    // when the cage cuts off every stand with a clear swing.
+    if (blaze) {
+      const at = blaze.position.floored();
+      const inside = Math.max(Math.abs(at.x - spawner.x), Math.abs(at.z - spawner.z)) <= 2 &&
+        at.y >= spawner.y && at.y <= spawner.y + 2;
+      if (inside) {
+        const here = bot.entity.position.floored();
+        const stands = floor().filter(p => !p.equals(here) && center(p).distanceTo(blaze.position) < BLAZE_CLOSE - 0.25 &&
+          canSeePoint(world, center(p).offset(0, 1.62, 0), blaze.position.offset(0, 0.9, 0), BLAZE_CLOSE + 1));
+        if (await walk(stands, () => pauseWork() || !visibleBlaze(blaze)) || danger()) continue;
+        if (stop()) break;
+        if (!visibleBlaze(blaze)) continue;
+      }
+      if (stop()) break;
+      if (hasBlazeBow() && (inside || lastHit || !clearing.some(p => knownBlock(p)?.name === "glowstone"))) {
+        const shot = await shoot(blaze, () => !pauseWork());
+        if (interrupted()) return;
+        guardFrom();
+        if (shot) {
+          lastHit = Date.now();
+          continue;
+        }
+        if (danger()) continue;
+      }
+      if (inside || lastHit) break;
+    }
+    if (!checked && !lastHit) {
+      checked = await walk([post], () => pauseWork() || (!blaze && !!seen()));
+      if (!checked && !pauseWork() && (blaze || !seen())) break;
+      continue;
+    }
+    const rod = rodsLying(spawner, PICK_UP_ARRIVING).find(r => !missed.has(r.id));
+    if (rod && !blaze) {
+      const passage = path.slice(-TRAP_MAX).map(p => new Vec3(p.x, p.y, p.z));
+      const near = [...floor(), ...passage].filter(p => center(p).distanceTo(rod.position) <= 1.25);
+      const same = near.filter(p => p.equals(rod.position.floored()));
+      for (const spots of [same, near.filter(p => !same.includes(p))]) {
+        if (!rod.isValid || stop() || seen()) break;
+        if (await walk(spots, () => stop() || !!seen() || !rod.isValid)) await sleep(250);
+      }
+      if (!interrupted() && !seen()) missed.add(rod.id);
+      continue;
+    }
+    // Allow a killed blaze's drop to appear before going back to heal.
+    if (lastHit) {
+      if (Date.now() - lastHit < SWING_MS * 2) {
+        await sleep(100);
+        continue;
+      }
+      break;
+    }
+    const left = clearing.filter(p => knownBlock(p)?.name === "glowstone" && safeGlowstone(p));
+    if (!left.length) {
+      // The cage can hide a blaze or a drop from the bottom of the stairs.
+      if (!lookedInside && !blaze) {
+        lookedInside = true;
+        const front = floor().filter(p => p.distanceTo(spawner) <= 1.5);
+        await walk(front, () => stop() || !!seen());
+        continue;
+      }
+      break;
+    }
+    const here = bot.entity.position.floored();
+    const key = here.toString();
+    if (!tried.has(key)) {
+      tried.add(key);
+      await clearSpawner(spawner, left, pauseWork, until);
+      if (pauseWork()) continue;
+      if (left.some(p => knownBlock(p)?.name !== "glowstone")) {
+        missed.clear();
+        continue;
+      }
+    }
+    const stands = floor().filter(p => !tried.has(p.toString()) && left.some(q => {
+      const block = knownBlock(q);
+      return block && canSee(world, center(p).offset(0, 1.62, 0), block, REACH);
+    }));
+    if (!await walk(stands, pauseWork) && !danger()) break;
+  }
+  if (interrupted()) return;
+  const back = await walk([nook], interrupted);
+  console.log(`Blazes: room visit, ${count("blaze_rod") - had} rods picked up, back in cover: ${back}.`);
+}
+
 /** By the spawner till it has `goal` rods or `turnBack()` says; true once it has them. */
 async function blazeJob(tripStop: () => string | null, goal: number): Promise<boolean | Failed> {
   if (dimensionNow() !== "the_nether") return false;
@@ -461,8 +619,13 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
       stopWhen ? { stopWhen, timeoutMs: LURE_MS } : {});
   };
   await alongCoveredWay(endgame().spawnerWay?.path ?? []);
-  const atPost = await toPost();
-  if (bot.entity.position.distanceTo(spawner.offset(0.5, 0.5, 0.5)) > POST + 2) {
+  const enclosed = () => !!wayEnd && !!endgame().blazeSpawnerLit && !!endgame().spawnerNook &&
+    knownBlock(spawner)?.name === "spawner" && enclosedPlatform(spawner, wayEnd, p => knownBlock(p)?.name);
+  // Start the next visit behind the bend. The room walk takes over from there.
+  const waiting = enclosed() ? endgame().spawnerNook : null;
+  const atPost = waiting ? await goTo(new pf.goals.GoalBlock(waiting.x, waiting.y, waiting.z)) : await toPost();
+  if (isCommandCancelled() || !bot.entity || dimensionNow() !== "the_nether" || turnBack()) return false;
+  if (waiting ? !atPost.ok : bot.entity.position.distanceTo(spawner.offset(0.5, 0.5, 0.5)) > POST + 2) {
     report("I couldn't get to the blaze spawner.");
     console.log(`Blazes: to my spot from ${bot.entity.position.floored()}: ${atPost.ok ? "got there, but not by the spawner" : describeFailure(atPost)}.`);
     return false;
@@ -495,22 +658,26 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
   };
   const clearHere = (stop: () => boolean) => clearSpawner(spawner, clearing,
     () => stop() || !!turnBack() || skeleton() || !!blazeWithin(SHOOT_RANGE));
-  if (atPost.ok) await clearHere(pickupStop());
+
   // Then back round its last turn, to wait for them in its way
   const trap = trapSpot(spawner) ?? wayEnd ?? null;
   // The corner of its L: the cell of its way beside its nook. Seen at its spot, it steps back there, so a blaze
   // has to come into line with its way to see it again, one at a time, and it fights from there
   const nook = endgame().spawnerNook;
   const corner = nook ? ((endgame().spawnerWay?.path ?? []) as P3[]).find((p) => p.y === nook.y && Math.abs(p.x - nook.x) + Math.abs(p.z - nook.z) === 1) ?? null : null;
+  const closeRoom = !!corner && enclosed();
+  console.log(`Blazes: ${closeRoom ? "sword inside the enclosed room" : "bow from cover"}, ${count("arrow")} arrows.`);
+  if (endgame().enclosedBlazeRoom !== closeRoom) await noteEndgame({ enclosedBlazeRoom: closeRoom });
+  if (!closeRoom && !waiting && atPost.ok && hasBlazeBow()) await clearHere(pickupStop());
   const leftToClear = () => clearing.filter(p => knownBlock(p)?.name === "glowstone").length;
   let cleanupDue = !!corner && leftToClear() > 0;
   const toTrap = async (): Promise<void> => {
     if (trap) await goTo(new pf.goals.GoalBlock(trap.x, trap.y, trap.z));
     else await toPost();
   };
-  await toTrap();
-  if (trap) console.log(`Blazes: waiting for them in my covered way at ${trap.x}, ${trap.y}, ${trap.z}.`);
-  await fillUp();
+  if (!closeRoom || bot.health < SET_OFF_HEALTH) await toTrap();
+  if (!closeRoom && trap) console.log(`Blazes: waiting for them in my covered way at ${trap.x}, ${trap.y}, ${trap.z}.`);
+  if (!closeRoom || waiting) await fillUp();
   let lastSwing = 0;
   let blazeSeenAt = Date.now();
   let lastNote = 0;
@@ -518,6 +685,7 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
   // (the last time it shot or swung at one: one hovering out of reach with no arrows left doesn't count as a fight)
   let lastEngaged = Date.now();
   const outOfReach = new Set<number>();
+  let nextVisit = 0;
   while (!isCommandCancelled() && dimensionNow() === "the_nether" && rodsOwned() < goal) {
     const why = turnBack();
     if (why) {
@@ -532,6 +700,40 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
     }
     // (its shield broke: the spare up at once)
     if (!shieldInHand() && count("shield") > 0) await equipItem("shield", "off-hand");
+    if (closeRoom && nook && wayEnd) {
+      const inCover = () => bot.entity.position.floored().equals(new Vec3(nook.x, nook.y, nook.z));
+      if (!inCover() && (bot.health < SET_OFF_HEALTH || nextVisit > 0)) {
+        guardFrom();
+        await toTrap();
+        if (isCommandCancelled() || !bot.entity || dimensionNow() !== "the_nether" || !inCover()) break;
+      }
+      if (inCover()) await heal();
+      if (isCommandCancelled() || isAnyReflexActive() || turnBack()) continue;
+      if (bot.health < SET_OFF_HEALTH || Date.now() < nextVisit) {
+        guardFrom();
+        await sleep(250);
+        continue;
+      }
+      if (!count("diamond_sword", "iron_sword")) break;
+      if (!enclosed()) {
+        await noteEndgame({ enclosedBlazeRoom: false });
+        break;
+      }
+      const before = reflexTakeovers();
+      const interrupted = () => before !== reflexTakeovers() || isAnyReflexActive() || isCommandCancelled() ||
+        !bot.entity || bot.health <= 0 || dimensionNow() !== "the_nether";
+      const had = count("blaze_rod");
+      holdPosition(3 * LURE_MS);
+      await withBlazeLure(3 * LURE_MS, () => fightInRoom(spawner, wayEnd, nook, clearing, goal, interrupted, turnBack, skeleton), true);
+      if (!bot.entity || dimensionNow() !== "the_nether" || isCommandCancelled()) break;
+      if (!interrupted() && count("blaze_rod") > had) chatter(`${count("blaze_rod")} blaze rods so far.`, "blazes");
+      nextVisit = Date.now() + (leftToClear() || rodsLying(spawner, PICK_UP_ARRIVING).length ? 1_000 : QUIET_MS);
+      continue;
+    }
+    if (!hasBlazeBow() && !blazeWithin(BLAZE_CLOSE)) {
+      report("I need arrows for the open blaze platform. Heading home.");
+      break;
+    }
     await heal();
     // Hurt at its spot: back round the bend out of their sight to heal, out again later
     const postAt = endgame().blazePost ?? wayEnd;
@@ -708,7 +910,7 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
     await sleep(250);
   }
   stopUsingItem();
-  if (fitToFetch() && !turnBack() && rodsNear()) await collectDrops(PICK_UP, { stopWhen: pickupStop() });
+  if (!closeRoom && fitToFetch() && !turnBack() && rodsNear()) await collectDrops(PICK_UP, { stopWhen: pickupStop() });
   const have = rodsOwned();
   if (have >= goal) report(`I have ${have} blaze rods.`);
   return have >= goal;

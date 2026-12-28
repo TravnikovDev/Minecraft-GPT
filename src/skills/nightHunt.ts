@@ -8,7 +8,7 @@ import { bot } from "../core/body";
 import { storedNear } from "../actions/storage";
 import { isCommandCancelled } from "../core/commandContext";
 import { mobsOut } from "../core/daylight";
-import { dimensionNow, endgame } from "./endgame/state";
+import { canVisitWithSword, dimensionNow, endgame } from "./endgame/state";
 import { KEEP, STOP_COLLECTING } from "../core/limits";
 import { report } from "../core/narrator";
 import { describeFailure } from "../core/result";
@@ -102,7 +102,7 @@ export function tripArrowsDue(): number {
   const e = endgame();
   if (dimensionNow() !== "overworld" || e.netherDropped) return 0;
   let target = 0;
-  if (done["fortress"] && !done["blaze_rods"] && e.netherWay?.open) target = KEEP.trip.minBlazeArrows;
+  if (done["fortress"] && !done["blaze_rods"] && e.netherWay?.open && !canVisitWithSword()) target = KEEP.trip.minBlazeArrows;
   if (e.shortcut?.verified && e.portalDry && e.endPortalOpened && !e.dragonKitChecked && !e.endVisited && !e.dragonDefeated)
     target = STOP_COLLECTING.dragon.arrows;
   if (!target || (!count("bow") && !storedNear("bow"))) return 0;

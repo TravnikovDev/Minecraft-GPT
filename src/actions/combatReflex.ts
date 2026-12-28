@@ -251,9 +251,9 @@ function canGetAt(e: Entity): boolean {
   return parts.some((up) => canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, up, 0), d + 2));
 }
 
-// Still defend against a blaze blocking the way and allow emergency retreats.
-const beingLured = (e: Entity): boolean => e.name === "blaze" && luringBlazes() &&
-  bot.health > RETREAT_HEALTH && !witheredNow() && distanceTo(e) > CORNERED_RANGE;
+// A planned sword swing owns contact too. Emergency retreats still take over.
+const beingLured = (e: Entity): boolean => e.name === "blaze" && luringBlazes(distanceTo(e) <= CORNERED_RANGE) &&
+  bot.health > RETREAT_HEALTH && !witheredNow();
 
 /** The mob to fight within range, or null (never a flying one: those get swatted). */
 function pickTarget(range: number): Entity | null {
@@ -323,8 +323,10 @@ function fightBlaze(mob: Entity): boolean {
   if (mob.name !== "blaze" || distanceTo(mob) <= BLAZE_CLOSE || !visibleBlaze(mob)) return false;
   if (volley?.drawing) return true;
   if (!hasBlazeBow()) {
-    void lookAt(mob.position.offset(0, 0.9, 0)).catch(() => {});
-    return false;
+    if (!netherCover(mob.position)) return false;
+    if (Date.now() >= standUntil) retreat(mob);
+    else guardFrom();
+    return true;
   }
   if (fighting.target()) fighting.stop();
   if (!volley) {
@@ -683,7 +685,7 @@ function tick(): void {
   }
 
   if (target?.name === "blaze" && !fleeing && bot.health < BACK_TO_HEAL && Date.now() >= standUntil &&
-      isAlive(target) && distanceTo(target) > BLAZE_CLOSE && netherCover(target.position)) {
+      isAlive(target) && distanceTo(target) > 2 && netherCover(target.position)) {
     retreat(target);
     return;
   }

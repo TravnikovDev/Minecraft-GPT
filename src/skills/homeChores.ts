@@ -187,12 +187,19 @@ export async function homeChores(): Promise<ActionResult> {
   const { goHome } = await import("../building/home");
   const { shelter, toolTier, TIER } = await import("../skills/capabilities");
   if (!shelter()) return fail("not_found", "I have no shelter to go home to yet");
-  const home = await goHome();
+  const { repairShelter, shelterIntact } = await import("../actions/building");
+  // A distant shelter only becomes visible on the way home.
+  let home = await goHome();
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  const damaged = !shelterIntact();
+  const mended = damaged ? await repairShelter() : ok();
+  if (damaged && mended.ok && !isCommandCancelled()) home = await goHome();
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (!home.ok) return fail(home.reason, `I couldn't get home: ${describeFailure(home)}`);
   report("Home. Putting things away, cooking and checking my tools.");
   // What didn't work, said at the end (never a plain "done" when it wasn't)
   const problems: string[] = [];
+  if (!mended.ok) problems.push(`my shelter isn't mended (${describeFailure(mended)})`);
 
   // Raw iron first into an iron pickaxe if it has none (storing would put
   // the raw iron away first and the pickaxe step found none: review)

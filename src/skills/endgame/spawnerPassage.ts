@@ -82,3 +82,26 @@ export function spawnerPassage(path: P3[], spawner: P3, stairs: P3[], nook?: P3)
   }
   return { steps, mouth };
 }
+
+// A low roof keeps a blaze in reach. Check the brick platform and its
+// railing on all sides except where the covered stairs enter it.
+export function enclosedPlatform(spawner: P3, post: P3, block: (at: P3) => string | undefined): boolean {
+  const dx = post.x - spawner.x, dz = post.z - spawner.z;
+  if (Math.max(Math.abs(dx), Math.abs(dz)) !== 3 || Math.abs(post.y - spawner.y) > 1) return false;
+  const { mouth } = spawnerPassage([post], spawner, []);
+  const wall = /^(nether_bricks|nether_brick_fence|netherrack|blackstone|basalt|nether_quartz_ore|cobblestone|cobbled_deepslate)$/;
+  const barrier = (p: P3) => wall.test(block(p) ?? "") && wall.test(block({ ...p, y: p.y + 1 }) ?? "");
+  for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) {
+    const p = shift(spawner, x, z);
+    if (block({ ...p, y: p.y - 1 }) !== "nether_bricks") return false;
+    const roof = block({ ...p, y: p.y + 3 });
+    if (!roof || !wall.test(roof) || roof.endsWith("_fence")) return false;
+    for (const q of sides(p)) {
+      const a = q.x - spawner.x, b = q.z - spawner.z;
+      if (Math.max(Math.abs(a), Math.abs(b)) < 3) continue;
+      if (mouth.some(m => column(m) === column(p))) continue;
+      if (!barrier(p) && !barrier(q)) return false;
+    }
+  }
+  return true;
+}

@@ -30,7 +30,7 @@ import { chooseChest, stackSize, storeItems, storedNear, storedThere, takeItems 
 import { wornArmor } from "../../actions/armor";
 import { setNetherChase } from "../../actions/edges";
 import { CLIMB, filling, fromMyChests, IRON, keepSome, leaveTheRest, myChestsHere, putInMine, saturation, signWood, takeGearBack, wearIron } from "../tripGear";
-import { count, dimensionNow, endgame, forestLocated, goToDimension, portalHeldBack } from "./state";
+import { canVisitWithSword, count, dimensionNow, endgame, forestLocated, goToDimension, portalHeldBack } from "./state";
 import { carriedHealing, HEAL_FOOD, HEAL_SATURATION, packHealingFood } from "./healing";
 import { BASE_VERSION, netherBase, portalAt } from "./portalSite";
 
@@ -81,7 +81,7 @@ const GOLDEN_APPLES = 4;
 const GOLDEN_CARROTS = 16;
 const MIN_APPLES = 3;
 const MIN_CARROTS = 8;
-// No trip for blazes with fewer arrows than this
+// Minimum for open platforms and unprotected approaches
 const MIN_ARROWS = KEEP.trip.minBlazeArrows;
 // Gold it wears there, so piglins leave it alone: two pieces, the ones that
 // cost it least against iron first (a gold helmet is as good as iron, boots
@@ -684,12 +684,13 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
       healedByFood = true;
       console.log(`Blazes: packing ${apples} golden apples and ${count("golden_carrot")} golden carrots with ${Math.round(healing)} saturation of filling food.`);
     }
-    // Fight with the bow from cover. A rescue trip can leave without it.
+    // Take ammunition already available even for a sword fight.
+    const ranged = !pickUpFirst && !canVisitWithSword();
     if (count("bow") === 0) await fromMyChests("bow", 1);
-    if (!pickUpFirst && count("bow") === 0 && !isCommandCancelled()) await acquire("bow", 1, liveWorld);
+    if (ranged && count("bow") === 0 && !isCommandCancelled()) await acquire("bow", 1, liveWorld);
     if (count("arrow") < ARROWS_FOR_BLAZES) await fromMyChests("arrow", ARROWS_FOR_BLAZES - count("arrow"));
-    if (!pickUpFirst && count("arrow") < ARROWS_FOR_BLAZES && !isCommandCancelled()) await (await import("../arrows")).restockArrows(ARROWS_FOR_BLAZES, "trip");
-    if (!pickUpFirst && (count("bow") === 0 || count("arrow") < MIN_ARROWS)) return fail("missing_items", `I have ${count("bow") === 0 ? "no bow" : `only ${count("arrow")} arrows`} for the blaze fight`);
+    if (!pickUpFirst && count("arrow") < ARROWS_FOR_BLAZES && !isCommandCancelled()) await (await import("../arrows")).restockArrows(ARROWS_FOR_BLAZES, ranged ? "trip" : "stock");
+    if (ranged && (count("bow") === 0 || count("arrow") < MIN_ARROWS)) return fail("missing_items", `I have ${count("bow") === 0 ? "no bow" : `only ${count("arrow")} arrows`} for the blaze fight`);
   }
   // Never in with less gold than that: piglins go for it
   if (gold.length < GOLD_PIECES) return fail("missing_items", `I have only ${gold.length} of the ${GOLD_PIECES} pieces of gold armour I wear in the Nether`);
@@ -909,6 +910,7 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   // Store the old gear and top up bread and golden food once.
   const left = await leaveTheRest(keep);
   if (!left.ok) return left;
+  if (trip.blazes && !pickUpFirst && !count("diamond_sword", "iron_sword")) return fail("missing_items", "I need a sword for the blazes");
   // Until the gear is ready, ore runs must still be able to unload their rubble.
   protectLoad();
   if (trip.forest || trip.digCells !== undefined) {
