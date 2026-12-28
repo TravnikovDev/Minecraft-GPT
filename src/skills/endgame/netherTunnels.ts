@@ -875,7 +875,7 @@ const WAY_TORCH_EVERY = 6;
 const keyOf = (p: P3): string => `${p.x},${p.y},${p.z}`;
 const FORTRESS_FLOOR = /nether_brick|spawner/;
 // The rock it digs out of its way along the fortress's floor, and what each block costs there
-const ON_THE_FLOOR = /^(netherrack|soul_sand|soul_soil|basalt|smooth_basalt|blackstone|nether_quartz_ore|nether_gold_ore)$/;
+const ON_THE_FLOOR = /^(netherrack|soul_sand|soul_soil|basalt|smooth_basalt|blackstone|nether_quartz_ore|nether_gold_ore|glowstone)$/;
 const DUG_COST = 3;
 
 /**
