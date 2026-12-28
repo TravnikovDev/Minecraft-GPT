@@ -4,6 +4,8 @@
 // the side; and a creeper flickering in and out of sight (the bot bobbing in
 // water) switched the creeper reflex on and off 700 times in two minutes.
 import { expect, test } from "bun:test";
+import { Vec3 } from "vec3";
+import { useFakeBot } from "./fakeBody";
 const ROOT = `${import.meta.dir}/..`;
 const { wayToAir } = await import(`${ROOT}/src/actions/drowningReflex.ts`);
 const { stillTracked } = await import(`${ROOT}/src/actions/creeperReflex.ts`);
@@ -106,4 +108,29 @@ test("its body at a doorway's edge reaches into the door's space", async () => {
   expect(bodyReaches({ x: 7.5, y: 57, z: 6.5 }, door)).toBe(false);
   // Two blocks below (on the stairs), head under the door: clear
   expect(bodyReaches({ x: 7.5, y: 55, z: 7.5 }, door)).toBe(false);
+});
+
+test("a chase stops for a drop ahead or behind, even while turning to a different mob", async () => {
+  const { combatFooting } = await import(`${ROOT}/src/actions/edges.ts`);
+  let gap = -1;
+  useFakeBot({
+    entity: { position: new Vec3(0.5, 64, 0.5), yaw: 0, velocity: new Vec3(0, 0, 0) },
+    getControlState: (key: string) => key === "forward",
+    blockAt: (p: Vec3) => p.y < 64 && p.z !== gap ? { name: "stone", boundingBox: "block" } : { name: "air", boundingBox: "empty" },
+  });
+  const mob = new Vec3(0.5, 64, -2);
+  expect(combatFooting(mob)).toBe("back");
+  expect(combatFooting(new Vec3(3, 64, 0.5))).not.toBeNull();
+  gap = 1;
+  expect(combatFooting(mob)).toBe("forward");
+  gap = 10;
+  expect(combatFooting(mob)).toBeNull();
+});
+
+test("a fast fall aims above the first floor after sideways drift and skips water and unknown terrain", async () => {
+  const { landingCell } = await import(`${ROOT}/src/actions/fallReflex.ts`);
+  const p = new Vec3(0.9, 12.7, 0.5), v = new Vec3(0.2, -2, 0);
+  expect(landingCell(p, v, (b: Vec3) => b.y === 9 ? "floor" : "air")).toEqual(new Vec3(1, 10, 0));
+  expect(landingCell(p, v, (b: Vec3) => b.y === 10 ? "other" : b.y === 9 ? "floor" : "air")).toBeNull();
+  expect(landingCell(p, v, () => "air")).toBeNull();
 });

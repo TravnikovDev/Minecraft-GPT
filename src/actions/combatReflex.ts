@@ -15,19 +15,20 @@ import { bot, listen, onConnectionEnd } from "../core/body";
 import { breathClearance } from "../core/dragonBreath";
 import { setHurry } from "../core/movements";
 import { report } from "../core/narrator";
-import { equipItem, hitEntity, lookAt, useHeldItemToward } from "../core/primitives";
+import { equipItem, faceNow, setControl, hitEntity, lookAt, useHeldItemToward } from "../core/primitives";
 import { on } from "../core/events";
 import { keepOutside } from "../core/overGround";
 import { fighting, pathing, takeOverBody, watchBlocking } from "../core/plugins";
 import { areReflexesMuted, asReflex, registerReflexStopper, setReflexActive } from "../core/reflexes";
 import { bestMeleeWeapon, fightingPatrols, getPriorityTargets, isAngry, isCaptain, isPatrol } from "./combat";
 import { hitTheOwner, ownerAttackers, ownerEntity, watchOwnerAttackers } from "./ownerAttackers";
-import { downOrWet, netherCover } from "./edges";
+import { combatFooting, downOrWet, netherCover } from "./edges";
 import { canSeePoint, type SightWorld } from "./sight";
 import { BACK_TO_HEAL, BLAZE_CLOSE, cancelBlazeDraw, chargingBlaze, guardFrom, hasBlazeBow, luringBlazes, shoot, visibleBlaze } from "./blazeCombat";
 import { isSheltered } from "../core/sheltered";
 import { isCreeperReflexActive } from "./creeperReflex";
 import { isDrowningReflexActive } from "./drowningReflex";
+import { isFallReflexActive } from "./fallReflex";
 import { isLavaReflexActive } from "./lavaReflex";
 import { aboutToEat, eatGoldenApple, eatToHeal, goldenAppleDue, isEating } from "./upkeep";
 import { mobsOut } from "../core/daylight";
@@ -296,7 +297,7 @@ function equipForCombat(recovering = false): Promise<void> {
       if (!result.ok) return;
       if (!weapon) {
         console.log("Combat reflex: took up the spare shield.");
-        if (target && !isEating()) fighting.guard();
+        if (target && !isFallReflexActive() && !isEating()) fighting.guard();
       } else if (recovering) console.log(`Combat reflex: switched from ${held ?? "empty hand"} back to ${weapon}.`);
     })
     .catch((error) => console.error("Combat reflex: equipping combat gear failed:", error))
@@ -363,7 +364,7 @@ function engage(mob: Entity): void {
   }
   if (refuge || eatingInFight || isEating() || fightBlaze(mob)) return;
   void equipForCombat().then(() => {
-    if (target !== mob || refuge || eatingInFight || isEating() || fightBlaze(mob)) return;
+    if (isFallReflexActive() || target !== mob || refuge || eatingInFight || isEating() || fightBlaze(mob)) return;
     if (isShooter(mob) && distanceTo(mob) > MELEE_RANGE) fighting.guard();
     fighting.chase(mob, isArcher(mob));
   });
@@ -651,7 +652,7 @@ function tick(): void {
   const creeper = bot.nearestEntity((e) => e.name === "creeper" && isAlive(e));
   const creeperClose = creeper !== null && distanceTo(creeper) <= CREEPER_TOO_CLOSE;
   const onMeNow = isCreeperReflexActive() && !creeperClose ? rightOnMe() : null;
-  if ((isCreeperReflexActive() && !onMeNow) || isDrowningReflexActive() || isLavaReflexActive()) {
+  if ((isCreeperReflexActive() && !onMeNow) || isDrowningReflexActive() || isLavaReflexActive() || isFallReflexActive()) {
     finish("stepping aside for another reflex");
     stopRetreat("stepping aside for another reflex");
     return;
@@ -813,7 +814,7 @@ function tick(): void {
       else if (fighting.unstick()) console.log(`Combat reflex: the attack timer was stuck; hitting the ${target.name} again (${howItWent()}).`);
       // Another reflex cleared the walk after it: the fight still "had" its
       // mob, so it stood 30 seconds being shot without a step or a swing
-      else if (distanceTo(target) > IN_REACH && !pathing.hasGoal() && Date.now() - regoalAt > REGOAL_MS) {
+      else if (!braced && distanceTo(target) > IN_REACH && !pathing.hasGoal() && Date.now() - regoalAt > REGOAL_MS) {
         regoalAt = Date.now();
         console.log(`Combat reflex: my walk to the ${target.name} was gone; after it again.`);
         fighting.chase(target, isArcher(target));
@@ -857,8 +858,50 @@ function tick(): void {
  */
 function watchFlyers(): void {
   if (!bot.entity || !(bot.health > 0) || bot.vehicle || target || fleeing || areReflexesMuted()) return;
-  if (isCreeperReflexActive() || isDrowningReflexActive() || isLavaReflexActive()) return;
+  if (isCreeperReflexActive() || isDrowningReflexActive() || isLavaReflexActive() || isFallReflexActive()) return;
   swatFlyer();
+}
+
+// Stop only the follow goal. PvP can still block and strike a mob that
+// comes to the edge, without resetting its swing timer on every tick.
+let braced: { mob: Entity; since: number; from: Vec3 } | null = null;
+let stepping: ReturnType<typeof combatFooting> = null;
+
+function releaseFooting(): void {
+  if (stepping && stepping !== "hold") setControl(stepping, false);
+  stepping = null;
+  if (braced) setControl("sneak", false);
+  braced = null;
+}
+
+function watchFooting(): void {
+  const mob = fighting.target();
+  if (!mob || !bot.entity?.onGround || bot.health <= 0 || bot.vehicle || fleeing || refuge || volley ||
+      isCreeperReflexActive() || isDrowningReflexActive() || isLavaReflexActive() || isFallReflexActive()) {
+    return releaseFooting();
+  }
+  if (braced && braced.mob !== mob) releaseFooting();
+  const move = combatFooting(mob.position);
+  if (!move) {
+    const resume = braced?.mob === mob && !pathing.hasGoal() && distanceTo(mob) > IN_REACH;
+    releaseFooting();
+    if (resume && !isEating() && !eatingInFight) fighting.chase(mob, isArcher(mob));
+    return;
+  }
+  if (!braced) {
+    braced = { mob, since: Date.now(), from: bot.entity.position.clone() };
+    console.log(`Combat: stopping at an edge facing the ${mob.name}.`);
+  }
+  if (pathing.hasGoal()) pathing.setReflexGoal(null);
+  for (const key of ["jump", "sprint", "forward", "back", "left", "right"] as const) setControl(key, false);
+  faceNow(mob.position.offset(0, mob.height * 0.8, 0));
+  setControl("sneak", true);
+  // Leave PvP's brief opening to swing with the shield down.
+  if (distanceTo(mob) > MELEE_RANGE && !isEating()) fighting.guard();
+  stepping = move;
+  if (move !== "hold" && Date.now() - braced.since < 1500 && bot.entity.position.xzDistanceTo(braced.from) < 0.85) {
+    setControl(move, true);
+  }
 }
 
 /** Starts the reflex for the current bot instance. */
@@ -877,7 +920,7 @@ export function registerCombatReflex(): void {
   // A fresh cloud can hit before the next combat check.
   listen(bot, "entitySpawn", (e: Entity) => {
     if (e.name === "area_effect_cloud" && bot.entity && bot.health > 0 && !bot.vehicle &&
-        !isCreeperReflexActive() && !isDrowningReflexActive() && !isLavaReflexActive()) {
+        !isCreeperReflexActive() && !isDrowningReflexActive() && !isLavaReflexActive() && !isFallReflexActive()) {
       asReflex("combat", escapeBreath);
     }
   });
@@ -889,6 +932,10 @@ export function registerCombatReflex(): void {
   standUntil = 0;
   watchOwnerAttackers();
   watchBlocking();
+  braced = null;
+  stepping = null;
+  listen(bot, "physicsTick", () => asReflex("combat", watchFooting));
+  listen(bot, "stoppedAttacking", releaseFooting);
   // (mineflayer-pvp's event, not in mineflayer's event types)
   bot.on("attackedTarget" as never, (() => void fought.swings++) as never);
   bot.on("death", () =>
@@ -908,7 +955,7 @@ export function registerCombatReflex(): void {
   unsubscribe?.();
   unsubscribe = on("bot:damaged", () =>
     asReflex("combat", () => {
-      if (!bot.entity || !(bot.health > 0) || bot.vehicle || isCreeperReflexActive() || isDrowningReflexActive() || isLavaReflexActive()) return;
+      if (!bot.entity || !(bot.health > 0) || bot.vehicle || isCreeperReflexActive() || isDrowningReflexActive() || isLavaReflexActive() || isFallReflexActive()) return;
       if (escapeBreath() || target || fleeing) return;
       const near = bot.health > RETREAT_HEALTH ? pickTarget(HIT_BACK_RANGE) : null;
       if (near) return engage(near);

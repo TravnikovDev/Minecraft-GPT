@@ -53,6 +53,7 @@ import { registerMonumentReflex } from "./actions/monumentReflex";
 import { registerPatrolReflex } from "./actions/patrolReflex";
 import { noteWater, resetWater } from "./core/water";
 import { registerDrowningReflex } from "./actions/drowningReflex";
+import { registerFallReflex } from "./actions/fallReflex";
 import { registerLavaReflex } from "./actions/lavaReflex";
 import { registerSuffocationReflex } from "./actions/suffocationReflex";
 import { checkProgress, resetStuckWatch } from "./managers/stuckWatch";
@@ -159,6 +160,7 @@ onConnectionReady((currentBot) => {
   registerMonumentReflex(); // and from ocean monuments and their guardians
   registerCreeperReflex(); // creepers are handled on reflex, whatever the bot is doing
   registerDrowningReflex(); // and so is running out of air underwater
+  registerFallReflex();
   registerLavaReflex(); // and touching lava
   registerSuffocationReflex(); // and gravel or sand fallen into its head
   registerDoorOpener(); // opens doors on the way and closes them behind

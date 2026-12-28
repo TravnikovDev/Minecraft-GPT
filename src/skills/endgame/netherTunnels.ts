@@ -497,7 +497,7 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     // walk failing, its record ran on past where it could go)
     // (what it knew of lava there is out of date now it's sealed)
     forgetLavaCells();
-    const into = await goTo(new pf.goals.GoalBlock(col.at.x, col.at.y, col.at.z));
+    const into = await walkColumn(col.at);
     if (!into.ok) {
       const me = bot.entity.position;
       console.log(`Nether tunnel: no way into column ${k} at ${col.at.x}, ${col.at.y}, ${col.at.z} (${describeFailure(into)}), from ${me.x.toFixed(2)}, ${me.y.toFixed(3)}, ${me.z.toFixed(2)}, ${bot.entity.onGround ? "on the ground" : "in the air"}; it ends here for now.`);
@@ -627,6 +627,21 @@ function shellOf(stretches: Stretch[], col: { at: P3; side: P3; dir?: P3; stair?
 // Along its tunnel in legs this long: what lies further off is not loaded, and a walk that far finds no way
 const LEG = 30;
 
+// The last stride can land in the requested column as the pathfinder
+// reports no path. Check the exact cell before abandoning the whole trip.
+async function walkColumn(p: P3): Promise<ActionResult> {
+  const arrived = () => !isCommandCancelled() && !isAnyReflexActive() && dimensionNow() === "the_nether" &&
+    bot.health > 0 && bot.entity?.onGround && bot.entity.position.floored().equals(v(p)) &&
+    solid(up(p, -1)) && isOpenCell(p) && isOpenCell(up(p));
+  if (arrived()) return ok();
+  const result = await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
+  if (!result.ok && result.reason === "unreachable" && arrived()) {
+    console.log(`Nether tunnel: already standing in ${v(p)} after the route failed. Continuing.`);
+    return ok();
+  }
+  return result;
+}
+
 /**
  * Walks along its tunnel to column `to`, a leg at a time from the column
  * nearest it. A block in a cell dug columns were dug through (walled in by a
@@ -653,14 +668,13 @@ async function alongTunnel(stretches: Stretch[], to: number, walkOnly = false): 
         if (columnAt(stretches, k)!.last) { next = k; break; }
       }
       const col = columnAt(stretches, next)!;
-      const walk = (p: P3) => goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
-      const step = await walk(col.at);
+      const step = await walkColumn(col.at);
       if (!step.ok) {
         console.log(`${shortcut ? "Stronghold tunnel" : "Warped forest"}: walking back to ${v(col.at)} from ${bot.entity?.position} failed (${describeFailure(step)}).`);
         if (!shortcut || isCommandCancelled() || dimensionNow() !== "the_nether" ||
             (step.reason !== "unreachable" && step.reason !== "timeout")) return false;
         const other = add(col.at, col.side);
-        const retry = await walk(other);
+        const retry = await walkColumn(other);
         if (!retry.ok) {
           console.log(`Stronghold tunnel: second lane to ${v(other)} failed (${describeFailure(retry)}).`);
           return false;
@@ -673,9 +687,9 @@ async function alongTunnel(stretches: Stretch[], to: number, walkOnly = false): 
   while (at > to + LEG && !isCommandCancelled()) {
     at -= LEG;
     const leg = columnAt(stretches, at)!.at;
-    if (!(await goTo(new pf.goals.GoalBlock(leg.x, leg.y, leg.z))).ok) return false;
+    if (!(await walkColumn(leg)).ok) return false;
   }
-  if (at >= to) return (await goTo(new pf.goals.GoalBlock(goal.x, goal.y, goal.z))).ok;
+  if (at >= to) return (await walkColumn(goal)).ok;
   let opened = 0;
   while (at < to && !isCommandCancelled()) {
     let next = Math.min(to, at + LEG);
@@ -686,15 +700,14 @@ async function alongTunnel(stretches: Stretch[], to: number, walkOnly = false): 
       const blocked = cellsOf(columnAt(stretches, c)!).dig.filter((p) => solid(p));
       if (blocked.length === 0) continue;
       const before = columnAt(stretches, c - 1)!.at;
-      if (!(await goTo(new pf.goals.GoalBlock(before.x, before.y, before.z))).ok) return false;
+      if (!(await walkColumn(before)).ok) return false;
       for (const p of blocked) if ((await breakBlockAtResult(p.x, p.y, p.z)).ok) opened++;
     }
     const col = columnAt(stretches, next)!;
-    const walk = (p: P3) => goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
-    const step = await walk(col.at);
+    const step = await walkColumn(col.at);
     if (!step.ok) {
       console.log(`Nether tunnel: from ${bot.entity.position} to column ${next} at ${v(col.at)} failed (${describeFailure(step)}).`);
-      if (!walkOnly || isCommandCancelled() || !(await walk(add(col.at, col.side))).ok) return false;
+      if (!walkOnly || isCommandCancelled() || !(await walkColumn(add(col.at, col.side))).ok) return false;
     }
     at = next;
   }

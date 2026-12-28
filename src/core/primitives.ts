@@ -1562,6 +1562,11 @@ export function setControl(control: "forward" | "back" | "left" | "right" | "jum
   bot.setControlState(control, on);
 }
 
+/** Set the look during this physics tick, before the movement packet goes out. */
+export function faceNow(point: Vec3): void {
+  void bot.lookAt(point, true).catch((error) => console.error("Turning failed:", error));
+}
+
 /** Turns to a direction (yaw, pitch in radians). */
 export async function lookToward(yaw: number, pitch: number): Promise<ActionResult> {
   return guarded("turning", () => bot.look(yaw, pitch, true), { timeoutMs: 2_000 });

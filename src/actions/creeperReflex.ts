@@ -16,6 +16,7 @@ import { equipItem, hitEntity, lookAt, lookToward, setControl } from "../core/pr
 import { fighting, pathing, shieldState, takeOverBody } from "../core/plugins";
 import { areReflexesMuted, asReflex, isAnyReflexActive, registerReflexStopper, setReflexActive } from "../core/reflexes";
 import { isDrowningReflexActive } from "./drowningReflex";
+import { isFallReflexActive } from "./fallReflex";
 import { isLavaReflexActive } from "./lavaReflex";
 import { mobsOut } from "../core/daylight";
 import { mobCanReachMe } from "./airReach";
@@ -216,7 +217,7 @@ async function tick(): Promise<void> {
   }
   // Out of air or in lava comes first: its keys and looks would fight theirs
   // (sprinting from a creeper deeper into lava; jump let go of underwater)
-  if (isLavaReflexActive() || isDrowningReflexActive()) {
+  if (isFallReflexActive() || isLavaReflexActive() || isDrowningReflexActive()) {
     finish("stepping aside for another reflex");
     return;
   }

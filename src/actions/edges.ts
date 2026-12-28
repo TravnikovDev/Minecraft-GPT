@@ -106,3 +106,41 @@ export function wayAwayFrom(from: { x: number; z: number }): { x: number; z: num
   }
   return null;
 }
+
+// The pathfinder can steer around a mob. Its next step and the direction
+// of a hit from that mob need not be on the same line.
+export function combatFooting(mob: Vec3): "hold" | "forward" | "back" | "left" | "right" | null {
+  const { position: me, velocity, yaw } = bot.entity;
+  const dx = mob.x - me.x, dz = mob.z - me.z;
+  const length = Math.hypot(dx, dz);
+  const forward = Number(bot.getControlState("forward")) - Number(bot.getControlState("back"));
+  const right = Number(bot.getControlState("right")) - Number(bot.getControlState("left"));
+  const step = me.offset(right * Math.cos(yaw) - forward * Math.sin(yaw), 0, -forward * Math.cos(yaw) - right * Math.sin(yaw));
+  const aheads = bot.getControlState("jump") ? JUMP_AHEAD : SPRINT_AHEAD;
+  const behind = length > 0.1 && me.distanceTo(mob) <= 5 && edgeToward(me.offset(-dx, 0, -dz), [0.4, 0.9, 1.4, 1.9]);
+  const ahead = edgeToward(mob, aheads) || edgeToward(step, aheads) || edgeToward(me.plus(velocity), STEP_AHEAD);
+  if (!behind && !ahead) return null;
+  if (length < 0.1) return "hold";
+
+  // Facing the mob, take a short step away from the lip. Require level
+  // ground all the way, including room to stop, without jumping or digging.
+  const level = (x: number, z: number): boolean => {
+    for (const d of [0.35, 0.75, 1.15, 1.55]) {
+      const p = me.offset(x * d / length, 0.05, z * d / length).floored();
+      const floor = bot.blockAt(p.offset(0, -1, 0));
+      if (floor?.boundingBox !== "block" || /magma|campfire|cactus|powder_snow/.test(floor.name)) return false;
+      for (const dy of [0, 1]) {
+        const b = bot.blockAt(p.offset(0, dy, 0));
+        if (b?.boundingBox !== "empty" || LIQUID.test(b.name) || /fire|berry_bush/.test(b.name)) return false;
+      }
+    }
+    return true;
+  };
+  if (behind && !ahead && length > 1.5 && level(dx, dz)) return "forward";
+  if (!behind && edgeToward(mob, STEP_AHEAD) && level(-dx, -dz)) return "back";
+  if (behind || !edgeToward(mob, aheads)) {
+    if (level(-dz, dx)) return "right";
+    if (level(dz, -dx)) return "left";
+  }
+  return "hold";
+}

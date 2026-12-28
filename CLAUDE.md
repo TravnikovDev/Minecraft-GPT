@@ -111,6 +111,10 @@ If the bot digs away its landing while climbing out, `GoalOffLedge` in `core/pri
 
 In the Nether, `fightBlaze` in `actions/combatReflex.ts` lets the bot fight a hovering blaze from where it stands, even while building its covered path. Both there and at the post it uses its bow between bursts of fire. The sword is a fallback within two blocks or when it lacks a bow or arrows. It shares `shoot` and `guardFrom` in `actions/blazeCombat.ts` with the fight at the spawner. It checks sight even at the bend, aims again before release and turns its shield toward a blaze preparing to fire. If the shot is lost, `cancelBowDraw` in `core/primitives.ts` switches slots even if an unrelated status packet cleared the local use flag.
 
+During melee, `watchFooting` in `actions/combatReflex.ts` checks the ground each game tick. In `actions/edges.ts`, `combatFooting` looks toward the mob, along the next step and in the direction a hit could push the bot. At a drop it stops following, faces the mob and crouches. It can take a short step on level ground, block and swing as the mob comes close. It follows again when the way clears.
+
+In survival in the Overworld and the End, `registerFallReflex` in `actions/fallReflex.ts` can use a water bucket it already carries for a fall of about five blocks or more. `landingCell` projects the next twelve ticks including sideways drift. With a dry landing on a full block in sight, the bot pauses walking and fighting, takes out the bucket and turns toward the landing. It tries once after sending its look, when the top of that block is in reach. It tries to take the water back only after standing in the new source with an empty bucket. A late turn, a blocked view or a slow inventory swap can still cost the fall.
+
 When a chase takes building or digging, `tick` in `actions/combatReflex.ts` takes the best weapon back out once the mob is within reach and the bot has finished placing or digging the block.
 
 When `engage` in `actions/combatReflex.ts` takes over a hunt for the same mob, `fighting.chase` in `core/plugins.ts` restores the walk if it was cleared. The bot keeps its shield up against arrows and its next swing stays on time.
@@ -847,6 +851,8 @@ When the owner is online and quiet, `sharePlanIfQuiet` in `planner/planner.ts` s
 On long walks in the Nether, `travelToResult` in `actions/movement.ts` skips packing a boat and a breathing door because there is no water to cross.
 
 In `actions/boat.ts`, `launchBoat` looks along the bank for water at least 16 blocks from any drowned holding a trident. If a reflex interrupts the approach, it chooses again from where it ended up. In `skills/endgame/stronghold.ts`, `throwEye` records whether it saw a dropped eye and where the boat finished chasing it.
+
+While searching, `exploreForFortress` in `skills/endgame/netherTunnels.ts` calls `bricksNear` in `netherTrip.ts` to check loaded chunks up to eight chunks away on each axis. A diagonal find can be farther than 128 blocks. `tunnelTo` plans the covered route from a base door. In `alongTunnel` and `digAlong`, `walkColumn` checks the exact cell before walking and after a failed search. It can continue from there if it stands on solid ground with room for feet and head.
 
 For the fortress tunnel, `tunnelTrip` in `skills/endgame/netherTunnels.ts` counts the columns left to dig. It allows for a flight of stairs beyond the tunnel. Once it knows the route, it packs stone for the steps still to build and its usual reserve. At home and at the Nether base, `tunnelCapacity` in `skills/endgame/netherTrip.ts` leaves room for the rock and ores those columns can yield. If the bot needs another try to store its diamond gear, `packForTheNether` keeps the stone it just loaded. After work on the stairs or when a full bag ends the dig, `digTunnel` walks back along the tunnel so `tripThere` can leave spare stone at the base.
 

@@ -12,6 +12,7 @@ import { report } from "../core/narrator";
 import { avoidStep, pullsDown } from "../core/movements";
 import { pathing, takeOverBody } from "../core/plugins";
 import { asReflex, isAnyReflexActive, setReflexActive } from "../core/reflexes";
+import { isFallReflexActive } from "./fallReflex";
 import { isLavaReflexActive } from "./lavaReflex";
 
 const CHECK_MS = 250;
@@ -406,7 +407,7 @@ function tick(): void {
   // swims on its own while it's walking somewhere)
   // (set every tick, not only on a change: another reflex's keys may have
   // let go of it meanwhile, and it sank under a creeper reflex holding it)
-  const shouldFloat = !active && !bot.vehicle && isWaterAt(0.2) && !pathing.isMoving() && !isLavaReflexActive();
+  const shouldFloat = !active && !bot.vehicle && isWaterAt(0.2) && !pathing.isMoving() && !isLavaReflexActive() && !isFallReflexActive();
   if (shouldFloat) setControl("jump", true);
   else if (floating) setControl("jump", false);
   floating = shouldFloat;

@@ -27,6 +27,7 @@ import { fightPatrols, fightingPatrols, isCaptain, isPatrol, isRaidHeavy, villag
 import { combatHasBody } from "./combatReflex";
 import { isCreeperReflexActive } from "./creeperReflex";
 import { isDrowningReflexActive } from "./drowningReflex";
+import { isFallReflexActive } from "./fallReflex";
 import { isLavaReflexActive } from "./lavaReflex";
 
 type Pos = { x: number; y: number; z: number };
@@ -128,7 +129,7 @@ function minds(): boolean {
   return !inOwnPassage(feet) && !inMyHouse(feet) && isUpTop(feet);
 }
 
-const otherReflex = (): boolean => combatHasBody() || isCreeperReflexActive() || isDrowningReflexActive() || isLavaReflexActive();
+const otherReflex = (): boolean => combatHasBody() || isCreeperReflexActive() || isDrowningReflexActive() || isLavaReflexActive() || isFallReflexActive();
 
 /** Ends it; `mine`: the walk is still its own (another reflex has its own now). */
 function end(why: string, mine = true): void {
