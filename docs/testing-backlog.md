@@ -951,3 +951,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a melee chase at a ravine, including a target change and a drop behind the bot. Check it stops, blocks or swings, steps only onto level ground and resumes when clear.
 - [ ] Watch a long fall with a water bucket in survival. Check for one pour before impact, recovery of the new source after landing and the interrupted task continuing. Check short jumps, existing water, the Nether and a missing bucket leave the hands alone.
 - [ ] Return to an unfinished Nether tunnel. When a route fails on the exact last completed column, check the bot keeps digging. A blocked column, the wrong height or a missing floor should still stop it.
+- [ ] With protected ground on the near side of a portal, check the road reaches the other side, leaves the protected blocks alone and is counted as joined on the next turn.

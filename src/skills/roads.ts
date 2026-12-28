@@ -180,7 +180,22 @@ const saveRoads = (segments: Segment[]): Promise<void> => updateMemory({ roads: 
 // --- Where they go ------------------------------------------------------------------
 
 /** An entrance a road goes to: the cell in front of it, and whether a main road goes there. */
-export type Entrance = { at: P3; name: string; main: boolean; across?: XZ };
+export type Entrance = { at: P3; name: string; main: boolean; across?: XZ; alternate?: P3 };
+
+// The portal floor extends two blocks out on each side of the frame.
+function portalSides(): P3[] {
+  const portal = getMemory().endgame?.overworldPortal;
+  if (!portal || currentDimension() !== "overworld") return [];
+  const axis = getMemory().endgame?.["overworldAxis"];
+  const sides = [3, -3].map((d) => (axis === "z" ? { x: portal.x + d, y: portal.y, z: portal.z } : { x: portal.x, y: portal.y, z: portal.z + d }));
+  const home = shelter();
+  if (home) sides.sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z));
+  return sides;
+}
+
+function approaches(e: Entrance): P3[] {
+  return e.alternate ? [e.at, e.alternate] : [e.at];
+}
 
 const STEP: Record<string, XZ> = { north: { x: 0, z: -1 }, south: { x: 0, z: 1 }, east: { x: 1, z: 0 }, west: { x: -1, z: 0 } };
 
@@ -321,15 +336,8 @@ export async function entrances(): Promise<Entrance[]> {
     out.push({ at: first, name: "a bridge's end", main: false, across: whole ? last : undefined });
     out.push({ at: last, name: "a bridge's end", main: false, across: whole ? first : undefined });
   }
-  // Its portal: in front of it, off its floor, on the side nearer home (the
-  // portal's own cell is up in its frame: no road can start there)
-  const portal = getMemory().endgame?.overworldPortal;
-  const axis = getMemory().endgame?.["overworldAxis"];
-  if (portal && dim === "overworld") {
-    const sides = [3, -3].map((d) => (axis === "z" ? { x: portal.x + d, y: portal.y, z: portal.z } : { x: portal.x, y: portal.y, z: portal.z + d }));
-    const near = home ? sides.sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z))[0]! : sides[0]!;
-    out.push({ at: near, name: "my portal", main: false });
-  }
+  const [near, far] = portalSides();
+  if (near) out.push({ at: near, alternate: far, name: "my portal", main: false });
   return out;
 }
 
@@ -550,7 +558,7 @@ async function planNext(goOn: () => boolean): Promise<Segment | null> {
   const netOf = (e: Entrance): Set<string> => (e.name === "my square" ? roadCells : cells);
   const tried = getMemory().roads?.noWay ?? {};
   const { gameDay } = await import("../planner/diary");
-  const open = all.filter((e) => !(e.name === "my square" && roadCells.size === 0) && !joined(e.at, netOf(e)) && tried[key(e.at)] !== gameDay());
+  const open = all.filter((e) => !(e.name === "my square" && roadCells.size === 0) && !approaches(e).some((p) => joined(p, netOf(e))) && tried[key(e.at)] !== gameDay());
   if (open.length === 0) {
     // (all joined: what's left counts nothing more today; a building near no
     // road by its middle but with its door on one sent it here day after day)
@@ -559,9 +567,16 @@ async function planNext(goOn: () => boolean): Promise<Segment | null> {
   }
   const home = shelter();
   if (!home) return null;
-  const reach = Math.max(ROAD_RADIUS, ...open.map((e) => Math.max(Math.abs(e.at.x - home.x), Math.abs(e.at.z - home.z)) + 16));
+  const reach = Math.max(ROAD_RADIUS, ...open.flatMap(approaches).map((p) => Math.max(Math.abs(p.x - home.x), Math.abs(p.z - home.z)) + 16));
   const ground = await groundRound({ x: home.x, y: home.y, z: home.z }, goOn, roads(), Math.min(MOST_RADIUS, reach));
   if (!ground || !goOn()) return null;
+  // The search assumes it can stand on its first cell. Check the step
+  // onto the portal floor and the land's protections before starting there.
+  const starts = (e: Entrance): P3[] => approaches(e).filter((p) => {
+    if (!e.alternate) return true;
+    const y = ground.graded.top(p.x, p.z);
+    return y !== null && Math.abs(y - (p.y - 2)) <= 1 && Number.isFinite(ground.graded.cost(p.x, p.z));
+  });
   const byNetwork = (e: Entrance): number => (cells.size === 0 ? 0 : Math.min(...[...cells].map((k) => {
     const [x, z] = k.split(",").map(Number) as [number, number];
     return Math.abs(x - e.at.x) + Math.abs(z - e.at.z);
@@ -572,24 +587,31 @@ async function planNext(goOn: () => boolean): Promise<Segment | null> {
     const rest = open.filter((e) => e !== first).sort((a, b) => Math.abs(a.at.x - first.at.x) + Math.abs(a.at.z - first.at.z) - (Math.abs(b.at.x - first.at.x) + Math.abs(b.at.z - first.at.z)));
     const to = rest[0];
     if (!to) return null;
-    let why = "";
+    const [start, end] = to.alternate ? [to, first] : [first, to];
+    let why = "no safe step onto the portal floor";
     // (its full width, else narrower: between a field and its shelter's stairs there was one cell)
-    for (const width of widthsFor(first.main && to.main ? MAIN : SIDE)) {
-      const road = await planRoad(ground.graded, first.at, (p) => Math.abs(p.x - to.at.x) <= 1 && Math.abs(p.z - to.at.z) <= 1, to.at, width, breathe, (w) => (why = w));
+    for (const at of starts(start)) for (const width of widthsFor(first.main && to.main ? MAIN : SIDE)) {
+      if (!goOn()) return null;
+      const road = await planRoad(ground.graded, at, (p) => Math.abs(p.x - end.at.x) <= 1 && Math.abs(p.z - end.at.z) <= 1, end.at, width, breathe, (w) => (why = w));
       if (road) return { cells: road.cells.map((p) => [p.x, p.z]), width, done: 0, redone: true, heights: road.heights, look: LOOK };
     }
-    return noWay(to, tried, gameDay(), `from ${first.name} at ${first.at.x}, ${first.at.z}: ${why}`);
+    if (!goOn()) return null;
+    return noWay(to, tried, gameDay(), `between ${first.name} and ${to.name}: ${why}`);
   }
   // The nearest to the roads first; one with no way is left for the day and the next tried
   for (const next of [...open].sort((a, b) => byNetwork(a) - byNetwork(b))) {
     if (!goOn()) return null;
     const net = netOf(next);
-    const nearest = [...net].map((k) => k.split(",").map(Number) as [number, number]).sort((a, b) => Math.abs(a[0] - next.at.x) + Math.abs(a[1] - next.at.z) - (Math.abs(b[0] - next.at.x) + Math.abs(b[1] - next.at.z)))[0]!;
-    let why = "";
-    for (const width of widthsFor(next.main ? MAIN : SIDE)) {
-      const road = await planRoad(ground.graded, next.at, (p) => net.has(key(p)), { x: nearest[0], z: nearest[1] }, width, breathe, (w) => (why = w));
-      if (road) return { cells: road.cells.map((p) => [p.x, p.z]), width, done: 0, redone: true, heights: road.heights, look: LOOK };
+    let why = "no safe step onto the portal floor";
+    for (const at of starts(next)) {
+      const nearest = [...net].map((k) => k.split(",").map(Number) as [number, number]).sort((a, b) => Math.abs(a[0] - at.x) + Math.abs(a[1] - at.z) - (Math.abs(b[0] - at.x) + Math.abs(b[1] - at.z)))[0]!;
+      for (const width of widthsFor(next.main ? MAIN : SIDE)) {
+        if (!goOn()) return null;
+        const road = await planRoad(ground.graded, at, (p) => net.has(key(p)), { x: nearest[0], z: nearest[1] }, width, breathe, (w) => (why = w));
+        if (road) return { cells: road.cells.map((p) => [p.x, p.z]), width, done: 0, redone: true, heights: road.heights, look: LOOK };
+      }
     }
+    if (!goOn()) return null;
     await noWay(next, getMemory().roads?.noWay ?? tried, gameDay(), why);
     await breathe();
   }
@@ -777,7 +799,11 @@ export function roadsLeft(): number | null {
   // Its square with no road to it yet
   const square = squareCells();
   const unjoined = square.length > 0 && cells.length > 0 && !cells.some(([x, z]) => Math.abs(x - square[0]![0]) + Math.abs(z - square[0]![1]) <= UNJOINED + 12);
-  return left + ((far || unjoined) && !triedToday ? 1 : 0);
+  if (triedToday) return left;
+  const sides = portalSides();
+  const portalDue = sides.length > 0 && ![...cells, ...square].some(([x, z]) =>
+    sides.some((p) => Math.abs(x - p.x) <= JOINED && Math.abs(z - p.z) <= JOINED));
+  return left + (far || unjoined || portalDue ? 1 : 0);
 }
 
 /** What it takes for `n` centre cells of a road `width` wide, carried before it goes. */
