@@ -6802,13 +6802,16 @@ export function carriedFor(item: string): number {
 // The lowest an ore lies (the game's ore placement): none deeper
 const LOWEST_ORE: Record<string, number> = { coal: 0, copper: -16 };
 
-/** Why its mine won't give this ore where it digs now (it lies higher), or null. */
+/** Why its mine won't give this material where it digs now, or null. */
 function notThatDeep(item: string): string | null {
-  const lowest = LOWEST_ORE[oreKindOf(item) ?? ""];
+  // Only an exact request for cobblestone needs stone. Trips that accept
+  // either kind of cobble still use branchMine directly.
+  const lowest = item === "cobblestone" ? 0 : LOWEST_ORE[oreKindOf(item) ?? ""];
   const rec = mineRecord();
-  const job = rec && lowest !== undefined ? nextJob(rec) : null;
-  if (!rec || !job || lowest === undefined) return null;
-  const y = withShortFlights(rec.shortFlights, () => stepAt(rec.start, rec.direction, hubStep(job.level), rec.turns).y);
+  if (!rec || lowest === undefined) return null;
+  const job = nextJob(rec);
+  if (!job && item !== "cobblestone") return null;
+  const y = withShortFlights(rec.shortFlights, () => floorY(rec, job?.level ?? rec.level));
   return y < lowest ? `${item.replace(/_/g, " ")} lies higher up than where my mine is dug now` : null;
 }
 

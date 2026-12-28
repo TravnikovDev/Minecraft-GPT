@@ -254,10 +254,10 @@ const NEXT_TO: Array<[number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
  * the edge of what's higher, lower ground on two sides or more (what isn't
  * known there is no lower). Pure over `top`.
  */
-export function onAnEdge(x: number, z: number, top: (x: number, z: number) => Top | undefined): boolean {
+export function onAnEdge(x: number, z: number, top: (x: number, z: number) => Top | undefined, depth = 0): boolean {
   const here = top(x, z);
   if (!here) return false;
-  return NEXT_TO.filter(([dx, dz]) => (top(x + dx, z + dz)?.y ?? Infinity) < here.y).length >= 2;
+  return NEXT_TO.filter(([dx, dz]) => (top(x + dx, z + dz)?.y ?? Infinity) < here.y - depth).length >= 2;
 }
 
 /** Takes ground that gives `item` from round `centre`, as long as it's `short` of it: what's over it first, where that's only a little. */
@@ -305,7 +305,10 @@ export async function takeGround(item: string, short: () => number, centre: P3, 
       const far = Math.hypot(x - me.x, z - me.z) + Math.abs(t.y - me.y);
       if (far >= best) continue;
       const d = under(x, z, t);
-      if (d === null || far + COVER * d >= best || left.some((l) => Math.hypot(l.x - x, l.z - z) <= ROUND_FAILED) || !onAnEdge(x, z, topOf) || !mayGo(x, z, t)) continue;
+      if (d === null || far + COVER * d >= best || left.some((l) => Math.hypot(l.x - x, l.z - z) <= ROUND_FAILED)) continue;
+      // Stone lies under most soil. Leave the soil if the stone itself would
+      // be below the edge and have to stay there.
+      if (!onAnEdge(x, z, topOf, item === "cobblestone" ? d : 0) || !mayGo(x, z, t)) continue;
       best = far + COVER * d;
       next = new Vec3(x, t.y, z);
     }

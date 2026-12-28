@@ -269,7 +269,8 @@ async function search(item: string, short: () => number, local: boolean, topUpTo
     await (await import("../skills/mine")).upFromTheMine();
     const round = place ?? bot.entity.position.floored();
     const land = isCommandCancelled() ? null : await lookRound(round);
-    if (land && (land.found.get(item) ?? 0) > 0) await takeGround(item, short, round, undefined, land);
+    // Ordinary stone is left out of the design survey but still gives cobblestone.
+    if (land && (item === "cobblestone" || (land.found.get(item) ?? 0) > 0)) await takeGround(item, short, round, undefined, land);
     if (!local && short() > 0 && !isCommandCancelled() && storedNear(item, ALL_CHESTS) > 0) await fromChests(item, short(), ALL_CHESTS, false, false, topUpTo);
     if (!local && short() > 0 && !isCommandCancelled()) {
       const got = await acquire(item, carried(item) + short(), liveWorld);

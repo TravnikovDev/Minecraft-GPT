@@ -3,6 +3,7 @@ import { keepNear, NEAR_TRIP, reachNow } from "../actions/goToKnown";
 import { whilePacking } from "../actions/overflow";
 import { inventoryFull, storedInReach, storedOwn, takeItems } from "../actions/storage";
 import { isCommandCancelled } from "../core/commandContext";
+import { daylight } from "../core/daylight";
 import { STOP_COLLECTING } from "../core/limits";
 import { describeFailure, fail, ok, type ActionResult } from "../core/result";
 import { acquire, collecting, type Source } from "./acquire";
@@ -16,11 +17,13 @@ const total = (): number => arrows() + storedOwn("arrow");
 const stock = liveWorld.sources.filter((s) => s.name === "taking from my chests").map((s) => ({
   ...s, gets: (name: string) => name !== "arrow" && s.gets(name),
 }));
-const pens: Source = {
-  name: "taking surplus chickens",
+// The planner pauses a failed source by name. Daylight opens up feeding
+// and hatching even when there were no surplus adults during the night.
+const pens = (): Source => ({
+  name: daylight() ? "tending chickens for feathers" : "taking surplus chickens",
   gets: (name) => name === "feather",
   run: async (_, count) => (await import("./pens")).takePenFeathers(count),
-};
+});
 
 // Take finished arrows even when the planner could craft them from the bag.
 async function withdraw(name: string, target: number): Promise<void> {
@@ -46,7 +49,7 @@ async function makeFromStock(recipes: number): Promise<ActionResult> {
 
 /** One gravel search per attempt. Use a partial haul even if the rest has to wait. */
 async function gatherIngredients(want: number): Promise<ActionResult> {
-  const world = { ...liveWorld, sources: [...stock, pens] };
+  const world = { ...liveWorld, sources: [...stock, pens()] };
   const feathers = await acquire("feather", want, world);
   if (isCommandCancelled()) return fail("aborted", "stopped");
   if (!feathers.ok && (feathers.reason !== "missing_items" || !carried("feather"))) return feathers;

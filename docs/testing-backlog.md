@@ -961,3 +961,5 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Check three trips stopped by the same block in the covered way. Check the bot gets home each time, waits ten minutes after the third and leaves other work available. Check a day plan cannot start the same trip early and progress clears the count.
 - [ ] Revisit a lit blaze spawner under glowstone. Check the bot clears reachable glowstone up to two blocks sideways and above, leaves its cover, lights and spawner intact and stops to defend itself when a blaze appears.
 - [ ] With too few arrows for a trip, put a lone chicken with an egg in the first pen and a hungry pair in a mixed pen. Check the regular visit feeds the pair first and a separate full stack of eggs can still get a visit.
+- [ ] With the mine working below Y 0 and no cobblestone in storage, check the builder takes stone from safe edges near the site, leaves soil over flat ground alone and skips deep mining for ordinary cobblestone.
+- [ ] Let a feather search fail twice at night with a pair ready to feed. Sleep and pack for a trip within a minute. Check the bot visits the pair in daylight.
