@@ -23,7 +23,7 @@ import { isAnyReflexActive } from "../../core/reflexes";
 import { setHurry, setStepRule } from "../../core/movements";
 import { chatter, report } from "../../core/narrator";
 import { bodyReaches, breakBlock, goTo, knownBlock, lookAt, pillarUp, placeBlockAt, setControl, withinReach } from "../../core/primitives";
-import { describeFailure, fail, ok, type ActionResult } from "../../core/result";
+import { describeFailure, fail, ok, type ActionResult, type Failed } from "../../core/result";
 import type { Axis, P3 } from "./geometry";
 import { BASE_VERSION, portalAt } from "./portalSite";
 import { count, dimensionNow, endgame, noteEndgame, type Gate, type Shortcut } from "./state";
@@ -1096,7 +1096,7 @@ async function putOutFires(at: P3): Promise<number> {
  * of its shaft, till it's whole, `turnBack()` says or it's out of blocks.
  * True once it's whole.
  */
-export async function coverWayToSpawner(spawner: P3, turnBack: () => string | null): Promise<boolean> {
+export async function coverWayToSpawner(spawner: P3, turnBack: () => string | null): Promise<boolean | Failed> {
   let way = endgame().spawnerWay;
   const plan = endgame().netherWay;
   if (!plan) return false;
@@ -1105,7 +1105,7 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
     const path = planSpawnerWay(hall && hall.room.length > 0 ? (hall.mouth as P3) : exit, spawner, undefined, (hall?.room ?? []) as P3[]);
     if (!path) {
       report("I found no way along the fortress's floor to the blaze spawner to wall in.");
-      return false;
+      return fail("blocked_route", `no covered route to the Nether spawner at ${v(spawner)}`);
     }
     way = { path, done: 0, wide: true };
     await noteEndgame({ spawnerWay: way });
@@ -1175,7 +1175,7 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
         if (/fire|lava|magma|torch/.test(n)) seen.add(`${n}@${c.x + dx},${c.y + dy},${c.z + dz}`);
       }
       console.log(`Covered way: round it: ${[...seen].slice(0, 12).join(" ") || "no fire, lava or torch"}; on ${nameAt(up(me, -1))}, the step on ${nameAt(up(at, -1))}.`);
-      return false;
+      return there.reason === "unreachable" ? fail("blocked_route", `Nether spawner walk, step ${k} at ${v(at)}: ${there.detail}`) : false;
     }
     if (stop()) return false;
     if (k < built && ready()) continue;
@@ -1184,10 +1184,12 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
       await noteEndgame({ spawnerWay: way });
       forgetPassages();
     }
-    const blocked = (c: P3, why: string): false => {
-      console.log(`Covered way: step ${k}, ${why} at ${v(c)} (${nameAt(c) || "unloaded"}).`);
+    const blocked = (c: P3, why: string): false | Failed => {
+      const name = nameAt(c);
+      const detail = `Nether spawner passage, step ${k + 1}, ${why} at ${v(c)} (${name || "unloaded"})`;
+      console.log(detail);
       report(`I couldn't finish step ${k + 1} of my covered way to the blaze spawner. I'll come back to it.`);
-      return false;
+      return !name || why === "out of stone" || stop() ? false : fail("blocked_route", detail);
     };
     // Enclose the larger space before removing the old side and ceiling.
     // Retry unsupported cells after their neighbours have gone in.

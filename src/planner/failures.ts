@@ -17,7 +17,7 @@
 // leaf module (the curriculum, the plan runner and the planner all use it).
 
 import { bot } from "../core/body";
-import { isMineTrouble, type ActionResult } from "../core/result";
+import { describeFailure, isMineTrouble, type ActionResult } from "../core/result";
 import { smeltedFrom } from "../skills/techTree";
 import { gameDay, partOfDay } from "./diary";
 
@@ -63,6 +63,40 @@ const mineWaits = new Map<string, { runs: number; until: number }>();
 export const MAX_FURNACE_WAITS = 20;
 // The same for what's in its furnaces, per job
 const furnaceWaits = new Map<string, { runs: number; until: number }>();
+
+// A round trip can span dawn. Keep this separate from today's planning strikes.
+const obstacles = new Map<string, { cause: string; runs: number; until: number }>();
+export const clearObstacles = (): void => obstacles.clear();
+export const heldForObstacle = (key: string, now = Date.now()): boolean => (obstacles.get(key)?.until ?? 0) > now;
+export const waitingOnObstacle = (now = Date.now()): boolean => [...obstacles.values()].some(o => o.until > now);
+
+/** Count a finished attempt once, whether the plan or the curriculum sent it.
+ * A route failure names the destination even after the bot has walked home.
+ * Ordinary walking and placement failures must also match where it stopped. */
+export function obstacleWait(key: string, result: ActionResult<unknown>, now = Date.now()): string | null {
+  if (result.ok || result.advanced || result.reason === "partial" && !result.cause) {
+    obstacles.delete(key);
+    return null;
+  }
+  const route = result.reason === "blocked_route";
+  if (!route) {
+    if (!["unreachable", "out_of_reach", "occupied", "no_support", "forbidden", "reverted"].includes(result.reason)) return null;
+    // Never extend a wait on an exposed expedition or an urgent meal.
+    if (!result.detail || !bot.entity || !/^(minecraft:)?overworld$/.test(String(bot.game?.dimension))) return null;
+    if (/^reachMilestone:(food|stronghold.*|the_end|home_again|open_end_portal)$/.test(key)) return null;
+  }
+  const cause = route ? result.detail : `${describeFailure(result)} at ${bot.entity.position.floored()}`;
+  const last = obstacles.get(key);
+  const runs = last?.cause === cause ? last.runs + 1 : 1;
+  const minutes = runs < MAX_SAME_FAILURES ? 0 : Math.min(30, 10 * (runs - MAX_SAME_FAILURES + 1));
+  obstacles.set(key, { cause, runs, until: minutes ? now + minutes * 60_000 : 0 });
+  if (!minutes && !route) return null;
+  partials.delete(key);
+  const retry = minutes ? `I'll try again in ${minutes} minutes.` : "I'll check the way again.";
+  const message = `${cause} (attempt ${runs}). ${retry}`;
+  console.log(`Blocked job ${key}: ${message}`);
+  return message;
+}
 
 /** What an item comes from in the end: an ingot is its raw ore ("iron_ingot" is "raw_iron"). Pure. */
 export function needOf(item: string): string {
@@ -172,6 +206,7 @@ export function goesOn(key: string, result: ActionResult<unknown> | null): boole
 
 /** The job `key` finished: its partial runs and its waits are forgotten. */
 export function noteDone(key: string): void {
+  obstacles.delete(key);
   partials.delete(key);
   mineWaits.delete(key);
   furnaceWaits.delete(key);
@@ -260,6 +295,7 @@ export const nextBlockedGapMs = (): number => blockedGapMs((today(), blockedInRo
 
 /** Nothing remembered (tests; a reconnect keeps the day's failures). */
 export function resetFailures(): void {
+  clearObstacles();
   day = -1;
   notes = [];
   blockedInRow = 0;

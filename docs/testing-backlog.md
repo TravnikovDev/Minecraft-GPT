@@ -958,3 +958,5 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Walk through a Nether corridor that overlaps the coordinates of a finished Overworld pen. Check the walk keeps clear of the pen again after returning home.
 - [ ] Let the bot look for flint from its shelter with gravel buried nearby. Check it leaves the room clear and the roof intact. Check it can still dig for ore in the mine.
 - [ ] Check the covered way to a blaze spawner clears dry glowstone overhead and at the opening, leaves the spawner intact and stops if lava touches the glowstone.
+- [ ] Check three trips stopped by the same block in the covered way. Check the bot gets home each time, waits ten minutes after the third and leaves other work available. Check a day plan cannot start the same trip early and progress clears the count.
+- [ ] Revisit a lit blaze spawner under glowstone. Check the bot clears reachable glowstone up to two blocks sideways and above, leaves its cover, lights and spawner intact and stops to defend itself when a blaze appears.

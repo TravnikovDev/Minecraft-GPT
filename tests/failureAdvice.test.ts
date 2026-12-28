@@ -207,6 +207,31 @@ test("the wider goal menu: fields, fishing, hunting, collecting and mending the 
   expect(goalNamed("hunt").describe({ animal: "cow", count: 3 })).toBe("hunting cow (up to 3)");
 });
 
+test("the same blocked trip waits across attempts, then retries without a planning strike", async () => {
+  const F = await import(`${ROOT}/src/planner/failures.ts`);
+  const key = failureKey("reachMilestone", { milestone: "blaze_rods" });
+  const blocked = { ok: false as const, reason: "blocked_route" as const, detail: "wall by the stairs" };
+  const minute = 60_000;
+  F.obstacleWait(key, blocked, 0);
+  F.obstacleWait(key, blocked, minute);
+  expect(F.heldForObstacle(key, minute)).toBe(false);
+  F.obstacleWait(key, { ...blocked, reason: "interrupted" }, minute);
+  F.obstacleWait(key, blocked, 2 * minute);
+  expect(F.heldForObstacle(key, 11 * minute)).toBe(true);
+  expect(F.heldForObstacle(key, 12 * minute)).toBe(false);
+  expect(F.heldForObstacle("reachMilestone:food", 3 * minute)).toBe(false);
+  expect(F.takeFreshFailure()).toBeNull();
+  F.obstacleWait(key, blocked, 12 * minute);
+  expect(F.heldForObstacle(key, 31 * minute)).toBe(true);
+  F.obstacleWait(key, { ...blocked, detail: "another wall" }, 32 * minute);
+  expect(F.heldForObstacle(key, 32 * minute)).toBe(false);
+  F.obstacleWait(key, blocked, 32 * minute);
+  F.obstacleWait(key, { ...blocked, reason: "partial", advanced: true }, 33 * minute);
+  F.obstacleWait(key, blocked, 34 * minute);
+  F.obstacleWait(key, blocked, 35 * minute);
+  expect(F.heldForObstacle(key, 35 * minute)).toBe(false);
+});
+
 test("a trip that brought part of what it went for goes on, three times in a row at most, and is no strike", async () => {
   const F = await import(`${ROOT}/src/planner/failures.ts`);
   const part = { ok: false as const, reason: "partial" as const, detail: "2 of 9 raw iron so far", item: "raw_iron" };

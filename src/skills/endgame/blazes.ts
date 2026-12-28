@@ -21,15 +21,16 @@ import { allOf, itemsNow } from "../../core/ownItems";
 import { chatter, report } from "../../core/narrator";
 import { fighting, shieldInHand, shieldUsesLeft } from "../../core/plugins";
 import { isAnyReflexActive, reflexTakeovers } from "../../core/reflexes";
-import { equipItem, goTo, hitEntity, knownBlock, lookAt, stopUsingItem } from "../../core/primitives";
+import { breakBlock, equipItem, goTo, hitEntity, knownBlock, lookAt, REACH, stopUsingItem } from "../../core/primitives";
 import { BACK_TO_HEAL, BLAZE_CLOSE, blazeWithin, blazesWithin, chargingBlaze, guardFrom, hasBlazeBow, shoot, SHOOT_RANGE, visibleBlaze, withBlazeLure } from "../../actions/blazeCombat";
-import { canSeePoint, type SightWorld } from "../../actions/sight";
-import { type ActionResult, describeFailure, fail, ok } from "../../core/result";
+import { canSee, canSeePoint, type SightWorld } from "../../actions/sight";
+import { type ActionResult, type Failed, describeFailure, fail, ok } from "../../core/result";
 import { getMemory } from "../../managers/persistenceManager";
 import { count, dimensionNow, endgame, noteEndgame } from "./state";
 import { carriedHealing, HEAL_SATURATION } from "./healing";
 import { filling, saturation } from "../tripGear";
 import { aboutToEat, eatMeal, regenerating } from "../../actions/upkeep";
+import { spawnerPassage } from "./spawnerPassage";
 import type { P3 } from "./geometry";
 
 // How far round the bottom of its shaft it looks for the spawner (chunks: all it has in view; a fortress spreads that far)
@@ -104,9 +105,15 @@ export async function blazeTrip(): Promise<ActionResult> {
   if (dimensionNow() === "overworld" && !(await healFirst())) return fail("refused", `I'm not healed yet (health ${Math.round(bot.health)} of 20)`);
   const goal = STOP_COLLECTING.blazeRods;
   const { netherTrip } = await import("./netherTrip");
+  const before = rodsOwned();
+  const steps = endgame().spawnerWay?.done ?? 0;
   const went = await netherTrip((turnBack) => blazeJob(turnBack, goal), { blazes: true });
   if (rodsOwned() >= goal) return ok();
-  return went.ok ? fail("partial", `${rodsOwned()} of ${goal} blaze rods`) : went;
+  if (!went.ok && went.reason !== "partial") return went;
+  const progress = (endgame().spawnerWay?.done ?? 0) > steps || rodsOwned() > before;
+  const rods = `${rodsOwned()} of ${goal} blaze rods`;
+  if (progress) return { ...fail("partial", `${rods}, ${endgame().spawnerWay?.done ?? 0} steps covered`), advanced: true };
+  return went.ok ? fail("partial", rods) : went;
 }
 
 /** At home before a trip: eats if it isn't full and waits to heal, up to HEAL_MS; true once it's well. */
@@ -187,6 +194,70 @@ async function heal(): Promise<void> {
   fighting.stop();
   stopUsingItem();
   if (await eatMeal(what)) console.log(`Blazes: ate a ${what.replace(/_/g, " ")} (health ${bot.health.toFixed(0)}).`);
+}
+
+// Only the natural cluster inside the room. A block of glowstone can
+// also be part of the checked roof or side of the covered way.
+function spawnerClearing(spawner: Vec3): Vec3[] {
+  const { spawnerWay, netherWay, spawnerNook } = endgame();
+  if (!spawnerWay?.whole) return [];
+  const { steps } = spawnerPassage(spawnerWay.path, spawner, netherWay?.stairs ? netherWay.path : [], spawnerNook);
+  const cover = new Set(steps.flatMap(s => s.cover.map(p => `${p.x},${p.y},${p.z}`)));
+  const cells: Vec3[] = [];
+  for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) for (let dy = 0; dy <= 2; dy++) {
+    const p = spawner.offset(dx, dy, dz);
+    if (!p.equals(spawner) && !cover.has(`${p.x},${p.y},${p.z}`) && knownBlock(p)?.name === "glowstone") cells.push(p);
+  }
+  return cells.sort((a, b) => a.distanceTo(spawner) - b.distanceTo(spawner));
+}
+
+const neighbours = [
+  [0, 1, 0, "up"], [0, -1, 0, "down"], [1, 0, 0, "east"], [-1, 0, 0, "west"], [0, 0, 1, "south"], [0, 0, -1, "north"],
+] as const;
+
+function safeGlowstone(p: Vec3): boolean {
+  const feet = bot.entity.position;
+  if (feet.y >= p.y + 1 && Math.abs(feet.x - p.x - 0.5) < 0.8 && Math.abs(feet.z - p.z - 0.5) < 0.8) return false;
+  return neighbours.every(([x, y, z, side]) => {
+    const b = knownBlock(p.offset(x, y, z));
+    if (!b || b.name === "lava" || b.name === "water") return false;
+    if (y === 1 && /^(gravel|sand|red_sand)$/.test(b.name)) return false;
+    if (!b.name.endsWith("torch")) return true;
+    return (b.getProperties()["facing"] ?? "up") !== side;
+  });
+}
+
+/** Work from where the bot already stands. Recheck sight and danger after each break. */
+async function clearSpawner(spawner: Vec3, cells: Vec3[], stop: () => boolean): Promise<void> {
+  if (!cells.length || stop()) return;
+  const world = bot.world as unknown as SightWorld;
+  const health = bot.health;
+  const until = Date.now() + 2_000;
+  const safe = () => !stop() && bot.health >= health && shieldInHand() && Date.now() < until &&
+    knownBlock(spawner)?.name === "spawner";
+  const tried = new Set<Vec3>();
+  while (safe()) {
+    const eyes = bot.entity.position.offset(0, 1.62, 0);
+    const target = cells.find(p => {
+      if (tried.has(p)) return false;
+      const block = knownBlock(p);
+      if (block?.name !== "glowstone" || !canSee(world, eyes, block, REACH)) return false;
+      return safeGlowstone(p);
+    });
+    if (!target || !safe()) break;
+    tried.add(target);
+    fighting.lower();
+    const dug = await breakBlock(target, {
+      stillWanted: block => block.name === "glowstone" && safe() && safeGlowstone(target) &&
+        canSee(world, bot.entity.position.offset(0, 1.62, 0), block, REACH),
+    });
+    if (!isCommandCancelled() && !isAnyReflexActive() && dimensionNow() === "the_nether") guardFrom();
+    if (!dug.ok) {
+      console.log(`Blazes: left glowstone at ${target} (${describeFailure(dug)}).`);
+      break;
+    }
+    if (!dug.value.alreadyGone && /air$/.test(knownBlock(target)?.name ?? "")) console.log(`Blazes: cleared glowstone at ${target} by the spawner.`);
+  }
 }
 
 /** Torches on and round the spawner (see TORCH_RING); how many went up. */
@@ -302,7 +373,7 @@ async function recoverNetherDrops(at: Vec3, turnBack: () => string | null): Prom
 }
 
 /** By the spawner till it has `goal` rods or `turnBack()` says; true once it has them. */
-async function blazeJob(tripStop: () => string | null, goal: number): Promise<boolean> {
+async function blazeJob(tripStop: () => string | null, goal: number): Promise<boolean | Failed> {
   if (dimensionNow() !== "the_nether") return false;
   const { getLastDeath } = await import("../../actions/recovery");
   const death = getLastDeath();
@@ -327,7 +398,8 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
   // Its way there walled in and roofed first: never along the open bridge
   const { coverWayToSpawner } = await import("./netherTunnels");
   const stopBuilding = () => turnBack() ?? (bot.health < BACK_TO_HEAL ? "too hurt to keep building" : null);
-  if (!(await coverWayToSpawner(spawner, stopBuilding))) return false;
+  const covered = await coverWayToSpawner(spawner, stopBuilding);
+  if (covered !== true) return covered;
   // (its walled-in spot once there is one, else the end of its covered way,
   // walled already: it goes nowhere off that)
   const wayEnd = (endgame().spawnerWay?.path ?? []).at(-1);
@@ -363,6 +435,15 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
   // (its covered way bent into an L: a nook off it, out of the room's sight, to wait in)
   const { buildNook } = await import("./netherTunnels");
   await buildNook();
+  const clearing = spawnerClearing(spawner);
+  const skeleton = () => {
+    const eyes = bot.entity.position.offset(0, 1.62, 0);
+    return Object.values(bot.entities).some(e => e.name === "wither_skeleton" && e.isValid &&
+      canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, 1.2, 0), SHOOT_RANGE));
+  };
+  const clearHere = (stop: () => boolean) => clearSpawner(spawner, clearing,
+    () => stop() || !!turnBack() || skeleton() || !!blazeWithin(SHOOT_RANGE));
+  if (atPost.ok) await clearHere(pickupStop());
   // Then back round its last turn, to wait for them in its way
   const trap = trapSpot(spawner) ?? wayEnd ?? null;
   // The corner of its L: the cell of its way beside its nook. Seen at its spot, it steps back there, so a blaze
@@ -475,11 +556,6 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
       const lure = async (): Promise<void> => {
         // A nearby blaze behind the wall cannot see the bot yet.
         let seen: string | undefined;
-        const skeleton = () => {
-          const eyes = bot.entity.position.offset(0, 1.62, 0);
-          return Object.values(bot.entities).some(e => e.name === "wither_skeleton" && e.isValid &&
-            canSeePoint(bot.world as unknown as SightWorld, eyes, e.position.offset(0, 1.2, 0), SHOOT_RANGE));
-        };
         const inSight = (): boolean => {
           if (seen) return true;
           if (skeleton()) seen = "wither skeleton";
@@ -493,6 +569,7 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
           return;
         }
         const until = Date.now() + LURE_MS;
+        if (!checkRoom && reached.ok && !interrupted() && !inSight()) await clearHere(interrupted);
         while (!checkRoom && Date.now() < until && !interrupted() && !inSight()) {
           guardFrom();
           await sleep(100);
@@ -555,6 +632,7 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
         }
         if (stopWhen()) break;
         await collectDrops(PICK_UP, { stopWhen });
+        if (went.ok) await clearHere(stopWhen);
       }
       if (fitToFetch()) await toTrap();
       if (count("blaze_rod") > had) chatter(`${count("blaze_rod")} blaze rods so far.`, "blazes");

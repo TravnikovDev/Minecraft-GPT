@@ -917,6 +917,8 @@ async function walkTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult
 // --- Breaking blocks ------------------------------------------------------------
 
 export type BreakOptions = {
+  /** Recheck the target and the danger after waiting for hands or a tool. */
+  stillWanted?: (block: Block) => boolean;
   /** Break it even if the drop is lost (leaves, or clearing the way). Default: a tool that harvests it is required. */
   allowWithoutHarvest?: boolean;
   /** Break it even with water or lava behind it (the drowning reflex digging up for air). */
@@ -939,6 +941,7 @@ async function breakBlockNow(pos: Pos, options: BreakOptions = {}): Promise<Acti
   if (block.name === "air" || block.name === "cave_air" || block.name === "water" || block.name === "lava") {
     return ok({ name: block.name, alreadyGone: true });
   }
+  if (options.stillWanted && !options.stillWanted(block)) return fail("interrupted", "the dig is no longer safe");
   const keepOut = forbiddenAt(at);
   if (keepOut) return fail("forbidden", keepOut.reason);
   // Never its scaffolding that more of it stands on: that would hang in the air
@@ -956,6 +959,10 @@ async function breakBlockNow(pos: Pos, options: BreakOptions = {}): Promise<Acti
     }
     const held = bot.heldItem ? bot.heldItem.type : null;
     if (!options.allowWithoutHarvest && !block.canHarvest(held)) return fail("no_tool", `nothing I carry harvests ${block.name}`);
+  }
+  if (options.stillWanted) {
+    const current = knownBlock(at);
+    if (!current || current.stateId !== block.stateId || !options.stillWanted(current)) return fail("interrupted", "the dig is no longer safe");
   }
   if (!bot.canDigBlock(block)) return fail("refused", `${block.name} can't be broken`);
   const before = block.stateId;

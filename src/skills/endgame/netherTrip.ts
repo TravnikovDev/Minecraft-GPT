@@ -25,7 +25,7 @@ import { shieldInHand, shieldUsesLeft } from "../../core/plugins";
 import { backAlongFortressTunnel, FENCE_WINDOW, forestRemaining, nearestStep, netherPassageCells, onForestRoute, spawnerWayLeft, upFromShortcut, upFromTheFortress, WINDOW } from "./netherTunnels";
 import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory, withinReach } from "../../core/primitives";
-import { ActionError, describeFailure, fail, ok, wasStopped, type ActionResult } from "../../core/result";
+import { ActionError, describeFailure, fail, ok, wasStopped, type ActionResult, type Failed } from "../../core/result";
 import { chooseChest, stackSize, storeItems, storedNear, storedThere, takeItems } from "../../actions/storage";
 import { wornArmor } from "../../actions/armor";
 import { setNetherChase } from "../../actions/edges";
@@ -975,12 +975,14 @@ let atIt = 0;
 /** True while it's packing for the Nether or there on a trip: nothing of its own cuts in on that (cut off, it starts over from home). */
 export const onANetherTrip = (): boolean => atIt > 0;
 
+type NetherJob = (turnBack: () => string | null) => Promise<boolean | Failed>;
+
 /**
  * A trip into the Nether to do `job` there (it gets the time left; true:
  * done, it goes home): packed at home, through its portal, the safe spot
  * there, then `job` on safe walks, and home again with its gear back.
  */
-export async function netherTrip(job: (turnBack: () => string | null) => Promise<boolean>, trip: TripFor = {}): Promise<ActionResult> {
+export async function netherTrip(job: NetherJob, trip: TripFor = {}): Promise<ActionResult> {
   try {
     return await asNetherTrip(() => withStoneLoad(trip.building === true, (protect) => tripThere(job, trip, protect)));
   } catch (error) {
@@ -1024,7 +1026,7 @@ export async function asNetherTrip<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-async function tripThere(job: (turnBack: () => string | null) => Promise<boolean>, trip: TripFor, protectLoad: () => void): Promise<ActionResult> {
+async function tripThere(job: NetherJob, trip: TripFor, protectLoad: () => void): Promise<ActionResult> {
   const building = Boolean(trip.building);
   // A shift can end on the way home with the first load of drops.
   // Keep the trail and unload before trying for the rest.
@@ -1062,7 +1064,7 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
     const p = bot.entity?.position;
     if (p && dimensionNow() === "the_nether" && (trail.length === 0 || trail[trail.length - 1]!.distanceTo(p) >= TRAIL_EVERY)) trail.push(p.floored());
   }, 1_000);
-  let done = false;
+  let done: boolean | Failed = false;
   let why: string | null = null;
   // (before anything is built: a base finished on this trip has its doors in too)
   const forBase = (endgame().netherBaseVersion ?? 0) < BASE_VERSION;
@@ -1113,6 +1115,8 @@ async function tripThere(job: (turnBack: () => string | null) => Promise<boolean
   }
   if (building) await storeBuildingLoad();
   if (await takeGearBack()) await (await import("../../actions/armor")).wearBestArmor();
+  // Bring the obstacle home with the result. A failed return takes priority.
+  if (typeof done !== "boolean") return done;
   return done ? ok() : fail("partial", why ?? "not done on this trip");
 }
 

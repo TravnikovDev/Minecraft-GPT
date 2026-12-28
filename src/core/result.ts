@@ -11,6 +11,7 @@ export type FailReason =
   | "interrupted" // something else cut in (a reflex, a path reset, death): worth trying again
   | "timeout" // it took too long (the server never answered)
   | "disconnected" // the connection dropped mid-action
+  | "blocked_route" // a specific obstacle on the trip, reported after getting home
   | "unreachable" // no way to walk there (or it stopped short)
   | "out_of_reach" // too far to touch from where it stands
   | "unknown_block" // that part of the world isn't loaded, so it's unknown (not air)
@@ -63,6 +64,7 @@ const SAY: Record<FailReason, string> = {
   interrupted: "something interrupted me",
   timeout: "it took too long, so I gave up",
   disconnected: "I lost the connection",
+  blocked_route: "my way is blocked",
   unreachable: "I can't find a way there",
   out_of_reach: "it's out of my reach",
   unknown_block: "I can't see that part of the world yet",

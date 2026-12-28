@@ -13,7 +13,7 @@
 import { gameDay, note } from "../planner/diary";
 import { tripArrowsDue, huntDue as huntDueNow } from "./nightHunt";
 import { noteMilestone, noteMilestoneFailed, noteMilestonePart } from "../planner/diaryHooks";
-import { failureKey, goesOn, heldForFurnace, heldForMine, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace } from "../planner/failures";
+import { clearObstacles, heldForObstacle, obstacleWait, waitingOnObstacle, failureKey, goesOn, heldForFurnace, heldForMine, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace } from "../planner/failures";
 import { automationAllowed } from "../config/serverProfile";
 import { expeditionStage, departureEnabled, returningForArmor } from "./endgame/expedition";
 import { dimensionNow, endgame, forestLocated, shortcutDue } from "./endgame/state";
@@ -176,7 +176,8 @@ export async function setAutonomy(on: boolean): Promise<void> {
   if (running && isOwnLife(running)) await cancelRunning("the owner wants me to wait for orders", false);
 }
 
-const isBlocked = (id: string): boolean => (blockedUntil.get(id) ?? 0) > Date.now();
+const isBlocked = (id: string): boolean => (blockedUntil.get(id) ?? 0) > Date.now() ||
+  heldForObstacle(failureKey("reachMilestone", { milestone: id }));
 
 export function runningMilestone(id: string): boolean {
   const task = currentTask();
@@ -373,6 +374,12 @@ function milestoneTask(m: Milestone): TaskSpec {
         failuresInRow.delete(m.id);
         noteDone(job);
         noteProgress();
+      } else if (!isCommandCancelled()) {
+        const wait = obstacleWait(job, result);
+        if (wait) {
+          await note(`Blocked on ${m.title}: ${wait}`);
+          return;
+        }
       }
       // A long milestone cooldown on a cage column leaves the bot exposed
       // to a knockback. Give block updates time to arrive, then descend.
@@ -1132,8 +1139,11 @@ function buildingProposed(): boolean {
   return task !== null;
 }
 
-/** True for a plan step that waits for what's in its furnaces. */
-const inFurnaces = (step: { goal: string; args: Record<string, unknown> }): boolean => heldForFurnace(failureKey(step.goal, step.args));
+/** Later steps can run while this one waits. */
+function waitingStep(step: { goal: string; args: Record<string, unknown> }): boolean {
+  const key = failureKey(step.goal, step.args);
+  return heldForFurnace(key) || heldForObstacle(key);
+}
 
 /** Proposes the chore whose turn it is. True when one was (or something else got in first). */
 async function choreProposed(): Promise<boolean> {
@@ -1161,9 +1171,10 @@ async function planStepProposed(): Promise<boolean> {
   const { planStepTask } = await import("../planner/runner");
   // What waits for its furnaces is passed over: the plan goes on with the
   // steps after it, and with none, the rest of its life goes on
-  const next = nextStep(undefined, inFurnaces);
+  const next = nextStep(undefined, waitingStep);
   if (!next && nextStep()) return false;
   if (!next) {
+    if (waitingOnObstacle()) return false;
     void planDay("idle");
     // The call started just now (planDay sets it before its first wait):
     // the fallback milestone below must not start in this same pass (game
@@ -1267,6 +1278,7 @@ export function resetCurriculum(): void {
   for (const look of looks) clearTimeout(look);
   looks.clear();
   blockedUntil.clear();
+  clearObstacles();
   failuresInRow.clear();
   ownLifeFrom = 0;
   if (greetingTimer) clearTimeout(greetingTimer);

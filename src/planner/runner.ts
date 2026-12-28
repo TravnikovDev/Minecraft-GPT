@@ -16,7 +16,7 @@ import { describeFailure, isMineTrouble, type ActionResult } from "../core/resul
 import { storedOwn } from "../actions/storage";
 import { carried } from "../skills/capabilities";
 import { note } from "./diary";
-import { failureKey, goesOn, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace, waitsForMine } from "./failures";
+import { heldForObstacle, obstacleWait, failureKey, goesOn, isWait, noteDone, noteFailure, noteProgress, waitsForFurnace, waitsForMine } from "./failures";
 import { goalNamed, policy, worksInTheMine } from "./goals";
 import { PLAN_PREFIX, stepAllowedNow } from "./names";
 import { currentPlan, currentPlanId, markDoneIfNext, markStep, stepStatusAfter } from "./plan";
@@ -55,12 +55,14 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
   const goal = step ? goalNamed(step.goal) : undefined;
   if (!plan || step?.status !== "pending" || !goal || currentPlanId() !== planId) return null;
   const what = goal.describe(step.args);
+  const key = failureKey(step.goal, step.args);
   return {
     name: `${PLAN_PREFIX}${what}`,
     bucket: Bucket.Self,
     maxMs: step.goal === "reachMilestone" && LONG_TRIPS.has(String(step.args["milestone"])) ? LONG_TRIP_MAX_MS : STEP_MAX_MS,
     run: async () => {
       if (currentPlanId() !== planId) return; // replaced while it waited
+      if (heldForObstacle(key)) return;
       const allowed = policy(step.goal, step.args);
       const can = allowed.ok ? goal.feasible(step.args) : allowed;
       if (!can.ok) {
@@ -112,7 +114,12 @@ export function planStepTask(planId: number, index: number): TaskSpec | null {
       const cancelled = isCommandCancelled();
       const signal = currentSignal();
       const reason = String(signal?.reason ?? "");
-      const key = failureKey(step.goal, step.args);
+      const obstacle = !threw && !cancelled && result && obstacleWait(key, result);
+      if (obstacle) {
+        await markStep(planId, index, "pending");
+        await note(`Blocked on ${what}: ${obstacle}`);
+        return;
+      }
       // Part of what it went for (a mining trip that came back with some):
       // the step stays and runs again for the rest, a few times in a row
       const partial = !threw && !cancelled && goesOn(key, result);
