@@ -179,7 +179,8 @@ function penWork(extraEggVisit: boolean): { what: "build" | "shut" | "lure" | "b
   let atTarget: Herd | undefined;
   let hungry: Herd | undefined;
   let needsPair: Herd | undefined;
-  let chickens: Herd | undefined;
+  let chickenPair: Herd | undefined;
+  let eggs: Herd | undefined;
   const present = new Set<string>();
   for (const pen of myPens().filter(built)) {
     if (!loaded(pen)) continue;
@@ -190,18 +191,20 @@ function penWork(extraEggVisit: boolean): { what: "build" | "shut" | "lure" | "b
       present.add(kept.animal);
       const grown = here.filter(adult);
       if (grown.length > PEN_ADULTS && grown.some((e) => !e.metadata?.[CUSTOM_NAME])) return { what: "cull", kept, pen };
-      if (kept.animal === "chicken" && eggsDue(pen)) chickens ??= { kept, pen };
+      if (kept.animal === "chicken" && eggsDue(pen)) eggs ??= { kept, pen };
       if (grown.length < 2) {
         if (here.length === 1 && wild(kept.animal).length && canFeed(kept, 1)) needsPair ??= { kept, pen };
         continue;
       }
       if (!feedDue(pen, kept) || !canFeed(kept, 2)) continue;
-      if (kept.animal === "chicken") chickens ??= { kept, pen };
+      if (kept.animal === "chicken") chickenPair ??= { kept, pen };
       if (grown.length < PEN_ADULTS) hungry ??= { kept, pen };
       else if (grown.length === PEN_ADULTS && (kept.animal === "chicken" || here.length === grown.length) &&
         (!atTarget || Number(pen.details?.[fedKey(kept)] ?? -1) < Number(atTarget.pen.details?.[fedKey(atTarget.kept)] ?? -1))) atTarget = { kept, pen };
     }
   }
+  // A lone hen with an egg can be listed before a pair in a mixed pen.
+  const chickens = chickenPair ?? eggs;
   if (chickens && tripArrowsDue()) return { what: "breed", ...chickens };
   if (hungry) return { what: "breed", ...hungry };
   if (needsPair) return { what: "lure", ...needsPair };
