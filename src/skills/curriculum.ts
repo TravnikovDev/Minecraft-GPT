@@ -774,7 +774,7 @@ export async function considerNextStep(): Promise<void> {
     const needsMeals = gettingMeals && (quest?.id === "iron" || quest?.id === "diamonds") && !fitForTheMine(bot.health ?? 20, foodPoints()).ok;
     // An expired retry timer alone cannot supply the arrows for a trip.
     const needsArrows = (quest?.id === "blaze_rods" || quest?.id === "dragon_kit") && failuresInRow.has(quest.id) && tripArrowsDue() > 0;
-    if ((quest && quest.id !== "first_house" && !needsMeals && !needsArrows) || (forestPearlsNeeded() && !isBlocked("warped_forest"))) {
+    if ((quest && quest.id !== "first_house" && quest.id !== "chicken_pen" && !needsMeals && !needsArrows) || (forestPearlsNeeded() && !isBlocked("warped_forest"))) {
       await cancelRunning("the main quest can continue", false);
       return;
     }

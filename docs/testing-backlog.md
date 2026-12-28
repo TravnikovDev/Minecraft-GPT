@@ -952,3 +952,5 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Watch a long fall with a water bucket in survival. Check for one pour before impact, recovery of the new source after landing and the interrupted task continuing. Check short jumps, existing water, the Nether and a missing bucket leave the hands alone.
 - [ ] Return to an unfinished Nether tunnel. When a route fails on the exact last completed column, check the bot keeps digging. A blocked column, the wrong height or a missing floor should still stop it.
 - [ ] With protected ground on the near side of a portal, check the road reaches the other side, leaves the protected blocks alone and is counted as joined on the next turn.
+- [ ] Before the first fortress search, check a pen with only pigs, two pens with a single chicken each and an unfinished fence all leave the search waiting. Watch the bot lead two adult chickens into one pen, feed them, shut the gate and then start its search. Check a mixed pen too.
+- [ ] Build a pen beside a road with a bend. Check the fence, ground work and later repairs leave all lanes intact. Check the next road goes round the pen.

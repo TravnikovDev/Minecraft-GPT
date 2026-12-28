@@ -529,9 +529,10 @@ const PEN_SEARCH = 48;
  * cheapest within twice that; null with none.
  */
 export async function penSpot(home: P3, half: number, taken: (p: P3) => boolean): Promise<P3 | null> {
+  const { onARoad } = await import("./roads");
   const fields = myFarms();
   const mineWay = shelterExitWay();
-  const kept = (p: P3): boolean => isProtected(p) || nearOwnPassage(p) || forbiddenAt(new Vec3(p.x, p.y, p.z)) !== null || onMineWay(p, mineWay);
+  const kept = (p: P3): boolean => onARoad(p) || isProtected(p) || nearOwnPassage(p) || forbiddenAt(new Vec3(p.x, p.y, p.z)) !== null || onMineWay(p, mineWay);
   const budget = LEVEL_BUDGET[half] ?? LEVEL_BUDGET[3]!;
   let best = null as { middle: P3; cost: number } | null;
   let checked = 0;
@@ -570,6 +571,7 @@ const MOST_WEIGHED = 12;
  * plot only when there's no other of any size).
  */
 async function findPlot(home: P3): Promise<{ middle: P3; half: number; clear: boolean } | null> {
+  const { onARoad } = await import("./roads");
   // Water blocks it can see (looked up once each)
   const wetSeen = new Map<string, boolean>();
   const isWater = (x: number, y: number, z: number): boolean => {
@@ -590,7 +592,7 @@ async function findPlot(home: P3): Promise<{ middle: P3; half: number; clear: bo
   for (const half of FIELD_HALVES) {
     // (both fences and the clear space between them)
     const onField = (p: P3): boolean => fields.some((f) => Math.max(Math.abs(p.x - f.x), Math.abs(p.z - f.z)) <= f.reserve + half + 2 + SPACE);
-    const kept = (p: P3): boolean => isProtected(p) || nearOwnPassage(p) || forbiddenAt(new Vec3(p.x, p.y, p.z)) !== null || onMineWay(p, mineWay);
+    const kept = (p: P3): boolean => onARoad(p) || isProtected(p) || nearOwnPassage(p) || forbiddenAt(new Vec3(p.x, p.y, p.z)) !== null || onMineWay(p, mineWay);
     const fits: { middle: P3; cost: number; wet: number }[] = [];
     for (let r = half + 3; r <= NEAR_HOME; r++) {
       for (let dx = -r; dx <= r; dx++) {
@@ -642,6 +644,7 @@ async function findPlot(home: P3): Promise<{ middle: P3; half: number; clear: bo
  * `stem` isn't a bump). How many blocks it moved.
  */
 export async function levelPlot(middle: P3, reserve: number, stem: Stem | null = null): Promise<number> {
+  const { onARoad } = await import("./roads");
   const look = (x: number, y: number, z: number): LevelCell => {
     const c = levelCellAt(x, y, z);
     return stem && c?.name === stem.crop && y === middle.y + 1 ? { ...c, solid: false } : c;
@@ -649,6 +652,7 @@ export async function levelPlot(middle: P3, reserve: number, stem: Stem | null =
   // The ground kept for it, the fence's ring and the path round the fence
   const area = reserve + 2;
   const kept = (p: P3): boolean => {
+    if (onARoad(p)) return true;
     const by = protectedBy(p);
     return (by !== null && by !== "farm") || forbiddenAt(new Vec3(p.x, p.y, p.z)) !== null;
   };

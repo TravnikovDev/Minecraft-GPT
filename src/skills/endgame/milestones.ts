@@ -15,7 +15,9 @@ import { eyesNeeded } from "./geometry";
 import { poolToGoTo } from "./lavaPools";
 import { portalWaits, somewhereToGo } from "./obsidianTrip";
 import { rodsForEyes } from "./blazes";
-import { STOP_COLLECTING } from "../../core/limits";
+import { KEEP, STOP_COLLECTING } from "../../core/limits";
+import { daylight } from "../../core/daylight";
+import { chickenPenReady } from "../penned";
 import { libraryUnlocked, myLibrary, tableInLibrary } from "../../building/library";
 import { getMemory, getPlaces } from "../../managers/persistenceManager";
 import { count, dimensionNow, endgame, goToDimension, noLavaLately, type Endgame } from "./state";
@@ -140,6 +142,23 @@ const acquireOne = async (item: string): Promise<ActionResult> => {
 const owns = (name: string): boolean => bot.inventory.slots.some((i) => i?.name === name);
 
 export const ENDGAME_MILESTONES: Milestone[] = [
+  {
+    id: "chicken_pen",
+    title: "a breeding pair of chickens in a pen",
+    tier: 4,
+    dimension: "overworld",
+    requires: ["first_house"],
+    // On an existing route help with a shortage at home without interrupting a trip.
+    done: () => {
+      const e = endgame();
+      if (!e.fortress) return chickenPenReady();
+      if (!e.netherWay?.open || e.netherDropped || dimensionNow() !== "overworld" || getMemory().milestones?.["blaze_rods"]) return true;
+      return chickenPenReady() || rodsReady() || count("arrow") + storedNear("arrow") >= KEEP.trip.minBlazeArrows;
+    },
+    reached: chickenPenReady,
+    waits: () => daylight() ? null : "I lead chickens by daylight",
+    achieve: async () => (await import("../pens")).startChickenFlock(),
+  },
   // (The shield and the water bucket come right after the iron pickaxe now,
   // in skills/milestones.ts: a player makes them before going deep)
   {
@@ -172,7 +191,7 @@ export const ENDGAME_MILESTONES: Milestone[] = [
     title: "a Nether fortress",
     tier: 4,
     dimension: "any",
-    requires: ["nether_portal", "shield"],
+    requires: ["nether_portal", "shield", "chicken_pen"],
     done: () => Boolean(endgame().fortress),
     achieve: async () => (await import("./nether")).findFortress(),
   },

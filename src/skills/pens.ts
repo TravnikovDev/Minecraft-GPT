@@ -32,10 +32,10 @@ import { LEATHER_ANIMALS, libraryDue } from "../building/library";
 import { holdPosition } from "../managers/stuckWatch";
 import { gameDay, note } from "../planner/diary";
 import { shelter } from "./capabilities";
-import { levelPlot, myFarms, penSpot } from "./farm";
+import { breakGrass, levelPlot, makeFarm, myFarms, penSpot } from "./farm";
 import { cellOn, herdWays, joinUp, onWay } from "./herdWays";
 import { tripArrowsDue } from "./nightHunt";
-import { inPen, penned, PEN_HALF as HALF, PEN_RING as RING } from "./penned";
+import { chickenPenReady, inPen, penned, PEN_HALF as HALF, PEN_RING as RING } from "./penned";
 
 /** The animals it keeps, in the order it gets them, and what each is led and fed with. */
 export const PEN_ANIMALS = [
@@ -214,6 +214,62 @@ function penWork(extraEggVisit: boolean): { what: "build" | "shut" | "lure" | "b
 }
 
 export const pensDue = (extraEggVisit = false): boolean => penWork(extraEggVisit) !== null;
+
+/** Start a flock without waiting for the ordinary turn shared by all livestock. */
+export async function startChickenFlock(): Promise<ActionResult> {
+  if (chickenPenReady()) return ok();
+  if (!daylight()) return fail("after_dark", "I lead chickens by daylight");
+  const home = shelter();
+  if (!home) return fail("not_found", "no home for a chicken pen");
+  const back = await (await import("./choreTurns")).comeHome();
+  if (!back.ok) return back;
+  if (isCommandCancelled()) return fail("aborted", "stopped");
+  const progress = (detail: string): ActionResult => ({ ...fail("partial", detail), advanced: true });
+  const fields = myFarms().length;
+  if (fields < FARMS_FIRST) {
+    const made = await makeFarm();
+    return made.ok && myFarms().length > fields ? progress("another field ready for my pens") : made;
+  }
+  gateHeld = false;
+  return holdingOn(async (): Promise<ActionResult> => {
+    const pens = myPens();
+    const grown = (pen: Place) => inside(pen, "chicken").filter(adult).length;
+    const pair = pens.find(p => built(p) && grown(p) >= 2);
+    const pen = pair ?? pens.find(p => kindOfPen(p) === chickenKind) ?? pens.find(p => built(p) && grown(p) > 0);
+    if (!pen || !built(pen)) {
+      const made = await buildPen(chickenKind, pen ?? null);
+      return made.ok ? progress("chicken pen built, ready to lead chickens") : made;
+    }
+    if (isOpen(gateOf(pen, home).gate)) {
+      const shut = await shutGate(pen);
+      if (!shut.ok) return shut;
+    }
+    if (chickenPenReady()) return ok();
+    if (!canFeed(chickenKind, 2)) await breakGrass(2);
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    if (grown(pen) >= 2) {
+      if (!feedDue(pen, chickenKind)) return fail("not_ready", "the chickens need another feeding day");
+      return breed(pen, chickenKind);
+    }
+    if (!wild("chicken").length) {
+      if (eggsDue(pen)) {
+        const hatched = await breed(pen, chickenKind, true);
+        if (hatched.ok) return progress("threw eggs inside the chicken pen");
+        if (wasStopped(hatched)) return hatched;
+      }
+      if (inside(pen, "chicken").length >= 2) return fail("not_ready", "waiting for the chicks to grow");
+      if (!(await holdFood(chickenKind, 1))) return fail("missing_items", "no seeds to lead chickens");
+      const { exploreFor } = await import("./explore");
+      await exploreFor("chickens to lead home", () => wild("chicken").length > 0 || !daylight(), 2);
+    }
+    if (isCommandCancelled()) return fail("aborted", "stopped");
+    if (!daylight()) return fail("after_dark", "I lead chickens by daylight");
+    const before = grown(pen);
+    const led = await lure(pen, chickenKind);
+    if (!led.ok) return led;
+    return grown(pen) > before ? progress("more chickens in the pen") : fail("not_ready", "no new chicken followed me in");
+  });
+}
 
 /** Why there's nothing to do with pens, for the log. */
 export const pensIdle = (): string =>
@@ -742,6 +798,10 @@ async function breed(pen: Place, kept: Kept, extraEggVisit = false): Promise<Act
   if (latest && (fed.size >= 2 || thrown || (chicken && feeding))) {
     const details = { ...latest.details };
     if (chicken && feeding) {
+      const home = shelter();
+      if (fed.size >= 2 && left.ok && home && knownBlock(gateOf(pen, home).gate)?.getProperties()["open"] === false) {
+        details["chickenPairFed"] = true;
+      }
       // Allow one more visit for missed pairs without feeding the same
       // birds twice after their breeding cooldown expires.
       if (remaining >= 2 && !retry) {

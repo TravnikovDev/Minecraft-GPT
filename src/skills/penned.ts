@@ -32,6 +32,19 @@ function seenPairs(pen: Place): string[] {
 
 let nextCount = 0;
 
+/** A breeding flock must be in one finished pen. Use the last count only out of sight. */
+export function chickenPenReady(): boolean {
+  return getPlaces("pen").some((p) => {
+    if (p.dimension !== "overworld" || !p.details?.["built"] || !p.details["chickenPairFed"]) return false;
+    const at = new Vec3(p.x, p.y, p.z);
+    if (bot.game?.dimension === "overworld" && bot.entity?.position.distanceTo(at) <= 48 && bot.blockAt(at)) {
+      return seenPairs(p).includes("chicken");
+    }
+    const pairs = p.details["pairs"];
+    return Array.isArray(pairs) && pairs.includes("chicken");
+  });
+}
+
 /** Remember the pairs at home so leaving entity range doesn't bring wild hunts back. */
 export async function rememberPairs(): Promise<void> {
   if (bot.game.dimension !== "overworld" || Date.now() < nextCount) return;

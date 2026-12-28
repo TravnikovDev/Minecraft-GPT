@@ -39,6 +39,7 @@ import { currentDimension } from "../actions/perception";
 import { squareCells } from "./square";
 import { shelter } from "./capabilities";
 import { gradeAlong, MAX_FILL, planRoad, roadLanes, type Land } from "./roadGrade";
+import { PEN_RING } from "./penned";
 
 type XZ = { x: number; z: number };
 type P3 = { x: number; y: number; z: number };
@@ -436,6 +437,9 @@ function keptOff(): Set<string> {
   for (const f of getPlaces("farm").filter((p) => p.dimension === dim)) {
     const r = Number(f.details?.["reserve"] ?? f.details?.["half"] ?? 4) + 1;
     for (let x = f.x - r; x <= f.x + r; x++) for (let z = f.z - r; z <= f.z + r; z++) out.add(key({ x, z }));
+  }
+  for (const pen of getPlaces("pen").filter((p) => p.dimension === dim)) {
+    for (let dx = -PEN_RING; dx <= PEN_RING; dx++) for (let dz = -PEN_RING; dz <= PEN_RING; dz++) out.add(key({ x: pen.x + dx, z: pen.z + dz }));
   }
   return out;
 }
@@ -1048,7 +1052,14 @@ let laneSet: { of: Segment[]; set: Set<string> } | null = null;
 /** True for a cell of one of its roads' lanes. */
 export function onARoad(p: XZ): boolean {
   const all = roads();
-  if (laneSet?.of !== all) laneSet = { of: all, set: new Set(all.flatMap((s) => laneCells(s.cells, s.width)).map(key)) };
+  if (laneSet?.of !== all) {
+    const set = new Set<string>();
+    for (const s of all) {
+      const cells = s.cells.map(([x, z]) => ({ x, z }));
+      for (let i = 0; i < cells.length; i++) for (const p of roadLanes(cells, i, s.width)) set.add(key(p));
+    }
+    laneSet = { of: all, set };
+  }
   return laneSet.set.has(key({ x: Math.floor(p.x), z: Math.floor(p.z) }));
 }
 

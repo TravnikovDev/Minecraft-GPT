@@ -14,6 +14,7 @@ import { goTo } from "../../core/primitives";
 import { fail, ok, type ActionResult } from "../../core/result";
 import { chatter, report } from "../../core/narrator";
 import { count, endgame, noteEndgame } from "./state";
+import { chickenPenReady } from "../penned";
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 // Health below this: off from the fight to eat and heal
@@ -29,6 +30,7 @@ const LOOK_CHUNKS = 8;
  */
 export async function findFortress(): Promise<ActionResult> {
   if (endgame().fortress) return ok();
+  if (!chickenPenReady()) return fail("not_ready", "I need a breeding pair of chickens in a pen before searching for a fortress");
   // (no trip with nowhere left to look)
   const { lookedEveryWay, exploreForFortress, fortressSearchLoad } = await import("./netherTunnels");
   if (lookedEveryWay()) return fail("not_found", "I saw no fortress out of any of my base's doors, as far as I tunnel");
