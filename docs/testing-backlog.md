@@ -963,3 +963,5 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] With too few arrows for a trip, put a lone chicken with an egg in the first pen and a hungry pair in a mixed pen. Check the regular visit feeds the pair first and a separate full stack of eggs can still get a visit.
 - [ ] With the mine working below Y 0 and no cobblestone in storage, check the builder takes stone from safe edges near the site, leaves soil over flat ground alone and skips deep mining for ordinary cobblestone.
 - [ ] Let a feather search fail twice at night with a pair ready to feed. Sleep and pack for a trip within a minute. Check the bot visits the pair in daylight.
+- [ ] Revisit a finished blaze passage with stacked stone in both stair lanes. Check the bot clears the stacks from the top down and leaves both lanes open when chasing a blaze without arrows.
+- [ ] Leave glowstone behind a lit spawner beyond reach from the post. Check the bot steps straight ahead on brick only as far as needed, returns to cover on danger and leaves the cage, torches, floor and tunnel intact.

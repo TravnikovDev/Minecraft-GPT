@@ -1207,7 +1207,8 @@ export async function coverWayToSpawner(spawner: P3, turnBack: () => string | nu
     }
     const gap = cover.find(c => !solid(c));
     if (gap) return blocked(gap, "gap");
-    for (const c of room) {
+    // A lower scaffold can still support another block across the stairs.
+    for (const c of room.sort((a, b) => b.y - a.y)) {
       if (isOpenCell(c)) continue;
       if (stop()) return false;
       const name = nameAt(c);

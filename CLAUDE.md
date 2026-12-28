@@ -806,6 +806,10 @@ At the finished blaze post, `byMyWays` in `skills/endgame/netherTrip.ts` keeps a
 
 In `skills/endgame/blazes.ts`, `spawnerClearing` checks the five by five square around the spawner on its own level and the two levels above, even on a return visit. After lighting the spawner, `clearSpawner` takes out visible glowstone within reach during quiet moments at the post and on rod pickups. It leaves the floor, tunnel cover, torch supports and blocks beside liquid alone. It stops when a blaze or wither skeleton comes into sight. In `core/primitives.ts`, `breakBlockNow` checks `stillWanted` again after taking a tool.
 
+If the post is too far from the remaining glowstone, `clearingWalk` checks one or two steps straight ahead on the brick floor. With a shield and a covered corner to return to, `clearFromEntrance` takes the shortest walk that brings a block into sight and reach. It returns to the corner after at most two seconds of digging or sooner on damage or danger. A quiet attempt that clears nothing ends these walks for the visit.
+
+In `skills/endgame/netherTrip.ts`, `keepSafeInTheNether` keeps scaffolding out of the walking space near the fortress. Both the pathfinder and the placement check in `core/setup.ts` use `walksMayScaffold`, including during a fight. On the next visit, `coverWayToSpawner` checks both lanes and clears each step from the top down so it can take down stacked blocks.
+
 `coverWayToSpawner` in `skills/endgame/netherTunnels.ts` gives the blocked step, place and cause to `tripThere` in `skills/endgame/netherTrip.ts`. It gets home and takes its gear back before reporting the obstacle. `blazeTrip` counts new rods and new covered steps as progress.
 
 When a trip extends the covered Nether tunnel or seals the last gap, `buildShortcut` in `skills/endgame/shortcut.ts` reports the progress after the bot returns home. `goesOn` and `milestoneTask` start the retry count over. Trips that leave the tunnel unchanged still count toward the usual limit. The bot still checks both crossings before it marks the route ready.

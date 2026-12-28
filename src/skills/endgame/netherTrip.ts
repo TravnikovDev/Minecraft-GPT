@@ -19,7 +19,7 @@ import { isCommandCancelled } from "../../core/commandContext";
 import { KEEP } from "../../core/limits";
 import { holderOf } from "../../core/leases";
 import { DECK_RADIUS, onForestWalk } from "./forestPlatform";
-import { setNetherDig, setStepRule } from "../../core/movements";
+import { setNetherWalkRules, setStepRule } from "../../core/movements";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { shieldInHand, shieldUsesLeft } from "../../core/plugins";
 import { backAlongFortressTunnel, FENCE_WINDOW, forestRemaining, nearestStep, netherPassageCells, onForestRoute, spawnerWayLeft, upFromShortcut, upFromTheFortress, WINDOW } from "./netherTunnels";
@@ -344,7 +344,11 @@ export function keepSafeInTheNether(on: boolean): void {
   };
   setStepRule("nether", on ? rule : null);
   setNetherChase(on ? onCombatRoute : null, on ? backIntoCover : null);
-  setNetherDig(on ? mayDigThere : null);
+  // Chasing a flying mob can put steps in the air above the real stairs.
+  setNetherWalkRules(on ? {
+    dig: mayDigThere,
+    scaffold: p => dimensionNow() !== "the_nether" || !nearFortress(p) || !passageSet(true).has(`${p.x},${p.y},${p.z}`),
+  } : null);
   offFrom = null;
   backTo = null;
 }

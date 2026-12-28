@@ -272,21 +272,21 @@ export function setGroundRule(rule: typeof upTop): void {
   upTop = rule;
 }
 
-// On a trip in the Nether: what walks may dig (only in its own passages: a
-// way of its own dug through the netherrack led it across the open Nether).
-// Null: as ever. Set by skills/endgame/netherTrip
-let netherDig: ((p: { x: number; y: number; z: number }) => boolean) | null = null;
+// A walk can clear a passage without being allowed to build in it.
+type WalkRule = (p: { x: number; y: number; z: number }) => boolean;
+let netherWalk: { dig: WalkRule; scaffold: WalkRule } | null = null;
 
-/** Sets what walks may dig in the Nether on a trip (null: no such rule). */
-export function setNetherDig(rule: typeof netherDig): void {
-  netherDig = rule;
+export function setNetherWalkRules(rules: typeof netherWalk): void {
+  netherWalk = rules;
 }
+
+export const walksMayScaffold: WalkRule = p => netherWalk?.scaffold(p) ?? true;
 
 /** True when a walk may dig the block at `p` now: what diggingOnly allows, else by the rule for where it is. */
 export function walksMayDig(p: { x: number; y: number; z: number }): boolean {
   if (walledIn()) return true;
   if (digOnly !== null) return digOnly(p);
-  if (netherDig !== null) return netherDig(p);
+  if (netherWalk) return netherWalk.dig(p);
   return digging > 0 || (upTop()?.(p) ?? true);
 }
 
@@ -761,7 +761,7 @@ export function safeMovements(bot: Bot): pf.Movements {
   // Never a scaffold block in its own shelter's stairs, doorways or room (a
   // walk out of it put dirt in a furniture spot, fresh-world test)
   const ownSpace = (block: { position?: { x: number; y: number; z: number } }): number =>
-    block.position && (isOwnPassage(`${block.position.x},${block.position.y},${block.position.z}`) || isKeptOpen(block.position)) ? 10_000 : 0;
+    block.position && (isOwnPassage(posKey(block.position)) || isKeptOpen(block.position) || !walksMayScaffold(block.position)) ? 10_000 : 0;
   // Nor right in front of or behind any door: a pillar a walk left on a
   // house's doorstep shut it out of that house, and walks can't take down a
   // pillar with more of it hanging off its side

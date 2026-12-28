@@ -17,6 +17,7 @@ import { catalog } from "../../core/catalog";
 import { findStates, statesOf, waitForLand } from "../../core/chunks";
 import { isCommandCancelled } from "../../core/commandContext";
 import { KEEP, STOP_COLLECTING } from "../../core/limits";
+import { setWalkingSurface } from "../../core/movements";
 import { allOf, itemsNow } from "../../core/ownItems";
 import { chatter, report } from "../../core/narrator";
 import { fighting, shieldInHand, shieldUsesLeft } from "../../core/plugins";
@@ -198,17 +199,26 @@ async function heal(): Promise<void> {
 
 // Only the natural cluster inside the room. A block of glowstone can
 // also be part of the checked roof or side of the covered way.
-function spawnerClearing(spawner: Vec3): Vec3[] {
+function spawnerClearing(spawner: Vec3): { cells: Vec3[]; approach: Vec3[] } {
   const { spawnerWay, netherWay, spawnerNook } = endgame();
-  if (!spawnerWay?.whole) return [];
-  const { steps } = spawnerPassage(spawnerWay.path, spawner, netherWay?.stairs ? netherWay.path : [], spawnerNook);
+  const post = spawnerWay?.path.at(-1);
+  if (!spawnerWay?.whole || !post) return { cells: [], approach: [] };
+  const { steps, mouth } = spawnerPassage(spawnerWay.path, spawner, netherWay?.stairs ? netherWay.path : [], spawnerNook);
   const cover = new Set(steps.flatMap(s => s.cover.map(p => `${p.x},${p.y},${p.z}`)));
   const cells: Vec3[] = [];
   for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) for (let dy = 0; dy <= 2; dy++) {
     const p = spawner.offset(dx, dy, dz);
     if (!p.equals(spawner) && !cover.has(`${p.x},${p.y},${p.z}`) && knownBlock(p)?.name === "glowstone") cells.push(p);
   }
-  return cells.sort((a, b) => a.distanceTo(spawner) - b.distanceTo(spawner));
+  const start = new Vec3(post.x, post.y, post.z);
+  const dx = mouth[0]!.x - post.x, dz = mouth[0]!.z - post.z;
+  const approach = [start];
+  for (const n of [1, 2]) {
+    const p = start.offset(dx * n, spawner.y - post.y, dz * n);
+    if (Math.abs(p.y - post.y) > 1 || p.distanceTo(spawner) >= approach.at(-1)!.distanceTo(spawner)) break;
+    approach.push(p);
+  }
+  return { cells: cells.sort((a, b) => a.distanceTo(spawner) - b.distanceTo(spawner)), approach };
 }
 
 const neighbours = [
@@ -225,6 +235,27 @@ function safeGlowstone(p: Vec3): boolean {
     if (!b.name.endsWith("torch")) return true;
     return (b.getProperties()["facing"] ?? "up") !== side;
   });
+}
+
+// Use the nearest spot that can see more of the cluster. Check every step
+// from the post so a gap or a low ceiling cannot send the walk round a side.
+function clearingWalk(approach: Vec3[], cells: Vec3[]): Vec3[] | null {
+  const post = approach[0];
+  if (!post || !bot.entity.position.floored().equals(post)) return null;
+  const world = bot.world as unknown as SightWorld;
+  const visible = (eyes: Vec3) => cells.some(p => {
+    const b = knownBlock(p);
+    return b?.name === "glowstone" && canSee(world, eyes, b, REACH) && safeGlowstone(p);
+  });
+  if (visible(bot.entity.position.offset(0, 1.62, 0))) return null;
+  const open = (p: Vec3) => /^(air|cave_air|torch|wall_torch)$/.test(knownBlock(p)?.name ?? "");
+  for (let i = 1; i < approach.length; i++) {
+    const p = approach[i]!;
+    if (knownBlock(p.offset(0, -1, 0))?.name !== "nether_bricks" || !open(p) || !open(p.offset(0, 1, 0))) break;
+    if (p.y !== post.y && !open((p.y > post.y ? post : p).offset(0, 2, 0))) break;
+    if (visible(p.offset(0.5, 1.62, 0.5))) return approach.slice(0, i + 1);
+  }
+  return null;
 }
 
 /** Work from where the bot already stands. Recheck sight and danger after each break. */
@@ -258,6 +289,27 @@ async function clearSpawner(spawner: Vec3, cells: Vec3[], stop: () => boolean): 
     }
     if (!dug.value.alreadyGone && /air$/.test(knownBlock(target)?.name ?? "")) console.log(`Blazes: cleared glowstone at ${target} by the spawner.`);
   }
+}
+
+/** Only the checked floor on the way out. Give the retreat its full route back. */
+async function clearFromEntrance(walk: Vec3[], corner: P3, spawner: Vec3, cells: Vec3[], stop: () => boolean): Promise<void> {
+  const at = walk.at(-1)!;
+  const taken = reflexTakeovers();
+  const lostControl = () => taken !== reflexTakeovers() || isAnyReflexActive() || isCommandCancelled() ||
+    !bot.entity || bot.health <= 0 || dimensionNow() !== "the_nether";
+  fighting.guard();
+  setWalkingSurface(walk);
+  try {
+    const out = await goTo(new pf.goals.GoalBlock(at.x, at.y, at.z), { timeoutMs: 3_000, stopWhen: stop, offLedge: true });
+    if (out.ok && !stop()) await clearSpawner(spawner, cells, stop);
+    else if (!out.ok && !stop()) console.log(`Blazes: couldn't reach the room entrance at ${at} (${describeFailure(out)}).`);
+  } finally {
+    setWalkingSurface(null);
+  }
+  if (lostControl()) return;
+  guardFrom();
+  const back = await goTo(new pf.goals.GoalBlock(corner.x, corner.y, corner.z), { timeoutMs: LURE_MS, stopWhen: lostControl });
+  console.log(`Blazes: back from clearing at ${at}: ${back.ok ? "yes" : describeFailure(back)}.`);
 }
 
 /** Torches on and round the spawner (see TORCH_RING); how many went up. */
@@ -435,7 +487,7 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
   // (its covered way bent into an L: a nook off it, out of the room's sight, to wait in)
   const { buildNook } = await import("./netherTunnels");
   await buildNook();
-  const clearing = spawnerClearing(spawner);
+  const { cells: clearing, approach } = spawnerClearing(spawner);
   const skeleton = () => {
     const eyes = bot.entity.position.offset(0, 1.62, 0);
     return Object.values(bot.entities).some(e => e.name === "wither_skeleton" && e.isValid &&
@@ -450,6 +502,8 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
   // has to come into line with its way to see it again, one at a time, and it fights from there
   const nook = endgame().spawnerNook;
   const corner = nook ? ((endgame().spawnerWay?.path ?? []) as P3[]).find((p) => p.y === nook.y && Math.abs(p.x - nook.x) + Math.abs(p.z - nook.z) === 1) ?? null : null;
+  const leftToClear = () => clearing.filter(p => knownBlock(p)?.name === "glowstone").length;
+  let cleanupDue = !!corner && leftToClear() > 0;
   const toTrap = async (): Promise<void> => {
     if (trap) await goTo(new pf.goals.GoalBlock(trap.x, trap.y, trap.z));
     else await toPost();
@@ -546,7 +600,7 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
     const about = Object.values(bot.entities).filter((e) => e.name === "blaze" && e.isValid && e.position.distanceTo(bot.entity.position) <= 32).length;
     // The bend hides the room. Eight quiet seconds there can come before
     // the first lure, even with several blazes watching the dropped rods.
-    const lureDue = about > 0 && bot.health >= BACK_TO_HEAL && Date.now() - lastEngaged > LURE_AFTER_MS && Date.now() - lastLure > LURE_EVERY_MS;
+    const lureDue = (about > 0 || cleanupDue) && bot.health >= BACK_TO_HEAL && Date.now() - lastEngaged > LURE_AFTER_MS && Date.now() - lastLure > LURE_EVERY_MS;
     // Repeated checks for a guarded rod must not reset the lure timer.
     const checkRoom = !!corner && fetch && !lureDue;
     if (checkRoom || lureDue) {
@@ -569,7 +623,19 @@ async function blazeJob(tripStop: () => string | null, goal: number): Promise<bo
           return;
         }
         const until = Date.now() + LURE_MS;
-        if (!checkRoom && reached.ok && !interrupted() && !inSight()) await clearHere(interrupted);
+        if (!checkRoom && reached.ok && !interrupted() && !inSight() && clearing.length) {
+          const before = leftToClear();
+          const health = bot.health;
+          const stop = () => interrupted() || inSight() || !!turnBack() || !shieldInHand() || bot.health < health || Date.now() >= until;
+          const walk = corner && cleanupDue && !stop() ? clearingWalk(approach, clearing) : null;
+          if (walk && corner) {
+            await clearFromEntrance(walk, corner, spawner, clearing, stop);
+            blazeSeenAt = Date.now();
+          } else await clearHere(stop);
+          const left = leftToClear();
+          cleanupDue = !!corner && left > 0 && (left < before || !!seen || interrupted());
+          if (walk) return;
+        }
         while (!checkRoom && Date.now() < until && !interrupted() && !inSight()) {
           guardFrom();
           await sleep(100);

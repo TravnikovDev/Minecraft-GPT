@@ -11,7 +11,7 @@ import { plugin as pvp } from "mineflayer-pvp";
 import { plugin as tool } from "mineflayer-tool";
 import { everyWhileConnected } from "./body";
 import { getCurrentCommandName } from "./commandContext";
-import { avoidStep, isSafeMovements, walkingRules, walledIn } from "./movements";
+import { avoidStep, isSafeMovements, walkingRules, walksMayScaffold, walledIn } from "./movements";
 import { forgetScaffold, isPlacingOnPurpose, recordScaffold, recordIfItWentIn } from "./scaffold";
 import { forbiddenAt, onForbiddenChange } from "./forbidden";
 import { pathing } from "./plugins";
@@ -100,6 +100,7 @@ export function installPlugins(currentBot: Bot): void {
     const keepOut = forbiddenAt(target);
     if (keepOut) throw new Error(`forbidden area: ${keepOut.reason}`);
     const [before, held, onPurpose] = [currentBot.blockAt(target)?.name, currentBot.heldItem?.name, isPlacingOnPurpose()];
+    if (!onPurpose && !walksMayScaffold(target)) throw new Error(`Scaffolding would block the passage at ${target}`);
     try {
       await place(reference, face);
     } catch (error) {
