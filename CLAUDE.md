@@ -748,7 +748,9 @@ Once the End portal room is known, `shortcutDue` in `skills/endgame/state.ts` pu
 
 In the Nether, `patrolBy` in `actions/patrolReflex.ts` checks for pillagers still near the portal. Once they are gone the bot can go home. Only a patrol on the Overworld side makes `throughPortal` in `skills/endgame/state.ts` put off packing for the next trip.
 
-In `skills/endgame/netherTrip.ts`, `packStone` takes cobblestone and cobbled deepslate from nearby chests at home. It skips distant stores and chests down the mine. Both at home and in the Nether, `stoneNeeded` limits each kind to its share of the bag. When stone runs short, `leaveReserve` keeps a stack for the tunnel before storing any spare at the Nether base.
+In `skills/endgame/netherTrip.ts`, `packStone` takes cobblestone and cobbled deepslate from nearby chests at home. It skips distant stores and chests down the mine. On ordinary trips, `stoneNeeded` limits each kind to its share of the bag. When stone runs short, `leaveReserve` keeps a stack for the tunnel before storing any spare at the Nether base.
+
+Once the Nether base is ready, `findFortress` in `skills/endgame/nether.ts` uses `fortressSearchLoad` in `netherTunnels.ts` to count the columns left in the search tunnel. The bot can fill the building slots with one kind of stone. It counts the stone already at the base, leaves room for drops and takes a fresh load for the next stretch once the last one is sealed.
 
 `buildShortcut` in `skills/endgame/shortcut.ts` lights the first portal on a dry landing inside the stronghold. From the stairs, `chooseGate` checks the floor two blocks below the End frame as well as nearby steps. It leaves that portal alone until the matching end is ready. From the Nether base `shortcutPlan` in `skills/endgame/netherTunnels.ts` uses the fortress exit when it heads the right way. `digShortcut` continues the covered tunnel at the same height, keeps the shaft and crossings open and widens the far end for the frame. `checkLink` checks both crossings and the End frame. Only a return to the original home portal finishes the milestone.
 

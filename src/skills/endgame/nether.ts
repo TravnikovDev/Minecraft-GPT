@@ -30,7 +30,8 @@ const LOOK_CHUNKS = 8;
 export async function findFortress(): Promise<ActionResult> {
   if (endgame().fortress) return ok();
   // (no trip with nowhere left to look)
-  if ((await import("./netherTunnels")).lookedEveryWay()) return fail("not_found", "I saw no fortress out of any of my base's doors, as far as I tunnel");
+  const { lookedEveryWay, exploreForFortress, fortressSearchLoad } = await import("./netherTunnels");
+  if (lookedEveryWay()) return fail("not_found", "I saw no fortress out of any of my base's doors, as far as I tunnel");
   const { netherTrip, bricksNear } = await import("./netherTrip");
   return netherTrip(async (turnBack) => {
     const seen = async (): Promise<boolean> => {
@@ -43,8 +44,8 @@ export async function findFortress(): Promise<ActionResult> {
     };
     if (await seen()) return true;
     // None in the land round its portal: a tunnel out from its base till it sees one
-    return (await import("./netherTunnels")).exploreForFortress(turnBack);
-  });
+    return exploreForFortress(turnBack);
+  }, fortressSearchLoad());
 }
 
 const isBlaze = (e: Entity): boolean => e.name === "blaze";

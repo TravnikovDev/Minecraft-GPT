@@ -132,6 +132,19 @@ export function lookedEveryWay(): boolean {
   return Boolean(looked?.far && looked.whole && looked.dug >= reachOf(looked) && reachOf(looked) >= MOST_REACH && (looked.door ?? 0) >= 3);
 }
 
+/** Search tunnels are straight. Each door adds one stretch per round. */
+export function fortressSearchLoad() {
+  const { netherPortal, netherAxis, netherBaseVersion, netherExplore } = endgame();
+  if (!netherPortal || !netherAxis || (netherBaseVersion ?? 0) < BASE_VERSION) return {};
+  // A finished branch starts a fresh stretch. A dug but unsealed one
+  // still needs a repair pass before the search changes doors.
+  const left = netherExplore ? Math.max(0, reachOf(netherExplore) - netherExplore.dug) : EXPLORE_LENGTH;
+  const columns = !left && netherExplore?.whole ? EXPLORE_LENGTH : left;
+  const { from, side } = lookingFrom(netherPortal, netherAxis, netherExplore?.door ?? 0, columns);
+  const { dig, shell } = cellsOf({ at: from, side });
+  return { building: true, digCells: columns * dig.length, tunnelBlocks: columns * shell.length };
+}
+
 /** Column `k` of the whole tunnel: where it is, which way it goes, its side, and whether it's a stair. */
 function columnAt(stretches: Stretch[], k: number): { at: P3; dir: P3; side: P3; stair: boolean; chamber?: boolean; platform?: boolean; first?: boolean; last?: boolean } | null {
   for (const s of stretches) {
