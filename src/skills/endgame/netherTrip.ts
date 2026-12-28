@@ -535,7 +535,7 @@ async function leaveReserve(returning = false, forest = false): Promise<void> {
 
 /** True when it should turn back: hurt with nothing to eat, out of food, or out too long. */
 /** What a trip is for, where packing and turning back differ: `blazes`, a fight by their spawner (its diamond sword, golden food to heal). */
-export type TripFor = { blazes?: boolean; shortcut?: boolean; forest?: boolean; digCells?: number; tunnelBlocks?: number; portalBlocks?: number; building?: boolean; roomBlocks?: number };
+export type TripFor = { blazes?: boolean; shortcut?: boolean; forest?: boolean; search?: boolean; digCells?: number; tunnelBlocks?: number; portalBlocks?: number; building?: boolean; roomBlocks?: number };
 
 function buildingLoad(trip: TripFor): number {
   if (trip.forest) return forestLoad();
@@ -714,6 +714,11 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   }
   // Two pickaxes (its digging there wears one out: then it can't dig at all)
   const c0 = catalog();
+  // A search ends at the end of this stretch. Allow a full iron pick's
+  // worth of extra digging for repairs and the way back.
+  const pickUses = trip.search && trip.digCells !== undefined
+    ? Math.min(PICKAXE_USES, trip.digCells + (bot.registry.itemsByName["iron_pickaxe"]?.maxDurability ?? PICKAXE_USES))
+    : PICKAXE_USES;
   const pickaxes = (): number => bot.inventory.items().filter((i) => c0.toolKind(i.name) === "pickaxe" && c0.toolTier(i.name) < c0.toolTier("diamond_pickaxe")).length;
   if (pickaxes() < PICKAXES) await fromMyChests("iron_pickaxe", PICKAXES - pickaxes());
   const usesLeft = (): number =>
@@ -723,18 +728,19 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
       .reduce((n, i) => n + ((i as { maxDurability?: number }).maxDurability ?? 0) - ((i as { durabilityUsed?: number }).durabilityUsed ?? 0), 0);
   // Its iron pickaxes from its chests first; short of uses after that, with
   // diamonds to spare, a diamond pickaxe instead of a trip down for iron
-  while (pickaxes() < MOST_PICKAXES && usesLeft() < PICKAXE_USES && !isCommandCancelled()) {
+  if (pickUses < PICKAXE_USES) console.log(`Fortress search: ${usesLeft()} pickaxe uses on hand, aiming for ${pickUses} including the return.`);
+  while (pickaxes() < MOST_PICKAXES && usesLeft() < pickUses && !isCommandCancelled()) {
     const had = pickaxes();
     await fromMyChests("iron_pickaxe", 1);
     if (pickaxes() === had) break;
   }
-  const diamondPick = usesLeft() < PICKAXE_USES && owned(["diamond"]) >= DIAMONDS_FOR_A_PICK;
+  const diamondPick = usesLeft() < pickUses && owned(["diamond"]) >= DIAMONDS_FOR_A_PICK;
   if (diamondPick && count("diamond_pickaxe") === 0) await fromMyChests("diamond_pickaxe", 1);
   if (diamondPick && count("diamond_pickaxe") === 0 && !isCommandCancelled()) await acquire("diamond_pickaxe", 1, liveWorld);
   const withDiamond = diamondPick && count("diamond_pickaxe") > 0;
   if (withDiamond) console.log("Nether: a diamond pickaxe goes along (short of iron for pickaxes, diamonds to spare).");
   for (let n = pickaxes(); n < PICKAXES && !withDiamond && !isCommandCancelled(); n++) await acquire("iron_pickaxe", count("iron_pickaxe") + 1, liveWorld);
-  while (!withDiamond && pickaxes() < MOST_PICKAXES && usesLeft() < PICKAXE_USES && !isCommandCancelled()) {
+  while (!withDiamond && pickaxes() < MOST_PICKAXES && usesLeft() < pickUses && !isCommandCancelled()) {
     const had = pickaxes();
     await fromMyChests("iron_pickaxe", 1);
     if (pickaxes() === had) await acquire("iron_pickaxe", count("iron_pickaxe") + 1, liveWorld);

@@ -142,7 +142,7 @@ export function fortressSearchLoad() {
   const columns = !left && netherExplore?.whole ? EXPLORE_LENGTH : left;
   const { from, side } = lookingFrom(netherPortal, netherAxis, netherExplore?.door ?? 0, columns);
   const { dig, shell } = cellsOf({ at: from, side });
-  return { building: true, digCells: columns * dig.length, tunnelBlocks: columns * shell.length };
+  return { building: true, search: true, digCells: columns * dig.length, tunnelBlocks: columns * shell.length };
 }
 
 /** Column `k` of the whole tunnel: where it is, which way it goes, its side, and whether it's a stair. */
