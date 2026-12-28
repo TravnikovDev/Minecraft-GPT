@@ -290,6 +290,10 @@ export function walksMayDig(p: { x: number; y: number; z: number }): boolean {
   return digging > 0 || (upTop()?.(p) ?? true);
 }
 
+/** The room, doors and steps stay clear even while the shelter needs repairs. */
+export const inShelterPassage = (p: { x: number; y: number; z: number }): boolean =>
+  ownPassages.get("shelter")?.has(`${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`) ?? false;
+
 /** True for a cell of its mine's own passages. */
 export const inMinePassage = (p: { x: number; y: number; z: number }): boolean => {
   const k = `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`;

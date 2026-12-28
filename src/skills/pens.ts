@@ -116,7 +116,9 @@ export function protectPens(): void {
   // From inside one (left there by a crossing cut short) the way out is open,
   // or it would be shut in for good
   const within = (p: Place, at: { x: number; y: number; z: number }): boolean => inPen(p, at, RING) && Math.abs(at.y - (p.y + 1)) <= 2;
-  setStepRule("pens", pens.length === 0 ? null : (b) => !pens.some((p) => within(p, b.position) && !within(p, bot.entity.position)));
+  // Walk rules survive portal crossings. A pen only blocks its own dimension.
+  setStepRule("pens", pens.length === 0 ? null : (b) =>
+    bot.game.dimension !== "overworld" || !pens.some((p) => within(p, b.position) && !within(p, bot.entity.position)));
 }
 
 const adult = (e: Entity): boolean => (e.metadata as unknown[] | undefined)?.[BABY] !== true;

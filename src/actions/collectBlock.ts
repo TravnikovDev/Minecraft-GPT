@@ -15,7 +15,7 @@ import { canSee, openFaces, type SightWorld } from "./sight";
 import { isCommandCancelled, reportProgress } from "../core/commandContext";
 import { forbiddenAt } from "../core/forbidden";
 import { sculkListenerNear } from "../core/sculk";
-import { diggingWalks, inOwnPassage, isNatural, isProtected, liquidBehind, protectedBy, wallsMine } from "../core/movements";
+import { diggingWalks, inOwnPassage, inShelterPassage, isNatural, isProtected, liquidBehind, protectedBy, wallsMine } from "../core/movements";
 import { recordSighting } from "./perception";
 import { tunnelTo } from "./digging";
 import { makeRoom } from "./overflow";
@@ -182,8 +182,11 @@ export async function collectBlock(
     // seenOnly: blocks it can see from here, never a tunnel to a buried one
     // (up top too, but for an order: a tunnel 11 blocks down beside a house
     // for a bit of gravel leaves a trench by its road)
-    const upTop = !options.byOwner && isUpTop(bot.entity.position.floored());
-    const target = chooseTarget(blocks, blockType, options.seenOnly || upTop || (inMine && !blocks.some((b) => c.isOre(b.name))));
+    // A tunnel rising from the shelter would fill the room with its steps.
+    const feet = bot.entity.position.floored();
+    const seenOnly = options.seenOnly || (!options.byOwner && bot.game.dimension === "overworld" && inShelterPassage(feet));
+    const upTop = !options.byOwner && isUpTop(feet);
+    const target = chooseTarget(blocks, blockType, seenOnly || upTop || (inMine && !blocks.some((b) => c.isOre(b.name))));
     if (!target) break;
     const { block, seen } = target;
 
@@ -212,7 +215,7 @@ export async function collectBlock(
       // seenOnly: an ore's vein is fine (it uncovers as it goes), but plain
       // stone would follow into the hillside, carving a hole (architect review)
       const isOre = c.isOre(block.name);
-      const veinBlocks = (options.seenOnly && !isOre ? [block] : findVeinBlocks(block, num, range, 1)).filter((b) => options.only?.(b.position) !== false && !tooFar(b.position) && !mineWall(b));
+      const veinBlocks = (seenOnly && !isOre ? [block] : findVeinBlocks(block, num, range, 1)).filter((b) => options.only?.(b.position) !== false && !tooFar(b.position) && !mineWall(b));
       let leftToEmptyBag = false;
 
       for (const veinBlock of veinBlocks) {
@@ -220,7 +223,7 @@ export async function collectBlock(
 
         // A diagonal neighbour can still be sealed on all six sides. Check
         // after each dig so ore it just uncovered is still collected.
-        if (options.seenOnly && !inMine && isOre && openFaces(bot.world as unknown as SightWorld, veinBlock).length === 0) continue;
+        if (seenOnly && !inMine && isOre && openFaces(bot.world as unknown as SightWorld, veinBlock).length === 0) continue;
 
         // Move to the block using pathfinder
         const goal = new pf.goals.GoalGetToBlock(
@@ -235,7 +238,7 @@ export async function collectBlock(
         // (owner; game test: on a paved stair, 2 blocks from a copper ore,
         // the walk to it found no move and it gave up after 5 tries)
         if (!reachableFromHere(veinBlock)) {
-          const walked = options.seenOnly ? await goTo(goal) : await diggingWalks(() => pathing.withRules({ digCost: MINING_DIG_COST }, () => goTo(goal)));
+          const walked = seenOnly ? await goTo(goal) : await diggingWalks(() => pathing.withRules({ digCost: MINING_DIG_COST }, () => goTo(goal)));
           // One it found no way to isn't gone back to (up top its walks dig
           // nothing, and the same coal in a rock face was walked at again and
           // again, 15 seconds each)
