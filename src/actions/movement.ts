@@ -14,6 +14,7 @@ import { mayGo, monuments, nearMonument, wayRound } from "../core/monuments";
 import { goTo, knownBlock, NEAR_MONUMENT, TOO_MUCH_WATER } from "../core/primitives";
 import { describeFailure, fail, ok, wasStopped, type ActionResult } from "../core/result";
 import { pathing } from "../core/plugins";
+import { breathe } from "../core/chunks";
 import { groundTop, inAPit, PIT_DEEP, surfaceTop } from "../core/pits";
 import { BOAT_TRIP_BLOCKS, crossWaterByBoat, ensureBoat, hasBoat, isOpenWater, waterAhead } from "./boat";
 
@@ -64,7 +65,7 @@ export async function climbToRim(toward: XZ, allowed: (p: XZ) => boolean, stopWh
  * top of the land there, where it's known, for the way to it.
  */
 class GoalOnTheLand extends pf.goals.Goal {
-  constructor(private readonly x: number, private readonly y: number | null, private readonly z: number, private readonly range: number) {
+  constructor(private readonly x: number, readonly y: number | null, private readonly z: number, private readonly range: number) {
     super();
   }
   override heuristic(node: { x: number; y: number; z: number }): number {
@@ -82,6 +83,50 @@ class GoalOnTheLand extends pf.goals.Goal {
     // (looking up no further than the top of its column)
     return !underRock(node, (c) => (top !== null && c.y > top ? null : bot.blockAt(c)));
   }
+}
+
+// A pass can start behind the bot, beyond every short sidestep at the
+// foot of a cliff. Trace the surface back to the failed leg first. The
+// ordinary walker still checks each stretch for obstacles and hazards.
+async function slopeRoute(from: Vec3, goal: GoalOnTheLand, stopped: () => boolean): Promise<Vec3[]> {
+  if (goal.y === null) return [];
+  const known = monuments();
+  const cells = [from];
+  const parent = [-1];
+  const seen = new Set([`${from.x},${from.z}`]);
+  const around = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+  for (let i = 0; i < cells.length && i < 65_536; i++) {
+    if (i % 64 === 0) {
+      await breathe();
+      if (stopped()) return [];
+    }
+    const p = cells[i]!;
+    if (p.y > goal.y - PIT_DEEP && goal.isEnd(p)) {
+      const path: Vec3[] = [];
+      for (let j = i; j > 0; j = parent[j]!) path.push(cells[j]!);
+      return path.reverse();
+    }
+    for (const [dx, dz] of around) {
+      const x = p.x + dx, z = p.z + dz;
+      const key = `${x},${z}`;
+      if (seen.has(key)) continue;
+      const y = groundTop(x, z);
+      // A ledge too high from here may have a step up on another side.
+      if (y === null || y > p.y || y + 1 < p.y - 3) continue;
+      seen.add(key);
+      const feet = new Vec3(x, y + 1, z);
+      if (!mayGo(known, feet, from) || inAPit(feet)) continue;
+      const floor = bot.blockAt(feet.offset(0, -1, 0), false);
+      if (floor?.boundingBox !== "block" || /magma|powder_snow|cactus|dripstone/.test(floor.name)) continue;
+      if (![feet, feet.offset(0, 1, 0)].every(q => {
+        const b = bot.blockAt(q, false);
+        return b?.boundingBox === "empty" && !/water|lava|fire|bubble_column|powder_snow/.test(b.name);
+      })) continue;
+      cells.push(feet);
+      parent.push(i);
+    }
+  }
+  return [];
 }
 
 /**
@@ -258,7 +303,7 @@ export async function travelToResult(
     upTop = overworld && !underRock(bot.entity.position.offset(0, 0.5, 0));
     if (upTop) keepOutside("travel", true, (p) => inOwnPassage(p) || inMinePassage(p));
     // A broad ravine can have a flat floor beyond the ordinary pit check.
-    const walkLeg = async (goal: Parameters<typeof goTo>[0]) => {
+    const walk = async (goal: Parameters<typeof goTo>[0]) => {
       if (!guardRim || !upTop) return goTo(goal);
       const low = Math.floor(bot.entity.position.y) - PIT_DEEP;
       setStepRule("travelRim", (b) => b.position.y > low || isAnyReflexActive() || !inAPit(b.position, groundTop, 24));
@@ -267,6 +312,29 @@ export async function travelToResult(
       } finally {
         setStepRule("travelRim", null);
       }
+    };
+    const walkLeg = async (goal: Parameters<typeof goTo>[0]) => {
+      const result = await walk(goal);
+      if (result.ok || !options.bridgeRavines || !upTop || !(goal instanceof GoalOnTheLand) ||
+          goal.y === null || !bot.entity || goal.y - bot.entity.position.y < PIT_DEEP ||
+          (result.reason !== "timeout" && result.reason !== "unreachable") || result.detail === TOO_MUCH_WATER) return result;
+      const connection = bot;
+      const stopped = () => bot !== connection || !bot.entity || bot.health <= 0 || !!bot.vehicle ||
+        isCommandCancelled() || isAnyReflexActive();
+      const from = bot.entity.position.floored();
+      const route = await slopeRoute(from, goal, stopped);
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      if (!route.length || stopped()) return result;
+      console.log(`Stronghold: going round the cliff from ${from} to ${route.at(-1)} along ${route.length} surface steps.`);
+      for (let i = 0; i < route.length; i += 16) {
+        if (stopped()) return fail("interrupted", "stopped on the way up the slope");
+        if (bot.entity.position.y > goal.y - PIT_DEEP && goal.isEnd(bot.entity.position.floored())) return ok();
+        const p = route[Math.min(i + 15, route.length - 1)]!;
+        const step = await walk(new pf.goals.GoalNear(p.x, p.y, p.z, 1));
+        if (!step.ok) return step;
+      }
+      if (stopped()) return fail("interrupted", "stopped on the way up the slope");
+      return goal.isEnd(bot.entity.position.floored()) ? ok() : walk(goal);
     };
     while (failures < tries) {
       if (isCommandCancelled()) return fail("aborted", "stopped");
