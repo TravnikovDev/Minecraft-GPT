@@ -1778,7 +1778,6 @@ async function buildOn(): Promise<number> {
       if (now.depot && at.layer !== hauledFor && rest[0] && (on < 0 || !inDepot(rest[0], now.wood)) && worthHauling(rest, extra, now.wood)) {
         gathering = true;
         if (!(await down(now.site, house))) break;
-        chatter("I'm bringing what the next layers take to my store by the house.", "building");
         const brought = await overGround(() => haul(rest, extra, now.wood, goOn, site));
         if (!goOn()) break;
         hauledFor = at.layer;

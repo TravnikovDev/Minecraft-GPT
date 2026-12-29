@@ -403,15 +403,41 @@ const WORTH_A_TRIP = 64;
 // Of these, what it had on it when it set out stays on it
 const ITS_OWN = /^(torch|coal|charcoal|stick|cobblestone|cobbled_deepslate|dirt)$/;
 
-/** Planned haul: how many of the next layers fit in its store, and what they take out of its chests (its store's included). Pure over `stock`. */
-function planHaul(layers: Map<string, number>[], extra: Map<string, number>, recipeOf: RecipeOf, stock: Map<string, number>): { layers: number; takes: Map<string, number> } {
-  const slotsOf = (takes: Map<string, number>): number => [...takes].reduce((n, [item, k]) => n + Math.ceil(k / (bot.registry.itemsByName[item]?.stackSize ?? 64)), 0);
+const haulSlots = (takes: Iterable<[string, number]>): number =>
+  [...takes].reduce((n, [item, k]) => n + Math.ceil(k / (bot.registry.itemsByName[item]?.stackSize ?? 64)), 0);
+
+/** A few finished planks scattered down the mine can cost a walk to every floor.
+ * Keep enough logs for the rest of the drawing before cutting any into planks. */
+function haulUses(wanted: Map<string, number>, recipeOf: RecipeOf, stock: Map<string, number>, surface: Map<string, number>): Map<string, number> {
+  const { uses, raw } = billFor(wanted, recipeOf, stock);
+  for (const [item, count] of uses) {
+    if (!item.endsWith("_planks")) continue;
+    const near = surface.get(item) ?? 0;
+    if (near >= count) continue;
+    const log = item.replace(/_planks$/, "_log");
+    const recipe = recipeOf(item);
+    if (recipe?.takes[log] !== 1 || raw.has(log)) continue;
+    const logs = (uses.get(log) ?? 0) + Math.ceil((count - near) / recipe.makes);
+    if (logs > (surface.get(log) ?? 0)) continue;
+    uses.set(log, logs);
+    if (near > 0) uses.set(item, near);
+    else uses.delete(item);
+  }
+  return uses;
+}
+
+/** How many consecutive layers fit in the store and what to bring for them. */
+function planHaul(layers: Map<string, number>[], extra: Map<string, number>, recipeOf: RecipeOf, stock: Map<string, number>, surface: Map<string, number>): { layers: number; takes: Map<string, number> } {
   for (let n = layers.length; n > 0; n--) {
     const wanted = new Map(extra);
     for (const layer of layers.slice(0, n)) for (const [item, k] of layer) if (item !== "bed") tally(wanted, item, k);
-    const takes = billFor(wanted, recipeOf, stock).uses;
-    for (const [item, n] of takes) takes.set(item, Math.min(n + spare(item), stock.get(item) ?? n));
-    if (n === 1 || slotsOf(takes) <= DEPOT_SLOTS) return { layers: n, takes };
+    const takes = haulUses(wanted, recipeOf, stock, surface);
+    for (const [item, n] of takes) {
+      // A spare alone should never send it down the mine.
+      const near = surface.get(item) ?? 0;
+      takes.set(item, Math.min(n + spare(item), near >= n ? near : stock.get(item) ?? n));
+    }
+    if (n === 1 || haulSlots(takes) <= DEPOT_SLOTS) return { layers: n, takes };
   }
   return { layers: 0, takes: new Map() };
 }
@@ -428,9 +454,12 @@ type Haul = {
 function haulNow(layers: Map<string, number>[], extra: Map<string, number>, wood: string): Haul | null {
   const at = depot[0];
   if (!at) return null;
-  const stock = atHand(new Vec3(at.x, at.y, at.z), true);
-  const plan = planHaul(layers, extra, recipes(wood), stock);
-  const next = billFor(withoutBed(layers[0] ?? new Map<string, number>()), recipes(wood), stock).uses;
+  const from = new Vec3(at.x, at.y, at.z);
+  const stock = atHand(from, true);
+  const surface = atHand(from);
+  const recipe = recipes(wood);
+  const plan = planHaul(layers, extra, recipe, stock, surface);
+  const next = haulUses(withoutBed(layers[0] ?? new Map<string, number>()), recipe, stock, surface);
   // (what stays on it is on it all the same: it isn't brought twice)
   const short = (): [string, number][] => {
     const have = onSite();
@@ -458,9 +487,17 @@ export async function haul(layers: Map<string, number>[], extra: Map<string, num
   if (!plan) return 0;
   const { short, worthIt } = plan;
   const { putAwayAt, putAwayHaul } = await import("../skills/homeChores");
-  // Its clutter goes home first: the store is for the house
-  if (bot.inventory.emptySlotCount() < ROOMY) await putAwayHaul([...plan.takes.keys()]);
   const own = new Map([...plan.takes.keys()].filter((item) => ITS_OWN.test(item)).map((item) => [item, Math.min(carried(item), 64)]));
+  const needsRoom = () => bot.inventory.emptySlotCount() < Math.min(ROOMY, haulSlots(short()) + FREE_SLOTS);
+  const deliver = async () => {
+    const loads = [...plan.takes.keys()].map((item) => ({ name: item, count: carried(item) - (own.get(item) ?? 0) })).filter((w) => w.count > 0);
+    if (!loads.length || !goOn()) return;
+    const { storeItems } = await import("../actions/storage");
+    await storeItems("items", loads, [], chests);
+  };
+  // After a restart much of the load can already be in its bag at the site.
+  if (needsRoom()) await deliver();
+  if (goOn() && needsRoom()) await putAwayHaul([...plan.takes.keys()]);
   const total = [...plan.takes.values()].reduce((a, b) => a + b, 0);
   console.log(`Building: store: ${plan.layers} of ${layers.length} layers fit (${total} things in all); to bring: ${short().map(([item, n]) => `${n} ${item}`).join(", ") || "nothing"}.`);
   for (let trip = 1; trip <= HAUL_TRIPS && goOn(); trip++) {
@@ -474,12 +511,10 @@ export async function haul(layers: Map<string, number>[], extra: Map<string, num
       got += await fromChests(item, Math.min(n, free * (bot.registry.itemsByName[item]?.stackSize ?? 64)), near ? 2 * HOME_CHESTS : ALL_CHESTS, true, near);
     }
     if (!goOn() || !(await toSite())) return 0;
-    const { storeItems } = await import("../actions/storage");
-    const loads = [...plan.takes.keys()].map((item) => ({ name: item, count: carried(item) - (own.get(item) ?? 0) })).filter((w) => w.count > 0);
-    if (loads.length > 0) await storeItems("items", loads, [], chests);
-    console.log(`Building: store: trip ${trip} brought ${got} things; still short of ${short().map(([item, k]) => `${k} ${item}`).join(", ") || "nothing"}.`);
+    await deliver();
+    console.log(`Building: store: trip ${trip} picked up ${got} things; still short of ${short().map(([item, k]) => `${k} ${item}`).join(", ") || "nothing"}.`);
     if (got === 0 || !worthIt()) break;
-    if (bot.inventory.emptySlotCount() < ROOMY) await putAwayAt(chests, []);
+    if (goOn() && needsRoom()) await putAwayAt(chests, []);
   }
   if (!goOn()) return 0;
   const have = onSite();
