@@ -235,7 +235,7 @@ export async function prepareDragonKit(withReserve = false): Promise<ActionResul
   const { comeHome } = await import("../choreTurns");
   const home = await comeHome();
   if (!home.ok) return home;
-  return whilePacking(protectedKit, async () => {
+  const result = await whilePacking(protectedKit, async () => {
     const extra = [...new Set(bot.inventory.items().map((i) => i.name))].filter((n) => !protectedKit.test(n) && !/_axe$|_shovel$/.test(n));
     if (extra.length) await putInMine(extra.map((name) => ({ name, count: null })));
     // Packing can take several trips before the expedition bread is ready.
@@ -314,4 +314,11 @@ export async function prepareDragonKit(withReserve = false): Promise<ActionResul
     await noteEndgame({ dragonKitChecked: Date.now() });
     return ok();
   });
+  // The next chore trims the bag to everyday limits, even during a furnace wait.
+  if (!result.ok && !isCommandCancelled() && bot.entity && dimensionNow() === "overworld") {
+    const { atHome } = await import("../../actions/building");
+    const { inMyHouse } = await import("../../building/myHouse");
+    if (atHome() || inMyHouse(bot.entity.position)) await (await import("./netherTrip")).storeBuildingLoad();
+  }
+  return result;
 }
