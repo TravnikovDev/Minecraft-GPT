@@ -874,7 +874,7 @@ async function begin(): Promise<void> {
   }
   noPlace = 0;
   // All but FROM_OUTSIDE of it from what's in stock: what's over that from outside is changed
-  const swaps = fromStock(house, wood, atHand(new Vec3(site.x, site.y, site.z)), recipes(wood), knownToGame, design.palette ?? undefined);
+  const swaps = fromStock(house, wood, atHand(new Vec3(site.x, site.y, site.z), true), recipes(wood), knownToGame, design.palette ?? undefined);
   if (Object.keys(swaps).length > 0) console.log(`Building: from stock instead of gathering: ${Object.entries(swaps).map(([a, b]) => `${a} as ${b}`).join(", ")}.`);
   await updateMemory({ houseDesign: undefined, housePlace: undefined, building: { decorationMs: waiting.decorationMs ?? place?.decorationMs, design: design as unknown as Record<string, unknown>, ...(getMemory().houseDesign?.furnishing ? { furnishing: getMemory().houseDesign!.furnishing } : {}), ...(waiting.kind ? { kind: waiting.kind } : {}), site, wood, day: gameDay(), swaps, skipped: [], short: {} } });
   protectHouses();
@@ -1586,12 +1586,13 @@ async function priceRemaining(j: Job, house: House, left: string[], decor: Set<s
   const fixed = new Set(Object.values(j.swaps));
   for (const [k, p] of house.cells) if (!missing.has(k)) fixed.add(p.block);
   const cells = new Map(left.map((k) => [k, house.cells.get(k)!]));
-  const stock = atHand(new Vec3(j.site.x, j.site.y, j.site.z));
+  const stock = atHand(new Vec3(j.site.x, j.site.y, j.site.z), true);
   const recipe = recipes(j.wood);
   const extra = fromStock({ ...house, cells }, j.wood, stock, recipe, knownToGame, (j.design as Design).palette ?? undefined, fixed);
   const counts = new Map<string, number>();
   const ordered = [...left].sort((a, b) => Number(decor.has(a)) - Number(decor.has(b)));
   for (const k of ordered) {
+    if (cells.get(k)!.part) continue;
     const b = cells.get(k)!.block;
     const block = extra[b] ?? b;
     counts.set(block, (counts.get(block) ?? 0) + 1);
@@ -1612,6 +1613,30 @@ async function priceRemaining(j: Job, house: House, left: string[], decor: Set<s
   }
   await saveJob({ priced: true, skipped, swaps: { ...j.swaps, ...extra } });
   protectHouses();
+}
+
+// A search can finish with an empty bag. Check the actual plan again,
+// since a failed search may also have changed what the house is made of.
+async function suppliesReady(j: Job, left: string[]): Promise<boolean> {
+  const { house, decor } = houseNow(j);
+  const counts = new Map<string, number>();
+  let total = 0;
+  for (const k of left) {
+    const p = house.cells.get(k);
+    if (!p || p.part || decor.has(k)) continue;
+    counts.set(p.block, (counts.get(p.block) ?? 0) + 1);
+    total++;
+  }
+  const stock = atHand(new Vec3(j.site.x, j.site.y, j.site.z), true);
+  const { short } = stockFit(counts, recipes(j.wood), stock);
+  const ready = total - [...short.values()].reduce((a, b) => a + b, 0);
+  console.log(`Building: supplies cover ${ready} of ${total} required pieces. Still short: ${[...short].map(([b, n]) => n + " " + b).join(", ") || "nothing"}.`);
+  if (ready >= total * STOP_COLLECTING.buildingReadyShare) return true;
+  // A scarce ingredient must eventually reach the normal layer substitutions.
+  const checks = (j.supplyChecks ?? 0) + 1;
+  if (checks >= TRIES) return true;
+  await saveJob({ supplyChecks: checks });
+  return false;
 }
 
 async function bringDecor(j: Job, house: House, load: Map<string, number>): Promise<Awaited<ReturnType<typeof bring>>> {
@@ -1700,7 +1725,11 @@ async function buildOn(): Promise<number> {
       if (!(await down(now.site, house))) break;
       chatter("First I'm gathering what my house still needs.", "building");
       if (now.gathered || (await gatherAll(wanted, now.wood, goOn, (item, why) => cameShort(item, why, TRIES)))) {
-        if (!now.gathered) await saveJob({ gathered: true });
+        if (!now.gathered) {
+          const current = job();
+          if (!current || !goOn() || !(await suppliesReady(current, all))) break;
+          await saveJob({ gathered: true });
+        }
         // And all of it smelted: then it's built without a break
         const since = job()?.smeltFrom ?? Date.now();
         if (job()?.smeltFrom === undefined) await saveJob({ smeltFrom: since });
@@ -1752,14 +1781,14 @@ async function buildOn(): Promise<number> {
         .map((cells) => countPieces(cells.filter((k) => missing.has(k)).map((k) => house.cells.get(k)!)))
         .filter((layer) => layer.size > 0);
       const extra = new Map([[fillKind(), 2 * SCAFFOLD + (covered ? 0 : COVER_BLOCKS)]]);
-      if (now.depot && at.layer !== hauledFor && rest[0] && !inDepot(rest[0], now.wood) && worthHauling(rest, extra, now.wood)) {
+      if (now.depot && at.layer !== hauledFor && rest[0] && (on < 0 || !inDepot(rest[0], now.wood)) && worthHauling(rest, extra, now.wood)) {
         gathering = true;
         if (!(await down(now.site, house))) break;
         chatter("I'm bringing what the next layers take to my store by the house.", "building");
         const brought = await overGround(() => haul(rest, extra, now.wood, goOn, site));
         if (!goOn()) break;
         hauledFor = at.layer;
-        console.log(`Building: my store is filled for ${brought} of ${rest.length} layers; the next one's all there: ${inDepot(rest[0], now.wood)}.`);
+        console.log(`Building: supplies on site cover ${brought} of ${rest.length} layers in order.`);
         if (!(await site())) break;
         continue;
       }
@@ -1920,10 +1949,14 @@ async function buildOn(): Promise<number> {
 // came up with deepslate and went down again) and dirt alike
 const FILL = ["cobblestone", "cobbled_deepslate", "dirt"];
 const fillCarried = (): number => FILL.reduce((n, b) => n + carried(b), 0);
-/** Which of cobblestone and cobbled deepslate to fetch: the one it has more of, on it and in its chests near home. */
+/** Prefer stone at home. When that runs short, check both kinds in the mine. */
 function fillKind(): string {
   const have = (b: string): number => carried(b) + storedNear(b, HOME_FILL, (c) => !isDeep(c));
-  return have("cobbled_deepslate") > have("cobblestone") ? "cobbled_deepslate" : "cobblestone";
+  const deep = have("cobbled_deepslate");
+  const cobble = have("cobblestone");
+  if (Math.max(deep, cobble) >= SCAFFOLD) return deep > cobble ? "cobbled_deepslate" : "cobblestone";
+  const stock = atHand(bot.entity.position, true);
+  return (stock.get("cobbled_deepslate") ?? 0) > (stock.get("cobblestone") ?? 0) ? "cobbled_deepslate" : "cobblestone";
 }
 const HOME_FILL = 96;
 
@@ -2052,14 +2085,31 @@ async function cameShort(item: string, why: string, most: number): Promise<void>
   for (const p of house.cells.values()) if (!countPieces([p]).has(item)) uses.set(p.block, (uses.get(p.block) ?? 0) + 1);
   const others = [...uses].sort((a, b) => b[1] - a[1]).map(([block]) => block);
   const land = landBlock(j.site);
+  const stock = atHand(new Vec3(j.site.x, j.site.y, j.site.z), true);
+  const recipe = recipes(j.wood);
+  const pending = left.map(k => house.cells.get(k)!);
+  const rest = countPieces(pending.filter(p => !countPieces([p]).has(item)));
+  for (const [name, n] of billFor(rest, recipe, stock).uses) stock.set(name, stock.get(name)! - n);
   for (const block of new Set([...house.cells.values()].filter((p) => [...countPieces([p]).keys()].includes(item)).map((p) => p.block))) {
     const matching = others.filter(b => sameMaterial(block, b));
     const similar = insteadOf({ block }, j.wood, matching, land && sameMaterial(block, land) ? land : null, knownToGame);
     // After repeated supply failures a solid wall takes priority over its colour.
-    const swap = similar && sameMaterial(block, similar) ? similar : insteadOf({ block }, j.wood, others, land === item ? null : land, knownToGame);
-    // (one drawn as that block already swapped: the drawn name is what's changed)
-    const drawn = Object.keys(swaps).find((d) => swaps[d] === block) ?? block;
-    swaps[drawn] = swap ?? "";
+    const fallback = insteadOf({ block }, j.wood, others, land === item ? null : land, knownToGame);
+    let swap = similar && sameMaterial(block, similar) ? similar : fallback;
+    // Two stone finishes can both require the same missing rock.
+    const count = pending.filter(p => p.block === block && !p.part).length;
+    const choices = new Set([swap, fallback, ...others.map(b => insteadOf({ block }, j.wood, [b], null, knownToGame))]);
+    for (const choice of choices) {
+      if (!choice || isPrecious(choice) || !knownToGame(choice)) continue;
+      const bill = billFor(new Map([[billItem(choice), count]]), recipe, stock);
+      if (bill.raw.size) continue;
+      for (const [name, n] of bill.uses) stock.set(name, stock.get(name)! - n);
+      swap = choice;
+      break;
+    }
+    // The drawing can use this block directly and as a substitute for several others.
+    for (const [drawn, current] of Object.entries(j.swaps)) if (current === block) swaps[drawn] = swap ?? "";
+    if (j.swaps[block] === undefined) swaps[block] = swap ?? "";
     report(swap ? `I can't get ${block.replace(/_/g, " ")} for my house, so it's ${swap.replace(/_/g, " ")} instead.` : `I can't get ${block.replace(/_/g, " ")} for my house, so it does without.`);
   }
   await saveJob({ swaps, short });

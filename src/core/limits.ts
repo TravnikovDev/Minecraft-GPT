@@ -117,6 +117,8 @@ export const STOP_COLLECTING = {
   libraryShelves: 24,
   /** Start another mine once more than this many distinct rooms reach the bottom. */
   mineBottomRooms: 10,
+  /** Share of required pieces to supply before laying the first layer. */
+  buildingReadyShare: 0.9,
   /** Time for extra trips for the decorations of one building, across all shifts. */
   decorationMs: 5 * 60_000,
   /** By ore: what it has of it, raw, smelted (charcoal is coal too) and as blocks (9 each). */

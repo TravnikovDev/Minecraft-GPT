@@ -17,6 +17,7 @@ import { isChestAt, loadChests, type KnownChest } from "../core/session";
 import { craftNow } from "../actions/craftPlanner";
 import { knownAnimals } from "../actions/hunting";
 import { ownChest, storedNear, takeItems } from "../actions/storage";
+import { currentDimension } from "../actions/perception";
 import { acquire } from "../skills/acquire";
 import { shelter } from "../skills/capabilities";
 import { myMine } from "../skills/mine";
@@ -39,12 +40,13 @@ const NOT_OFFERED = /^(torch|chest|furnace|crafting_table|ladder|[a-z_]+_(bed|do
 
 const tally = (into: Map<string, number>, name: string, n: number): void => void into.set(name, (into.get(name) ?? 0) + n);
 
-/** Everything in all its chests and its bag (`far`: in those a long way under its home). */
+/** Its bag and its own stores in this dimension, including the mine floors. */
 export function everything(): { all: Map<string, number>; far: Map<string, number> } {
   const all = new Map<string, number>();
   const far = new Map<string, number>();
   const home = shelter();
-  for (const c of loadChests().filter(ownChest))
+  const dimension = currentDimension();
+  for (const c of loadChests().filter(c => c.dimension === dimension && ownChest(c)))
     for (const [name, n] of Object.entries(c.contents ?? {})) {
       tally(all, name, n);
       if (home && c.y < home.y - 10) tally(far, name, n);
@@ -168,8 +170,8 @@ let depot: P3[] = [];
 export function useDepot(chests: P3[]): void {
   depot = chests;
 }
-/** A chest to fill that store from: not its own, nor one down in its mine (a long way for what's up here too). */
-const elsewhere = (c: KnownChest): boolean => !depot.some((p) => isChestAt(c, { ...p, dimension: c.dimension })) && !isDeep(c);
+/** A trip to fill the store must leave both halves of its own chests alone. */
+const elsewhere = (c: KnownChest): boolean => !depot.some((p) => isChestAt(c, { ...p, dimension: c.dimension }));
 
 /** Takes up to `n` more of an item out of its chests, from one after another; `within`: how far off they may be. `toDepot`: not out of its store. */
 export async function fromChests(item: string, n: number, within: number, toDepot = false, notDeep = true, topUpTo = 0): Promise<number> {
@@ -303,7 +305,7 @@ export async function gatherAll(wanted: Map<string, number>, wood: string, goOn:
   const bed = rest.delete("bed");
   // (its chests, as seen from home: its trips for this go far from them)
   const home = bot.entity.position.clone();
-  const bill = (): Bill => billFor(rest, recipes(wood), atHand(home));
+  const bill = (): Bill => billFor(rest, recipes(wood), atHand(home, true));
   const late = (item: string): number => (item.endsWith("wool") ? 2 : catalog().isLog(item) ? 0 : 1);
   const list = [...bill().raw].sort(([a], [b]) => late(a) - late(b));
   console.log(`Building: to gather first: ${list.map(([item, n]) => `${n} ${item}`).join(", ") || "nothing"}${bed ? ", and a bed" : ""}.`);
@@ -338,7 +340,7 @@ export async function gatherAll(wanted: Map<string, number>, wood: string, goOn:
         console.log(`Building: no room in my bag for ${more + short} ${item}; its layers get it.`);
         continue;
       }
-      if (more > 0) await fromChests(item, more, 2 * HOME_CHESTS);
+      if (more > 0) await fromChests(item, more, ALL_CHESTS, false, false);
       if (!goOn()) return false;
       // (a search that found none counts toward doing without it, as a layer's
       // does: the house waited for 4 dark oak logs with no dark oak round there,
@@ -357,10 +359,11 @@ export async function gatherAll(wanted: Map<string, number>, wood: string, goOn:
 }
 
 /** What it carries and what's in the chests round `from`, its own place unless given (each trip to one finds its own way there). */
-export function atHand(from = bot.entity.position): Map<string, number> {
+export function atHand(from = bot.entity.position, includeMine = false): Map<string, number> {
   const stock = new Map<string, number>();
   for (const i of bot.inventory.items()) tally(stock, i.name, i.count);
-  for (const c of loadChests().filter((c) => ownChest(c) && closeBy(c, from, HOME_CHESTS) && !isDeep(c)))
+  const dimension = currentDimension();
+  for (const c of loadChests().filter((c) => c.dimension === dimension && ownChest(c) && closeBy(c, from, includeMine ? ALL_CHESTS : HOME_CHESTS) && (includeMine || !isDeep(c))))
     for (const [name, n] of Object.entries(c.contents ?? {})) tally(stock, name, n);
   return stock;
 }
@@ -406,7 +409,8 @@ function planHaul(layers: Map<string, number>[], extra: Map<string, number>, rec
   for (let n = layers.length; n > 0; n--) {
     const wanted = new Map(extra);
     for (const layer of layers.slice(0, n)) for (const [item, k] of layer) if (item !== "bed") tally(wanted, item, k);
-    const takes = new Map([...billFor(wanted, recipeOf, stock).uses].map(([item, k]): [string, number] => [item, k + spare(item)]));
+    const takes = billFor(wanted, recipeOf, stock).uses;
+    for (const [item, n] of takes) takes.set(item, Math.min(n + spare(item), stock.get(item) ?? n));
     if (n === 1 || slotsOf(takes) <= DEPOT_SLOTS) return { layers: n, takes };
   }
   return { layers: 0, takes: new Map() };
@@ -424,7 +428,7 @@ type Haul = {
 function haulNow(layers: Map<string, number>[], extra: Map<string, number>, wood: string): Haul | null {
   const at = depot[0];
   if (!at) return null;
-  const stock = atHand(new Vec3(at.x, at.y, at.z));
+  const stock = atHand(new Vec3(at.x, at.y, at.z), true);
   const plan = planHaul(layers, extra, recipes(wood), stock);
   const next = billFor(withoutBed(layers[0] ?? new Map<string, number>()), recipes(wood), stock).uses;
   // (what stays on it is on it all the same: it isn't brought twice)
@@ -434,7 +438,7 @@ function haulNow(layers: Map<string, number>[], extra: Map<string, number>, wood
   };
   const worthIt = (): boolean => {
     const have = onSite();
-    const there = short().map(([item, n]): [string, number] => [item, Math.min(n, storedNear(item, 2 * HOME_CHESTS, elsewhere))]).filter(([, n]) => n > 0);
+    const there = short().map(([item, n]): [string, number] => [item, Math.min(n, storedNear(item, ALL_CHESTS, elsewhere))]).filter(([, n]) => n > 0);
     return there.some(([item]) => (next.get(item) ?? 0) > (have.get(item) ?? 0)) || there.reduce((sum, [, n]) => sum + n, 0) >= WORTH_A_TRIP;
   };
   return { ...plan, short, worthIt };
@@ -446,7 +450,7 @@ export const worthHauling = (layers: Map<string, number>[], extra: Map<string, n
 /**
  * Brings what the next layers are made of to its store, together: as many
  * of them as fit in it (`layers`, each with what it takes; `extra`: what's
- * wanted besides). How many it was for; 0 when it was stopped.
+ * wanted besides). Count consecutive layers the delivered materials can supply.
  */
 export async function haul(layers: Map<string, number>[], extra: Map<string, number>, wood: string, goOn: () => boolean, toSite: () => Promise<boolean>): Promise<number> {
   const chests = depot.map((p) => new Vec3(p.x, p.y, p.z));
@@ -461,11 +465,13 @@ export async function haul(layers: Map<string, number>[], extra: Map<string, num
   console.log(`Building: store: ${plan.layers} of ${layers.length} layers fit (${total} things in all); to bring: ${short().map(([item, n]) => `${n} ${item}`).join(", ") || "nothing"}.`);
   for (let trip = 1; trip <= HAUL_TRIPS && goOn(); trip++) {
     let got = 0;
-    for (const [item, n] of short()) {
+    // Load from surface stores first. A single bulk trip down the stairs
+    // can then supply several layers without a mine visit for each craft.
+    for (const near of [true, false]) for (const [item, n] of short()) {
       if (!goOn()) return 0;
       const free = bot.inventory.emptySlotCount() - FREE_SLOTS;
       if (free <= 0) break;
-      got += await fromChests(item, Math.min(n, free * (bot.registry.itemsByName[item]?.stackSize ?? 64)), 2 * HOME_CHESTS, true);
+      got += await fromChests(item, Math.min(n, free * (bot.registry.itemsByName[item]?.stackSize ?? 64)), near ? 2 * HOME_CHESTS : ALL_CHESTS, true, near);
     }
     if (!goOn() || !(await toSite())) return 0;
     const { storeItems } = await import("../actions/storage");
@@ -475,7 +481,18 @@ export async function haul(layers: Map<string, number>[], extra: Map<string, num
     if (got === 0 || !worthIt()) break;
     if (bot.inventory.emptySlotCount() < ROOMY) await putAwayAt(chests, []);
   }
-  return goOn() ? plan.layers : 0;
+  if (!goOn()) return 0;
+  const have = onSite();
+  const recipe = recipes(wood);
+  const wanted = new Map<string, number>();
+  let ready = 0;
+  for (const layer of layers.slice(0, plan.layers)) {
+    for (const [item, n] of layer) if (item !== "bed") tally(wanted, item, n);
+    const bill = billFor(wanted, recipe, have);
+    if (bill.raw.size || bill.smelts.size) break;
+    ready++;
+  }
+  return ready;
 }
 
 /**

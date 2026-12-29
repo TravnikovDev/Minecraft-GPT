@@ -27,6 +27,7 @@ import { report } from "../../core/narrator";
 import { equipItem, goTo, syncInventory, withinReach } from "../../core/primitives";
 import { ActionError, describeFailure, fail, ok, wasStopped, type ActionResult, type Failed } from "../../core/result";
 import { chooseChest, stackSize, storeItems, storedNear, storedThere, takeItems } from "../../actions/storage";
+import { getMemory } from "../../managers/persistenceManager";
 import { wornArmor } from "../../actions/armor";
 import { setNetherChase } from "../../actions/edges";
 import { CLIMB, filling, fromMyChests, IRON, keepSome, leaveTheRest, myChestsHere, putInMine, saturation, signWood, takeGearBack, wearIron } from "../tripGear";
@@ -427,12 +428,15 @@ function stoneNeeded(name: string, wanted: number, building = false, materials =
 
 /** At home, use the ordinary distance and depth rules for bulk materials. */
 export async function packStone(wanted: number, building = false): Promise<void> {
+  // The site store holds the materials for unfinished layers, even between shifts.
+  const site = dimensionNow() === "overworld" ? getMemory().building?.depot?.chests : undefined;
+  const reserved = (site ?? []).map(p => new Vec3(p.x, p.y, p.z));
   for (const name of CLIMB) {
     while (!isCommandCancelled()) {
       const need = stoneNeeded(name, wanted, building);
       if (need <= 0) break;
       const before = count(name);
-      await takeItems([{ name, count: need }], true);
+      await takeItems([{ name, count: need }], true, undefined, undefined, false, reserved);
       if (count(name) <= before) break;
     }
   }

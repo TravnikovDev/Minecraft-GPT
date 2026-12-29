@@ -332,7 +332,9 @@ const WorldMemory = z.object({
       swaps: z.record(z.string(), z.string()),
       skipped: z.array(z.string()),
       short: z.record(z.string(), z.number()),
-      // What was still to be found for all of it has been gathered
+      // Completed supply passes that still left a large shortage.
+      supplyChecks: z.number().optional(),
+      // Initial gathering and furnace work have ended. Layers handle the balance.
       stocked: z.boolean().optional(),
       // Gathered for, and since when it waits for its smelting (kept over a restart)
       gathered: z.boolean().optional(),
