@@ -874,7 +874,9 @@ On a forest search, `packForTheNether` in `skills/endgame/netherTrip.ts` tries a
 
 When building a tunnel from the home Nether portal, `packForTheNether` in `skills/endgame/netherTrip.ts` packs ordinary signs. `labelEntrance` in `skills/endgame/netherTunnels.ts` hangs a sign above the double doors inside the base with the direction and purpose of the tunnel. It checks the words in the world and leaves existing signs alone. A forest search labels its own door first and then earlier branches with spare signs. A shared route also names the stronghold.
 
-When packing for a Nether trip, `packForTheNether` changes armour before putting spare supplies away if it has room for all four pieces. Otherwise it makes room first. `leaveTheRest` tops up bread and golden food once after the change. The bot still checks its gear after loading stone. On a forest search `takeMix` takes several kinds of food from each home chest in one visit.
+When packing for a Nether trip, `packForTheNether` changes armour before putting spare supplies away if it has room for all four pieces. Otherwise it makes room first. `leaveTheRest` calls `packMeals` to bake bread from nearby wheat and top up golden food before `packForTheNether` checks the minimum food supply. The bot still checks its gear after loading stone. On a forest search `takeMix` takes several kinds of food from each home chest in one visit.
+
+While a warped forest hunt waits for another try near home in the Overworld, `considerNextStep` in `skills/curriculum.ts` lets the bot follow its usual routine, including harvesting and stocking food.
 
 In both walking lanes of a Nether tunnel, `digAlong` and `fillShells` in `skills/endgame/netherTunnels.ts` use `replaceSoulSand` to lay netherrack over dry ground and use stone when there is no netherrack or the crossing needs a strong floor above lava. The bot leaves soul soil alone.
 

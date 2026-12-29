@@ -975,3 +975,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Walk clear of a patrol near an outpost. Check that distant pillagers are left alone after a minute and after a nearby fight. Check that a patrol still blocking the portal can be cleared from further away.
 - [ ] Light the shortcut gate at a stronghold found on land. Check that the bot climbs to the surface near the last eye, keeps clear of the End frame and heads home to start the Nether tunnel. Try a reconnect partway up.
 - [ ] Extend a level Nether tunnel over lava. Check that the bot sneaks at the open end, stays on the floor after a blast knocks it sideways, counts only a step it reaches and walks normally on the return trip.
+- [ ] Pack for a warped forest hunt with too little bread and wheat in home chests. Check that the bot bakes enough bread before departure. With no wheat or spare meals, check that it stays home and can work the fields during the wait.

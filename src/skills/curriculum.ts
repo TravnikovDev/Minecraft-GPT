@@ -850,7 +850,9 @@ export async function considerNextStep(): Promise<void> {
   const inNether = dimensionNow() === "the_nether";
   const finishing = forestLocated() && endgame().endPortal && endgame().shortcut?.verified && !endPortalDone();
   const needPearls = forestPearlsNeeded() > 0;
-  if ((needPearls || finishing || (inNether && forestLocated() && !endPortalDone() && !endgame().endPortal)) &&
+  // At home a hunt waiting for supplies must leave time to harvest and cook.
+  const waitingAtHome = needPearls && isBlocked("warped_forest") && dimensionNow() === "overworld" && bedNear();
+  if (!waitingAtHome && (needPearls || finishing || (inNether && forestLocated() && !endPortalDone() && !endgame().endPortal)) &&
       (inNether || (firstHouseBuilt() && (!main || main.tier >= 5)))) {
     if (isAnyReflexActive()) return;
     if (needPearls || inNether) {

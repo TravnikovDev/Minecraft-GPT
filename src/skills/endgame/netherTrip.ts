@@ -864,7 +864,6 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
       }
     }
   }
-  if (meals() < FOOD / 2) return fail("missing_items", "I have too little food for the Nether");
   const c = catalog();
   const keep = new Map<string, number>([["flint_and_steel", 1], ["shield", trip.blazes || trip.forest ? SHIELDS : 1], ["bow", 1], ["arrow", ARROWS]]);
   if (trip.portalBlocks) {
@@ -910,6 +909,8 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   // Store the old gear and top up bread and golden food once.
   const left = await leaveTheRest(keep);
   if (!left.ok) return left;
+  // Stored wheat only becomes bread once the spare gear is out of the bag.
+  if (meals() < FOOD / 2) return fail("missing_items", "I have too little food for the Nether");
   if (trip.blazes && !pickUpFirst && !count("diamond_sword", "iron_sword")) return fail("missing_items", "I need a sword for the blazes");
   // Until the gear is ready, ore runs must still be able to unload their rubble.
   protectLoad();
