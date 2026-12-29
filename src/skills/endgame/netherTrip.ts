@@ -1045,7 +1045,7 @@ async function tripThere(job: NetherJob, trip: TripFor, protectLoad: () => void)
     const portal = endgame().overworldPortal;
     const { blockedByPatrol, patrolBy } = await import("../../actions/patrolReflex");
     if (portal && (patrolBy(portal) || portalHeldBack())) {
-      blockedByPatrol();
+      blockedByPatrol(portal);
       return fail("held_back", `a pillager patrol is by my portal at ${portal.x}, ${portal.y}, ${portal.z}`);
     }
     const { whilePacking } = await import("../../actions/overflow");

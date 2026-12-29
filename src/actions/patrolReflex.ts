@@ -7,9 +7,8 @@
 //   for a while after, until they've gone on. Its way off them goes no nearer
 //   to any of them either; with no such way, not where they'd attack; only
 //   with none of those, any way.
-// It never hits one first (actions/combat), and hits back only close by
-// (actions/combatReflex). Not in its home or its mine, where they can't see
-// it, nor for an order or on its way home for the night.
+// It only starts a fight to clear a persistent obstruction. Its ordinary
+// avoidance waits in its home and mine, during orders and on the way to bed.
 
 import type { Entity } from "prismarine-entity";
 import pf from "mineflayer-pathfinder";
@@ -71,6 +70,8 @@ const RETREAT_AT = 8;
 // No patrol in view this long: whatever kept it from its way is over
 const CLEAR_AFTER_MS = 2 * 60_000;
 let blockedSince: number | null = null;
+let blockedPortal: { at: Pos; dimension: string } | null = null;
+const PORTAL_CLEARANCE = KEEP_OFF + 8;
 let away: { since: number; wayAt: number; keep: number } | null = null;
 let notBefore = 0;
 
@@ -148,6 +149,7 @@ function tick(): void {
     // (a death starts it over: the minute they kept it from its way before
     // it died isn't a reason to take them on again, newly risen with nothing)
     blockedSince = null;
+    blockedPortal = null;
     setStepRule("patrol", null);
     return end("gone");
   }
@@ -156,8 +158,14 @@ function tick(): void {
     .filter((e: Entity) => isPatrol(e) && apart(e.position, me) <= KNOWN)
     .map((e) => e.position.clone());
   if (patrol.length > 0) seen = { at: patrol, when: Date.now(), dimension: String(bot.game.dimension) };
-  if (blockedSince !== null && Date.now() - seen.when > CLEAR_AFTER_MS) blockedSince = null;
-  if (patrol.length > 0 && blockedSince !== null && Date.now() - blockedSince > BLOCKED_MS && !fightingPatrols() && fitToFight()) clearTheWay();
+  if (blockedSince !== null && Date.now() - seen.when > CLEAR_AFTER_MS) {
+    blockedSince = null;
+    blockedPortal = null;
+  }
+  if (blockedPortal && blockedPortal.dimension !== String(bot.game.dimension)) blockedPortal = null;
+  const portal = blockedPortal?.at;
+  if (blockedSince !== null && Date.now() - blockedSince > BLOCKED_MS && !fightingPatrols() &&
+      patrol.some(p => inTheWay(p, me, portal)) && fitToFight()) clearTheWay(portal);
   const on = patrol.length > 0 && minds();
   // (a fight may go nearer)
   // (its own walks a few blocks further off than it steps in at: walking
@@ -194,8 +202,17 @@ function tick(): void {
 export const keepingOffAPatrol = (): boolean => away !== null;
 
 /** A patrol kept it from where it was going (a trip held back at its portal): that counts toward fighting them. */
-export function blockedByPatrol(): void {
+export function blockedByPatrol(at: Pos): void {
   blockedSince ??= Date.now();
+  blockedPortal = { at, dimension: String(bot.game.dimension) };
+}
+
+// A distant pillager can be in sight long after the way is clear.
+// Chasing each one in turn can lead straight back into an outpost.
+function inTheWay(p: Pos, me: Pos, portal?: Pos): boolean {
+  const distance = apart(p, me);
+  return distance < KEEP_OFF + WALK_MARGIN ||
+    (portal !== undefined && distance <= KNOWN && apart(p, portal) < PORTAL_CLEARANCE);
 }
 
 /** True when it's fit to take on a patrol: well, a sword, and not in the middle of something more urgent. */
@@ -213,9 +230,10 @@ function fitToFight(): boolean {
  * hostile mob for a while (its captain last), and it walks up to them so
  * the fight starts; they're left alone again once that's over.
  */
-function clearTheWay(): void {
+function clearTheWay(portal?: Pos): void {
   fightPatrols(FIGHT_MS);
   blockedSince = null;
+  blockedPortal = null;
   end("they've kept me from my way over a minute", true);
   console.log(`Patrol: ${patrol.length} of them in my way for over a minute; clearing them out.`);
   chatter("A pillager patrol has blocked my way for over a minute: I'm clearing it out.", "patrol");
@@ -226,7 +244,7 @@ function clearTheWay(): void {
       const { goTo } = await import("../core/primitives");
       while (fightingPatrols() && bot.entity && !isCommandCancelled()) {
         const me = bot.entity.position;
-        const left = Object.values(bot.entities).filter((e: Entity) => isPatrol(e) && e.isValid !== false && apart(e.position, me) <= KNOWN);
+        const left = Object.values(bot.entities).filter((e: Entity) => isPatrol(e) && e.isValid !== false && inTheWay(e.position, me, portal));
         if (left.length === 0) break;
         // (its captain last: killing it brings Bad Omen)
         const next = left.sort((a, b) => Number(isCaptain(a)) - Number(isCaptain(b)) || apart(a.position, me) - apart(b.position, me))[0]!;
@@ -240,6 +258,7 @@ function clearTheWay(): void {
         const until = Date.now() + PER_ONE_MS;
         const { eatGoldenApple, goldenAppleDue } = await import("./upkeep");
         while (Date.now() < until && fightingPatrols() && bot.entities[next.id] && bot.health > RETREAT_AT && !isCommandCancelled()) {
+          if (!bot.entity || !inTheWay(next.position, bot.entity.position, portal)) break;
           // (badly hurt: a golden apple, then on with it)
           if (goldenAppleDue()) {
             fighting.stop();
@@ -252,11 +271,11 @@ function clearTheWay(): void {
           if (!fighting.target() && !otherReflex()) break;
         }
         fighting.stop();
-        if (bot.health <= RETREAT_AT || !fightingPatrols() || isCommandCancelled()) break;
+        if (!bot.entity || bot.health <= RETREAT_AT || !fightingPatrols() || isCommandCancelled()) break;
         // (out of reach for its swings, or gone: a walk toward the next)
-        if (bot.entities[next.id]) await goTo(new pf.goals.GoalFollow(next, 2), { timeoutMs: 8_000 });
+        if (bot.entities[next.id] && inTheWay(next.position, bot.entity.position, portal)) await goTo(new pf.goals.GoalFollow(next, 2), { timeoutMs: 8_000 });
       }
-      const gone = !Object.values(bot.entities).some((e: Entity) => isPatrol(e) && bot.entity && apart(e.position, bot.entity.position) <= KNOWN);
+      const gone = !Object.values(bot.entities).some((e: Entity) => isPatrol(e) && e.isValid !== false && bot.entity && inTheWay(e.position, bot.entity.position, portal));
       fightPatrols(0);
       console.log(`Patrol: ${gone ? "cleared out of my way" : "done fighting them for now"}.`);
       if (gone) chatter("The pillager patrol is gone from my way.", "patrol");
@@ -268,7 +287,7 @@ function clearTheWay(): void {
 export const patrolAbout = (): boolean => patrol.length > 0;
 
 /** True when a pillager patrol it knows of is within `within` of `p`: going there waits. */
-export const patrolBy = (p: Pos, within = KEEP_OFF + 8): boolean => {
+export const patrolBy = (p: Pos, within = PORTAL_CLEARANCE): boolean => {
   if (seen.dimension !== String(bot.game.dimension)) return false;
   if (patrol.length) return patrol.some((q) => apart(q, p) < within);
   // A patrol can slip out of view while packing at home. In the Nether
@@ -281,6 +300,7 @@ export function registerPatrolReflex(): void {
   away = null;
   notBefore = 0;
   blockedSince = null; // (a new body, as after a death, starts the minute over)
+  blockedPortal = null;
   setStepRule("patrol", null);
   keepOutside("patrol-away", false);
   setReflexActive("patrol", false);
