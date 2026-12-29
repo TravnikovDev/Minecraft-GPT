@@ -258,12 +258,20 @@ async function startInland(shore: Vec3, target: Vec3): Promise<ActionResult> {
   return fail("unreachable", "I couldn't find a dry start for the stronghold stairs");
 }
 
-/** The passage from shore belongs to the expedition, even below the home mine entrance. */
+/** The stronghold descent belongs to the expedition, even below the home mine entrance. */
 export function inStrongholdApproach(returning = false): boolean {
   const { stronghold: target, strongholdShore: shore, endPortal } = endgame();
   if (Boolean(endPortal) !== returning) return false;
   const p = bot.entity?.position;
-  if (!String(bot.game?.dimension ?? "overworld").endsWith("overworld") || !p || !shore || !target || p.y >= shore.y - 3) return false;
+  if (!String(bot.game?.dimension ?? "overworld").endsWith("overworld") || !p || !target) return false;
+  if (!shore) {
+    // On land the last eye marks the surface. The room can be well
+    // off to one side, and the stairs can extend past the eye.
+    if (!returning || !endPortal) return false;
+    const near = (at: { x: number; z: number }) => Math.hypot(at.x - p.x, at.z - p.z) <= 64;
+    return (near(target) || near(endPortal)) && underRock(p);
+  }
+  if (p.y >= shore.y - 3) return false;
   const via = Math.hypot(target.x - p.x, target.z - p.z) + Math.hypot(shore.x - p.x, shore.z - p.z);
   if (via >= Math.abs(target.x - shore.x) + Math.abs(target.z - shore.z) + 80) return false;
   if (underRock(p) || (returning && p.y <= descentLevels[0]! + 5)) return true;
@@ -291,7 +299,7 @@ async function portalRing(target: Vec3): Promise<Vec3 | null> {
 
 const masonry = ["stone_bricks", "cracked_stone_bricks", "mossy_stone_bricks"];
 
-async function walkByRoom(center: Vec3, goal: Vec3, climbing = false, stopWhen?: () => boolean, allowHandDig = false): Promise<ActionResult> {
+async function walkByRoom(center: Vec3, goal: Vec3 | pf.goals.Goal, climbing = false, stopWhen?: () => boolean, allowHandDig = false): Promise<ActionResult> {
   const offRing = (p: Vec3) => Math.max(Math.abs(p.x - center.x), Math.abs(p.z - center.z)) > 2;
   // Ordinary walks cannot cross even one brick. For this walk only, let
   // the pathfinder open plain walls below ground near the ring. Keep the
@@ -308,7 +316,7 @@ async function walkByRoom(center: Vec3, goal: Vec3, climbing = false, stopWhen?:
   const exclusionAreasStep: typeof rules.exclusionAreasStep = [...rules.exclusionAreasStep];
   exclusionAreasStep.push((b) => b.name === "end_portal" || (b.position && !offRing(b.position) && Math.abs(b.position.y - center.y) < 4) ? 10000 : 0);
   return pathing.withRules({ blocksCantBreak, exclusionAreasBreak, exclusionAreasStep, digCost: climbing ? 1 : 0.15, allow1by1towers: climbing || rules.allow1by1towers }, () =>
-    goTo(new pf.goals.GoalBlock(goal.x, goal.y, goal.z), { timeoutMs: 90_000, stopWhen, allowHandDig }));
+    goTo(goal instanceof Vec3 ? new pf.goals.GoalBlock(goal.x, goal.y, goal.z) : goal, { timeoutMs: 90_000, stopWhen, allowHandDig }));
 }
 
 const descentLevels = [40, 25, 10, -5, -20];
@@ -384,14 +392,26 @@ async function climbWithoutPick(center: Vec3, goal: Vec3, stop: () => boolean): 
   return !stop() && result.ok && bot.entity.position.floored().equals(goal);
 }
 
-/** Leave the stronghold by the landings of the search and the passage to shore. */
+/** Leave by the local stairs on land or by the passage to shore offshore. */
 export async function backToShore(): Promise<boolean> {
   const { stronghold: target, strongholdShore: shore, endPortal } = endgame();
-  if (!target || !shore || !endPortal) return false;
+  if (!target || !endPortal) return false;
   const center = new Vec3(endPortal.x, endPortal.y, endPortal.z);
-  const coast = new Vec3(shore.x, shore.y, shore.z);
   const connection = bot;
   const stop = () => isCommandCancelled() || bot !== connection || !bot.entity || bot.health <= 0;
+  if (!shore) {
+    const { onTheLand } = await import("../../actions/movement");
+    if (stop()) return false;
+    // Picking up the eye can move the start of the stairs a few blocks.
+    const range = 12;
+    const surface = onTheLand(target.x, target.z, range);
+    console.log(`Stronghold: climbing from ${bot.entity.position.floored()} to the surface by the last eye.`);
+    const result = await walkByRoom(center, surface, true, stop);
+    if (stop() || !result.ok) return false;
+    const p = bot.entity.position.floored();
+    return Math.hypot(p.x - target.x, p.z - target.z) <= range && !underRock(p);
+  }
+  const coast = new Vec3(shore.x, shore.y, shore.z);
   const { openPassageToLevel } = await import("../../actions/digging");
   const { breathe } = await import("../../core/chunks");
   const { placingOnly } = await import("../../core/movements");

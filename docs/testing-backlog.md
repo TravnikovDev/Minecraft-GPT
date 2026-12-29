@@ -973,3 +973,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] Follow an eye of ender to a cliff with a walkable slope behind the bot. Check it takes the longer way up, reaches the next throwing spot and keeps its eyes during failed walks.
 - [ ] With a pillager patrol blocking one route up a slope, check the bot chooses another open pass when it can see one.
 - [ ] Walk clear of a patrol near an outpost. Check that distant pillagers are left alone after a minute and after a nearby fight. Check that a patrol still blocking the portal can be cleared from further away.
+- [ ] Light the shortcut gate at a stronghold found on land. Check that the bot climbs to the surface near the last eye, keeps clear of the End frame and heads home to start the Nether tunnel. Try a reconnect partway up.
