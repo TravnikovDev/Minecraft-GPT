@@ -1,8 +1,8 @@
 // Path: src/building/project.ts
 // Building houses. With its chests half full it has something to build
 // with: it looks at the ground round its home and what's about, and asks the
-// architect for a house (building/architect), living on meanwhile. The house
-// is kept in world memory and built in shifts, in turns with its plan:
+// architect for a house (building/architect). From the saved plot onward
+// each shift continues the same project until inspection passes:
 // the ground first, then load after load of its next pieces, from what the
 // world itself says is still missing. What can't be had after a few tries is
 // changed for something like it, or left out. The bot checks the result before moving in.
@@ -11,7 +11,7 @@ import { Vec3 } from "vec3";
 import { bot } from "../core/body";
 import { pathing } from "../core/plugins";
 import { catalog } from "../core/catalog";
-import { Bucket, pendingTasks, type TaskSpec } from "../core/arbiter";
+import { Bucket, currentTask, pendingTasks, type TaskSpec } from "../core/arbiter";
 import { KEEP, STOP_COLLECTING } from "../core/limits";
 import { currentSignal, isCommandCancelled, runWithSignal } from "../core/commandContext";
 import { chatter, report } from "../core/narrator";
@@ -32,6 +32,8 @@ import { pickupNearbyItems } from "../actions/pickup";
 import { homeChests, lookIntoAt, noteChest, otherHalf, slotsOf, slotsUsed, storedNear } from "../actions/storage";
 import { gameDay, note, renderDay, rawDays, summaries } from "../planner/diary";
 import { SMELTING } from "../skills/techTree";
+import { foodPoints, TIER, toolTier } from "../skills/capabilities";
+import { fitForTheMine } from "../skills/mine";
 import { basicsFine, comeHome } from "../skills/choreTurns";
 import pf from "mineflayer-pathfinder";
 import { askForHouse, mayDesign, type Brief, type SiteBrief } from "./architect";
@@ -417,7 +419,7 @@ let asking = false;
 /** A new connection. */
 export function resetBuilding(lookAfter = LOOK_EVERY_MS): void {
   read = null;
-  stalled = false;
+  retryShiftAt = 0;
   inShift = false;
   saidFurnishing = false;
   tooMany = 0;
@@ -717,7 +719,7 @@ async function kitFor(place: HousePlace): Promise<void> {
   if (current?.site === place.site) await updateMemory({ housePlace: { ...current, kit: true } });
 }
 
-/** Looks at its place once more and sends off for a house for it; it comes while it lives on. */
+/** Looks at its place once more and requests a drawing for it. */
 async function askForOne(place: HousePlace): Promise<void> {
   const middle = middleOf(place);
   await (await import("../skills/mine")).upFromTheMine();
@@ -1245,21 +1247,36 @@ const lapTimer = (): ((what: string) => void) => {
   };
 };
 
+/** The saved project keeps its turn even when the next step has to wait. */
+export function buildingFirst(): boolean {
+  const m = getMemory();
+  return Boolean(m.building || m.houseDesign || m.housePlace);
+}
+
+function continueBuilding(goOn: () => boolean): TaskSpec | null {
+  if (currentDimension() !== "overworld" || !fitForTheMine(bot.health ?? 20, foodPoints()).ok) return null;
+  if (asking || smelting() || waitingForInspection() || Date.now() < retryShiftAt) return null;
+  // A worn-out pick is part of the job. Bed, lighting and armour milestones can wait.
+  if (toolTier("pickaxe") < TIER.stone) return task("replacing my pickaxe", async () => {
+    const { acquire } = await import("../skills/acquire");
+    const { liveWorld } = await import("../skills/world");
+    const made = await acquire("stone_pickaxe", 1, liveWorld);
+    if (!made.ok) retryShiftAt = Date.now() + SHIFT_RETRY_MS;
+  }, goOn);
+  const j = job();
+  return j ? buildTask(j, goOn) : planBuilding(goOn);
+}
+
 export function buildingTask(goOn: () => boolean): TaskSpec | null {
+  if (buildingFirst()) return continueBuilding(goOn);
   if (!basicsFine() || asking) return null;
   const lap = lapTimer();
-  // (one it has begun comes before the odd jobs)
-  const j = job();
-  lap("its job");
-  if (j && buildingFirst()) return buildTask(j, goOn);
   if (holesToFill()) return task("filling in a hole", fillHoles, goOn);
   lap("holes");
   // (short, and what spawns by its home comes for it whatever it builds)
   const dark = houseToLight();
   lap("light");
   if (dark) return task(`lighting the ground round ${dark.name ?? "my house"}`, () => lightHouse(dark), goOn);
-  if (j && (smelting() || waitingForInspection())) return null;
-  if (j) return buildTask(j, goOn);
   if (mineSiteDue()) return task("looking for a place for a house", pickPlace, goOn);
   const newHome = toMoveInto();
   lap("moving in");
@@ -1295,9 +1312,7 @@ function firstHouseDue(): boolean {
 
 setFirstHouseStep((goOn) => {
   if (firstHouseBuilt() || !basicsFine() || asking) return null;
-  const j = job();
-  if (j) return buildingFirst() ? buildTask(j, goOn) : null;
-  return planBuilding(goOn);
+  return continueBuilding(goOn);
 });
 
 function planBuilding(goOn: () => boolean): TaskSpec | null {
@@ -1315,7 +1330,8 @@ function planBuilding(goOn: () => boolean): TaskSpec | null {
   const first = !firstHouseBuilt();
   if (place && first && !place.gathered) return task("collecting materials for my house", () => collectFor(place), goOn);
   if (place && first && !place.kit) return task("getting wood and leaves for my house", () => kitFor(place), goOn);
-  if (place) return (place.designRequested || mayDesign()) && getMemory().houseDays?.designed !== gameDay() ? task("looking at the place for my house", () => askForOne(place), goOn) : null;
+  // The architect can use a local drawing if the budget changed after reserving the plot.
+  if (place) return getMemory().houseDays?.designed !== gameDay() ? task("looking at the place for my house", () => askForOne(place), goOn) : null;
   if (first) return firstHouseDue() ? task("looking for a place for a house", pickPlace, goOn) : null;
   // Look for a library site once a game day.
   const atOnce = libraryWanted() && getMemory().houseDays?.asked !== gameDay();
@@ -1329,14 +1345,14 @@ function task(what: string, run: () => Promise<void>, goOn: () => boolean): Task
   return { name: `${BUILD_PREFIX}${what}`, bucket: Bucket.Self, maxMs: SHIFT_MAX_MS, run, resume: () => (goOn() && basicsFine() ? task(what, run, goOn) : null) };
 }
 
-// Its last shift got nothing done (something can't be had yet, or it can't get there)
-let stalled = false;
+// A failed walk can return immediately. Give the route time to change before retrying.
+const SHIFT_RETRY_MS = 15_000;
+let retryShiftAt = 0;
 let inShift = false;
 let gathering = false; // it gathered for a house, or filled its store, this shift
 let hauledFor = -1; // the layer it last filled its store for
 let noDepotUntil = 0; // with no store to be had, the next try
-// It can't go on before its furnace has done its batch: till then the rest
-// of its life goes on
+// Wait for the batch before the next shift.
 let smeltingUntil = 0;
 const smelting = (): boolean => Date.now() < smeltingUntil;
 // All it takes is smelted before the first layer, but for this long at most
@@ -1345,14 +1361,7 @@ const SMELT_FIRST_MS = 45 * 60_000;
 const SMELT_MS = 10_000; // an item
 let saidFurnishing = false;
 
-/**
- * True while a house it has begun comes before the other work of its own.
- * Once a shift gets nothing done, the rest gets a turn in between: a block
- * that can't be had never holds everything else up.
- */
-// (its library is never built ahead of its main quest: it takes a side quest's turn, like a chore)
 const waitingForInspection = () => job()?.inspection?.day === gameDay();
-export const buildingFirst = (): boolean => job() !== null && !waitingForInspection() && job()?.kind !== "library" && !stalled && !smelting();
 
 /**
  * Its furnace is loaded with what the house takes, and it waits for that
@@ -1390,7 +1399,7 @@ async function waitForFurnace(): Promise<boolean> {
     }
     if (got && got.reason === "smelting") elsewhere = Math.max(elsewhere, got.until ?? 0);
   }
-  console.log(`Building: ${n} or more things to smelt first (${did.ok ? did.value || "nothing done" : describeFailure(did)}); the rest of my life goes on meanwhile.`);
+  console.log(`Building: ${n} or more things to smelt first (${did.ok ? did.value || "nothing done" : describeFailure(did)}); waiting for the next batch.`);
   // (what came out just now may be the last of it)
   const left = smeltForHouse(has)?.count ?? 0;
   if (left === 0 && !cooking()) return false;
@@ -1404,22 +1413,9 @@ async function waitForFurnace(): Promise<boolean> {
   return true;
 }
 
-/** True with a house it has begun (or is mending or bringing up to date). */
-export const houseBegun = (): boolean => job() !== null && !waitingForInspection();
-
-/**
- * True when a house's next step doesn't wait for a side quest's turn: its
- * place is picked or its drawing is in hand (what comes before the first
- * layer goes on at once: it stood waiting for a turn between each), or its
- * first house is due.
- */
+/** The first home and a replacement mine can start without waiting for a side quest. */
 export function houseNeedsNoTurn(): boolean {
-  if (job() !== null) return false;
-  const m = getMemory();
-  // (but its library's: it takes a side quest's turn, behind its main quest)
-  const library = (m.housePlace?.kind ?? m.houseDesign?.kind) === "library";
-  if ((m.housePlace || m.houseDesign) && !library) return true;
-  return mineSiteDue() || (!firstHouseBuilt() && firstHouseDue());
+  return buildingFirst() || mineSiteDue() || (!firstHouseBuilt() && firstHouseDue());
 }
 
 /** Finish an existing project, including a reserved plot or design, before picking a mine site. */
@@ -1432,7 +1428,7 @@ function mineSiteDue(): boolean {
  * True during a shift on its house, also one cut off that waits to go on
  * (its owner called it): its harvest waits until the layer it's on is done.
  */
-export const inAShift = (): boolean => inShift || (job() !== null && pendingTasks().some((t) => t.name.startsWith(BUILD_PREFIX)));
+export const inAShift = (): boolean => inShift || !!currentTask()?.name.startsWith(BUILD_PREFIX) || pendingTasks().some((t) => t.name.startsWith(BUILD_PREFIX));
 
 /** A shift, and whether it got anything done (one cut off says nothing about that). */
 async function shift(): Promise<void> {
@@ -1450,9 +1446,7 @@ async function shift(): Promise<void> {
       return;
     }
     const did = await buildOn();
-    // (waiting for its furnace isn't getting nothing done: it's first again after that)
-    if (!isCommandCancelled()) stalled = did === 0 && !gathering && !smelting();
-    else if (did > 0) stalled = false;
+    if (job() && !isCommandCancelled() && did === 0 && !gathering && !smelting()) retryShiftAt = Date.now() + SHIFT_RETRY_MS;
   } finally {
     inShift = false;
   }

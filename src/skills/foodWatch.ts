@@ -122,7 +122,9 @@ export async function considerFood(): Promise<void> {
   const { cookingFoodPoints } = await import("../actions/furnaces");
   const points = foodPoints();
   const need = foodNeed(bot.food ?? 20, points, workingTime(), autonomyOn());
-  if (need === "restock" && foodNeed(bot.food ?? 20, points + cookingFoodPoints(), true, true) === null) return;
+  // The builder waits for food in its bag. A meal still in the furnace cannot feed it.
+  if (need === "restock" && foodNeed(bot.food ?? 20, points + cookingFoodPoints(), true, true) === null &&
+      !(await import("../building/project")).buildingFirst()) return;
   if (!need || (need !== "emergency" && await awayOnTrip())) return;
   propose(foodTask(need));
 }

@@ -42,7 +42,7 @@ import { buildShelter, enterShelter, leaveShelter, shelterIntact } from "../acti
 import { clearDemotions } from "./acquire";
 import { syncLibrary } from "../building/library";
 import { firstHouseBuilt, firstHouseStep } from "../building/myHouse";
-import { BUILD_PREFIX, buildingFirst, buildingTask, houseBegun, houseNeedsNoTurn, resetBuilding } from "../building/project";
+import { BUILD_PREFIX, buildingFirst, buildingTask, houseNeedsNoTurn, resetBuilding } from "../building/project";
 import { basicsFine, CHORE_PREFIX, choreTurn, lookAtChores, resetChoreLooks } from "./choreTurns";
 import { milkTask } from "./badOmen";
 import { plantingTask, resetGrove } from "./grove";
@@ -239,7 +239,7 @@ export function restockAfterRecovery(): void {
     maxMs: MILESTONE_MAX_MS,
     run: async () => {
       if (!autonomyOn() || isCommandCancelled()) return;
-      if (!mainQuest() && !forestPearlsNeeded()) {
+      if (!buildingFirst() && !mainQuest() && !forestPearlsNeeded()) {
         await (await import("../commands/HomeChores")).execute();
         return;
       }
@@ -255,23 +255,13 @@ const alone = (): boolean => Object.keys(bot.players ?? {}).every((name) => name
 /** True when it hasn't slept for `REST_EVERY` game days; alone on the server, every night (its sleep then skips the night). */
 const restDue = (): boolean => alone() || gameDay() - (getMemory().restedDay ?? -Infinity) >= REST_EVERY;
 
-// Another trip for building materials can keep it underground all the next day.
-// Leave time for the night hunt and a daylight visit to the chicken pen.
-function arrowTripBeforeBuilding(): string | null {
-  const house = getMemory().building;
-  // Gathering ends before smelting. Only a stocked house is ready for layers.
-  if (!house || house.kind === "library" || house.mending !== undefined || house.renewing || house.stocked || house.depot) return null;
-  const id = endgame().endPortalOpened ? "dragon_kit" : "blaze_rods";
-  return isBlocked(id) && tripArrowsDue() > 0 ? id : null;
-}
-
 /** True on a night it goes to bed for: dark enough for a bed, and its rest is due. */
 function restNight(): boolean {
   const dimension = String((bot.game as { dimension?: string } | undefined)?.dimension ?? "overworld");
   if (!/overworld/.test(dimension)) return false;
   const t = bot.time?.timeOfDay ?? 0;
   if (t < BED_FROM || t > BED_TO) return false;
-  return restDue() && bedNear() && (!buildingFirst() || arrowTripBeforeBuilding() !== null);
+  return restDue() && bedNear() && !buildingFirst();
 }
 
 function huntNight(): boolean {
@@ -746,7 +736,7 @@ export async function considerNextStep(): Promise<void> {
   // Neither place is a starting point for an Overworld errand.
   const e = endgame();
   const expedition = e.strongholdBase?.ready ? expeditionStage(e, dimensionNow()) ??
-    (e.endPortalOpened && e.shortcut?.verified && departureEnabled() && returningForArmor() ? "the_end" : null) : null;
+    (!buildingFirst() && e.endPortalOpened && e.shortcut?.verified && departureEnabled() && returningForArmor() ? "the_end" : null) : null;
   const hauling = endgame().scavenging?.trip;
   if (expedition || endgame().lightingTrip || endgame().baseTrip || (hauling && hauling !== "unload")) {
     const id = expedition ?? (endgame().lightingTrip ? "open_end_portal" : hauling ? "stronghold_scavenge" : "stronghold_base");
@@ -768,6 +758,19 @@ export async function considerNextStep(): Promise<void> {
   await rememberPairs();
   noteRest();
   if (bot.isSleeping || healIfHurt()) return;
+  if (!busyWith(Bucket.Self)) {
+    await syncLibrary();
+    if (!isOnline() || !autonomyOn() || areChoresMuted()) return;
+  }
+  // An unfinished project owns the gaps between shifts too. The architect,
+  // furnace or inspection may have nothing ready on this tick.
+  if (buildingFirst() && dimensionNow() === "overworld") {
+    if (!busyWith(Bucket.Self)) {
+      const next = buildingTask(autonomyOn);
+      if (next) propose(next);
+    }
+    return;
+  }
   const day = bot.time?.day ?? 0;
   const retryDue = nightRetryAt > 0 && Date.now() >= nightRetryAt;
   // A blocked milestone may become ready partway through a routine.
@@ -826,8 +829,6 @@ export async function considerNextStep(): Promise<void> {
     }
   }
   if (busyWith(Bucket.Self)) return;
-  await syncLibrary();
-  if (!isOnline() || busyWith(Bucket.Self)) return;
   let main = mainQuest();
   // A search on cooldown leaves a gap for supplies. A trip to a distant
   // chest can take much longer than the wait and undo the approach.
@@ -896,13 +897,6 @@ export async function considerNextStep(): Promise<void> {
     propose(milestoneTask(other));
     return;
   }
-  // Its fighting gear lost (a death) is made again before its house's next
-  // shift: without it its nights go on without a shield or its armour
-  const lost = !isNight() && buildingFirst() ? gearToRemake() : null;
-  if (lost) {
-    propose(milestoneTask(lost));
-    return;
-  }
   // A queued harvest would start before the next check of the main quest.
   const farm = await (await import("./foodWatch")).farmTask();
   if (!isOnline() || !autonomyOn() || areChoresMuted() || busyWith(Bucket.Self)) return;
@@ -927,8 +921,8 @@ export async function considerNextStep(): Promise<void> {
       return;
     }
   }
-  // During a break in the quest, continue the house before other chores.
-  if ((buildingFirst() || (houseNeedsNoTurn() && !busyWith(Bucket.Self))) && buildingProposed()) return;
+  // A first home or a new mine site can start before routine chores.
+  if (houseNeedsNoTurn() && buildingProposed()) return;
   // Between tasks: what's lying about picked up first (owner: it cut trees,
   // made a field and went home leaving logs, saplings and sticks behind)
   if (Date.now() >= nextPickupAt && (await import("../actions/pickup")).dropsLyingNear(PICKUP_RADIUS) > 0) {
@@ -1010,35 +1004,11 @@ async function sideQuestProposed(): Promise<boolean> {
   // the turn; after its turn the next is a chore's: buildingProposed)
   if (buildingProposed()) return true;
   if (await choreProposed()) return true;
-  if (busyWith(Bucket.Upkeep) || houseBegun() || portalTripFirst(portalNext())) return false;
+  if (busyWith(Bucket.Upkeep) || buildingFirst() || portalTripFirst(portalNext())) return false;
   const trip = newSandTrip(autonomyOn) ?? newOreTrip(autonomyOn);
   if (!trip) return false;
   propose(trip);
   return true;
-}
-
-// Its fighting gear, in the order it's made again once lost
-const FIGHTING_GEAR = ["shield", "iron_sword", "iron_armor", "diamond_sword", "diamond_chestplate", "diamond_armor"];
-
-/**
- * The first of its fighting gear it had and has lost; with what it takes lost
- * too (its iron pickaxe, for all of it), that first. Null with none it can make.
- */
-function gearToRemake(): Milestone | null {
-  const reached = reachedAt();
-  const find = (id: string): Milestone | undefined => MILESTONES.find((m) => m.id === id);
-  const next = (m: Milestone): Milestone | null => {
-    if (!reached[m.id] || isBlocked(m.id) || !milestoneHere(m) || m.waits?.()) return null;
-    const lost = (m.requires ?? []).map(find).find((r) => !r?.done());
-    if (!lost) return m;
-    return next(lost);
-  };
-  for (const id of FIGHTING_GEAR) {
-    const m = find(id);
-    const todo = m && !m.done() ? next(m) : null;
-    if (todo) return todo;
-  }
-  return null;
 }
 
 /** True when its Nether portal is what comes next. */
@@ -1121,19 +1091,12 @@ function storeTask(): TaskSpec {
 const nightStep = (goal: string, args: Record<string, unknown>): boolean =>
   worksInTheMine(goal) || (goal === "reachMilestone" && UNDERGROUND.has(String(args["milestone"])));
 
-// A shift on its house after another; once one gets nothing done, in turns
-// with the plan's steps
+// Only odd jobs around finished buildings take turns with other work.
 let builtLast = false;
 
-// A house's steps before its first layer: its place, its materials, its drawing
-const HOUSE_STEP = /(place for (a|my) house|for my house)$/;
-
-/** Proposes a shift on its house when it's its turn. */
 function buildingProposed(): boolean {
   if (busyWith(Bucket.Self)) return true;
-  // (a house's own steps before its first layer follow one another; its odd jobs take turns with the rest)
-  const next = builtLast && !buildingFirst() && !houseNeedsNoTurn() ? null : buildingTask(autonomyOn);
-  const task = next && builtLast && !buildingFirst() && !HOUSE_STEP.test(next.name) ? null : next;
+  const task = builtLast && !houseNeedsNoTurn() ? null : buildingTask(autonomyOn);
   // (going back to its bed is no work on a house: counted as one, it used up the morning's turn before a long
   // step of its plan, every day it had slept in its shelter, and no new house was ever looked for)
   builtLast = task !== null && !task.name.startsWith(`${BUILD_PREFIX}moving into `);
@@ -1303,10 +1266,6 @@ onTaskEnd((task, outcome) => {
   const why = String(task.signal.reason ?? "");
   // A disconnect drops the task. Choose again after spawn if it's still night.
   if (task.name === NIGHT_NAME && why === "disconnected") nightOf = -1;
-  if (task.name === NIGHT_NAME && outcome === "done" && isOnline() && daylight()) {
-    const trip = arrowTripBeforeBuilding();
-    if (trip) blockedUntil.delete(trip);
-  }
   const gained = itemsNow() - (itemsAtStart.get(task.name) ?? itemsNow());
   itemsAtStart.delete(task.name);
   if (outcome === "cancelled" && task.name.startsWith(MILESTONE_PREFIX) && isGivenUp(why)) {

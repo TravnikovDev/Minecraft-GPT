@@ -148,7 +148,8 @@ export async function considerRole(): Promise<void> {
   if (pendingTasks().some((t) => t.name.startsWith(ROLE_PREFIX))) return;
   checking = true;
   try {
-    if (!(await hasWork(role))) return;
+    const { buildingFirst, inAShift } = await import("../building/project");
+    if (buildingFirst() || inAShift() || !(await hasWork(role))) return;
     propose(shiftTask(role));
   } finally {
     checking = false;

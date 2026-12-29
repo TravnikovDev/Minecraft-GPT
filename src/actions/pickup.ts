@@ -620,7 +620,7 @@ function leftForLackOfRoom(radius: number, leave: (e: Entity) => boolean): Entit
 export async function asBackgroundJob(name: string, job: () => Promise<void>): Promise<boolean> {
   // Not once a mob has attacked it tonight (owner: then it's off to its shelter)
   const { workingTime } = await import("../core/daylight");
-  if (!workingTime()) return false;
+  if (!workingTime() || (await import("../building/project")).buildingFirst()) return false;
   return runChore(name, job);
 }
 

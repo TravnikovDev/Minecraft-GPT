@@ -158,6 +158,9 @@ export async function considerOpportunities(): Promise<void> {
     if (await recoveryAgain()) return;
   }
   const e = endgame();
+  // Recovery can interrupt a build. Upgrades, ore and portal trips have to wait.
+  const { buildingFirst, inAShift } = await import("../building/project");
+  if (dimensionNow() === "overworld" && (buildingFirst() || inAShift())) return;
   if (e.lightingTrip || ((e.warpedSearch?.sleeve || e.warpedSearch?.found) && !e.endPortalOpened && !e.endVisited)) return;
   if (running?.name.startsWith("milestone: ") || shortcutDue() || (endgame().scavenging?.trip && endgame().scavenging?.trip !== "unload")) return;
   // The expedition continues between searches and while the first task
@@ -166,7 +169,7 @@ export async function considerOpportunities(): Promise<void> {
   // What a better tool takes, or the diamonds for its next piece of armour:
   // made at once, before anything but the owner's orders and threats (the
   // walk to the shelter at night too), tools before armour. Not in the
-  // middle of a shift on its house: then it's made after it
+  // middle of a building project
   if (running && running.bucket < Bucket.Upkeep) return;
   // (nor on a trip of its own, a long way from home)
   // (nor while one is packing: its good armour is on its stands then, and looked like armour it has yet to make)
@@ -177,7 +180,7 @@ export async function considerOpportunities(): Promise<void> {
   const inTheNether = onANetherTrip() || running?.name === NETHER_TEST || dimensionNow() !== "overworld";
   const onATrip = packing || onALavaTrip() || inTheNether || endgame().obsidianTrip?.out !== undefined || getMemory().oreTrip?.out !== undefined || getMemory().sandTrip?.out !== undefined;
   const canLeaveHome = !onATrip && firstHouseBuilt();
-  if (!onATrip && !(await import("../building/project")).inAShift()) {
+  if (!onATrip) {
     if (await mergeNow()) return;
     if (await toolsNow()) return;
     if (diamondGearNow()) return;
@@ -197,8 +200,7 @@ export async function considerOpportunities(): Promise<void> {
   // 0 food it followed iron and diamonds down to y -44, burned in lava with
   // nothing to heal with, and died with 514 items)
   if (!fitForTheMine(bot.health, foodPoints()).ok) return;
-  // Nor from the house it's building, nor from its way to lava
-  if (onALavaTrip() || inTheNether || (await import("../building/project")).inAShift()) return;
+  if (onALavaTrip() || inTheNether) return;
   const ore = bestOreInSight();
   if (!ore) return;
   const kind = oreKind(ore.name)!;

@@ -79,7 +79,7 @@ export const libraryWanted = (): boolean => libraryDue() && paperLeft() === 0 &&
 export async function syncLibrary(): Promise<void> {
   const { building, housePlace, houseDesign, deferredLibrary } = getMemory();
   const active = building ?? houseDesign ?? housePlace;
-  if (active?.kind === "library" && !deferredLibrary && !myLibrary() && !libraryWanted()) {
+  if (active?.kind === "library" && !deferredLibrary && !myLibrary() && !libraryUnlocked()) {
     await updateMemory({
       deferredLibrary: { building, housePlace, houseDesign },
       building: undefined, housePlace: undefined, houseDesign: undefined,

@@ -90,6 +90,8 @@ export async function sleepWithOwner(): Promise<void> {
     inBedSince ??= now;
     if (now - inBedSince < IN_BED_MS || now < nextAt || onIt || bot.isSleeping) return;
     if (currentDimension() !== "overworld" || pendingTasks().some((t) => t.name === NAME)) return;
+    const { buildingFirst, inAShift } = await import("../building/project");
+    if (buildingFirst() || inAShift()) return;
     nextAt = now + AGAIN_MS;
     if (!hasBed()) return void reportOnce("sleep with you", "You're in bed, but I have no bed, so the night won't be skipped.");
     const bed = loadBed();
