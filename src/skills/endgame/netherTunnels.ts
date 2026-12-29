@@ -18,9 +18,10 @@ import { forestPatrol, forestStairs } from "./forestGround";
 import { buildPlatform, clearPlatformFires, DECK_RADIUS, forestWalk, platformPlan, platformStep, platformWalk, type Platform } from "./forestPlatform";
 import { biomeAt } from "../../core/oreBiomes";
 import { breathe, findStates, statesOf, waitForLand } from "../../core/chunks";
-import { isCommandCancelled } from "../../core/commandContext";
+import { currentSignal, isCommandCancelled } from "../../core/commandContext";
 import { isAnyReflexActive } from "../../core/reflexes";
 import { setHurry, setStepRule } from "../../core/movements";
+import { pathing } from "../../core/plugins";
 import { chatter, report } from "../../core/narrator";
 import { bodyReaches, breakBlock, goTo, knownBlock, lookAt, pillarUp, placeBlockAt, setControl, withinReach } from "../../core/primitives";
 import { describeFailure, fail, ok, type ActionResult, type Failed } from "../../core/result";
@@ -497,7 +498,8 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
     // walk failing, its record ran on past where it could go)
     // (what it knew of lava there is out of date now it's sealed)
     forgetLavaCells();
-    const into = await walkColumn(col.at);
+    const exposed = !col.stair && [0, 1].some(w => !solid(up(add(add(col.at, col.side, w), col.dir), -1)));
+    const into = await walkColumn(col.at, exposed);
     if (!into.ok) {
       const me = bot.entity.position;
       console.log(`Nether tunnel: no way into column ${k} at ${col.at.x}, ${col.at.y}, ${col.at.z} (${describeFailure(into)}), from ${me.x.toFixed(2)}, ${me.y.toFixed(3)}, ${me.z.toFixed(2)}, ${bot.entity.onGround ? "on the ground" : "in the air"}; it ends here for now.`);
@@ -629,17 +631,46 @@ const LEG = 30;
 
 // The last stride can land in the requested column as the pathfinder
 // reports no path. Check the exact cell before abandoning the whole trip.
-async function walkColumn(p: P3): Promise<ActionResult> {
+async function walkColumn(p: P3, exposed = false): Promise<ActionResult> {
   const arrived = () => !isCommandCancelled() && !isAnyReflexActive() && dimensionNow() === "the_nether" &&
     bot.health > 0 && bot.entity?.onGround && bot.entity.position.floored().equals(v(p)) &&
     solid(up(p, -1)) && isOpenCell(p) && isOpenCell(up(p));
   if (arrived()) return ok();
-  const result = await goTo(new pf.goals.GoalBlock(p.x, p.y, p.z));
+  const goal = new pf.goals.GoalBlock(p.x, p.y, p.z);
+  const result = exposed ? await sneakToFront(goal) : await goTo(goal);
+  if (exposed && result.ok && !arrived()) return fail("unreachable", "no safe footing at the end of the tunnel");
   if (!result.ok && result.reason === "unreachable" && arrived()) {
     console.log(`Nether tunnel: already standing in ${v(p)} after the route failed. Continuing.`);
     return ok();
   }
   return result;
+}
+
+// A blast can knock it into the other lane while the pathfinder keeps
+// pressing forward. Apply sneak after the walker updates its keys each tick.
+async function sneakToFront(goal: pf.goals.GoalBlock): Promise<ActionResult> {
+  const body = bot;
+  const signal = currentSignal();
+  const before = body.getControlState("sneak");
+  let held = false;
+  const guard = () => {
+    if (bot !== body || !body.entity || body.health <= 0 || signal?.aborted || isAnyReflexActive() ||
+        pathing.currentGoal() !== goal || dimensionNow() !== "the_nether") return;
+    const pos = body.entity.position;
+    if (pos.y !== goal.y || Math.hypot(pos.x - goal.x - 0.5, pos.z - goal.z - 0.5) > 3) return;
+    setControl("sprint", false);
+    setControl("jump", false);
+    setControl("sneak", true);
+    if (!held) console.log(`Nether tunnel: sneaking to the open edge at ${v(goal)}.`);
+    held = true;
+  };
+  body.on("physicsTick", guard);
+  try {
+    return await goTo(goal);
+  } finally {
+    body.removeListener("physicsTick", guard);
+    if (held && bot === body && !isAnyReflexActive() && !pathing.hasGoal()) setControl("sneak", before);
+  }
 }
 
 /**
