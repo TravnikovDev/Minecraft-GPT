@@ -209,6 +209,26 @@ export async function prepareEndRecovery(): Promise<ActionResult> {
   });
 }
 
+async function packGoldenFood(): Promise<ActionResult> {
+  const missing = () => KEEP.trip.goldenFood - count("golden_carrot", "golden_apple");
+  for (const food of ["golden_carrot", "golden_apple"]) {
+    if (missing() <= 0) return ok();
+    await fromMyChests(food, missing());
+  }
+  // Carrots cost nuggets, apples cost ingots. Fetch the fruit before mining for gold.
+  for (const fruit of ["carrot", "apple"]) {
+    if (missing() <= 0) return ok();
+    if (count(fruit) < missing()) await fromMyChests(fruit, missing() - count(fruit));
+    if (isCommandCancelled()) return fail("aborted", "stopped packing");
+    const amount = Math.min(missing(), count(fruit));
+    if (!amount) continue;
+    const food = `golden_${fruit}`;
+    const made = await need(food, count(food) + amount);
+    if (!made.ok) return made;
+  }
+  return missing() <= 0 ? ok() : fail("missing_items", `I need ${missing()} more carrots or apples for the dragon trip`);
+}
+
 export async function prepareDragonKit(withReserve = false): Promise<ActionResult> {
   const { makeBowAndArrows, eyesWanted } = await import("./milestones");
   if (dimensionNow() !== "overworld" || !endgame().shortcut?.verified) return fail("not_ready", "I need my checked route to the stronghold");
@@ -226,6 +246,9 @@ export async function prepareDragonKit(withReserve = false): Promise<ActionResul
       const bread = await need("bread", KEEP.carried.food + kit.travelMeals);
       if (!bread.ok) return bread;
     }
+    // Get gold before filling the bag with crossing stone. Mining can take several trips.
+    const gold = await packGoldenFood();
+    if (!gold.ok) return gold;
     // The mine puts spare gear away and wears out tools. Pack and check them afterwards.
     const amount = kit.blocks + (withReserve ? kit.spareBlocks : 0);
     if (count(...CLIMB) < amount) {
@@ -279,8 +302,6 @@ export async function prepareDragonKit(withReserve = false): Promise<ActionResul
     await packMeals();
     const bread = await need("bread", KEEP.carried.food + kit.travelMeals);
     if (!bread.ok) return bread;
-    const gold = await need("golden_carrot", KEEP.trip.goldenFood - count("golden_apple"));
-    if (!gold.ok) return gold;
     if (withReserve) {
       const reserve = await (await import("./strongholdBase")).packReserve();
       if (!reserve.ok) return reserve;
