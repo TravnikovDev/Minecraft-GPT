@@ -233,7 +233,7 @@ export async function prepareDragonKit(withReserve = false): Promise<ActionResul
       if (count("arrow") < kit.arrows) {
         await fromMyChests("arrow", kit.arrows - count("arrow"));
         if (isCommandCancelled()) return fail("aborted", "stopped packing");
-        const arrows = await (await import("../arrows")).restockArrows(kit.arrows, "trip");
+        const arrows = await (await import("../arrows")).restockArrows(kit.arrows, "dragon");
         if (!arrows.ok) return arrows;
         const back = await comeHome();
         if (!back.ok) return back;

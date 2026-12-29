@@ -1,7 +1,7 @@
 // Path: src/skills/arrows.ts
 import { keepNear, NEAR_TRIP, reachNow } from "../actions/goToKnown";
 import { whilePacking } from "../actions/overflow";
-import { inventoryFull, storedInReach, storedOwn, takeItems } from "../actions/storage";
+import { inventoryFull, storedInReach, storedNear, storedOwn, takeItems } from "../actions/storage";
 import { isCommandCancelled } from "../core/commandContext";
 import { daylight } from "../core/daylight";
 import { STOP_COLLECTING } from "../core/limits";
@@ -10,7 +10,7 @@ import { acquire, collecting, type Source } from "./acquire";
 import { carried } from "./capabilities";
 import { liveWorld } from "./world";
 
-type Mode = "stock" | "home" | "trip" | "hunt";
+type Mode = "stock" | "home" | "trip" | "hunt" | "dragon";
 const PER_CRAFT = 4;
 const arrows = (): number => carried("arrow");
 const total = (): number => arrows() + storedOwn("arrow");
@@ -108,7 +108,22 @@ async function refill(target: number, mode: Mode): Promise<ActionResult> {
 export async function restockArrows(target: number, mode: Mode): Promise<ActionResult> {
   if (arrows() >= target && (mode !== "home" || total() >= STOP_COLLECTING.nightHunt.arrows)) return ok();
   // After diamond armour incidental flint would otherwise be thrown away.
-  return keepNear(Math.min(reachNow(), NEAR_TRIP), () =>
-    whilePacking(/^(arrow|flint|feather|stick|crafting_table)$/, () =>
-      collecting.run("flint", () => refill(target, mode))));
+  const near = Math.min(reachNow(), NEAR_TRIP);
+  return whilePacking(/^(arrow|flint|feather|stick|crafting_table)$/, () =>
+    collecting.run("flint", async () => {
+      const local = await keepNear(near, () => refill(target, mode));
+      if (mode !== "dragon" || local.ok || local.reason !== "missing_items" || isCommandCancelled()) return local;
+
+      // A trip down the mine for flint only pays off with feathers already in hand.
+      const before = carried("flint");
+      const recipes = Math.min(carried("feather"), Math.ceil((target - arrows()) / PER_CRAFT));
+      const want = Math.min(recipes, before + storedNear("flint"));
+      if (want <= before) return local;
+      const fetched = await acquire("flint", want, { ...liveWorld, sources: liveWorld.sources.filter(s => s.last) });
+      if (isCommandCancelled()) return fail("aborted", "stopped");
+      const home = await (await import("./choreTurns")).comeHome();
+      if (!home.ok) return home;
+      if (!fetched.ok && carried("flint") <= before) return fetched;
+      return keepNear(near, () => refill(target, "stock"));
+    }));
 }

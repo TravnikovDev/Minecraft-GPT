@@ -102,7 +102,7 @@ export async function makeBowAndArrows(): Promise<ActionResult> {
     const bow = await acquire("bow", 1, liveWorld);
     if (!bow.ok) return bow;
   }
-  return (await import("../arrows")).restockArrows(ARROWS_WANTED, "trip");
+  return (await import("../arrows")).restockArrows(ARROWS_WANTED, "dragon");
 }
 
 /** Blaze rods still wanted, counting powder and eyes already made (a rod is two powder, an eye one powder). Pure over counts. */
