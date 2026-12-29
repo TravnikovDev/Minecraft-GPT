@@ -71,9 +71,6 @@ export const WINDOW = "iron_bars";
 export const FENCE_WINDOW = "nether_brick_fence";
 /** True for a block that's one of its windows. */
 export const isWindow = (name: string | null | undefined): boolean => name === WINDOW || /_fence$/.test(name ?? "");
-/** What it puts in a window, of what it carries: bars, else a fence; null with none. */
-export const windowPane = (): string | null =>
-  count(WINDOW) > 0 ? WINDOW : count(FENCE_WINDOW) > 0 ? FENCE_WINDOW : (bot.inventory.items().find((i) => /_fence$/.test(i.name))?.name ?? null);
 const WINDOW_APART = 20;
 const WINDOW_LEVELS = [0, 1];
 
@@ -227,21 +224,40 @@ export function windowCells(
     .flatMap((levels) => levels.map((l) => l.in));
 }
 
-/**
- * Puts in these open cells of column `k`'s floor, walls and roof, from the
- * bottom up: bars where it takes a window and it has them, else a block.
- * How many it couldn't.
- */
+// The shell goes up a row at a time across both walls. Reserve a whole
+// window on one side before either bottom cell can spend the last pair.
+function windowPanes(windows: P3[], cells: P3[]): Map<string, string> {
+  const panes = new Map<string, string>();
+  if (!windows.length) return panes;
+  const priority = (name: string) => name === WINDOW ? 0 : name === FENCE_WINDOW ? 1 : 2;
+  const stock = bot.inventory.items().filter(i => isWindow(i.name))
+    .sort((a, b) => priority(a.name) - priority(b.name))
+    .flatMap(i => Array<string>(Math.min(i.count, windows.length)).fill(i.name));
+  const open = new Set(cells.map(keyOf));
+  for (let i = 0; i < windows.length && stock.length >= WINDOW_LEVELS.length; i += WINDOW_LEVELS.length) {
+    const side = windows.slice(i, i + WINDOW_LEVELS.length);
+    if (side.every(p => open.has(keyOf(p)))) {
+      for (const p of side) panes.set(keyOf(p), stock.shift()!);
+    }
+  }
+  return panes;
+}
+
+/** Fills the shell from the bottom up. Returns the number of gaps left. */
 async function wallUp(stretches: Stretch[], k: number, cells: P3[]): Promise<number> {
   const { placeBlockResult } = await import("../../actions/blockPlacing");
   const floor = columnAt(stretches, k)!.at.y - 1;
-  const windows = new Set(windowCells(stretches, k).map(keyOf));
+  const panes = windowPanes(windowCells(stretches, k), cells);
   let gaps = 0;
   for (const p of cells) {
     // (one that's there by now is no gap)
     if (solid(p)) continue;
-    const pane = windows.has(keyOf(p)) ? windowPane() : null;
-    if (pane && (await placeBlockResult(pane, p.x, p.y, p.z)).ok) continue;
+    const pane = panes.get(keyOf(p));
+    if (pane) {
+      if ((await placeBlockResult(pane, p.x, p.y, p.z)).ok || isWindow(nameAt(p))) continue;
+      // A solid bottom needs a solid top too.
+      panes.delete(keyOf(up(p)));
+    }
     // Keep strong blocks for footing over lava and for plugs.
     const b = p.y > floor && !isLiquid(p) && count("netherrack") > 0 ? "netherrack" : block();
     if ((b === null || !(await placeBlockResult(b, p.x, p.y, p.z)).ok) && !solid(p)) gaps++;
