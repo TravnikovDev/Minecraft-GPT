@@ -1131,11 +1131,13 @@ async function tripThere(job: NetherJob, trip: TripFor, protectLoad: () => void)
   return done ? ok() : fail("partial", why ?? "not done on this trip");
 }
 
-/** A reconnect can end the trip before it puts the spare stone away. */
-export async function storeBuildingLoad(): Promise<void> {
-  if (dimensionNow() !== "overworld" || isCommandCancelled()) return;
+/** True when there was a load to store. Keep any stone that didn't fit for another try. */
+export async function storeBuildingLoad(): Promise<boolean> {
+  if (dimensionNow() !== "overworld" || isCommandCancelled()) return false;
   const extra = CLIMB.map((name) => ({ name, count: count(name) - KEEP.trip.stoneSlots[name]! * stackSize(name) })).filter((w) => w.count > 0);
-  if (extra.length) await putInMine(extra);
+  if (!extra.length) return false;
+  await putInMine(extra);
+  return true;
 }
 
 /** Home from the Nether with nothing to do there: through its portal (its way there kept to), then its gear back. */

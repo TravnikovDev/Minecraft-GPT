@@ -339,7 +339,17 @@ function milestoneTask(m: Milestone): TaskSpec {
         await (await import("./endgame/netherTrip")).storeBuildingLoad();
       }
       else if (m.id === "stronghold_shortcut") await (await import("../actions/tripInventory")).trimBag(undefined, true, "tunnel");
-      else if (!expedition) await (await import("../actions/tripInventory")).trimBag(undefined, false, nearHome() ? "home" : "here");
+      else if (!expedition) {
+        // A timeout underground leaves the crossing load for the next job to carry upstairs.
+        const e = endgame();
+        const packing = e.endPortalOpened && !e.dragonKitChecked && dimensionNow() === "overworld";
+        let hadLoad = false;
+        if (packing && bot.entity) {
+          const { byMyHouse } = await import("../building/project");
+          if (nearHome() || byMyHouse(bot.entity.position, 0)) hadLoad = await (await import("./endgame/netherTrip")).storeBuildingLoad();
+        }
+        if (!hadLoad) await (await import("../actions/tripInventory")).trimBag(undefined, false, nearHome() ? "home" : "here");
+      }
       if (isCommandCancelled()) return;
       const pick = resuming && toolTier("pickaxe") < TIER.stone ? await tunnelPick() : null;
       if (resuming && (!pick || pick.ok)) await (await import("../actions/tripInventory")).stashSpares(true);
