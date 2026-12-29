@@ -6000,7 +6000,7 @@ const SIDE_EVERY = 3;
 const SIDE_LENGTH = 10;
 export type SideRoute = { arm: ArmName; at: number; side: "right" | "left" };
 
-/** The side routes off a hub's three tunnels, in the order they're dug. Pure. */
+/** The side routes off a hub's tunnels, in the order they're dug. Pure. */
 export function sideRoutes(): SideRoute[] {
   const out: SideRoute[] = [];
   for (const arm of ARMS) for (let at = SIDE_EVERY; at <= ARM_LENGTH; at += SIDE_EVERY) for (const side of ["right", "left"] as const) out.push({ arm, at, side });
@@ -6014,14 +6014,19 @@ export function sideRoutes(): SideRoute[] {
  */
 async function digSideRoute(rec: MineRecord, level: number): Promise<"dug" | "skipped" | "all_done" | "no_tool"> {
   const routes = sideRoutes();
-  const i = rec.sidesDone;
-  if (i >= routes.length) return "all_done";
+  // A cave can have air where a skipped or shortened sleeve would run.
+  // Keep the original route numbers so saved progress still points to the same side.
+  const lengths = sleevesKnown(rec, level);
+  const i = routes.findIndex((r, index) => index >= rec.sidesDone && r.at <= (lengths?.[r.arm] ?? 0));
+  if (i < 0) return "all_done";
   const r = routes[i]!;
   const h = hubStep(level);
-  const way = armDirection(r.arm, dirAt(rec.direction, h, rec.turns));
-  const from = stepAt(rec.start, rec.direction, h, rec.turns).plus(STEP[way].scaled(r.at));
+  const arrive = dirAt(rec.direction, h, rec.turns);
+  const way = armDirection(r.arm, arrive);
+  const hub = stepAt(rec.start, rec.direction, h, rec.turns);
+  const from = sleeveBase(hub, arrive, r.arm).plus(STEP[way].scaled(r.at));
   const save = (): Promise<void> => patchMine(() => ({ sidesDone: i + 1 }));
-  // The tunnel doesn't reach that far (or is blocked there): on with the next
+  // A blocked tunnel: on with the next
   if (bot.blockAt(from)?.boundingBox !== "empty" || !(await goToStep(from)).ok) {
     if (!isCommandCancelled()) await save();
     return "skipped";
