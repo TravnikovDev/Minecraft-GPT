@@ -28,7 +28,7 @@ import { areChoresMuted } from "../core/chores";
 import { isCommandCancelled } from "../core/commandContext";
 import { on } from "../core/events";
 import { isAnyReflexActive } from "../core/reflexes";
-import { chatter, report } from "../core/narrator";
+import { chatter, reply, report } from "../core/narrator";
 import { setSheltered } from "../core/sheltered";
 import { describeFailure, fail } from "../core/result";
 import { getMemory, updateMemory } from "../managers/persistenceManager";
@@ -42,7 +42,7 @@ import { buildShelter, enterShelter, leaveShelter, shelterIntact } from "../acti
 import { clearDemotions } from "./acquire";
 import { syncLibrary } from "../building/library";
 import { firstHouseBuilt, firstHouseStep } from "../building/myHouse";
-import { BUILD_PREFIX, buildingFirst, buildingTask, houseNeedsNoTurn, resetBuilding } from "../building/project";
+import { BUILD_PREFIX, buildingFirst, buildingTask, houseNeedsNoTurn, inAShift, resetBuilding } from "../building/project";
 import { basicsFine, CHORE_PREFIX, choreTurn, lookAtChores, resetChoreLooks } from "./choreTurns";
 import { milkTask } from "./badOmen";
 import { plantingTask, resetGrove } from "./grove";
@@ -139,7 +139,7 @@ export function greetOwner(): void {
     const { isOwner } = await import("../managers/chatGateway");
     const owner = Object.keys(bot.players ?? {}).find(isOwner);
     if (owner) ownerCameOn(owner);
-    else {
+    if (!owner || buildingFirst()) {
       // (the land and the animals round it come in over the first seconds:
       // chosen at once, what needs them looked like nothing to do)
       ownLifeFrom = Date.now() + SETTLE_MS;
@@ -151,6 +151,12 @@ export function greetOwner(): void {
 
 /** The owner is on (they joined, or it did): the greeting, and its own life waits for it. */
 export function ownerCameOn(owner: string): void {
+  // A greeting must not queue a walk away from the site after this shift.
+  if (buildingFirst() || inAShift()) {
+    const name = getMemory().building?.design["name"] ?? getMemory().houseDesign?.design["name"];
+    reply(`Hey ${owner}! I'm working on ${name ?? "a building"}.`);
+    return;
+  }
   const own = getMemory().autonomy?.on !== false && process.env["AUTONOMY"] !== "off" && automationAllowed();
   if (own) ownLifeFrom = Date.now() + GREETING_WAIT_MS;
   void import("./greeting").then(({ welcome }) => welcome(owner, GREETING_WAIT_MS));
