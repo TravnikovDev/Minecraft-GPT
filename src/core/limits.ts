@@ -90,6 +90,8 @@ export const KEEP = {
     tunnelDigSlots: 9,
     strongholdLootSlots: 8,
     tunnelOreSlots: 3,
+    tunnelNuggets: 64,
+    tunnelQuartz: 16,
     forestPlatformStone: 384,
     forestDescentStone: 512,
     forestDoor: 1,

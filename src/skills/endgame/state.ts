@@ -37,6 +37,8 @@ export type Endgame = {
   endSurface?: P3;
   endStairPending?: boolean;
   dragonKitChecked?: number;
+  /** Length of the routes already searched for gold without finding enough. */
+  goldTunnelLength?: number;
   strongholdBase?: { door: P3; inward: P3; passage?: number; ready?: boolean; reserveStocked?: boolean };
   baseTrip?: boolean;
   lightingTrip?: "out" | "return";

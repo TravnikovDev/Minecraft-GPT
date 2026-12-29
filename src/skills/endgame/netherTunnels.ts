@@ -14,6 +14,8 @@
 import { Vec3 } from "vec3";
 import pf from "mineflayer-pathfinder";
 import { bot } from "../../core/body";
+import { bagNearlyFull } from "../../core/bag";
+import { KEEP } from "../../core/limits";
 import { forestPatrol, forestStairs } from "./forestGround";
 import { buildPlatform, clearPlatformFires, DECK_RADIUS, forestWalk, platformPlan, platformStep, platformWalk, type Platform } from "./forestPlatform";
 import { biomeAt } from "../../core/oreBiomes";
@@ -524,6 +526,9 @@ async function digAlong(which: Which, stretches: Stretch[], turnBack: () => stri
       return null;
     }
     await keep(which, { dug: k + 1, whole: false });
+    if (!exposed && !inFarm && !col.chamber && !col.platform && !col.stair && count("netherrack")) {
+      if (!await takeTunnelOre(col, KEEP.trip.tunnelNuggets, turnBack)) return null;
+    }
     if (which === "forest") {
       const stop = await looking(k);
       if ((stop || col.last) && !col.platform && !endgame().warpedSearch?.found) await closeBranch(stretches, k);
@@ -644,6 +649,132 @@ function shellOf(stretches: Stretch[], col: { at: P3; side: P3; dir?: P3; stair?
 
 // Along its tunnel in legs this long: what lies further off is not loaded, and a walk that far finds no way
 const LEG = 30;
+
+type TunnelColumn = NonNullable<ReturnType<typeof columnAt>>;
+
+// A single block off the walking lane. Leave the floor, torches and the
+// last layer of rock between the tunnel and a cave or lava intact.
+function tunnelOre(col: TunnelColumn, goal: number) {
+  const spots: { ore: P3; stand: P3; face: P3; name: string }[] = [];
+  for (const w of [0, 1]) {
+    const stand = add(col.at, col.side, w);
+    for (let y = 0; y <= 3; y++) {
+      const face = up(stand, Math.min(y, 2));
+      const ore = y === 3 ? up(face) : add(face, col.side, w ? 1 : -1);
+      const name = nameAt(ore);
+      if (name === "nether_gold_ore" && count("gold_nugget") < goal ||
+          name === "nether_quartz_ore" && count("quartz") < KEEP.trip.tunnelQuartz)
+        spots.push({ ore, stand, face, name });
+    }
+  }
+  return spots;
+}
+
+async function takeTunnelOre(col: TunnelColumn, goal: number, turnBack: () => string | null): Promise<boolean> {
+  for (const { ore, stand, face, name } of tunnelOre(col, goal)) {
+    const gold = name === "nether_gold_ore";
+    if (gold ? count("gold_nugget") >= goal : count("quartz") >= KEEP.trip.tunnelQuartz) continue;
+    const patch = count("netherrack") ? "netherrack" : blocksLeft() > BLOCKS_LEFT ? block() : null;
+    if (!patch || isCommandCancelled() || turnBack() || isAnyReflexActive()) break;
+    const safe = () => {
+      if (dimensionNow() !== "the_nether" || isCommandCancelled() || isAnyReflexActive() || bagNearlyFull()) return false;
+      if (nameAt(ore) !== name || !/^(air|cave_air)$/.test(nameAt(face)) || !solid(up(stand, -1)) ||
+          !isOpenCell(stand) || !isOpenCell(up(stand)) || nameAt(up(ore)) === "gravel") return false;
+      // Gold armour does not keep piglins calm when they see gold being mined.
+      if (gold && Object.values(bot.entities).some(e => (e.name === "piglin" || e.name === "piglin_brute") &&
+          e.position.distanceTo(bot.entity.position) <= 20)) return false;
+      return [up(ore), up(ore, -1), ...[col.side, col.dir].flatMap(d => [add(ore, d), add(ore, d, -1)])]
+        .every(p => keyOf(p) === keyOf(face) || solid(p));
+    };
+    if (!safe() || !(await walkColumn(stand)).ok || turnBack()) continue;
+    const dug = await breakBlock(v(ore), { stillWanted: () => safe() && bot.entity.position.floored().equals(v(stand)) });
+    if (!dug.ok || dug.value.alreadyGone) continue;
+    // Give the drop time to reach the player before replacing the wall.
+    await new Promise(resolve => setTimeout(resolve, 650));
+    if (isCommandCancelled() || dimensionNow() !== "the_nether") return false;
+    await placeBlockAt(patch, v(ore));
+    if (!solid(ore)) return false;
+  }
+  return true;
+}
+
+function goldRoutes(): Stretch[][] {
+  const { netherPortal: base, netherAxis: axis, netherExplore, warpedSearch, fortress, netherTunnel, shortcut } = endgame();
+  if (!base || !axis) return [];
+  const routes: Stretch[][] = [];
+  if (shortcut?.whole) routes.push(shortcut.tunnel);
+  if (fortress && netherTunnel?.whole) routes.push(tunnelTo(base, axis, fortress));
+  for (let d = 0; d < DOORS_OUT; d++) {
+    const dug = Math.max(netherExplore ? doorDug(netherExplore, d) : 0, warpedSearch?.finished[d] ?? 0);
+    if (dug > 0) routes.push([lookingFrom(base, axis, d, dug)]);
+  }
+  return routes;
+}
+
+// Only inspect a short stretch of loaded tunnel at a time. Return by the
+// same bends before trying another door, even with only part of the load.
+async function searchTunnelGold(routes: Stretch[][], goal: number, turnBack: () => string | null): Promise<boolean> {
+  const stop = () => isCommandCancelled() || dimensionNow() !== "the_nether" || !!turnBack() || isAnyReflexActive();
+  const seen = new Set<string>();
+  let complete = true;
+  for (const route of routes) {
+    if (stop() || count("gold_nugget") >= goal) return false;
+    if (!await alongTunnel(route, 0, true)) { complete = false; continue; }
+    for (let k = 0; k < total(route) - 1; k++) {
+      if (stop() || count("gold_nugget") >= goal) { complete = false; break; }
+      const col = columnAt(route, k)!;
+      if (col.chamber || col.platform || col.stair || seen.has(keyOf(col.at))) continue;
+      if (k % LOOK_EVERY && !tunnelOre(col, goal).length) continue;
+      if (!await alongTunnel(route, k, true)) { complete = false; break; }
+      seen.add(keyOf(col.at));
+      if (stop() || !await takeTunnelOre(col, goal, turnBack)) { complete = false; break; }
+      // A piglin, a missing tool or unsafe rock can leave visible gold for a later trip.
+      if (tunnelOre(col, goal).some(p => p.name === "nether_gold_ore")) complete = false;
+    }
+    if (isCommandCancelled() || dimensionNow() !== "the_nether" || isAnyReflexActive()) return false;
+    if (!await alongTunnel(route, 0, true)) return false;
+  }
+  return complete;
+}
+
+let nextGoldTrip = 0;
+
+/** Search the covered routes once, then let the mine supply any remaining gold. */
+export async function goldFromTunnels(short: number): Promise<ActionResult | null> {
+  const routes = goldRoutes();
+  const length = routes.reduce((n, route) => n + total(route), 0);
+  if (!length || endgame().goldTunnelLength === length || Date.now() < nextGoldTrip) return null;
+  const { netherTrip } = await import("./netherTrip");
+  const { acquire } = await import("../acquire");
+  const { liveWorld } = await import("../world");
+  // A failed departure or a forced return must not start another trip immediately.
+  nextGoldTrip = Date.now() + 60 * 60_000;
+  report(`I'll check my Nether tunnels for ${short} gold nuggets for the dragon trip.`);
+  return netherTrip(async turnBack => {
+    const before = count("gold_nugget");
+    const goal = before + short;
+    let searched = false;
+    let complete = false;
+    // Only new drops count. Splitting an ingot would spend the gold we already have.
+    const result = await acquire("gold_nugget", goal, {
+      ...liveWorld,
+      plan: (name, count) => ({ missing: [{ name, count }], needsTable: false }),
+      sources: [{
+        name: "mining gold in covered Nether tunnels",
+        gets: name => name === "gold_nugget" && !searched,
+        run: async () => {
+          searched = true;
+          complete = await searchTunnelGold(routes, goal, turnBack);
+          return count("gold_nugget") > before ? ok() : fail("not_found", "no accessible gold in my tunnels");
+        },
+      }],
+    });
+    console.log(`Nether tunnels: brought in ${count("gold_nugget") - before} of ${short} gold nuggets.`);
+    if (isCommandCancelled() || turnBack() || isAnyReflexActive()) return false;
+    if (complete && !result.ok) await noteEndgame({ goldTunnelLength: length });
+    return true;
+  }, { ore: true, tunnelBlocks: 0 });
+}
 
 // The last stride can land in the requested column as the pathfinder
 // reports no path. Check the exact cell before abandoning the whole trip.

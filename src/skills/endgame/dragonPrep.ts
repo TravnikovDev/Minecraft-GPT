@@ -209,7 +209,48 @@ export async function prepareEndRecovery(): Promise<ActionResult> {
   });
 }
 
-async function packGoldenFood(): Promise<ActionResult> {
+// One carrot takes eight nuggets. One apple takes eight whole ingots.
+async function foodGold(fruit: string, amount: number, search: boolean): Promise<ActionResult | null> {
+  const apples = fruit === "apple";
+  const nuggets = amount * 8 * (apples ? 9 : 1);
+  const fetch = async (name: string, target: number) => {
+    if (count(name) < target) await fromMyChests(name, target - count(name));
+  };
+  if (!apples) await fetch("gold_nugget", nuggets);
+  const ingots = () => Math.ceil(Math.max(0, nuggets - (apples ? 0 : count("gold_nugget"))) / 9);
+  await fetch("gold_ingot", ingots());
+  if (count("gold_ingot") >= ingots()) return null;
+  const { fromFurnaces } = await import("../../actions/furnaces");
+  const batch = await fromFurnaces("gold_ingot", ingots() - count("gold_ingot"));
+  if (batch && !batch.ok) return batch;
+  if (count("gold_ingot") >= ingots()) return null;
+  const { acquire } = await import("../acquire");
+  const { liveWorld } = await import("../world");
+  const missing = () => ingots() - count("gold_ingot");
+  await fetch("gold_block", Math.ceil(missing() / 9));
+  if (count("gold_block")) {
+    const split = await acquire("gold_ingot", count("gold_ingot") + Math.min(missing(), 9 * count("gold_block")), { ...liveWorld, sources: [] });
+    if (!split.ok) return split;
+  }
+  if (apples && missing() > 0) {
+    // A partial stack can pay for part of the batch before smelting starts.
+    await fetch("gold_nugget", missing() * 9);
+    const make = Math.min(missing(), Math.floor(count("gold_nugget") / 9));
+    if (make) {
+      const made = await acquire("gold_ingot", count("gold_ingot") + make, {
+        ...liveWorld, sources: liveWorld.sources.filter(s => s.name === "taking from my chests"),
+      });
+      if (!made.ok) return made;
+    }
+  }
+  if (isCommandCancelled()) return fail("aborted", "stopped packing");
+  const raw = count("raw_gold") + storedInReach("raw_gold");
+  const short = nuggets - count("gold_nugget") - 9 * (count("gold_ingot") + raw);
+  if (!search || short <= 0) return null;
+  return (await import("./netherTunnels")).goldFromTunnels(short);
+}
+
+async function packGoldenFood(search = true): Promise<ActionResult> {
   const missing = () => KEEP.trip.goldenFood - count("golden_carrot", "golden_apple");
   for (const food of ["golden_carrot", "golden_apple"]) {
     if (missing() <= 0) return ok();
@@ -222,6 +263,9 @@ async function packGoldenFood(): Promise<ActionResult> {
     if (isCommandCancelled()) return fail("aborted", "stopped packing");
     const amount = Math.min(missing(), count(fruit));
     if (!amount) continue;
+    const trip = await foodGold(fruit, amount, search);
+    // The trip leaves fruit and metal at home. Count both again after the return.
+    if (trip) return trip.ok ? packGoldenFood(false) : trip;
     const food = `golden_${fruit}`;
     const made = await need(food, count(food) + amount);
     if (!made.ok) return made;

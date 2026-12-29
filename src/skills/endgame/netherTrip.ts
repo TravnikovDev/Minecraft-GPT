@@ -543,7 +543,7 @@ async function leaveReserve(returning = false, forest = false): Promise<void> {
 
 /** True when it should turn back: hurt with nothing to eat, out of food, or out too long. */
 /** What a trip is for, where packing and turning back differ: `blazes`, a fight by their spawner (its diamond sword, golden food to heal). */
-export type TripFor = { blazes?: boolean; shortcut?: boolean; forest?: boolean; search?: boolean; digCells?: number; tunnelBlocks?: number; portalBlocks?: number; building?: boolean; roomBlocks?: number };
+export type TripFor = { blazes?: boolean; shortcut?: boolean; forest?: boolean; search?: boolean; ore?: boolean; digCells?: number; tunnelBlocks?: number; portalBlocks?: number; building?: boolean; roomBlocks?: number };
 
 function buildingLoad(trip: TripFor): number {
   if (trip.forest) return forestLoad();
@@ -725,8 +725,9 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
   const c0 = catalog();
   // A search ends at the end of this stretch. Allow a full iron pick's
   // worth of extra digging for repairs and the way back.
-  const pickUses = trip.search && trip.digCells !== undefined
-    ? Math.min(PICKAXE_USES, trip.digCells + (bot.registry.itemsByName["iron_pickaxe"]?.maxDurability ?? PICKAXE_USES))
+  const spareUses = bot.registry.itemsByName["iron_pickaxe"]?.maxDurability ?? PICKAXE_USES;
+  const pickUses = trip.ore ? spareUses : trip.search && trip.digCells !== undefined
+    ? Math.min(PICKAXE_USES, trip.digCells + spareUses)
     : PICKAXE_USES;
   const pickaxes = (): number => bot.inventory.items().filter((i) => c0.toolKind(i.name) === "pickaxe" && c0.toolTier(i.name) < c0.toolTier("diamond_pickaxe")).length;
   if (pickaxes() < PICKAXES) await fromMyChests("iron_pickaxe", PICKAXES - pickaxes());
@@ -737,7 +738,7 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
       .reduce((n, i) => n + ((i as { maxDurability?: number }).maxDurability ?? 0) - ((i as { durabilityUsed?: number }).durabilityUsed ?? 0), 0);
   // Its iron pickaxes from its chests first; short of uses after that, with
   // diamonds to spare, a diamond pickaxe instead of a trip down for iron
-  if (pickUses < PICKAXE_USES) console.log(`Fortress search: ${usesLeft()} pickaxe uses on hand, aiming for ${pickUses} including the return.`);
+  if (pickUses < PICKAXE_USES) console.log(`Nether: ${usesLeft()} pickaxe uses on hand, aiming for ${pickUses} including the return.`);
   while (pickaxes() < MOST_PICKAXES && usesLeft() < pickUses && !isCommandCancelled()) {
     const had = pickaxes();
     await fromMyChests("iron_pickaxe", 1);
@@ -818,7 +819,7 @@ async function packForTheNether(trip: TripFor, protectLoad: () => void): Promise
       return fail("missing_items", "I need a door for the warped forest platform");
   }
   // Bars for the windows of its tunnels where they're out in the open
-  if (!trip.blazes) await packBars();
+  if (!trip.blazes && !trip.ore) await packBars();
   if (isCommandCancelled()) return fail("aborted", "stopped");
   // (filling food only, the most filling first: melon slices hardly heal it)
   const foods = (): string[] => [...new Set(bot.inventory.items().map((i) => i.name))].filter((n) => catalog().isFood(n) && filling(n)).sort((a, b) => saturation(b) - saturation(a));
@@ -1061,7 +1062,7 @@ async function tripThere(job: NetherJob, trip: TripFor, protectLoad: () => void)
   } else protectLoad();
   if (dimensionNow() !== "the_nether") return fail("refused", "I'm not in the Nether");
   const resume = trip.forest && onForestRoute();
-  if (!resume && (trip.shortcut || trip.forest)) {
+  if (!resume && (trip.shortcut || trip.forest || trip.ore)) {
     const entry = endgame();
     const seen = portalAt(bot.entity.position);
     if (!seen || !entry.netherPortal || seen.axis !== entry.netherAxis || !seen.inner.equals(new Vec3(entry.netherPortal.x, entry.netherPortal.y, entry.netherPortal.z))) return fail("refused", "I didn't arrive at my Nether base");
@@ -1119,7 +1120,7 @@ async function tripThere(job: NetherJob, trip: TripFor, protectLoad: () => void)
   if (dimensionNow() !== "the_nether") return fail("interrupted", "the trip ended outside the Nether");
   const back = await backThroughThePortal();
   if (!back.ok) return back;
-  if (trip.shortcut || trip.forest) {
+  if (trip.shortcut || trip.forest || trip.ore) {
     const home = endgame();
     const seen = portalAt(bot.entity.position);
     if (!seen || !home.overworldPortal || seen.axis !== home.overworldAxis || !seen.inner.equals(new Vec3(home.overworldPortal.x, home.overworldPortal.y, home.overworldPortal.z))) return fail("refused", "I didn't come out at home");

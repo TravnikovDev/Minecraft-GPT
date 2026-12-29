@@ -444,6 +444,10 @@ While packing, `prepareDragonKit` keeps cooked food and baked potatoes for erran
 
 Before loading crossing stone, `packGoldenFood` in `skills/endgame/dragonPrep.ts` takes golden carrots and golden apples from storage. It fetches plain carrots first and uses apples for the rest. It gets gold only for fruit it has in hand. The final check counts both kinds of golden food together.
 
+`foodGold` checks the furnaces and stored gold. It uses loose nuggets for carrots and turns groups of nine into ingots for apples, even if they cover only part of the batch. If the raw gold on hand still falls short, `goldFromTunnels` in `skills/endgame/netherTunnels.ts` takes a packed trip along the covered routes before digging in the Overworld. It counts the drops, comes home and checks the supplies again. A search that cleared the routes waits for more tunnel to be dug. After a failed trip it gives the mine an hour before trying again.
+
+On that trip and while `digAlong` extends a level tunnel, `takeTunnelOre` takes exposed gold and a little quartz from the walls and ceiling. It stays in the lane, leaves the floor intact, skips gold near piglins and fills each hole before moving on. It leaves ore in place if removing it could open a cave or let lava in. `KEEP.trip` in `core/limits.ts` sets how much it takes along the way.
+
 If `prepareDragonKit` has to wait or fails in the shelter or the house it lives in, `storeBuildingLoad` puts extra crossing stone in nearby chests before another job clears the bag. A successful trip keeps the full load.
 
 If the first dragon kit takes several mining trips, `milestoneTask` in `skills/curriculum.ts` checks for leftover crossing stone after climbing the stairs. At the shelter or in a village building it calls `storeBuildingLoad` before ordinary cleanup. It keeps any stone that did not fit.
