@@ -91,7 +91,7 @@ From the rim, `crossRavine` skips decks whose banks lie deep in the pit. If it c
 
 When a creeper starts hissing close by during a fight, `tick` in `actions/creeperReflex.ts` asks `fighting.stop` in `core/plugins.ts` to keep the shield up as it turns to face the blast.
 
-On a stronghold trip, if a walk stalls below a cliff, `slopeRoute` in `actions/movement.ts` looks for a way up over loaded ground. It can start by going away from the destination to reach a gentler slope. `travelToResult` follows the route in short walks and checks that it reached the original goal.
+On a stronghold trip, if a walk stalls below a cliff, `slopeRoute` in `actions/movement.ts` looks for a way up over loaded ground. It can start by going away from the destination to reach a gentler slope. It checks `stepAllowed` as it plans so it can go around a known pillager patrol. `travelToResult` follows the route in short walks and checks that it reached the original goal.
 
 On the way home, `tripHeldBack` in `actions/goToKnown.ts` lets the bot try again even if it could not reach the house from somewhere else. Other errands still wait after a failed walk.
 

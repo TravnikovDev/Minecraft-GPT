@@ -1,6 +1,6 @@
 // src/actions/movement.ts
 
-import { inMinePassage, inOwnPassage, setStepRule } from "../core/movements";
+import { inMinePassage, inOwnPassage, setStepRule, stepAllowed } from "../core/movements";
 import { keepOutside, wayDownTo } from "../core/overGround";
 import { shutUnderground, underRock } from "../core/underRock";
 import pf from "mineflayer-pathfinder";
@@ -118,9 +118,10 @@ async function slopeRoute(from: Vec3, goal: GoalOnTheLand, stopped: () => boolea
       if (!mayGo(known, feet, from) || inAPit(feet)) continue;
       const floor = bot.blockAt(feet.offset(0, -1, 0), false);
       if (floor?.boundingBox !== "block" || /magma|powder_snow|cactus|dripstone/.test(floor.name)) continue;
+      // A patrol can close an entire pass to the walker.
       if (![feet, feet.offset(0, 1, 0)].every(q => {
         const b = bot.blockAt(q, false);
-        return b?.boundingBox === "empty" && !/water|lava|fire|bubble_column|powder_snow/.test(b.name);
+        return b?.boundingBox === "empty" && !/water|lava|fire|bubble_column|powder_snow/.test(b.name) && stepAllowed(b);
       })) continue;
       cells.push(feet);
       parent.push(i);
@@ -331,7 +332,10 @@ export async function travelToResult(
         if (bot.entity.position.y > goal.y - PIT_DEEP && goal.isEnd(bot.entity.position.floored())) return ok();
         const p = route[Math.min(i + 15, route.length - 1)]!;
         const step = await walk(new pf.goals.GoalNear(p.x, p.y, p.z, 1));
-        if (!step.ok) return step;
+        if (!step.ok) {
+          console.log(`Stronghold: couldn't follow the slope to ${p} from ${bot.entity?.position.floored()} (${describeFailure(step)}).`);
+          return step;
+        }
       }
       if (stopped()) return fail("interrupted", "stopped on the way up the slope");
       return goal.isEnd(bot.entity.position.floored()) ? ok() : walk(goal);
