@@ -494,6 +494,8 @@ Mining for those levels can take a new branch of the mine. `milestoneTask` in `s
 
 On that trip, `enchantDragonGear` gives `acquire` and `branchMineSteps` a check for level 30. Once it has the levels, it finishes securing the stretch it dug and comes home for lapis and the library, even if it put some of the redstone away.
 
+`enchantDragonGear` asks `acquire` for one mining trip at a time and checks experience after each trip. It skips recipes that pack or unpack redstone and leaves dust unloaded in chests out of the next request. Tools for the trip still use the usual sources.
+
 `enchantedForEnd` checks the equipment on hand. `departForEnd` in `skills/endgame/stronghold.ts` checks again after packing and at the frame, including after changing out of the gold helmet. Trips back for drops after a death skip this preparation. `equipItemNow` in `core/primitives.ts` favours an enchanted copy with enough uses when putting armour back on or choosing a bow or sword in the End.
 
 `enchantAt` finds the chosen piece and the lapis by their slots in the open table. It checks both inputs before spending levels and looks for the enchantment on the piece it takes back.

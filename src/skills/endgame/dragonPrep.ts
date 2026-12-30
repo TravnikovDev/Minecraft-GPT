@@ -80,7 +80,7 @@ export async function enchantDragonGear(): Promise<ActionResult> {
     const before = bot.experience?.points ?? 0;
     const target = count("redstone") + kit.redstoneForXp;
     const mined = await acquire("redstone", target, {
-      ...liveWorld, sources: liveWorld.sources.filter(s => s.name === "mining ores"), stopWhen: ready,
+      ...liveWorld, collectOnce: { source: "mining ores", stopWhen: ready },
     });
     if (isCommandCancelled()) return fail("aborted", "stopped mining");
     if (!ready()) {

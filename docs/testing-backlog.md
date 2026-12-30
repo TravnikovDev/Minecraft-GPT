@@ -994,3 +994,4 @@ New lines go here, at the end of the file. From time to time they are sorted int
 - [ ] From a bottom slab on a roof, watch the bot step through the next roof cell onto its own pillar three and a half blocks below. Check that it can retry an open hole, refuses a fall over six blocks and resumes building.
 - [ ] Watch a dragon enchanting trip that needs a new mine branch. Check that it can keep mining past 15 minutes and return to the library for a level 30 enchantment.
 - [ ] Reach level 30 with less redstone in the bag than the trip asked for. Check that the bot secures the tunnel, goes home and enchants a piece of gear without starting another round for dust. Check that a regular redstone order still gets its full amount.
+- [ ] Start a trip for enchanting experience with redstone blocks and loose dust in the bag. Check that the bot mines ore, skips both redstone recipes and checks its level after unloading. The next request should cover only a fresh batch.
