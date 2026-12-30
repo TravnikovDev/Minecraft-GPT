@@ -568,6 +568,8 @@ When building or levelling ground, `within` in `building/construct.ts` checks wh
 
 If it cannot get down from a house by walking or by ladder, `comeDown` in `building/construct.ts` tries its own scaffolding before opening a wall or roof. `downItsScaffold` looks for a dry pillar it can walk onto and `climbDownOwnPillar` in `actions/scaffolding.ts` checks the drop before taking each block out underfoot. If it reaches a lower walkway and still cannot walk to the ground, it looks for another pillar from there.
 
+When it has to go down through the roof, `roomUnder` checks the fall from its feet to the surface it will land on. `comeDown` gives the pathfinder the distance from the rounded-up starting height to the block under the landing. It can try an open hole above its own pillar again.
+
 If the bot gets stuck on a bottom slab between raised rows of a new roof, the rim can be too high to jump onto. When it cannot get down, `down` in `building/project.ts` calls `outOfRoofChannel` in `building/construct.ts` to open a step in its own rim. It leaves the floor intact and puts the missing piece back as it builds.
 
 In `building/project.ts`, `buildOn` comes down after five failed walks in a row, even if it placed other pieces earlier in the layer. `giveUp` uses the failures already counted for each piece. Ending a shift costs no extra try.

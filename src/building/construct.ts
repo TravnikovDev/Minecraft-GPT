@@ -310,11 +310,15 @@ export async function comeDown(site: Site, house: House): Promise<boolean> {
   }
   // On a roof with no way in: down through it into the room below
   for (const top of [feet, ...AROUND.map((d) => feet.plus(d))].map((p) => p.offset(0, -1, 0))) {
-    const drop = roomUnder(top);
-    if (drop === null || (bot.health ?? 20) < SAFE_TO_DROP || isCommandCancelled()) continue;
+    const floor = roomUnder(top);
+    if (!floor || (bot.health ?? 20) < SAFE_TO_DROP || isCommandCancelled()) continue;
+    // The pathfinder rounds feet on a slab up and counts down to the
+    // supporting block. The actual fall ends on its upper face.
+    const maxDropDown = Math.ceil(bot.entity.position.y) - floor.y;
     console.log(`Building: no way down from ${feet}; down through ${top}.`);
-    if (!(await breakBlock(top, { allowWithoutHarvest: true })).ok) continue;
-    await walk(new pf.goals.GoalBlock(top.x, top.y - drop + 1, top.z), { ...AS_IT_STANDS, maxDropDown: drop });
+    if (!isAir(knownBlock(top)) && !(await breakBlock(top, { allowWithoutHarvest: true })).ok) continue;
+    if (isCommandCancelled()) return false;
+    await walk(new pf.goals.GoalBlock(floor.x, floor.y + 1, floor.z), { ...AS_IT_STANDS, canDig: false, maxDropDown });
     if (bot.entity.position.y < feet.y - 1) return down();
   }
   return false;
@@ -436,13 +440,17 @@ async function downItsLadder(site: Site, house: House): Promise<boolean> {
 const MOST_DROP = 6;
 const SAFE_TO_DROP = 12;
 
-/** How far down it is from standing on the block at `p`, through it, to the floor of a room under it; null when there's none near. */
-function roomUnder(p: Vec3): number | null {
-  if (knownBlock(p)?.boundingBox !== "block" || knownBlock(p.offset(0, 1, 0))?.boundingBox !== "empty") return null;
+/** The floor below a roof piece, or an opening onto its own pillar from an earlier attempt. */
+function roomUnder(p: Vec3): Vec3 | null {
+  const roof = knownBlock(p);
+  if ((!isAir(roof) && roof?.boundingBox !== "block") || knownBlock(p.offset(0, 1, 0))?.boundingBox !== "empty") return null;
   for (let d = 1; d <= MOST_DROP; d++) {
     const b = knownBlock(p.offset(0, -d, 0));
     if (!b || /water|lava/.test(b.name)) return null;
-    if (b.boundingBox === "block") return d > 2 ? d : null;
+    if (b.boundingBox !== "block") continue;
+    if (d <= 2 || (isAir(roof) && !isOwnScaffold(b.position, b.name))) return null;
+    const surface = b.position.y + Math.max(0, ...b.shapes.map(shape => shape[4]));
+    return bot.entity.position.y - surface <= MOST_DROP ? b.position : null;
   }
   return null;
 }
