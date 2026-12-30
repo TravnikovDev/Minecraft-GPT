@@ -52,10 +52,10 @@ const pickaxeNeeded = (m: string): { item: string; count: number }[] => {
 };
 
 /** In sight, or down its mine with a stone pickaxe (skills/mine mineFor). */
-const mineOre = async (m: string, count: number): Promise<ActionResult> => {
+const mineOre = async (m: string, count: number, stopWhen?: () => boolean): Promise<ActionResult> => {
   const before = carried(m);
   const { mineFor } = await import("./mine");
-  return gotOr(await mineFor(m, count), before, carried(m), m.replace(/_/g, " "));
+  return gotOr(await mineFor(m, count, stopWhen), before, carried(m), m.replace(/_/g, " "));
 };
 
 // Logs at hand that are enough to make charcoal on a night with no trips to the trees

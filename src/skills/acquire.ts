@@ -42,7 +42,7 @@ export type Source = {
    */
   underway?: (material: string, count: number) => Promise<ActionResult<unknown> | null>;
   /** Gets about `count` of it; ok when it got any. */
-  run: (material: string, count: number) => Promise<ActionResult>;
+  run: (material: string, count: number, stopWhen?: () => boolean) => Promise<ActionResult>;
   /** It collects from the world (trees, stone, ores, animals): those get the margin; making things (smelting) doesn't. */
   collects?: boolean;
   /**
@@ -67,6 +67,8 @@ export type AcquireWorld = {
   /** A crafting table carried or close by. */
   tableAccess: () => boolean;
   sources: Source[];
+  /** Stop collecting the requested item when the job no longer needs it. */
+  stopWhen?: () => boolean;
 };
 
 const demotedUntil = new Map<string, number>();
@@ -176,8 +178,12 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
         if (!got.ok) return got;
       }
       // The margin only for collecting raw resources, never for making things
-      const result = await collecting.run(m.name, () => source.run(m.name, source.collects ? withMargin(m.count) : m.count));
+      // Only the requested material can end the trip early. Its tools and
+      // ingredients still have to be acquired in full.
+      const stopWhen = depth === 0 && m.name === item ? world.stopWhen : undefined;
+      const result = await collecting.run(m.name, () => source.run(m.name, source.collects ? withMargin(m.count) : m.count, stopWhen));
       if (isCommandCancelled()) return fail("aborted", "stopped");
+      if (stopWhen?.() && world.have(item) < count) return fail("partial", `no more ${item} needed for this trip`);
       // A trip can run out of chest space even with room in the bag.
       // Packing again won't help with that, nightfall or a busy furnace.
       if (!result.ok && (result.reason === "full" || result.reason === "after_dark" || result.reason === "smelting")) return result;

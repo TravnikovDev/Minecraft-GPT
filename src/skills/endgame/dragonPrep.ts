@@ -74,17 +74,22 @@ export async function enchantDragonGear(): Promise<ActionResult> {
   if (enchantedForEnd()) return ok();
   const { acquire } = await import("../acquire");
   const { liveWorld } = await import("../world");
-  if ((bot.experience?.level ?? 0) < LEVEL) {
-    // Taking ore from storage gives no experience. Mine a fresh batch and check again.
+  const ready = () => (bot.experience?.level ?? 0) >= LEVEL;
+  if (!ready()) {
+    // Other ores give experience too, and unloading dust does not cost levels.
     const before = bot.experience?.points ?? 0;
-    const mined = await acquire("redstone", count("redstone") + kit.redstoneForXp, {
-      ...liveWorld, sources: liveWorld.sources.filter(s => s.name === "mining ores"),
+    const target = count("redstone") + kit.redstoneForXp;
+    const mined = await acquire("redstone", target, {
+      ...liveWorld, sources: liveWorld.sources.filter(s => s.name === "mining ores"), stopWhen: ready,
     });
     if (isCommandCancelled()) return fail("aborted", "stopped mining");
-    if ((bot.experience?.level ?? 0) < LEVEL) {
+    if (!ready()) {
       if (!mined.ok && (bot.experience?.points ?? 0) <= before) return mined;
       return fail("partial", `level ${bot.experience?.level ?? 0} of ${LEVEL} for my next enchantment`);
     }
+    console.log(`Enchanting: level ${bot.experience.level} with ${count("redstone")} of ${target} redstone, going back to the library.`);
+    const home = await comeHome();
+    if (!home.ok) return home;
   }
   if (enchantedForEnd()) return ok();
   const lapis = await acquire("lapis_lazuli", 3 * missing().length, liveWorld);
