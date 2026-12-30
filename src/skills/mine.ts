@@ -5016,7 +5016,7 @@ export const IRON_TRIP_COAL = 32;
 const carried = (names: string[]): number => bot.inventory.items().filter((i) => names.includes(i.name)).reduce((n, i) => n + i.count, 0);
 
 /** What a mining trip is after: the item an ore drops, and how many of it are enough. */
-export type OreWant = { item: string; enough: number; counts: string[]; stopWhen?: () => boolean };
+export type OreWant = { item: string; enough: number; counts: string[] };
 export const COAL: OreWant = { item: "coal", enough: 32, counts: ["coal", "charcoal"] };
 // Owner: with 10 or more it takes them home to smelt
 export const IRON: OreWant = { item: "raw_iron", enough: 10, counts: ["raw_iron", "iron_ingot"] };
@@ -5221,7 +5221,7 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
     if (!made.ok) return fail("no_tool", `I mine with a stone pickaxe, and I couldn't make one (${describeFailure(made)})`);
     if (!hasStonePickaxe()) return fail("no_tool", "I mine with a stone pickaxe, and I have none yet");
   }
-  const still = (): OreWant[] => wants.filter((w) => carried(w.counts) < w.enough && !w.stopWhen?.());
+  const still = (): OreWant[] => wants.filter((w) => carried(w.counts) < w.enough);
   if (still().length === 0) return ok();
   if (!backFirst) {
     const cant = await out();
@@ -5426,7 +5426,6 @@ async function branchMineSteps(wants: OreWant[], tripChunks: number, mine: MineT
         if (r === "stopped") return fail("aborted", "stopped");
         arms = await patchArm(arm, (a) => armPokedAt(a, k), level);
         if (r === "hurt") return leaveHurt();
-        if (wants.some((w) => w.stopWhen) && still().length === 0) break;
       }
       if (pokesTodo(arms[arm]).length === 0) chatter(`My ${arm} tunnel's pokeholes are dug; on with the next one.`, "mining");
       await mendFloor(hub);
@@ -6821,7 +6820,7 @@ function notThatDeep(item: string): string | null {
   return y < lowest ? `${item.replace(/_/g, " ")} lies higher up than where my mine is dug now` : null;
 }
 
-export async function mineFor(item: string, count: number, stopWhen?: () => boolean): Promise<ActionResult> {
+export async function mineFor(item: string, count: number): Promise<ActionResult> {
   const counts = item === "coal" ? COAL.counts : item === "raw_iron" ? IRON.counts : [item];
   const target = carried(counts) + count;
   const enough = (): boolean => carried(counts) >= target;
@@ -6855,7 +6854,7 @@ export async function mineFor(item: string, count: number, stopWhen?: () => bool
   // hours, a house waiting on it
   const higher = notThatDeep(item);
   if (higher) return fail("not_found", higher);
-  const mined = await branchMine([{ item, enough: target, counts, stopWhen }], 16);
+  const mined = await branchMine([{ item, enough: target, counts }], 16);
   // Its mine needs blocks before it can be worked in, so cobblestone can't
   // come from there: the stone it sees up top
   if (item === "cobblestone" && !mined.ok && isMineTrouble(mined) && !enough() && !isCommandCancelled() && upTop(mineRecord())) {

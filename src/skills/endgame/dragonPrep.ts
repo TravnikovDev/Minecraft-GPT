@@ -1,5 +1,5 @@
 import type { Item } from "prismarine-item";
-import { bot } from "../../core/body";
+import { bot, isOnline } from "../../core/body";
 import { KEEP, STOP_COLLECTING } from "../../core/limits";
 import { isCommandCancelled } from "../../core/commandContext";
 import { equipItem, type EquipSlot } from "../../core/primitives";
@@ -10,7 +10,7 @@ import { storedInReach, storedNear } from "../../actions/storage";
 import { wearBestArmor } from "../../actions/armor";
 import { foodPoints } from "../capabilities";
 import { CLIMB, fromMyChests, packMeals, putInMine } from "../tripGear";
-import { addShelves, enchanted, enchantGear, LEVEL, myNook, shelvesNow, SHELVES } from "../enchanting";
+import { enchanted, enchantGear, myNook } from "../enchanting";
 import { count, dimensionNow, endgame, noteEndgame } from "./state";
 import { fillWater } from "./portal";
 
@@ -35,18 +35,24 @@ function weapon(name: "bow" | "diamond_sword"): Item | undefined {
 }
 
 function fightingGear(): Item[] {
-  const wornPieces = armour.map((_, i) => worn(i) ? bot.inventory.slots[5 + i] : null);
+  const wornPieces = (["boots", "chestplate", "leggings", "helmet"] as const).map(piece => {
+    const i = armour.indexOf(piece);
+    return worn(i) ? bot.inventory.slots[5 + i] : null;
+  });
   return [weapon("bow"), weapon("diamond_sword"), ...wornPieces].filter((i): i is Item => !!i);
 }
 
-export function enchantedForEnd(): boolean {
+/** The first visit uses what it has. A change of helmet on the way cannot undo it. */
+export function dragonEnchantingDone(): boolean {
+  if (endgame().dragonEnchantingDone) return true;
   const gear = fightingGear();
   return gear.length === armour.length + 2 && gear.every(enchanted);
 }
 
 /** The first kit check precedes the stronghold haul. Only the final departure needs the library. */
 export async function enchantDragonGear(): Promise<ActionResult> {
-  if (endgame().endVisited) return ok();
+  const connection = bot;
+  if (endgame().endVisited || dragonEnchantingDone()) return ok();
   const { libraryUnlocked } = await import("../../building/library");
   if (!libraryUnlocked() || dimensionNow() !== "overworld")
     return fail("not_ready", "I need the enchanting table in my village library");
@@ -55,10 +61,6 @@ export async function enchantDragonGear(): Promise<ActionResult> {
   if (!back.ok) return back;
   const nook = myNook();
   if (!nook) return fail("not_ready", "I need my library table");
-  if (shelvesNow(nook) < SHELVES) {
-    const added = await addShelves(SHELVES);
-    if (!added.ok) return added;
-  }
   await wearBestArmor();
   for (const [i, piece] of armour.entries()) {
     if (worn(i)) continue;
@@ -70,34 +72,11 @@ export async function enchantDragonGear(): Promise<ActionResult> {
     const got = await fresh(name, tools[name], "hand");
     if (!got.ok) return got;
   }
-  const missing = () => fightingGear().filter(i => !enchanted(i));
-  if (enchantedForEnd()) return ok();
-  const { acquire } = await import("../acquire");
-  const { liveWorld } = await import("../world");
-  const ready = () => (bot.experience?.level ?? 0) >= LEVEL;
-  if (!ready()) {
-    // Other ores give experience too, and unloading dust does not cost levels.
-    const before = bot.experience?.points ?? 0;
-    const target = count("redstone") + kit.redstoneForXp;
-    const mined = await acquire("redstone", target, {
-      ...liveWorld, collectOnce: { source: "mining ores", stopWhen: ready },
-    });
-    if (isCommandCancelled()) return fail("aborted", "stopped mining");
-    if (!ready()) {
-      if (!mined.ok && (bot.experience?.points ?? 0) <= before) return mined;
-      return fail("partial", `level ${bot.experience?.level ?? 0} of ${LEVEL} for my next enchantment`);
-    }
-    console.log(`Enchanting: level ${bot.experience.level} with ${count("redstone")} of ${target} redstone, going back to the library.`);
-    const home = await comeHome();
-    if (!home.ok) return home;
-  }
-  if (enchantedForEnd()) return ok();
-  const lapis = await acquire("lapis_lazuli", 3 * missing().length, liveWorld);
-  if (!lapis.ok && count("lapis_lazuli") < 3) return lapis;
-  if (isCommandCancelled()) return fail("aborted", "stopped preparing enchantments");
-  const result = await enchantGear(missing);
+  const result = await enchantGear(() => fightingGear().filter(i => !enchanted(i)));
   if (!result.ok) return result;
-  return enchantedForEnd() ? ok() : fail("partial", "I still have gear to enchant for the dragon");
+  if (connection !== bot || !isOnline() || isCommandCancelled() || bot.health <= 0) return fail("aborted", "stopped preparing enchantments");
+  await noteEndgame({ dragonEnchantingDone: Date.now() });
+  return ok();
 }
 
 /** The equipment check at the frame must not rely on an earlier inventory. */

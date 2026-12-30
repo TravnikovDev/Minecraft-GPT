@@ -174,7 +174,7 @@ export async function planningContext(trigger: Trigger, ownerRequest: string | n
     `Where everything you know of is, at any distance (what was in a chest when you last looked). ${(await import("../skills/whereThings")).whereThings()}`,
     `Milestones done: ${done.join(", ") || "none"}.`,
     `Milestones still to do: ${left.join(", ") || "none"}. Only the ones open in the goal menu can be planned now.`,
-    libraryUnlocked() ? (done.includes("the_end") ? "" : "Finish the village library and its enchanting table, then enchant the armour, bow and sword before entering the End.") : "Wait for the stronghold haul to come home before planning enchanting or supplies for it. Once the Nether portal stands, leave the obsidian trip until then.",
+    libraryUnlocked() ? (done.includes("the_end") ? "" : "Finish the village library and its enchanting table. Before entering the End, enchant what you can with current levels and stored lapis. No extra trips for experience or lapis.") : "Wait for the stronghold haul to come home before planning enchanting or supplies for it. Once the Nether portal stands, leave the obsidian trip until then.",
     `Your last plan and how it went:\n${projectHistory(lastPlan)}`,
     learned ? `What you've learned (your own lessons):\n${learned}` : "",
     memory.length ? `Your memory (earlier days):\n${memory.join("\n")}` : "",

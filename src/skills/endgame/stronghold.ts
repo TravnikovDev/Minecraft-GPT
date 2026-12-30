@@ -803,7 +803,7 @@ export async function openPortalAndReturn(): Promise<ActionResult> {
 /** Repack at home. Neither opening nor stepping in follows from a saved gear check alone. */
 export async function departForEnd(): Promise<ActionResult> {
   const { departureEnabled, returningForArmor } = await import("./expedition");
-  const { dragonKitReady, enchantedForEnd, prepareDragonKit, prepareEndRecovery } = await import("./dragonPrep");
+  const { dragonKitReady, dragonEnchantingDone, prepareDragonKit, prepareEndRecovery } = await import("./dragonPrep");
   const { tableInLibrary } = await import("../../building/library");
   const { nearBase, setDepartureSpawn, takeRescueKit, rescueReady } = await import("./strongholdBase");
   const { homeFromExpedition, toStrongholdByTunnel } = await import("./shortcut");
@@ -825,7 +825,7 @@ export async function departForEnd(): Promise<ActionResult> {
   const base = endgame().strongholdBase!;
   // Recheck after packing and after the gold helmet comes off at the far gate.
   // A return for dropped gear must never wait for another round of enchanting.
-  const canEnter = () => Boolean(endgame().endVisited || (endgame().scavenging?.done && tableInLibrary() && enchantedForEnd()));
+  const canEnter = () => Boolean(endgame().endVisited || (endgame().scavenging?.done && tableInLibrary() && dragonEnchantingDone()));
   // A reconnect on the original stair can put the bot outside
   // the frame scan. Return to the doorway without crossing the ring.
   if (endgame().expedition === "out" && endgame().endVisited && dimensionNow() === "overworld" &&
@@ -843,7 +843,7 @@ export async function departForEnd(): Promise<ActionResult> {
     if (retry) report("I'm leaving spare gear here and going back for my armour in the End.");
     const got = retry ? await prepareEndRecovery() : await prepareDragonKit(true);
     if (!got.ok) return got;
-    if (!canEnter()) return fail("not_ready", "I need to enchant my fighting gear before leaving for the End");
+    if (!canEnter()) return fail("not_ready", "I still need to check my gear at the library before leaving for the End");
     if (isCommandCancelled()) return fail("aborted","stopped packing");
     if (retry) {
       const rested = await recoverForPortal();

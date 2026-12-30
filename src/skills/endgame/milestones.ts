@@ -9,7 +9,7 @@ import type { ActionResult } from "../../core/result";
 import { bot } from "../../core/body";
 import { isCommandCancelled } from "../../core/commandContext";
 import { storedNear, takeItems } from "../../actions/storage";
-import { enchantedForEnd } from "./dragonPrep";
+import { dragonEnchantingDone } from "./dragonPrep";
 import { departureEnabled } from "./expedition";
 import { eyesNeeded } from "./geometry";
 import { poolToGoTo } from "./lavaPools";
@@ -336,11 +336,11 @@ export const ENDGAME_MILESTONES: Milestone[] = [
   },
   {
     id: "dragon_enchantments",
-    title: "enchanting my armour, bow and sword for the dragon",
+    title: "enchanting what I can for the dragon",
     tier: 5,
     requires: ["stronghold_scavenge", "enchanting_table", "dragon_kit"],
-    done: () => Boolean(endgame().endVisited) || enchantedForEnd(),
-    reached: () => !endgame().endVisited && enchantedForEnd(),
+    done: () => Boolean(endgame().endVisited) || dragonEnchantingDone(),
+    reached: () => !endgame().endVisited && dragonEnchantingDone(),
     achieve: async () => (await import("./dragonPrep")).enchantDragonGear(),
   },
   {
@@ -387,10 +387,9 @@ export const ENDGAME_MILESTONES: Milestone[] = [
   },
 ];
 
-// Reaching the portal room or digging a new mine branch for enchanting
-// experience can take longer than an ordinary milestone.
+// Reaching the portal room can take longer than an ordinary milestone.
 // Nether trips still have their own turn-around clock inside the task.
-export const LONG_TRIPS = new Set(["open_end_portal", "warped_forest", "dragon_kit", "stronghold_base", "stronghold_scavenge", "dragon_enchantments", "the_end", "end_shelter", "dragon", "home_again", "nether", "fortress", "blaze_rods", "stronghold", "stronghold_shortcut"]);
+export const LONG_TRIPS = new Set(["open_end_portal", "warped_forest", "dragon_kit", "stronghold_base", "stronghold_scavenge", "the_end", "end_shelter", "dragon", "home_again", "nether", "fortress", "blaze_rods", "stronghold", "stronghold_shortcut"]);
 export const LONG_TRIP_MAX_MS = 30 * 60_000;
 
 /** Late-game milestones it may work on at night (in the Nether and the End there's no night; pearls and the bow's string are night hunts). */

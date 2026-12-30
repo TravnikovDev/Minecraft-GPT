@@ -42,7 +42,7 @@ export type Source = {
    */
   underway?: (material: string, count: number) => Promise<ActionResult<unknown> | null>;
   /** Gets about `count` of it; ok when it got any. */
-  run: (material: string, count: number, stopWhen?: () => boolean) => Promise<ActionResult>;
+  run: (material: string, count: number) => Promise<ActionResult>;
   /** It collects from the world (trees, stone, ores, animals): those get the margin; making things (smelting) doesn't. */
   collects?: boolean;
   /**
@@ -67,8 +67,6 @@ export type AcquireWorld = {
   /** A crafting table carried or close by. */
   tableAccess: () => boolean;
   sources: Source[];
-  /** One gathering trip for its own sake, even if the item can be crafted. */
-  collectOnce?: { source: string; stopWhen: () => boolean };
 };
 
 const demotedUntil = new Map<string, number>();
@@ -88,8 +86,6 @@ const GATHER_MARGIN = 1.2;
 export async function acquire(item: string, count: number, world: AcquireWorld, depth = 0): Promise<ActionResult> {
   // Deep enough for diamonds: iron pickaxe -> ingots -> furnace -> stone -> wooden pickaxe -> table
   if (depth > MAX_DEPTH) return fail("missing_items", `${item}: too many things needed first`);
-  // Tools for the trip still use the ordinary planner.
-  const trip = depth === 0 ? world.collectOnce : undefined;
   // Only rounds that got nothing count against it: a craft that makes 1 of 6
   // chests at a time is progress (it gave up on the 6th, fresh-world test)
   let lastHave = -1;
@@ -131,7 +127,7 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
 
     // A table first when a recipe on the way needs one (its planks would
     // otherwise be counted for the item and then used up by the table)
-    const plan = trip ? { missing: [{ name: item, count: want }], needsTable: false } : world.plan(item, want);
+    const plan = world.plan(item, want);
     if (plan.needsTable && !world.tableAccess()) {
       const table = await acquire("crafting_table", 1, world, depth + 1);
       if (!table.ok) return table;
@@ -141,10 +137,7 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
     // A raw material itself (logs, cobblestone, wool, coal): straight from
     // its source, not through some recipe for it (wool from string, coal
     // from a coal block) unless that recipe can be made right now
-    const direct = trip
-      ? world.sources.find((s) => s.name === trip.source && s.collects && s.gets(item))
-      : world.sources.find((s) => !s.last && s.gets(item) && !demoted(s, item));
-    if (trip && !direct) return fail("missing_items", `I can't get ${item} by ${trip.source}`);
+    const direct = world.sources.find((s) => !s.last && s.gets(item) && !demoted(s, item));
     let raw = direct && plan.missing.length > 0 ? [{ name: item, count: want }] : plan.missing;
     console.log(`Getting ${want} ${item} (round ${round + 1}): ${raw.length ? `missing ${raw.map((m) => `${m.count} ${m.name}`).join(", ")}` : "crafting it"}.`);
 
@@ -161,7 +154,7 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
     }
 
     for (const m of raw) {
-      const source = trip ? direct : world.sources.find((s) => !s.last && s.gets(m.name) && !demoted(s, m.name)) ?? lastResort(m.name);
+      const source = world.sources.find((s) => !s.last && s.gets(m.name) && !demoted(s, m.name)) ?? lastResort(m.name);
       // A part nothing gives but a recipe (a bowl for soup, planned as
       // missing with no planks on it): made first, from what that takes
       // A missing block made from the very material we're after can't
@@ -183,13 +176,8 @@ export async function acquire(item: string, count: number, world: AcquireWorld, 
         if (!got.ok) return got;
       }
       // The margin only for collecting raw resources, never for making things
-      const result = await collecting.run(m.name, () => source.run(m.name, source.collects ? withMargin(m.count) : m.count, trip?.stopWhen));
+      const result = await collecting.run(m.name, () => source.run(m.name, source.collects ? withMargin(m.count) : m.count));
       if (isCommandCancelled()) return fail("aborted", "stopped");
-      // Unloading during a trip must not add the old stock to the next batch.
-      if (trip) {
-        if (world.have(item) >= count) return ok();
-        return result.ok ? fail("partial", `finished one trip for ${item}`) : result;
-      }
       // A trip can run out of chest space even with room in the bag.
       // Packing again won't help with that, nightfall or a busy furnace.
       if (!result.ok && (result.reason === "full" || result.reason === "after_dark" || result.reason === "smelting")) return result;

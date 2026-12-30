@@ -3,15 +3,15 @@
 // enchanting table sits between two rows of shelves with an aisle on
 // either side of the table. Then its best gear (diamond and
 // netherite armour, sword and tools, its bow) enchanted there, one piece a
-// time, with the strongest offer once it's at level LEVEL (30, what 15
-// shelves offer). The table takes a book (sugar cane and leather), two
+// time. The ordinary chore waits for level 30. The dragon trip uses
+// whatever levels it has. The table takes a book (sugar cane and leather), two
 // diamonds and four obsidian; each shelf three books and six planks. Kept
 // as an `enchanting` place: the table, and how many shelves stand.
 
 import pf from "mineflayer-pathfinder";
 import type { Item } from "prismarine-item";
 import { Vec3 } from "vec3";
-import { bot } from "../core/body";
+import { bot, isOnline } from "../core/body";
 import { isCommandCancelled } from "../core/commandContext";
 import { enchantAt } from "../core/containers";
 import { STOP_COLLECTING } from "../core/limits";
@@ -247,17 +247,26 @@ export function enchantingLeft(): number {
 
 const ARMOUR_SLOT: Record<string, "head" | "torso" | "legs" | "feet"> = { helmet: "head", chestplate: "torso", leggings: "legs", boots: "feet" };
 
-/** Its gear enchanted at its table while it has the levels for the strongest offer. */
-export async function enchantGear(select: () => Item[] = toEnchant): Promise<ActionResult<{ did: number }>> {
+const dragonPreference = (name: string): string =>
+  name === "bow" ? "power" : name.endsWith("_sword") ? "sharpness" : name.endsWith("_boots") ? "feather_falling" : "protection";
+
+/** The ordinary chore waits for the best offers. The dragon trip spends only what is available. */
+export async function enchantGear(dragonGear?: () => Item[]): Promise<ActionResult<{ did: number }>> {
+  const connection = bot;
+  const minLapis = dragonGear ? 1 : 3;
+  const select = dragonGear ?? toEnchant;
+  const least = dragonGear ? 1 : LEVEL;
   const nook = myNook();
-  if (!nook || shelvesNow(nook) < SHELVES) return fail("not_ready", "my enchanting table doesn't have its 15 bookshelves yet");
-  if ((bot.experience?.level ?? 0) < LEVEL) return fail("refused", `I'm at level ${bot.experience?.level ?? 0}; the best enchantments take ${LEVEL}`);
+  if (!nook || (!dragonGear && shelvesNow(nook) < SHELVES)) return fail("not_ready", "my enchanting table isn't ready");
+  if ((bot.experience?.level ?? 0) < least) return dragonGear ? ok({ did: 0 }) : fail("refused", `the best enchantments take level ${LEVEL}`);
   const lapis = (): number => bot.inventory.items().filter((i) => i.name === "lapis_lazuli").reduce((n, i) => n + i.count, 0);
   const wanted = 3 * select().length;
+  if (!wanted) return ok({ did: 0 });
   if (lapis() < wanted) {
     const { fromMyChests } = await import("./tripGear");
     await fromMyChests("lapis_lazuli", wanted - lapis());
-    if (lapis() < 3) return fail("missing_items", "no lapis lazuli", "lapis_lazuli");
+    if (isCommandCancelled()) return fail("aborted", "stopped getting lapis");
+    if (lapis() < minLapis) return dragonGear ? ok({ did: 0 }) : fail("missing_items", "not enough lapis lazuli", "lapis_lazuli");
   }
   const { comeHome } = await import("./choreTurns");
   const back = await comeHome();
@@ -267,32 +276,39 @@ export async function enchantGear(select: () => Item[] = toEnchant): Promise<Act
   if (table?.name !== "enchanting_table") return fail("not_found", "my enchanting table isn't there");
   let did = 0;
   for (const piece of select()) {
-    if ((bot.experience?.level ?? 0) < LEVEL || lapis() < 3 || isCommandCancelled()) break;
+    if (connection !== bot || !isOnline() || isCommandCancelled()) return fail("aborted", "stopped enchanting");
+    if ((bot.experience?.level ?? 0) < least || lapis() < minLapis) break;
     if (!bot.inventory.items().some(i => i.name === "lapis_lazuli" && i.count >= 3)) await mergeStacks();
     const slot = Object.entries(ARMOUR_SLOT).find(([k]) => piece.name.endsWith(`_${k}`))?.[1];
     const worn = slot && piece.slot >= 5 && piece.slot <= 8;
     const { holdAutoArmor, wearBestArmor } = await import("../actions/armor");
-    if (worn) {
-      holdAutoArmor(5000);
-      const off = await unequipSlot(slot);
-      if (!off.ok) {
-        holdAutoArmor(0);
-        return off;
+    let done;
+    try {
+      if (worn) {
+        holdAutoArmor(5000);
+        const off = await unequipSlot(slot);
+        if (!off.ok) return off;
       }
-    }
-    // Opening the table can move items. Match the durability of the chosen copy.
-    const item = bot.inventory.items().find((i) => i.name === piece.name && i.durabilityUsed === piece.durabilityUsed && !enchanted(i));
-    const done = item ? await enchantAt(table, item, LEVEL) : fail("missing_items", `I lost track of my ${piece.name}`);
-    if (worn) {
-      holdAutoArmor(0);
-      await wearBestArmor();
+      // Opening the table can move items. Match the durability of the chosen copy.
+      const item = bot.inventory.items().find((i) => i.name === piece.name && i.durabilityUsed === piece.durabilityUsed && !enchanted(i));
+      if (!item) return fail("missing_items", `I lost track of my ${piece.name}`);
+      done = await enchantAt(table, item, least, dragonGear ? dragonPreference(item.name) : undefined);
+    } finally {
+      if (worn) {
+        holdAutoArmor(0);
+        if (connection === bot && isOnline()) await wearBestArmor();
+      }
     }
     if (!done.ok) {
       console.log(`Enchanting: my ${piece.name.replace(/_/g, " ")} wasn't enchanted (${describeFailure(done)}).`);
       return done;
     }
+    if (!done.value) {
+      if (dragonGear) continue;
+      return fail("refused", `the table has no level ${LEVEL} offer for my ${piece.name}`);
+    }
     did++;
     report(`Enchanted my ${piece.name.replace(/_/g, " ")} at level ${done.value.level}.`);
   }
-  return did > 0 ? ok({ did }) : fail("refused", "nothing got enchanted");
+  return dragonGear || did > 0 ? ok({ did }) : fail("refused", "nothing got enchanted");
 }

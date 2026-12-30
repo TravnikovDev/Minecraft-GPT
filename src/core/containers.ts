@@ -171,13 +171,18 @@ async function openFurnaceAtNow(block: Block): Promise<ActionResult<OpenFurnace>
   return openedOrClosed(`opening the ${block.name}`, () => bot.openFurnace(block));
 }
 
-/**
- * Enchants `item` at the enchanting table `block`, with lapis from its bag:
- * the strongest of the table's three offers its experience level pays for
- * (`least`: none weaker than that). What the table offered and what it took,
- * or a failure; the item and the lapis come back to its bag either way.
- */
-export async function enchantAt(block: Block, item: Item, least: number): Promise<ActionResult<{ level: number }>> {
+/** The displayed level unlocks the offer. Its row sets the cost in levels and lapis. */
+function chooseOffer(offers: { level: number; expected: { enchant: number; level: number } }[], lapis: number, least: number, preferred?: string) {
+  const level = bot.experience?.level ?? 0;
+  return offers.map((offer, i) => ({
+    i, level: offer.level,
+    wanted: preferred && bot.registry.enchantments[offer.expected.enchant]?.name === preferred ? offer.expected.level : 0,
+  })).filter(o => o.level >= least && o.level <= level && o.i + 1 <= Math.min(lapis, level))
+    .sort((a, b) => b.wanted - a.wanted || b.level - a.level)[0];
+}
+
+/** Returns null if the table answered but none of its offers fit the budget. */
+export async function enchantAt(block: Block, item: Item, least: number, preferred?: string): Promise<ActionResult<{ level: number } | null>> {
   const signal = currentSignal();
   for (const r of ["window", "hands"] as const) {
     if (!(await waitTurn(r, () => Boolean(signal?.aborted), undefined, signal))) return fail("aborted", "stopped while waiting for my turn");
@@ -185,8 +190,8 @@ export async function enchantAt(block: Block, item: Item, least: number): Promis
   const ends = [beginUse("window"), beginUse("hands")];
   try {
     if (!withinReach(block.position)) return fail("out_of_reach", `${block.name} at ${block.position}`);
-    const lapis = bot.inventory.items().find((i) => i.name === "lapis_lazuli" && i.count >= 3);
-    if (!lapis) return fail("missing_items", "not 3 lapis lazuli in one stack", "lapis_lazuli");
+    const lapis = bot.inventory.items().filter(i => i.name === "lapis_lazuli").sort((a, b) => b.count - a.count)[0];
+    if (!lapis) return fail("missing_items", "no lapis lazuli", "lapis_lazuli");
     await paceClicks();
     const opened = await openedOrClosed("opening the enchanting table", () => bot.openEnchantmentTable(block));
     if (!opened.ok) return opened;
@@ -197,7 +202,7 @@ export async function enchantAt(block: Block, item: Item, least: number): Promis
       const offset = table.inventoryStart - bot.inventory.inventoryStart;
       const target = table.slots[item.slot + offset];
       const stack = table.slots[lapis.slot + offset];
-      if (target?.type !== item.type || target.enchants.length || stack?.type !== lapis.type || stack.count < 3) {
+      if (target?.type !== item.type || target.enchants.length || stack?.type !== lapis.type || stack.count < 1) {
         return fail("refused", "my gear or lapis moved before I could put it on the table");
       }
       const put = await windowStep("putting it on the table", () => table.putTargetItem(target));
@@ -206,18 +211,19 @@ export async function enchantAt(block: Block, item: Item, least: number): Promis
       if (!lapisIn.ok) return lapisIn;
       await syncInventory(table);
       const tableLapis = table.slots[1];
-      if (table.slots[0]?.type !== item.type || tableLapis?.type !== lapis.type || tableLapis.count < 3) {
+      if (table.slots[0]?.type !== item.type || tableLapis?.type !== lapis.type || tableLapis.count < 1) {
         return fail("refused", "the table didn't take the gear and lapis");
       }
       // The offers come a moment after: all three known (or none at all for an item that can't be)
       const known = (): boolean => table.enchantments.length === 3 && table.enchantments.every((e) => e.level >= 0);
       const ready = known() ? ok(undefined) : await guarded("waiting for the table's offers", () => new Promise<void>((resolve) => table.once("ready", resolve)), { timeoutMs: TRANSFER_TIMEOUT_MS });
-      const level = bot.experience?.level ?? 0;
-      const offers = table.enchantments.map((e, i) => ({ i, level: e.level })).filter((o) => o.level > 0 && o.level <= level && o.level >= least);
-      const best = offers.sort((a, b) => b.level - a.level)[0];
-      if (!ready.ok || !best) {
-        await windowStep("taking it back", () => table.takeTargetItem());
-        return fail("refused", ready.ok ? `the table offers ${table.enchantments.map((e) => e.level).join(", ")} and I'm at level ${level}` : "the table made no offers");
+      if (!ready.ok) return ready;
+      const best = chooseOffer(table.enchantments, tableLapis.count, least, preferred);
+      if (!best) {
+        const taken = await windowStep("taking it back", () => table.takeTargetItem());
+        if (!taken.ok) return taken;
+        if (taken.value.type !== item.type) return fail("refused", "the table returned a different item");
+        return ok(null);
       }
       const done = await windowStep("enchanting it", () => table.enchant(best.i));
       const taken = await windowStep("taking it back", () => table.takeTargetItem());

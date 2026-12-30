@@ -57,7 +57,7 @@ It clears the lava from the portal room and puts an eye in each empty frame. Onc
 
 ### Enchanting gear
 
-The bot brings books home from the stronghold for its village library. It sets up an enchanting table with bookshelves and gathers lapis lazuli. If it needs more experience, it mines redstone. Before its first crossing it enchants its bow, diamond sword and all four pieces of armour.
+The bot brings books home from the stronghold for its village library. Before its first crossing it uses the levels and lapis it already has to enchant its bow, diamond sword and armour, starting with the boots for Feather Falling. It heads for the End even if some pieces stay plain.
 
 ### The Ender Dragon
 
@@ -87,7 +87,7 @@ The bot goes to bed when you do. It fights whatever attacks you. Give it a job a
 
 ## Where it stands
 
-The first victory and return home were in Minecraft Java Edition 1.20.4. Since then, the bot has switched to hunting Endermen only in warped forests and enchanting its gear before the first crossing. The next goal is to repeat the full trip reliably in different worlds with those changes in place.
+The first victory and return home were in Minecraft Java Edition 1.20.4. Since then, the bot has switched to hunting Endermen only in warped forests and enchanting what it can before the first crossing. The next goal is to repeat the full trip reliably in different worlds with those changes in place.
 
 The next stage is to make the bot a better companion when you play together. The [project roadmap](TODO.md) covers player communication, trips after the dragon, code refactoring and support for newer Minecraft versions. A one-click installer and cooperation between several bots are also planned.
 
