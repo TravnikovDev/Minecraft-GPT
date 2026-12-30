@@ -436,7 +436,8 @@ async function stillThere(c: KnownChest, go: boolean, byOwner = false): Promise<
   const p = new Vec3(c.x, c.y, c.z);
   if (!bot.blockAt(p) && go) {
     console.log(`Going to my chest at ${at(c)} (out of sight from here).`);
-    await goToKnown(p, byOwner);
+    const steps = await formerChestSteps(p);
+    await goToKnown(steps?.[0] ?? p, byOwner);
   }
   const block = bot.blockAt(p);
   if (!block) return null;
@@ -583,17 +584,28 @@ export async function withChest<T>(block: Block, use: (open: OpenContainer) => P
   return useNearbyChest(block, use);
 }
 
+// Every retired mine has the same name. Match the chest to a recorded
+// room and its actual flight, including when only the entrance is in sight.
+async function formerChestSteps(p: Vec3): Promise<Vec3[] | null> {
+  const dim = dimension();
+  const mines = getPlaces("mine").filter(m => m.dimension === dim && m.name === "first mine" && p.y < m.y - 3);
+  if (!mines.length || !loadChests().some(c => c.own && isChestAt(c, { ...p, dimension: dim }))) return null;
+  const { formerStairs } = await import("../skills/mine");
+  for (const old of mines) {
+    const steps = old.details && formerStairs(old, old.details, p);
+    if (steps) return steps;
+  }
+  return null;
+}
+
 /** A chest beside the retired stairs is still reachable from their top.
  * Use only the recorded passage and come back before resuming other work. */
 async function takeAtChest<T>(block: Block, use: (open: OpenContainer) => Promise<T>, byOwner: boolean): Promise<T> {
   const p = block.position;
   const dim = dimension();
-  const old = getPlaces("mine").find((m) => m.dimension === dim && m.name === "first mine");
-  if (!old?.details || p.y >= old.y - 3 || !loadChests().some((c) => c.own && isChestAt(c, { ...p, dimension: dim })))
-    return withChest(block, use, byOwner);
-  const { formerStairs, mineGroundBand } = await import("../skills/mine");
-  const steps = formerStairs(old, old.details, p);
+  const steps = await formerChestSteps(p);
   if (!steps) return withChest(block, use, byOwner);
+  const { mineGroundBand } = await import("../skills/mine");
   const top = steps[0]!;
   const room = steps[steps.length - 1]!;
   expectOk(await goToKnown(top, byOwner));
