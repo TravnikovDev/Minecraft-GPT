@@ -35,6 +35,8 @@ When the foot of a ladder is one block higher than the ground beside it, `intoLa
 
 If the bot takes the last step of a path and still falls short, `walkTo` in `core/primitives.ts` asks for a fresh path once from where it stopped. It counts server corrections at the same step across repeated jumps. After eight corrections within eight seconds it tries a way around once. If the server rejects another eight attempts, `resyncStep` checks the next step with the server and leaves the ceiling, floor and ground already crossed alone.
 
+If the connection drops while the bot turns to check a step, `resyncStep` stops waiting for the click. The walk ends so `goToStep` in `skills/mine.ts` can lift the rule that keeps it near its mine tunnels. After reconnecting it can walk out through the entrance house.
+
 If the pathfinder spends eight seconds trying to place the same step, `walkTo` in `core/primitives.ts` asks for a fresh path. Jumping in place does not restart the clock. A second stall on that walk ends the attempt without digging or filling the gap.
 
 After a stalled jump, `getMoveParkourForward` in `core/movements.ts` checks the landing at foot level. For a minute it prefers another way if one is available.

@@ -372,7 +372,8 @@ async function fillGapBefore(step: Vec3): Promise<void> {
  * the clicked block and the one next to it, so the map is right again and
  * the next path digs it.
  */
-async function resyncStep(step: Vec3): Promise<void> {
+async function resyncStep(step: Vec3, stopped: () => boolean): Promise<void> {
+  if (stopped()) return;
   const tool = bot.inventory?.items().find((i) => /_pickaxe$|_sword$/.test(i.name));
   if (!tool || !bot.blockAt) return;
   const before = [step, step.offset(0, 1, 0)].map((c) => bot.blockAt(c)?.name ?? "?");
@@ -387,14 +388,18 @@ async function resyncStep(step: Vec3): Promise<void> {
     }
     // Its floor's top (answers: floor and feet), then the feet cell's top (feet and head)
     for (const cell of [step.offset(0, -1, 0), step]) {
+      if (stopped()) return;
       const b = bot.blockAt(cell);
-      if (b && harmless(b)) await bot.activateBlock(b, new Vec3(0, 1, 0));
+      // Turning to click needs physics ticks. A disconnect stops the ticks,
+      // so use the guarded click or the walk can hold its mine rules forever.
+      if (b && harmless(b) && !(await useBlockNow(b)).ok) return;
     }
     await sleep(300); // the answers
   } catch (error) {
     console.log(`Couldn't check the step at ${step} with the server: ${(error as Error).message}`);
     return;
   }
+  if (stopped()) return;
   const after = [step, step.offset(0, 1, 0)].map((c) => bot.blockAt(c)?.name ?? "?");
   const changed = after.some((n, i) => n !== before[i]);
   console.log(`Checked the step at ${step} with the server: ${changed ? `it was really ${after.join(" / ")} (I had ${before.join(" / ")})` : `still ${after.join(" / ")}`}.`);
@@ -742,6 +747,7 @@ async function cutLedge(): Promise<ActionResult> {
 }
 
 async function walkTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult> {
+  const connection = bot;
   const g = goal as unknown as Partial<Pos>;
   const spot = typeof g.x === "number" && typeof g.y === "number" && typeof g.z === "number" ? { x: g.x, y: g.y, z: g.z } : null;
   if (spot) {
@@ -891,9 +897,12 @@ async function walkTo(goal: Goal, options: GoOptions = {}): Promise<ActionResult
       // server what's really there (it may be a block it thinks it dug)
       if (walked.reason === "timeout" && stoppedOn) {
         const next = floor(stoppedOn);
-        await resyncStep(next);
+        const stopped = () => connection !== bot || !isOnline() || Boolean(currentSignal()?.aborted);
+        await resyncStep(next, stopped);
+        if (stopped()) return fail("aborted", "stopped while checking the step");
         if (!walked.detail.includes(REJECTED_STEP) && !walked.detail.includes(STUCK_PLACING)) {
           await headroomForStep(next);
+          if (stopped()) return fail("aborted", "stopped while clearing the step");
           await fillGapBefore(next);
         }
         avoidStep(stoppedOn);
