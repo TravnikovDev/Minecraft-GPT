@@ -32,8 +32,15 @@ const kit = STOP_COLLECTING.dragon;
 const needBooks = () => storedOwn("book") + count("book") < STOP_COLLECTING.strongholdBooks;
 const PASSAGE_WALK_MS = 90_000;
 const masonry = ["stone_bricks", "cracked_stone_bricks", "mossy_stone_bricks"];
-const bookDrop = (at: Vec3) => Object.values(bot.entities).find(e => e.name === "item" && e.position.distanceTo(at) < 9 &&
-  ["book", "bookshelf"].includes(e.getDroppedItem?.()?.name ?? ""));
+// A cave can cut the floor out from under an entire row. Look through all
+// four tiers, including gaps left by earlier pickups, for the aisle level.
+function aisleY(at: Vec3): number | undefined {
+  for (let depth = 1; depth <= 4; depth++) {
+    const block = knownBlock(at.offset(0, -depth, 0));
+    if (!block) return;
+    if (block.name !== "bookshelf" && block.boundingBox === "block") return at.y - depth + 1;
+  }
+}
 const save = (patch: Partial<Survey>) => noteEndgame({ scavenging: { checked: [], ...endgame().scavenging, ...patch } });
 const here = () => bot.entity.position;
 const stopped = () => !bot.entity || isCommandCancelled() || dimensionNow() !== "overworld";
@@ -87,7 +94,7 @@ async function survey(goOn: () => boolean): Promise<Vec3[] | null> {
   const loot = targets.filter(p => {
     if (!clearOfBase(p) || !nearBricks(p)) return false;
     const b = knownBlock(p);
-    if (b?.name === "bookshelf") return gather && !holdsLadder(p);
+    if (b?.name === "bookshelf") return gather && !holdsLadder(p) && aisleY(p) !== undefined;
     if (b?.name !== "chest" || checked.has(p.toString()) || b.getProperties()["type"] !== "single") return false;
     if ((b.entity as { CustomName?: unknown } | undefined)?.CustomName) return false;
     if (loadChests().some(c => c.own && isChestAt(c, { x: p.x, y: p.y, z: p.z, dimension: "overworld" }))) return false;
@@ -158,11 +165,17 @@ class BesideBooks extends pf.goals.GoalNear {
 }
 
 async function collectBooks(at: Vec3, goOn: () => boolean, expected?: number): Promise<boolean> {
-  const collected = () => expected === undefined ? !bookDrop(at) : books() >= expected;
+  const floor = aisleY(at);
+  if (floor === undefined) return false;
+  // Old drops below the floor mustn't draw the walk away from a fresh one.
+  const bookDrop = () => Object.values(bot.entities).filter(e => e.name === "item" && e.position.y >= floor &&
+    e.position.distanceTo(at) < 9 && ["book", "bookshelf"].includes(e.getDroppedItem?.()?.name ?? ""))
+    .sort((a, b) => a.position.distanceTo(at) - b.position.distanceTo(at))[0];
+  const collected = () => expected === undefined ? !bookDrop() : books() >= expected;
   const tried = new Set<string>();
   let retargets = 0;
   for (let i = 0; i < 3 && !collected() && goOn(); i++) {
-    const drop = bookDrop(at);
+    const drop = bookDrop();
     if (!drop) { await bot.waitForTicks(5); continue; }
     // A high shelf can drop books through several cleared rows. Aiming at
     // their first position can send the walk up through the wall beside them.
@@ -171,7 +184,7 @@ async function collectBooks(at: Vec3, goOn: () => boolean, expected?: number): P
       await bot.waitForTicks(4);
     }
     if (!goOn() || collected()) break;
-    if (!bot.entities[drop.id]) continue;
+    if (!bot.entities[drop.id] || drop.position.y < floor) continue;
     const p = drop.position.floored();
     // Books can slide through the gap left by a bottom shelf. If the aisle
     // didn't reach them, take the visible shelf above to make room to step in.
@@ -247,19 +260,19 @@ async function search(): Promise<boolean> {
   const until = Date.now() + 12 * 60_000;
   const goOn = () => !stopped() && nearRoom() && Date.now() < until && !bagNearlyFull() &&
     bot.health >= kit.minHealth && (bot.food >= kit.minFood || count(...MEALS) > 0) && bot.inventory.slots[45]?.name === "shield";
+  const targets = await survey(goOn);
+  if (!targets) return false;
   const loose = endgame().scavenging?.loose;
   if (loose) {
     const at = v(loose);
-    // The saved drop can be a full trip through the passages from the gate.
-    await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 5), { timeoutMs: PASSAGE_WALK_MS, offLedge: true, stopWhen: () => !goOn() });
-    if (!goOn() || here().distanceTo(at) > 7) return false;
-    if (!(await collectBooks(at, goOn)) || !goOn()) return false;
+    // Try an interrupted pickup once. The books may have fallen or despawned.
+    if (needBooks() && aisleY(at) !== undefined) {
+      await goTo(new pf.goals.GoalNear(at.x, at.y, at.z, 5), { timeoutMs: PASSAGE_WALK_MS, offLedge: true, stopWhen: () => !goOn() });
+      if (goOn() && here().distanceTo(at) <= 7) await collectBooks(at, goOn);
+    }
+    if (!goOn()) return false;
     await save({ loose: undefined });
-    const p = gate();
-    if (here().distanceTo(p) > 4 && !(await goTo(new pf.goals.GoalNear(p.x, p.y, p.z, 3), { offLedge: true })).ok) return false;
   }
-  const targets = await survey(goOn);
-  if (!targets) return false;
   const chests = new Set(targets.filter(p => knownBlock(p)?.name === "chest"));
   console.log(`Stronghold: ${chests.size} chests to check, ${targets.length - chests.size} shelves to gather.`);
   // A failed approach must leave time for the other rooms. Try the remaining
@@ -294,10 +307,11 @@ async function search(): Promise<boolean> {
       } else if (block.name === "bookshelf") {
         if (await takeShelf(at, goOn)) progress = true;
         else if (knownBlock(at)?.name === "bookshelf") retry.push(at);
-        else {
+        else if (!goOn()) {
           await save({ loose: { x: at.x, y: at.y, z: at.z } });
-          console.log(`Stronghold: couldn't confirm the books from ${at}.`);
           return false;
+        } else {
+          console.log(`Stronghold: missed books at ${at}, trying the next shelf.`);
         }
       }
     }
