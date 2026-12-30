@@ -490,6 +490,8 @@ In a new library `outfit` in `building/outfit.ts` uses `readingRoom` in `buildin
 
 After the last stronghold haul, the main quest in `skills/endgame/milestones.ts` waits for the village library and its enchanting table. The earlier kit check stays before the recovery room so it can bring home the books. For the first crossing, `enchantDragonGear` in `skills/endgame/dragonPrep.ts` fills missing shelves and uses level 30 offers on the bow, diamond sword and four worn pieces of armour. It counts usable enchanted pieces it already has. It gets lapis and mines redstone for experience when it needs more levels. Tools can wait for the usual chore.
 
+Mining for those levels can take a new branch of the mine. `milestoneTask` in `skills/curriculum.ts` and `planStepTask` in `planner/runner.ts` use `LONG_TRIPS` in `skills/endgame/milestones.ts` to allow up to 30 minutes per attempt to enchant the dragon gear.
+
 `enchantedForEnd` checks the equipment on hand. `departForEnd` in `skills/endgame/stronghold.ts` checks again after packing and at the frame, including after changing out of the gold helmet. Trips back for drops after a death skip this preparation. `equipItemNow` in `core/primitives.ts` favours an enchanted copy with enough uses when putting armour back on or choosing a bow or sword in the End.
 
 `enchantAt` finds the chosen piece and the lapis by their slots in the open table. It checks both inputs before spending levels and looks for the enchantment on the piece it takes back.
