@@ -381,7 +381,7 @@ const WorldMemory = z.object({
     .optional(),
   // Its next mine's stairs, which way they go (picked with its entrance house's place)
   nextMine: z.object({ direction: z.enum(["north", "south", "east", "west"]) }).optional(),
-  housePlace: z.object({ designRequested: z.boolean().optional(), decorationMs: z.number().optional(), site: z.object({ x: z.number(), y: z.number(), z: z.number() }), side: z.number(), height: z.number(), gathered: z.boolean().optional(), kit: z.boolean().optional(), kitTries: z.number().optional(), kind: z.string().optional(), options: z.array(z.string()).optional() }).optional(),
+  housePlace: z.object({ surveyedDay: z.number().optional(), designRequested: z.boolean().optional(), decorationMs: z.number().optional(), site: z.object({ x: z.number(), y: z.number(), z: z.number() }), side: z.number(), height: z.number(), gathered: z.boolean().optional(), kit: z.boolean().optional(), kitTries: z.number().optional(), kind: z.string().optional(), options: z.array(z.string()).optional() }).optional(),
   // Older worlds kept a separate choice of building here.
   houseKind: z.object({ built: z.number(), kind: z.string(), why: z.string().optional() }).optional(),
   houseDays: z.object({ asked: z.number().optional(), designed: z.number().optional(), furnished: z.number().optional(), done: z.number().optional() }).optional(),

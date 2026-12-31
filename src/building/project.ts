@@ -8,7 +8,7 @@
 // changed for something like it, or left out. The bot checks the result before moving in.
 
 import { Vec3 } from "vec3";
-import { bot } from "../core/body";
+import { bot, isOnline } from "../core/body";
 import { pathing } from "../core/plugins";
 import { catalog } from "../core/catalog";
 import { Bucket, currentTask, pendingTasks, type TaskSpec } from "../core/arbiter";
@@ -721,16 +721,21 @@ async function kitFor(place: HousePlace): Promise<void> {
 
 /** Looks at its place once more and requests a drawing for it. */
 async function askForOne(place: HousePlace): Promise<void> {
+  const connection = bot;
   const middle = middleOf(place);
   await (await import("../skills/mine")).upFromTheMine();
   if (isCommandCancelled()) return;
   const { goToKnown } = await import("../actions/goToKnown");
   const there = await goToKnown(new Vec3(middle.x, middle.y + 1, middle.z));
   if (isCommandCancelled() || wasStopped(there)) return;
-  await updateMemory({ houseDays: { ...getMemory().houseDays, designed: gameDay() } });
   const about = await aboutPlace(middle);
-  if (isCommandCancelled()) return;
-  if (!about) return console.log("Building: I can't see the land round my house's place; I'll ask another day.");
+  if (connection !== bot || !isOnline() || isCommandCancelled() || getMemory().housePlace !== place) return;
+  // A cancelled walk or survey leaves the same plot ready to try again.
+  const surveyed = { ...place, surveyedDay: gameDay() };
+  if (!about) {
+    await updateMemory({ housePlace: surveyed });
+    return console.log("Building: I can't see the land round my house's place; I'll ask another day.");
+  }
   const before = getPlaces("house").map((p) => `${p.name ?? "a house"}: ${String(p.details?.["description"] ?? "")}`);
   const { wood } = about;
   const kind = kindById(place.kind) ?? nextKind(kindsBuilt(), about.brief.biomes, needsNow());
@@ -747,7 +752,7 @@ async function askForOne(place: HousePlace): Promise<void> {
   // Reserve the request before sending it. After a crash the plot can still
   // get a local plan even if this call used up the building budget.
   try {
-    if (!place.designRequested) await updateMemory({ housePlace: { ...place, designRequested: true } }, true);
+    await updateMemory({ housePlace: { ...surveyed, designRequested: true } }, true);
     if (!current() || isCommandCancelled()) {
       asking = false;
       return;
@@ -1331,7 +1336,7 @@ function planBuilding(goOn: () => boolean): TaskSpec | null {
   if (place && first && !place.gathered) return task("collecting materials for my house", () => collectFor(place), goOn);
   if (place && first && !place.kit) return task("getting wood and leaves for my house", () => kitFor(place), goOn);
   // The architect can use a local drawing if the budget changed after reserving the plot.
-  if (place) return getMemory().houseDays?.designed !== gameDay() ? task("looking at the place for my house", () => askForOne(place), goOn) : null;
+  if (place) return place.surveyedDay !== gameDay() ? task("looking at the place for my house", () => askForOne(place), goOn) : null;
   if (first) return firstHouseDue() ? task("looking for a place for a house", pickPlace, goOn) : null;
   // Look for a library site once a game day.
   const atOnce = libraryWanted() && getMemory().houseDays?.asked !== gameDay();
